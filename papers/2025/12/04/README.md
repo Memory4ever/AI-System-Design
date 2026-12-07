@@ -7,17 +7,19 @@
 **冻结候选日期：** [补查前原报告](../_sources/daily-20251204/baseline-before-supplement-20261013.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-10-14T02:02:43+08:00
+**检查时间：** 2026-11-13T19:58:23+08:00
 
 ## 1. 结论
 
-本轮仅补Dec03全天，旧Confessions完整行/date/6分/连续§4及真实Ch31整合/Mill POST分层复用，旧完成不代新补查验收。新增MSEB机构研究披露5分/必要Source/Ch66已有覆盖§8与Reward Features PAC理论披露5分/必要Source§9、逐字PRE§12、真实非writerPOST§13和root接纳释放通过，正式旧1＋新2。Books真实整合2（旧Confessions＋新增Reward Features）/已有覆盖1；当前无Books锁。51 fresh精确v1题摘＋10具名未变身份层复用＋1currentW＝62唯一有限selected，经Feynman§14–17/19–23实际准入归并为47P/8贡献C/5窗前O/1overlap/1W；不是62全文或47当窗正式。47必要日门已由§24–25核为有限终态保留，不评分、不支持当窗Evidence/Books或正面Coverage；旧34日期潜力单独保持。十四源实际停止与成果六节归并已保存，普通研究0，Feynman真实六部分DAY§28已通过，现保存完成态；保存完成态actualFINAL§29与root实际六节/QA接纳§30已发生，当前64/132、68待验，已含本日。见[本日停点](../_sources/daily-20251204/SUP_RESUME_20261013.md)、[Google单篇](../_sources/daily-20251204/SUP_GOOGLE_20261013.md)、[有限新包](../_sources/daily-20251204/SUP_FIRST_20261013.md)、[日门小包](../_sources/daily-20251204/SUP_DATE_20261013.md)和[本日独核](../_sources/daily-20251204/SUP_INDEPENDENT_20261013.md)，不继承前日25/19或Source、不重旧有效全文/Books。以下旧结论是补查前已验收快照，不代本轮DAY。
+本轮仅补2025-12-03 BJT自然日，保留原三完整候选、6/5/5分、原小时窗与启动整个§4（含10-13补充），旧有效必要证据/真实Books POST分层复用。新增三家族：FineGRAIN将生成成败和VLM→LLM整链误判分开；RESP在剪枝milestone用当前产物重新生成decode校准；Flowchart2Mermaid提供高文本相似/语法分仍掩盖图关系错误的局部反证。三项必要证据已读，评分5/6/5，两真实gap深入、一具体已有覆盖。合计6家族，Books原2整合/1覆盖＋新2整合/1覆盖；RESP实际POST R16、FineGRAIN实际POST R18均已通过，两项真实SAVE/完整局部自读/sole磁盘POST闭环，不以PRE代闭环。
 
-作者侧确认1个落窗家族：Confessions把主答复与诚实自报分开奖励，使已知违规更容易暴露，但不防止违规、不证明自报是真值。6分，针对长期objective/credit缺口深入读必要机制与反证，TRAIN-RLHF现已由root窄整合至Ch31两段，非写入者Mill实际POST通过；这不替代日级验收。
+旧47＋34只补身份日期缺层：81/81原JSON与官方v1历史匹配，74截至Dec02 BJT已公告、5最早Dec04 BJT，均排除Dec03 arXiv v1事件；Fantasy/Active Storage两项仍跨目标日。不是81篇全文或一律“确切公告日Dec02”。新有界四主题各首25合100响应/85唯一DOI：45窗后、4同日（3窄P/1范围外）、36跨界；27精确v1完整题摘/必要最小决定归为3本窗P、5C、4窗前原core/事件、15日期跨界P。旧新TokenScale重叠不重复计族；失败正控、未翻next/未读附件保持，不宣全学科召回或当天零事件。
 
-14每日源按本日原始邻接处理；arXiv四主题查询及官方两类各首段标题有界补检。Mill发现的9项漏记和2项关闭反例已逐项归并，8新潜在/1科学路线关闭、2原关闭重开，arXiv潜在家族现34个，first-public仍隔离，确定落窗分母仍1。作者普通补正与报告同步均0；Confessions整合及非写入者POST已落实，Mill已独立核本次同步并完成日级验收，结果见§6，非以整合或POST单独替代日级验收。
+研究普通待办0；旧2＋新15共17必要外部日期保留已由sole核定，六部分实际DAY已于R23通过，本次据此保存完成稿；写后全稿磁盘自读QA与same sole实际FINAL依次执行，实际结果留[本轮canonical](../_sources/daily-20251204/REPAIR_20261113.md)及[同sole独核](../_sources/daily-20251204/REPAIR_REVIEW_20261113.md)，不预签未来结果。root维护年度计数/State，本writer不改共享索引、他日或Git索引，不自行下一日。
 
 ## 2. 来源覆盖
+
+本轮按原件/精确停止复用下表十四源本日有效层，sole R4已核，不以旧完成标签授覆盖。新增实际入口及触发另列；created只用于发现，日期资格按精确v1/官方日程与同DOI registered联合核验，失败正控不作零命中。
 
 原始观察和旧准入见[本日记录](../_sources/daily-20251204/WINDOW_REVIEW.md)与[准入记录](../_sources/daily-20251204/ADMISSION.md)；本轮实际请求/解析和有限停止见[来源补查](../_sources/daily-20251204/SUP_SOURCE_20261013.md)，下表不继承前日Source或把旧标签当新覆盖。
 
@@ -36,7 +38,12 @@
 | SRC-BAIDU-ERNIE | 首页Dec09→Nov21，真click第2/2页Nov11/07→Jun30/上一1/2 | 已检查 | 两页无Dec03目录项后停止，型号1120/1203不造发布日，非全机构保证 |
 | SRC-XIAOMI-MIMO | 首页Paper8/2025最新Oct21→Sep19、Blog15无date/More无可读链接；本日旧HSS Dec19/Safety Dec18原route元数据复用；新/blog返回Dec16 Flash单篇非目录 | 受阻 | 必要历史日期/More缺段隔离，不读窗外Flash性能或2026正文；具名Dec03原发布/日期目录到达重开 |
 | SRC-MINIMAX | EN实际12项/CN13项，Dec23→Oct27→Jan15；AgentTech实际3条2026 Oct08/Sep22/Sep19 metadata | 已检查 | 有限目录无Dec03条目，不继承旧“未触发”；不读2026全文/llms索引、不授2025全集保证 |
-| SRC-ARXIV | 本日四主题Dec3官方域查询；MLNNv1实际browse进入LG/2025-12、CL/DC/LG/RO首25与CV首18主题标题，另三CL附带已见安全题名定点；51 fresh精确v1 AB/10具名身份层复用/1currentW＝62唯一selected，47P/8C/5O/1overlap/1W实际准入§14–17/19–23；旧34P/2W current§5–7有效 | 受阻 | 约定有限发现/准入已执行，47新P与旧34必要公开日缺口各自终态隔离，§24–25通过；不授当窗formal、正面Coverage/Evidence或无遗漏。AdvancedSearch Announcement只year/month，Submitted/搜索时间不授日公告；未翻next/all、月总量不变全文队列，不catchup |
+| SRC-ARXIV | 原四主题及官方CL/DC/LG/RO首25、CV首18/三附带安全标题的有界层复用；新DataCite四主题created Dec03–04 UTC各首25，100响应/85唯一DOI，total143/52/114/128均有next且停page1；原query/原件见canonical§3–6/12 | 受阻 | 旧81核74窗前/5窗后/2跨界；新85核45窗后/4同日/36跨界，27精确v1AB非全文；dates.date正控0作废，窄出口正控02646=1。17跨界资格/历史批次不授正面Coverage/Evidence/无遗漏，不catchup或用月/Submitted判日 |
+| SRC-OPENREVIEW | FineGRAIN原会议身份、MoDE/PAS具名早稿日期触发，精确title API403/旧PDF或forum字段有限恢复，不扩会议全集 | 受阻 | accepted/年份/搜索Published不作原公开日；FineGRAIN必要v1正文/公告日已得，可选旧稿不阻其窄事件，MoDE/PAS日期仍隔离 |
+| 补检：[DataCite](https://api.datacite.org/) | 81个体原JSON/官方abs、四主题有限元数据与正控，精确DOI/arxiv.content/findable/唯一v1/registered | 已检查 | registered不是改名的公开时刻，created不是上界，跨日不截取目标日；原件及请求记录在本日目录 |
+| 表外：[ACL Anthology](https://aclanthology.org/2025.acl-long.1122/) | 03079具名Shetty等/完整AB/2025-07正式稿，paraphrase与WET两claimed core已窗前 | 已检查 | 不冒整份thesis其他章节无贡献/已审，不扩ACL全集 |
+| 表外：[IEEE授权出版目录](https://www.proceedings.com/content/051/051848webtoc.pdf) | 02022同题/作者/页148–153、IEEE2019印记/ISBN与WRC SARA2019原出版目录 | 已检查 | 只原研究窗前，不由后来加作者自动认重要修订，不扩2019研究 |
+| 补检：[Crossref](https://api.crossref.org/works/10.1016/j.future.2025.108271) | Active Storage精确DOI/同题七作者、published-online缺失/printed2026-05；ScienceDirect实际内容错误页 | 受阻 | created Dec02与Volume2026-05不授原AvailableOnline，原dated正文/原出版日到达只同family重开 |
 
 ## 3. 候选与判断
 
@@ -45,6 +52,11 @@
 | [How confessions can keep language models honest](https://openai.com/index/how-confessions-can-keep-language-models-honest/) | 2025-12-03T18:00:00+08:00 | 混合答复目标会奖励隐瞒 → 独立诚实自报reward不改主答复reward → 可诊断而非成功授权；2 + 2 + 2 = 6 | 深入完成 | 整合：TRAIN-RLHF [Ch31](../../../../books/part-04-training-system/31-rlhf.md) 约266–268行，Solver/Auditor后两段；root写入，Mill非写入者POST通过 |
 | [From Waveforms to Wisdom: The New Benchmark for Auditory Intelligence](https://research.google/blog/from-waveforms-to-wisdom-the-new-benchmark-for-auditory-intelligence/) | 2025-12-03 | 语义文本参考与非语义专用声学参考条件不同→按task/consumer分别核headroom，不合并通用oracle；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)，目标/scorer与语音真实target段；Feynman§8通过 |
 | [Capturing Individual Human Preferences with Reward Features](https://proceedings.neurips.cc/paper_files/paper/2025/file/761bc7f095f927e5a5de31ed4154bb45-Paper-Conference.pdf) | 2025-12-03 | 原March家族的机构PAC理论披露：独立rater-block与每block pairs的风险界不同，修正总pair数代人群信息的收集选择；2 + 1 + 2 = 5 | 深入完成 | 整合：`TRAIN-RLHF` [Ch31](../../../../books/part-04-training-system/31-rlhf.md) shared-basis少样本段后/Federated前真实238/240两段；PRE§12、非writerPOST§13通过，root已实际接纳释放 |
+| [FineGRAIN: Evaluating Failure Modes of Text-to-Image Models with Vision Language Model Judges](https://arxiv.org/html/2512.02161v1) | 2025-12-03 | 目标条件-v-图像观察、生成成败-v-整视觉judge管线误判分母分责；2 + 1 + 2 = 5 | 深入完成 | 整合：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) ProtoBias后两段；完整PRE R15/真实SAVE/完整自读/sole实际磁盘POST R18通过 |
+| [Think Before You Prune: Self-Reflective Structured Pruning for Reasoning Language Models](https://arxiv.org/html/2512.02185v1) | 2025-12-03 | 固定dense轨迹陈旧→当前pruned再生成/decode-only重要性→校准制备/重要性消费/产物联合验；2 + 2 + 2 = 6 | 深入完成 | 整合：`INFER-TENSORRT-LLM` [Ch49](../../../../books/part-05-inference-system/49-tensorrt-llm.md) SSGR后两段；完整PRE/真实SAVE/完整自读/sole实际POST R14/R16通过 |
+| [Flowchart2Mermaid: A Vision-Language Model Powered System for Converting Flowcharts into Editable Diagram Code](https://arxiv.org/html/2512.02170v1) | 2025-12-03 | 高embedding/语法分不授关系完整，隐式judge与满分override不授图执行；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) 开头VCode/RTL往返与Scorer/确定性核验，R12具体中心NC通过 |
+
+以下§4前三项是启动整个冻结证据块，按原事件/命题权限保留；后附本轮新增，不以旧历史计数/完成声明代本轮验收。
 
 ## 4. 证据与知识整合
 
@@ -68,38 +80,51 @@ Feynman§8实际通过5分/必要Source/具体已有覆盖。Ch66开头条件性
 
 Ch31共享basis/user support-query已承载个体低维适配，但未承载训练rater-block与pair总量的风险差别；Ch66 item/rater/repeat段拥有evaluation预算，不在此重复一般方差知识。仅在Ch31完整shared-basis少样本段后/Federated RLHF段前真实写入238/240两段和自身末note，采样/模型族条件、招募隐私与标注成本和回退保留；公式前明确H为抽到的评分者、loss为单对比较预测损失。Feynman逐字PRE§12、实际完整邻接/末注非writerPOST§13通过，root实际读回220–265/末注与限定6新增diff接纳并释放锁，外部cached12新增未改。实际Books整合闭合，不代日级DAY。
 
+### [FineGRAIN: Evaluating Failure Modes of Text-to-Image Models with Vision Language Model Judges](https://arxiv.org/html/2512.02161v1)
+
+精确v1 Submitted Dec01 19:46:03Z，官方2025日程/发号规则给最早Dec03 09:00BJT；同DOI arxiv.content/findable的registered Dec03 02:40:45Z给最晚10:40:45BJT，整界同Dec03。采用此arXiv v1公开事件，不以Submitted直接归日、不宣全球first；原会议/作者项目/必要OpenReview有限出口没有具体更早dated正文，accepted/年份不搬日。Current项目Version1.1不回填v1，真实更早原稿到达再定点去重。
+
+必要§3.1–3.3/§4/T5–8/§4.1.1/§4.2–4.2.1/§5已读：按failure制问题，VLM从图像提出观察，Llama3比较观察与要求，另用人工逐图failure boolean检验整链。生成成功率与judge agreement分母不同；后者先筛至少一生成器成功/一失败人口，67.4对57.7只差9.7pp，不是全图检测率/可无限重生成保证。原目标可引导确认，Surreal仍明显误判，单failure不授全部属性；计数难度/模型命名口径不拼成统一recipe。标注、问题生成及大VLM/LLM调用均计费，hardware/precision/总runtime/SLO为Not Disclosed，未核像素、代码或复现。
+
+5分。标准必要后确认同failure下观察→比较整链/双分母gap，深入仅受影响域。当前Ch66原ProtoBias/一般scorer校准没有此具体责任链，按same sole完整PRE R15已在ProtoBias后写两段/自身note并完整局部自读；actual POST R18通过，见[canonical§7/10/13](../_sources/daily-20251204/REPAIR_20261113.md)。
+
+### [Think Before You Prune: Self-Reflective Structured Pruning for Reasoning Language Models](https://arxiv.org/html/2512.02185v1)
+
+精确v1 Submitted Dec01 20:27:05Z、registered Dec03 02:41:17Z与官方日程/发号规则联合限定Dec03 09:00–10:41:17BJT。原§3–5/Eq4–5/T1–3已读：自产decode-token NLL mask prompt直接loss，不切断prompt经hidden作用；绝对Taylor分数按head/channel聚合，固定prompt/每轮cap但在milestone用当前pruned模型替换trace再评分。不是SFT或自产trace正确/faithful保证，不外推所有local reconstruction同收益。
+
+仅Qwen3-8B/每task训练集随机500 prompts、trace最多2048、temperature0.6/seed0；GSM8K 8shot/maxnew2048/标量，MathQA 0shot/maxnew4096/Top1，固定30B-A3B抽取器，first10%blocks/lastblock共同不剪。40%时81.27/59.60仍低于dense96.74/87.60；低稀疏可反退、T2一步可持平、T3与T1不同路径数字不合并。固定每阶段cap不等总费用匹配，生成/驻留/反传/结构重编译均计费；hardware/precision、完整墙钟/batch/concurrency/SLO为Not Disclosed，未核实现/复现，不由结构稀疏授真实服务提速。
+
+最终2+2+2=6，范围为校准制备→重要性消费→产物交付，异步5分提案不覆盖最终口径。Ch49原dense自产CoT/SSGR仅静态来源，真实缺少current-pruned再生成时钟，实际gap深入后在完整SSGR后写两段/自身note；PRE R11/R12、真实SAVE/完整自读和sole实际磁盘POST R14/R16通过。Ch28训练预算/恢复与Ch48/50交接保原owner，不重复写机制。见[canonical§7–11](../_sources/daily-20251204/REPAIR_20261113.md)。
+
+### [Flowchart2Mermaid: A Vision-Language Model Powered System for Converting Flowcharts into Editable Diagram Code](https://arxiv.org/html/2512.02170v1)
+
+精确v1 Submitted Dec01 20:07:59Z、registered Dec03 02:40:57Z与适用规则联合限定Dec03 BJT，v2 Dec03提交不证明当天重要修订。完整题摘后按含糊事实仅补§4.4/5–6最小决定，发现具体反例由组合C改P，随后完成setup/对照/费用/边界标准审阅，5分，未因Books已覆盖删反证。
+
+同200 FlowVQA图/五模型/固定prompt下，GPT4o-mini cosine0.908最高而relation F1仅0.743；syntax0.998不授结构完整。原§5.3所谓symbolic及高层度量由GPT4.1隐式判读，另含minor-reconstruction全指标满分override，不把分数写成确定性图同构/实际编译器通过率或真实执行正确。原图/gold、prompt、judge/override及筛选分母须绑定，生成/编辑/判分全计费；hardware/precision/完整runtime/SLO和独立人类校准未披，未核代码/部署或复现，不采用near-lossless/production-ready。
+
+完整中心已有覆盖：Ch66开头VCode分开可执行、consumer可答与完整视觉保真，RTL往返分开语言评分/重建/行为测试，Scorer/Deterministic-first明确model judge非确定性verifier。R12实际对读确认，不只挑易NC子命题，无新Books写入/虚构POST。见[canonical§7](../_sources/daily-20251204/REPAIR_20261113.md)。
+
 ## 5. 缺口与下一步
 
-本轮普通研究0：来源有限执行、全部62准入/必要最小决定/current及47新P日期终态已实际核，Feynman真实六部分DAY§28已通过，完成态actualFINAL§29/root接纳§30已发生，不把协作复核写成外部hold。Reward Features必要Source/5分§9、逐字PRE§12、真实POST§13和root接纳释放已经发生，无Books待办；hat-log分母/flat-iid与上界权限反侧按[单篇§5–7](../_sources/daily-20251204/SUP_GOOGLE_20261013.md)及§4保持，不重审批。
+研究普通待办0，17必要日期/历史目录限制已安全隔离。实际完整DAY R23通过，完成稿真实保存后的全稿磁盘自读QA→same sole actual FINAL继续在本日两文件闭环；不以DAY回执预签写后结果。两项新增Books实际POST R16/R18均齐，不重复已核Source/必要证据/写入。
 
-本窗终态保留项：新62的47P身份完整列于[日门§4](../_sources/daily-20251204/SUP_DATE_20261013.md)，Feynman§24–25实际核有限出口：当前只有Submitted/版本/录用或月公告粒度，不足以确认为Dec03事件；各family仅一次请求原官方个体公告、作者/机构dated原正文或具体重要release，取得后只重开该family/真实归属日。不授正面Evidence/Books/Coverage或无遗漏，不因未知日期降潜力/改C，也不索全球absence/秒级/同bytes。02646需原AvailableOnline字段（Volume May2026不代）、00086需IEEE原公开metadata（现JSChallenge）、00024需RSSWorkshop原公开稿日期（录用不代）、00656需旧OpenReview published note日期/原稿或作者datedpublication（旧PDF/api2 Challenge，新accepted稿不代），均保具名权限缺口，不盲扫repo commits/完整版本。五RO P的同v1准入/current复用不继承Dec02日门；八C不追无影响日期；五O为ACL April/November2025、00061原2022发表、00207 Stanford Nov28/Dec01、00351 ICLR2024，非全球最早日证明；00050行政overlap不当撤回/不端，00360当前撤回正式0/不评分/Books。所有具体反侧/current范围不反投v1，原34是独立旧集合，不与新47混计。
+本窗终态保留项（Ptolemy R17/R20/R22实际核定，不继承旧整批终态）：
 
-本日记录表中MLNN、HAGeo、Rosetta、Reasoning Under Pressure、Trification、ChartPoint、CogEvo、Echo-N1、Debate with Images、EDIT、FA-DPO、SpeContext、Psyche、MPR-GUI、BioPro、SFS、Compiler、Decoupled GPGPU、Fused Dot Product、LLaMCAT、CGLA均有具体潜在增量且已读完整精确v1题摘，未因访问/工作量删池；尚缺个体first-public，不能列为确定本窗候选或正面证据。已有具名TokenScale/FFTrainer/Gate-Norm提交在本日相交，但仍不能代替实际公告。接受官方历史new/RSS/email或可核实作者首次正文，恢复只重开真实日期；历史list/catchup/API/月字段已有限替代，不循环搜索。
-
-MSEB Dec03原机构Blog日门/窄P、必要Source/5分及具体已有覆盖已Feynman§4/6/8通过，不再请求TZ/09点或旧MSEB日门。Reward Features Dec03机构原正文PAC增补事件及必要精确2025会议稿/5分/真实Books整合已实际闭合，不再请求Source/PRE/POST，不用2026v2倒证当时稿。RL-Struct官方withdrawn由于重大错误，明确不采用任何旧版、不评分、不Books；Mill原有效撤回层与Feynman本轮§5–7必要current说明复用，排除处置进入终态，原始事实保留，不另留普通安全待办，也不是访问缺口。
-
-旧十一项差额已实际归并，见[定点补正](../_sources/daily-20251204/TARGETED_REPAIR.md)：00479/00601/00045/00020/00028/00055/00059/00186保留潜在表示、评价/正确性或计算机制增量；00836为SIR科学应用而关闭；00016 Architect及00834 SemAgent根据局部验证失败与metric反例撤回原关闭。上述及原24项共34个arXiv家族，原必要日门及Qwen/Hunyuan/Z.ai/MiMo历史目录只复用各自终态角色：不用于正面证据、不进入Books、不支撑无遗漏或性能/安全保证，隔离不计Coverage/Evidence通过或零事件。逐项链接/限制已落记录；恢复需具名精确v1原公告/可核首次正文或2025目录邻接，只重开真实归属日，不用catchup或重复接口。MSEB和Reward Features本轮机构事件已分别恢复，不再归此旧未知事件集合，Books进度仍按当前实际层分责。
-
-作者持有普通补正与报告同步0；Confessions Ch31两段由root整合，Mill非写入者实际POST通过。本次已同步正式§1/3/4/5，Mill已独立局部核同步并完成日级验收；作者未改共享Books、metadata或§6，不用整合通过代替整日报通过。
+- [Fantasy 2512.02278](https://arxiv.org/abs/2512.02278v1)/[Active Storage 2512.02646](https://arxiv.org/abs/2512.02646v1)：下界均Dec03 09:00BJT，上界分别Dec05 02:54:28/03:09:18，跨目标日。精确作者题名查询无dated正文；ScienceDirect为实际内容错误页，Crossref online缺失/printed2026-05/created Dec02不补AvailableOnline。各只保同一必要原公告/dated作者机构正文/原出版公开字段请求，到达只同family/真实日重开，不支持正面Evidence/Books/Coverage或无遗漏。旧81其余74窗前/5窗后资格已解决，不再整批unknown。
+- 新15日期跨界P：`2512.02044/02053/02056/02069/02076/03047/03056/03057/03082/03089/03097/03100/03109/03121/03125`。精确v1/原字段及窄贡献逐项列[canonical§12](../_sources/daily-20251204/REPAIR_20261113.md)，四批题名查询仅恢复Submitted、无日期作者页、后2026原稿或第三方日期。不能认Dec03或判零；各仅请求原个体公告/dated正文/实际重要release，不评分/正面Evidence/Books，不要求先全读Methods证明absence。MoDE/PAS原会议公开字段、CCD作者dated正文是具名替代。
+- Meta/Qwen/Hunyuan/Z.ai/MiMo历史目录缺段保§2有限停止与恢复条件，Seed非单调pinned首片不认证全历史。主题/标题检查不等所有历史批次恢复，原件到达只对应来源/时段重开，不无限扫历年或宣全网无遗漏。
+- 02022原2019研究、03079 paraphrase/WET两claimed core的原ACL July2025、两2511最终ID原事件窗前，不计Dec03新增。未审thesis其余章节不冒无贡献/全稿已审，具体新贡献/事件到达再定点恢复；45窗后只排除原arXiv v1事件，不断言全球没有更早作者稿，也不扩本次窗口。
+- RL-Struct/00360正式撤回与行政overlap的有效排除层复用，不用旧版/不评分/不Books；撤回不是访问故障，不重试11-13限制或接手他日研究。
 
 ## 6. 复核
 
-本轮复核者：Feynman，非本报告作者Carson。结论：通过，真实六部分DAY§28已保存并经root实际读回；完成态actualFINAL§29/root实际接纳§30已通过。新增MSEB日门/窄P§4/6、必要Source/5分/具体Ch66已有覆盖§8实际通过；Reward Features必要Source/5分/具体差额§9、逐字PRE§12、真实完整邻接/自身末注非writerPOST§13通过且root实际接纳释放，reader§18/root已实际回读最终行政note，当前无Books锁。旧34潜力/两W必要current§5–7、十四源实际范围与尾段§10–11/16及§26完整six顺读有效，不由单项或旧Mill DAY替代本轮DAY。
-
-新62有限对象全部拟P及安全/纠错/设计反侧/current域由§14–17/19–23实际校准，47P/8C/5O/1overlap/1W；§24–25实际核全部47必要日门有限终态/具名早稿权限。普通排除分层实际样本：00214语料/词序应用、00323模型榜单、00008轻设备分类、00262社会反应，另Prism00611/ART00617及具名DREAMer00005/Arcadia00076最小决定覆盖不同关闭理由；不因名称、缺代码、Books已覆盖或未知日删除潜力。CV其他十个明确领域应用/非模型机制题名止，未被全量AB独核；未读月目录next/all/其余title、普通全版本史和所有附件，不称全学科召回。SCALE Eq5/7与费用、Delta步长/PEFT表冲突、00069 cache/验收反侧、00219 train+dev/冻结prompt、01037 current删除guards人口等具名限制保在FIRST/独核必要域，不以AB同名授通用保证或倒填v1。下面Mill仅原窗口有效层，旧历史快照不代理本轮补查。
-
-§26真实完整six顺读与全部有效层由§28承接，实际回读01:52:40保存的§1/2 arxiv/5/6及RESUME4/DATE5/SOURCE5后DAY通过；本次仅同步已发生DAY§28/status完成/真实time，普通研究0，不重Source/47/Books。§28另实际143 unittest tests/OK，非本作者本次重跑；本次机器V3、旧window/fullrow/连续§4冻结、引用与限定cached+unstaged差额检查实跑结果保存于RESUME。机器不代语义DAY；该完成态actualFINAL§29/root接纳§30已真实保存，root已计64/132；仅行政同步后fresh已有Dec05，不重研究。
-
-复核者：Mill，agent ID `01a0fc18-6d14-7b60-9ba1-b6b579aaef3e`；非作者Gibbs，非Books拟写入者root。
-
+复核者：Ptolemy（01a1d4a5-d04d-7c52-bb2f-964ee2b6acc0），非writer Aristotle。
 结论：通过
 
-实际独立日级范围、原始访问与逐项差额见[本日复核](../_sources/daily-20251204/ROOT_ADMISSION_REVIEW.md)。核14源原始范围/有限停点；独立取得官方RSS758460 bytes并解析Confessions Dec3 10:00 GMT，独立Blog核心及晚于本窗v1必要Method/结果/反证支持窄机制，不反填首次公开。确定落窗分母1，Confessions证据判断通过；Books两段已落实并独立POST通过，作者正式报告同步也已实际核对。
+R23实际完整六部分DAY通过；本次据此保存完成态，完成稿自读QA后的实际FINAL只由同sole后到记录确认，不以本行预签。
 
-全部原21项精确v1题摘及具名TokenScale/FFTrainer/Gate-Norm三项独立校准，仍日期隔离；MSEB同身份有效核心复用，Reward Features March v1/版本表独立核去重，未知修订不当已审。安全核RL-Struct重大错误撤回、00017重复撤回；普通负侧分层核基金/Neptune/Chunking共3项。Architect/SemAgent关闭理由含糊，定点核心后发现局部验证与指标反例而重开，不把成熟组合当负面机制排除理由。普通无关题名与全版本史未全量复读。
+[本轮独核](../_sources/daily-20251204/REPAIR_REVIEW_20261113.md)R4核旧十四源真实入口/停止及旧Books有效层；R6逐项匹配81原JSON/官方v1并独立复算74窗前/5窗后/2跨界；R7核四主题首25的100/85、失败正控/未翻next、三新公开日及准入。R8–12核必要证据/路由与Flowchart完整中心NC；RESP完整PRE R11/R12、真实落盘完整肩/自身note实际POST R14/R16通过；FineGRAIN必要Source/中心差额及完整PRE R15、真实SAVE/完整自读/actual POST R18通过。旧Confessions/MSEB/RF的未变必要证据与真实POST复用，单项通过不代DAY。
 
-初审12项差额的历史记录保留在ROOT。本轮实际核TARGETED_REPAIR：九项漏记归并为八项窄potential与一项SIR科学应用关闭，Architect/SemAgent两项局部反证重开，十一项补正通过；未重复读取未变原文。34个arXiv潜在家族仍不授first-public或Evidence，不增加确定落窗分母1。
+所有新增拟P及强反侧均按具名小包独核，未知日期不授正式Evidence；R17–22收口全部27题摘/必要最小决定、85日期分流、当前说明与17外部日期保留。03063实际补§3–3.3后确认仅常规早/晚融合GCN与聚类正则组合，原按“两接口”给P的准备态已据新核心事实改C，不因领域、未知日期或工作量删P。普通排除独立样本：02024 RxBench、02079非学习拓扑、03122生物PDE、03091一般代数完整AB；题名止样本核薄膜02168/癌症02091/MRI02088/分子03127/天文03130/量子与Virasoro03171/03172。不是全85贡献全量核验，未翻分页/其余题名止全文/无关附件和实现未全读，未运行论文实验。新增正式三项及两实际Books差额必须完整独核，不以容易NC替未闭中心。
 
-root已实际在唯一owner TRAIN-RLHF Ch31 Solver/Auditor之后、learned reward公式之前写入两自然段。Mill非写入者重新独立访问官方Blog必要核心，实际对读新段、前后及Ch30更新表示/Ch32 token credit，POST通过：输出/reward信用分离不授共享参数隔离，诊断不授独立验收；不采用后来25%实现或安全保证。仅按授权更新该Review首bullet POST状态，不改机制正文。
-
-本轮定点核作者正式§1/3/4/5及WINDOW_REVIEW已同步整合、非写入者POST通过与普通0，6分和日期终态边界未变。仅按root本次授权修正§3 Ch31本地链接为普通.md并保留正文行号、§5 RL-Struct为已核撤回的排除终态；不重复未变原文，也不另留待root安全核查。普通差额0，日级语义复核通过。34个arXiv potential、MSEB/Reward Features未定事件及必要历史目录保持具体终态/定点重开，不授Coverage/Evidence、正面采用或无遗漏。完成态V3及链接/空白检查实际结果见本日ROOT记录。未改Books、共享state/monthindex或其他日期，未stage/commit/push。
+六部分在途稿V3校验与限定diff-check已实际通过，20处本地引用目标无缺，原小时窗/三完整行/整个启动§4含10-13补充逐字保护均实际核对；本次完成态写后再完整通读/复验，结果留canonical，机器不替语义复核。R23实际DAY覆盖全部六候选、分层排除样本、来源停止/日期保留和全部Books处置；root维护计数/State与最终机械QA，本writer不预增本日/自行换日。

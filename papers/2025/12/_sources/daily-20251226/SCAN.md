@@ -40,3 +40,19 @@ DeepMind page4最新December原文年度回顾12/23，仅既有事件汇总；Ge
 DeepMind正确/blog/page/4/二十四条Feb2026至Nov2025，December模型/研究切片原始字段Gemma Scope2 Dec19T12Z、Genesis Dec18T19Z、Flash Dec17T16Z、audio Dec12T17Z、AISI Dec11、UK Dec10、FACTS Dec9；GoogleResearch2025 Blog Dec18/Dec15至Nov12。AnthropicAlignment Blog Dec19 Bloom/Activation Oracles→Dec16 alignment-faking→Dec12 replication→Dec8 masking→November。仅撤销这三个实际恢复Blog部分的过宽隔离；Google publications个体首公开与AnthropicResearch主目录失败不被Blog升格为通过。
 
 ZaiResearch page2实际累计18且没有更多，补漏Dec21 GLM4.7/Dec8 AutoGLM/Dec7 GLM4.6V；release Dec22/Jan14另比。报告覆盖表已纠正。原SCAN相应Blog隔离/严格排序旧表述由本段覆盖，不重复失效接口或复制别日报结论。
+
+## 2026-11-21 补查：12 月 25 日北京时间的具名日期恢复
+
+以 12 月 25 日北京自然日补查，不改原 09:00 小时窗。源站 12 月 25 日美东的假日延期不是北京时间 25 日早先的公告；该早先批次仍按公告规则与具名登记恢复。[2025 专项排期](https://blog.arxiv.org/2025/11/21/temporary-changes-to-announcement-schedule-due-to-end-of-year-holidays-2025/)只给受影响提交范围与计划下界，不单独证明个体实际首公开。
+
+本轮将原 [ADMISSION](ADMISSION.md) 表格 36 个身份和已发现具名 UltraShape、AdvGame 做精确 DOI 复算，DataCite `client-id=arxiv.content`、`query=doi:(完整 DOI OR ...)`、`page[size]=10`，共八组（七组各 5、末组 3），每组一页、身份与请求全部相同。按常规日程的保守下界与正式登记，16 个公告可定北京时间 25 日、8 个定 29 日，14 个跨日。只处理公告归属，不以此确定准入或全球首发。
+
+- 可限本窗公告的 16 个身份：20806、20953、20957、20963、20967、21008、21017、21024、21185、21220、21250、21268、21276、21302、21326、21336。其中 [UltraShape](https://api.datacite.org/dois/10.48550/arxiv.2512.21185) v1 12-24 14:08:38 UTC，最早公告 12-25 01:00 UTC，登记 02:24:33 UTC；推理制品不同于本日论文。Meta 较后目录所列[同题论文](https://api.datacite.org/dois/10.48550/arxiv.2512.20806) v1 12-23 22:13:14 UTC，下界同 01:00 UTC，登记 02:15:41 UTC。后者只允许非操作性的防御评价和有效边界，不处理攻击工作流或复现。
+- 跨日集合中 `22208` 公告范围包含 25 日但不能限定；其余 13 个保守最早界更晚，不能截取为 25 日。跨日身份：21446、21487、21567、21571、21627、21651、21708、21714、21734、21757、22208、22280、22288、22322。
+- 正常公告批次的同主题查漏、当时作者文档及学校/厂商附加公开仍要分别核实。结果不把没确日的候选、原题摘、不同 versions 或同一家族后续制品混为一体；现有源缺段仍保留。
+
+该段仅记录作者恢复可复查的日期输入，未写报告结论或 Books，尚无本轮日级独立验收。
+
+### 目标日精确登记的四组主题补检
+
+实际以 `client-id=arxiv.content`、`registered:[2025-12-24T16:00:00Z TO 2025-12-25T15:59:59.999Z]`、标题分组、`page[size]=250` 搜索：模型（language model、LLM、Transformer、mixture of experts、foundation model、diffusion、flow matching、state space model）82；系统（GPU、LLM serving、inference engine、kernel fusion、parallel training、KV cache、speculative decoding、checkpointing、tensor parallel、attention kernel）0；Agent（语言 Agent、Agentic、tools、RAG 和 memory）12；多模态（vision language、VLM、world model、VLA 相关全称、text-to-motion/video、multimodal foundation 与 video diffusion）13。非空组各一页、无下一页；跨组 94 个不同身份，82 个标有来源清单关注的分类。题名匹配与登记范围仍只是发现；系统组空不授全系统覆盖、晚登记不由该查询排除。关联条目须在官方原件完成准入，继续用当日相关分类标题与具名一手发布补检。

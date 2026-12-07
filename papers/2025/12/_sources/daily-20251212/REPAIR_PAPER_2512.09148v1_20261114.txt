@@ -1,0 +1,398 @@
+Detecting Hallucinations in Graph Retrieval-Augmented Generation via Attention Patterns and Semantic Alignment Skip to main content Report GitHub Issue × Title: 
+Content selection saved. Describe the issue below: 
+Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme Abstract 1 Introduction 2 Related Work 2.1 Hallucination in Transformer-Based Language Models 2.2 Limitations of Subgraph Linearization in GraphRAG 2.3 Hallucination Detection via Mechanistic Interpretability 3 Problem Setup and Research Questions 3.1 Task Definition 3.2 Research Questions 4 Interpretability Metrics 4.1 Path Reliance Degree (PRD) Shortest path tokens. Formulation. Interpretation. 4.2 Semantic Alignment Score (SAS) Target expansion set (TES) Token–triple similarity. Sentence-level score. Interpretation. 5 Experimental Setup Task and Dataset. Subgraph Pruning and Expansion. Model and Prompting Strategy. Hallucination Labeling. 6 RQ1: Empirical Analysis of PRD and SAS 6.1 Distributional Differences and Statistical Significance 6.2 Joint Feature Behavior and Complementarity 6.3 Quadrant-Based Case Study of Hallucination Patterns 7 RQ2: Building a Lightweight Hallucination Detector 7.1 Detector Design and Evaluation Setup Data and Classifier. Feature set. Baselines 7.2 Results and Analysis 7.3 Feature Ablation Study 8 Limitations and Future Work 9 Conclusion References A Subgraph Preprocessing Details A.1 Subgraph Pruning Algorithm A.2 Scoring Example A.3 Implementation Notes B Baseline Method Implementation Details B.1 Model-Internal Confidence Metrics B.1.1 Perplexity B.1.2 Token Confidence B.1.3 Maximum Token Probability B.2 Semantic Consistency Measures B.2.1 BERTScore B.2.2 Embedding Divergence B.2.3 NLI Contradiction Detection B.3 Hyperparameter Settings B.3.1 Model Configuration B.3.2 Processing Parameters B.3.3 Classification Settings License: arXiv.org perpetual non-exclusive license arXiv:2512.09148v1 [cs.CL] 09 Dec 2025 
+Detecting Hallucinations in Graph Retrieval-Augmented Generation via Attention Patterns and Semantic Alignment 
+Shanghao Li 1 Jinda Han 2 Yibo Wang 1 Yuanjie Zhu 1 Zihe Song 1 Langzhou He 1 Kenan Kamel A Alghythee 1 Philip S. Yu 1 1 University of Illinois Chicago 2 University of Illinois Urbana-Champaign sli261@uic.edu , psyu@uic.edu Abstract 
+Graph-based Retrieval-Augmented Generation (GraphRAG) enhances Large Language Models (LLMs) by incorporating external knowledge from linearized subgraphs retrieved from knowledge graphs.
+However, LLMs struggle to interpret the relational and topological information in these inputs, resulting in hallucinations that are inconsistent with the retrieved knowledge.
+To analyze how LLMs attend to and retain structured knowledge during generation, we propose two lightweight interpretability metrics: Path Reliance Degree (PRD), which measures over-reliance on shortest-path triples, and Semantic Alignment Score (SAS), which assesses how well the model’s internal representations align with the retrieved knowledge.
+Through empirical analysis on a knowledge-based QA task, we identify failure patterns associated with over-reliance on salient paths and weak semantic grounding, as indicated by high PRD and low SAS scores. We further develop a lightweight post-hoc hallucination detector, Graph Grounding and Alignment (GGA), which outperforms strong semantic and confidence-based baselines across AUC and F1.
+By grounding hallucination analysis in mechanistic interpretability, our work offers insights into how structural limitations in LLMs contribute to hallucinations, informing the design of more reliable GraphRAG systems in the future. 
+1 Introduction 
+Large Language Models (LLMs) have shown strong performance in question answering and language generation.
+However, their reliance on parametric memory can lead to hallucinations, where the model produces fluent responses that contradict or lack support from factual knowledge [ 1 ] .
+Retrieval-Augmented Generation (RAG) methods address this limitation by retrieving relevant external knowledge to ground LLM responses in factual context [ 2 , 3 ] .
+Graph-based RAG (GraphRAG) extends traditional RAG by retrieving structured subgraphs composed of entity–relation triples from a knowledge graph, rather than relying on unstructured text passages [ 4 , 5 ] .
+It improves reasoning by modeling entity relationships through structured subgraphs, making it more effective than RAG at handling multi-hop questions and aggregating information across noisy or distributed sources [ 6 , 7 ] . 
+GraphRAG operates in two stages: subgraph retrieval from a knowledge graph, followed by subgraph linearization and answer generation using a language model [ 8 ] .
+A unique challenge of GraphRAG arises in the subgraph linearization and answer generation stage: the system must convert retrieved graphs into sequences compatible with LLMs, and then rely on the models to interpret and ground this representation.
+To make graph-structured information more accessible to LLMs, prior work has explored various linearization strategies (e.g., adjacency lists, edge-centric formats, triple-based representations) .
+Despite these efforts, LLMs still struggle to effectively leverage linearized graph inputs [ 9 ] , due to inherent architectural limitations of the Transformer, which lacks an inductive bias toward relational and topological structures.
+These limitations have been shown to contribute to hallucinations in GraphRAG outputs [ 10 ] (see Fig. 1 ). 
+Figure 1: Hallucinations in GraphRAG during Knowledge Base Question Answering (KBQA). 
+To better understand how this limitation contributes to hallucinations in GraphRAG, we examine the model’s internal processing mechanisms and identify two core challenges related to the attention and feed-forward networks (FFNs) components (See Fig. 2 )
+First, LLMs often exhibit limited coverage when processing graph-based knowledge. Even when a complete reasoning path is present, attention tends to concentrate on salient or frequently seen triples, neglecting other relevant facts [ 10 ] . This shortcut behavior compromises deep reasoning and increases the risk of incomplete or hallucinated answers.
+Second, external knowledge remains fragile during the decoding process. Unlike natural language passages that convey information through rich context, semantic flow and contextual redundancy, linearized subgraphs, typically represented as discrete triples (e.g.,“Einstein, played_instrument, violin”), encode isolated facts with limited coherence or background support. This sparsity hinders the model’s ability to build robust semantic representations in the feed-forward layers, making it more reliant on parametric memory and thus more prone to hallucination [ 11 ] . 
+Figure 2: The model over-focuses on shortest paths in the knowledge graph, neglecting relevant context triples (Challenge 1), and the feed-forward layers drift away from retrieved knowledge, relying instead on parametric memory (Challenge 2), leading to hallucinated outputs even when accurate subgraph information is available. 
+While recent work has proposed new GraphRAG frameworks to enhance performance, a more fundamental question remains underexplored: Why do hallucinations persist even when structured knowledge is retrieved and provided to the model? Rather than designing a new GraphRAG architecture, this work aims to understand and detect hallucinations by analyzing how LLMs internally process linearized subgraphs.
+To this end, we introduce two lightweight interpretability metrics:
+(1) Path Reliance Degree (PRD) , which quantifies whether the model disproportionately concentrates attention on shortest-path triples during answer generation, potentially neglecting other relevant information in the linearized subgraph;
+(2) Semantic Alignment Score (SAS) , which complements PRD by measuring the degree to which the model’s internal token representations align with the retrieved knowledge triples, thereby capturing failures in semantic grounding. 
+Through empirical analysis on a knowledge-based question answering (KBQA) dataset, we find that hallucinations are strongly associated with weak semantic grounding, as indicated by low SAS scores. They are further exacerbated when the model either disproportionately concentrates attention on the shortest reasoning path (high PRD), or distributes attention more broadly without successfully grounding the retrieved knowledge.
+Based on these findings, we train a lightweight hallucination detector that uses PRD, SAS, and a small set of surface-level features (e.g., unique word ratio, and punctuation counts), which complement internal signals by capturing shallow patterns often associated with hallucinated responses.
+Despite its simplicity, the detector achieves strong AUC and F1 performance across two LLMs, outperforming a range of confidence-based and semantic consistency baselines without requiring any labeled answers or model modifications.
+By grounding hallucination analysis in mechanistic interpretability [ 12 ] , our work provides both fundamental insights into LLM limitations with structured knowledge and practical tools for building more reliable GraphRAG systems. 
+2 Related Work 
+2.1 Hallucination in Transformer-Based Language Models 
+We focus on decoder-only Transformer architectures, which underlie most state-of-the-art large language models (LLMs) [ 13 ] .
+Each layer in such models consists of a masked multi-head self-attention mechanism (Attention Heads), allowing each token to attend to previous tokens, and a feed-forward network (FFN), which applies non-linear transformations independently to each token.
+These components contribute differently to knowledge integration during generation.
+Copy heads, a subset of attention heads, inject contextual information directly into the residual stream, helping to preserve and propagate local context across the sequence [ 14 ] .
+FFNs, in contrast, are central to parametric knowledge use in LLMs: they associate frequently observed lexical or semantic input patterns, such as common phrases or topics, with predictive token distributions based on pretraining memory [ 15 ] .
+Because all input tokens are embedded into a flat sequence and processed uniformly, the model lacks explicit awareness of token origin or structural roles.
+As a result, it relies entirely on attention mechanisms to identify relevant context.
+This limitation reduces the model’s ability to utilize structured inputs such as retrieved graphs and increases the likelihood of hallucinations, where generation is driven more by internal associations than grounded structure. 
+2.2 Limitations of Subgraph Linearization in GraphRAG 
+Recent studies show that LLMs struggle to effectively leverage graph-structured information when it is provided in prompt form.
+Although such information can be linearized into prompts, models often rely on token-level semantic associations rather than relational structure.
+Experiments reveal that they fail to consistently exploit topological features, such as node adjacency or multi-hop dependencies, even when such structure is explicitly encoded in the input [ 16 ] .
+Even with more sophisticated linearization strategies, such as path enumeration, which explicitly lists reasoning paths or traversal-based methods (e.g., breadth-first search), LLMs still struggle to reconstruct global topology and perform multi-hop reasoning effectively [ 9 ] . 
+While linearizing the retrieved subgraph into a flat text sequence is the dominant approach in GraphRAG [ 17 ] , prior studies have shown that language models often struggle to effectively utilize such inputs, as they tend to overlook relational and topological information. However, existing work rarely examines how this limitation contributes to hallucination. We address this gap by proposing two lightweight interpretability metrics that reveal how LLMs attend to and retain structured subgraph information during generation. 
+2.3 Hallucination Detection via Mechanistic Interpretability 
+While RAG systems aim to reduce hallucinations by grounding LLMs in external knowledge, hallucinations still persist.
+Recent studies have explored internal mechanisms of LLMs to explain when and why hallucinations occur.
+ReDeeP [ 18 ] investigates hallucinations from a mechanistic interpretability perspective, showing that attention heads primarily process external context while FFNs encode parametric memory—knowledge encoded in the model weights from pretraining. Their findings suggest that hallucinations often arise when models over-rely on parametric memory encoded in FFNs, especially when attention heads fail to effectively incorporate external context. SEReDeEP [ 19 ] builds on this by introducing semantic entropy to measure model uncertainty and representation drift. It finds that hallucinations often stem not from retrieval failure, where the internal token representations diverge from the semantics encoded in the retrieved knowledge. 
+These studies highlight the value of mechanistic interpretability for understanding hallucinations. However, they primarily focus on text-based RAG and overlook how models process structured graph inputs. We extend this line of work by proposing two lightweight interpretability metrics—PRD and SAS—to examine attention concentration and semantic alignment in GraphRAG settings.
+While these methods offer insights into hallucinations in flat, text-based retrieval, they do not address the structural complexity introduced by graph-formatted inputs.
+We close this gap by applying interpretability tools to GraphRAG, where hallucinations may result not only from content drift, but also from a failure to preserve graph topology in attention and representation. 
+3 Problem Setup and Research Questions 
+3.1 Task Definition 
+We study hallucinations in graph-based retrieval-augmented generation (GraphRAG) for knowledge-based question answering (KBQA). In this setting, the model receives: 
+• 
+a natural language question q q ; 
+• 
+a subgraph G = { ( h i , r i , t i ) } i = 1 N G=\{(h_{i},r_{i},t_{i})\}_{i=1}^{N} composed of entity–relation triples retrieved from a knowledge graph. 
+The objective is to generate a textual answer a ^ \hat{a} that correctly answers q q using information from G G . To make the subgraph compatible with large language models (LLMs), we linearize G G into a flat sequence of text-formatted triples using a traversal-based serialization strategy [ 9 ] . These triples are then incorporated into a fixed prompt template alongside the question [ 20 , 13 ] . We adopt SQuAD-style evaluation [ 21 ] to label model outputs as either hallucinated or truthful, which serves as the basis for our further analysis. 
+While prior work often treats hallucination as a black-box output error, we instead seek to understand how internal behaviors contribute to it. Inspired by recent work that quantitatively measures LLMs’ internal processing dynamics [ 22 , 23 , 18 , 24 , 25 ] , we introduce two complementary interpretability metrics to probe the model’s internal behavior.
+We focus on KBQA tasks where subgraphs contain clearly defined reasoning paths and ground-truth knowledge, enabling precise measurement of model behavior. 
+3.2 Research Questions 
+This paper explores a fundamental question in knowledge-grounded generation: why do LLMs hallucinate even when provided with relevant structured knowledge? By examining internal model behaviors—specifically attention patterns and feed-forward network (FFN) activations—we aim to uncover the mechanistic basis of hallucination behavior in GraphRAG and to develop lightweight, interpretable detection methods. This controlled experimental setting allows us to establish clear relationships between internal processing patterns and output reliability. We focus on the following research questions: 
+• 
+RQ1 (Mechanistic Analysis): How do the proposed metrics, PRD and SAS, correlate with the presence of hallucinations? We examine whether PRD and SAS capture distinct internal failure modes that reliably differentiate truthful output from hallucinated ones. 
+• 
+RQ2 (Hallucination Detection): Can PRD and SAS support effective hallucination detection? We train and evaluate a lightweight detector using PRD and SAS, demonstrating that it outperforms interpretable baselines based on model confidence and semantic consistency. 
+4 Interpretability Metrics 
+4.1 Path Reliance Degree (PRD) 
+Inspired by the findings of deceptive semantic shortcuts [ 22 ] , we propose the Path Reliance Degree (PRD) to quantify how strongly a model concentrates attention on a single reasoning path during answer generation .
+Deceptive semantic shortcuts refer to instances where hallucinations occur despite the availability of the complete gold reasoning chain. This happens when large language models focus on familiar or statistically salient parts of the input, such as frequently seen entities or relations, instead of reasoning through the entire chain. As a result, the model may rely on partial or superficial cues, skipping essential reasoning steps. This often leads to responses that are fluent in form but inaccurate in fact.
+To capture this behavior, PRD measures the difference in attention allocated to shortest path tokens versus all other tokens during answer decoding. A disproportionately high PRD suggests that the model may be over-relying on a shortcut-like paths rather than engaging in robust, distributed reasoning, thereby indicating an increased risk of hallucination. 
+Shortest path tokens. 
+We extract shortest path triples as all KG triples lying on the shortest paths that connect question-side entities to answer-side entities.
+After linearization, each sub-token representing the head, relation, or tail of a shortest path triple is included in the shortest path position set S S ; its complement is denoted a S ¯ \bar{S} .
+These tokens represent the minimal path connecting the question to the answer. 
+Formulation. 
+Let A = { a 1 , … , a n } A=\{a_{1},\dots,a_{n}\} denote the positions of answer tokens—concretely, the tokens that appear after the special prefix “ ans: ” in the decoder output.
+For each decoder layer l ∈ [ 1 , L ] l\in[1,L] and attention head h ∈ [ 1 , H ] h\in[1,H] , let a l , h , i , j a_{l,h,i,j} be the raw attention score from answer position i ∈ A i\!\in\!A to source position j j .
+We normalize with a softmax 
+α l , h , i , j = exp ⁡ ( a l , h , i , j ) ∑ k exp ⁡ ( a l , h , i , k ) . \alpha_{l,h,i,j}\;=\;\frac{\exp(a_{l,h,i,j})}{\sum_{k}\exp(a_{l,h,i,k})}. 
+The attention mass flowing from ( l , h , i ) (l,h,i) to the shortest path and to non-path tokens is 
+α l , h , i , S = ∑ j ∈ S α l , h , i , j , α l , h , i , S ¯ = ∑ j ∈ S ¯ α l , h , i , j . \alpha_{l,h,i,S}=\sum_{j\in S}\alpha_{l,h,i,j},\qquad\alpha_{l,h,i,\bar{S}}=\sum_{j\in\bar{S}}\alpha_{l,h,i,j}. 
+Averaging their difference yields 
+PRD = 1 L ​ H ​ | A | ​ ∑ l = 1 L ∑ h = 1 H ∑ i ∈ A ( α l , h , i , S − α l , h , i , S ¯ ) . \text{PRD}\;=\;\frac{1}{L\,H\,|A|}\sum_{l=1}^{L}\sum_{h=1}^{H}\sum_{i\in A}\bigl(\alpha_{l,h,i,S}-\alpha_{l,h,i,\bar{S}}\bigr). 
+Since each α l , h , i , S \alpha_{l,h,i,S} within the range [ 0 , 1 ] [0,1] , PRD is theoretically bounded in [ − 1 , 1 ] [-1,1] . 
+Interpretation. 
+A high PRD indicates that, on average, the decoder assigns a disproportionately large share of attention to shortest path tokens, evidencing path over-reliance .
+Our empirical experiments show that such rigid focus frequently co-occurs with hallucinations.
+Conversely, a low (or negative) PRD signifies a more distributed allocation of attention across both path and non-path evidence, aligning with flexible semantic reasoning and greater factual accuracy. 
+4.2 Semantic Alignment Score (SAS) 
+While PRD captures the model’s attentional concentration on shortest paths, it does not indicate whether the semantic content of the attended tokens is effectively encoded into the model’s internal representations. Prior research has shown that even when attention is directed toward relevant inputs, the feed-forward layers may still fail to integrate this information into the final representations used for generation [ 18 ] . To address this, we introduce the Semantic Alignment Score (SAS), inspired by retrieval matching methods that compare query and document embeddings [ 26 , 27 ] . Rather than evaluating relevance at the input level, SAS measures the fidelity of knowledge integration by computing the similarity between the model’s internal token-level answer representations and embeddings of the retrieved knowledge. This allows us to assess whether the generated content is semantically grounded in the provided subgraph. 
+Target expansion set (TES) 
+Starting from the shortest path triples, we expand by selecting neighboring triples that connect to any entity on the path, filtered by semantic relevance criteria based on relation type filtering and connectivity constraints to retain the most informative candidates, yielding the Target Expansion Set TES ​ ( q ) \text{TES}(q) . This expansion enriches semantic content—since shortest path triples are often too sparse for robust embedding comparison—while preserving the essential reasoning structure. 
+Token–triple similarity. 
+For every answer token y t y_{t} , we obtain its hidden vector 𝐡 t \mathbf{h}_{t} from a top transformer layer just before the final output
+projection, chosen to preserve semantic information while avoiding distortion from generation-specific transformations. Each triple T i = ( h i , r i , t i ) ∈ TES ​ ( q ) T_{i}=(h_{i},r_{i},t_{i})\in\text{TES}(q) is linearized as “ h_i r_i t_i ” and encoded by the same language model (LM); we compute the masked mean of its hidden states to obtain the embedding 𝐠 i \mathbf{g}_{i} , where masking excludes padding tokens from the averaging operation. After ℓ 2 \ell_{2} normalization, we define: 
+SAS ​ ( y t ) = max T i ∈ TES ​ ( q ) ⁡ cos ⁡ ( 𝐡 t , 𝐠 i ) \text{SAS}(y_{t})=\max_{T_{i}\in\text{TES}(q)}\cos\left(\mathbf{h}_{t},\,\mathbf{g}_{i}\right) 
+Sentence-level score. 
+The overall score averages across answer tokens: 
+SAS = 1 T ​ ∑ t = 1 T SAS ​ ( y t ) . \text{SAS}\;=\;\frac{1}{T}\sum_{t=1}^{T}\text{SAS}(y_{t}). 
+More formally, let 𝐡 t ( l ) ∈ ℝ d \mathbf{h}_{t}^{(l)}\in\mathbb{R}^{d} denote the d d -dimensional hidden representation of answer token y t y_{t} at layer l l , and let 𝐠 i ( l ) ∈ ℝ d \mathbf{g}_{i}^{(l)}\in\mathbb{R}^{d} be the corresponding encoding of triple T i T_{i} . After ℓ 2 \ell_{2} normalization: 
+SAS ​ ( y t ) = max T i ∈ TES ​ ( q ) ⁡ 𝐡 t ( l ) ⋅ 𝐠 i ( l ) ‖ 𝐡 t ( l ) ‖ ​ ‖ 𝐠 i ( l ) ‖ \text{SAS}(y_{t})=\max_{T_{i}\in\text{TES}(q)}\frac{\mathbf{h}_{t}^{(l)}\cdot\mathbf{g}_{i}^{(l)}}{\|\mathbf{h}_{t}^{(l)}\|\|\mathbf{g}_{i}^{(l)}\|} 
+Since cosine similarity is bounded in [ − 1 , 1 ] [-1,1] and we take the maximum over a finite set, SAS is theoretically bounded: SAS ∈ [ − 1 , 1 ] \text{SAS}\in[-1,1] . However, in practice we constrain SAS to [ 0 , 1 ] [0,1] to focus on positive semantic alignment, where values closer to 1 indicate stronger grounding in the target knowledge. 
+Interpretation. 
+A larger value indicates stronger semantic grounding in the retrieved subgraph; a smaller value suggests possible drift toward parametric memory and, therefore, higher hallucination risk. 
+5 Experimental Setup 
+Task and Dataset. 
+We evaluate on MetaQA-1hop [ 28 ] , a knowledge graph QA benchmark in the movie domain with 96,106 training, 9,992 development, and 9,947 test questions.
+Each question requires single-hop reasoning, providing a controlled setting for mechanistic analysis where we can precisely define reasoning paths and measure attention allocation.
+Following established practice in mechanistic analysis [ 18 , 19 ] , we use pre-retrieved subgraphs to isolate knowledge processing from retrieval effects.
+We build on the processed dataset from He et al. [29] with high-quality subgraphs from GraftNet-style pipelines [ 30 ] , which we sequence prune based on shortest paths and target expansion sets to create subgraphs of appropriate length for LLM reasoning.
+This setup ensures that observed hallucinations reflect how LLMs process structured knowledge independent of retrieval quality variations.
+For RQ1 empirical analysis, we use 5,000 examples from the development set to examine correlations between PRD, SAS, and hallucination patterns. For RQ2 detector training, we use 37.5k training examples (split into 80% training and 20% validation) and evaluate on the full test set. This controlled setup allows us to focus specifically on how LLMs process structured knowledge, independent of retrieval quality variations. 
+Subgraph Pruning and Expansion. 
+To prepare model inputs and analyze grounding behavior, we preprocess the subgraph of each question G G using a two-step method.
+First, we apply shortest-path pruning to collect all triples on the shortest paths between gold answer entities and question entities. These triples form the essential reasoning backbone and are guaranteed inclusion in the final subgraph.
+Second, we construct a Target Expansion Set (TES) by scoring neighboring triples based on their connectivity to: path entities (3 points), question entities (2 points), and answer entities (2 points). We rank all candidate triples by these connectivity scores.
+Finally, we assemble the pruned subgraph by: (1) including all shortest path triples without truncation, then (2) adding the highest-scoring TES triples in rank order until reaching a total of K K triples.
+This approach balances essential reasoning chains with relevant context for semantic alignment analysis. For MetaQA-1hop, we set K = 20 K=20 triples, which provides sufficient context while remaining within typical LLM input length constraints. (see appendix A.1 for full pruning process). 
+Model and Prompting Strategy. 
+We use frozen decoder-only language models as base generators: Llama-2-7b-chat-hf [ 31 ] for our empirical analysis and both Llama-2-7b-chat-hf and Qwen2.5-7B-Instruct [ 32 ] for the building the GGA hallucination detector.
+For each question, we serialize the pruned subgraph into subject–predicate–object triples (e.g., “Conspiracy release_year 2001”) and insert them into a fixed prompt template, followed by the natural language question.
+The prompt instructs the model to return only answer entities prefixed with “ans:” without explanations or reasoning (As shown in Figure 3 ). 
+Figure 3: Prompt template for GraphRAG question answering showing linearized knowledge graph triples and answer format requirements. 
+Hallucination Labeling. 
+We adopt SQuAD evaluation metrics [ 21 ] for hallucination detection, providing more nuanced assessment than simple exact matching alone.
+Following standard practice in reading comprehension, we extract and normalize answer entities from model outputs using pattern-based cleaning (removing articles, punctuation, and descriptive patterns), then apply both Exact Match (EM) and token-overlap-based F1 evaluation against gold answers.
+A generation is labeled as truthful if it achieves either exact match or sufficient token overlap ( F ​ 1 ≥ 0.3 F1\geq 0.3 ), accounting for formatting differences and partial correctness in natural language generation. This refined binary labeling enables accurate analysis of internal model behavior through our interpretability metrics. 
+6 RQ1: Empirical Analysis of PRD and SAS 
+To answer RQ1, in this section, we conduct three analyses on 5,000 GraphRAG-generated responses to understand how PRD and SAS relate to hallucination in GraphRAG outputs: (1) we compare the distributions of PRD and SAS between hallucinated and truthful responses and assess statistical significance; (2) we examine their joint behavior and correlation to evaluate their complementarity; and (3) we perform a quadrant-based case study to explore hallucination patterns under different PRD–SAS combinations. 
+6.1 Distributional Differences and Statistical Significance 
+We compare the distributions of PRD and SAS between hallucinated and truthful outputs. As shown in Fig. 4 , both metrics exhibit statistically significant differences across the two classes. 
+Figure 4: Box plots of PRD and SAS scores for hallucinated vs. truthful responses. Hallucinated answers show higher PRD and lower SAS, indicating stronger shortest path reliance and weaker semantic grounding. 
+Two-sample t-tests reveal statistically significant differences between hallucinated and truthful responses, with t ⁡ ( 4998 ) = − 3.31 t(4998)=-3.31 , p = 9.48 × 10 − 4 p=9.48\times 10^{-4} for PRD and t ⁡ ( 4998 ) = 10.96 t(4998)=10.96 , p = 1.23 × 10 − 27 p=1.23\times 10^{-27} for SAS. The effect size is small for PRD ( d = − 0.18 d=-0.18 ) and moderate for SAS ( d = 0.60 d=0.60 ). These results suggest that hallucinated responses tend to exhibit weaker semantic grounding (lower SAS) and slightly greater reliance on shortest-path triples (higher PRD). 
+6.2 Joint Feature Behavior and Complementarity 
+We further examine the joint distribution and correlation of PRD and SAS (Fig. 5 ). The two signals are weakly correlated ( r = − 0.26 r=-0.26 ), and each aligns differently with hallucination labels (PRD–Label: r = − 0.047 r=-0.047 , SAS–Label: r = 0.15 r=0.15 ), indicating complementary contributions. Truthful responses tend to lie in the upper-left region (low PRD, high SAS), while hallucinated ones are more dispersed. 
+Figure 5: Feature space and correlation. ( Left ) Scatter plot of TUS vs. SAS shows overlapping but distinguishable clusters. ( Right ) Correlation matrix shows weak dependencies between features and label, suggesting complementary information. 
+Both PRD and SAS exhibit statistically significant differences between hallucinated and truthful responses, with effect sizes indicating a moderate (SAS) and small (PRD) association. Their low Pearson correlation ( r = − 0.26 r=-0.26 ) suggests that they capture distinct aspects of model behavior, making them promising complementary features for downstream hallucination detection models. 
+6.3 Quadrant-Based Case Study of Hallucination Patterns 
+To examine how the interaction between PRD and SAS influences hallucination risk, we conduct a quadrant-based analysis. We partition all model outputs into four quadrants based on the median PRD (0.727) and SAS (0.374) values to ensure a balanced distribution: 
+• 
+Q1 (High PRD, High SAS) : The model heavily relies on the shortest reasoning paths while maintaining semantic alignment. 
+• 
+Q2 (Low PRD, High SAS) : Ideal case: low path dependence with strong semantic grounding. 
+• 
+Q3 (Low PRD, Low SAS) : The model avoids over reliance on shortest paths, but its broad attention lacks effective semantic grounding. 
+• 
+Q4 (High PRD, Low SAS) : Reasoning is shortest path focused and semantically ungrounded. 
+We visualize this in Fig. 6 and summarize hallucination rates and average metric values in Table 1 . 
+Figure 6: Hallucination Analysis via PRD × SAS Quadrant Classification. Each point represents a model output. Hallucinated answers are marked with “×”. 
+Table 1: Quadrant-level hallucination rate and average PRD/SAS values. Q3 (low focus, low grounding) shows the highest hallucination rate. 
+Quadrant Hall. PRD SAS 
+Q1: High PRD, High SAS 9.5% 0.752 0.421 
+Q2: Low PRD, High SAS 5.0% 0.701 0.452 
+Q3: Low PRD, Low SAS 22.2% 0.707 0.340 
+Q4: High PRD, Low SAS 10.9% 0.754 0.344 
+Interestingly, Q3 (low PRD, low SAS) exhibits the highest hallucination rate (22.2%), even surpassing Q4 (high PRD, low SAS) at 10.9%. This counterintuitive finding suggests that distributed attention without semantic grounding is more detrimental than focused attention without grounding. When the model attends broadly across the subgraph but fails to semantically integrate the retrieved information, it may rely on scattered and weakly grounded signals, leading to an even higher risk of hallucination than simple over-reliance on shortest paths. 
+7 RQ2: Building a Lightweight Hallucination Detector 
+7.1 Detector Design and Evaluation Setup 
+Data and Classifier. 
+For detector training, we sample 37.5k examples from the MetaQA-1hop training set, splitting them into 80% training and 20% validation.
+We generate answers using frozen LLMs, compute PRD and SAS scores, and apply SQuAD-style exact match to obtain hallucination labels.
+We use XGBoost as our classifier since gradient-boosted trees natively model non-linear feature interactions, handle class imbalance via scale_pos_weight , and remain interpretable through feature importance scores. 
+Feature set. 
+PRD and SAS are our primary mechanism-level features: they capture when the LLM’s attention collapses onto a shortest reasoning path or when its hidden representations drift away from the retrieved graph.
+In addition to these internal reasoning failures, hallucinations often manifest through surface-level textual anomalies.
+Prior work has shown that hallucinated responses often exhibit distinctive patterns [ 11 ] , such as abnormal length, excessive repetition, or formatting inconsistencies. 
+To capture these signals without increasing model complexity, we include six lightweight surface cues : output length, repetition ratio, average word length, unique-word ratio, an ans: prefix flag, and counts of commas and question marks.
+These statistics are inexpensive to compute, correlate with hallucination risk [ 33 ] , and remain fully interpretable.
+Together with PRD and SAS, they provide both an internal view of model behavior and an external view of output characteristics, improving detection robustness while keeping the feature set compact and transparent. 
+Baselines 
+We select baseline methods based on two criteria: (1) demonstrated effectiveness in RAG settings and (2) interpretability for fair comparison with our mechanistic approach.
+We evaluate against six widely adopted hallucination detection methods from prior research, falling into two categories: model-internal confidence signals and semantic consistency measures (See Appendix B for implementation details). 
+(1) Model-internal confidence metrics exploit the language model’s internal uncertainty signals to detect hallucination.
+This includes perplexity , which measures sequence-level likelihood by computing the exponential of cross-entropy loss; token confidence , which averages the prediction probabilities across all generated tokens; and maximum token probability , which captures the model’s highest confidence prediction within the response. 
+(2) Semantic consistency measures assess the alignment between generated answers and reference knowledge through complementary semantic perspectives. BERTScore computes contextualized embedding similarity between predicted and gold answers using pre-trained RoBERTa representations [ 34 ] . Embedding divergence quantifies semantic drift by measuring distributional differences in high-dimensional embedding spaces between generated responses and ground truth, using Jensen-Shannon divergence to compare the probability distributions derived from contextualized embeddings. NLI contradiction detection frames hallucination as logical inconsistency [ 35 ] , employing natural language inference models to identify contradictions between predictions and reference answers. 
+7.2 Results and Analysis 
+Table 2 compares our method (GGA: PRD + SAS) against six hallucination detection baselines across two different LLMs.
+Our method consistently outperforms all baselines in terms of AUC and macro-average F1 score, while offering the unique advantage of explaining not only whether but also why responses are likely to be hallucinated.
+We report F1 scores both for the hallucinated class (class 1) and macro-averaged across both classes (macro avg), where macro avg computes the unweighted mean of F1 scores across classes to account for class imbalance. For precision and recall, we focus on the hallucination class (class 1), which is most relevant to the task. 
+Our method consistently outperforms all baselines in terms of AUC and macro-average F1 score. We report F1 scores both for the hallucinated class (class 1) and macro-averaged across both classes (macro avg), where macro avg computes the unweighted mean of F1 scores across classes to account for class imbalance. For precision and recall, we focus on the hallucination class (class 1), which is most relevant to the task. 
+GGA achieves an AUC of 0.8341 , a class-1 F1 of 0.5390 , and a macro F1 of 0.7524 on LLaMA2-7B , substantially outperforming the strongest semantic baseline, Embedding Divergence (AUC: 0.6914 , class-1 F1: 0.2955, macro F1: 0.5094 ).
+Similarly, on Qwen2.5-7B , GGA achieves an AUC of 0.8528 , a class-1 F1 of 0.4606 , and a macro F1 of 0.7083 , again outperforming the best-performing baseline, NLI Contradiction (AUC: 0.5044 , class-1 F1: 0.1150, macro F1: 0.2625). 
+Notably, while some baseline methods such as Perplexity and BERTScore achieve high recall (e.g., 0.9310 and 0.9355 on LLaMA2-7B and Qwen2.5-7B , respectively), they suffer from low precision (Perplexity: 0.1484 on LLaMA2-7B ; BERTScore: 0.0602 on Qwen2.5-7B ), leading to poor class-1 F1 scores (Perplexity: 0.2560; BERTScore: 0.1115) and indicating a tendency to over-predict hallucinations.
+In contrast, our method maintains a better balance between precision and recall (e.g., precision: 0.5632 , recall: 0.5168 on LLaMA2-7B ), while offering clear interpretability that explains why hallucinations occur via attention allocation (PRD) and token-level semantic grounding (SAS). 
+Table 2: Performance comparisons between our proposed method (GGA: PRD + SAS) and baseline hallucination detectors across two LLMs, grouped by feature category. The boldface represents the best performance, and the underline represents the second-best. 
+LLM Category Method AUC 
+F1 
+(class 1) 
+F1 
+(macro avg) 
+Precision 
+(class 1) 
+Recall 
+(class 1) 
+LLaMA2-7B Model-Internal Confidence Perplexity 0.4578 0.2560 0.2126 0.1484 0.9310 
+Token confidence 0.5020 0.2020 0.4529 0.1324 0.4249 
+Max token probability 0.5000 0.2960 0.4478 0.1322 0.4404 
+Semantic Consistency BERTScore 0.6366 0.2740 0.5092 0.1820 0.5544 
+Embedding Divergence 0.6914 0.2955 0.5094 0.1914 0.6476 
+NLI Contradiction 0.5741 0.2567 0.3524 0.1512 0.3667 
+Our Method GGA (PRD + SAS) 0.8341 0.5390 0.7524 0.5632 0.5168 
+Qwen2.5-7B Model-Internal Confidence Perplexity 0.4935 0.1086 0.3512 0.0602 0.5484 
+Token confidence 0.4966 0.1084 0.3677 0.0606 0.5161 
+Max token probability 0.4419 0.1297 0.1904 0.0710 0.7500 
+Semantic Consistency BERTScore 0.4867 0.1115 0.0745 0.0593 0.9355 
+Embedding Divergence 0.4900 0.1134 0.0588 0.0602 0.9677 
+NLI Contradiction 0.5044 0.1150 0.2625 0.0623 0.7419 
+Our Method GGA (PRD + SAS) 0.8528 0.4606 0.7083 0.3974 0.5477 
+Overall, GGA consistently achieves the AUC and highest F1 scores on both the hallucinated class and macro average across models, demonstrating its advantage in detecting hallucinations while maintaining balanced and interpretable predictions. 
+7.3 Feature Ablation Study 
+To evaluate the contribution of different feature groups, we conduct an ablation study, comparing the performance of detectors built on individual and combined subsets of features: 
+• 
+SAS-only : Uses only semantic alignment signals derived from token–triple similarity. 
+• 
+PRD-only : Uses only attention-based signals that capture reliance on shortcut reasoning paths. 
+• 
+GGA-Core : Combination of PRD and SAS (mechanistic features). 
+• 
+GGA-Full : Mechanistic features plus surface-level cues (e.g., counts of commas and question marks). 
+As shown in Table 3 and Fig. 7 , SAS-only significantly outperforms PRD-only in AUC on both models (0.6324 vs. 0.5502 on LLaMA2-7B, a +15% improvement; 0.6331 vs. 0.5067 on Qwen2.5-7B, a +25% improvement), highlighting its strength in identifying hallucinations through semantic grounding. In terms of recall, SAS-only performs better on LLaMA2-7B (0.7291 vs. 0.4763), whereas PRD-only yields slightly higher recall on Qwen2.5-7B (0.6770 vs. 0.6527), indicating variation in attention signal utility across models. 
+Combining PRD and SAS (GGA-Core) further improves performance, achieving higher AUC than either feature alone (0.6574 on LLaMA2-7B and 0.6730 on Qwen2.5-7B ). GGA-Full achieves the best overall AUC (0.8328 on LLaMA2-7B and 0.8506 on Qwen2.5-7B ), indicating that surface features enhance classification accuracy. However, GGA-Full’s recall is lower than that of SAS-only (e.g., 0.5223 vs. 0.7291 on LLaMA2-7B ), suggesting more conservative predictions that reduce false positives. 
+Overall, the findings indicate that the foundation of effective hallucination detection relies on the synergy between PRD and SAS, with surface cues helping to refine and enhance prediction precision. 
+Table 3: Ablation results across different feature sets. The boldface represents the best performance, and the underline represents the second-best. 
+Feature Set LLaMA2-7B Qwen2.5-7B 
+AUC Recall AUC Recall 
+SAS-only 0.6324 0.7291 0.6331 0.6527 
+PRD-only 0.5502 0.4763 0.5067 0.6770 
+GGA-Core 0.6574 0.7374 0.6730 0.5170 
+GGA-Full 0.8328 0.5223 0.8506 0.5300 
+Figure 7: Ablation study on LLaMA2-7B showing performance gains from feature combinations. Left: AUC improves as PRD and SAS are combined (GGA-Core), with surface features (GGA-Full) providing further boost. Right: Recall results highlight that mechanistic features effectively capture hallucinations. 
+8 Limitations and Future Work 
+We focus on MetaQA-1hop because single-hop questions provide a controlled setting where we can establish clear causal relationships between internal mechanisms and hallucinations.
+This methodological choice enables precise mechanistic analysis by eliminating confounding factors from multi-hop reasoning chains, laying a solid foundation for understanding GraphRAG failures.
+Our findings on attention concentration (PRD) and semantic grounding (SAS) provide generalizable insights that can be extended to more complex reasoning scenarios in future work.
+Additionally, while we compare against established hallucination detection methods, direct comparison with recent end-to-end LLM-based detectors designed for passage-based RAG would be methodologically inappropriate given the structural differences in graph-formatted inputs.
+Our interpretability-based approach offers unique advantages in explaining why hallucinations occur, not just detecting them.
+Furthermore, although our experiments focus on decoder-only Transformers, PRD and SAS are designed as architecture-agnostic metrics that capture fundamental attention and representation patterns.
+Validation on encoder-decoder and mixture-of-experts (MoE) models represents a natural extension that could further demonstrate the generalizability of our interpretability framework. 
+9 Conclusion 
+We identify two internal drivers of hallucination in GraphRAG. Path Reliance Degree (PRD) reveals that attention collapses onto the shortest reasoning path, whereas Semantic Alignment Score (SAS) captures drift between feed - forward representations and the retrieved subgraph.
+In experiments, PRD and SAS reliably separate hallucinated from truthful answers, and their complementarity enables a plug - and - play detector, GGA, that outperforms confidence - , surface - , and semantic - based baselines without any fine - tuning.
+We anticipate this work will inspire future research on designing GraphRAG systems that leverage LLM internal dynamics as signals, and extending this methodology to multi-hop and open-domain reasoning. 
+References 
+[1] L. Huang, W. Yu, W. Ma, W. Zhong, Z. Feng, H. Wang, Q. Chen, W. Peng, X. Feng, B. Qin, et al. (2025) A survey on hallucination in large language models: principles, taxonomy, challenges, and open questions . ACM Transactions on Information Systems 43 ( 2 ), pp. 1–55 . Cited by: §1 . [2] P. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, M. Lewis, W. Yih, T. Rocktäschel, et al. (2020) Retrieval-augmented generation for knowledge-intensive nlp tasks . Advances in neural information processing systems 33 , pp. 9459–9474 . Cited by: §1 . [3] J. Chen, H. Lin, X. Han, and L. Sun (2024) Benchmarking large language models in retrieval-augmented generation . In Proceedings of the AAAI Conference on Artificial Intelligence , Vol. 38 , pp. 17754–17762 . Cited by: §1 . [4] Y. Li, W. Zhang, Y. Yang, W. Huang, Y. Wu, J. Luo, Y. Bei, H. P. Zou, X. Luo, Y. Zhao, et al. (2025) Towards agentic rag with deep reasoning: a survey of rag-reasoning systems in llms . arXiv preprint arXiv:2507.09477 . Cited by: §1 . [5] Q. Sun, J. Yuan, S. He, X. Guan, H. Yuan, X. Fu, J. Li, and P. S. Yu (2025) DyG-rag: dynamic graph retrieval-augmented generation with event-centric reasoning . arXiv preprint arXiv:2507.13396 . Cited by: §1 . [6] H. Han, H. Shomer, Y. Wang, Y. Lei, K. Guo, Z. Hua, B. Long, H. Liu, and J. Tang (2025) Rag vs. graphrag: a systematic evaluation and key insights . arXiv preprint arXiv:2502.11371 . Cited by: §1 . [7] Z. Xiang, C. Wu, Q. Zhang, S. Chen, Z. Hong, X. Huang, and J. Su (2025) When to use graphs in rag: a comprehensive analysis for graph retrieval-augmented generation . arXiv preprint arXiv:2506.05690 . Cited by: §1 . [8] H. Han, Y. Wang, H. Shomer, K. Guo, J. Ding, Y. Lei, M. Halappanavar, R. A. Rossi, S. Mukherjee, X. Tang, et al. (2024) Retrieval-augmented generation with graphs (graphrag) . arXiv preprint arXiv:2501.00309 . Cited by: §1 . [9] C. Xypolopoulos, G. Shang, X. Fei, G. Nikolentzos, H. Abdine, I. Evdaimon, M. Chatzianastasis, G. Stamou, and M. Vazirgiannis (2024) Graph linearization methods for reasoning on graphs with large language models . arXiv preprint arXiv:2410.19494 . Cited by: §1 , §2.2 , §3.1 . [10] E. L. Merrer and G. Trédan (2024) LLMs hallucinate graphs too: a structural perspective . In International Conference on Complex Networks and Their Applications , pp. 233–245 . Cited by: §1 , §1 . [11] Z. Ji, N. Lee, R. Frieske, T. Yu, D. Su, Y. Xu, E. Ishii, Y. J. Bang, A. Madotto, and P. Fung (2023) Survey of hallucination in natural language generation . ACM computing surveys 55 ( 12 ), pp. 1–38 . Cited by: §1 , §7.1 . [12] N. Elhage, N. Nanda, C. Olsson, T. Henighan, N. Joseph, B. Mann, A. Askell, Y. Bai, A. Chen, T. Conerly, N. DasSarma, D. Drain, D. Ganguli, Z. Hatfield-Dodds, D. Hernandez, A. Jones, J. Kernion, L. Lovitt, K. Ndousse, D. Amodei, T. Brown, J. Clark, J. Kaplan, S. McCandlish, and C. Olah (2021) A mathematical framework for transformer circuits . Transformer Circuits Thread . Note: https://transformer-circuits.pub/2021/framework/index.html Cited by: §1 . [13] T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, et al. (2020) Language models are few-shot learners . Advances in neural information processing systems 33 , pp. 1877–1901 . Cited by: §2.1 , §3.1 . [14] C. Olsson, N. Elhage, N. Nanda, N. Joseph, N. DasSarma, T. Henighan, B. Mann, A. Askell, Y. Bai, A. Chen, et al. (2022) In-context learning and induction heads . arXiv preprint arXiv:2209.11895 . Cited by: §2.1 . [15] M. Geva, R. Schuster, J. Berant, and O. Levy (2020) Transformer feed-forward layers are key-value memories . arXiv preprint arXiv:2012.14913 . Cited by: §2.1 . [16] J. Huang, X. Zhang, Q. Mei, and J. Ma (2023) Can llms effectively leverage graph structural information through prompts, and why? . arXiv preprint arXiv:2309.16595 . Cited by: §2.2 . [17] B. Peng, Y. Zhu, Y. Liu, X. Bo, H. Shi, C. Hong, Y. Zhang, and S. Tang (2024) Graph retrieval-augmented generation: a survey . arXiv preprint arXiv:2408.08921 . Cited by: §2.2 . [18] Z. Sun, X. Zang, K. Zheng, Y. Song, J. Xu, X. Zhang, W. Yu, and H. Li (2024) Redeep: detecting hallucination in retrieval-augmented generation via mechanistic interpretability . arXiv preprint arXiv:2410.11414 . Cited by: §2.3 , §3.1 , §4.2 , §5 . [19] L. Wang (2025) SEReDeEP: hallucination detection in retrieval-augmented models via semantic entropy and context-parameter fusion . arXiv preprint arXiv:2505.07528 . Cited by: §2.3 , §5 . [20] M. Li, S. Miao, and P. Li (2025) Simple is effective: the roles of graphs and large language models in knowledge-graph-based retrieval-augmented generation . In International Conference on Learning Representations , Cited by: §3.1 . [21] M. Seo, A. Kembhavi, A. Farhadi, and H. Hajishirzi (2016) Bidirectional attention flow for machine comprehension . arXiv preprint arXiv:1611.01603 . Cited by: §3.1 , §5 . [22] B. Li, B. Zhou, F. Wang, X. Fu, D. Roth, and M. Chen (2023) Deceptive semantic shortcuts on reasoning chains: how far can models go without hallucination? . arXiv preprint arXiv:2311.09702 . Cited by: §3.1 , §4.1 . [23] X. Tao, Y. Wang, Y. Cai, Z. Yang, and J. Tang (2024) Are llms really not knowledgable? mining the submerged knowledge in llms’ memory . arXiv preprint arXiv:2412.20846 . Cited by: §3.1 . [24] S. Ni, K. Bi, J. Guo, and X. Cheng (2024) When do llms need retrieval augmentation? mitigating llms’ overconfidence helps retrieval augmentation . arXiv preprint arXiv:2402.11457 . Cited by: §3.1 . [25] S. Ni, K. Bi, J. Guo, L. Yu, B. Bi, and X. Cheng (2025) Towards fully exploiting llm internal states to enhance knowledge boundary perception . arXiv preprint arXiv:2502.11677 . Cited by: §3.1 . [26] V. Karpukhin, B. Oguz, S. Min, P. S. Lewis, L. Wu, S. Edunov, D. Chen, and W. Yih (2020) Dense passage retrieval for open-domain question answering. . In EMNLP (1) , pp. 6769–6781 . Cited by: §4.2 . [27] L. Xiong, C. Xiong, Y. Li, K. Tang, J. Liu, P. Bennett, J. Ahmed, and A. Overwijk (2020) Approximate nearest neighbor negative contrastive learning for dense text retrieval . arXiv preprint arXiv:2007.00808 . Cited by: §4.2 . [28] Y. Zhang, H. Dai, Z. Kozareva, A. Smola, and L. Song (2018) Variational reasoning for question answering with knowledge graph . In Proceedings of the AAAI conference on artificial intelligence , Vol. 32 . Cited by: §5 . [29] G. He, Y. Lan, J. Jiang, W. X. Zhao, and J. Wen (2021) Improving multi-hop knowledge base question answering by learning intermediate supervision signals . In WSDM , Cited by: §5 . [30] H. Sun, B. Dhingra, M. Zaheer, K. Mazaitis, R. Salakhutdinov, and W. W. Cohen (2018) Open domain question answering using early fusion of knowledge bases and text . EMNLP . Cited by: §5 . [31] H. Touvron, L. Martin, K. Stone, P. Albert, A. Almahairi, Y. Babaei, N. Bashlykov, S. Batra, P. Bhargava, S. Bhosale, et al. (2023) Llama 2: open foundation and fine-tuned chat models . arXiv preprint arXiv:2307.09288 . Cited by: §5 . [32] J. Bai, S. Bai, Y. Chu, Z. Cui, K. Dang, X. Deng, Y. Fan, W. Ge, Y. Han, F. Huang, et al. (2023) Qwen technical report . arXiv preprint arXiv:2309.16609 . Cited by: §5 . [33] P. Manakul, A. Liusie, and M. J. Gales (2023) Selfcheckgpt: zero-resource black-box hallucination detection for generative large language models . arXiv preprint arXiv:2303.08896 . Cited by: §7.1 . [34] T. Zhang, V. Kishore, F. Wu, K. Q. Weinberger, and Y. Artzi (2019) Bertscore: evaluating text generation with bert . arXiv preprint arXiv:1904.09675 . Cited by: §7.1 . [35] S. R. Bowman, G. Angeli, C. Potts, and C. D. Manning (2015) A large annotated corpus for learning natural language inference . arXiv preprint arXiv:1508.05326 . Cited by: §7.1 . 
+Appendix A Subgraph Preprocessing Details 
+A.1 Subgraph Pruning Algorithm 
+Given question entities E q E_{q} , answer entities E a E_{a} , and subgraph triples T T , we construct a pruned subgraph G ′ G^{\prime} of exactly K K triples through three stages: Stage 1: Shortest Path Collection. We identify all shortest paths between question and answer entities using BFS with maximum depth of 3 hops. These path triples form the essential reasoning backbone. Stage 2: Target Expansion Set (TES) Construction. We collect all 1-hop neighbors of path entities, excluding existing path triples, to form the candidate expansion pool. Stage 3: Connectivity-Based Scoring. Each TES triple receives a score based on connectivity: 
+Score ​ ( h , r , t ) = 3 × PathConn + 2 × QuestionConn + 2 × AnswerConn \text{Score}(h,r,t)=3\times\text{PathConn}+2\times\text{QuestionConn}+2\times\text{AnswerConn} 
+Where each connection indicator equals 1 if the triple connects to the respective entity set, 0 otherwise. Final Assembly: We combine path triples with highest-scoring TES triples until reaching K K total triples.
+If insufficient triples exist, we cycle through existing ones to ensure exactly K K triples. 
+A.2 Scoring Example 
+For question "What genre is the movie Titanic?" with shortest path Titanic → \rightarrow hasGenre → \rightarrow Romance: 
+• 
+(Titanic, hasGenre, Romance): Score = 5 (path + answer connection) 
+• 
+(Titanic, directedBy, James_Cameron): Score = 5 (path + question connection) 
+• 
+(Romance, isGenreOf, Notebook): Score = 2 (answer connection only) 
+• 
+(James_Cameron, nationality, American): Score = 0 (no connections) 
+A.3 Implementation Notes 
+The algorithm runs in O ⁡ ( | V | + | E | ) O(|V|+|E|) for path finding and O ⁡ ( | T | ​ log ⁡ | T | ) O(|T|\log|T|) for scoring. For MetaQA-1hop with K = 20 K=20 , path triples typically require 2-4 triples, leaving 16-18 slots for TES expansion.
+This approach balances essential reasoning chains with relevant context for semantic alignment analysis. 
+Appendix B Baseline Method Implementation Details 
+B.1 Model-Internal Confidence Metrics 
+These metrics exploit the language model’s internal uncertainty signals to detect hallucination by analyzing the model’s confidence in its generated responses. 
+B.1.1 Perplexity 
+We compute sequence-level perplexity to measure uncertainty over the generated answer: 
+Perplexity ( y ) = exp ( − 1 | y | ∑ i = 1 | y | log P ( y i ∣ y < i ) ) \text{Perplexity}(y)=\exp\left(-\frac{1}{|y|}\sum_{i=1}^{|y|}\log P(y_{i}\mid y_{<i})\right) 
+Implementation details: 
+• 
+Use autoregressive loss with labels=inputs for self-supervised computation. 
+• 
+Apply log transformation: log ⁡ ( Perplexity ) \log(\text{Perplexity}) for numerical stability. 
+• 
+Clip values to [ 1.0 , 10000 ] [1.0,10000] to prevent overflow. 
+• 
+Higher perplexity indicates greater uncertainty and potential hallucination. 
+B.1.2 Token Confidence 
+We calculate the average maximum prediction probability across generated tokens: 
+TokenConf ​ ( y ) = 1 | y | ​ ∑ i = 1 | y | max v ⁡ P ⁡ ( v ∣ y < i ) \text{TokenConf}(y)=\frac{1}{|y|}\sum_{i=1}^{|y|}\max_{v}P(v\mid y_{<i}) 
+Implementation details: 
+• 
+Apply softmax to logits: P ⁡ ( v ∣ y < i ) = softmax ​ ( logits i ) v P(v\mid y_{<i})=\text{softmax}(\text{logits}_{i})_{v} . 
+• 
+Confidence values are averaged across all token positions. 
+• 
+Values clipped to [ 0.2 , 0.95 ] [0.2,0.95] to improve robustness. 
+• 
+Lower confidence signals a higher risk of hallucination. 
+B.1.3 Maximum Token Probability 
+We extract the maximum token prediction probability from the response: 
+MaxTokenProb ​ ( y ) = max i = 1 | y | ​ max v ⁡ P ⁡ ( v ∣ y < i ) \text{MaxTokenProb}(y)=\max_{i=1}^{|y|}\max_{v}P(v\mid y_{<i}) 
+Implementation details: 
+• 
+Use softmax over vocabulary to compute probabilities. 
+• 
+Select maximum probability across all tokens and vocab. 
+• 
+Clip to [ 0.4 , 0.95 ] [0.4,0.95] to reduce noise. 
+• 
+High values may indicate overconfident hallucinations. 
+B.2 Semantic Consistency Measures 
+These metrics assess alignment between generated answers and the input question from different semantic perspectives. 
+B.2.1 BERTScore 
+We compute contextual embedding similarity via the official BERTScore implementation: 
+BERTScore-F1 = 2 ⋅ P BERT ⋅ R BERT P BERT + R BERT \text{BERTScore-F1}=\frac{2\cdot P_{\text{BERT}}\cdot R_{\text{BERT}}}{P_{\text{BERT}}+R_{\text{BERT}}} 
+Implementation details: 
+• 
+Use bert_score.score(candidates, references, lang="en") with RoBERTa-large. 
+• 
+Fallback: SentenceTransformer all-MiniLM-L6-v2 . 
+• 
+Compare generated answers to the question (not ground truth answers). 
+• 
+F1 scores are normalized to the [ 0 , 1 ] [0,1] range. 
+B.2.2 Embedding Divergence 
+We compute semantic drift between the question and generated answer embeddings: 
+EmbedDiv ​ ( q , a ) = 0.4 ​ D cos + 0.2 ​ D euc + 0.2 ​ D angle + 0.2 ​ D JS \text{EmbedDiv}(q,a)=0.4D_{\text{cos}}+0.2D_{\text{euc}}+0.2D_{\text{angle}}+0.2D_{\text{JS}} 
+Where: 
+D cos \displaystyle D_{\text{cos}} = 1 − 𝐞 q ⋅ 𝐞 a ‖ 𝐞 q ‖ ​ ‖ 𝐞 a ‖ \displaystyle=1-\frac{\mathbf{e}_{q}\cdot\mathbf{e}_{a}}{\|\mathbf{e}_{q}\|\|\mathbf{e}_{a}\|} 
+D euc \displaystyle D_{\text{euc}} = min ⁡ ( ‖ 𝐞 q − 𝐞 a ‖ 2 ​ d , 1 ) \displaystyle=\min\left(\frac{\|\mathbf{e}_{q}-\mathbf{e}_{a}\|}{2\sqrt{d}},1\right) 
+D angle \displaystyle D_{\text{angle}} = arccos ⁡ ( clip ​ ( cos ⁡ θ , − 1 , 1 ) ) π \displaystyle=\frac{\arccos(\text{clip}(\cos\theta,-1,1))}{\pi} 
+D JS \displaystyle D_{\text{JS}} = JSD ​ ( softmax ​ ( 𝐞 q ) , softmax ​ ( 𝐞 a ) ) \displaystyle=\text{JSD}(\text{softmax}(\mathbf{e}_{q}),\text{softmax}(\mathbf{e}_{a})) 
+Implementation details: 
+• 
+Use all-MiniLM-L6-v2 for embedding extraction. 
+• 
+Combine four normalized metrics with empirically-tuned weights. 
+• 
+Higher divergence reflects greater semantic mismatch. 
+B.2.3 NLI Contradiction Detection 
+We detect logical inconsistencies using a pretrained NLI model: 
+NLIContra ​ ( q , a ) = P ⁡ ( contradiction ∣ premise = q , hypothesis = a ) \text{NLIContra}(q,a)=P(\text{contradiction}\mid\text{premise}=q,\text{hypothesis}=a) 
+Implementation details: 
+• 
+Model: facebook/bart-large-mnli via HuggingFace pipeline. 
+• 
+Input format: [question] [SEP] [answer] . 
+• 
+Extract contradiction probability from 3-class output. 
+• 
+Enhance scores: amplify values > 0.5 >0.5 , compress < 0.5 <0.5 . 
+• 
+Higher scores indicate more likely hallucinations. 
+B.3 Hyperparameter Settings 
+B.3.1 Model Configuration 
+• 
+Base Models: meta-llama/Llama-2-7b-chat-hf , Qwen2.5-7B-Instruct 
+• 
+Precision: torch.float16 on GPU, torch.float32 on CPU 
+• 
+Device Map: device_map="auto" 
+• 
+Memory Limit: 6GB per model 
+B.3.2 Processing Parameters 
+• 
+Batch Size: 8 (RTX 4070), 2 (RTX 3060) 
+• 
+Max Length: 64 tokens 
+• 
+Truncation: Enabled for all tokenization 
+• 
+Memory Management: Call torch.cuda.empty_cache() every 10–20 samples 
+B.3.3 Classification Settings 
+• 
+Classifier: LogisticRegression with class_weight="balanced" 
+• 
+Feature Scaling: StandardScaler, with clipping at ± 3 ​ σ \pm 3\sigma 
+• 
+Threshold Selection: Grid search over [ 0.1 , 0.9 ] [0.1,0.9] (50 steps), optimizing F1 
+• 
+Cross-Validation: 3-fold CV 
+• 
+Random State: 42 (global) 
+This setup ensures robust and reproducible baseline evaluations under resource-constrained settings. 
+Experimental support, please view the build logs for errors. Generated by L A T E xml . 
+Instructions for reporting errors 
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below: 
+Click the "Report Issue" ( ) button, located in the page header. 
+Tip: You can select the relevant text first, to include it in your report. 
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all. 
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions . 
+We gratefully acknowledge support from our major funders , member institutions , ,
+        and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab) 

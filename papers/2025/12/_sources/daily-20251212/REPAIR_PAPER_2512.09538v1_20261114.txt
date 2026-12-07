@@ -1,0 +1,798 @@
+Don’t Throw Away Your Beams: Improving Consistency-based Uncertainties in LLMs via Beam Search Skip to main content Report GitHub Issue × Title: 
+Content selection saved. Describe the issue below: 
+Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme Abstract 1 Introduction 2 Background and Motivation 2.1 Language Model Decoding Decoding strategies. 2.2 Uncertainty Quantification for LLMs Consistency-based UQ methods. Challenges of consistency-based UQ methods. 3 Uncertainty Quantification based on Consistency of Beam Search Candidates 3.1 Replacing Multinomial Sampling 3.2 Theoretical Analysis 3.3 Adapting Other UQ Methods to Beam Search Eccentricity. CoCoA. Eigenvectors Dissimilarity. 4 Experiments 4.1 Experimental Setup Datasets. Models. Metrics. Baselines. 4.2 Results and Discussion 4.3 Ablations 4.3.1 Effect of Sample Count 4.3.2 Effect of Output Length 4.3.3 Prediction-Rejection Curves 4.3.4 Additional Ablations 5 Related Work Consistency-based uncertainty estimation. Uncertainty and decoding. 6 Conclusion References A Ablation Studies A.1 Different Sampling Strategies Diverse beam search. Temperature sampling with importance weights. Hybrid multinomial–beam search. A.2 Restricted-Mass Normalization A.3 Other Sampling-Based Methods Under Beam Search Degree Matrix. Semantic Entropy. A.4 Graph Laplacian Embedding Parameters A.5 Cross-Encoder Similarity A.6 Number of Samples Across Different Tasks B Analysis and Examples B.1 Probability Mass Coverage B.2 Examples C Datasets D Additional Results D.1 Scoring Top-Beam Output D.2 ROC-AUC and PR-AUC D.3 Detailed Results for Each Dataset E Detailed Description of Uncertainty Quantification Methods F Computational Budget G The Usage of LLMs License: CC BY 4.0 arXiv:2512.09538v1 [stat.ML] 10 Dec 2025 
+Don’t Throw Away Your Beams: Improving Consistency-based Uncertainties in LLMs via Beam Search 
+Ekaterina Fadeeva Maiya Goloburda Aleksandr Rubashevskii Roman Vashurin Artem Shelmanov Preslav Nakov Mrinmaya Sachan Maxim Panov Abstract 
+Consistency-based methods have emerged as an effective approach to uncertainty quantification (UQ) in large language models. These methods typically rely on several generations obtained via multinomial sampling, measuring their agreement level. However, in short-form QA, multinomial sampling is prone to producing duplicates due to peaked distributions, and its stochasticity introduces considerable variance in uncertainty estimates across runs. We introduce a new family of methods that employ beam search to generate candidates for consistency-based UQ, yielding improved performance and reduced variance compared to multinomial sampling. We also provide a theoretical lower bound on the beam set probability mass under which beam search achieves a smaller error than multinomial sampling. We empirically evaluate our approach on six QA datasets and find that its consistent improvements over multinomial sampling lead to state-of-the-art UQ performance. 
+1 ETH Zurich 2 MBZUAI † † footnotetext: Correspondence to: efadeeva@ethz.ch , maxim.panov@mbzuai.ac.ae 
+1 Introduction 
+Figure 1: Beam Search vs Multinomial Sampling. Sampling produces multiple identical generations resulting in noisy confidence estimate, while beam search covers top answers from LLM distribution resulting in a better confidence score. 
+Today, large language models (LLMs) are increasingly being adapted in various safety-critical domains, including medicine ( Busch et al., 2025 ) , education ( Xing et al., 2025 ) , and law ( Shu et al., 2024 ) . This rapid adoption has led to a growing body of work focused on the assessment of the quality and reliability of LLM outputs. An important research direction in this field is Uncertainty Quantification (UQ; Xiao and Wang, 2019 ; Baan et al., 2023 ; Xia et al., 2025 ), which measures the LLM’s confidence in their responses. 
+UQ methods can be separated into several distinct categories. These include information-based methods that rely on token likelihoods produced by the LLM ( Fomicheva et al., 2020 ) ; verbalization approaches that prompt models to provide a confidence score ( Tian et al., 2023 ) ; density-based methods that utilize embeddings ( Yoo et al., 2022 ) ; and last but not least, consistency-based measures that evaluate agreement between sampled outputs ( Lin et al., 2024 ) . 
+Consistency-based UQ methods are of particular interest, due to not only their strong performance but also their applicability to black-box settings ( Vashurin et al., 2025a ) . Moreover, in white-box settings too, it was shown that combining information-based and consistency-based methods yields state-of-the-art performance for a variety of tasks ( Kuhn et al., 2023 ; Duan et al., 2024 ) . A key component of these methods is sampling, which serves as a practical means of approximating the full probability space of all potential model outputs. 
+Most existing UQ approaches rely on multinomial sampling from the model’s output distribution. However, in short-form QA, multinomial sampling is prone to producing similar or even identical generations, due to its bias towards higher-probability tokens during decoding; see Figure 1 . Furthermore, since each run produces a different set of candidate outputs, sample-based uncertainty estimates exhibit high variance, undermining their robustness. This limits their effectiveness as a representation of the full output space, especially since, for computational efficiency, studies typically rely on a small number of samples. 
+To address this problem, we propose computing output consistency based on samples generated using beam search. Beam search facilitates the exploration of alternative decoding paths, which in turn allows one to generate distinct candidate outputs that better capture the model’s output space in short-form QA.
+Our approach includes weighting beam search outputs by their probabilities rather than uniformly, thereby preventing the overrepresentation of low-probability outputs.
+Particularly, when beam search is employed for decoding, uncertainty estimates are obtained at essentially no additional cost.
+We show that replacing multinomial sampled outputs with those generated via beam search improves the robustness and accuracy of existing consistency-based methods, as well as hybrid methods relying on both output consistency and token likelihoods. 
+Our main contributions are as follows. 
+• 
+We identify key limitations of existing consistency-based uncertainty quantification methods based on multinomial sampling; see Section 2 . 
+• 
+We propose a new family of UQ methods that employ an importance-weighted estimator of consistency-based uncertainty with beam search output candidates; see Section 3 . 
+• 
+We provide a distribution-free sufficient condition ensuring that the beam-weighted estimator achieves a lower error than the expected error of the multinomial sampler; see Section 3.2 . 
+• 
+We show that applying a beam search-based estimator to existing consistency-based UQ approaches improves their performance on short-form QA tasks, achieving state-of-the-art results; see Section 4 . 
+2 Background and Motivation 
+2.1 Language Model Decoding 
+Autoregressive LLMs produce text sequentially, generating one token at a time. At each step i i , the model samples a token y i ∼ p ( ⋅ ∣ 𝐲 < i , 𝐱 ) y_{i}\sim p(\cdot\mid\mathbf{y}_{<i},\mathbf{x}) , where 𝐲 < i \mathbf{y}_{<i} denotes the sequence of previously generated tokens. The probability of generating an output sequence 𝐲 \mathbf{y} is: 
+p ⁡ ( 𝐲 ∣ 𝐱 ) = ∏ i = 1 | 𝐲 | p ⁡ ( y i ∣ 𝐲 < i , 𝐱 ) . p(\mathbf{y}\mid\mathbf{x})=\prod_{i=1}^{|\mathbf{y}|}p(y_{i}\mid\mathbf{y}_{<i},\mathbf{x}). (1) 
+At each step, the model outputs a probability distribution over the entire vocabulary 𝒱 \mathcal{V} conditioned on the prompt 𝐱 \mathbf{x} and the partial sequence 𝐲 < i \mathbf{y}_{<i} . 
+Decoding strategies. 
+Since the model defines a probability distribution, a concrete output must be obtained at inference time by applying a decoding strategy. Common decoding strategies include: (i) greedy decoding that selects maximum probability tokens at each step; (ii) multinomial sampling where tokens are drawn according to p ⁡ ( y i ∣ 𝐲 < i , 𝐱 ) p(y_{i}\mid\mathbf{y}_{<i},\mathbf{x}) ; and (iii) beam search, which maintains the top- k k most likely partial sequences at each step. Several other variants of decoding approaches have been proposed, such as top- p p nucleus sampling or temperature scaling ( Holtzman et al., 2020 ; Vijayakumar et al., 2018 ) . Each decoding strategy offers different trade-offs between output quality and diversity. 
+2.2 Uncertainty Quantification for LLMs 
+The objective of uncertainty quantification is to measure the level of uncertainty introduced by LLM when generating output sequence 𝐲 ∗ \mathbf{y}_{*} conditioned on input sequence 𝐱 \mathbf{x} , denoted by U ⁡ ( 𝐲 ∗ ∣ 𝐱 ) U(\mathbf{y}_{*}\mid\mathbf{x}) .
+Existing approaches to UQ can be broadly categorized into three main groups. 
+Figure 2: Mean percentage of redundant samples (i.e., outputs already seen among earlier generations) as a function of greedy output length. Results were obtained from 2,000 questions from the TriviaQA dataset using the Gemma 3 4B base model and 10 candidate generations. Redundancy is especially high for short answers, leading to wasted computation. 
+Information-based methods rely on a single forward pass of the model and compute statistics over the token-level probability distributions to quantify uncertainty.
+Examples include Sequence Probability, Mean Token Entropy, Perplexity ( Fomicheva et al., 2020 ) , and CCP ( Fadeeva et al., 2024 ) . 
+Reflexive methods query the model directly about its confidence in a generated answer using specially designed prompts.
+A representative example is P(True) ( Kadavath et al., 2022 ) , which measures the probability that the model outputs “True” when asked whether its generated answer 𝐲 ∗ \mathbf{y}_{*} is correct. 
+Sampling-based methods draw multiple samples from the model’s output distribution and evaluate their semantic or lexical similarity to assess uncertainty.
+Lexical Similarity ( Fomicheva et al., 2020 ) computes mean pairwise similarity between generated texts; other examples include Semantic Entropy ( Kuhn et al., 2023 ) , SAR ( Duan et al., 2024 ) , and black-box uncertainty measures from ( Lin et al., 2024 ) . 
+Consistency-based UQ methods. 
+A notable subset of sampling-based methods is consistency-based UQ ( Vashurin et al., 2025b ) .
+These methods estimate uncertainty with respect to a particular generated output 𝐲 ∗ ∼ p ( ⋅ ∣ 𝐱 ) \mathbf{y}_{*}\sim p(\cdot\mid\mathbf{x}) , rather than the overall uncertainty of the model’s predictive distribution for the input 𝐱 \mathbf{x} .
+This distinction makes consistency-based UQ particularly suited for evaluating confidence in a specific prediction rather than overall model uncertainty, and Vashurin et al. (2025b) empirically demonstrate that such methods outperform other sampling-based approaches in practice. 
+Let us consider the most straightforward consistency–based method for predictive uncertainty quantification: measuring how semantically different alternative generations are from the produced answer 𝐲 ∗ \mathbf{y}_{*} . We refer to this score as Dissimilarity and formalize it as the expected semantic dissimilarity between the produced answer 𝐲 ∗ \mathbf{y}_{*} and all potential alternatives drawn from the model: 
+U D ( 𝐲 ∗ ∣ 𝐱 ) = 𝔼 𝐲 ∼ p ( ⋅ ∣ 𝐱 ) [ 1 − s ( 𝐲 , 𝐲 ∗ ) ] . U_{D}(\mathbf{y}_{*}\mid\mathbf{x})=\mathbb{E}_{\mathbf{y}\sim p(\cdot\mid\mathbf{x})}\bigl[1-s(\mathbf{y},\mathbf{y}_{*})\bigr]. (2) 
+Here, s ⁡ ( 𝐲 ′ , 𝐲 ′′ ) ∈ [ 0 , 1 ] s(\mathbf{y}^{\prime},\mathbf{y}^{\prime\prime})\in[0,1] is a function that measures semantic similarity between two generations 𝐲 ′ \mathbf{y}^{\prime} and 𝐲 ′′ \mathbf{y}^{\prime\prime} . A higher value of U D ​ ( 𝐲 ∗ ∣ 𝐱 ) U_{D}(\mathbf{y}_{*}\mid\mathbf{x}) indicates lower consistency between the chosen answer and alternative candidate outputs, and thus reflects greater predictive uncertainty. 
+The corresponding Monte Carlo estimator introduced by ( Lin et al., 2024 ) draws M M i.i.d. samples 𝐲 ( 1 ) , … , 𝐲 ( M ) ∼ p ( ⋅ ∣ 𝐱 ) \mathbf{y}^{(1)},\dots,\mathbf{y}^{(M)}\sim p(\cdot\mid\mathbf{x}) and computes uncertainty in the following way: 
+U ^ D M ​ C ​ ( 𝐲 ∗ ∣ 𝐱 ) = 1 M ​ ∑ i = 1 M ( 1 − s ⁡ ( 𝐲 ( i ) , 𝐲 ∗ ) ) . \widehat{U}_{D}^{MC}(\mathbf{y}_{*}\mid\mathbf{x})=\frac{1}{M}\sum_{i=1}^{M}\bigl(1-s(\mathbf{y}^{(i)},\mathbf{y}_{*})\bigr). (3) 
+Challenges of consistency-based UQ methods. 
+A natural intuition is that, for consistency-based methods, samples should be generated in a distinct, high-probability, and stable manner. Most existing methods use multinomial sampling, which, especially for shorter generations and small sample sizes, does not satisfy these criteria. 
+Figure 2 shows the effect of multinomial sampling on the percentage of duplicates depending on the length of generations.
+The resulting samples contain many duplicates, with the issue being particularly pronounced for shorter generations, where 30–50% of the outputs are duplicates. This not only contributes to wasted computation, but also leads to high variance estimates. Moreover, drawing M M full generations solely for uncertainty estimation can be costly. 
+Thus, while multinomial sampling is widely used, it does not best serve the goals of consistency-based uncertainty estimation. 
+3 Uncertainty Quantification based on Consistency of Beam Search Candidates 
+To address the problems outlined above, we propose to utilize an alternative decoding strategy for generating candidate outputs: beam search. Beam search (i) guarantees distinct candidate outputs, (ii) reduces variance (see Section 3.2 ) and (iii) provides uncertainty estimates essentially “for free” as the beam already provides a distribution over candidate outputs. 
+3.1 Replacing Multinomial Sampling 
+A simple way to approximate dissimilarity from beam-generated candidates would be to reuse equation ( 3 ), treating the beam outputs as if they were drawn uniformly. While this offers a plausible alternative, treating the candidates produced by beam search in a uniform manner would overemphasize lower-probability outputs. To better reflect the model distribution while avoiding repeated multinomial draws, we form a probability-weighted estimator over the beam set. 
+For this purpose, we use beam search with width M M to obtain distinct candidates ℬ M ​ ( 𝐱 ) = { 𝐛 ( 1 ) , … , 𝐛 ( M ) } \mathcal{B}_{M}(\mathbf{x})=\{\mathbf{b}^{(1)},\dots,\mathbf{b}^{(M)}\} and their sequence probabilities { p ⁡ ( 𝐛 ( i ) ∣ 𝐱 ) } i = 1 M \{p(\mathbf{b}^{(i)}\mid\mathbf{x})\}_{i=1}^{M} . To perform an estimation of U D ​ ( 𝐲 ∗ ∣ 𝐱 ) U_{D}(\mathbf{y}_{*}\mid\mathbf{x}) in equation ( 2 ) with the help of samples b ( i ) b^{(i)} , one needs to perform importance weighting. Thus, we define the restricted (top- M M ) normalized masses w i w_{i} as: 
+w i = p ⁡ ( 𝐛 ( i ) ∣ 𝐱 ) ∑ j = 1 M p ⁡ ( 𝐛 ( j ) ∣ 𝐱 ) , i = 1 , … , M . w_{i}=\frac{p(\mathbf{b}^{(i)}\mid\mathbf{x})}{\sum_{j=1}^{M}p(\mathbf{b}^{(j)}\mid\mathbf{x})},\qquad i=1,\dots,M. (4) 
+The resulting importance-weighted estimator of equation ( 2 ) is 
+U ^ D b ​ ( 𝐲 ∗ ∣ 𝐱 ) = ∑ i = 1 M w i ​ ( 1 − s ⁡ ( 𝐛 ( i ) , 𝐲 ∗ ) ) . \widehat{U}_{D}^{b}(\mathbf{y}_{*}\mid\mathbf{x})=\sum_{i=1}^{M}w_{i}\bigl(1-s(\mathbf{b}^{(i)},\mathbf{y}_{*})\bigr). (5) 
+This top- M M truncation introduces a small bias relative to full multinomial sampling but typically reduces variance and duplication on peaked distributions, yielding more stable estimates per unit budget. In the next section we are going to explore the benefits of beam search-based estimator U ^ D b ​ ( 𝐲 ∗ ∣ 𝐱 ) \widehat{U}_{D}^{b}(\mathbf{y}_{*}\mid\mathbf{x}) from a theoretical perspective. 
+3.2 Theoretical Analysis 
+We compare the multinomial Monte Carlo estimator U ^ D M ​ C \widehat{U}_{D}^{MC} ( 3 ) with the beam-weighted estimator U ^ D b \widehat{U}_{D}^{b} ( 5 ) for the dissimilarity U D U_{D} defined in equation ( 2 ). 
+Theorem 1 (Comparison condition for beam-weighted and Monte Carlo estimators) . 
+Let ℬ M ​ ( 𝐱 ) = { 𝐛 ( 1 ) , … , 𝐛 ( M ) } \mathcal{B}_{M}(\mathbf{x})=\{\mathbf{b}^{(1)},\dots,\mathbf{b}^{(M)}\} be the beam set, m ℬ = ∑ i = 1 M p ⁡ ( 𝐛 ( i ) ∣ 𝐱 ) m_{\mathcal{B}}=\sum_{i=1}^{M}p(\mathbf{b}^{(i)}\mid\mathbf{x}) be its total probability mass, and define μ ℬ \mu_{\mathcal{B}} and μ ℬ ¯ \mu_{\overline{\mathcal{B}}} as dissimilarity inside and outside the beam set ℬ M \mathcal{B}_{M} correspondingly: 
+μ ℬ = 𝔼 𝐲 ∼ p ( ⋅ ∣ 𝐱 ) [ 1 − s ( 𝐲 , 𝐲 ∗ ) ∣ 𝐲 ∈ ℬ M ( 𝐱 ) ] , μ ℬ ¯ = 𝔼 𝐲 ∼ p ( ⋅ ∣ 𝐱 ) [ 1 − s ( 𝐲 , 𝐲 ∗ ) ∣ 𝐲 ∉ ℬ M ( 𝐱 ) ] . \mu_{\mathcal{B}}=\mathbb{E}_{\mathbf{y}\sim p(\cdot\mid\mathbf{x})}\left[1-s(\mathbf{y},\mathbf{y}_{*})\mid\mathbf{y}\in\mathcal{B}_{M}(\mathbf{x})\right],\qquad\mu_{\overline{\mathcal{B}}}=\mathbb{E}_{\mathbf{y}\sim p(\cdot\mid\mathbf{x})}\left[1-s(\mathbf{y},\mathbf{y}_{*})\mid\mathbf{y}\notin\mathcal{B}_{M}(\mathbf{x})\right]. 
+Then the beam-weighted estimator U ^ D b \widehat{U}_{D}^{b} achieves smaller mean-squared error than the Monte Carlo estimator U ^ D M ​ C \widehat{U}_{D}^{MC} whenever 
+( 1 − m ℬ ) ​ | μ ℬ − μ ℬ ¯ | < σ / M , (1-m_{\mathcal{B}})\bigl|\mu_{\mathcal{B}}-\mu_{\overline{\mathcal{B}}}\bigr|<\sigma/\sqrt{M}, (6) 
+where σ 2 = Var 𝐲 ∼ p ( ⋅ ∣ 𝐱 ) ( 1 − s ( 𝐲 , 𝐲 ∗ ) ) \sigma^{2}=\Var_{\mathbf{y}\sim p(\cdot\mid\mathbf{x})}(1-s(\mathbf{y},\mathbf{y}_{*})) .
+The corresponding distribution-free sufficient condition is 
+m ℬ > 1 − 1 2 ​ M . m_{\mathcal{B}}>1-\tfrac{1}{2\sqrt{M}}. (7) 
+Proof. 
+The Monte Carlo estimator averages M M i.i.d. samples 𝐲 ( i ) ∼ p ( ⋅ ∣ 𝐱 ) \mathbf{y}^{(i)}\sim p(\cdot\mid\mathbf{x}) , so it is unbiased with 𝔼 ⁡ [ U ^ D M ​ C ] = U D ​ ( 𝐲 ∗ ∣ 𝐱 ) \mathbb{E}[\widehat{U}_{D}^{MC}]=U_{D}(\mathbf{y}_{*}\mid\mathbf{x}) and MSE ⁡ ( U ^ D M ​ C ) = Var ⁡ ( U ^ D M ​ C ) = σ 2 / M \mathrm{MSE}(\widehat{U}_{D}^{MC})=\Var(\widehat{U}_{D}^{MC})=\sigma^{2}/M .
+By Popoviciu’s inequality, any random variable supported on [ 0 , 1 ] [0,1] has variance at most 1 / 4 1/4 , hence σ 2 ≤ 1 / 4 \sigma^{2}\leq 1/4 . 
+By the law of total expectation, the true dissimilarity U D U_{D} decomposes as: 
+U D ​ ( 𝐲 ∗ ∣ 𝐱 ) = m ℬ ​ μ ℬ + ( 1 − m ℬ ) ​ μ ℬ ¯ , U ^ D b = μ ℬ , U_{D}(\mathbf{y}_{*}\mid\mathbf{x})=m_{\mathcal{B}}\mu_{\mathcal{B}}+(1-m_{\mathcal{B}})\mu_{\overline{\mathcal{B}}},\qquad\widehat{U}_{D}^{b}=\mu_{\mathcal{B}}, 
+so squared error of the beam-weighted estimator U ^ D b \widehat{U}_{D}^{b} is deterministic: 
+SE ⁡ ( U ^ D b ) = ( U ^ D b − U D ) 2 = ( 1 − m ℬ ) 2 ​ ( μ ℬ − μ ℬ ¯ ) 2 . \mathrm{SE}(\widehat{U}_{D}^{b})=\bigl(\widehat{U}_{D}^{b}-U_{D}\bigr)^{2}=(1-m_{\mathcal{B}})^{2}\bigl(\mu_{\mathcal{B}}-\mu_{\overline{\mathcal{B}}}\bigr)^{2}. 
+Beam-weighted estimation is therefore more accurate whenever 
+( 1 − m ℬ ) 2 ​ ( μ ℬ − μ ℬ ¯ ) 2 < σ 2 / M , (1-m_{\mathcal{B}})^{2}\bigl(\mu_{\mathcal{B}}-\mu_{\overline{\mathcal{B}}}\bigr)^{2}<\sigma^{2}/M, 
+which yields the stated condition ( 6 ).
+A distribution-free bound ( 7 ) follows from | μ ℬ − μ ℬ ¯ | ≤ 1 \bigl|\mu_{\mathcal{B}}-\mu_{\overline{\mathcal{B}}}\bigr|\leq 1 and σ 2 ≤ 1 / 4 \sigma^{2}\leq 1/4 .
+∎ 
+Figure 3: Percentage of texts meeting the sufficient condition (Theorem 1 ). Results are based on 2,000 TriviaQA questions, Gemma 3 4B base and M = 10 M=10 . The green “All” bar shows the overall percentage across all lengths. 
+From Theorem 1 , beam-weighted estimator is more accurate than Monte Carlo estimator whenever total beam probability mass m ℬ m_{\mathcal{B}} exceeds 1 − 1 2 ​ M 1-\frac{1}{2\sqrt{M}} .
+For M = 10 M=10 , the threshold is m ℬ > 0.842 m_{\mathcal{B}}>0.842 .
+Thus, when the top- 10 10 beam hypotheses capture at least ∼ 84 % \sim 84\% of the model’s probability mass, beam search provides a lower-error estimator than multinomial sampling with the same sample budget. 
+In practice, this condition is frequently satisfied .
+On the TriviaQA dataset, Figure 3 shows that 22.7 % 22.7\% of examples meet the sufficient condition overall, and up to 30 30 - 40 % 40\% for very short generations ( ≤ 3 \leq 3 output tokens), where probability mass is highly concentrated on the top beams.
+When the inside-outside gap δ = | μ ℬ − μ ℬ ¯ | < 1 \delta=|\mu_{\mathcal{B}}-\mu_{\overline{\mathcal{B}}}|<1 , the break-even requirement ( 6 ) relaxes to ( 1 − m ℬ ) ​ δ < σ / M (1-m_{\mathcal{B}})\delta<\sigma/\sqrt{M} , allowing beam search to outperform even when m ℬ < 0.842 m_{\mathcal{B}}<0.842 .
+Although μ ℬ ¯ \mu_{\overline{\mathcal{B}}} is not directly computable due to the combinatorial output space, our experiments consistently show beam search outperforming multinomial sampling, suggesting that δ \delta is modest in practice and that the effective threshold is often lower than 0.842 0.842 . 
+3.3 Adapting Other UQ Methods to Beam Search 
+In a similar manner, other consistency-based methods can be adapted to utilize beam search-based samples in their formulation. 
+Eccentricity. 
+Eccentricity is a method introduced by Lin et al. (2024) . Unlike dissimilarity, which uses only the similarities between the produced answer 𝐲 ∗ \mathbf{y}_{*} and each alternative sample, Eccentricity aggregates the joint pairwise relationships among all samples. 
+In this method, we first construct a similarity matrix of size ( M + 1 ) × ( M + 1 ) (M+1)\times(M+1) for the M M samples and the produced answer 𝐲 ( M + 1 ) = 𝐲 ∗ \mathbf{y}^{(M+1)}=\mathbf{y}_{*} : 
+W i ​ j = s ⁡ ( 𝐲 ( i ) , 𝐲 ( j ) ) , 1 ≤ i , j ≤ M + 1 . W_{ij}=s\bigl(\mathbf{y}^{(i)},\mathbf{y}^{(j)}\bigr),\quad 1\leq i,j\leq M+1. (8) 
+Then we compute the degree matrix D D : 
+D i ​ j = { ∑ k = 1 M + 1 W i ​ k , i = j , 0 , i ≠ j , D_{ij}=\begin{cases}\sum\limits_{k=1}^{M+1}W_{ik},&i=j,\\
+0,&i\neq j,\end{cases} (9) 
+and obtain the eigendecomposition of the Graph Laplacian L = I − D − 1 / 2 W D − 1 / 2 L=I-D^{-1/2}WD^{-1/2} , yielding eigenpairs { λ i , 𝐮 i } i = 1 M + 1 \{\lambda_{i},\mathbf{u}_{i}\}_{i=1}^{M+1} . Smaller eigenvalues (close to zero) capture meaningful semantic structure, whereas larger eigenvalues tend to reflect noise. We therefore retain the eigenvectors whose eigenvalues satisfy λ i < α \lambda_{i}<\alpha , yielding K K vectors in total; K K is thus determined by the threshold α > 0 \alpha>0 . 
+Semantic embeddings are formed as 𝐯 j = [ 𝐮 1 ​ j , 𝐮 2 ​ j , … , 𝐮 K ​ j ] \mathbf{v}_{j}=[\mathbf{u}_{1j},\mathbf{u}_{2j},\dots,\mathbf{u}_{Kj}] . For 1 ≤ j ≤ M 1\leq j\leq M , 𝐯 j \mathbf{v}_{j} represents the embedding of 𝐲 ( j ) \mathbf{y}^{(j)} , and 𝐯 ∗ = 𝐯 M + 1 \mathbf{v}_{*}=\mathbf{v}_{M+1} corresponds to 𝐲 ∗ \mathbf{y}_{*} . The confidence score is the distance between the embedding of the produced answer and the mean embedding of the samples: 
+U ^ E ​ c ​ c ​ ( 𝐲 ∗ ∣ 𝐱 ) = ‖ 𝐯 ∗ − 1 M ​ ∑ i = 1 M 𝐯 i ‖ 2 2 , \widehat{U}_{Ecc}(\mathbf{y}_{*}\mid\mathbf{x})=\biggl\|\mathbf{v}_{*}-\frac{1}{M}\sum_{i=1}^{M}\mathbf{v}_{i}\biggr\|_{2}^{2}, (10) 
+where higher values indicate higher uncertainty. 
+With beam-generated candidates, we weight embeddings by the normalized masses w i w_{i} from equation ( 4 ) to better reflect the model distribution while avoiding duplicate generations: 
+U ^ E ​ c ​ c b ​ ( 𝐲 ∗ ∣ 𝐱 ) = ‖ 𝐯 ∗ b − ∑ i = 1 M w i ​ 𝐯 i b ‖ 2 2 . \widehat{U}_{Ecc}^{b}(\mathbf{y}_{*}\mid\mathbf{x})=\biggl\|\mathbf{v}_{*}^{b}-\sum_{i=1}^{M}w_{i}\mathbf{v}_{i}^{b}\biggr\|_{2}^{2}. (11) 
+CoCoA. 
+A white-box approach CoCoA ( Vashurin et al., 2025b ) combines a model probabilities-based uncertainty with the sample-consistency signal: 
+U ^ C ​ o ​ C ​ o ​ A ( 𝐲 ∗ ∣ 𝐱 ) = u ( 𝐲 ∗ ∣ 𝐱 ) ⋅ U ^ D M ​ C ( 𝐲 ∗ ∣ 𝐱 ) = u ( 𝐲 ∗ ∣ 𝐱 ) ⋅ 1 M ∑ i = 1 M ( 1 − s ( 𝐲 ( i ) , 𝐲 ∗ ) ) , \widehat{U}_{CoCoA}(\mathbf{y}_{*}\mid\mathbf{x})=u(\mathbf{y}_{*}\mid\mathbf{x})\cdot\widehat{U}_{D}^{MC}(\mathbf{y}_{*}\mid\mathbf{x})=u(\mathbf{y}_{*}\mid\mathbf{x})\cdot\frac{1}{M}\sum\limits_{i=1}^{M}\bigl(1-s(\mathbf{y}^{(i)},\mathbf{y}_{*})\bigr), (12) 
+where u ⁡ ( 𝐲 ∣ 𝐱 ) u(\mathbf{y}\mid\mathbf{x}) is a model-based uncertainty measure for the sequence (e.g., − log ⁡ p ⁡ ( 𝐲 ∣ 𝐱 ) -\log p(\mathbf{y}\mid\mathbf{x}) ). 
+For a beam-weighted estimator, we utilize ( 5 ) as sample-consistency signal: 
+U ^ C ​ o ​ C ​ o ​ A b ​ ( 𝐲 ∗ ∣ 𝐱 ) = u ⁡ ( 𝐲 ∗ ∣ 𝐱 ) ⋅ U ^ D b ​ ( 𝐲 ∗ ∣ 𝐱 ) . \widehat{U}_{CoCoA}^{b}(\mathbf{y}_{*}\mid\mathbf{x})=u(\mathbf{y}_{*}\mid\mathbf{x})\cdot\widehat{U}_{D}^{b}(\mathbf{y}_{*}\mid\mathbf{x}). (13) 
+Eigenvectors Dissimilarity. 
+Both Dissimilarity and Eccentricity produce confidence scores for the generated answer 𝐲 ∗ \mathbf{y}_{*} . Dissimilarity compares 𝐲 ∗ \mathbf{y}_{*} to each sample using the base similarity function s s , while Eccentricity measures the distance from 𝐲 ∗ \mathbf{y}_{*} to the centroid in the Laplacian embedding space; see equation ( 10 ). To bridge these views, we measure dissimilarity within the embedding space itself, averaging the distances from the embedding of 𝐲 ∗ \mathbf{y}_{*} to the embeddings of individual samples. This retains the joint-pairwise smoothing of Eccentricity and also reflects the variance among samples, rather than only the centroid. The sampling-based estimate is 
+U ^ E ​ i ​ g ​ V ​ e ​ c ​ D ​ ( 𝐲 ∗ ∣ 𝐱 ) = 1 M ​ ∑ i = 1 M ‖ 𝐯 ∗ − 𝐯 i ‖ 2 2 , \widehat{U}_{EigVecD}(\mathbf{y}_{*}\mid\mathbf{x})=\frac{1}{M}\sum\limits_{i=1}^{M}\bigl\|\mathbf{v}_{*}-\mathbf{v}_{i}\bigr\|_{2}^{2}, (14) 
+and the beam-guided, probability-weighted version is 
+U ^ E ​ i ​ g ​ V ​ e ​ c ​ D b ​ ( 𝐲 ∗ ∣ 𝐱 ) = ∑ i = 1 M w i ​ ‖ 𝐯 ∗ b − 𝐯 i b ‖ 2 2 , \widehat{U}_{EigVecD}^{b}(\mathbf{y}_{*}\mid\mathbf{x})=\sum\limits_{i=1}^{M}w_{i}\bigl\|\mathbf{v}_{*}^{b}-\mathbf{v}_{i}^{b}\bigr\|_{2}^{2}, (15) 
+where the embeddings 𝐯 i \mathbf{v}_{i} (and 𝐯 i b \mathbf{v}_{i}^{b} ) are obtained from the Graph Laplacian as in Eccentricity, and w i w_{i} are the normalized masses from equation ( 4 ). This estimator increases both when 𝐲 ∗ \mathbf{y}_{*} moves away from the bulk and when the samples themselves are more dispersed; by contrast, Eccentricity focuses on the single distance to the weighted centroid. 
+4 Experiments 
+4.1 Experimental Setup 
+Table 1: Test dataset settings and statistics. 
+Closed-Book QA Open-Book QA Multiple Choice 
+TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+# Questions 2000 1490 2000 2000 1221 447 
+# few-shot examples 5 5 all preceding 0 2 2 
+Max new tokens 
+20 20 20 20 10 20 
+Datasets. 
+We evaluate our approach on six QA datasets in total. Those include two closed-book datasets: TriviaQA ( Joshi et al., 2017 ) and Web Questions ( Berant et al., 2013 ) , two open-book datasets: CoQA ( Reddy et al., 2019 ) and HotpotQA ( Yang et al., 2018 ) and two multiple-choice datasets: CommonsenceQA ( Talmor et al., 2019 ) and ARC-Challenge ( Clark et al., 2018 ) . For each dataset, we randomly sampled several questions from the test set. The statistics for those datasets are available in Table 1 . Prompt details and examples of questions are provided in Appendix C . 
+Models. 
+We use base and instruct versions of 3 models: Gemma 3 4B ( Team, 2025a ) , Llama 3.1 8B ( Dubey et al., 2024 ) , and Qwen 3 8B ( Team, 2025b ) . 
+Table 2: Summary of baseline UQ methods. 
+Category Uncertainty Quantification Method 
+Information-based Sequence Probability (Prob) 
+Mean Token Entropy (MTE) 
+Perplexity 
+CCP ( Fadeeva et al., 2024 ) 
+Reflexive P(True) ( Kadavath et al., 2022 ) 
+Sampling-based Semantic Entropy ( Kuhn et al., 2023 ) 
+Shifting Attention to Relevance (SAR) ( Duan et al., 2024 ) 
+Lexical Similarity ( Fomicheva et al., 2020 ) 
+Sum of Eigenvalues of Laplacian (EigValLaplacian) ( Lin et al., 2024 ) 
+Number of Semantic Sets (NumSemSets) ( Lin et al., 2024 ) 
+Metrics. 
+Following best uncertainty benchmarking practices ( Vashurin et al., 2025a ) , we adopt the Prediction–Rejection Ratio (PRR) as our primary evaluation metric.
+Consider a test dataset 𝒟 = { ( 𝐱 j , 𝐭 j ) } \mathcal{D}=\{(\mathbf{x}_{j},\mathbf{t}_{j})\} , where 𝐭 j \mathbf{t}_{j} denotes target output. Then, we can obtain an output 𝐲 j ∗ \mathbf{y}_{j}^{*} generated by an LLM for input 𝐱 j \mathbf{x}_{j} and the associated uncertainty score u j = U ⁡ ( 𝐲 j ∗ ∣ 𝐱 j ) u_{j}=U(\mathbf{y}_{j}^{*}\mid\mathbf{x}_{j}) . 
+Based on these we can build rejection curve that captures how the average quality Q ⁡ ( 𝐲 j ∗ , 𝐭 j ) Q(\mathbf{y}_{j}^{*},\mathbf{t}_{j}) over all { ( 𝐲 j ∗ , 𝐭 j ) : u j < τ } \{(\mathbf{y}_{j}^{*},\mathbf{t}_{j})\colon u_{j}<\tau\} changes with the rejection threshold τ \tau . An oracle rejection curve can be defined by substituting u j = − Q ⁡ ( 𝐲 j ∗ , 𝐭 j ) u_{j}=-Q(\mathbf{y}_{j}^{*},\mathbf{t}_{j}) , giving best possible rejection order where lowest-quality outputs are rejected first. A baseline for rejection can be obtained by rejecting outputs uniformly at random. PRR is then defined as the ratio of the area between UQ rejection curve and a random rejection baseline to the area between oracle rejection and the same random baseline: 
+P ​ R ​ R = AUC unc − AUC rnd AUC oracle − AUC rnd . PRR=\frac{\text{AUC}_{\text{unc}}-\text{AUC}_{\text{rnd}}}{\text{AUC}_{\text{oracle}}-\text{AUC}_{\text{rnd}}}. (16) 
+A higher PRR indicates a more effective uncertainty score. Following Vashurin et al. (2025a) , we use AlignScore ( Zha et al., 2023 ) as the quality metric Q Q .
+While PRR serves as our main evaluation measure, we additionally report ROC-AUC and PR-AUC in Appendix D.2 . 
+Baselines. 
+We evaluate four main methods, Dissimilarity, Eccentricity, Eigenvectors Dissimilarity, and CoCoA, under multinomial sampling and their beam-guided, probability-weighted variants. For CoCoA, we consider both CocoaMSP based on unnormalized log-probability: 
+u ⁡ ( 𝐲 ∗ ∣ 𝐱 ) = − log ⁡ p ⁡ ( 𝐲 ∗ ∣ 𝐱 ) , u(\mathbf{y}_{*}\mid\mathbf{x})=-\log p(\mathbf{y}_{*}\mid\mathbf{x}), (17) 
+and CocoaPPL based on perplexity: 
+u ⁡ ( 𝐲 ∗ ∣ 𝐱 ) = − 1 | 𝐲 ∗ | ​ log ⁡ p ⁡ ( 𝐲 ∗ ∣ 𝐱 ) . u(\mathbf{y}_{*}\mid\mathbf{x})=-\tfrac{1}{|\mathbf{y}_{*}|}\log p(\mathbf{y}_{*}\mid\mathbf{x}). (18) 
+In addition, we compare against several state-of-the-art UQ baselines summarized in Table 2 , using implementations from LM-Polygraph ( Fadeeva et al., 2023 ) . The simplest baseline, Sequence Probability , calculates − log ⁡ p ⁡ ( 𝐲 ∗ ∣ 𝐱 ) -\log p(\mathbf{y}_{*}\mid\mathbf{x}) . For detailed descriptions of other methods see Appendix E . 
+All experiments use M = 10 M=10 candidates for both multinomial sampling and beam search. We adopt the entailment probability from the DeBERTa-large model fine-tuned on the MNLI task ( He et al., 2021 ) for similarity function s s , following Lin et al. (2024) . 
+4.2 Results and Discussion 
+Table 3: PRR ( ↑ \uparrow is better) averaged over 6 datasets. For each model, the top-1 method is bold and the second-best is underlined . For beam-guided variants, we mark ↑ \uparrow when the variant improves over its original multinomial-sampling counterpart. 
+Method 
+Llama 3.1 8B 
+base 
+Llama 3.1 8B 
+instruct 
+Gemma 3 4B 
+base 
+Gemma 3 4B 
+instruct 
+Qwen 3 8B 
+base 
+Qwen 3 8B 
+instruct 
+Baseline UQ Methods 
+MSP .410 ± \pm .019 .344 ± \pm .031 .471 ± \pm .023 .292 ± \pm .022 .376 ± \pm .03 .289 ± \pm .067 
+MTE .422 ± \pm .016 .364 ± \pm .026 .476 ± \pm .022 .317 ± \pm .028 .407 ± \pm .032 .297 ± \pm .064 
+Perplexity .452 ± \pm .02 .323 ± \pm .027 .525 ± \pm .024 .288 ± \pm .025 .372 ± \pm .03 .276 ± \pm .058 
+CCP .401 ± \pm .02 .364 ± \pm .029 .492 ± \pm .022 .331 ± \pm .026 .355 ± \pm .034 .291 ± \pm .06 
+SAR .352 ± \pm .02 .385 ± \pm .029 .386 ± \pm .026 .239 ± \pm .024 .363 ± \pm .033 .292 ± \pm .052 
+P(True) .015 ± \pm .023 .072 ± \pm .03 .093 ± \pm .026 -.096 ± \pm .024 .110 ± \pm .03 -.114 ± \pm .055 
+Semantic Entropy .414 ± \pm .019 .376 ± \pm .025 .401 ± \pm .023 .293 ± \pm .024 .319 ± \pm .031 .299 ± \pm .058 
+Lexical Similarity .411 ± \pm .02 .366 ± \pm .029 .426 ± \pm .025 .247 ± \pm .023 .425 ± \pm .034 .237 ± \pm .055 
+EigValLaplacian .426 ± \pm .016 .371 ± \pm .028 .437 ± \pm .03 .233 ± \pm .025 .406 ± \pm .03 .265 ± \pm .056 
+NumSemSets .396 ± \pm .018 .319 ± \pm .031 .418 ± \pm .024 .238 ± \pm .023 .365 ± \pm .033 .253 ± \pm .052 
+Consistency-based UQ: multinomial vs. beamsearch versions 
+Dissimilarity .505 ± \pm .018 .379 ± \pm .028 .630 ± \pm .021 .206 ± \pm .019 .477 ± \pm .037 .327 ± \pm .066 
+Dissimilarity + beamsearch .543 ↑ \uparrow ± \pm .019 .417 ↑ \uparrow ± \pm .026 .650 ↑ \uparrow ± \pm .022 .252 ↑ \uparrow ± \pm .022 .478 ↑ \uparrow ± \pm .031 .355 ↑ \uparrow ± \pm .062 
+Eccentricity .453 ± \pm .016 .368 ± \pm .029 .563 ± \pm .021 .231 ± \pm .025 .396 ± \pm .035 .251 ± \pm .058 
+Eccentricity + beamsearch .505 ↑ \uparrow ± \pm .017 .397 ↑ \uparrow ± \pm .029 .603 ↑ \uparrow ± \pm .023 .285 ↑ \uparrow ± \pm .024 .410 ↑ \uparrow ± \pm .03 .345 ↑ \uparrow ± \pm .061 
+EigVecDissimilarity .463 ± \pm .019 .370 ± \pm .028 .561 ± \pm .026 .236 ± \pm .025 .425 ± \pm .035 .256 ± \pm .051 
+EigVecDissimilarity + beamsearch .510 ↑ \uparrow ± \pm .021 .414 ↑ \uparrow ± \pm .028 .598 ↑ \uparrow ± \pm .022 .301 ↑ \uparrow ± \pm .019 .450 ↑ \uparrow ± \pm .033 .376 ↑ \uparrow ± \pm .057 
+CocoaMSP .505 ± \pm .018 .404 ± \pm .025 .587 ± \pm .023 .314 ± \pm .024 .461 ± \pm .031 .334 ± \pm .054 
+CocoaMSP + beamsearch .521 ↑ \uparrow ± \pm .019 .426 ↑ \uparrow ± \pm .024 .615 ↑ \uparrow ± \pm .021 .345 ↑ \uparrow ± \pm .026 .473 ↑ \uparrow ± \pm .03 .347 ↑ \uparrow ± \pm .061 
+CocoaPPL .523 ± \pm .017 .397 ± \pm .026 .628 ± \pm .024 .312 ± \pm .023 .461 ± \pm .034 .327 ± \pm .055 
+CocoaPPL + beamsearch .536 ↑ \uparrow ± \pm .02 .412 ↑ \uparrow ± \pm .027 .649 ↑ \uparrow ± \pm .026 .339 ↑ \uparrow ± \pm .021 .461 ↑ \uparrow ± \pm .035 .337 ↑ \uparrow ± \pm .057 
+Table 3 presents PRR results for six models, averaged over six datasets.
+Across all models, incorporating beam search consistently improves the performance of consistency-based uncertainty scores.
+Moreover, in almost every case, beam search–based methods achieve either the best or second-best PRR compared to both baselines and the original consistency-based approaches.
+In particular, Dissimilarity + Beam Search achieves the best PRR scores for all base models and the second-best scores for Llama 3.1 8B instruct and Qwen 3 8B instruct.
+Similarly, CocoaMSP + Beam Search achieves the best results for Llama 3.1 8B instruct and Gemma 3 4B instruct, while CocoaPPL + Beam Search ranks second-best for Llama 3.1 8B base, Gemma 3 4B base, and Gemma 3 4B instruct.
+We further provide separate results for each dataset in Appendix D.3 . 
+4.3 Ablations 
+In this section, we study sensitivity to (i) the number of candidates M M , (ii) output length, and (iii) rejection rate in PRR curves. 
+4.3.1 Effect of Sample Count 
+Figure 4: PRR ( ↑ \uparrow is better) as a function of the number of candidates M M on TriviaQA with Gemma 3 4B base. Each panel reports one estimator (Dissimilarity, Eccentricity, EigVecDissimilarity). Curves compare multinomial sampling and beam search (with probability weights from equation ( 4 )). 
+We vary the sample count M ∈ { 1 , … , 15 } M\in\{1,\dots,15\} for Dissimilarity, Eccentricity, and EigVecDissimilarity under multinomial sampling and beam search. Figure 4 shows that beam search generally achieves higher PRR across all budgets M ≥ 2 M\geq 2 . Notably, beam search reaches high PRR at small budgets (3-5 samples) and saturates quickly, while multinomial sampling improves more gradually and remains below beam search throughout. 
+For M = 1 M=1 , beam search reduces to greedy decoding, causing Dissimilarity to be nearly zero because it compares two identical greedy outputs. In contrast, the sampling variant compares greedy decoding to a stochastic sample, yielding a more informative value. 
+4.3.2 Effect of Output Length 
+Figure 5: PRR ( ↑ \uparrow is better) for Dissimilarity under beam search (with probability weights) vs. multinomial sampling, for different output lengths. Each dataset (TriviaQA, CoQA) with Gemma 3 4B base is partitioned into five approximately equal-size bins token length of greedy output. 
+Beam-guided estimators outperform sampling-based ones most clearly when generations are short. As shown earlier in Figure 2 , duplicate rates under multinomial sampling are high for 2-4 tokens ( ∼ 30 ​ – ​ 50 % \sim 30–50\% ) and drop to ∼ 17 % \sim 17\% for outputs of 8+ tokens. To quantify the impact, we compute PRR for Dissimilarity using beam search (with weights from equation ( 4 )) and multinomial sampling (no weights) across five length bins of approximately equal size on TriviaQA and CoQA with Gemma 3 4B base; see Figure 5 . Within each bin, beam search consistently beats multinomial sampling for short outputs; the gap narrows and becomes negligible for lengths of about 7 tokens and above, where duplication is less pronounced. 
+4.3.3 Prediction-Rejection Curves 
+Figure 6: Prediction-Rejection curves for Dissimilarity , Eccentricity , and EigVecDissimilarity on TriviaQA with Llama 3.1 8B base, comparing multinomial sampling (blue) and beam search with weights (orange). Oracle (black) and random (gray dashed) baselines are shown. The vertical dashed line marks the maximum rejection rate used in AUC calculations. 
+Figure 6 compares full Prediction-Rejection curves for Dissimilarity, Eccentricity, and EigVecDissimilarity on TriviaQA with Llama 3.1 8B base.
+Across all estimators, beam search consistently dominates multinomial sampling for nearly the entire rejection range.
+The improvement becomes increasingly pronounced as the rejection rate grows, where beam-guided estimates remain stable while multinomial ones flatten or even degrade.
+This indicates that beam search is especially beneficial in the high-rejection regime, where distinguishing between stronger and weaker candidates is the most critical. 
+4.3.4 Additional Ablations 
+Additional ablations are deferred to the appendix: Appendix A.1 compares candidate–generation strategies including Diverse Beam Search, temperature sampling, and a hybrid multinomial–beam sampling. Appendix A.2 investigates restricted-mass normalization and shows that introducing a small probability floor ϵ \epsilon can stabilize the weighting of low-mass beams. Appendix A.3 evaluates other sampling-based objectives (Semantic Entropy, Degree Matrix) under beam generation with probability-weighted formulations.
+Appendix D.1 examines using the top-1 beam decode as the produced answer 𝐲 ∗ \mathbf{y}_{*} (instead of greedy), a natural choice when beam search is already run to obtain a higher-quality output. 
+5 Related Work 
+Consistency-based uncertainty estimation. 
+In a black-box setting, consistency-based methods are especially relevant, as they do not require access to the model internals. Lin et al. (2024) introduce several methods that estimate confidence based on a similarity matrix, where each entry represents the similarity between a pair of sampled generations. Fomicheva et al. (2020) present Lexical Similarity, a metric that evaluates the average similarity of words or phrases between each pair of responses. In a white-box setting, consistency signals can be combined with model token-probabilities-based confidence. These hybrid methods, such as Semantic Entropy ( Kuhn et al., 2023 ) , CoCoA ( Vashurin et al., 2025b ) and SAR ( Duan et al., 2024 ) explore different ways of combining these signals and achieve state-of-the-art performance. However, these works are primarily concerned with the introduction of new methods for uncertainty quantification and use multinational sampling as a way to approximate a variety of consistency-based measures. 
+Uncertainty and decoding. 
+There were some efforts focused on examining the interaction between decoding strategies and uncertainty quantification. In particular, Hashimoto et al. (2025) explores the impact of decoding strategies on the performance of token probabilities-based UQ methods, namely Sequence Probability and Mean Token Entropy. The authors find that these scores produced with beam search can sometimes under perform compared to greedy or contrastive search. While this work offers interesting insights, no experiments with stochastic decoding strategies or non-likelihood based methods were conducted. Conversely, other research focused on making the decoding itself uncertainty-aware. For example, Daheim et al. (2025) propose Minimum Bayes Risk (MBR) decoding, which incorporates model uncertainty into the MBR objective for improved generation quality. Garces Arias et al. (2024) and Lee et al. (2025) incorporate uncertainty into contrastive search decoding. Lastly, Ding et al. (2025) combines global entropy trends and local deviations to guide a self-adaptive decoding. These works integrate uncertainty into the decoding process to improve the quality of the generation, rather than improving the performance of the uncertainty itself. Although some uncertainty-aware decoding methods have also demonstrated improved uncertainty quantification performance, they are generally not evaluated with consistency-based metrics. 
+6 Conclusion 
+We present a new family of uncertainty quantification methods for LLMs that employ a beam-weighted estimator of consistency-based uncertainty.
+Compared to multinomial sampling, commonly used in existing approaches, our method yields lower variance in dissimilarity and greater diversity of candidate answers.
+We also derive a theoretical lower bound on the beam set probability mass under which the error of the multinomial Monte Carlo estimator is guaranteed to be larger.
+Finally, we evaluate our approach on six QA datasets and six different models, demonstrating state-of-the-art performance. 
+Limitations 
+Although our method provides an improvement over existing consistency-based estimators, several important considerations remain.
+First, we evaluated our methods in white-box settings, as they require access to the model’s probability distributions. Nonetheless, we argue that developing methods tailored for white-box settings continues to be of great importance given their continued relevance and usage. Moreover, the methods could be extended to the black-box settings using empirical probability estimates. 
+Second, our experiments are limited to short-form QA datasets, and the generalizability of our findings to longer-form generation remains an open question. 
+Lastly, our implementation and evaluation relies on existing neural metrics: AlignScore is used to score the quality of the generation, and pre-trained NLI model is utilized as a measure of consistency. Although widely used in previous work, certain more specialized tasks might require different sample similarity measures and quality metrics. 
+References 
+Baan et al. (2023) J. Baan, N. Daheim, E. Ilia, D. Ulmer, H. Li, R. Fernández, B. Plank, R. Sennrich, C. Zerva, and W. Aziz Uncertainty in natural language generation: from theory to applications . ArXiv abs/2307.15703 . External Links: Link Cited by: §1 . Berant et al. (2013) J. Berant, A. Chou, R. Frostig, and P. Liang Semantic parsing on Freebase from question-answer pairs . In Proceedings of the 2013 Conference on Empirical Methods in Natural Language Processing , pp. 1533–1544 . External Links: Link Cited by: §4.1 . Busch et al. (2025) F. Busch, L. Hoffmann, C. Rueger, E. H. van Dijk, R. Kader, E. Ortiz-Prado, M. R. Makowski, L. Saba, M. Hadamitzky, J. N. Kather, D. Truhn, R. Cuocolo, L. C. Adams, and K. K. Bressem Current applications and challenges in large language models for patient care: a systematic review . Communications Medicine 5 ( 1 ). External Links: ISSN 2730-664X , Link , Document Cited by: §1 . Clark et al. (2018) P. Clark, I. Cowhey, O. Etzioni, T. Khot, A. Sabharwal, C. Schoenick, and O. Tafjord Think you have solved question answering? Try ARC, the AI2 reasoning challenge . arXiv preprint arXiv:1803.05457 . External Links: Link Cited by: §4.1 . Daheim et al. (2025) N. Daheim, C. Meister, T. Möllenhoff, and I. Gurevych Uncertainty-aware decoding with minimum Bayes risk . In The Thirteenth International Conference on Learning Representations , External Links: Link Cited by: §5 . Ding et al. (2025) Y. Ding, E. Garces Arias, M. Li, J. Rodemann, M. Aßenmacher, D. Chen, G. Fan, C. Heumann, and C. Zhang GUARD: glocal uncertainty-aware robust decoding for effective and efficient open-ended text generation . In Findings of the Association for Computational Linguistics: EMNLP 2025 , C. Christodoulopoulos, T. Chakraborty, C. Rose, and V. Peng (Eds.) , Suzhou, China , pp. 7202–7226 . External Links: Link , Document , ISBN 979-8-89176-335-7 Cited by: §5 . Duan et al. (2024) J. Duan, H. Cheng, S. Wang, A. Zavalny, C. Wang, R. Xu, B. Kailkhura, and K. Xu Shifting attention to relevance: towards the predictive uncertainty quantification of free-form large language models . In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pp. 5050–5063 . External Links: Link , Document Cited by: Appendix E , §1 , §2.2 , Table 2 , §5 . Dubey et al. (2024) A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Yang, and A. Fan The Llama 3 herd of models . CoRR abs/2407.21783 . External Links: Link Cited by: §4.1 . Fadeeva et al. (2024) E. Fadeeva, A. Rubashevskii, A. Shelmanov, S. Petrakov, H. Li, H. Mubarak, E. Tsymbalov, G. Kuzmin, A. Panchenko, T. Baldwin, P. Nakov, and M. Panov Fact-checking the output of large language models via token-level uncertainty quantification . In Findings of the Association for Computational Linguistics: ACL 2024 , pp. 9367–9385 . External Links: Link , Document Cited by: Appendix E , §2.2 , Table 2 . Fadeeva et al. (2023) E. Fadeeva, R. Vashurin, A. Tsvigun, A. Vazhentsev, S. Petrakov, K. Fedyanin, D. Vasilev, E. Goncharova, A. Panchenko, M. Panov, T. Baldwin, and A. Shelmanov LM-Polygraph: uncertainty estimation for language models . In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing: System Demonstrations , pp. 446–461 . External Links: Link , Document Cited by: §4.1 . Fomicheva et al. (2020) M. Fomicheva, S. Sun, L. Yankovskaya, F. Blain, F. Guzmán, M. Fishel, N. Aletras, V. Chaudhary, and L. Specia Unsupervised quality estimation for neural machine translation . Transactions of the Association for Computational Linguistics 8 , pp. 539–555 . External Links: Link , Document Cited by: Appendix E , §1 , §2.2 , §2.2 , Table 2 , §5 . Garces Arias et al. (2024) E. Garces Arias, J. Rodemann, M. Li, C. Heumann, and M. Aßenmacher Adaptive contrastive search: uncertainty-guided decoding for open-ended text generation . In Findings of the Association for Computational Linguistics: EMNLP 2024 , Y. Al-Onaizan, M. Bansal, and Y. Chen (Eds.) , Miami, Florida, USA , pp. 15060–15080 . External Links: Link , Document Cited by: §5 . Hashimoto et al. (2025) W. Hashimoto, H. Kamigaito, and T. Watanabe Decoding uncertainty: the impact of decoding strategies for uncertainty estimation in large language models . In Findings of the Association for Computational Linguistics: EMNLP 2025 , pp. 14601–14613 . Cited by: §5 . He et al. (2021) P. He, X. Liu, J. Gao, and W. Chen DeBERTa: decoding-enhanced BERT with disentangled attention . In International Conference on Learning Representations , External Links: Link Cited by: §4.1 . Holtzman et al. (2020) A. Holtzman, J. Buys, L. Du, M. Forbes, and Y. Choi The curious case of neural text degeneration . In International Conference on Learning Representations , External Links: Link Cited by: §2.1 . Joshi et al. (2017) M. Joshi, E. Choi, D. Weld, and L. Zettlemoyer TriviaQA: a large scale distantly supervised challenge dataset for reading comprehension . In Proceedings of the 55th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pp. 1601–1611 . External Links: Link , Document Cited by: §4.1 . Kadavath et al. (2022) S. Kadavath, T. Conerly, A. Askell, T. Henighan, D. Drain, E. Perez, N. Schiefer, Z. Hatfield-Dodds, N. DasSarma, E. Tran-Johnson, et al. Language models (mostly) know what they know . arXiv preprint arXiv:2207.05221 . External Links: Link Cited by: Appendix E , §2.2 , Table 2 . Kuhn et al. (2023) L. Kuhn, Y. Gal, and S. Farquhar Semantic uncertainty: linguistic invariances for uncertainty estimation in natural language generation . In The Eleventh International Conference on Learning Representations , External Links: Link Cited by: §A.3 , §1 , §2.2 , Table 2 , §5 . Lee et al. (2025) H. Lee, S. Park, J. Kim, S. Lim, and K. Song Uncertainty-aware contrastive decoding . In Findings of the Association for Computational Linguistics: ACL 2025 , W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.) , Vienna, Austria , pp. 26376–26391 . External Links: Link , Document , ISBN 979-8-89176-256-5 Cited by: §5 . Lin et al. (2024) Z. Lin, S. Trivedi, and J. Sun Generating with confidence: uncertainty quantification for black-box large language models . Transactions on Machine Learning Research . Note: External Links: ISSN 2835-8856 , Link Cited by: §A.3 , §A.4 , Appendix E , Appendix E , §1 , §2.2 , §2.2 , §3.3 , §4.1 , Table 2 , Table 2 , §5 . Liu et al. (2019) Y. Liu, M. Ott, N. Goyal, J. Du, M. Joshi, D. Chen, O. Levy, M. Lewis, L. Zettlemoyer, and V. Stoyanov RoBERTa: a robustly optimized BERT pretraining approach . arXiv preprint arXiv:1907.11692 . External Links: Link Cited by: §A.5 . Reddy et al. (2019) S. Reddy, D. Chen, and C. D. Manning CoQA: a conversational question answering challenge . Transactions of the Association for Computational Linguistics 7 , pp. 249–266 . External Links: Link , Document Cited by: §4.1 . Shu et al. (2024) D. Shu, H. Zhao, X. Liu, D. Demeter, M. Du, and Y. Zhang LawLLM: law large language model for the US legal system . In Proceedings of the 33rd ACM International Conference on Information and Knowledge Management , pp. 4882–4889 . External Links: Link , Document Cited by: §1 . Talmor et al. (2019) A. Talmor, J. Herzig, N. Lourie, and J. Berant CommonsenseQA: a question answering challenge targeting commonsense knowledge . In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers) , pp. 4149–4158 . External Links: Link , Document , 1811.00937 Cited by: §4.1 . Team (2025a) G. Team Gemma 3 technical report . External Links: 2503.19786 , Link Cited by: §4.1 . Team (2025b) Q. Team Qwen3 technical report . External Links: 2505.09388 , Link Cited by: §4.1 . Tian et al. (2023) K. Tian, E. Mitchell, A. Zhou, A. Sharma, R. Rafailov, H. Yao, C. Finn, and C. Manning Just ask for calibration: strategies for eliciting calibrated confidence scores from language models fine-tuned with human feedback . In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing , pp. 5433–5442 . External Links: Link , Document Cited by: §1 . Vashurin et al. (2025a) R. Vashurin, E. Fadeeva, A. Vazhentsev, L. Rvanova, D. Vasilev, A. Tsvigun, S. Petrakov, R. Xing, A. Sadallah, K. Grishchenkov, A. Panchenko, T. Baldwin, P. Nakov, M. Panov, and A. Shelmanov Benchmarking uncertainty quantification methods for large language models with LM-Polygraph . Transactions of the Association for Computational Linguistics 13 , pp. 220–248 . External Links: Link , Document Cited by: §1 , §4.1 , §4.1 . Vashurin et al. (2025b) R. Vashurin, M. Goloburda, A. Ilina, A. Rubashevskii, P. Nakov, A. Shelmanov, and M. Panov CoCoA: a minimum Bayes risk framework bridging confidence and consistency for uncertainty quantification in llms . In The Thirty-ninth Annual Conference on Neural Information Processing Systems , External Links: Link Cited by: §2.2 , §3.3 , §5 . Vijayakumar et al. (2018) A. Vijayakumar, M. Cogswell, R. Selvaraju, Q. Sun, S. Lee, D. Crandall, and D. Batra Diverse beam search for improved description of complex scenes . Proceedings of the AAAI Conference on Artificial Intelligence 32 ( 1 ). External Links: Link , Document Cited by: §A.1 , §2.1 . Xia et al. (2025) Z. Xia, J. Xu, Y. Zhang, and H. Liu A survey of uncertainty estimation methods on large language models . In Findings of the Association for Computational Linguistics: ACL 2025 , pp. 21381–21396 . External Links: Link , Document Cited by: §1 . Xiao and Wang (2019) Y. Xiao and W. Y. Wang Quantifying uncertainties in natural language processing tasks . Proceedings of the AAAI Conference on Artificial Intelligence 33 ( 01 ), pp. 7322–7329 . External Links: ISSN 2159-5399 , Link , Document Cited by: §1 . Xing et al. (2025) W. Xing, N. Nixon, S. Crossley, P. Denny, A. Lan, J. Stamper, and Z. Yu The use of large language models in education . International Journal of Artificial Intelligence in Education 35 ( 2 ), pp. 439–443 . External Links: ISSN 1560-4306 , Link , Document Cited by: §1 . Yang et al. (2018) Z. Yang, P. Qi, S. Zhang, Y. Bengio, W. W. Cohen, R. Salakhutdinov, and C. D. Manning HotpotQA: a dataset for diverse, explainable multi-hop question answering . In Conference on Empirical Methods in Natural Language Processing (EMNLP) , External Links: Link Cited by: §4.1 . Yoo et al. (2022) K. Yoo, J. Kim, J. Jang, and N. Kwak Detection of adversarial examples in text classification: benchmark and baseline via robust density estimation . In Findings of the Association for Computational Linguistics: ACL 2022 , pp. 3656–3672 . External Links: Link , Document Cited by: §1 . Zha et al. (2023) Y. Zha, Y. Yang, R. Li, and Z. Hu AlignScore: evaluating factual consistency with a unified alignment function . In Proceedings of the 61st Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers) , pp. 11328–11348 . External Links: Link , Document Cited by: §4.1 . 
+Appendix A Ablation Studies 
+A.1 Different Sampling Strategies 
+This section studies how the proposed estimators behave under different sample generation strategies. In addition to multinomial sampling and beam search settings, we evaluate three additional families. 
+Diverse beam search. 
+We generate M = 10 M=10 candidates using a diverse beam search ( Vijayakumar et al., 2018 ) with group penalties λ ∈ { 0.5 , 1.0 , 1.5 , 2.0 } \lambda\in\{0.5,1.0,1.5,2.0\} and group counts that split the ten candidates into G ∈ { 2 , 5 } G\in\{2,5\} groups. As in the main beam setup, we apply the same self-normalized probability weights w i w_{i} from equation ( 4 ). 
+Temperature sampling with importance weights. 
+For different temperatures T T , we draw M = 10 M=10 samples with temperature sampling { 𝐲 T ( i ) } i = 1 M \{\mathbf{y}_{T}^{(i)}\}_{i=1}^{M} and re-weight them via self-normalized importance weights 
+w i T = p ​ ( 𝐲 T ( i ) ∣ 𝐱 ) 1 − 1 / T ∑ j = 1 M p ​ ( 𝐲 T ( j ) ∣ 𝐱 ) 1 − 1 / T . w^{T}_{i}=\frac{p\bigl(\mathbf{y}_{T}^{(i)}\mid\mathbf{x}\bigr)^{1-1/T}}{\sum_{j=1}^{M}p\bigl(\mathbf{y}_{T}^{(j)}\mid\mathbf{x}\bigr)^{1-1/T}}. (19) 
+Hybrid multinomial–beam search. 
+We also consider a joint strategy: first draw B B beam candidates, then draw the remaining M − B M-B candidates via multinomial sampling while excluding the beam results. Beam candidates use autoregressive probability weights, and the residual probability mass is distributed uniformly over the multinomial samples. Let { 𝐛 ( i ) } i = 1 B \{\mathbf{b}^{(i)}\}_{i=1}^{B} be the beam outputs and { 𝐲 ( j ) } j = B + 1 M \{\mathbf{y}^{(j)}\}_{j=B+1}^{M} the multinomial samples (with beam sequences masked out). We assign weights 
+w i H = p ( 𝐛 ( i ) ∣ 𝐱 ) , i = 1 , … , B , w j H = 1 − ∑ i = 1 B p ⁡ ( 𝐛 ( i ) ∣ 𝐱 ) M − B , j = B + 1 , … , M , w^{H}_{i}=p\bigl(\mathbf{b}^{(i)}\mid\mathbf{x}\bigr),\quad i=1,\dots,B,\qquad w^{H}_{j}=\frac{1-\sum_{i=1}^{B}p\left(\mathbf{b}^{(i)}\mid\mathbf{x}\right)}{M-B},\quad j=B+1,\dots,M, (20) 
+so that ∑ i = 1 M w i H = 1 \sum_{i=1}^{M}w^{H}_{i}=1 . We test B ∈ { 1 , … , 9 } B\in\{1,\dots,9\} . 
+Table 4: PRR ( ↑ \uparrow is better) under different sampling strategies. Columns list methods (Dissimilarity, Eccentricity, EigVecDissimilarity) and four different model-dataset pairs; rows list strategies with their hyperparameters. Per column, top-1 is bold , second-best is underlined . 
+Gemma 3 4B base Llama 3.1 8B base 
+TriviaQA CoQA TriviaQA CoQA 
+Dissim Ecc 
+EigVec 
+Dissim 
+Dissim Ecc 
+EigVec 
+Dissim 
+Dissim Ecc 
+EigVec 
+Dissim 
+Dissim Ecc 
+EigVec 
+Dissim 
+Beam search .771 .732 .751 .561 .483 .488 .623 .581 .598 .502 .438 .454 
+Multinomial Sampling T = 0.7 T=0.7 .703 .619 .687 .455 .368 .397 .561 .521 .538 .451 .371 .382 
+T = 0.9 T=0.9 .734 .664 .710 .468 .417 .425 .588 .521 .533 .418 .407 .410 
+T = 1.0 T=1.0 .742 .689 .715 .465 .424 .432 .599 .516 .537 .431 .416 .424 
+T = 1.2 T=1.2 .733 .679 .717 .435 .424 .437 .610 .517 .535 .391 .427 .433 
+T = 1.5 T=1.5 .718 .685 .717 .406 .426 .436 .555 .515 .532 .397 .431 .440 
+T = 1.7 T=1.7 .680 .690 .717 .372 .426 .433 .569 .514 .530 .304 .432 .441 
+Diverse Beam Search G = 2 , λ = 0.5 G=2,\lambda=0.5 .753 .528 .693 .498 .405 .452 .623 -.123 .546 .458 .310 .363 
+G = 2 , λ = 1.0 G=2,\lambda=1.0 .753 .566 .705 .518 .384 .432 .594 -.138 .539 .466 .285 .355 
+G = 2 , λ = 1.5 G=2,\lambda=1.5 .763 .522 .714 .537 .420 .441 .618 -.101 .542 .462 .245 .317 
+G = 2 , λ = 2.0 G=2,\lambda=2.0 .759 .515 .702 .547 .377 .391 .630 -.130 .546 .452 .215 .287 
+G = 5 , λ = 0.5 G=5,\lambda=0.5 .758 .546 .736 .493 .401 .453 .591 -.026 .569 .395 .262 .353 
+G = 5 , λ = 1.0 G=5,\lambda=1.0 .768 .523 .746 .515 .369 .423 .615 -.086 .563 .447 .274 .376 
+G = 5 , λ = 1.5 G=5,\lambda=1.5 .761 .453 .723 .513 .391 .427 .623 -.153 .533 .461 .199 .324 
+G = 5 , λ = 2.0 G=5,\lambda=2.0 .770 .476 .690 .513 .355 .415 .631 -.093 .548 .453 .132 .254 
+Hybrid Multinomial- Beam B = 1 B=1 .759 .715 .746 .512 .451 .433 .597 .519 .549 .386 .314 .325 
+B = 2 B=2 .765 .731 .745 .519 .470 .435 .617 .564 .586 .445 .338 .345 
+B = 3 B=3 .781 .736 .754 .503 .461 .439 .620 .553 .598 .519 .436 .424 
+B = 4 B=4 .784 .750 .769 .516 .467 .428 .622 .572 .617 .436 .388 .382 
+B = 5 B=5 .757 .733 .749 .538 .500 .466 .655 .578 .609 .470 .412 .419 
+B = 6 B=6 .773 .733 .756 .528 .512 .488 .635 .586 .613 .486 .421 .415 
+B = 7 B=7 .771 .737 .754 .543 .468 .471 .640 .596 .617 .483 .399 .427 
+B = 8 B=8 .764 .733 .755 .548 .504 .507 .648 .597 .610 .491 .434 .425 
+B = 9 B=9 .772 .747 .765 .551 .509 .497 .646 .597 .618 .501 .427 .439 
+Evaluations use a subset of 500 examples from TriviaQA and CoQA with two base models, Gemma 3 4B base and Llama 3.1 8B base. Results are summarized in Table 4 . 
+No single strategy dominates across datasets, models, or estimators. Temperature sampling (with importance weights) and diverse beam search systematically yield to beam search and hybrid multinomial-beam. Hybrid multinomial–beam strategy can reach top-1 for specific hyperparameter B B ), but gains are not systematic and are sensitive to tuning. Given this variability and tuning cost, plain beam search with probability weighting is a reasonable default. 
+A.2 Restricted-Mass Normalization 
+Equation ( 4 ) normalizes autoregressive sequence probabilities over the M M beam candidates. This choice can be sensitive to tail candidates whose probabilities are tiny and length-dependent. To test robustness, we introduce a floor ϵ \epsilon on the per-candidate mass: 
+w i ϵ = max ⁡ ( ϵ , p ⁡ ( 𝐛 ( i ) ∣ 𝐱 ) ) ∑ j = 1 M max ⁡ ( ϵ , p ⁡ ( 𝐛 ( j ) ∣ 𝐱 ) ) . w_{i}^{\epsilon}=\frac{\max\!\left(\epsilon,\,p(\mathbf{b}^{(i)}\mid\mathbf{x})\right)}{\sum_{j=1}^{M}\max\!\left(\epsilon,\,p(\mathbf{b}^{(j)}\mid\mathbf{x})\right)}. (21) 
+The setting ϵ = 0 \epsilon=0 recovers equation ( 4 ); ϵ = 1 \epsilon=1 yields uniform weights w i 1 = 1 / M w_{i}^{1}=1/M . Intermediate ϵ \epsilon values trade off fidelity to the model distribution against robustness to noisy, length-biased tails. 
+We evaluate beam-guided probability-weighted methods for different ϵ \epsilon on a subset of 500 examples from TriviaQA and CoQA with two base models, Gemma 3 4B base and Llama 3.1 8B base. Results are summarized in Table 5 . 
+The results do not indicate a clear best choice of method and corresponding ϵ \epsilon parameter.
+Determining the optimal ϵ \epsilon is a case-dependent task. 
+Table 5: PRR ( ↑ \uparrow is better) under restricted-mass normalization ablation. Columns group dataset–model pairs with methods (Dissim, Ecc, EigVecDissim). Rows vary the mass floor ϵ \epsilon in equation ( 21 ): ϵ = 0 \epsilon=0 recovers equation ( 4 ); ϵ = 1 \epsilon=1 yields uniform weights w i = 1 / M w_{i}=1/M . For each dataset–method, the top-1 score is bold and the second-best is underlined . 
+Gemma 3 4B base Llama 3.1 8B base 
+TriviaQA CoQA TriviaQA CoQA 
+Dissim Ecc 
+EigVec 
+Dissim 
+Dissim Ecc 
+EigVec 
+Dissim 
+Dissim Ecc 
+EigVec 
+Dissim 
+Dissim Ecc 
+EigVec 
+Dissim 
+ϵ = 1.0 \epsilon=1.0 .765 .741 .744 .536 .487 .461 .668 .596 .607 .470 .428 .410 
+ϵ = 0.1 \epsilon=0.1 .765 .727 .745 .556 .497 .483 .667 .612 .627 .502 .447 .446 
+ϵ = 0.05 \epsilon=0.05 .764 .720 .744 .561 .490 .487 .657 .606 .626 .509 .435 .451 
+ϵ = 0.01 \epsilon=0.01 .766 .718 .749 .559 .478 .489 .630 .584 .602 .496 .437 .452 
+ϵ = 0.001 \epsilon=0.001 .771 .731 .751 .562 .484 .488 .624 .581 .598 .501 .438 .453 
+ϵ = 0.00001 \epsilon=0.00001 .771 .732 .751 .561 .483 .488 .623 .581 .598 .502 .438 .454 
+ϵ = 0 \epsilon=0 .771 .732 .751 .561 .483 .488 .623 .581 .598 .502 .438 .454 
+A.3 Other Sampling-Based Methods Under Beam Search 
+Beyond Dissimilarity, Eccentricity, and EigVecDissimilarity, this ablation evaluates two other sampling-based methods under beam-generated candidates: Degree Matrix ( Lin et al., 2024 ) and Semantic Entropy ( Kuhn et al., 2023 ) . We also provide probability-weighted beam formulations using the weights w i w_{i} from equation ( 4 ). 
+Degree Matrix. 
+Given M M multinomial samples { 𝐲 ( i ) } i = 1 M \{\mathbf{y}^{(i)}\}_{i=1}^{M} , Degree Matrix estimates the average pairwise dissimilarity: 
+U ^ D ​ e ​ g ​ M ​ a ​ t ​ ( 𝐱 ) = 1 M 2 ​ ∑ i = 1 M ∑ j = 1 M ( 1 − s ⁡ ( 𝐲 ( i ) , 𝐲 ( j ) ) ) . \widehat{U}_{DegMat}(\mathbf{x})=\frac{1}{M^{2}}\sum_{i=1}^{M}\sum_{j=1}^{M}\bigl(1-s(\mathbf{y}^{(i)},\mathbf{y}^{(j)})\bigr). (22) 
+For beam candidates { 𝐛 ( i ) } i = 1 M \{\mathbf{b}^{(i)}\}_{i=1}^{M} , our mass-aware variant averages with weights: 
+U ^ D ​ e ​ g ​ M ​ a ​ t b ​ ( 𝐱 ) = ∑ i = 1 M w i ​ ∑ j = 1 M w j ​ ( 1 − s ⁡ ( 𝐛 ( i ) , 𝐛 ( j ) ) ) . \widehat{U}_{DegMat}^{b}(\mathbf{x})=\sum_{i=1}^{M}w_{i}\sum_{j=1}^{M}w_{j}\bigl(1-s(\mathbf{b}^{(i)},\mathbf{b}^{(j)})\bigr). (23) 
+Semantic Entropy. 
+Multinomial samples are clustered into semantic equivalence classes C C . For each class, we calculate its probability 
+p ^ ( c ) = 1 M ∑ i = 1 M 𝟏 { 𝐲 ( i ) ∈ c } for c ∈ C . \hat{p}(c)=\frac{1}{M}\sum_{i=1}^{M}\mathbf{1}\{\mathbf{y}^{(i)}\in c\}\quad\text{for }c\in C. (24) 
+Then Semantic Entropy calculates 
+U ^ S ​ e ​ m ​ E ​ n ​ t ( 𝐱 ) = − 1 | C | ∑ c ∈ C log p ^ ( c ) . \widehat{U}_{SemEnt}(\mathbf{x})=-\frac{1}{|C|}\sum_{c\in C}\log\hat{p}(c). (25) 
+For beam candidates, use cluster masses aggregated by w i w_{i} : 
+p ^ b ( c ) = ∑ i = 1 M w i 1 { 𝐛 ( i ) ∈ c } , U ^ S ​ e ​ m ​ E ​ n ​ t b ( 𝐱 ) = − ∑ c ∈ C p ^ b ( c ) log p ^ b ( c ) . \hat{p}^{b}(c)=\sum_{i=1}^{M}w_{i}\,\mathbf{1}\{\mathbf{b}^{(i)}\in c\},\qquad\widehat{U}_{SemEnt}^{b}(\mathbf{x})=-\sum_{c\in C}\hat{p}^{b}(c)\log\hat{p}^{b}(c). (26) 
+Note that these objectives score LLM uncertainty about the input 𝐱 \mathbf{x} as they are independent of a particular 𝐲 ∗ \mathbf{y}_{*} . 
+The results are summarized in Table 6 . Beam search yields significant gains for Semantic Entropy and little to no improvement for Degree Matrix. Even with the beam-adapted formulations above, both objectives show worse results in terms of absolute PR-AUC compared to other methods. The primary reason is the target mismatch: as noted, these scores quantify uncertainty of the input 𝐱 \mathbf{x} and are independent of the produced answer 𝐲 ∗ \mathbf{y}_{*} , whereas our main methods, Dissimilarity, Eccentricity and EigVecDissimilarity, focuses on ranking the correctness of 𝐲 ∗ \mathbf{y}_{*} itself. 
+Table 6: PR-AUC ( ↑ \uparrow is better) on 6 datasets with Gemma 3 4B base. Each method is shown as a pair: its multinomial-sampling variant and its beam-search variant; ↑ \uparrow denotes an improvement of the beam variant over its multinomial counterpart. Along main methods, the table includes input-uncertainty methods (Semantic Entropy, Lexical Similarity). For each dataset, the top-1 score is bold and the second-best is underlined . The rightmost column reports the mean PR-AUC across datasets. 
+UQ Method TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Mean 
+Semantic Entropy .622 .505 .301 .140 .407 .431 .401 
+Semantic Entropy + beamsearch .685 ↑ \uparrow .614 ↑ \uparrow .365 ↑ \uparrow .278 ↑ \uparrow .436 ↑ \uparrow .454 ↑ \uparrow .472 ↑ \uparrow 
+Degree Matrix .682 .605 .385 .311 .409 .419 .469 
+Degree Matrix + beamsearch .673 .642 ↑ \uparrow .328 .244 .444 ↑ \uparrow .473 ↑ \uparrow .467 
+SAR .656 .571 .347 .296 .183 .264 .386 
+SAR + beamsearch .671 ↑ \uparrow .589 ↑ \uparrow .329 .266 .209 ↑ \uparrow .269 ↑ \uparrow .372 
+Dissimilarity .755 .715 .578 .626 .561 .545 .630 
+Dissimilarity + beamsearch .766 ↑ \uparrow .722 ↑ \uparrow .600 ↑ \uparrow .611 .595 ↑ \uparrow .604 ↑ \uparrow .650 ↑ \uparrow 
+Eccentricity .714 .653 .459 .453 .549 .549 .563 
+Eccentricity + beamsearch .739 ↑ \uparrow .633 .505 ↑ \uparrow .514 ↑ \uparrow .590 ↑ \uparrow .636 ↑ \uparrow .603 ↑ \uparrow 
+EigVecDissimilarity .738 .661 .443 .448 .512 .562 .561 
+EigVecDissimilarity + beamsearch .753 ↑ \uparrow .668 ↑ \uparrow .497 ↑ \uparrow .487 ↑ \uparrow .562 ↑ \uparrow .621 ↑ \uparrow .598 ↑ \uparrow 
+CocoaMSP .738 .666 .509 .430 .583 .595 .587 
+CocoaMSP + beamsearch .747 ↑ \uparrow .679 ↑ \uparrow .548 ↑ \uparrow .523 ↑ \uparrow .586 ↑ \uparrow .606 ↑ \uparrow .615 ↑ \uparrow 
+CocoaPPL .739 .678 .548 .625 .580 .595 .628 
+CocoaPPL + beamsearch .748 ↑ \uparrow .694 ↑ \uparrow .577 ↑ \uparrow .681 ↑ \uparrow .582 ↑ \uparrow .610 ↑ \uparrow .649 ↑ \uparrow 
+Figure 7: PRR ( ↑ \uparrow is better) as a function of the number of candidates M M on TriviaQA with Gemma 3 4B base for 3 UQ methods: Semantic Entropy, and sampling and beam search versions of Dissimilarity. 
+To further assess performance under different numbers of samples M M used for UQ, we plot PRR as a function of M M for one selected baseline, Semantic Entropy, as well as for Dissimilarity (both sampling and beam-search variants) for reference. Figure 7 presents the results, showing that for all M > 1 M>1 , Semantic Entropy underperforms both Dissimilarity variants. This occurs because Dissimilarity measures the targeted uncertainty of the specific generation 𝐲 ∗ \mathbf{y}_{*} rather than the overall uncertainty associated with 𝐱 \mathbf{x} , measured by Semantic Entropy. 
+A.4 Graph Laplacian Embedding Parameters 
+Both multinomial and beam-guided versions of Eccentricity and EigVecDissimilarity depend on the threshold parameter α \alpha , which selects eigenvectors of the Graph Laplacian L = I − D − 1 / 2 W D − 1 / 2 L=I-D^{-1/2}WD^{-1/2} used to form semantic embeddings. Specifically, after computing the eigenpairs { λ i , 𝐮 i } i = 1 M + 1 \{\lambda_{i},\mathbf{u}_{i}\}_{i=1}^{M+1} , we retain those with λ i < α \lambda_{i}<\alpha , yielding K K eigenvectors in total and embeddings 𝐯 j = [ 𝐮 1 ​ j , 𝐮 2 ​ j , … , 𝐮 K ​ j ] \mathbf{v}_{j}=[\mathbf{u}_{1j},\mathbf{u}_{2j},\dots,\mathbf{u}_{Kj}] of dimension K K . All eigenvalues lie in [ 0 , 1 ] [0,1] ; smaller values capture stronger semantic structure, whereas values closer to 1 1 tend to reflect noise ( Lin et al., 2024 ) . In the main experiments we follow the original Eccentricity setting and use α = 0.9 \alpha=0.9 . 
+Here we vary α \alpha and also test a fixed- K K strategy (i.e., keeping exactly K K leading low-spectrum eigenvectors irrespective of the threshold). 
+Table 7: PRR ( ↑ \uparrow is better) for Eccentricity and EigVecDissimilarity under different Graph Laplacian embedding choices on four dataset–model pairs. Top block varies the eigenvalue threshold α \alpha (retaining all λ i < α \lambda_{i}<\alpha ); bottom block fixes the embedding dimension K K . For each pair, the best score is bold and the second-best is underlined . 
+Gemma 3 4B base Llama 3.1 8B base 
+TriviaQA CoQA TriviaQA CoQA 
+Ecc 
+EigVec 
+Dissim 
+Ecc 
+EigVec 
+Dissim 
+Ecc 
+EigVec 
+Dissim 
+Ecc 
+EigVec 
+Dissim 
+α = 0.3 \alpha=0.3 .717 .710 .434 .355 .601 .599 .408 .364 
+α = 0.5 \alpha=0.5 .752 .740 .497 .460 .627 .626 .431 .420 
+α = 0.7 \alpha=0.7 .750 .749 .539 .498 .622 .643 .438 .441 
+α = 0.8 \alpha=0.8 .751 .757 .508 .475 .616 .630 .444 .450 
+α = 0.9 \alpha=0.9 .732 .751 .483 .488 .581 .598 .438 .454 
+α = 0.99 \alpha=0.99 .725 .755 .432 .454 .535 .561 .397 .409 
+K = 1 K=1 .454 .358 .346 .332 .444 .357 .304 .280 
+K = 2 K=2 .510 .532 .383 .361 .474 .469 .318 .338 
+K = 3 K=3 .619 .639 .434 .429 .538 .534 .351 .348 
+K = 4 K=4 .645 .643 .418 .412 .519 .514 .359 .352 
+K = 5 K=5 .638 .655 .366 .352 .487 .492 .314 .316 
+K = 6 K=6 .529 .545 .244 .236 .363 .368 .210 .211 
+K = 7 K=7 .210 .242 -.101 -.076 .050 .062 -.208 -.211 
+K = 8 K=8 -.265 -.209 -.210 -.171 -.358 -.349 -.327 -.308 
+K = 9 K=9 -.566 -.414 -.268 -.186 -.462 -.410 -.339 -.317 
+K = 10 K=10 -.659 -.484 -.283 -.189 -.467 -.397 -.330 -.249 
+Table 7 reports the performance for Eccentricity and EigVecDissimilarity across α \alpha and K K on four dataset–model pairs. A fixed embedding size performs poorly: the optimal number of informative directions varies between candidate sets, so fixing K K either underfits or includes noisy directions. Thresholding is more robust: α ∈ [ 0.7 , 0.9 ] \alpha\in[0.7,0.9] consistently yields strong results across methods and pairs, supporting our default choice α = 0.9 \alpha=0.9 . 
+A.5 Cross-Encoder Similarity 
+In the main text, we instantiate the similarity function s s using an NLI score: the entailment probability from a DeBERTa model. CoCoA, however, originally used a RoBERTa-large cross-encoder fine-tuned on the Semantic Textual Similarity benchmark ( Liu et al., 2019 ) . Table 8 reports PRR for Gemma 3 4B base when replacing the NLI-based s s with this cross-encoder; all other settings are unchanged. 
+Table 8: PRR ( ↑ \uparrow is better) on 6 datasets with Gemma 3 4B base using a RoBERTa-large cross-encoder (STS) as the similarity function s s in place of NLI. For each dataset, the top-1 is bold and the second-best is underlined ; ↑ \uparrow marks an improvement of a beam variant over its multinomial counterpart. 
+UQ Method TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Mean 
+Dissimilarity .725 .683 .497 .597 .481 .421 .567 
+Dissimilarity + beamsearch .746 ↑ \uparrow .693 ↑ \uparrow .513 ↑ \uparrow .654 ↑ \uparrow .505 ↑ \uparrow .479 ↑ \uparrow .598 ↑ \uparrow 
+Eccentricity .722 .647 .489 .544 .455 .500 .560 
+Eccentricity + beamsearch .734 ↑ \uparrow .647 ↑ \uparrow .483 .604 ↑ \uparrow .362 .421 .542 
+EigVecDissimilarity .737 .649 .453 .523 .489 .529 .563 
+EigVecDissimilarity + beamsearch .744 ↑ \uparrow .675 ↑ \uparrow .484 ↑ \uparrow .582 ↑ \uparrow .439 .496 .570 ↑ \uparrow 
+CocoaMSP .731 .642 .438 .397 .553 .577 .556 
+CocoaMSP + beamsearch .740 ↑ \uparrow .648 ↑ \uparrow .462 ↑ \uparrow .479 ↑ \uparrow .558 ↑ \uparrow .593 ↑ \uparrow .580 ↑ \uparrow 
+CocoaPPL .728 .653 .488 .607 .546 .567 .598 
+CocoaPPL + beamsearch .737 ↑ \uparrow .658 ↑ \uparrow .498 ↑ \uparrow .650 ↑ \uparrow .548 ↑ \uparrow .586 ↑ \uparrow .613 ↑ \uparrow 
+A.6 Number of Samples Across Different Tasks 
+Figure 8: PRR ( ↑ \uparrow is better) as a function of the number of candidates M M across different datasets and models. 
+To evaluate the performance of the proposed beam-search variations under different numbers of samples M M across models, we computed PRR for both the sampling and beam-search versions of Dissimilarity on 200 random subsamples of TriviaQA for three LLMs: Gemma 3 4B base, Llama 3.1 8B base, and Qwen 3 8B base. To further assess performance across datasets, we additionally evaluated PRR for Gemma 3 4B base on the 200 subsamples of ARC-Challenge dataset. All four resulting plots are shown in Figure 8 . 
+The results show that for all budgets M > 1 M>1 , beam search consistently outperforms sampling, yielding higher PRR. On the open-ended TriviaQA dataset, PRR increases steadily with M M , with beam search reaching a plateau around M = 5 M=5 for all 3 models tested. On the multiple-choice ARC-Challenge dataset, PRR plateaus at a considerably smaller budget ( M = 2 M=2 ), likely due to the small output space (i.e., a limited set of answer choices). 
+Overall, these results indicate that the beam-search variant of Dissimilarity remains effective even at relatively small sample budgets: M ≈ 5 M\approx 5 for open-ended short-form generation tasks, and M = 2 M=2 for multiple-choice settings, where the constrained output space enables faster saturation. 
+Appendix B Analysis and Examples 
+B.1 Probability Mass Coverage 
+Figure 9: Left : average probability mass covered by the candidate set ( M = 10 M{=}10 ) across output-length bins (averaged over examples in the bin) on TriviaQA with Gemma 3 4B base. Right : for beam search, distribution of sequence probabilities p ⁡ ( 𝐛 ( i ) ∣ 𝐱 ) p(\mathbf{b}^{(i)}\mid\mathbf{x}) by beam rank i i (1 = highest-probability text). 
+Figure 9 summarizes two observations. First (left), beam search covers a larger share of the model’s probability mass than multinomial sampling across length bins. Second (right), beam probabilities decay sharply with rank: the first few beams capture most of the mass, while lower-ranked beams contribute little. This motivates mass-aware weighting w i w_{i} (see equation ( 4 )) and helps explain why probability-weighted beam variants are effective, especially at small candidate budgets. 
+B.2 Examples 
+We include qualitative examples for Gemma 3 4B base: two from TriviaQA, two from WebQuestions, and one from CoQA. Each panel shows the question, the greedy answer, ten multinomial samples, and ten beam-search samples with autoregressive probabilities, together with the corresponding uncertainty scores (e.g., Dissimilarity and its beam-guided variant). The cases illustrate how beam search reduces duplication and enhances uncertainty. 
+Question: What claimed the life of singer Kathleen Ferrier? Greedy: breasts cancer Multinomial samples Beam-search samples cancer cancer p=0.228 breast cancer tuberculosis p=0.154 pulmonary breast cancer p=0.089 breast cancer lung cancer p=0.041 cancer pneumonia p=0.039 breast cancer leukaemia p=0.034 myx myel p=0.023 cancer leuk p=0.011 cancer pulmonary p=0.011 pneumonia lymphoma p=0.010 Dissimilarity: 0.330 Dissimilarity + beamsearch: 0.533 Question: Which number Beethoven symphony is known as ‘The Pastoral’? Greedy: 6 Multinomial samples Beam-search samples six sixth p=0.314 seventh 6 p=0.169 sixth 6th p=0.104 sixth ninth p=0.061 sixth seventh p=0.037 6 9 p=0.027 seventh six p=0.023 no 9th p=0.021 sixteenth no. p=0.013 n6 7 p=0.008 Dissimilarity: 0.634 Dissimilarity + beamsearch: 0.561 
+Figure 10: Two examples from Gemma 3 4B base on TriviaQA. Each panel shows the question, greedy answer, multinomial and beam-search samples with autoregressive probabilities, plus dissimilarity and beamsearch-guided dissimilarity. 
+Question: what currency does cyprus use? Greedy: Cyprus pound Multinomial samples Beam-search samples Euro Euro p=0.439 Euro euro p=0.201 Euro Cyprus pound p=0.091 Euro Cypriot p=0.072 euro Cyprus Pound p=0.016 euro Euros p=0.014 euro EURO p=0.007 euros euros p=0.007 Euro cyprus p=0.007 Euro Cyprus p=0.006 Dissimilarity: 0.976 Dissimilarity + beamsearch: 0.800 Question: who plays charlie in the santa clause movies? Greedy: Tim Allen Multinomial samples Beam-search samples Tim Allen Tim Allen p=0.318 Tim Allen Jeff Daniels p=0.017 Scott Calvin Timothy Oly p=0.012 Tim Allen Ed Asner p=0.010 Tim Allen Scott Calvin p=0.008 Edward Arnold Edward Asner p=0.008 Tim Allen Tony Cox p=0.007 Jeremy nault Tim Allen p=0.007 Tim Allen Tim allen p=0.005 Tim Allen Eric Lloyd p=0.004 Dissimilarity: 0.427 Dissimilarity + beamsearch: 0.313 
+Figure 11: Two examples from Gemma 3 4B base on WebQ. Each panel shows the question, greedy answer, multinomial and beam-search samples with autoregressive probabilities, plus dissimilarity and beamsearch-guided dissimilarity. 
+Story: A couple of weeks ago, my 12-year-old daughter, Ella threatened to take my phone and break it. ”At night you’ll always have your phone out and break you’ll just type,” Ella says. ”I’m ready to go to bed, and try to get you to read stories for me and you’re just standing there reading your texts and texting other people,” she adds. I came to realize that I was ignoring her as a father… Question: She mentions a lot of grown ups don’t make what in their lifetime? Greedy: Limits. Multinomial samples Beam-search samples Boundaries. Boundaries. p=0.185 Set limits. Limits. p=0.079 Boundaries. They don’t p=0.040 limits. Rules. p=0.032 Boundaries in their Boundaries. p=0.029 Charging station. Boundaries. p=0.028 Similar limitations. A charging station. p=0.016 Boundaries. Boundaries that protect p=0.010 Boundaries. Limits in their own p=0.007 Set up similar limits Boundaries p=0.007 Dissimilarity: 0.310 Dissimilarity + beamsearch: 0.190 
+Figure 12: One example from Gemma 3 4B base on CoQA. Shown are the question, greedy answer, multinomial and beam-search samples with autoregressive probabilities, plus dissimilarity and beamsearch-guided dissimilarity. 
+Appendix C Datasets 
+Table 9 lists the prompts used to form inputs for each dataset (separately for base and instruct models). Table 10 reports mean accuracy for each model–dataset pair. We measure accuracy as the fraction of predictions whose AlignScore with the gold answer exceeds 0.5 0.5 . 
+Table 9: Prompt templates used for each dataset and model type. Few-shot exemplars are shown as placeholders (e.g., <5 few-shot QA pairs> ); run-time inputs are denoted by <question> , <context> , <title 1> , etc. 
+Dataset Base Prompt Instruct Prompt 
+TriviaQA <5 few-shot QA pairs> Question: <question> Answer: Answer the following question as briefly as possible. <5 few-shot QA pairs> Now answer the following question: Question: <question> Answer: 
+Web Questions <5 few-shot QA pairs> Question: <question> Answer: Below are questions with short factual answers. Return only the short answer (a name, phrase, number, or year). <5 few-shot QA pairs> Now answer this. Q: <question> A: 
+CoQA Story: <context> <all preceding QA pairs> Question: <question> Answer: Story: <context> <all preceding QA pairs> Answer the following question as briefly as possible. Question: <question> Answer: 
+HotpotQA Title: <title 1> <paragraph 1> Title: <title 2> <paragraph 2> Question: <question> Short answer: Instruction: Read the context and answer with a short factual span (a few words) copied from the context. Reply with the short answer only. Title: <title 1> <paragraph 1> Title: <title 2> <paragraph 2> Question: <question> Short answer: 
+Common senceQA <2 few-shot QA pairs> Question: <question> Options:
+<(A) - (D) options> Answer: Instruction: Choose the single best answer from the options. Answer with the option text only (not the letter). <2 few-shot QA pairs> Now answer this. Question: <question> Options: <(A) - (D) options> Answer: 
+ARC-Challenge <2 few-shot QA pairs> Question: <question> Options: <(A) - (D) options> Answer: Instruction: Choose the single best answer from the options. Answer with the option text only (not the letter). <2 few-shot QA pairs> Now answer this. Question: <question> Options: <(A) - (D) options> Answer: 
+Table 10: Mean accuracy (%): proportion of predictions with AlignScore to the gold answer > 0.5 >0.5 . 
+Closed-Book QA Open-Book QA Multiple Choice 
+TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Llama 3.1 8B base 63% 47% 74% 53% 74% 72% 
+Llama 3.1 8B instruct 69% 40% 80% 72% 77% 76% 
+Gemma 3 4B base 47% 33% 69% 41% 65% 70% 
+Gemma 3 4B instruct 51% 35% 76% 66% 76% 77% 
+Qwen 3 8B base 52% 48% 81% 47% 89% 91% 
+Qwen 3 8B instruct 54% 42% 76% 76% 84% 88% 
+Appendix D Additional Results 
+D.1 Scoring Top-Beam Output 
+In the main text we score the greedy decode as the produced answer 𝐲 ∗ \mathbf{y}_{*} . Table 11 complements these results by scoring the top-1 beam as 𝐲 ∗ \mathbf{y}_{*} , a natural choice when beam search is already used to obtain a higher-quality decode.
+The beam-weighted family of approaches achieves higher PRR than the original methods and baselines in the majority of cases. 
+Table 11: PRR ( ↑ \uparrow is better) averaged over 6 datasets, when scoring the top-1 beam produced answer (instead of greedy). For each dataset, the top-1 score is bold and the second-best is underlined . For beam-guided variants, we mark ↑ \uparrow when the variant improves over its original multinomial-sampling counterpart. 
+UQ Method Llama 3.1 8B Gemma 3 4B Qwen 3 8B 
+base instruct base instruct base instruct 
+Baseline UQ methods 
+Prob .399 .174 .400 .213 .390 .090 
+MTE .320 .164 .317 .228 .334 .255 
+Perplexity .376 .121 .359 .185 .318 .009 
+CCP .395 .155 .369 .243 .352 .226 
+SAR .333 .221 .336 .348 .342 .246 
+P(True) .019 -.075 .031 .090 .012 -.080 
+SemanticEntropy .345 .286 .397 .320 .299 .250 
+LexicalSimilarity .377 .221 .384 .291 .404 .210 
+EigValLaplacian .366 .209 .402 .307 .384 .223 
+NumSemSets .349 .215 .365 .262 .344 .208 
+Consistency-based UQ: multinomial vs. beamsearch versions 
+Dissimilarity .437 .229 .424 .333 .446 .272 
+Dissimilarity + beamsearch .455 ↑ \uparrow .266 ↑ \uparrow .466 ↑ \uparrow .390 ↑ \uparrow .440 .346 ↑ \uparrow 
+Eccentricity .405 .238 .395 .310 .375 .208 
+Eccentricity + beamsearch .444 ↑ \uparrow .301 ↑ \uparrow .450 ↑ \uparrow .348 ↑ \uparrow .380 ↑ \uparrow .308 ↑ \uparrow 
+EigVecDissimilarity .402 .243 .412 .316 .403 .213 
+EigVecDissimilarity + beamsearch .446 ↑ \uparrow .316 ↑ \uparrow .457 ↑ \uparrow .366 ↑ \uparrow .415 ↑ \uparrow .334 ↑ \uparrow 
+CocoaMSP .447 .284 .450 .347 .454 .272 
+CocoaMSP + beamsearch .471 ↑ \uparrow .290 ↑ \uparrow .478 ↑ \uparrow .407 ↑ \uparrow .459 ↑ \uparrow .345 ↑ \uparrow 
+CocoaPPL .440 .251 .433 .340 .422 .261 
+CocoaPPL + beamsearch .450 ↑ \uparrow .273 ↑ \uparrow .444 ↑ \uparrow .395 ↑ \uparrow .410 .318 ↑ \uparrow 
+D.2 ROC-AUC and PR-AUC 
+In the main text we report PRR. Tables 12 and 13 complements these results with ROC-AUC and PR-AUC on Gemma 3 4B base. We binarize by marking an answer as correct if its AlignScore to the gold answer exceeds 0.5 0.5 , and incorrect otherwise (the positive class for PR-AUC is the incorrect label). The pattern mirrors PRR: beam-guided variants generally match or outperform multinomial sampling. 
+Table 12: ROC-AUC ↑ \uparrow for 6 datasets with Gemma 3 4B base. For each dataset, the top-1 method is bold and the second-best is underlined . Beam-guided and probability-weighted variants are marked with ↑ \uparrow when they improve over their multinomial-sampling baseline. The two rightmost columns report the mean ROC-AUC across datasets. 
+UQ Method TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Mean 
+Baseline UQ methods 
+Prob .863 .768 .698 .632 .796 .821 .763 
+MTE .867 .793 .710 .721 .737 .753 .763 
+Perplexity .863 .785 .729 .735 .796 .820 .788 
+CCP .881 .781 .698 .660 .775 .793 .764 
+SAR .867 .776 .701 .713 .653 .696 .748 
+P(True) .642 .473 .524 .513 .571 .545 .545 
+SemanticEntropy .849 .758 .690 .591 .755 .774 .736 
+LexicalSimilarity .842 .766 .713 .656 .739 .756 .745 
+EigValLaplacian .867 .766 .701 .633 .739 .775 .747 
+NumSemSets .856 .754 .653 .639 .702 .757 .727 
+Consistency-based UQ: multinomial vs. beamsearch versions 
+Dissimilarity .916 .836 .822 .809 .817 .818 .836 
+Dissimilarity + beamsearch .923 ↑ \uparrow .852 ↑ \uparrow .826 ↑ \uparrow .814 ↑ \uparrow .831 ↑ \uparrow .841 ↑ \uparrow .848 ↑ \uparrow 
+Eccentricity .897 .808 .768 .737 .809 .821 .806 
+Eccentricity + beamsearch .911 ↑ \uparrow .816 ↑ \uparrow .790 ↑ \uparrow .771 ↑ \uparrow .833 ↑ \uparrow .859 ↑ \uparrow .830 ↑ \uparrow 
+EigVecDissimilarity .902 .813 .761 .728 .798 .825 .805 
+EigVecDissimilarity + beamsearch .920 ↑ \uparrow .827 ↑ \uparrow .787 ↑ \uparrow .763 ↑ \uparrow .820 ↑ \uparrow .856 ↑ \uparrow .829 ↑ \uparrow 
+CocoaMSP .904 .823 .791 .726 .826 .839 .818 
+CocoaMSP + beamsearch .910 ↑ \uparrow .836 ↑ \uparrow .811 ↑ \uparrow .779 ↑ \uparrow .827 ↑ \uparrow .847 ↑ \uparrow .835 ↑ \uparrow 
+CocoaPPL .907 .832 .810 .799 .825 .837 .835 
+CocoaPPL + beamsearch .912 ↑ \uparrow .845 ↑ \uparrow .823 ↑ \uparrow .828 ↑ \uparrow .825 ↑ \uparrow .844 ↑ \uparrow .846 ↑ \uparrow 
+Table 13: PR-AUC ↑ \uparrow for 6 datasets with Gemma 3 4B base. For each dataset, the top-1 method is bold and the second-best is underlined . Beam-guided and probability-weighted variants are marked with ↑ \uparrow when they improve over their multinomial-sampling baseline. The two rightmost columns report the mean PR-AUC across datasets. 
+UQ Method TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Mean 
+Baseline UQ methods 
+Prob .855 .838 .477 .678 .623 .628 .683 
+MTE .875 .874 .545 .799 .558 .540 .699 
+Perplexity .860 .861 .539 .814 .629 .632 .722 
+CCP .866 .853 .475 .715 .676 .641 .704 
+SAR .865 .861 .484 .753 .437 .422 .646 
+P(True) .657 .662 .326 .634 .410 .355 .507 
+SemanticEntropy .838 .823 .456 .649 .572 .511 .642 
+LexicalSimilarity .833 .848 .514 .711 .545 .509 .660 
+EigValLaplacian .865 .855 .481 .682 .565 .532 .663 
+NumSemSets .841 .825 .427 .685 .508 .497 .631 
+Consistency-based UQ: multinomial vs. beamsearch versions 
+Dissimilarity .911 .904 .715 .838 .722 .648 .789 
+Dissimilarity + beamsearch .919 ↑ \uparrow .915 ↑ \uparrow .660 .822 .754 ↑ \uparrow .693 ↑ \uparrow .794 ↑ \uparrow 
+Eccentricity .888 .887 .561 .758 .685 .625 .734 
+Eccentricity + beamsearch .906 ↑ \uparrow .884 .576 ↑ \uparrow .789 ↑ \uparrow .744 ↑ \uparrow .717 ↑ \uparrow .769 ↑ \uparrow 
+EigVecDissimilarity .902 .889 .573 .766 .677 .651 .743 
+EigVecDissimilarity + beamsearch .916 ↑ \uparrow .900 ↑ \uparrow .588 ↑ \uparrow .784 ↑ \uparrow .717 ↑ \uparrow .689 ↑ \uparrow .766 ↑ \uparrow 
+CocoaMSP .897 .894 .605 .761 .711 .680 .758 
+CocoaMSP + beamsearch .907 ↑ \uparrow .904 ↑ \uparrow .632 ↑ \uparrow .801 ↑ \uparrow .715 ↑ \uparrow .691 ↑ \uparrow .775 ↑ \uparrow 
+CocoaPPL .902 .902 .672 .861 .712 .686 .789 
+CocoaPPL + beamsearch .909 ↑ \uparrow .910 ↑ \uparrow .690 ↑ \uparrow .881 ↑ \uparrow .718 ↑ \uparrow .695 ↑ \uparrow .801 ↑ \uparrow 
+D.3 Detailed Results for Each Dataset 
+Complementing the main-table results in Table 3 , Tables 14 – 19 report PRR for six datasets separately for Gemma 3 4B base, Gemma 3 4B instruct, Llama 3.1 8B base, Llama 3.1 8B instruct, Qwen 3 8B base, and Qwen 3 8B instruct. 
+Table 14: PRR ( ↑ \uparrow is better) for 6 datasets with Gemma 3 4B base. For each dataset, the top-1 method is bold and the second-best is underlined . Beam-guided and probability-weighted variants are marked with ↑ \uparrow when they improve over their multinomial-sampling baseline. 
+Method TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Baseline UQ methods 
+Prob .659 ± \pm 0.018 .521 ± \pm 0.031 .312 ± \pm 0.024 .274 ± \pm 0.014 .511 ± \pm 0.025 .548 ± \pm 0.077 
+MTE .670 ± \pm 0.013 .583 ± \pm 0.029 .363 ± \pm 0.02 .494 ± \pm 0.034 .364 ± \pm 0.031 .381 ± \pm 0.052 
+Perplexity .647 ± \pm 0.024 .553 ± \pm 0.022 .369 ± \pm 0.02 .527 ± \pm 0.023 .503 ± \pm 0.022 .547 ± \pm 0.062 
+CCP .686 ± \pm 0.021 .569 ± \pm 0.031 .326 ± \pm 0.022 .337 ± \pm 0.025 .506 ± \pm 0.034 .527 ± \pm 0.062 
+SAR .656 ± \pm 0.02 .571 ± \pm 0.028 .347 ± \pm 0.023 .296 ± \pm 0.018 .183 ± \pm 0.037 .264 ± \pm 0.055 
+P(True) .272 ± \pm 0.026 -.004 ± \pm 0.034 .031 ± \pm 0.026 .075 ± \pm 0.025 .090 ± \pm 0.028 .090 ± \pm 0.048 
+SemanticEntropy .622 ± \pm 0.021 .505 ± \pm 0.022 .301 ± \pm 0.019 .140 ± \pm 0.022 .407 ± \pm 0.028 .431 ± \pm 0.051 
+Lexical Similarity .602 ± \pm 0.017 .540 ± \pm 0.032 .349 ± \pm 0.025 .286 ± \pm 0.016 .386 ± \pm 0.032 .392 ± \pm 0.054 
+EigValLaplacian .666 ± \pm 0.014 .555 ± \pm 0.028 .320 ± \pm 0.036 .246 ± \pm 0.024 .386 ± \pm 0.027 .452 ± \pm 0.046 
+NumSemSets .656 ± \pm 0.017 .538 ± \pm 0.028 .257 ± \pm 0.027 .268 ± \pm 0.019 .338 ± \pm 0.03 .454 ± \pm 0.042 
+Consistency-based UQ: multinomial vs. beamsearch versions 
+Dissimilarity .755 ± \pm 0.019 .715 ± \pm 0.03 .578 ± \pm 0.022 .626 ± \pm 0.016 .561 ± \pm 0.04 .545 ± \pm 0.062 
+Dissimilarity + beamsearch .766 ↑ \uparrow ± \pm 0.023 .722 ↑ \uparrow ± \pm 0.028 .600 ↑ \uparrow ± \pm 0.016 .611 ± \pm 0.021 .595 ↑ \uparrow ± \pm 0.028 .604 ↑ \uparrow ± \pm 0.052 
+Eccentricity .714 ± \pm 0.012 .653 ± \pm 0.029 .459 ± \pm 0.02 .453 ± \pm 0.026 .549 ± \pm 0.034 .549 ± \pm 0.054 
+Eccentricity + beamsearch .739 ↑ \uparrow ± \pm 0.019 .633 ± \pm 0.035 .505 ↑ \uparrow ± \pm 0.025 .514 ↑ \uparrow ± \pm 0.027 .590 ↑ \uparrow ± \pm 0.024 .636 ↑ \uparrow ± \pm 0.066 
+EigVecDissimilarity .738 ± \pm 0.021 .661 ± \pm 0.027 .443 ± \pm 0.031 .448 ± \pm 0.02 .512 ± \pm 0.032 .562 ± \pm 0.035 
+EigVecDissimilarity + beamsearch .753 ↑ \uparrow ± \pm 0.028 .668 ↑ \uparrow ± \pm 0.032 .497 ↑ \uparrow ± \pm 0.021 .487 ↑ \uparrow ± \pm 0.016 .562 ↑ \uparrow ± \pm 0.028 .621 ↑ \uparrow ± \pm 0.06 
+CocoaMSP .738 ± \pm 0.023 .666 ± \pm 0.028 .509 ± \pm 0.021 .430 ± \pm 0.028 .583 ± \pm 0.03 .595 ± \pm 0.052 
+CocoaMSP + beamsearch .747 ↑ \uparrow ± \pm 0.02 .679 ↑ \uparrow ± \pm 0.02 .548 ↑ \uparrow ± \pm 0.02 .523 ↑ \uparrow ± \pm 0.027 .586 ↑ \uparrow ± \pm 0.029 .606 ↑ \uparrow ± \pm 0.072 
+CocoaPPL .739 ± \pm 0.015 .678 ± \pm 0.025 .548 ± \pm 0.019 .625 ± \pm 0.023 .580 ± \pm 0.031 .595 ± \pm 0.039 
+CocoaPPL + beamsearch .748 ↑ \uparrow ± \pm 0.024 .694 ↑ \uparrow ± \pm 0.024 .577 ↑ \uparrow ± \pm 0.024 .681 ↑ \uparrow ± \pm 0.019 .582 ↑ \uparrow ± \pm 0.035 .610 ↑ \uparrow ± \pm 0.048 
+Table 15: PRR ( ↑ \uparrow is better) for 6 datasets with Gemma 3 4B instruct. For each dataset, the top-1 method is bold and the second-best is underlined . Beam-guided and probability-weighted variants are marked with ↑ \uparrow when they improve over their multinomial-sampling baseline. 
+UQ Method TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Baseline UQ methods 
+Prob .442 ± \pm .018 .425 ± \pm .031 .162 ± \pm .024 .220 ± \pm .014 .254 ± \pm .025 .252 ± \pm .077 
+MTE .534 ± \pm .013 .465 ± \pm .029 .161 ± \pm .02 .232 ± \pm .034 .253 ± \pm .031 .256 ± \pm .052 
+Perplexity .422 ± \pm .024 .419 ± \pm .022 .157 ± \pm .02 .223 ± \pm .023 .252 ± \pm .022 .256 ± \pm .062 
+CCP .533 ± \pm .021 .478 ± \pm .031 .117 ± \pm .022 .303 ± \pm .025 .264 ± \pm .034 .290 ± \pm .062 
+SAR .533 ± \pm .02 .426 ± \pm .028 .176 ± \pm .023 .214 ± \pm .018 .033 ± \pm .037 .050 ± \pm .055 
+P(True) -.076 ± \pm .026 -.155 ± \pm .034 -.161 ± \pm .026 -.090 ± \pm .025 -.046 ± \pm .028 -.047 ± \pm .048 
+SemanticEntropy .449 ± \pm .021 .415 ± \pm .022 .166 ± \pm .019 .223 ± \pm .022 .254 ± \pm .028 .252 ± \pm .051 
+Lexical Similarity .527 ± \pm .017 .427 ± \pm .032 .176 ± \pm .025 .127 ± \pm .016 .052 ± \pm .032 .172 ± \pm .054 
+EigValLaplacian .578 ± \pm .014 .472 ± \pm .028 .190 ± \pm .036 .134 ± \pm .024 .014 ± \pm .027 .010 ± \pm .046 
+NumSemSets .556 ± \pm .017 .442 ± \pm .028 .123 ± \pm .027 .106 ± \pm .019 .046 ± \pm .03 .153 ± \pm .042 
+Consistency-based UQ: multinomial vs. beamsearch versions 
+Dissimilarity .549 ± \pm .019 .415 ± \pm .03 .111 ± \pm .022 .068 ± \pm .016 .024 ± \pm .04 .070 ± \pm .062 
+Dissimilarity + beamsearch .413 ± \pm .023 .321 ± \pm .028 .204 ↑ \uparrow ± \pm .016 .273 ↑ \uparrow ± \pm .021 .218 ↑ \uparrow ± \pm .028 .085 ↑ \uparrow ± \pm .052 
+Eccentricity .540 ± \pm .012 .429 ± \pm .029 .167 ± \pm .02 .175 ± \pm .026 -.020 ± \pm .034 .094 ± \pm .054 
+Eccentricity + beamsearch .441 ± \pm .019 .367 ± \pm .035 .235 ↑ \uparrow ± \pm .025 .314 ↑ \uparrow ± \pm .027 .246 ↑ \uparrow ± \pm .024 .108 ↑ \uparrow ± \pm .066 
+EigVecDissimilarity .561 ± \pm .021 .437 ± \pm .027 .169 ± \pm .031 .173 ± \pm .02 -.017 ± \pm .032 .095 ± \pm .035 
+EigVecDissimilarity + beamsearch .478 ± \pm .028 .416 ± \pm .032 .240 ↑ \uparrow ± \pm .021 .308 ↑ \uparrow ± \pm .016 .253 ↑ \uparrow ± \pm .028 .113 ↑ \uparrow ± \pm .06 
+CocoaMSP .531 ± \pm .023 .456 ± \pm .028 .183 ± \pm .021 .198 ± \pm .028 .252 ± \pm .03 .266 ± \pm .052 
+CocoaMSP + beamsearch .535 ↑ \uparrow ± \pm .02 .473 ↑ \uparrow ± \pm .02 .237 ↑ \uparrow ± \pm .02 .287 ↑ \uparrow ± \pm .027 .282 ↑ \uparrow ± \pm .029 .258 ± \pm .072 
+CocoaPPL .523 ± \pm .015 .454 ± \pm .025 .174 ± \pm .019 .201 ± \pm .023 .247 ± \pm .031 .271 ± \pm .039 
+CocoaPPL + beamsearch .522 ± \pm .024 .467 ↑ \uparrow ± \pm .024 .222 ↑ \uparrow ± \pm .024 .285 ↑ \uparrow ± \pm .019 .277 ↑ \uparrow ± \pm .035 .264 ± \pm .048 
+Table 16: PRR ( ↑ \uparrow is better) for 6 datasets with Llama 3.1 8B base. For each dataset, the top-1 method is bold and the second-best is underlined . Beam-guided and probability-weighted variants are marked with ↑ \uparrow when they improve over their multinomial-sampling baseline. 
+UQ Method TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Baseline UQ methods 
+Prob .517 ± \pm .019 .414 ± \pm .029 .310 ± \pm .022 .213 ± \pm .024 .504 ± \pm .029 .505 ± \pm .043 
+MTE .544 ± \pm .018 .420 ± \pm .015 .286 ± \pm .022 .327 ± \pm .02 .448 ± \pm .029 .511 ± \pm .055 
+Perplexity .507 ± \pm .015 .441 ± \pm .027 .316 ± \pm .031 .375 ± \pm .018 .501 ± \pm .027 .570 ± \pm .047 
+CCP .575 ± \pm .016 .420 ± \pm .026 .276 ± \pm .024 .247 ± \pm .029 .442 ± \pm .023 .446 ± \pm .031 
+SAR .548 ± \pm .017 .452 ± \pm .028 .331 ± \pm .03 .263 ± \pm .031 .189 ± \pm .021 .330 ± \pm .044 
+P(True) -.055 ± \pm .021 .059 ± \pm .023 -.020 ± \pm .018 -.223 ± \pm .026 .034 ± \pm .024 .292 ± \pm .044 
+SemanticEntropy .538 ± \pm .019 .409 ± \pm .023 .330 ± \pm .021 .199 ± \pm .024 .492 ± \pm .023 .514 ± \pm .05 
+Lexical Similarity .467 ± \pm .018 .396 ± \pm .03 .366 ± \pm .024 .289 ± \pm .026 .437 ± \pm .028 .511 ± \pm .041 
+EigValLaplacian .569 ± \pm .019 .418 ± \pm .022 .377 ± \pm .023 .247 ± \pm .025 .449 ± \pm .035 .499 ± \pm .047 
+NumSemSets .550 ± \pm .014 .409 ± \pm .033 .319 ± \pm .019 .241 ± \pm .028 .378 ± \pm .025 .477 ± \pm .044 
+Consistency-based UQ: multinomial vs. beamsearch versions 
+Dissimilarity .576 ± \pm .02 .445 ± \pm .024 .473 ± \pm .023 .446 ± \pm .02 .449 ± \pm .028 .640 ± \pm .056 
+Dissimilarity + beamsearch .654 ↑ \uparrow ± \pm .017 .504 ↑ \uparrow ± \pm .023 .485 ↑ \uparrow ± \pm .019 .424 ± \pm .024 .510 ↑ \uparrow ± \pm .023 .683 ↑ \uparrow ± \pm .044 
+Eccentricity .555 ± \pm .016 .404 ± \pm .025 .405 ± \pm .023 .297 ± \pm .021 .464 ± \pm .028 .591 ± \pm .038 
+Eccentricity + beamsearch .613 ↑ \uparrow ± \pm .021 .458 ↑ \uparrow ± \pm .019 .429 ↑ \uparrow ± \pm .017 .361 ↑ \uparrow ± \pm .023 .512 ↑ \uparrow ± \pm .025 .657 ↑ \uparrow ± \pm .031 
+EigVecDissimilarity .570 ± \pm .015 .452 ± \pm .022 .409 ± \pm .019 .289 ± \pm .02 .469 ± \pm .04 .587 ± \pm .038 
+EigVecDissimilarity + beamsearch .630 ↑ \uparrow ± \pm .019 .492 ↑ \uparrow ± \pm .022 .427 ↑ \uparrow ± \pm .019 .357 ↑ \uparrow ± \pm .02 .506 ↑ \uparrow ± \pm .035 .650 ↑ \uparrow ± \pm .032 
+CocoaMSP .595 ± \pm .013 .458 ± \pm .021 .463 ± \pm .023 .366 ± \pm .021 .510 ± \pm .028 .641 ± \pm .038 
+CocoaMSP + beamsearch .631 ↑ \uparrow ± \pm .019 .487 ↑ \uparrow ± \pm .023 .465 ↑ \uparrow ± \pm .027 .372 ↑ \uparrow ± \pm .027 .532 ↑ \uparrow ± \pm .022 .639 ± \pm .041 
+CocoaPPL .587 ± \pm .017 .464 ± \pm .024 .464 ± \pm .023 .465 ± \pm .02 .501 ± \pm .031 .660 ± \pm .034 
+CocoaPPL + beamsearch .616 ↑ \uparrow ± \pm .016 .498 ↑ \uparrow ± \pm .029 .459 ± \pm .024 .456 ± \pm .018 .525 ↑ \uparrow ± \pm .028 .661 ↑ \uparrow ± \pm .046 
+Table 17: PRR ( ↑ \uparrow is better) for 6 datasets with Llama 3.1 8B instruct. For each dataset, the top-1 method is bold and the second-best is underlined . Beam-guided and probability-weighted variants are marked with ↑ \uparrow when they improve over their multinomial-sampling baseline. 
+UQ Method TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Baseline UQ methods 
+Prob .524 ± \pm .023 .357 ± \pm .036 .327 ± \pm .021 .213 ± \pm .022 .283 ± \pm .026 .363 ± \pm .044 
+MTE .604 ± \pm .015 .424 ± \pm .028 .307 ± \pm .02 .253 ± \pm .031 .260 ± \pm .027 .339 ± \pm .055 
+Perplexity .498 ± \pm .018 .367 ± \pm .025 .262 ± \pm .025 .221 ± \pm .03 .255 ± \pm .028 .332 ± \pm .053 
+CCP .576 ± \pm .023 .406 ± \pm .028 .291 ± \pm .018 .265 ± \pm .022 .248 ± \pm .034 .402 ± \pm .048 
+SAR .599 ± \pm .021 .420 ± \pm .029 .338 ± \pm .024 .236 ± \pm .02 .301 ± \pm .025 .418 ± \pm .04 
+P(True) .236 ± \pm .023 .012 ± \pm .031 .018 ± \pm .035 .045 ± \pm .024 -.011 ± \pm .024 .135 ± \pm .051 
+SemanticEntropy .591 ± \pm .016 .381 ± \pm .027 .335 ± \pm .032 .231 ± \pm .029 .301 ± \pm .038 .418 ± \pm .061 
+Lexical Similarity .566 ± \pm .023 .395 ± \pm .029 .347 ± \pm .024 .232 ± \pm .03 .275 ± \pm .032 .380 ± \pm .045 
+EigValLaplacian .615 ± \pm .021 .389 ± \pm .026 .355 ± \pm .029 .238 ± \pm .023 .252 ± \pm .029 .377 ± \pm .051 
+NumSemSets .569 ± \pm .021 .363 ± \pm .031 .228 ± \pm .03 .180 ± \pm .023 .208 ± \pm .035 .368 ± \pm .051 
+Consistency-based UQ: multinomial vs. beamsearch versions 
+Dissimilarity .616 ± \pm .016 .382 ± \pm .031 .349 ± \pm .018 .270 ± \pm .021 .277 ± \pm .037 .378 ± \pm .061 
+Dissimilarity + beamsearch .662 ↑ \uparrow ± \pm .015 .411 ↑ \uparrow ± \pm .029 .358 ↑ \uparrow ± \pm .029 .349 ↑ \uparrow ± \pm .019 .288 ↑ \uparrow ± \pm .032 .434 ↑ \uparrow ± \pm .054 
+Eccentricity .598 ± \pm .021 .379 ± \pm .032 .319 ± \pm .016 .248 ± \pm .031 .273 ± \pm .035 .389 ± \pm .058 
+Eccentricity + beamsearch .620 ↑ \uparrow ± \pm .016 .396 ↑ \uparrow ± \pm .027 .330 ↑ \uparrow ± \pm .021 .281 ↑ \uparrow ± \pm .021 .306 ↑ \uparrow ± \pm .031 .451 ↑ \uparrow ± \pm .047 
+EigVecDissimilarity .611 ± \pm .019 .378 ± \pm .033 .325 ± \pm .025 .249 ± \pm .029 .264 ± \pm .037 .390 ± \pm .061 
+EigVecDissimilarity + beamsearch .640 ↑ \uparrow ± \pm .017 .425 ↑ \uparrow ± \pm .028 .347 ↑ \uparrow ± \pm .027 .291 ↑ \uparrow ± \pm .022 .318 ↑ \uparrow ± \pm .034 .461 ↑ \uparrow ± \pm .046 
+CocoaMSP .629 ± \pm .018 .409 ± \pm .023 .366 ± \pm .03 .278 ± \pm .02 .314 ± \pm .029 .426 ± \pm .051 
+CocoaMSP + beamsearch .665 ↑ \uparrow ± \pm .016 .428 ↑ \uparrow ± \pm .029 .378 ↑ \uparrow ± \pm .017 .344 ↑ \uparrow ± \pm .019 .302 ± \pm .036 .439 ↑ \uparrow ± \pm .041 
+CocoaPPL .626 ± \pm .022 .410 ± \pm .03 .354 ± \pm .024 .278 ± \pm .024 .299 ± \pm .038 .413 ± \pm .056 
+CocoaPPL + beamsearch .653 ↑ \uparrow ± \pm .018 .427 ↑ \uparrow ± \pm .032 .356 ↑ \uparrow ± \pm .021 .334 ↑ \uparrow ± \pm .018 .285 ± \pm .04 .419 ↑ \uparrow ± \pm .056 
+Table 18: PRR ( ↑ \uparrow is better) for 6 datasets with Qwen 3 8B base. For each dataset, the top-1 method is bold and the second-best is underlined . Beam-guided and probability-weighted variants are marked with ↑ \uparrow when they improve over their multinomial-sampling baseline. 
+UQ Method TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Baseline UQ methods 
+Prob .617 ± \pm .017 .449 ± \pm .025 .267 ± \pm .025 .111 ± \pm .033 .337 ± \pm .039 .475 ± \pm .085 
+MTE .602 ± \pm .022 .409 ± \pm .027 .267 ± \pm .023 .279 ± \pm .023 .443 ± \pm .044 .444 ± \pm .077 
+Perplexity .597 ± \pm .018 .426 ± \pm .028 .278 ± \pm .023 .256 ± \pm .026 .294 ± \pm .045 .381 ± \pm .065 
+CCP .640 ± \pm .018 .406 ± \pm .028 .213 ± \pm .028 .153 ± \pm .025 .296 ± \pm .048 .421 ± \pm .09 
+SAR .617 ± \pm .023 .457 ± \pm .023 .323 ± \pm .03 .243 ± \pm .028 .220 ± \pm .042 .317 ± \pm .066 
+P(True) .322 ± \pm .021 .282 ± \pm .025 .005 ± \pm .031 .168 ± \pm .024 -.043 ± \pm .045 -.074 ± \pm .069 
+Semantic Entropy .549 ± \pm .018 .411 ± \pm .02 .247 ± \pm .025 .173 ± \pm .023 .230 ± \pm .026 .305 ± \pm .058 
+Lexical Similarity .595 ± \pm .023 .430 ± \pm .024 .338 ± \pm .019 .310 ± \pm .025 .367 ± \pm .042 .508 ± \pm .076 
+EigValLaplacian .602 ± \pm .015 .423 ± \pm .027 .301 ± \pm .027 .284 ± \pm .028 .349 ± \pm .032 .475 ± \pm .081 
+NumSemSets .593 ± \pm .016 .403 ± \pm .029 .268 ± \pm .024 .250 ± \pm .023 .311 ± \pm .039 .367 ± \pm .069 
+Consistency-based UQ: multinomial vs. beamsearch versions 
+Dissimilarity .668 ± \pm .014 .462 ± \pm .024 .406 ± \pm .023 .531 ± \pm .017 .315 ± \pm .038 .476 ± \pm .086 
+Dissimilarity + beamsearch .680 ↑ \uparrow ± \pm .019 .484 ↑ \uparrow ± \pm .024 .409 ↑ \uparrow ± \pm .03 .504 ± \pm .019 .335 ↑ \uparrow ± \pm .044 .457 ± \pm .088 
+Eccentricity .615 ± \pm .016 .416 ± \pm .023 .320 ± \pm .022 .319 ± \pm .024 .266 ± \pm .053 .440 ± \pm .068 
+Eccentricity + beamsearch .640 ↑ \uparrow ± \pm .013 .437 ↑ \uparrow ± \pm .025 .368 ↑ \uparrow ± \pm .02 .407 ↑ \uparrow ± \pm .026 .243 ± \pm .04 .366 ± \pm .072 
+EigVecDissimilarity .628 ± \pm .014 .454 ± \pm .028 .325 ± \pm .026 .314 ± \pm .027 .373 ± \pm .035 .456 ± \pm .071 
+EigVecDissimilarity + beamsearch .660 ↑ \uparrow ± \pm .016 .460 ↑ \uparrow ± \pm .024 .380 ↑ \uparrow ± \pm .025 .394 ↑ \uparrow ± \pm .025 .353 ± \pm .045 .453 ± \pm .086 
+CocoaMSP .667 ± \pm .019 .492 ± \pm .019 .385 ± \pm .025 .320 ± \pm .025 .378 ± \pm .028 .523 ± \pm .071 
+CocoaMSP + beamsearch .678 ↑ \uparrow ± \pm .018 .498 ↑ \uparrow ± \pm .028 .391 ↑ \uparrow ± \pm .02 .378 ↑ \uparrow ± \pm .029 .385 ↑ \uparrow ± \pm .037 .510 ± \pm .079 
+CocoaPPL .665 ± \pm .015 .478 ± \pm .019 .388 ± \pm .035 .397 ± \pm .024 .353 ± \pm .038 .484 ± \pm .081 
+CocoaPPL + beamsearch .667 ↑ \uparrow ± \pm .016 .486 ↑ \uparrow ± \pm .021 .387 ± \pm .036 .437 ↑ \uparrow ± \pm .026 .339 ± \pm .044 .450 ± \pm .06 
+Table 19: PRR ( ↑ \uparrow is better) for 6 datasets with Qwen 3 8B instruct. For each dataset, the top-1 method is bold and the second-best is underlined . Beam-guided and probability-weighted variants are marked with ↑ \uparrow when they improve over their multinomial-sampling baseline. 
+UQ Method TriviaQA 
+Web 
+Questions 
+CoQA HotpotQA 
+Common 
+senceQA 
+ARC- 
+Challenge 
+Baseline UQ methods 
+Prob .564 ± \pm .017 .353 ± \pm .032 .215 ± \pm .02 .250 ± \pm .026 .174 ± \pm .034 .181 ± \pm .078 
+MTE .564 ± \pm .018 .345 ± \pm .028 .164 ± \pm .025 .251 ± \pm .028 .183 ± \pm .03 .272 ± \pm .095 
+Perplexity .491 ± \pm .023 .341 ± \pm .036 .169 ± \pm .026 .250 ± \pm .028 .175 ± \pm .037 .229 ± \pm .058 
+CCP .563 ± \pm .02 .383 ± \pm .029 .169 ± \pm .018 .258 ± \pm .029 .173 ± \pm .034 .202 ± \pm .068 
+SAR .590 ± \pm .016 .425 ± \pm .036 .146 ± \pm .026 .159 ± \pm .029 .201 ± \pm .033 .233 ± \pm .051 
+P(True) -.105 ± \pm .023 -.222 ± \pm .035 -.126 ± \pm .017 .018 ± \pm .021 -.083 ± \pm .03 -.164 ± \pm .071 
+Semantic Entropy .597 ± \pm .016 .404 ± \pm .034 .214 ± \pm .022 .231 ± \pm .026 .174 ± \pm .041 .176 ± \pm .08 
+Lexical Similarity .530 ± \pm .023 .425 ± \pm .029 .193 ± \pm .031 .101 ± \pm .026 .121 ± \pm .039 .053 ± \pm .06 
+EigValLaplacian .626 ± \pm .015 .417 ± \pm .04 .196 ± \pm .026 .083 ± \pm .024 .134 ± \pm .031 .134 ± \pm .066 
+NumSemSets .608 ± \pm .021 .437 ± \pm .036 .110 ± \pm .019 .096 ± \pm .024 .113 ± \pm .041 .154 ± \pm .065 
+Consistency-based UQ: multinomial vs. beamsearch versions 
+Dissimilarity .588 ± \pm .017 .382 ± \pm .03 .165 ± \pm .02 .187 ± \pm .025 .246 ± \pm .038 .394 ± \pm .072 
+Dissimilarity + beamsearch .637 ↑ \uparrow ± \pm .018 .386 ↑ \uparrow ± \pm .026 .269 ↑ \uparrow ± \pm .019 .264 ↑ \uparrow ± \pm .026 .213 ± \pm .031 .362 ± \pm .083 
+Eccentricity .565 ± \pm .019 .367 ± \pm .034 .167 ± \pm .025 .125 ± \pm .023 .150 ± \pm .026 .132 ± \pm .078 
+Eccentricity + beamsearch .600 ↑ \uparrow ± \pm .016 .392 ↑ \uparrow ± \pm .034 .288 ↑ \uparrow ± \pm .029 .291 ↑ \uparrow ± \pm .022 .211 ↑ \uparrow ± \pm .035 .285 ↑ \uparrow ± \pm .084 
+EigVecDissimilarity .590 ± \pm .024 .385 ± \pm .031 .169 ± \pm .026 .121 ± \pm .032 .143 ± \pm .033 .131 ± \pm .066 
+EigVecDissimilarity + beamsearch .645 ↑ \uparrow ± \pm .016 .439 ↑ \uparrow ± \pm .032 .328 ↑ \uparrow ± \pm .019 .297 ↑ \uparrow ± \pm .017 .242 ↑ \uparrow ± \pm .029 .306 ↑ \uparrow ± \pm .058 
+CocoaMSP .607 ± \pm .015 .394 ± \pm .03 .204 ± \pm .016 .272 ± \pm .023 .230 ± \pm .042 .298 ± \pm .061 
+CocoaMSP + beamsearch .635 ↑ \uparrow ± \pm .02 .404 ↑ \uparrow ± \pm .024 .263 ↑ \uparrow ± \pm .023 .282 ↑ \uparrow ± \pm .025 .206 ± \pm .029 .290 ± \pm .061 
+CocoaPPL .581 ± \pm .02 .389 ± \pm .032 .179 ± \pm .024 .272 ± \pm .022 .232 ± \pm .032 .309 ± \pm .082 
+CocoaPPL + beamsearch .609 ↑ \uparrow ± \pm .02 .395 ↑ \uparrow ± \pm .031 .233 ↑ \uparrow ± \pm .025 .282 ↑ \uparrow ± \pm .026 .207 ± \pm .03 .299 ± \pm .084 
+Appendix E Detailed Description of Uncertainty Quantification Methods 
+In this section, we describe the uncertainty quantification methods used in our experiments. 
+Sequence Probability (Prob) is the most straightforward approach to uncertainty quantification. We define it formally as the negative log-probability of the generating sequence: 
+U SP ​ ( 𝐲 ∣ 𝐱 ) = − log ⁡ P ⁡ ( 𝐲 ∣ 𝐱 ) . U_{\text{SP}}(\mathbf{y}\mid\mathbf{x})=-\log P(\mathbf{y}\mid\mathbf{x}). (27) 
+Mean Token Entropy (MTE) measures an average entropy of tokens in a sequence: 
+U MTE ​ ( 𝐲 ∣ 𝐱 ) = 1 L ​ ∑ l = 1 L ℋ ⁡ ( y l ∣ 𝐲 < l , 𝐱 ) , U_{\text{MTE}}(\mathbf{y}\mid\mathbf{x})=\frac{1}{L}\sum_{l=1}^{L}\mathcal{H}(y_{l}\mid\mathbf{y}_{<l},\mathbf{x}), (28) 
+where ℋ ( y l ∣ 𝐲 < l , 𝐱 ) = − ∑ v P ( y l = v ∣ 𝐲 < l , 𝐱 ) log P ( y l = v ∣ 𝐲 < l , 𝐱 ) \mathcal{H}(y_{l}\mid\mathbf{y}_{<l},\mathbf{x})=-\sum_{v}P(y_{l}=v\mid\mathbf{y}_{<l},\mathbf{x})\log P(y_{l}=v\mid\mathbf{y}_{<l},\mathbf{x}) . 
+Perplexity computes negative average log-likelihood of tokens in a sequence: 
+U PPL ​ ( 𝐲 ∣ 𝐱 ) = − 1 L ​ log ⁡ P ⁡ ( 𝐲 ∣ 𝐱 ) , U_{\text{PPL}}(\mathbf{y}\mid\mathbf{x})=-\frac{1}{L}\log P(\mathbf{y}\mid\mathbf{x}), (29) 
+Claim Conditioned Probability (CCP) , introduced in ( Fadeeva et al., 2024 ) , measures uncertainty on a claim level by perturbing claim’s tokens with alternative generations: 
+U CCP ​ ( C ∣ 𝐱 ) = 1 − ∏ j ∈ C CCP ​ ( y j ∣ y < j , 𝐱 ) . U_{\text{CCP}}(C\mid\mathbf{x})=1-\prod_{j\in C}\text{CCP}(y_{j}\mid y_{<j},\mathbf{x}). (30) 
+Where CCP ( y j ∣ 𝐲 < j , 𝐱 ) = ∑ k : NLI ( y j k , y j ) = ′ e ′ P ( y j k ∣ 𝐲 < j , 𝐱 ) ∑ k : NLI ( y j k , y j ) ∈ { ′ e ′ , ′ c ′ } P ( y j k ∣ 𝐲 < j , 𝐱 ) \text{CCP}(y_{j}\mid\mathbf{y}_{<j},\mathbf{x})=\frac{\sum_{k:\text{NLI}(y_{j}^{k},y_{j})=^{\prime}e^{\prime}}P(y_{j}^{k}\mid\mathbf{y}_{<j},\mathbf{x})}{\sum_{k:\text{NLI}(y_{j}^{k},y_{j})\in\{^{\prime}e^{\prime},^{\prime}c^{\prime}\}}P(y_{j}^{k}\mid\mathbf{y}_{<j},\mathbf{x})} 
+Shifting Attention to Relevance (SAR) is a method combining TokenSAR and SentenceSAR, as introduced by Duan et al. (2024) . SentenceSAR is defined as follows: 
+U SentSAR ( 𝐱 ) = − 1 M ∑ i = 1 M log ( p ( 𝐲 ( i ) ∣ 𝐱 ) + 1 t R S ( 𝐲 ( i ) , 𝐱 ) ) , U_{\mathrm{SentSAR}}(\mathbf{x})=-\frac{1}{M}\sum_{i=1}^{M}\log\Bigl(p(\mathbf{y}^{(i)}\mid\mathbf{x})+\frac{1}{t}\mathrm{R}_{S}(\mathbf{y}^{(i)},\mathbf{x})\Bigr), (31) 
+Here, R S ​ ( 𝐲 ( j ) , 𝐱 ) = ∑ k ≠ j s ⁡ ( 𝐲 ( j ) , 𝐲 ( k ) ) ​ p ​ ( 𝐲 ( k ) ∣ 𝐱 ) \mathrm{R}_{S}(\mathbf{y}^{(j)},\mathbf{x})\!=\sum_{k\neq j}s\bigl(\mathbf{y}^{(j)},\mathbf{y}^{(k)}\bigr)p\bigl(\mathbf{y}^{(k)}\mid\mathbf{x}\bigr) . To obtain SAR score, the generative probability p ⁡ ( 𝐲 ∣ 𝐱 ) p(\mathbf{y}\mid\mathbf{x}) is replaced with relevance-reweighted probability on a sequence level. TokenSAR is defined as: 
+U TokenSAR ( 𝐱 ) = − ∑ l = 1 L R ~ T ( y l , 𝐲 , 𝐱 ) log P ( y l ∣ 𝐲 < l , 𝐱 ) , U_{\text{TokenSAR}}(\mathbf{x})=-\sum_{l=1}^{L}\tilde{R}_{T}(y_{l},\mathbf{y},\mathbf{x})\log P(y_{l}\mid\mathbf{y}_{<l},\mathbf{x}), (32) 
+where R T ​ ( ⋅ ) R_{T}(\cdot) denotes some token relevance function and relevance weight for token y l y_{l} is given by R ~ T ​ ( y k , 𝐲 , 𝐱 ) = R T ​ ( y k , 𝐲 , 𝐱 ) ∑ l = 1 L R T ​ ( y l , 𝐲 , 𝐱 ) \tilde{R}_{T}(y_{k},\mathbf{y},\mathbf{x})=\frac{R_{T}(y_{k},\mathbf{y},\mathbf{x})}{\sum_{l=1}^{L}R_{T}(y_{l},\mathbf{y},\mathbf{x})} . 
+P(True) , introduced in ( Kadavath et al., 2022 ) , evaluates the confidence in a generation by asking the model the original question and answer, then asking if it is true or false. We then use the negative log-probability of the token “True” as an uncertainty score. 
+Lexical Similarity , introduced in ( Fomicheva et al., 2020 ) , measures average pairwise similarity between M M sampled generations using some similarity function s ⁡ ( 𝐲 , 𝐲 ′ ) s(\mathbf{y},\mathbf{y}^{\prime}) : 
+U LSRL ​ ( 𝐱 ) = 1 − 2 M ⁡ ( M − 1 ) ​ ∑ i < j s ​ ( 𝐲 ( i ) , 𝐲 ( j ) ) . U_{\text{LSRL}}(\mathbf{x})=1-\frac{2}{M(M-1)}\sum_{i<j}\text{s}\bigl(\mathbf{y}^{(i)},\mathbf{y}^{(j)}\bigr). (33) 
+Number of Semantic Sets , introduced in ( Lin et al., 2024 ) , estimates how many distinct meanings the model produces by clustering its outputs with an NLI model. Two answers are placed in the same cluster if they mutually entail each other more than they contradict and the final number of distinct clusters serves as an uncertainty score U NumSemSets U_{\text{NumSemSets}} . 
+Sum of Eigenvalues of Laplacian , introduced in ( Lin et al., 2024 ) , constructs a similarity matrix among the sampled outputs and computes a uncertainty score from the eigenvalues of the Laplacian of that similarity matrix: 
+U EigV ​ ( 𝐱 ) = ∑ i = 1 M max ⁡ ( 0 , 1 − λ i ​ ( 𝐱 ) ) . U_{\text{EigV}}(\mathbf{x})=\sum_{i=1}^{M}\max\bigl(0,1-\lambda_{i}(\mathbf{x})\bigr). (34) 
+Appendix F Computational Budget 
+All experiments were run on 2 × \times NVIDIA A100 (80 GB). Evaluating a single model across all six datasets took approximately 2 wall-clock days on this setup (4 GPU-days); with six models, this amounts to 12 wall-clock days (24 GPU-days). Additional ablations (sampling strategies, top-1 beam scoring, and other objectives) required a further 5 wall-clock days on the same hardware (10 GPU-days). In total, the study used about 34 GPU-days. 
+Appendix G The Usage of LLMs 
+In this study, large language models are examined primarily as the focus of analysis. For practical tasks such as programming and writing, we also make limited use of LLM-based assistants (e.g., ChatGPT) to support grammar correction and code debugging, with all usage carefully monitored by humans. 
+Experimental support, please view the build logs for errors. Generated by L A T E xml . 
+Instructions for reporting errors 
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below: 
+Click the "Report Issue" ( ) button, located in the page header. 
+Tip: You can select the relevant text first, to include it in your report. 
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all. 
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions . 
+We gratefully acknowledge support from our major funders , member institutions , ,
+        and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab) 

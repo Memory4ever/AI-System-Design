@@ -1,0 +1,1399 @@
+Empowering Dynamic Urban Navigation with Stereo and Mid-Level Vision
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+Embodied Navigation Tasks.
+Mid-level Vision for Robotics.
+Stereo Vision for Robotics.
+3 Stereo Urban Navigation Dataset
+Filtering and Quality Control.
+Action Labels from Videos.
+4 StereoWalker
+4.1 Preliminaries: Dynamic Urban Navigation
+4.2 Model Design
+Overview.
+Image tokenization.
+Depth aggregation.
+Tracking-guided attention.
+Global attention and target-token attention.
+Training objectives.
+5 Experiments
+5.1 Setup
+Baselines.
+Evaluation Metrics.
+Data.
+5.2 Performance Benchmarking
+Monocular Benchmark.
+Stereo Benchmark.
+Real-world Deployment.
+5.3 Analysis
+Analysis of Mid-level Vision.
+Analysis of Training Efficiency.
+6 Conclusion, Limitations, and Future Work
+Summary.
+Limitations.
+7 Acknowledgment
+References
+A DIVERCITY Data Curation
+B Experimental Details
+B.1 More Training Details
+B.2 Implementation of Tracking-guided Attention
+B.3 More Ablation Details
+C Real-world Deployment Details
+License: CC BY 4.0
+arXiv:2512.10956v1 [cs.CV] 11 Dec 2025
+Empowering Dynamic Urban Navigation with Stereo and Mid-Level Vision
+Wentao Zhou
+Affiliation: Jeffrey Chen, Rohan Chandra, Zezhou Cheng
+Xuweiyi Chen
+Affiliation: University of Virginia
+Vignesh Rajagopal
+Affiliation: [0.5em]
+https://www.cs.virginia.edu/~tsx4zn/stereowalk/
+Abstract
+The success of foundation models in language and vision motivated research in fully end-to-end robot navigation foundation models (NFMs). NFMs directly map monocular visual input to control actions and ignore mid-level vision modules (tracking, depth estimation, etc) entirely.
+While the assumption that vision capabilities will emerge implicitly is compelling, it requires large amounts of pixel-to-action supervision that are difficult to obtain.
+The challenge is especially pronounced in dynamic and unstructured settings, where robust navigation requires precise geometric and dynamic understanding, while the depth-scale ambiguity in monocular views further limits accurate spatial reasoning. In this paper, we show that relying on monocular vision and ignoring mid-level vision priors is inefficient.
+We present StereoWalker, which augments NFMs with stereo inputs and explicit mid-level vision such as depth estimation and dense pixel tracking.
+Our intuition is straightforward: stereo inputs resolve the depth-scale ambiguity, and modern mid-level vision models provide reliable geometric and motion structure in dynamic scenes.
+We also curate a large stereo navigation dataset with automatic action annotation from Internet stereo videos to support training of StereoWalker and to facilitate future research.
+Through our experiments, we find that mid-level vision enables StereoWalker to achieve a comparable performance as the state-of-the-art using only 1.5% of the training data, and surpasses the state-of-the-art using the full data. We also observe that stereo vision yields higher navigation performance than monocular input.
+1 Introduction
+Figure 1:
+Overview. (a) Existing visual navigation foundation models (NFMs) process monocular inputs and predict actions without any intermediate vision modules. (b) StereoWalker improves this paradigm by incorporating stereo and mid-level vision modules such as depth estimation and dense point tracking. (c) Relative to CityWalker, the current state of the art, StereoWalker reaches high training efficiency and improved navigation accuracy while using only 1.5% of the training data.
+Embodied visual navigation (mapping pixels to velocity/acceleration) in urban environments is a popular area of research due to its capacity to enable direct, end-to-end deployment, which is useful for real-world applications such as last mile delivery.
+Despite rapid progress, visual navigation performs poorly in dynamic and unstructured environments,
+which involve dense and diverse pedestrian movements, irregular roadside configurations, and an open-world variety of object categories. Navigating dynamic unstructured environments effectively requires a comprehensive and accurate understanding of 3D scene semantics, geometry, and dynamics, adherence to common-sense rules and social conventions, such as using sidewalks, obeying traffic signals, and keeping appropriate interpersonal distance.
+Early visual navigation approaches [47, 34, 44, 20] build on modular vision systems for detection, tracking, and planning, yet their performance was constrained by hard-coding rule-based decision making and evaluations confined to simple or near-static environments.
+Reinforcement learning in photorealistic simulators [55, 69, 31, 4, 68, 70, 24, 67] achieved progress but still suffers from the sim-to-real gap.
+Recent efforts [57, 58, 62] introduced visual navigation foundation models (NFMs) that learn from expert demonstrations to map visual inputs directly to actions, however, their scalability remains constrained by the scarcity of pixel-to-action supervision.
+More recently, CityWalker [39] addressed this limitation by automatically mining and annotating human navigation videos from the Internet. Although NFMs trained on such in-the-wild data achieved impressive improvements, their robustness in dynamic and unstructured environments remains poor for two reasons: (1)(1) NFMs use monocular input which introduces depth-scale ambiguity resulting in annotation noise and performance bottlenecks. For real-world robot navigation, accurate depth is critical for safety [16, 10], which is why most robotic platforms typically include stereo cameras and (2)(2) NFMs assume that mid-level vision priors, which are necessary for providing structure to the predicted outputs, would emerge implicitly. However, this is a strong assumption and prior work in other robotic domains [80, 56, 9, 76, 46, 45, 73] has concluded that explicit mid-level supervision improves performance.
+Therefore in this work, we propose to empower NFMs with stereo and mid-level vision. Our work is guided by two key insights: First, stereo inputs resolve the depth–scale ambiguity inherent in monocular perception.
+Adding stereo input improves navigation success and reduces error in a number of critical navigation scenarios. Second, mid-level vision improves generalization, stability, and data efficiency.
+StereoWalker surpasses the stat-of-the-art, CityWalker [39], using only 1.5%1.5\% of its training data (Fig. 1), highlighting the impact of stereo and mid-level vision on scalable and robust urban navigation.
+Main Contributions: In summary,
+•
+We present StereoWalker, a visual NFM built on stereo inputs and structured with explicit mid-level vision modules, achieving state-of-the-art performance in overall navigation.
+•
+We release a new stereo dataset of pedestrians walking in global metropolitan cities. We additionally develop a filter using vision-language models removing contents that do not contain goal-directed walking.
+•
+We demonstrate our approach on established benchmark (CityWalker), our new benchmark (StereoWalker), and in real world environments.
+2 Related Work
+Embodied Navigation Tasks.
+Embodied navigation tasks are commonly categorized by how the goal is specified.
+Existing paradigms include point-goal or position-goal navigation [6, 8, 19, 25, 21, 55, 66], image-goal navigation [43, 51, 82, 54, 22, 35, 32], object-goal navigation [1, 5, 7, 18, 42], and vision–language navigation [15, 63, 33, 49, 79, 78].
+Our work follows the position-goal formulation, where navigation is defined through ordered waypoints in Euclidean space.
+While in public urban spaces, recent foundation models for visual navigation [57, 58, 62, 39] have shown encouraging performance across these paradigms, they often abstract away the fine-grained visual structure of the scene, relying on compressed global features or language-conditioned embeddings.
+In contrast, the embodied navigation task inherently depends on rich visual understanding (e.g., geometry, motion, and spatial layout), all of which are observable in the image stream but only partially exploited in most current approaches.
+The focus of our formulation is therefore on examining how a model can more completely utilize visual information to infer spatial transitions between successive waypoints.
+Mid-level Vision for Robotics.
+Prior studies [9, 76, 46, 45, 73, 80, 56, 74, 75] have shown that mid-level visual representations can improve generalization and data efficiency across a wide range of robotic tasks. Early works [9, 76, 46, 45, 73] demonstrated that supplying sensorimotor policies with geometric and semantic cues such as optical flow, depth, and segmentation leads to better action prediction. Subsequent efforts [80] expanded this idea to diverse tasks in simulation, showing that mid-level features often outperform raw pixels and reduce sample complexity. Other approaches [9] explored their use in manipulation, grasping, and navigation, highlighting their value relative to strategies like domain randomization.
+However, most of these studies were conducted in simplified or static environments and preceded the emergence of navigation foundation models. Our work revisits this line of inquiry in the context of real-world dynamic urban navigation and provides evidence that explicit mid-level vision remains essential for scalable and reliable end-to-end navigation models.
+Stereo Vision for Robotics.
+Modern navigation systems incorporate diverse sensing modalities such as LiDAR for accurate three dimensional geometry [71, 52, 81], event cameras for high frequency motion cues [17, 23], and multi camera setups for broad spatial coverage [38, 26]. Stereo cameras offer a practical alternative, providing accurate depth with passive sensing, low cost, and simple deployment, which has led to their broad use in robotics [60, 30]. Stereo perception supports a range of robot learning tasks, including manipulation and grasping [59, 29, 2, 13], industrial assembly and insertion [61, 3, 41, 11], and dynamic locomotion and whole body control [77, 14, 37]. Our work leverages stereo video as large scale training data for navigation, using geometric cues as implicit visual context rather than direct sensory measurements.
+3 Stereo Urban Navigation Dataset
+While stereo sensing is widely used in robotic perception, it remains underexplored in embodied urban navigation, where most visual models rely on monocular or depth-simulated imagery.
+To bridge this gap, we curate a large-scale training dataset from stereoscopic walking videos mined from publicly available YouTube content under the Standard License.
+We focus on high-resolution VR180 first-person videos, which naturally provide egocentric stereo geometry suitable for learning visuomotor representations.
+Our dataset includes roughly 500 independent and non-overlapping clips, totaling 6060 hours of stereo footage spanning multiple global cities such as San Francisco, Madrid, and Tokyo.
+Compared to the monocular data in CityWalker [39], which was captured within a single metropolitan region, our collection offers broader diversity in architectural layouts, lighting, weather, and pedestrian density.
+Each video is filtered and rectified into left-right image pairs (IiL,IiR)\left(I_{i}^{L},I_{i}^{R}\right) indexed by frame i∈[1,N]i\in[1,N], to ensure reliable geometric correspondence.
+Following practices in web-mined video datasets such as Stereo4D [27], we will release annotations, metadata, and video links under a CC license.
+Filtering and Quality Control.
+We apply an automatic filtering stage to ensure that the collected videos capture goal-directed walking rather than passive observation or unrelated activities. Online walking footage often includes segments where the camera wearer pauses, interacts with bystanders, or engages in activities such as shopping or sightseeing.
+CityWalker videos contain similar non-navigational content, which can introduce undesirable biases into learned navigation behaviors (see supplementary material). To remove these segments, we use a vision-language filtering model, Qwen2-VL [65], which analyzes visual content together with temporal context. For each candidate clip, the model reviews frames sampled at one frame per second, along with associated captions, and assesses whether the motion reflects forward locomotion toward an implicit goal. Only clips that consistently display egocentric, target-oriented walking are retained. The full filtering prompt is provided in the supplementary material.
+The resulting dataset consists mainly of continuous walking sequences with clear ego-motion and minimal idle behavior. These filtered clips serve as the input to the subsequent trajectory estimation stage based on stereo visual odometry. We include precision and recall metrics to demonstrate the efficiency of our filtering approach in the supplementary material.
+Figure 2: Ground-truth Trajectory comparison: MAC-VO vs. DPVO. We overlay the trajectories estimated by MAC-VO and DPVO; MAC-VO tracks the GT more closely with reduced drift and scale error, while DPVO shows larger deviations.
+Action Labels from Videos.
+To derive action supervision for training our navigation foundation model, we compute trajectory labels directly from the collected stereo videos using state-of-the-art stereo visual odometry (VO) methods. In particular, we adopt MAC-VO [50], which utilizes stereo input and surpasses other VO methods and SLAM in challenging scenarios. The resulting trajectories give higher quality camera translation compare to DPVO [64] which is used by CityWalker, as illustrated in Figure 2. This VO-based labeling pipeline can process large quantities of raw stereo footage without manual annotation or language-based prompting, enabling efficient expansion to large scale training data.
+4 StereoWalker
+Figure 3:
+Overview of StereoWalker’s Architecture.
+StereoWalker takes in stereo image pairs with corresponding trajectory and a target position. The images first go through three vision foundation modules, where depth embeddings and DINO features are concatenated to get patch tokens. We then append position tokens and use trackings for Tracktention [36]. A global attention module further processes the tokens, followed by the target-token attention which merges all the information into the target token. Finally, an MLP converts the updated target token to arrival probability and action predictions.
+Our model fuses mid-level vision foundation models and utilizes stereo information. In this section, we first discuss the task setting (Sec. 4.1); we then provide the details of StereoWalker (Sec. 4.2).
+4.1 Preliminaries: Dynamic Urban Navigation
+We study visual navigation in dynamic urban settings, where the objective is to generate a series of waypoints from the current location to a specified target.
+Urban environments introduce substantial challenges due to their complex visual structure and human and vehicle motion, which demands an understanding of geometry and dynamics from raw visual input.
+Following the task setup of previous urban navigation foundation models [39, 62, 58, 57], each training instance consists of a temporally ordered sequence of observations {Vi}i=1N\left\{V_{i}\right\}_{i=1}^{N}, corresponding positions {𝒫i∈ℝ2}i=1N\left\{\mathcal{P}_{i}\in\mathbb{R}^{2}\right\}_{i=1}^{N} and a sub-goal waypoint 𝒫′∈ℝ2\mathcal{P^{\prime}}\in\mathbb{R}^{2}. The learning objective is to approximate the following neural function:
+|
+| Fθ:(𝒱t−N+1:t,𝒫t−N+1:t,𝒫′)↦𝒫t+1:t+N,F_{\theta}:\left(\mathcal{V}_{t-N+1:t},\,\mathcal{P}_{t-N+1:t},\,\mathcal{P^{\prime}}\right)\mapsto\mathcal{P}_{t+1:t+N},
+|
+where NN denotes the length of a short temporal window of recent stereo observations and positions. Our model takes the current subgoal 𝒫′\mathcal{P^{\prime}} as the immediate target and predicts the short-horizon trajectory that advances toward it. Once the model reaches 𝒫′\mathcal{P^{\prime}}, the next waypoint in the predefined sequence becomes the new sub-goal, forming a continuous waypoint-to-waypoint navigation process. This formulation can naturally scale to long-range navigation by chaining multiple waypoints obtained from a global path planner such as A∗A^{*} and other graph-search based algorithms.
+4.2 Model Design
+Overview.
+While prior visual navigation models compress each frame to a single DINOv2 [CLS] token [48], StereoWalker retains all patch tokens to preserve fine-grained spatial structure critical for control. Our intuition is straightforward: accurate navigation demands richer visual perception than a global summary can provide.
+As shown in Fig. 3, given a short temporal window of rectified stereo (or monocular) frames
+𝒱t−N+1:t\mathcal{V}_{t-N+1:t}
+and their corresponding positions
+𝒫t−N+1:t\mathcal{P}_{t-N+1:t},
+the model forms dense mid-level tokens that jointly encode appearance, geometry, and short-term motion cues. Tokens from all frames are then processed by three stages: (i)(i) tracking-guided attention to maintain temporal correspondence and reduce drift, (i​i)(ii) global attention to integrate scene context across views, and (i​i​i)(iii) target-token attention to focus prediction on goal-relevant regions. StereoWalker supports both stereo and monocular inputs with the same architecture, differing only in tokenization.
+Image tokenization.
+We employ three off-the-shelf foundation vision models to obtain complementary information from each frame in 𝒱t−N+1:t\mathcal{V}_{t-N+1:t}.
+Specifically, DINOv2 [48] provides high-level patch representations,
+DepthAnythingV2 [72] estimates per-pixel depth
+and CoTracker-v3 [28] generates point trajectories across time, where MtrkM_{\text{trk}} is the number of tracks.
+All the pretrained models are frozen in our architecture.
+Depth aggregation.
+We design our depth module to be compatible for both monocular and stereo input.
+While DINOv2 computes hierarchical visual features, DepthAnythingV2 leverages these features to predict a per-pixel depth map ZiZ_{i}.
+For stereo image pairs (𝒱iL,𝒱iR)\left(\mathcal{V}_{i}^{L},\mathcal{V}_{i}^{R}\right),
+DepthAnythingV2 is also applied to the left image 𝒱iL\mathcal{V}_{i}^{L} for the depth map, which is used to get a refined disparity map between the left and right views with a pretrained stereo matching network of MonSter++ [12].
+The geometric relationship between disparity dd and depth ZZ is given by Z=f​BdZ=\frac{f\,B}{d},
+where ff denotes the focal length and BB is the stereo baseline.
+The resulting disparity map is converted to a depth map, which is then patchified by a depth encoder into depth embeddings 𝐳j,k\mathbf{z}_{j,k}, with jj and kk indexing the spatial location of each patch in the image.
+We treat depth as an independent feature dimension rather than as a derivative of RGB texture.
+Accordingly, each image token is f by concatenating the DINO-derived appearance embedding 𝐱j,k\mathbf{x}_{j,k} and the depth embedding, producing 𝐡j,k=[𝐱j,k;𝐳j,k]\mathbf{h}_{j,k}=\left[\,\mathbf{x}_{j,k};\,\mathbf{z}_{j,k}\,\right] that jointly encodes photometric and geometric information.
+Tracking-guided attention.
+To capture temporal correspondence across frames, we introduce a tracking-guided attention module inspired by TrackTention [36].
+Given image tokens 𝐇i={𝐡j,k}\mathbf{H}_{i}=\{\mathbf{h}_{j,k}\} for each frame ii within a temporal window [t−N+1,t][t-N+1,t] and a set of point tracks 𝐓itrk={𝐩i,m}\mathbf{T}^{\text{trk}}_{i}=\{\mathbf{p}_{i,m}\} obtained from CoTracker-v3, where mm denotes the number of tracks. This module integrates spatial appearance and temporal motion through three successive operations.
+1) Track-aware sampling.
+Each 2D point 𝐩i,m\mathbf{p}_{i,m} is embedded into a track token 𝐪i,mtrk\mathbf{q}^{\text{trk}}_{i,m} through positional encoding and projection.
+Using cross-attention between the track tokens and image tokens, the model aggregates local visual evidence from 𝐇i\mathbf{H}_{i} into a set of sampled track features 𝐒i\mathbf{S}_{i}.
+This operation allows each track to selectively pool information from nearby spatial regions based on learned attention weights rather than fixed interpolation.
+2) Temporal propagation.
+The track features 𝐒1:T\mathbf{S}_{1:T} from consecutive frames are organized into sequences of length TT for each track and processed by a transformer that performs self-attention along the temporal axis.
+The resulting representations 𝐒~i,m\tilde{\mathbf{S}}_{i,m} capture smooth temporal evolution of appearance and motion, reinforcing correspondence across occlusion or viewpoint changes.
+3) Feature update.
+To update image features, we perform a second cross-attention where spatial coordinate embeddings 𝐜j,k\mathbf{c}_{j,k} act as queries and the updated track tokens 𝐒~i\tilde{\mathbf{S}}_{i} serve as keys and values.
+This produces motion-aware corrections Δ​𝐇i\Delta\mathbf{H}_{i} that are added back to the image tokens through a residual connection,
+𝐇~i=𝐇i+Δ​𝐇i\tilde{\mathbf{H}}_{i}=\mathbf{H}_{i}+\Delta\mathbf{H}_{i}.
+The resulting features 𝐇~i\tilde{\mathbf{H}}_{i} encode both static structure and dynamic correspondence, providing motion-consistent representations for downstream reasoning.
+Global attention and target-token attention.
+For navigation conditioning, the sub-goal waypoint 𝒫′\mathcal{P^{\prime}} and recent trajectory 𝒫t−N+1:t\mathcal{P}_{t-N+1:t}
+are projected through a lightweight MLP to obtain corresponding trajectory tokens 𝐰\mathbf{w} and a target token 𝐠\mathbf{g}.
+After the tracking-guided attention, all image tokens, and trajectory tokens are passed into a unified sequence and processed jointly through multi-head self-attention layers, referred to as the global attention stage:
+|
+| 𝐇global=Attnglobal([𝐇~t−N+1:t;𝐰]).\mathbf{H}^{\text{global}}=\text{Attn}_{\text{global}}\left(\left[{\tilde{\mathbf{H}}_{t-N+1:t}};\mathbf{w}\right]\right).
+|
+Subsequently, the target token 𝐠\mathbf{g} is introduced and processed through another set of self-attention layers (target-token attention). Here we only take the updated target token 𝐠~\tilde{\mathbf{g}} absorbing all information in past NN seconds.
+Finally, 𝐠~\tilde{\mathbf{g}} is passed through an MLP and two heads:
+an arrival head predicting the probability of reaching 𝒫′\mathcal{P^{\prime}},
+and an action head predicting the next NN waypoints 𝒫t+1:t+N\mathcal{P}_{t+1:t+N}.
+Table 1: Benchmark on Offline Monocular Data (CityWalker Benchmark). We evaluate three metrics in each critical scenario for all methods. Percentages under scenarios indicate their data proportions. The “Mean” column shows scenario means averaged over six scenarios; “All” shows sample means over all data samples. Best is bold; second-best is underlined.
+| Method
+| Metric
+| Mean
+| Turn
+| Crossing
+| Detour
+| Proximity
+| Crowd
+| Other
+| All
+| GNM [57]
+| ↓\downarrow L2 (m)
+| 1.22
+| 2.36
+| 1.36
+| 1.42
+| 0.88
+| 0.76
+| 0.55
+| 0.74
+| ↓\downarrow MAOE (∘)
+| 16.2
+| 31.1
+| 14.8
+| 12.5
+| 14.7
+| 12.8
+| 11.0
+| 12.1
+| ↑\uparrow Arrival (%)
+| 68.6
+| 66.4
+| 69.7
+| 66.4
+| 69.0
+| 69.2
+| 70.7
+| 70.0
+| ViNT [58]
+| ↓\downarrow L2 (m)
+| 1.30
+| 1.91
+| 1.13
+| 1.14
+| 0.77
+| 0.66
+| 0.57
+| 0.70
+| ↓\downarrow MAOE (∘)
+| 16.5
+| 31.1
+| 15.4
+| 12.9
+| 14.8
+| 13.3
+| 11.6
+| 12.6
+| ↑\uparrow Arrival (%)
+| 70.5
+| 71.2
+| 68.7
+| 70.7
+| 73.0
+| 68.6
+| 71.0
+| 70.7
+| NoMaD [62]
+| ↓\downarrow L2 (m)
+| 1.39
+| 2.49
+| 1.56
+| 1.55
+| 1.06
+| 0.95
+| 0.76
+| 0.74
+| ↓\downarrow MAOE (∘)
+| 19.1
+| 35.1
+| 18.5
+| 15.6
+| 18.1
+| 14.3
+| 12.8
+| 12.1
+| ↑\uparrow Arrival (%)
+| 68.6
+| 66.4
+| 69.7
+| 66.4
+| 69.0
+| 69.3
+| 70.7
+| 70.0
+| Citywalker [39]
+| ↓\downarrow L2 (m)
+| 1.11
+| 1.27
+| 1.00
+| 1.15
+| 1.06
+| 1.12
+| 1.06
+| 1.07
+| ↓\downarrow MAOE (∘)
+| 15.2
+| 26.6
+| 14.1
+| 13.9
+| 14.3
+| 12.0
+| 10.4
+| 11.5
+| ↑\uparrow Arrival (%)
+| 81.8
+| 68.9
+| 75.3
+| 78.5
+| 90.6
+| 87.5
+| 90.2
+| 87.8
+| StereoWalker (zero-shot)
+| ↓\downarrow L2 (m)
+| 1.10
+| 1.30
+| 1.03
+| 1.24
+| 1.01
+| 1.04
+| 0.98
+| 1.02
+| ↓\downarrow MAOE (∘)
+| 15.8
+| 26.1
+| 14.8
+| 17.0
+| 14.4
+| 12.2
+| 10.2
+| 11.7
+| ↑\uparrow Arrival (%)
+| 81.0
+| 65.3
+| 74.9
+| 78.9
+| 86.5
+| 89.4
+| 90.9
+| 88.1
+| StereoWalker
+| ↓\downarrow L2 (m)
+| 1.06
+| 1.37
+| 1.01
+| 1.04
+| 1.00
+| 0.98
+| 0.98
+| 1.00
+| ↓\downarrow MAOE (∘)
+| 14.9
+| 28.1
+| 13.5
+| 13.0
+| 14.0
+| 11.2
+| 9.8
+| 11.0
+| ↑\uparrow Arrival (%)
+| 82.8
+| 70.0
+| 77.9
+| 80.2
+| 87.3
+| 89.8
+| 91.4
+| 88.9
+Training objectives.
+During training, we minimize a composite loss which is formulated as
+|
+| ℒtotal=ℒwp+λarrvd​ℒarrvd+λdir​ℒdir\mathcal{L}_{\text{total}}=\mathcal{L}_{\text{wp}}+\lambda_{\text{arrvd}}\mathcal{L}_{\text{arrvd}}+\lambda_{\text{dir}}\mathcal{L}_{\text{dir}}
+|
+| (1)
+where ℒwp\mathcal{L}_{\text{wp}} denotes the waypoint prediction loss measuring spatial deviation between predicted and ground-truth trajectories,
+ℒarrvd\mathcal{L}_{\text{arrvd}} supervises the arrival probability at the target waypoint,
+ℒdir\mathcal{L}_{\text{dir}} compares the mean angle difference of each step. λarrvd\lambda_{\text{arrvd}} and λdir\lambda_{\text{dir}} are scalar weights balancing the auxiliary objectives. More details on these loss functions will be provided in the supplementary material.
+5 Experiments
+In this section, we evaluate the performance of our proposed framework, StereoWalker, for goal-directed navigation using monocular and stereo visual inputs. We aim to address the following key questions: (i)(i) does explicitly incorporating mid-level vision features improve robot navigation over strong NFM baselines? (i​i)(ii) does training with high quality stereo data enhance navigation robustness and accuracy compared to monocular setups? and (i​i​i)(iii) does StereoWalker transfer reliably to real world robot deployments in a variety of critical navigation scenarios? To answer these questions, we outline the experimental setup, including baseline methods, evaluation metrics, and dataset collection, in Sec. 5.1. We then present stereo and monocular benchmarking results in Sec. 5.2. Finally, we provide detailed analysis of our results in Sec. 5.3.
+5.1 Setup
+Baselines.
+We compare our model with outdoor navigation models closely related to our setup, including GNM [57], ViNT [58], NoMaD [62] and CityWalker [39]. Although originally developed for image-goal navigation, we tested GNM [57], ViNT [58], and NoMaD [62] using goal-images from our collected data. We acknowledge CoNVOI [53] as a recent work with a similar setup, but could not test it due to the lack of open source code.
+Evaluation Metrics.
+We evaluate predicted trajectories with two complementary metrics:
+Maximum Average orientation error (MAOE), Arrival Accuracy and Euclidean distance. Following CityWalker [39], let θi,k\theta_{i,k} denote the orientation (heading) error between the predicted motion direction and the ground-truth direction for sample ii at future step kk.
+With NN samples and a horizon of TT steps, we define
+|
+| MAOE=1N​∑i=1Nmax1≤k≤T⁡θi,k.\mathrm{MAOE}=\frac{1}{N}\sum_{i=1}^{N}\;\max_{1\leq k\leq T}\,\theta_{i,k}.
+|
+| (2)
+That is, for each sample we take the worst per-step orientation error over the horizon and then average across samples. MAOE captures the model’s ability to maintain a correct heading toward the sub-goal, independent of trajectory scale. Let 𝐩^i,k\hat{\mathbf{p}}_{i,k} be the predicted position for sample ii at step kk and 𝐠i\mathbf{g}_{i} the target waypoint.
+Given a radius rr and a step budget KK, the Arrival Accuracy is the fraction of samples that come within rr of the target within the next KK steps:
+|
+| Accarr(r,K)=1N∑i=1N[min1≤k≤K∥𝐩^i,k−𝐠i∥2≤r].\mathrm{Acc}_{\text{arr}}(r,K)=\frac{1}{N}\sum_{i=1}^{N}\mathbf{1}\!\left[\min_{1\leq k\leq K}\bigl\|\hat{\mathbf{p}}_{i,k}-\mathbf{g}_{i}\bigr\|_{2}\leq r\right].
+|
+| (3)
+This metric directly reflects waypoint-level success and provides an interpretable notion of spatial goal attainment. Although Euclidean ℓ2\ell_{2} distance is a straightforward measure of positional discrepancy, prior work [39] shows it can miss navigation quality, i.e., trajectories may have small ℓ2\ell_{2} error yet head in the wrong direction. Nevertheless, ℓ2\ell_{2} remains a useful indicator of absolute localization accuracy and scale, so we report it alongside MAOE and Arrival Accuracy as a complementary metric.
+Table 2: Benchmark on Offline StereoWalker Benchmark. We evaluate two metrics in each critical scenario for all methods. For ViNT and Citywalker, we pass the left image as input. The “Mean” column shows scenario means averaged over six scenarios; “All” shows sample means over all data samples. Best is bold; second-best is underlined.
+| Method
+| Metric
+| Mean
+| Turn
+| Crossing
+| Detour
+| Proximity
+| Crowd
+| Other
+| All
+| GNM [57]
+| ↓\downarrow L2 (m)
+| 1.43
+| 2.15
+| 0.99
+| 2.42
+| 0.89
+| 1.04
+| 1.10
+| 1.13
+| ↓\downarrow MAOE (∘)
+| 8.0
+| 24.8
+| 4.4
+| 5.6
+| 4.7
+| 3.7
+| 4.8
+| 4.7
+| ↑\uparrow Arrival (%)
+| 68.8
+| 75.0
+| 70.5
+| 61.3
+| 70.0
+| 65.2
+| 70.6
+| 69.4
+| ViNT [58]
+| ↓\downarrow L2 (m)
+| 1.79
+| 2.53
+| 1.31
+| 3.11
+| 0.99
+| 1.38
+| 1.45
+| 1.47
+| ↓\downarrow MAOE (∘)
+| 7.2
+| 24.5
+| 3.8
+| 4.6
+| 3.4
+| 2.8
+| 3.9
+| 3.8
+| ↑\uparrow Arrival (%)
+| 71.4
+| 75.0
+| 68.8
+| 80.6
+| 60.0
+| 73.8
+| 70.3
+| 70.6
+| NoMaD [62]
+| ↓\downarrow L2 (m)
+| 2.28
+| 2.12
+| 2.23
+| 2.74
+| 2.02
+| 2.24
+| 2.31
+| 2.31
+| ↓\downarrow MAOE (∘)
+| 9.9
+| 26.7
+| 6.6
+| 9.4
+| 5.2
+| 5.0
+| 6.3
+| 6.3
+| ↑\uparrow Arrival (%)
+| 72.2
+| 66.7
+| 68.4
+| 71.0
+| 80.0
+| 75.2
+| 72.0
+| 71.7
+| CityWalker [39]
+| ↓\downarrow L2 (m)
+| 0.75
+| 1.03
+| 0.76
+| 0.39
+| 0.74
+| 0.77
+| 0.78
+| 0.76
+| ↓\downarrow MAOE (∘)
+| 5.8
+| 15.4
+| 3.4
+| 6.2
+| 3.3
+| 3.2
+| 3.7
+| 3.7
+| ↑\uparrow Arrival (%)
+| 83.1
+| 75.0
+| 92.9
+| 54.8
+| 90.0
+| 92.9
+| 92.9
+| 91.2
+| StereoWalker (monocular)
+| ↓\downarrow L2 (m)
+| 0.69
+| 1.23
+| 0.66
+| 0.55
+| 0.48
+| 0.61
+| 0.63
+| 0.63
+| ↓\downarrow MAOE (∘)
+| 5.4
+| 14.6
+| 3.6
+| 5.9
+| 2.6
+| 2.3
+| 3.3
+| 3.3
+| ↑\uparrow Arrival (%)
+| 82.0
+| 62.5
+| 95.5
+| 51.6
+| 90.0
+| 96.5
+| 95.7
+| 93.7
+| StereoWalker (stereo)
+| ↓\downarrow L2 (m)
+| 0.69
+| 1.36
+| 0.65
+| 0.42
+| 0.48
+| 0.59
+| 0.63
+| 0.62
+| ↓\downarrow MAOE (∘)
+| 5.1
+| 14.5
+| 3.1
+| 5.5
+| 2.7
+| 2.0
+| 3.0
+| 2.9
+| ↑\uparrow Arrival (%)
+| 86.4
+| 62.5
+| 93.8
+| 80.6
+| 90.0
+| 95.0
+| 96.2
+| 94.6
+Data.
+We collected expert demonstrations through teleoperation for fine-tuning and offline evaluation. The dataset was acquired using a Clearpath Jackal equipped with an Ouster LiDAR and a ZED 2i stereo camera. A LiDAR-based SLAM system was used to estimate the robot’s pose, which served as the ground-truth action labels. Additionally, wheel odometry provided continuous relative motion estimates, enabling the robot to infer its current pose and predict its future trajectory. We also evaluated our model in a monocular setting using the CityWalker benchmark [39] in monocular settings.
+5.2 Performance Benchmarking
+We benchmark our model and strong baselines on the CityWalker benchmark and on our own stereo benchmark. In addition, we validate the findings with real-world navigation deployments.
+Monocular Benchmark.
+Table 1 reports results across critical scenarios. Overall, our fine-tuned model improves performance in most categories, improving MAOE by an average of 4–13%, and arrival rates by 1–19%. Fine-tuned StereoWalker achieves the best scores on many metrics, in every scenario except the “turn” case. We hypothesize that the relative weakness on turns arises from data imbalance toward straight segments and the amplification of small orientation errors during sharp heading changes. Notably, explicitly adding mid-level vision features, including depth and tracking, improves performance on most categories, underscoring the value of structured geometric and temporal cues for monocular navigation. We provide more in depth analysis of each modality in Sec. 5.3.
+| Method
+| All
+| F
+| LT
+| RT
+| CW∗ [39]
+| 50.0
+| 57.1
+| 42.9
+| 50.0
+| Ours∗
+| 66.7
+| 85.7
+| 64.3
+| 50.0
+| Ours†
+| 73.8
+| 85.7
+| 71.4
+| 64.3
+Figure 4: Real-World Navigation. The Table shows Success rate (%) of real-world experiments in different scenarios. ∗ and † indicate zero-shot inference and fine-tuned models, respectively. CW denotes CityWalker and F, LT, RT denote Forward, Left Turn, and Right Turn. The figures on the right compare StereoWalker (green) with CityWalker (yellow). Note that StereoWalker maintains a safer distance from nearby pedetrians as compared to CityWalker.
+Figure 5:
+Qualitative results. We sample three trajectories from different critical scenarios in StereoWalker benchmark. In each case, the leftmost image depicts the current observation, followed by the predicted future waypoints visualized from different models.
+Stereo Benchmark.
+Table 2 summarizes results across critical scenarios on our offline StereoWalker benchmark. Because our baselines do not natively ingest stereo, we feed their left image and also train a monocular variant of our model for a fair comparison. Even without stereo, our monocular model already yields substantial gains, reducing average L2 error by 17–73%, MAOE by 11–48%, and arrival rates by 3–24%. Training with stereo further achieves SOTA performance with consistent gains in Crossing, Detour, Crowd, and Other. The Turn scenario remains challenging, with arrival lagging behind the monocular baselines despite comparable orientation error, suggesting the need for more turning-rich data or turn-aware objectives. Overall, stereo supervision provides a clear benefit beyond strong monocular baselines, reducing overall L2 error by 18–73%, MAOE by 22–54%, and arrival rates by 3–25%.
+Real-world Deployment.
+We evaluate our model in real-world setting using a Clearpath Jackal J100 robot.
+The two strongest models on offline benchmarks, our model and CityWalker [39] are tested with identical start and end points to ensure comparability.
+Each model runs remotely on a GPU server and communicates with the robot through FastAPI, which streams the predicted waypoints.
+The low-level controller on ROS2 converts the predicted short-horizon trajectory into continuous velocity commands for execution. We evaluate three motion patterns including forward, left turn, and right turn, with 14 trials conducted for each case.
+A trial is considered successful when the robot arrives within 1m of the designated target and stays in that area; interruptions due to collisions are marked as failures. The consistent improvements across all motion types suggests that our model architecture provides more stable waypoint estimation under dynamic conditions, and the stereo training data boosts the performance further.
+5.3 Analysis
+Analysis of Mid-level Vision.
+Table 3 presents an ablation analysis that evaluates different architectural configurations on the CityWalker teleoperation benchmark. All variants are trained on the same monocular dataset, with specific components selectively enabled or disabled for a fair comparison. Earlier baselines such as ViNT [58], GNM [57], NoMaD [62], and CityWalker [39] represent each image using only a single [CLS] token. In contrast, we observe that using all patch tokens to capture finer spatial information leads to an immediate 3.7% improvement in the Mean Angular Orientation Error (MAOE). Building upon this representation, we observe that incorporating depth and dense pixel tracking further enhances navigation accuracy, as these two mid-level cues provide complementary inductive signals. Depth captures the three-dimensional structure, and adding depth yields a further 4.0% reduction in MAOE relative to the patch token model.
+Tracking encodes scene motion and temporal consistency, and incorporating tracking on top of patch tokens and depth provides an additional 2.8% reduction in MAOE. Prior studies [9, 80] demonstrated similar advantages of mid-level vision in controlled or static environments. Our experiments in large-scale dynamic urban navigation, showing that explicitly modeling depth and motion significantly improves robustness and effectiveness in real-world conditions, shown in Fig. 4. Fine-tuned StereoWalker improves performance by an average of 23.8% over the Forward, Left turn, and Right turn scenarios.
+Each design takes 10 epochs and shares the same hyperparameter settings.
+Table 3: Ablation Study. Effect of patch tokens, depth, and dense pixel tracking on navigation performance. We report the average scenario-specific MAOE (∘) – lower is better.
+| Patch Tokens
+| Depth
+| Tracking
+| MAOE (↓\downarrow)
+| ×\times
+| ×\times
+| ×\times
+| 17.55
+| ✓\checkmark
+| ×\times
+| ×\times
+| 16.90 (-0.65)
+| ✓\checkmark
+| ×\times
+| ✓\checkmark
+| 16.40 (-1.15)
+| ✓\checkmark
+| ✓\checkmark
+| ×\times
+| 16.23 (-1.32)
+| ✓\checkmark
+| ✓\checkmark
+| ✓\checkmark
+| 15.77 (-1.78)
+Analysis of Training Efficiency.
+Figure 6: Model Efficiency. Our model enpowered by mid-level vision capabilities can surpass 2000 hours trained CityWalker using only 30 hours data with same epochs.
+Beyond performance gains, we also observe that incorporating mid-level vision capabilities significantly accelerates training. We carefully train our model on monocular data using only a fraction of the original dataset, achieving comparable performance with merely 1.5% of CityWalker’s training data. Under different amounts of training data, we use the same training settings for both CityWalker and our model. Enabling patch tokens introduces richer visual representations but also necessitates architectural modifications to the decoder, as our model no longer relies on a single [CLS] token representation. Consequently, our model with patch tokens alone does not surpass CityWalker when trained for 30 hours. However, once depth cues are injected, the model already outperforms CityWalker. Further incorporating both depth and tracking information leads to faster convergence and superior performance, surpassing CityWalker trained with over 2,000 hours of monocular videos. This demonstrates that mid-level vision not only enhances representation quality but also provides strong inductive biases that make training more data- and time-efficient.
+6 Conclusion, Limitations, and Future Work
+Summary.
+In this work, we present a visual NFM that integrates stereo inputs with explicit mid-level vision modules for dynamic urban environments. To support this model, we collect rectified stereo videos from Internet VR180 footage, paired with an automatic filtering process. Across curated benchmarks and real-world tests, our model achieves state-of-the-art performance with remarkably training efficiency, and we analyzed the effectiveness of stereo and mid-level vision, indicating the continued relevance of core computer vision representations in the development of end-to-end robotic navigation models.
+Limitations.
+While StereoWalker demonstrates the utility of stereo and mid-level vision for embodied navigation, these ideas are not yet fully explored across the broader landscape of robotic tasks. Many embodied systems, ranging from mobile manipulators to aerial robots, could benefit from structured geometric cues and motion-aware visual representations, yet the space of mid-level vision for general-purpose robot learning remains largely open.
+We view our work as an initial step toward this direction, and anticipate that future models trained on larger and more diverse multi-robot datasets may yield broader generalization and more flexible capabilities.
+7 Acknowledgment
+The authors acknowledge the Adobe Research Gift, the University of Virginia Research Computing and Data Analytics Center, Advanced Micro Devices AI and HPC Cluster Program, Advanced Cyberinfrastructure Coordination Ecosystem: Services & Support (ACCESS) program, and National Artificial Intelligence Research Resource (NAIRR) Pilot for computational resources, including the Anvil supercomputer (National Science Foundation award OAC 2005632) at Purdue University and the Delta and DeltaAI advanced computing resources (National Science Foundation award OAC 2005572). PI Chandra is supported in part by a CCI award supported by the Commonwealth of Virginia.
+References
+[1]
+Z. Al-Halah, S. K. Ramakrishnan, and K. Grauman (2022)
+Zero experience required: plug & play modular transfer learning for semantic visual navigation.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 17031–17041.
+Cited by: §2.
+[2]
+K. Bai, H. Zeng, L. Zhang, Y. Liu, H. Xu, Z. Chen, and J. Zhang (2024)
+ClearDepth: enhanced stereo perception of transparent objects for robotic manipulation.
+arXiv preprint arXiv:2409.08926.
+Cited by: §2.
+[3]
+G. Bartyzel, W. Półchłopek, and D. Rzepka (2023)
+Reinforcement learning with stereo-view observation for robust electronic component robotic insertion.
+Journal of Intelligent & Robotic Systems 109 (3), pp. 57.
+Cited by: §2.
+[4]
+A. Chang, A. Dai, T. Funkhouser, M. Halber, M. Niessner, M. Savva, S. Song, A. Zeng, and Y. Zhang (2017)
+Matterport3D: learning from RGB-D data in indoor environments.
+3DV.
+Cited by: §1.
+[5]
+M. Chang, A. Gupta, and S. Gupta (2020)
+Semantic visual navigation by watching youtube videos.
+Advances in Neural Information Processing Systems 33, pp. 4283–4294.
+Cited by: §2.
+[6]
+D. S. Chaplot, D. Gandhi, S. Gupta, A. Gupta, and R. Salakhutdinov (2020)
+Learning to explore using active neural slam.
+In International Conference on
+Learning Representations (ICLR),
+Cited by: §2.
+[7]
+D. S. Chaplot, D. P. Gandhi, A. Gupta, and R. R. Salakhutdinov (2020)
+Object goal navigation using goal-oriented semantic exploration.
+NeurIPS 33, pp. 4247–4258.
+Cited by: §2.
+[8]
+P. Chattopadhyay, J. Hoffman, R. Mottaghi, and A. Kembhavi (2021)
+Robustnav: towards benchmarking robustness in embodied navigation.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 15691–15700.
+Cited by: §2.
+[9]
+B. Chen, A. Sax, F. Lewis, I. Armeni, S. Savarese, A. Zamir, J. Malik, and L. Pinto (2021)
+Robust policies via mid-level visual representations: an experimental study in manipulation and navigation.
+In Proceedings of the 2020 Conference on Robot Learning, J. Kober, F. Ramos, and C. Tomlin (Eds.),
+Proceedings of Machine Learning Research, Vol. 155, pp. 2328–2346.
+External Links: Link
+Cited by: §1,
+§2,
+§5.3.
+[10]
+J. Chen and R. Chandra (2025)
+LIVEPOINT: fully decentralized, safe, deadlock-free multi-robot control in cluttered environments with high-dimensional inputs.
+arXiv preprint arXiv:2503.13098.
+Cited by: §1.
+[11]
+Y. Chen, Y. Wang, X. Tang, K. Wu, S. Wu, R. Guo, Y. Feng, and E. Dong (2023)
+Intelligent power distribution live-line operation robot systems based on stereo camera.
+High Voltage 8 (6), pp. 1306–1318.
+Cited by: §2.
+[12]
+J. Cheng, L. Liu, G. Xu, X. Wang, Z. Zhang, Y. Deng, J. Zang, Y. Chen, Z. Cai, and X. Yang (2025)
+Monster: marry monodepth to stereo unleashes power.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 6273–6282.
+Cited by: §B.1,
+Table 4,
+§4.2.
+[13]
+X. Cheng, J. Li, S. Yang, G. Yang, and X. Wang (2024)
+Open-television: teleoperation with immersive active visual feedback.
+In 8th Annual Conference on Robot Learning,
+External Links: Link
+Cited by: §2.
+[14]
+S. Clarke, S. Wistreich, Y. Ze, and J. Wu (2025)
+X-capture: an open-source portable device for multi-sensory learning.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV),
+pp. 6436–6446.
+Cited by: §2.
+[15]
+A. Das, S. Datta, G. Gkioxari, S. Lee, D. Parikh, and D. Batra (2018)
+Embodied question answering.
+In CVPR,
+pp. 1–10.
+Cited by: §2.
+[16]
+M. De Sa, P. Kotaru, and K. Sreenath (2024)
+Point cloud-based control barrier function regression for safe and efficient vision-based control.
+In 2024 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 366–372.
+Cited by: §1.
+[17]
+G. Gallego, H. Rebecq, and D. Scaramuzza (2018)
+A unifying contrast maximization framework for event cameras, with applications to motion, depth, and optical flow estimation.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 3867–3876.
+Cited by: §2.
+[18]
+T. Gervet, S. Chintala, D. Batra, J. Malik, and D. S. Chaplot (2023)
+Navigating to objects in the real world.
+Science Robotics 8 (79), pp. eadf6991.
+Cited by: §2.
+[19]
+D. Gordon, A. Kadian, D. Parikh, J. Hoffman, and D. Batra (2019)
+Splitnet: sim2sim and task2task transfer for embodied visual navigation.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 1022–1031.
+Cited by: §2.
+[20]
+T. Guan, D. Kothandaraman, R. Chandra, A. J. Sathyamoorthy, K. Weerakoon, and D. Manocha (2022)
+Ga-nav: efficient terrain segmentation for robot navigation in unstructured outdoor environments.
+IEEE Robotics and Automation Letters 7 (3), pp. 8138–8145.
+Cited by: §1.
+[21]
+S. Gupta, J. Davidson, S. Levine, R. Sukthankar, and J. Malik (2017)
+Cognitive mapping and planning for visual navigation.
+In CVPR,
+pp. 2616–2625.
+Cited by: §2.
+[22]
+M. Hahn, D. S. Chaplot, S. Tulsiani, M. Mukadam, J. M. Rehg, and A. Gupta (2021)
+No rl, no simulation: learning to navigate without navigating.
+NeurIPS 34, pp. 26661–26673.
+Cited by: §2.
+[23]
+B. He, Z. Wang, Y. Zhou, J. Chen, C. D. Singh, H. Li, Y. Gao, S. Shen, K. Wang, Y. Cao, et al. (2024)
+Microsaccade-inspired event camera for robotics.
+Science Robotics 9 (90), pp. eadj8124.
+Cited by: §2.
+[24]
+H. He, Y. Ma, W. Wu, and B. Zhou (2025)
+From seeing to experiencing: scaling navigation foundation models with reinforcement learning.
+arXiv preprint arXiv:2507.22028.
+Cited by: §1.
+[25]
+M. Jaderberg, V. Mnih, W. M. Czarnecki, T. Schaul, J. Z. Leibo, D. Silver, and K. Kavukcuoglu (2017)
+Reinforcement learning with unsupervised auxiliary tasks.
+In ICLR,
+Cited by: §2.
+[26]
+B. Jiang, S. Chen, Q. Xu, B. Liao, J. Chen, H. Zhou, Q. Zhang, W. Liu, C. Huang, and X. Wang (2023)
+Vad: vectorized scene representation for efficient autonomous driving.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 8340–8350.
+Cited by: §2.
+[27]
+L. Jin, R. Tucker, Z. Li, D. Fouhey, N. Snavely, and A. Holynski (2025)
+Stereo4D: Learning How Things Move in 3D from Internet Stereo Videos.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+Cited by: Appendix A,
+§3.
+[28]
+N. Karaev, Y. Makarov, J. Wang, N. Neverova, A. Vedaldi, and C. Rupprecht (2025)
+Cotracker3: simpler and better point tracking by pseudo-labelling real videos.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 6013–6022.
+Cited by: §B.1,
+Table 4,
+§4.2.
+[29]
+A. Khazatsky, K. Pertsch, S. Nair, A. Balakrishna, S. Dasari, S. Karamcheti, S. Nasiriany, M. K. Srirama, L. Y. Chen, K. Ellis, P. D. Fagan, J. Hejna, M. Itkina, M. Lepert, Y. J. Ma, P. T. Miller, J. Wu, S. Belkhale, S. Dass, H. Ha, A. Jain, A. Lee, Y. Lee, M. Memmel, S. Park, I. Radosavovic, K. Wang, A. Zhan, K. Black, C. Chi, K. B. Hatch, S. Lin, J. Lu, J. Mercat, A. Rehman, P. R. Sanketi, A. Sharma, C. Simpson, Q. Vuong, H. R. Walke, B. Wulfe, T. Xiao, J. H. Yang, A. Yavary, T. Z. Zhao, C. Agia, R. Baijal, M. G. Castro, D. Chen, Q. Chen, T. Chung, J. Drake, E. P. Foster, J. Gao, V. Guizilini, D. A. Herrera, M. Heo, K. Hsu, J. Hu, M. Z. Irshad, D. Jackson, C. Le, Y. Li, K. Lin, R. Lin, Z. Ma, A. Maddukuri, S. Mirchandani, D. Morton, T. Nguyen, A. O’Neill, R. Scalise, D. Seale, V. Son, S. Tian, E. Tran, A. E. Wang, Y. Wu, A. Xie, J. Yang, P. Yin, Y. Zhang, O. Bastani, G. Berseth, J. Bohg, K. Goldberg, A. Gupta, A. Gupta, D. Jayaraman, J. J. Lim, J. Malik, R. Martín-Martín, S. Ramamoorthy, D. Sadigh, S. Song, J. Wu, M. C. Yip, Y. Zhu, T. Kollar, S. Levine, and C. Finn (2024)
+DROID: a large-scale in-the-wild robot manipulation dataset.
+.
+Cited by: §2.
+[30]
+J. Z. Kolter, Y. Kim, and A. Y. Ng (2009)
+Stereo vision and terrain modeling for quadruped robots.
+In 2009 IEEE International Conference on Robotics and Automation,
+pp. 1557–1564.
+Cited by: §2.
+[31]
+E. Kolve, R. Mottaghi, W. Han, E. VanderBilt, L. Weihs, A. Herrasti, M. Deitke, K. Ehsani, D. Gordon, Y. Zhu, et al. (2017)
+Ai2-thor: an interactive 3d environment for visual ai.
+arXiv preprint arXiv:1712.05474.
+Cited by: §1.
+[32]
+J. Krantz, T. Gervet, K. Yadav, A. Wang, C. Paxton, R. Mottaghi, D. Batra, J. Malik, S. Lee, and D. S. Chaplot (2023)
+Navigating to objects specified by images.
+In CVPR,
+pp. 10916–10925.
+Cited by: §2.
+[33]
+J. Krantz, E. Wijmans, A. Majumdar, D. Batra, and S. Lee (2020)
+Beyond the nav-graph: vision-and-language navigation in continuous environments.
+In ECCV,
+pp. 104–120.
+Cited by: §2.
+[34]
+R. Kümmerle, M. Ruhnke, B. Steder, C. Stachniss, and W. Burgard (2013)
+A navigation system for robots operating in crowded urban environments.
+In ICRA,
+pp. 3225–3232.
+Cited by: §1.
+[35]
+O. Kwon, N. Kim, Y. Choi, H. Yoo, J. Park, and S. Oh (2021)
+Visual graph memory with unsupervised representation for visual navigation.
+In CVPR,
+pp. 15890–15899.
+Cited by: §2.
+[36]
+Z. Lai and A. Vedaldi (2025)
+Tracktention: leveraging point tracking to attend videos faster and better.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 22809–22819.
+Cited by: §B.2,
+§B.2,
+Figure 3,
+Figure 3,
+§4.2,
+Empowering Dynamic Urban Navigation with Stereo and Mid-Level Vision.
+[37]
+J. Li, X. Cheng, T. Huang, S. Yang, R. Qiu, and X. Wang (2025)
+AMO: adaptive motion optimization for hyper-dexterous humanoid whole-body control.
+arXiv preprint arXiv:2505.03738.
+Cited by: §2.
+[38]
+Z. Li, W. Wang, H. Li, E. Xie, C. Sima, T. Lu, Q. Yu, and J. Dai (2024)
+Bevformer: learning bird’s-eye-view representation from lidar-camera via spatiotemporal transformers.
+IEEE Transactions on Pattern Analysis and Machine Intelligence.
+Cited by: §2.
+[39]
+X. Liu, J. Li, Y. Jiang, N. Sujay, Z. Yang, J. Zhang, J. Abanes, J. Zhang, and C. Feng (2025)
+Citywalker: learning embodied urban navigation from web-scale videos.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 6875–6885.
+Cited by: Appendix A,
+Appendix C,
+§1,
+§1,
+§2,
+§3,
+§4.1,
+Table 1,
+Figure 4,
+§5.1,
+§5.1,
+§5.1,
+§5.1,
+§5.2,
+§5.3,
+Table 2.
+[40]
+I. Loshchilov and F. Hutter (2019)
+Decoupled weight decay regularization.
+In International Conference on Learning Representations,
+Cited by: Table 4.
+[41]
+Z. Ma, X. Hu, and Y. Zhou (2024)
+Cross-shaped peg-in-hole autonomous assembly system via bp neural network based on force/moment and visual information.
+Machines 12 (12), pp. 846.
+Cited by: §2.
+[42]
+A. Majumdar, G. Aggarwal, B. Devnani, J. Hoffman, and D. Batra (2022)
+Zson: zero-shot object-goal navigation using multimodal goal embeddings.
+NeurIPS 35, pp. 32340–32352.
+Cited by: §2.
+[43]
+L. Mezghan, S. Sukhbaatar, T. Lavril, O. Maksymets, D. Batra, P. Bojanowski, and K. Alahari (2022)
+Memory-augmented reinforcement learning for image-goal navigation.
+In 2022 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS),
+pp. 3316–3323.
+Cited by: §2.
+[44]
+Y. Morales, A. Carballo, E. Takeuchi, A. Aburadani, and T. Tsubouchi (2009)
+Autonomous robot navigation in outdoor cluttered pedestrian walkways.
+Journal of Field Robotics 26 (8), pp. 609–635.
+Cited by: §1.
+[45]
+A. Mousavian, A. Toshev, M. Fišer, J. Košecká, A. Wahid, and J. Davidson (2019)
+Visual representations for semantic target driven navigation.
+In 2019 International Conference on Robotics and Automation (ICRA),
+pp. 8846–8852.
+Cited by: §1,
+§2.
+[46]
+M. Mueller, A. Dosovitskiy, B. Ghanem, and V. Koltun (2018)
+Driving policy transfer via modularity and abstraction.
+In Proceedings of The 2nd Conference on Robot Learning, A. Billard, A. Dragan, J. Peters, and J. Morimoto (Eds.),
+Proceedings of Machine Learning Research, Vol. 87, pp. 1–15.
+External Links: Link
+Cited by: §1,
+§2.
+[47]
+Q. Muhlbauer, S. Sosnowski, T. Xu, T. Zhang, K. Kuhnlenz, and M. Buss (2009)
+Navigation through urban environments by visual perception and interaction.
+In ICRA,
+pp. 3558–3564.
+Cited by: §1.
+[48]
+M. Oquab, T. Darcet, T. Moutakanni, H. V. Vo, M. Szafraniec, V. Khalidov, P. Fernandez, D. HAZIZA, F. Massa, A. El-Nouby, M. Assran, N. Ballas, W. Galuba, R. Howes, P. Huang, S. Li, I. Misra, M. Rabbat, V. Sharma, G. Synnaeve, H. Xu, H. Jegou, J. Mairal, P. Labatut, A. Joulin, and P. Bojanowski (2024)
+DINOv2: learning robust visual features without supervision.
+Transactions on Machine Learning Research.
+External Links: ISSN 2835-8856
+Cited by: Table 4,
+§4.2,
+§4.2.
+[49]
+Z. Qi, Z. Zhang, Y. Yu, J. Wang, and H. Zhao (2025)
+VLN-r1: vision-language navigation via reinforcement fine-tuning.
+arXiv preprint arXiv:2506.17221.
+Cited by: §2.
+[50]
+Y. Qiu, Y. Chen, Z. Zhang, W. Wang, and S. Scherer (2025)
+MAC-vo: metrics-aware covariance for learning-based stereo visual odometry mac-vo. github. io.
+In 2025 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 3803–3814.
+Cited by: §3.
+[51]
+S. K. Ramakrishnan, D. S. Chaplot, Z. Al-Halah, J. Malik, and K. Grauman (2022)
+Poni: potential functions for objectgoal navigation with interaction-free learning.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 18890–18900.
+Cited by: §2.
+[52]
+H. Rashed, M. Ramzy, V. Vaquero, A. El Sallab, G. Sistu, and S. Yogamani (2019)
+Fusemodnet: real-time camera and lidar based moving object detection for robust low-light autonomous driving.
+In Proceedings of the IEEE/CVF international conference on computer vision workshops,
+pp. 0–0.
+Cited by: §2.
+[53]
+A. J. Sathyamoorthy, K. Weerakoon, M. Elnoor, A. Zore, B. Ichter, F. Xia, J. Tan, W. Yu, and D. Manocha (2024)
+Convoi: context-aware navigation using vision language models in outdoor and indoor environments.
+In 2024 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS),
+pp. 13837–13844.
+Cited by: §5.1.
+[54]
+N. Savinov, A. Dosovitskiy, and V. Koltun (2018)
+Semi-parametric topological memory for navigation.
+In ICLR,
+Cited by: §2.
+[55]
+M. Savva, A. Kadian, O. Maksymets, Y. Zhao, E. Wijmans, B. Jain, J. Straub, J. Liu, V. Koltun, J. Malik, et al. (2019)
+Habitat: a platform for embodied ai research.
+In CVPR,
+pp. 9339–9347.
+Cited by: §1,
+§2.
+[56]
+A. Sax, J. O. Zhang, B. Emi, A. Zamir, S. Savarese, L. Guibas, and J. Malik (2020)
+Learning to navigate using mid-level visual priors.
+In Proceedings of the Conference on Robot Learning, L. P. Kaelbling, D. Kragic, and K. Sugiura (Eds.),
+Proceedings of Machine Learning Research, Vol. 100, pp. 791–812.
+External Links: Link
+Cited by: §1,
+§2.
+[57]
+D. Shah, A. Sridhar, A. Bhorkar, N. Hirose, and S. Levine (2023)
+Gnm: a general navigation model to drive any robot.
+In ICRA,
+pp. 7226–7233.
+Cited by: Appendix C,
+§1,
+§2,
+§4.1,
+Table 1,
+§5.1,
+§5.3,
+Table 2.
+[58]
+D. Shah, A. Sridhar, N. Dashora, K. Stachowicz, K. Black, N. Hirose, and S. Levine (2023)
+ViNT: a foundation model for visual navigation.
+In CoRL,
+External Links: Link
+Cited by: Appendix C,
+§1,
+§2,
+§4.1,
+Table 1,
+§5.1,
+§5.3,
+Table 2.
+[59]
+K. Shankar, M. Tjersland, J. Ma, K. Stone, and M. Bajracharya (2022)
+A learned stereo depth system for robotic manipulation in homes.
+IEEE Robotics and Automation Letters 7 (2), pp. 2305–2312.
+Cited by: §2.
+[60]
+J. Shi, A. Yong, Y. Jin, D. Li, H. Niu, Z. Jin, and H. Wang (2024)
+Asgrasp: generalizable transparent object reconstruction and 6-dof grasp detection from rgb-d active stereo camera.
+In 2024 IEEE international conference on robotics and automation (ICRA),
+pp. 5441–5447.
+Cited by: §2.
+[61]
+O. Spector, V. Tchuiev, and D. Di Castro (2022)
+Insertionnet 2.0: minimal contact multi-step insertion using multimodal multiview sensory input.
+In 2022 International Conference on Robotics and Automation (ICRA),
+pp. 6330–6336.
+Cited by: §2.
+[62]
+A. Sridhar, D. Shah, C. Glossop, and S. Levine (2024)
+NoMaD: goal masked diffusion policies for navigation and exploration.
+In ICRA,
+pp. 63–70.
+Cited by: Appendix C,
+§1,
+§2,
+§4.1,
+Table 1,
+§5.1,
+§5.3,
+Table 2.
+[63]
+H. Tan, L. Yu, and M. Bansal (2019)
+Learning to navigate unseen environments: back translation with environmental dropout.
+In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers), J. Burstein, C. Doran, and T. Solorio (Eds.),
+Minneapolis, Minnesota, pp. 2610–2621.
+External Links: Link,
+Document
+Cited by: §2.
+[64]
+Z. Teed, L. Lipson, and J. Deng (2024)
+Deep patch visual odometry.
+NeurIPS 36.
+Cited by: §3.
+[65]
+P. Wang, S. Bai, S. Tan, S. Wang, Z. Fan, J. Bai, K. Chen, X. Liu, J. Wang, W. Ge, et al. (2024)
+Qwen2-vl: enhancing vision-language model’s perception of the world at any resolution.
+arXiv preprint arXiv:2409.12191.
+Cited by: Appendix A,
+§3.
+[66]
+E. Wijmans, A. Kadian, A. S. Morcos, S. Lee, I. Essa, D. Parikh, M. Savva, and D. Batra (2019)
+DD-ppo: learning near-perfect pointgoal navigators from 2.5 billion frames.
+In ICLR,
+Cited by: §2.
+[67]
+W. Wu, H. He, J. He, Y. Wang, C. Duan, Z. Liu, Q. Li, and B. Zhou (2025)
+MetaUrban: an embodied ai simulation platform for urban micromobility.
+International Conference on Learning Representation.
+Cited by: §1.
+[68]
+W. Wu, H. He, C. Zhang, J. He, S. Z. Zhao, R. Gong, Q. Li, and B. Zhou (2025)
+Towards autonomous micromobility through scalable urban simulation.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+Cited by: §1.
+[69]
+F. Xia, A. R. Zamir, Z. He, A. Sax, J. Malik, and S. Savarese (2018)
+Gibson env: real-world perception for embodied agents.
+In CVPR,
+pp. 9068–9079.
+Cited by: §1.
+[70]
+Z. Xie, Z. Liu, Z. Peng, W. Wu, and B. Zhou (2025)
+Vid2Sim: realistic and interactive simulation from video for urban navigation.
+CVPR.
+Cited by: §1.
+[71]
+Z. Xu, H. Shen, X. Han, H. Jin, K. Ye, and K. Shimada (2025)
+LV-dot: lidar-visual dynamic obstacle detection and tracking for autonomous robot navigation.
+arXiv preprint arXiv:2502.20607.
+Cited by: §2.
+[72]
+L. Yang, B. Kang, Z. Huang, Z. Zhao, X. Xu, J. Feng, and H. Zhao (2024)
+Depth anything v2.
+Advances in Neural Information Processing Systems 37, pp. 21875–21911.
+Cited by: §B.1,
+Table 4,
+§4.2.
+[73]
+W. Yang, X. Wang, A. Farhadi, A. Gupta, and R. Mottaghi (2018)
+Visual semantic navigation using scene priors.
+arXiv preprint arXiv:1810.06543.
+Cited by: §1,
+§2.
+[74]
+J. Yao, H. Gu, X. Chen, J. Wang, and Z. Cheng (2024)
+Open vocabulary monocular 3d object detection.
+External Links: 2411.16833,
+Link
+Cited by: §2.
+[75]
+J. Yao, R. M. Redoy, S. Elbaum, M. B. Dwyer, and Z. Cheng (2025)
+LabelAny3D: label any object 3d in the wild.
+In Neural Information Processing Systems (NeurIPS),
+Cited by: §2.
+[76]
+L. Yen-Chen, A. Zeng, S. Song, P. Isola, and T. Lin (2020)
+Learning to see before learning to act: visual pre-training for manipulation.
+In 2020 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 7286–7293.
+Cited by: §1,
+§2.
+[77]
+S. Yin, Y. Ze, H. Yu, C. K. Liu, and J. Wu (2025)
+VisualMimic: visual humanoid loco-manipulation via motion tracking and generation.
+arXiv preprint arXiv:2509.20322.
+Cited by: §2.
+[78]
+J. Zhang, K. Wang, S. Wang, M. Li, H. Liu, S. Wei, Z. Wang, Z. Zhang, and H. Wang (2024)
+Uni-navid: a video-based vision-language-action model for unifying embodied navigation tasks.
+arXiv preprint arXiv:2412.06224.
+Cited by: §2.
+[79]
+J. Zhang, K. Wang, R. Xu, G. Zhou, Y. Hong, X. Fang, Q. Wu, Z. Zhang, and H. Wang (2024)
+Navid: video-based vlm plans the next step for vision-and-language navigation.
+arXiv preprint arXiv:2402.15852.
+Cited by: §2.
+[80]
+B. Zhou, P. Krähenbühl, and V. Koltun (2019)
+Does computer vision matter for action?.
+Science Robotics 4 (30), pp. eaaw6661.
+Cited by: §1,
+§2,
+§5.3.
+[81]
+Z. Zhou, X. Feng, S. Di, and X. Zhou (2023)
+A lidar mapping system for robot navigation in dynamic environments.
+IEEE Transactions on Intelligent Vehicles.
+Cited by: §2.
+[82]
+Y. Zhu, R. Mottaghi, E. Kolve, J. J. Lim, A. Gupta, L. Fei-Fei, and A. Farhadi (2017)
+Target-driven visual navigation in indoor scenes using deep reinforcement learning.
+In 2017 IEEE international conference on robotics and automation (ICRA),
+pp. 3357–3364.
+Cited by: §2.
+Supplementary Material
+Sec. A reports the evaluation metrics and provides detailed statistics of the DIVERCITY dataset.
+Sec. B presents additional training details for StereoWalker, including the full set of hyperparameters, our implementation of the tracking-guided attention module, as the original Tracktention work [36] did not release source code, and an extended ablation study.
+Sec. C further describes real-world deployment settings and includes supplementary qualitative visualizations.
+Appendix A DIVERCITY Data Curation
+For the collection of stereo walking videos, we curate footage captured across multiple cities, extending beyond prior datasets such as CityWalker [39], which its data is curated on videos from a single creator and limited to New York City. All videos are downloaded in VR180 format and subsequently rectified using the pipeline provided by Stereo4D [27], producing synchronized left and right perspective views at a resolution of 350×350350\times 350 and a frame rate of 30 fps.
+Moreover, CityWalker contains non-navigation content as shown in Fig. 7. For example, the creator will stop and watch events and etc. To remove such noisy from our dataset, we adopt Qwen2-VL [65] to filter all the videos collected using the prompt: “Is this a first-person video of a person actively walking on foot (not standing still)? Answer strictly with ‘yes’ or ‘no’.”
+Based on the feedback from Qwen2-VL [65], we filter out clips with the answer of ’no’. As a result, 544 of 748 video clips are selected as valid navigation clips.
+In addition, we verify the process of filtering by hand annotating 100 video clips and obtained a precision of 100% and a recall of 97.5%, which demonstrate the reliability and effectiveness of this video filtering strategy.
+For additional quality control and action label acquisition, please refer to Sec. 3.
+Figure 7:
+Distracting scenes. The CityWalker videos include non-navigation content, resulting in noise that undermines reliable navigation learning. We filter out such clips using our data filtering approach.
+Appendix B Experimental Details
+In this section, we introduce details of StereoWalker. Sec. B.1 provides detailed settings used in training;
+Sec. B.2 demonstrates the complete process of tracking-guided attention; Sec. B.3 gives the performance in all subsets of the benchmark for ablation study.
+B.1 More Training Details
+We train StereoWalker under the hyperparameter settings summarized in Tab. 4.
+The model is optimized for ten epochs using AdamW with an initial learning rate of 2×10−42\times 10^{-4} and a cosine decay schedule, and a reduced learning rate of 5×10−55\times 10^{-5} during fine-tuning.
+Training is conducted on four NVIDIA A100 GPUs with 80GB memory, resulting in a total wall-clock time of approximately five hours.
+For the mid-level vision components, we adopt lightweight and fast-inference variants of state-of-the-art models to balance computational efficiency and representational quality.
+Specifically, RT-MonSter++ [12] is used as the binocular depth estimator to produce high-quality disparity and depth maps from stereo inputs, while CoTracker3 online [28] is applied for point tracking to provide temporally coherent motion cues across frames.
+For monocular depth estimation, we employ Depth-Anything-V2-Base [72], which directly operates on hierarchical features extracted from DINOv2 with a ViT-B/14 backbone with feature dimension of 768.
+All inputs are resized to a resolution of 350×350350\times 350. While the depth embedding dimension is 64.
+These are concatenated with DINO feature to form image tokens with an attention hidden dimension of 832.
+The network comprises two tracking-guided attention layers, twelve global attention layers, and four target-token attention layers.
+Each training sample uses a temporal context of five past frames and predicts five future waypoints at a frequency of 1 Hz, along with an arrival probability.
+The loss function weights are set to λarrvd=1.0\lambda_{\text{arrvd}}=1.0 and λdir=10.0\lambda_{\text{dir}}=10.0. Empirically, we find this hyperparameter provides better directional consistency in critical scenarios.
+| Hyperparameter
+| Value
+| Model
+| Total # Parameters
+| 334M
+| Trainable # Parameters
+| 168M
+| Image Encoder
+| DINOv2 [48]
+| Depth Estimator (Monocular)
+| Depth-Anything-V2-Base [72]
+| Depth Estimator (Binocular)
+| RT-MonSter++ [12]
+| Point Tracker
+| CoTracker3 online [28]
+| Backbone Arch.
+| ViT-B/14
+| Input Resolution
+| 350×350350\times 350
+| Dino Feature Dimension
+| 768
+| Depth Embedding Dimension
+| 64
+| Attn. Hidden Dim.
+| 832
+| # Tracking-guided Attention Layers
+| 2
+| # Global Attention Layers
+| 12
+| # Target-token Attention Layer
+| 4
+| Input Context
+| 5
+| Predicted Waypoints
+| 5
+| Image & Past Trajectory Frequency
+| 1 Hz
+| Training
+| # Epochs
+| 10
+| Batch Size
+| 48
+| Learning Rate
+| 2×10−42\times 10^{-4}
+| Optimizer
+| AdamW [40]
+| LR Schedule
+| Cosine
+| Compute Resources
+| 4 ×\times A100 80GB
+| Training Walltime
+| 5 hours
+| Fine-tuning LR
+| 5×10−55\times 10^{-5}
+| λarrvd\lambda_{\text{arrvd}}
+| 1.0
+| λdir\lambda_{\text{dir}}
+| 10.0
+Table 4: Hyperparameters for training the StereoWalker model.
+B.2 Implementation of Tracking-guided Attention
+Although our tracking-guided attention is inspired by Tracktention [36], their code has not yet released. We now provide the details of our design of this module and will public the implementation for reproducing our results.
+Following Tracktention [36],
+let j,k{j,k} be the patch position in an image, H,WH,W be the height and width of the patchified image. For one patch, 𝐱j,k\mathbf{x}_{j,k} denotes DINO-derived appearance embedding, and 𝐳j,k\mathbf{z}_{j,k} denote depth embedding. We then get patch tokens 𝐡j,k=[𝐱j,k;𝐳j,k]∈ℝd\mathbf{h}_{j,k}=\left[\,\mathbf{x}_{j,k};\,\mathbf{z}_{j,k}\,\right]\in\mathbb{R}^{d} that concatenates these two embeddings.
+Tracking-guided attention takes as input the tokens 𝐇i={𝐡1:H,1:W}i\mathbf{H}_{i}=\{\mathbf{h}_{1:H,1:W}\}_{i} for each frame ii in the window t−k+1,…,tt-k+1,\dots,t, and a set of point tracks 𝐓itrk={𝐩i,m∈ℝ2}m=1Mtrk\mathbf{T}^{\text{trk}}_{i}=\{\mathbf{p}_{i,m}\in\mathbb{R}^{2}\}_{m=1}^{M_{\text{trk}}} produced by the point tracker, where MtrkM_{\text{trk}} is the number of tracks.
+We first convert the 2D track positions 𝐩i,m\mathbf{p}_{i,m} into track tokens by applying a 2D RoPE with regard to its patch position and a linear projection WTW_{T},
+|
+| 𝐪i,mtrk=WT​RoPE​(𝐩i,m)∈ℝd,\mathbf{q}^{\text{trk}}_{i,m}=W_{T}~\text{RoPE}(\mathbf{p}_{i,m})\in\mathbb{R}^{d},
+|
+and arrange them into a tensor 𝐐itrk∈ℝMtrk×d\mathbf{Q}^{\text{trk}}_{i}\in\mathbb{R}^{M_{\text{trk}}\times d}.
+The image tokens for frame ii are stacked as 𝐇i∈ℝH​W×d\mathbf{H}_{i}\in\mathbb{R}^{HW\times d} and also applied RoPE on.
+We then use cross-attention to pool information from image tokens into the track tokens,
+|
+| 𝐒i=Attn​(𝐐itrk​𝐖Q,𝐇i​𝐖K,𝐇i​𝐖V),\mathbf{S}_{i}=\text{Attn}\big(\mathbf{Q}^{\text{trk}}_{i}\mathbf{W}_{Q},\;\mathbf{H}_{i}\mathbf{W}_{K},\;\mathbf{H}_{i}\mathbf{W}_{V}\big),
+|
+where 𝐒i∈ℝMtrk×d\mathbf{S}_{i}\in\mathbb{R}^{M_{\text{trk}}\times d} are track features that summarize the local neighborhood of each track in the feature map.
+Intuitively, this stage samples feature information around each track location using a learnable, attention-based weighting rather than fixed interpolation.
+To aggregate information over time, we apply a transformer along the temporal dimension of each track.
+Let 𝐒1:k={𝐒i}i=1k∈ℝk×Mtrk×d\mathbf{S}_{1:k}=\{\mathbf{S}_{i}\}_{i=1}^{k}\in\mathbb{R}^{k\times M_{\text{trk}}\times d} denote all track features in the window, which we rearrange into a tensor of shape Mtrk×k×dM_{\text{trk}}\times k\times d by treating each track as a short sequence in time.
+A track transformer 𝒯trk\mathcal{T}_{\text{trk}} is applied independently to each track sequence,
+|
+| 𝐒~=𝒯trk(𝐒1:T),\tilde{\mathbf{S}}=\mathcal{T}_{\text{trk}}(\mathbf{S}_{1:T}),
+|
+yielding updated track tokens 𝐒~i,m\tilde{\mathbf{S}}_{i,m} that carry temporally smoothed information along the corresponding trajectories.
+In the final stage, we redistribute the updated track features back to the image token grid.
+We construct queries from spatial coordinate embeddings 𝐜j,k\mathbf{c}_{j,k} associated with each image token 𝐡j,k\mathbf{h}_{j,k} and use the updated track tokens as keys and values,
+|
+| Attn​(𝐂i​𝐖Q′,𝐒~i​𝐖K′,𝐒~i​𝐖V′),\text{Attn}\big(\mathbf{C}_{i}\mathbf{W}^{\prime}_{Q},\;\tilde{\mathbf{S}}_{i}\mathbf{W}^{\prime}_{K},\;\tilde{\mathbf{S}}_{i}\mathbf{W}^{\prime}_{V}\big),
+|
+where 𝐂i={𝐜j,k}j=1M\mathbf{C}_{i}=\{\mathbf{c}_{j,k}\}_{j=1}^{M} and the output encodes motion-aware corrections for each image token. As a result, the final tokens incorporate both local appearance and trajectory-aligned motion information, while preserving the spatial layout of the original feature map.
+Different from Tracktention paper, which alternates ViT and Tracktention blocks multiple times, we employ only two tracking-guided attention layers at the beginning of the transformer for efficiency, since we are approaching from the robotics side.
+B.3 More Ablation Details
+In Tab. 5, we report the performance of different architectural variants across all evaluation scenarios.
+The full StereoWalker model achieves the best MAOE on average and overall.
+We observe that replacing the CLS token with dense patch tokens and introducing mid-level vision modules consistently improves performance across most settings, indicating their effectiveness in enhancing waypoint prediction quality. Specifically, the addition of depth and tracking improves performance to different extents across scenarios, further illustrating the complementary inductive information contributed by these components.
+We also observe that in the Detour scenario, where a slight performance drop is observed. As also discussed in CityWalker, this subset of the benchmark contains a relatively small number of samples, making the results more sensitive to data imbalance.
+Notably, both CityWalker and our model exhibit substantial gains after fine-tuning on this scenario, with CityWalker improving from 16.3 to 13.9 MAOE and our model from 17.0 to 13.0, suggesting that increased data or targeted fine-tuning can significantly mitigate this limitation.
+| Patch Tokens
+| Depth
+| Tracking
+| Mean
+| Turn
+| Crossing
+| Detour
+| Proximity
+| Crowd
+| Other
+| All
+|
+|
+|
+| 17.56
+| 31.39
+| 16.12
+| 14.70
+| 17.68
+| 13.01
+| 12.44
+| 13.60
+| ✓
+|
+|
+| 16.89
+| 31.47
+| 15.65
+| 13.65
+| 15.85
+| 13.12
+| 11.60
+| 12.78
+| ✓
+|
+| ✓
+| 16.40
+| 27.89
+| 15.10
+| 17.77
+| 14.83
+| 12.54
+| 10.24
+| 11.84
+| ✓
+| ✓
+|
+| 16.23
+| 26.24
+| 15.48
+| 18.61
+| 14.25
+| 12.57
+| 10.22
+| 11.86
+| ✓
+| ✓
+| ✓
+| 15.77
+| 26.08
+| 14.79
+| 17.03
+| 14.38
+| 12.16
+| 10.19
+| 11.68
+Table 5: Full Ablation Study. Here we provide a extended ablation study in supplementary Tab. 3. The result is evaluated for all scenarios.
+Appendix C Real-world Deployment Details
+In this section, we give more analysis on the real-world deployment of StereoWalker. Similar to other urban visual navigation models [57, 58, 62, 39],
+StereoWalker also requires gpus for robots deployment, and it is not directly runnable on the Clearpath Jackal onboard CPU.
+We therefore employ a FastAPI-based interface to connect the robot with a remote GPU server for real-time inference, as we do not have NVIDIA Jetson hardware, which is used in previous works.
+Despite this current limitation, the computational footprint of StereoWalker remains within the practical range of modern robotic platforms. Specifically, our model requires 2.89 GB of VRAM and 0.2 s per sample on an A100 GPU at inference time, compared to CityWalker which consumes 1.68 GB and 0.06 s per sample.
+This overhead remains manageable in our setting, as the model predicts five future waypoints spanning a five-second horizon. This allows the system to operate at a one-second inference interval, ensuring that new waypoint commands can be generated and executed between consecutive positions without causing stalls or instability in robot motion.
+As a result, even when accounting for network latency introduced by the FastAPI server, StereoWalker remains capable of real-robots deployment and achieve the best performance with minimal computation overhead compare to Citywalker, as evident in Fig. 4.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

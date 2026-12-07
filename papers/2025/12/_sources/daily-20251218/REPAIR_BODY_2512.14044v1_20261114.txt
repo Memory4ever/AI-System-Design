@@ -1,0 +1,986 @@
+OmniDrive-R1: Reinforcement-driven Interleaved Multi-modal Chain-of-Thought for Trustworthy Vision-Language Autonomous Driving
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 Multi-modal LLM Reasoning
+2.2 Multi-modal LLM in Autonomous Driving
+3 Method
+3.1 OmniDrive-R1
+3.2 Two-stage Training Pipeline
+3.2.1 Stage1: Tool Learning
+3.2.2 Stage2: Domain Learning
+3.3 Data Generation Pipeline
+4 Experiment
+4.1 Experiment Setup
+4.2 Main Results
+4.3 Ablation Study
+4.4 Generalization Evaluation
+5 Conclusion
+References
+A Evaluation Metrics Details
+A.1 DriveLMM-o1 Benchmark Metrics
+A.2 SURDS Benchmark Metrics
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14044v1 [cs.CV] 16 Dec 2025
+OmniDrive-R1: Reinforcement-driven Interleaved Multi-modal Chain-of-Thought for Trustworthy Vision-Language Autonomous Driving
+Zhenguo Zhang
+Haohan Zheng
+Yishen Wang
+Le Xu
+Affiliation: MEGVII Technology
+Mach Drive
+Tianchen Deng
+Affiliation: Shanghaitech University
+Tsinghua University
+Tongji University
+Shanghai Jiao Tong University
+Xuefeng Chen
+Qu Chen
+Affiliation: MEGVII Technology
+Mach Drive
+Bo Zhang
+Affiliation: MEGVII Technology
+Mach Drive
+Wuxiong Huang
+Affiliation: MEGVII Technology
+Mach Drive
+Abstract
+The deployment of Vision-Language Models (VLMs) in safety-critical domains like autonomous driving (AD) is critically hindered by reliability failures, most notably object hallucination. This failure stems from their reliance on ungrounded, text-based Chain-of-Thought (CoT) reasoning. While existing multi-modal CoT approaches attempt mitigation, they suffer from two fundamental flaws: (1) decoupled perception and reasoning stages that prevent end-to-end joint optimization, and (2) reliance on expensive, dense localization labels. Thus we introduce OmniDrive-R1, an end-to-end VLM framework designed for autonomous driving, which unifies perception and reasoning through an interleaved Multi-modal Chain-of-Thought (iMCoT) mechanism. Our core innovation is an Reinforcement-driven visual grounding capability, enabling the model to autonomously direct its attention and ”zoom in” on critical regions for fine-grained analysis. This capability is enabled by our pure two-stage reinforcement learning training pipeline and Clip-GRPO algorithm. Crucially, Clip-GRPO introduces an annotation-free, process-based grounding reward. This reward not only eliminates the need for dense labels but also circumvents the instability of external tool calls by enforcing real-time cross-modal consistency between the visual focus and the textual reasoning. Extensive experiments on DriveLMM-o1 demonstrate our model’s significant improvements. Compared to the baseline Qwen2.5VL-7B, OmniDrive-R1 improves the overall reasoning score from 51.77% to 80.35%, and the final answer accuracy from 37.81% to 73.62%.
+1 Introduction
+Figure 1: An Illustration of OmniDrive-R1’s Interleaved Multi-modal Chain-of-Thought Reasoning Example. The model initiates a multi-step thought process (Round 1) by actively invoking the Zoom-in Tool to ground its reasoning on a critical region (the traffic signal). This mechanism dynamically acquires fine-grained visual evidence (Round 2), which is directly used to refine the thought and arrive at a confident, visually-backed final answer. This active, evidence-based process significantly enhances grounding and interpretability.
+The advancement of autonomous driving (AD) systems has fundamentally shifted from pure object detection and tracking to intricate, high-level reasoning and decision-making under complex, safety-critical scenarios [41, 34]. Tasks such as intent prediction, causal explanation, and abstract policy planning require capabilities beyond simple perception, making them essential for robust driving deployment [27, 15]. Vision-Language Models (VLMs), which seamlessly integrate visual perception with powerful linguistic reasoning, have emerged as a promising foundation for such complex, cognitive AD agents [45]. By leveraging Chain-of-Thought (CoT) reasoning [43], VLMs can articulate their decision-making process, offering unprecedented transparency and interpretability.
+Despite this potential, the deployment of VLMs in AD is critically hindered by fundamental reliability failures, most notably object hallucination [2, 52]. This failure is rooted in the current reliance on ungrounded, text-based CoT reasoning. When the model’s ”thought process” is largely confined to discrete textual tokens, it risks losing fidelity to the continuous, dynamic visual scene, leading to the fabrication of non-existent objects, states, or relationships. In autonomous driving, a model that hallucinates even a minor detail can lead to catastrophic and life-threatening failures.
+To mitigate this challenge, a new paradigm of multi-modal interactive reasoning is emerging [18, 7, 14]. Recent works have proposed predefined workflow based strategies [31, 36, 17] and tool-augmented methods [27] to incorporate visual information into CoT reasoning. The former often employs rigid, hard-coded reasoning paths. This structural inflexibility severely limits their adaptability, confining them to specific, pre-defined problem types and failing to generalize to novel scenarios. The latter delegates critical perception sub-tasks to a collection of disparate, external models. This decoupled architecture fundamentally compromises the integrity of the perception-reasoning process, preventing end-to-end joint optimization and making it difficult to ensure cross-modal consistency. Consequently, these methods not only yield suboptimal solutions [30] but also fail to cultivate and leverage the intrinsic, fine-grained visual processing potential of the core VLM itself. Critically, both paradigms are further constrained by their reliance on large-scale, high-quality annotated reasoning data, which is expensive and difficult to acquire.
+In contrast, human drivers primarily rely on a dynamic interplay between their cognitive processes and the visual information from their surroundings to make judgments and take action. This requires a continuous and dynamic interaction with visual data. Inspired by this, we hypothesize that a VLM can achieve the same goal by exclusively optimizing its native perception, and reasoning capabilities. Here, perception is analogous to a driver’s cognitive interaction with the scene to acquire visual information, while reasoning corresponds to their process of making sense of the information.
+Based on this insight, we introduce OmniDrive-R1, an end-to-end VLM framework designed for autonomous driving. As illustrated in Fig. 1, OmniDrive-R1 empowers the VLM with an adaptive, active perception capability via an interleaved Multi-modal Chain-of-Thought (iMCoT) mechanism. Our core technical innovation is a reinforcement-driven visual grounding capability, enabling the model to autonomously direct its attention and zoom in on critical regions for fine-grained analysis during the reasoning process. This activation is purely driven by the base VLM’s intrinsic grounding potential, eliminating reliance on any external tools. Concretely, this capability is realized through a pure two-stage Reinforcement Learning (RL) training strategy utilizing our novel Clip-GRPO. Building upon Group Relative Policy Optimization (GRPO) [32], Clip-GRPO introduces an innovative, annotation-free, process-based grounding reward. This reward uses the CLIP model’s [29] cross-modal consistency to enforce real-time alignment between the model’s visual focus and its textual reasoning, thereby eliminating the need for dense localization labels and circumventing the instability of external tool calls.
+In summary, our major contributions are as follows:
+1.
+We propose OmniDrive-R1, the first purely RL-driven end to end VLM-based framework for AD. OmniDrive-R1 unifies perception and reasoning through an iMCoT mechanism, which leverages the VLM’s native grounding capability to dynamically locate the most task-relevant critical regions for fine-grained analysis, without reliance on external models.
+2.
+We introduce Clip-GRPO, a novel RL training strategy that addresses the challenges of label dependency and instability in tool learning. It innovatively incorporates an annotation-free, process-based grounding reward based on CLIP’s cross-modal consistency, significantly enhancing the coherence between the model’s native grounding and textual reasoning.
+3.
+We demonstrate that OmniDrive-R1 achieves statistically consistent state-of-the-art (SOTA) performance on autonomous driving reasoning benchmarks, significantly surpassing leading industry models (e.g., GPT-4o [16], Qwen2.5VL-72B [3]), and SFT/workflow based VLMs (e.g., Agentthink [27], DriveLMM-o1 [15]).
+2 Related Work
+2.1 Multi-modal LLM Reasoning
+The rapid advancement of large language models (LLMs) has provided a strong foundation for multi-modal large language models (MLLMs).
+LLMs exhibit impressive reasoning abilities, largely attributed to CoT prompting [26, 24, 42, 19, 43, 35], which guides models to generate interpretable intermediate steps and emulate human reasoning.
+Extending this paradigm to multi-modal contexts, recent research has explored both training-based and prompting-based strategies to enhance MLLM reasoning.
+From the training perspective, several works introduce multi-modal reasoning chains [46, 40, 37, 18] and construct high-quality reasoning datasets [10, 33].
+LLaVA-CoT [46] employs a four-stage reasoning process with structured annotations, while LIamav-o1 [40] integrates curriculum learning and beam search for efficient progression.
+V* [44] leverages world knowledge for enhanced contextual grounding, and Virgo [10] demonstrates that textual reasoning data can effectively trigger “slow-thinking” behaviors in MLLMs.
+Pretraining methods such as Flamingo [1] and KOSMOS-2 [25] further bridge the modality gap by learning from interleaved or grounded image-text pairs [21, 53].
+From the prompting perspective, studies focus on prompt design to improve understanding of complex visual tasks [50, 49, 13, 22, 51].
+For instance, highlighting prompt tokens allows controllable and interactive generation in MLLMs without additional training [50].
+However, most approaches remain predominantly text-driven, limiting their effectiveness in vision-intensive reasoning, where visual grounding and step-level interpretability are essential.
+2.2 Multi-modal LLM in Autonomous Driving
+The integration of MLLMs/VLMs has reshaped end-to-end autonomous driving, enabling powerful scene understanding and reasoning [11, 47, 28, 8].
+NuScenes-QA [28] established the first VQA benchmark for driving scenarios, and Talk2BEV [8] incorporated bird’s-eye-view representations for multi-task visual reasoning.
+More recent works [23, 9] emphasize reasoning enhancement, such as Reason2Drive [23], which introduces a video-text benchmark and an aggregated evaluation metric for chain-based reasoning, and DrivingVQA [9], which adopts retrieval-based visual CoT reasoning to reduce reliance on textual cues.
+To further mitigate hallucination and inefficiency, AgentThink [27] integrates CoT reasoning with dynamic tool invocation via supervised fine-tuning and GRPO.
+While these efforts advance reasoning outcomes, most methods neglect the fidelity of intermediate reasoning steps, which is critical for safety-critical domains like autonomous driving.
+Ensuring logical consistency and accuracy at every reasoning stage remains an open challenge.
+To this end, we propose a two-stage reinforcement learning framework that explicitly optimizes reasoning reliability and introduces an evaluation protocol to assess step-level accuracy and coherence.
+3 Method
+Figure 2: The Overall iMCOT Reasoning Framework of OmniDrive-R1.
+The model operates in an iterative loop: starting from the Original Image (I0I_{0}) and a Question, the VLM generates a textual thought. It then autonomously decides whether to invoke the Zoom-in tool to actively zoom into a crucial visual region, dynamically acquiring new, fine-grained visual evidence (Cropped Image 1 (I1I_{1})) based on its native grounding capability. This new input is interleaved into the thought process, allowing the VLM to refine its reasoning iteratively until a reliable answer is produced.
+In this section, we first present an overview of our proposed method OmniDirve-R1 in section 3.1. Subsequently, in section 3.2, we detail the two-stage end-to-end RL training procedure along with the corresponding reward design. Finally, we introduce an automated Reinforcement Learning with Verifiable Reward (RLVR) format style data construction pipeline in section 3.3.
+3.1 OmniDrive-R1
+OmniDrive-R1 is a multi-modal driving agent that performs ”thinking with views of different onboard cameras” via an iMCoT reasoning process. The model’s grounding and reasoning abilities are jointly optimized through end-to-end reinforcement learning, enabling it to leverage its intrinsic grounding capability to pinpoint crucial task-relevant information.
+As depicted in Fig. 2, our model takes as input a question qq and an original image I0I_{0} generated from six distinct on-vehicle camera views. To formalize the iterative reasoning process, we define the state sts_{t} of iMCoT at step t as follows:
+st=[(I0,T0),(I1,T1),(It,Tt)]={I≤t,T≤t},s_{t}=[(I_{0},T_{0}),(I_{1},T_{1}),(I_{t},T_{t})]=\{I_{\leq t},T_{\leq t}\},
+(1)
+where I≤t={I1,..,It}I_{\leq t}=\{I_{1},..,I_{t}\} represents the cropped image tokens before step t, and I≤t={I1,…,It}I_{\leq t}=\{I_{1},...,I_{t}\}
+At each step, OmniDrive-R1 autonomously determines whether to output a final answer or use the zoom-in tool T​o​o​ltTool_{t} to acquire information from regions of interest, where T​o​o​ltTool_{t} represents the invocation of zoom-in tool at step t. The tool’s input comprises a bounding box btb_{t} and its corresponding class label ltl_{t}, which are produced by the model in the reasoning step t. Upon successfully invoking the zoom-in tool T​o​o​ltTool_{t}, the agent returns a crucial region that it identifies as instrumental for the ongoing reasoning process, as exemplified by It+1I_{t+1}. Given the state sts_{t}, action at∼πθ​(a|st)a_{t}\thicksim\pi_{\theta}(a|s_{t}) is sampled from the policy model πθ\pi_{\theta}. This interactive process can be autonomously iterated until a final answer is reached or the maximum number of tool calls is reached. Notably, the text tokens I≤tI_{\leq t} and image tokens T≤tT_{\leq t} are interleaved in the state.
+Figure 3: The Two-stage Reinforcement Learning Pipeline for OmniDrive-R1.
+The training process effectively decouples tool learning from task optimization. Stage 1 (Tool Learning, Left) utilizes the novel Clip-GRPO algorithm on DdetailD_{\text{detail}} to enforce robust grounding: the Process Reward (ROI Grounding Reward), which is annotation-free, uses CLIP’s cross-modal consistency to ensure the localized region is semantically relevant to the reasoning text. Stage 2 (Domain Learning, Right) fine-tunes the resulting VLM on the autonomous driving dataset (DdriveD_{\text{drive}}) using GRPO to optimize the strategic timing of tool invocation and the final driving decision (Outcome Reward).
+3.2 Two-stage Training Pipeline
+To enable the model to utilize the zoom-in tool in a context-aware and timely manner, we propose a two-stage reinforcement learning strategy (details provided in Fig. 3). Initially, the model is trained on a curated dataset to learn the fundamentals of tool usage. Subsequently, we fine-tune the stage 1 model on autonomous driving datasets to adapt it to real-world driving scenarios and to optimize the timing of tool invocation.
+3.2.1 Stage1: Tool Learning
+To effectively train the model’s tool calling capability, we fine-tune it in the first stage on a curated subset DdetailD_{\text{detail}} of the DeepEyes dataset [27]. These selected data points are characterized by a clear correlation between tool usage and improved accuracy, which serves to initially encourage the model to invoke the tool for problem solving.
+However, we observed that during inference, the model exhibits a strong bias towards text-based reasoning, leading to infrequent tool invocation. This behavior is particularly pronounced in the early training stages, where the model’s intrinsic grounding ability is still nascent. A reward signal based solely on the final outcome can discourage the model from exploring necessary tool usage. Furthermore, while providing human-annotated bounding boxes for critical regions could guide this exploration, it is prohibitively expensive and labor intensive, severely limiting the scalability of our training approach.
+Consequently, to foster a cohesive interplay between grounding, reasoning, and tool utilization, we introduce the Clip-GRPO algorithm. This algorithm addresses the aforementioned challenges by proposing a novel reward mechanism, which consists of a process-based region of interest (ROI) grounding reward and an outcome-based tool-efficient reward.
+Process-based Reward We introduce the ROI grounding reward as an instantaneous reward signal to guide the model’s grounding behavior upon a successful tool invocation at step t. We leverage a pre-trained CLIP model to compute the similarity score s​i​mtsim_{t} between the returned region image ItI_{t} and its corresponding predicted label ltl_{t} , as shown in Eq. (2):
+s​i​mt=It⋅lt‖It‖⋅‖lt‖=∑k=1DItk×ltk∑k=1D(Itk)2×∑k=1D(ltk)2,sim_{t}=\frac{I_{t}\cdot l_{t}}{\|I_{t}\|\cdot\|l_{t}\|}=\frac{\sum_{k=1}^{D}I_{t}^{k}\times l_{t}^{k}}{\sqrt{\sum_{k=1}^{D}(I_{t}^{k})^{2}}\times\sqrt{\sum_{k=1}^{D}(l_{t}^{k})^{2}}},
+(2)
+This design offers two key advantages: first, it circumvents the need for labor-intensive manual annotation of key regions, allowing for more scalable training. Second, it ensures semantic relevance between the cropped visual content and the generated label, fostering high-quality grounding during the reasoning process.
+And to prevent the model from exploiting this reward by frequently invoking the tool, we introduce a decay coefficient λ\lambda to mitigate this behavior. This coefficient penalizes excessive tool calls, encouraging the model to use the tool judiciously only when it is genuinely beneficial for solving the task. Therefore, for a reasoning trajectory τ\tau with EE tool calls, the process-based reward is illustrated in Eq. (3):
+Rp​(τ)=∑t=1Es​i​mt⋅λt−1,R_{p}(\tau)={\sum_{t=1}^{E}sim_{t}\cdot\lambda^{t-1}},
+(3)
+Outcome-based Reward To reinforce reasoning trajectories that judiciously employ the tool, we adopt a tripartite reward strategy comprising an accuracy reward Ra​c​cR_{acc}, a formatting reward RfR_{f}, and a reward for the usage of appropriate tools Rt​o​o​lR_{tool}. The accuracy reward assesses the correctness of the final answer, while the formatting reward penalizes poorly structured outputs. The tool usage bonus Rt​o​o​lR_{tool} is specifically awarded only when the model achieves a correct final answer and invokes at least one tool during the trajectory. Given a reasoning trajectory τ\tau, outcome-based reward is defined as Eq. (4):
+Ro​(τ)=α​Ra​c​c​(τ)+β​Rf​(τ)+γ​𝕀Ra​c​c​(τ>0)​Rt​o​o​l,R_{o}(\tau)=\alpha R_{acc}(\tau)+\beta R_{f}(\tau)+\gamma\mathbb{I}_{R_{acc}(\tau>0)}R_{tool},
+(4)
+where α\alpha, β\beta and γ\gamma are hyperparameters, 𝕀Ra​c​c​(τ>0)\mathbb{I}_{R_{acc}(\tau>0)} is the indicator function which takes the value of 1 only when Ra​c​c​(τ>0)R_{acc}(\tau>0).
+In summary, for a reasoning trajectory τ\tau with EE tool calls, the total reward R⁡(τ)R(\tau) is shown in Eq. (5):
+R⁡(τ)=Rp​(τ)+Ro​(τ),R(\tau)=R_{p}(\tau)+R_{o}(\tau),
+(5)
+3.2.2 Stage2: Domain Learning
+Following the stage 1 fine-tuning, our VLM has acquired robust grounding capabilities and has become proficient at utilizing the tool. Consequently, the primary objective of stage 2 is to enable the model to autonomously decide whether to invoke the tool to capture fine-grained information, based on the complexity of the scene and the query.
+To this end, the fine-tuned VLM from stage 1 is optimized using the GRPO algorithm [32] on autonomous driving reasoning datasets, employing a reward strategy that includes accuracy reward Ra​c​cR_{acc} and formatting reward RfR_{f}. Given a reasoning trajectory τ\tau, reward of stage 2 is defined as Eq. (6):
+R⁡(τ)=Ra​c​c​(τ)+Rf​(τ),R(\tau)=R_{acc}(\tau)+R_{f}(\tau),
+(6)
+3.3 Data Generation Pipeline
+Prior research has demonstrated that easily verifiable reward signals are crucial for training effective reinforcement learning agents [32]. However, existing autonomous driving datasets, with their open-ended Q&AQ\&A format, present significant challenges in terms of reward verification accuracy and scalability.
+Figure 4: Automated Pipeline for Generating RL-Verifiable Data (Ddrive_rlD_{\text{drive\_rl}}).
+To enhance reward verification accuracy and scalability for RL training, open-ended scene Q&AQ\&A DsceneD_{\text{scene}} from DdriveD_{\text{drive}} is converted into structured, easily verifiable formats (Multiple-choice or True/False). The process leverages an advanced MLLM (Qwen2.5VL-72B) for Diversity Sampling, followed by a Rule-based Scoring system (assessing format and answer correctness) and a Quality Control step via rejection sampling to ensure the final dataset Ddrive_rlD_{\text{drive\_rl}} is high-quality and suitable for efficient RL optimization.
+To address this limitation and enhance the utility of these datasets for RL, we introduce a verifiable data generation pipeline, as shown in Fig. 4, which converts open-ended scene Q&AQ\&A DdriveD_{\text{drive}} into easily verifiable multiple-choice or true/false questions. Specifically, we firstly leverage an advanced MLLM, such as Qwen2.5VL-72B [3], for diverse candidate sampling. These generated samples are then scored based on a set of predefined rules. A rejection sampling strategy is applied to filter out any samples with scores below a predetermined threshold. Finally, only the highest scoring samples are selected to form our final high-quality dataset Ddrive_rlD_{\text{drive\_rl}}.
+4 Experiment
+In this section, we first detail our experimental setup, including the datasets, evaluation metrics, and implementation details. Following this, we present a comprehensive comparison of our method against open-source and closed-source VLMs. Furthermore, we conduct ablation studies to validate the effectiveness of each component and generalization tests to assess the robustness of our framework across diverse scenarios.
+4.1 Experiment Setup
+Datasets Our training data is constructed in two stages. For the initial Stage 1: tool learning, we utilize a subset of the DeepEyes dataset [27], comprising 14,452 reasoning-based Q&A pairs, specifically chosen to encourage tool usage. The subsequent stage 2: domain learning leverages 18,507 Q&A pairs sourced from the DriveLMM-o1 dataset [15], which is designed to assess a model’s ability to understand perception, prediction, and planning tasks.
+In addition, to evaluate our model’s performance, we use two benchmarks. We first measure our model’s effectiveness on the DriveLLM-o1 evaluation set. We also use the SURDS evaluation set [12] for zero-shot testing to assess our model’s generalization capability.
+Evaluation Metrics We leverage DriveLMM-o1’s evaluation metrics. Specifically, we utilize the overall reasoning score to gauge the comprehensive reasoning ability of VLMs, and employ Multiple Choice Quality (MCQ) to assess the accuracy of the final answers. Further details are provided in Appendix A.
+Implementation Details We use Qwen2.5VL-7B [3] as our base model. The training phase is conducted using 16 × NVIDIA A800 GPUs. All RL stages employ GRPO framework with 8 rollouts per question, limiting the maximum number of tool calls to 5 per trajectory.
+4.2 Main Results
+To comprehensively evaluate OmniDrive-R1, we benchmark it against a range of strong open-source VLM models, including DeepEyes, InternVL-2.5, LLaVA-CoT, and the Qwen2.5-VL series in a zero-shot setting. We also compare against a suite of state-of-the-art VLM models fintuned on DriveLMM-o1 dataset, such as Agentthink [27] and DriveLMM-o1 [15], as well as closed-source VLMs like GPT-4o.
+The main results are presented in Table 1, where our model OmniDrive-R1 achieves the SOTA performance across all categories. Compared to the baseline Qwen2.5VL-7B, we model demonstrates significant improvement, enhancing the overall reasoning score from 51.77%51.77\% to 80.35%80.35\% (+28.58%)(+28.58\%), and the final answer accuracy from 37.81%37.81\% to 73.62%73.62\% (+35.81%)(+35.81\%). Compared to the SFT method DriveLMM-o1, OmniDrive-R1 improves the reasoning score by +5.11%+5.11\% and the MCQ by +11.26%+11.26\%. Furthermore, OmniDrive-R1 surpasses Agentthink in both resaoning (80.35%80.35\% vs. 79.68%79.68\%) and MCQ (73.62%73.62\% vs. 71.35%71.35\%), demonstrating the efficacy of enhancing a VLM’s native grounding and reasoning capabilities to achieve performance superior to methods reliant on extensive, externally-defined toolsets.
+Table 1: Evaluation results on the DriveLMM-o1 benchmark. OmniDrive-R1 achieves State-of-the-Art performance across all metrics by leveraging our dynamic Multi-modal Interleaved Chain-of-Thought reasoning.
+Vision Language Models
+Driving Metrics (%)↑\uparrow
+Scene Detail (%)↑\uparrow
+Overall(%)↑\uparrow
+Risk Assess.
+Rule Adh.
+Scene Aware.
+Relevance
+Missing
+Reason.
+MCQ
+GPT-4o [16]
+71.32
+80.72
+72.96
+76.65
+71.43
+72.52
+57.84
+Ovis1.5-Gemma2-9B [20]
+51.34
+66.36
+54.74
+55.72
+55.74
+55.62
+48.85
+Mulberry-7B [48]
+51.89
+63.66
+56.68
+57.27
+57.45
+57.65
+52.86
+LLaVA-CoT [45]
+57.62
+69.01
+60.84
+62.72
+60.67
+61.41
+49.27
+LlamaV-O1 [39]
+60.20
+73.52
+62.67
+64.66
+63.41
+63.13
+50.02
+InternVL2.5-8B [5]
+69.02
+78.43
+71.52
+75.80
+70.54
+71.62
+54.87
+Qwen2.5VL-7B [3]
+46.44
+60.45
+51.02
+50.15
+52.19
+51.77
+37.81
+Qwen2.5VL-72B [3]
+64.40
+72.81
+60.29
+65.13
+62.81
+65.73
+61.27
+DriveLMM-o1 [15]
+73.01
+81.56
+75.39
+79.42
+74.49
+75.24
+62.36
+Agentthink [27]
+80.51
+84.98
+82.11
+84.99
+79.56
+79.68
+71.35
+OmniDrive-R1 (Ours)
+82.31
+85.42
+83.75
+82.58
+78.26
+80.35
+73.62
+4.3 Ablation Study
+We conduct a series of ablation experiments to rigorously assess the effectiveness of various reward signals and training strategy within OmniDrive-R1. The quantitative results of these experiments are summarized in Table 2.
+As observed, ablation studies show that both the progressive two-stage training strategy and structure reward signals yield a significant improvement over the baseline. And the full model (OmniDrive-R1) achieves the SOTA performance across all metrics.
+Ablation of Training Strategy We first confirm the necessity of our progressive training approach. We compare the + Clip GRPO model (single-stage training with full reward trained on DriveLMM-o1) with our final OmniDrive-R1 model (two-stage training). The results show that the two-stage approach yields substantial gains in reasoning and final accuracy (Reason: 80.35%80.35\% vs. 74.83%74.83\%; MCQ: 73.62%73.62\% vs. 65.48%65.48\%). This +8.14%+8.14\% improvement in MCQ strongly validates the necessity of the progressive training method for fully unlocking the model’s potential.
+Ablation of Clip-GRPO Comparing the RL-optimized model (+ SFT, + Clip-GRPO), where both the Supervised Fine-Tuning (SFT) and the Clip-GRPO fine-tuning stages are conducted on DriveLMM-o1, against the baseline sft model (the base model fine-tuned on DriveLMM-o1), shows consistent gains in both reasoning (76.58%76.58\% vs. 72.36%72.36\%) and MCQ (64.38%64.38\% vs. 62.95%62.95\%). This confirms that the reinforcement learning approach effectively refines the model’s policy beyond the limits of sft. Crucially, we contrast our full model (OmniDrive-R1) with the two-stage GRPO method (+ GRPO*), which uses the same training stages with OmniDrive-R1 but omits the process-based grounding reward. The significant performance gap (Reason: 80.35%80.35\% vs. 70.18%70.18\%; MCQ: 73.62%73.62\% vs. 57.19%57.19\%) provides compelling evidence that the grounding reward is indispensable for achieving high-quality multi-modal reasoning and guiding judicious tool invocation.
+Table 2: Ablation study of OmniDrive-R1 on reward design and training strategy. The full model (bottom row) benefits from the combination of Two-stage training strategy, RL, and structured tool-use rewards. Ablation models here trained with 8 epochs.
+Model Variant
+Training Stage
+GRPO Reward Setting
+Driving Metrics (%)↑\uparrow
+Scene Detail (%)↑\uparrow
+Overall (%)↑\uparrow
+Stage1
+Stage2
+Answer
+Tool-eff.
+Grounding
+Risk Assess.
+Rule Adh.
+Obj Und.
+Relevance
+Missing
+Reason.
+MCQ
+Base Model
+-
+-
+✗
+✗
+✗
+46.44
+60.45
+51.02
+50.15
+52.19
+51.77
+37.81
++ SFT
+S
+-
+✗
+✗
+✗
+71.13
+78.65
+72.31
+79.27
+69.32
+72.36
+62.95
++ Clip-GRPO
+R
+-
+✔
+✔
+✔
+75.32
+77.38
+74.73
+75.12
+74.35
+74.83
+65.48
++ GRPO∗
+R
+R
+✔
+✔
+✗
+68.19
+73.32
+72.62
+70.38
+69.58
+70.18
+57.19
++ SFT + Clip-GRPO
+S
+R
+✔
+✔
+✔
+78.34
+79.58
+76.54
+78.62
+73.24
+76.58
+64.38
+OmniDrive-R1 (Ours)
+R
+R
+✔
+✔
+✔
+82.31
+85.42
+83.75
+82.58
+78.26
+80.35
+73.62
+Table 3: Comparison of our proposed method with other open-source and proprietary VLMs, as well as specialized spatial understanding models. Yaw, Pixel, Depth, Dis, L/R, and F/B correspond to the six spatial reasoning tasks. The Score column represents the average performance across these six metrics. Bold: Best. Underline: Second Best.
+Model
+Single-object
+Multi-object
+Score
+Yaw
+Pixel
+Depth
+Dis
+L/R
+F/B
+Random
+5.73
+1.12
+34.27
+8.76
+11.57
+11.89
+12.22
+GPT-4o
+13.08
+1.62
+2.49
+11.57
+47.89
+3.14
+13.30
+GPT-4o-mini
+3.24
+0.28
+0.22
+4.22
+21.51
+2.05
+5.25
+Gemini-1.5-pro [38]
+19.14
+4.41
+22.70
+61.95
+66.38
+22.05
+32.77
+Gemini-2.0-flash
+9.30
+5.41
+32.97
+69.30
+77.30
+20.00
+35.71
+LLaVA-OV-Qwen2-72B-si
+1.95
+3.03
+23.57
+3.78
+9.73
+8.65
+8.45
+Qwen2.5VL-72B
+11.57
+6.13
+44.00
+58.05
+66.16
+14.92
+33.47
+Qwen2.5VL-7B
+7.57
+3.46
+25.95
+11.46
+17.95
+9.30
+12.61
+Qwen2.5-VL-3B
+6.27
+3.81
+27.68
+17.84
+14.81
+10.49
+13.48
+SpatialBot [4]
+0.00
+0.00
+12.00
+0.00
+0.00
+0.00
+2.00
+SpatialRGPT [6]
+1.30
+0.55
+10.59
+1.95
+0.86
+7.35
+3.77
+OmniDrive-R1 (Ours)
+9.35
+39.46
+36.72
+46.25
+46.51
+13.42
+31.95
+4.4 Generalization Evaluation
+To rigorously assess the robustness and out-of-domain transferability of OmniDrive-R1, we conduct a zero-shot evaluation on the SURDS evaluation set [12]. The SURDS benchmark is specifically designed to test fine-grained spatial reasoning, requiring a model to localize and understand objects relative to the ego-vehicle and other scene elements. These tasks are highly sensitive to errors in visual grounding and demand a deep, multi-level understanding of the scene, thus serving as an excellent probe for the model’s generalization capabilities. Further details of SURDS are provided in Appendix A.
+The benchmark consists of six challenging spatial reasoning tasks: Yaw, Pixel, and Depth for single-object grounding, and Dis (Distance), L/R (Left/Right), and F/B (Front/Back) for multi-object relational reasoning. The results, summarized in Table 3, compare OmniDrive-R1 against a range of leading open-source and proprietary VLMs, as well as specialized spatial understanding models (SpatialBot [4] and SpatialRGPT [4]).
+OmniDrive-R1 demonstrates robust zero-shot performance, achieving an overall score of 31.95{31.95}. This performance is highly competitive, statistically surpassing the baseline Qwen2.5VL-7B-Instruct (12.6112.61) and showing comparable capability to large proprietary models such as Gemini1.5-pro (32.7732.77) and Qwen2.5-VL72B-Instruct (33.4733.47), despite the significant difference in model size.
+Notably, our model achieves the best performance in Pixel task (39.4639.46). This massive improvement over the Qwen2.5VL-7B-Instruct baseline (3.46) highlights that the process-based grounding reward effectively refined the VLM’s native ability to pinpoint visual regions and establish high-fidelity correspondence between image crops and reasoning text. Additionally, the performance of our model on Depth (36.72) and the multi-object metrics Dis (46.25) and L/R (46.51) also shows a substantial jump compared to the baseline (Depth: 25.95, Dis: 11.46, L/R: 17.95). This consistency across diverse spatial tasks indicates that optimizing the coherence between grounding and reasoning during training not only leads to better grounding performance in reasoning tasks, but also fundamentally enhances the model’s overall spatial cognition and its ability to resolve complex relational ambiguities in a zero-shot setting.
+5 Conclusion
+In this work, we propose OmniDrive-R1 to address the critical challenge of unreliable visual reasoning, especially object hallucination in VLMs for AD. OmniDrive-R1 is the first purely RL–based framework that unifies perception and reasoning through an iMCoT mechanism, enabling the model to dynamically acquire fine-grained visual evidence during reasoning and to leverage its native grounding ability without relying on external detection modules. We further introduced Clip-GRPO, an annotation-free process-level optimization algorithm that uses CLIP-based cross-modal consistency as a grounding reward to jointly enhance region selection and reasoning reliability. And our RLVR data generation pipeline converts open-ended driving questions into verifiable formats, providing a scalable foundation for stable reward computation in open-world driving tasks. Together, these components yield a framework with stronger interpretability, improved grounding fidelity, and superior generalization to previously unseen visual conditions. OmniDrive-R1 achieves SOTA performance on DriveLMM-o1, improving the overall reasoning score from 51.77% to 80.35% and MCQ accuracy from 37.81% to 73.62%, while also demonstrating competitive zero-shot spatial reasoning on SURDS. Future work will extend our approach to long-horizon video reasoning and multi-agent scenarios, our results demonstrate that reinforcement-driven iMCoT offers a promising path toward trustworthy VLM-based autonomous driving.
+References
+[1]
+J. Alayrac, J. Donahue, P. Luc, A. Miech, I. Barr, Y. Hasson, K. Lenc, A. Mensch, K. Millican, M. Reynolds, et al. (2022)
+Flamingo: a visual language model for few-shot learning.
+Advances in neural information processing systems 35, pp. 23716–23736.
+Cited by: §2.1.
+[2]
+W. An, F. Tian, S. Leng, J. Nie, H. Lin, Q. Wang, P. Chen, X. Zhang, and S. Lu (2025)
+Mitigating object hallucinations in large vision-language models with assembly of global and local attention.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 29915–29926.
+Cited by: §1.
+[3]
+S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, et al. (2025)
+Qwen2. 5-vl technical report.
+arXiv preprint arXiv:2502.13923.
+Cited by: item 3,
+§3.3,
+§4.1,
+Table 1,
+Table 1.
+[4]
+W. Cai, I. Ponomarenko, J. Yuan, X. Li, W. Yang, H. Dong, and B. Zhao (2025)
+Spatialbot: precise spatial understanding with vision language models.
+In 2025 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 9490–9498.
+Cited by: §4.4,
+Table 3.
+[5]
+Z. Chen, W. Wang, Y. Cao, Y. Liu, Z. Gao, E. Cui, J. Zhu, S. Ye, H. Tian, Z. Liu, et al. (2024)
+Expanding performance boundaries of open-source multimodal models with model, data, and test-time scaling.
+arXiv preprint arXiv:2412.05271.
+Cited by: Table 1.
+[6]
+A. Cheng, H. Yin, Y. Fu, Q. Guo, R. Yang, J. Kautz, X. Wang, and S. Liu (2024)
+Spatialrgpt: grounded spatial reasoning in vision-language models.
+Advances in Neural Information Processing Systems 37, pp. 135062–135093.
+Cited by: Table 3.
+[7]
+Z. Cheng, Q. Chen, X. Xu, J. Wang, W. Wang, H. Fei, Y. Wang, A. J. Wang, Z. Chen, W. Che, et al. (2025)
+Visual thoughts: a unified perspective of understanding multimodal chain-of-thought.
+arXiv preprint arXiv:2505.15510.
+Cited by: §1.
+[8]
+T. Choudhary, V. Dewangan, S. Chandhok, S. Priyadarshan, A. Jain, A. K. Singh, S. Srivastava, K. M. Jatavallabhula, and K. M. Krishna (2024)
+Talk2bev: language-enhanced bird’s-eye view maps for autonomous driving.
+In 2024 IEEE International Conference on Robotics and Automation (ICRA),
+pp. 16345–16352.
+Cited by: §2.2.
+[9]
+C. Corbière, S. Roburin, S. Montariol, A. Bosselut, and A. Alahi (2025)
+Retrieval-based interleaved visual chain-of-thought in real-world driving scenarios.
+arXiv preprint arXiv:2501.04671.
+Cited by: §2.2.
+[10]
+Y. Du, Z. Liu, Y. Li, W. X. Zhao, Y. Huo, B. Wang, W. Chen, Z. Liu, Z. Wang, and J. Wen (2025)
+Virgo: a preliminary exploration on reproducing o1-like mllm.
+arXiv preprint arXiv:2501.01904.
+Cited by: §2.1.
+[11]
+D. Fu, X. Li, L. Wen, M. Dou, P. Cai, B. Shi, and Y. Qiao (2024)
+Drive like a human: rethinking autonomous driving with large language models.
+In 2024 IEEE/CVF Winter Conference on Applications of Computer Vision Workshops (WACVW),
+pp. 910–919.
+Cited by: §2.2.
+[12]
+X. Guo, R. Zhang, Y. Duan, Y. He, D. Nie, W. Huang, C. Zhang, S. Liu, H. Zhao, and L. Chen (2024)
+SURDS: benchmarking spatial understanding and reasoning in driving scenarios with vision language models.
+arXiv preprint arXiv:2411.13112.
+Cited by: §A.2,
+Appendix A,
+§4.1,
+§4.4.
+[13]
+W. Hong, W. Wang, Q. Lv, J. Xu, W. Yu, J. Ji, Y. Wang, Z. Wang, Y. Dong, M. Ding, et al. (2024)
+Cogagent: a visual language model for gui agents.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 14281–14290.
+Cited by: §2.1.
+[14]
+Y. Hu, W. Shi, X. Fu, D. Roth, M. Ostendorf, L. Zettlemoyer, N. A. Smith, and R. Krishna (2024)
+Visual sketchpad: sketching as a visual chain of thought for multimodal language models.
+Advances in Neural Information Processing Systems 37, pp. 139348–139379.
+Cited by: §1.
+[15]
+A. Ishaq, J. Lahoud, K. More, O. Thawakar, R. Thawkar, D. Dissanayake, N. Ahsan, Y. Li, F. S. Khan, H. Cholakkal, et al. (2025)
+Drivelmm-o1: a step-by-step reasoning dataset and large multimodal model for driving scenario understanding.
+arXiv preprint arXiv:2503.10621.
+Cited by: §A.1,
+Appendix A,
+item 3,
+§1,
+§4.1,
+§4.2,
+Table 1.
+[16]
+R. Islam and O. Moushi (2024)
+GPT-4o: the cutting-edge advancement in multimodal llm. techrxiv.
+Cited by: item 3,
+Table 1.
+[17]
+C. Jiang, Y. Heng, W. Ye, H. Yang, H. Xu, M. Yan, J. Zhang, F. Huang, and S. Zhang (2025)
+VLM-r 3{}^{3}: region recognition, reasoning, and refinement for enhanced multimodal chain-of-thought.
+arXiv preprint arXiv:2505.16192.
+Cited by: §1.
+[18]
+C. Li, W. Wu, H. Zhang, Y. Xia, S. Mao, L. Dong, I. Vulić, and F. Wei (2025)
+Imagine while reasoning in space: multimodal visualization-of-thought.
+arXiv preprint arXiv:2501.07542.
+Cited by: §1,
+§2.1.
+[19]
+H. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe (2023)
+Let’s verify step by step.
+In The Twelfth International Conference on Learning Representations,
+Cited by: §2.1.
+[20]
+S. Lu, Y. Li, Q. Chen, Z. Xu, W. Luo, K. Zhang, and H. Ye (2024)
+Ovis: structural embedding alignment for multimodal large language model.
+arXiv preprint arXiv:2405.20797.
+Cited by: Table 1.
+[21]
+G. Luo, Y. Zhou, X. Sun, L. Cao, C. Wu, C. Deng, and R. Ji (2020)
+Multi-task collaborative network for joint referring expression comprehension and segmentation.
+In Proceedings of the IEEE/CVF Conference on computer vision and pattern recognition,
+pp. 10034–10043.
+Cited by: §2.1.
+[22]
+C. Mitra, B. Huang, T. Darrell, and R. Herzig (2024)
+Compositional chain-of-thought prompting for large multimodal models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 14420–14431.
+Cited by: §2.1.
+[23]
+M. Nie, R. Peng, C. Wang, X. Cai, J. Han, H. Xu, and L. Zhang (2024)
+Reason2drive: towards interpretable and chain-based reasoning for autonomous driving.
+In European Conference on Computer Vision,
+pp. 292–308.
+Cited by: §2.2.
+[24]
+X. Ning, Z. Lin, Z. Zhou, Z. Wang, H. Yang, and Y. Wang (2023)
+Skeleton-of-thought: prompting llms for efficient parallel generation.
+arXiv preprint arXiv:2307.15337.
+Cited by: §2.1.
+[25]
+Z. Peng, W. Wang, L. Dong, Y. Hao, S. Huang, S. Ma, and F. Wei (2023)
+Kosmos-2: grounding multimodal large language models to the world.
+arXiv preprint arXiv:2306.14824.
+Cited by: §2.1.
+[26]
+Z. Qi, M. Ma, J. Xu, L. L. Zhang, F. Yang, and M. Yang (2024)
+Mutual reasoning makes smaller llms stronger problem-solvers.
+arXiv preprint arXiv:2408.06195.
+Cited by: §2.1.
+[27]
+K. Qian, S. Jiang, Y. Zhong, Z. Luo, Z. Huang, T. Zhu, K. Jiang, M. Yang, Z. Fu, J. Miao, et al. (2025)
+Agentthink: a unified framework for tool-augmented chain-of-thought reasoning in vision-language models for autonomous driving.
+arXiv preprint arXiv:2505.15298.
+Cited by: §A.1,
+item 3,
+§1,
+§1,
+§2.2,
+§3.2.1,
+§4.1,
+§4.2,
+Table 1.
+[28]
+T. Qian, J. Chen, L. Zhuo, Y. Jiao, and Y. Jiang (2024)
+Nuscenes-qa: a multi-modal visual question answering benchmark for autonomous driving scenario.
+In Proceedings of the AAAI Conference on Artificial Intelligence,
+Vol. 38, pp. 4542–4550.
+Cited by: §2.2.
+[29]
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, et al. (2021)
+Learning transferable visual models from natural language supervision.
+In International conference on machine learning,
+pp. 8748–8763.
+Cited by: §1.
+[30]
+S. Ross, G. Gordon, and D. Bagnell (2011)
+A reduction of imitation learning and structured prediction to no-regret online learning.
+In Proceedings of the fourteenth international conference on artificial intelligence and statistics,
+pp. 627–635.
+Cited by: §1.
+[31]
+H. Shao, S. Qian, H. Xiao, G. Song, Z. Zong, L. Wang, Y. Liu, and H. Li (2024)
+Visual cot: advancing multi-modal language models with a comprehensive dataset and benchmark for chain-of-thought reasoning.
+Advances in Neural Information Processing Systems 37, pp. 8612–8642.
+Cited by: §1.
+[32]
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. Li, Y. Wu, et al. (2024)
+Deepseekmath: pushing the limits of mathematical reasoning in open language models.
+arXiv preprint arXiv:2402.03300.
+Cited by: §1,
+§3.2.2,
+§3.3.
+[33]
+H. Shen, P. Liu, J. Li, C. Fang, Y. Ma, J. Liao, Q. Shen, Z. Zhang, K. Zhao, Q. Zhang, et al. (2025)
+Vlm-r1: a stable and generalizable r1-style large vision-language model.
+arXiv preprint arXiv:2504.07615.
+Cited by: §2.1.
+[34]
+C. Sima, K. Renz, K. Chitta, L. Chen, H. Zhang, C. Xie, P. Luo, A. Geiger, and H. D. Li (2023)
+Driving with graph visual question answering. arxiv 2023.
+arXiv preprint arXiv:2312.14150.
+Cited by: §1.
+[35]
+C. Snell, J. Lee, K. Xu, and A. Kumar (2024)
+Scaling llm test-time compute optimally can be more effective than scaling model parameters.
+arXiv preprint arXiv:2408.03314.
+Cited by: §2.1.
+[36]
+G. Sun, M. Jin, Z. Wang, C. Wang, S. Ma, Q. Wang, T. Geng, Y. N. Wu, Y. Zhang, and D. Liu (2024)
+Visual agents as fast and slow thinkers.
+arXiv preprint arXiv:2408.08862.
+Cited by: §1.
+[37]
+L. Sun, H. Liang, J. Wei, B. Yu, T. Li, F. Yang, Z. Zhou, and W. Zhang (2025)
+Mm-verify: enhancing multimodal reasoning with chain-of-thought verification.
+arXiv preprint arXiv:2502.13383.
+Cited by: §2.1.
+[38]
+G. Team, P. Georgiev, V. I. Lei, R. Burnell, L. Bai, A. Gulati, G. Tanzer, D. Vincent, Z. Pan, S. Wang, et al. (2024)
+Gemini 1.5: unlocking multimodal understanding across millions of tokens of context.
+arXiv preprint arXiv:2403.05530.
+Cited by: Table 3.
+[39]
+O. Thawakar, D. Dissanayake, K. P. More, R. Thawkar, A. Heakl, N. Ahsan, Y. Li, I. Z. M. Zumri, J. Lahoud, R. M. Anwer, et al. (2025)
+Llamav-o1: rethinking step-by-step visual reasoning in llms.
+In Findings of the Association for Computational Linguistics: ACL 2025,
+pp. 24290–24315.
+Cited by: Table 1.
+[40]
+O. Thawakar, D. Dissanayake, K. More, R. Thawkar, A. Heakl, N. Ahsan, Y. Li, M. Zumri, J. Lahoud, R. M. Anwer, H. Cholakkal, I. Laptev, M. Shah, F. S. Khan, and S. Khan (2025)
+LlamaV-o1: rethinking step-by-step visual reasoning in llms.
+External Links: 2501.06186,
+Link
+Cited by: §2.1.
+[41]
+S. Wang, Z. Yu, X. Jiang, S. Lan, M. Shi, N. Chang, J. Kautz, Y. Li, and J. M. Alvarez (2025)
+Omnidrive: a holistic vision-language dataset for autonomous driving with counterfactual reasoning.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 22442–22452.
+Cited by: §1.
+[42]
+X. Wang, J. Wei, D. Schuurmans, Q. Le, E. Chi, S. Narang, A. Chowdhery, and D. Zhou (2022)
+Self-consistency improves chain of thought reasoning in language models.
+arXiv preprint arXiv:2203.11171.
+Cited by: §2.1.
+[43]
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, F. Xia, E. Chi, Q. V. Le, D. Zhou, et al. (2022)
+Chain-of-thought prompting elicits reasoning in large language models.
+Advances in neural information processing systems 35, pp. 24824–24837.
+Cited by: §1,
+§2.1.
+[44]
+P. Wu and S. Xie (2024)
+V?: guided visual search as a core mechanism in multimodal llms.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 13084–13094.
+Cited by: §2.1.
+[45]
+G. Xu, P. Jin, Z. Wu, H. Li, Y. Song, L. Sun, and L. Yuan (2025)
+Llava-cot: let vision language models reason step-by-step.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 2087–2098.
+Cited by: §1,
+Table 1.
+[46]
+G. Xu, P. Jin, Z. Wu, H. Li, Y. Song, L. Sun, and L. Yuan (2025)
+LLaVA-cot: let vision language models reason step-by-step.
+External Links: 2411.10440,
+Link
+Cited by: §2.1.
+[47]
+Z. Xu, Y. Zhang, E. Xie, Z. Zhao, Y. Guo, K. K. Wong, Z. Li, and H. Zhao (2024)
+Drivegpt4: interpretable end-to-end autonomous driving via large language model.
+IEEE Robotics and Automation Letters.
+Cited by: §2.2.
+[48]
+H. Yao, J. Huang, W. Wu, J. Zhang, Y. Wang, S. Liu, Y. Wang, Y. Song, H. Feng, L. Shen, et al. (2024)
+Mulberry: empowering mllm with o1-like reasoning and reflection via collective monte carlo tree search.
+arXiv preprint arXiv:2412.18319.
+Cited by: Table 1.
+[49]
+Y. Zhang, K. Zhou, and Z. Liu (2023)
+What makes good examples for visual in-context learning?.
+Advances in Neural Information Processing Systems 36, pp. 17773–17794.
+Cited by: §2.1.
+[50]
+Y. Zhang, S. Qian, B. Peng, S. Liu, and J. Jia (2024)
+Prompt highlighter: interactive control for multi-modal llms.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 13215–13224.
+Cited by: §2.1.
+[51]
+G. Zheng, B. Yang, J. Tang, H. Zhou, and S. Yang (2023)
+Ddcot: duty-distinct chain-of-thought prompting for multimodal reasoning in language models.
+Advances in Neural Information Processing Systems 36, pp. 5168–5191.
+Cited by: §2.1.
+[52]
+H. Zheng and Z. Zhang (2025)
+Modality bias in lvlms: analyzing and mitigating object hallucination via attention lens.
+arXiv preprint arXiv:2508.02419.
+Cited by: §1.
+[53]
+C. Zhu, Y. Zhou, Y. Shen, G. Luo, X. Pan, M. Lin, C. Chen, L. Cao, X. Sun, and R. Ji (2022)
+Seqtr: a simple yet universal network for visual grounding.
+In European Conference on Computer Vision,
+pp. 598–615.
+Cited by: §2.1.
+Supplementary Material
+Appendix A Evaluation Metrics Details
+In this section, we provide a detailed explanation of the evaluation metrics used in our experiments, specifically for the DriveLMM-o1 [15] and SURDS [12] benchmarks.
+A.1 DriveLMM-o1 Benchmark Metrics
+Following the evaluation protocol established in previous works [15, 27], we employ a dual-metric system consisting of Overall Reasoning Score and Multiple Choice Quality (MCQ). To ensure fair comparison and reproducibility, we strictly adhere to the DriveLMM-o1 evaluation protocol. Specifically, we utilize GPT-4o-mini as the automated evaluator. The exact system prompt and the comprehensive scoring criteria employed in our evaluation are presented below:
+1.
+Faithfulness-Step (1-10): Measures how well the model’s reasoning steps align with the ground truth.
+•
+9-10: All steps correctly match or closely reflect the reference.
+•
+7-8: Most steps align, with minor deviations.
+•
+5-6: Some steps align, but several are incorrect or missing.
+•
+3-4: Few steps align; most are inaccurate or missing.
+•
+1-2: Majority of steps are incorrect.
+2.
+Informativeness-Step (1-10): Measures completeness of reasoning.
+•
+9-10: Captures almost all critical information.
+•
+7-8: Covers most key points, with minor omissions.
+•
+5-6: Missing significant details.
+•
+3-4: Only partial reasoning present.
+•
+1-2: Poor extraction of relevant reasoning.
+3.
+Risk Assessment Accuracy (1-10): Evaluates if the model correctly prioritizes high-risk objects or scenarios.
+•
+9-10: Correctly identifies and prioritizes key dangers.
+•
+7-8: Mostly accurate, with minor misprioritizations.
+•
+5-6: Some important risks are overlooked.
+•
+3-4: Significant misjudgments in risk prioritization.
+•
+1-2: Misidentifies key risks or misses them entirely.
+4.
+Traffic Rule Adherence (1-10): Evaluates whether the response follows traffic laws and driving best practices.
+•
+9-10: Fully compliant with legal and safe driving practices.
+•
+7-8: Minor deviations, but mostly correct.
+•
+5-6: Some inaccuracies in legal/safe driving recommendations.
+•
+3-4: Several rule violations or unsafe suggestions.
+•
+1-2: Promotes highly unsafe driving behavior.
+5.
+Scene Awareness & Object Understanding (1-10): Measures how well the response interprets objects, their positions, and actions.
+•
+9-10: Clearly understands all relevant objects and their relationships.
+•
+7-8: Minor misinterpretations but mostly correct.
+•
+5-6: Some key objects misunderstood or ignored.
+•
+3-4: Many errors in object recognition and reasoning.
+•
+1-2: Misidentifies or ignores key objects.
+6.
+Repetition-Token (1-10): Identifies unnecessary repetition in reasoning.
+•
+9-10: No redundancy, very concise.
+•
+7-8: Minor repetition but still clear.
+•
+5-6: Noticeable redundancy.
+•
+3-4: Frequent repetition that disrupts reasoning.
+•
+1-2: Excessive redundancy, making reasoning unclear.
+7.
+Hallucination (1-10): Detects irrelevant or invented reasoning steps not aligned with ground truth.
+•
+9-10: No hallucinations, all reasoning is grounded.
+•
+7-8: One or two minor hallucinations.
+•
+5-6: Some fabricated details.
+•
+3-4: Frequent hallucinations.
+•
+1-2: Majority of reasoning is hallucinated.
+8.
+Semantic Coverage-Step (1-10): Checks if the response fully covers the critical reasoning elements.
+•
+9-10: Nearly complete semantic coverage.
+•
+7-8: Good coverage, some minor omissions.
+•
+5-6: Partial coverage with key gaps.
+•
+3-4: Major gaps in reasoning.
+•
+1-2: Very poor semantic coverage.
+9.
+Commonsense Reasoning (1-10): Assesses the use of intuitive driving logic in reasoning.
+•
+9-10: Displays strong commonsense understanding.
+•
+7-8: Mostly correct, with minor gaps.
+•
+5-6: Some commonsense errors.
+•
+3-4: Frequent commonsense mistakes.
+•
+1-2: Lacks basic driving commonsense.
+10.
+Missing Step (1-10): Evaluates if any necessary reasoning steps are missing.
+•
+9-10: No critical steps missing.
+•
+7-8: Minor missing steps, but answer is mostly intact.
+•
+5-6: Some important steps missing.
+•
+3-4: Many critical reasoning gaps.
+•
+1-2: Response is highly incomplete.
+11.
+Relevance (1-10): Measures how well the response is specific to the given scenario and ground truth.
+•
+9-10: Highly specific and directly relevant to the driving scenario. Captures critical elements precisely, with no unnecessary generalization.
+•
+7-8: Mostly relevant, but some minor parts may be overly generic or slightly off-focus.
+•
+5-6: Somewhat relevant but lacks precision; response contains vague or general reasoning without clear scenario-based details.
+•
+3-4: Mostly generic or off-topic reasoning, with significant irrelevant content.
+•
+1-2: Largely irrelevant, missing key aspects of the scenario and failing to align with the ground truth.
+12.
+Missing Details (1-10): Evaluates the extent to which critical information is missing from the response, impacting the reasoning quality.
+•
+9-10: No significant details are missing; response is comprehensive and complete.
+•
+7-8: Covers most important details, with minor omissions that do not severely impact reasoning.
+•
+5-6: Some essential details are missing, affecting the completeness of reasoning.
+•
+3-4: Many critical
+reasoning steps or contextual details
+are absent, making the response incomplete.
+•
+1-2: Response is highly lacking in necessary details, leaving major gaps in understanding.
+A.2 SURDS Benchmark Metrics
+The SURDS benchmark [12] is designed to rigorously evaluate the fine-grained spatial reasoning capabilities of VLMs. It comprises six distinct tasks divided into single-object and multi-object categories. We report the accuracy (%) for each task, utilizing specific calculation protocols based on the output type.
+Single-object Spatial Reasoning:
+•
+Yaw (Orientation): Evaluates the model’s ability to estimate the heading angle of a specific object. The metric adopts a classification accuracy based on normalized textual matching.
+•
+Pixel (Localization): Tests the model’s capability to ground a textual description to a specific 2D region. Unlike standard bounding box IoU, SURDS employs a centerness score to evaluate the precision of the predicted point P=(x,y)P=(x,y) relative to the ground truth bounding box B={xm​i​n,ym​i​n,xm​a​x,ym​a​x}B=\{x_{min},y_{min},x_{max},y_{max}\}.
+If PP falls outside BB, the score is 0. If inside, we compute the distances to the four borders (l,r,t,bl,r,t,b) and the center-aligned ratios:
+ℛl​r=min⁡(l,r)max⁡(l,r),ℛt​b=min⁡(t,b)max⁡(t,b)\mathcal{R}_{lr}=\frac{\min(l,r)}{\max(l,r)},\quad\mathcal{R}_{tb}=\frac{\min(t,b)}{\max(t,b)}
+(7)
+The score for a sample is defined as the geometric mean of these ratios: Sp​i​x​e​l=ℛl​r⋅ℛt​bS_{pixel}=\sqrt{\mathcal{R}_{lr}\cdot\mathcal{R}_{tb}}.
+•
+Depth: Assesses the model’s ability to estimate the absolute distance or depth range. Similar to Yaw, this is evaluated via textual classification accuracy.
+Multi-object Relational Reasoning:
+•
+Dis (Distance): Evaluates the understanding of pairwise distances (e.g., determining if Object A is closer than Object B).
+•
+L/R (Left/Right): Tests the ability to resolve lateral spatial relationships between two objects.
+•
+F/B (Front/Back): Measures the comprehension of longitudinal spatial relationships in 3D space.
+Metric for Classification Tasks:
+For the five tasks excluding Pixel (i.e., Yaw, Depth, Dis, L/R, F/B), we employ a normalized exact match accuracy. To ensure robust evaluation, we define a normalization function 𝒩⁡(⋅)\mathcal{N}(\cdot) which removes punctuation, articles (e.g., ”a”, ”the”), and extra whitespace, converting text to lowercase. A prediction Ap​r​e​dA_{pred} is considered correct if and only if:
+𝒩⁡(Ap​r​e​d)=𝒩⁡(Ag​t)\mathcal{N}(A_{pred})=\mathcal{N}(A_{gt})
+(8)
+The Overall Score for SURDS is calculated as the arithmetic mean of the accuracy scores across these six tasks, providing a holistic view of the VLM’s spatial intelligence.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -1,0 +1,696 @@
+Astraea: A State-Aware Scheduling Engine for LLM-Powered Agents
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1 Introduction
+2 Background and Motivation
+2.1 Background
+2.1.1 Evolution from Basic LLMs to LLM-Powered Agents
+2.1.2 LLM Inference Workflow
+2.2 Motivation
+3 System Model and Problem Formalization
+3.1 Problem Formalization
+3.2 Problem Complexity
+4 Scheduling Mechanism Design
+4.1 Overall Architecture
+4.2 Service Time Predictor Design
+Compute Time Prediction.
+API Latency Prediction.
+4.3 Stateful-MLFQ Scheduling Algorithm
+4.3.1 Algorithm Design Overview
+4.3.2 Macro-level Control: Event-driven Priority Migration
+4.3.3 Scheduling Cycle: Batch Building and Intra-Queue Sorting
+4.3.4 Preemption Granularity
+4.4 KV Cache Management
+5 Experimental Evaluation
+5.1 Experimental Setup
+Testbed Implementation
+Environment
+Dataset
+Baseline Methods
+Metrics
+5.2 End-to-End Performance Analysis
+5.3 Ablation Study
+5.4 Sensitivity, Overhead, and Stability
+6 Related Work
+Memory and Batching Optimizations.
+Scheduling Policies.
+7 Conclusion
+References
+A Problem Complexity
+B Parameter Sensitivity Analysis
+B.1 Analysis of Aging Threshold
+B.2 Analysis of Queue Cost Thresholds
+C System Overhead and Stability Analysis
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14142v1 [cs.CL] 16 Dec 2025
+Astraea: A State-Aware Scheduling Engine for LLM-Powered Agents
+Hongqiu Ni
+Affiliation: University of Science and Technology of China, China
+,
+Jiabao Zhang
+Affiliation: University of Science and Technology of China, China
+,
+Guopeng Li
+Affiliation: University of Science and Technology of China, China
+,
+Zilong Wang
+Affiliation: University of Science and Technology of China, China
+,
+Ruiqi Wu
+Affiliation: University of Science and Technology of China, China
+,
+Chi Zhang
+Note: Corresponding author.
+Affiliation: Hefei University of Technology, China
+and
+Haisheng Tan
+Note: Corresponding author.
+Affiliation: University of Science and Technology of China, China
+Abstract.
+Large Language Models (LLMs) are increasingly being deployed as intelligent agents. Their multi-stage workflows, which alternate between local computation and calls to external network services like Web APIs, introduce a mismatch in their execution pattern and the scheduling granularity of existing inference systems such as vLLM. Existing systems
+typically focus on per-segment optimization which prevents them from minimizing the end-to-end latency of the complete agentic workflow, i.e., the global Job Completion Time (JCT) over the entire request lifecycle.
+To address this limitation, we propose Astraea, a service engine designed to shift the optimization from local segments to the global request lifecycle. Astraea employs a state-aware, hierarchical scheduling algorithm that integrates a request’s historical state with future predictions. It dynamically classifies requests by their I/O and compute-intensive nature and uses an enhanced HRRN policy to balance efficiency and fairness. Astraea also implements an adaptive KV cache manager that intelligently handles the agent state during I/O waits based on the system memory pressure. Extensive experiments show that Astraea reduces average JCT by up to 25.5% compared to baseline methods. Moreover, our approach demonstrates strong robustness and stability under high load across various model scales.
+Keywords: LLM Serving Systems, LLM Inference Engine, Agentic workflows, Latency Optimization
+1. Introduction
+The widespread deployment of Large Language Models (LLMs) as cloud services, accessed via Web APIs, has catalyzed a new generation of powerful web applications. Meanwhile, LLMs are gradually evolving from language processors into intelligent agents (LLM Agents) capable of autonomous planning and task execution.
+These agents leverage external tools (Press et al., 2022; Gao et al., 2023; Liu et al., 2022) by programmatically issuing a series of API calls to web services and other resources, enabling them to accomplish more complex tasks, such as autonomously browsing the web (Gur et al., 2024; Yao et al., 2022; Zhou et al., 2024), solving issues on GitHub (Jimenez et al., 2024; Wang et al., 2025; Yang et al., 2024), and proving challenging mathematical problems (DeepMind, 2024; Kumarappan et al., 2025).
+The execution of these agentic tasks introduces a multi-stage inference workflow, which is structurally different from the process of traditional LLMs.
+A standard inference process involves two distinct stages: a compute-intensive Prefill stage that processes the input context in parallel, followed by a memory-bound Decode stage that generates tokens autoregressively. Throughout this process, the key-value (KV) cache is employed to store intermediate states, thereby accelerating the generation of subsequent tokens.
+However, an agent executes a more complex agentic workflow composed of multiple such inference processes, as illustrated in the example in Figure 1. When a user issues a request (e.g., “Make a travel plan to Hawaii in June.”), the system executes the first inference process, which continues until the agent generates a special token to trigger an API call to query the weather. At this point, the LLM computation pauses, and the system enters an I/O wait state. Once the API returns a result (e.g.,“(The weather is) sunny.”), this new information is appended to the context, and the process resumes with another Prefill and Decode cycle. This evolution from a single computational task into a dynamic, multi-stage workflow of alternating computation and external API calls introduces unprecedented challenges for the underlying service infrastructure, demanding a rethinking of how to schedule requests and manage resources for these advanced systems.
+This is an example image showing ...
+Figure 1. An example of an agentic inference workflow.This is an example image showing …
+This new agentic workflow exposes two flaws in existing LLM serving systems. First, current schedulers (Li et al., 2023b; NVIDIA, 2023) are largely unaware to the duration of API calls, leading to severe Head-of-Line (HoL) blocking. These systems only focus on modeling the computation stages, for instance, S3S^{3} (Jin et al., 2023a) predicts decode length to improve GPU utilization and accelerate inference. However, in LLM Agent scenarios, decode time is often a negligible fraction of the request’s total lifecycle. For example, an API call to SerpAPI for web search can last several seconds, while the decode phase is mere milliseconds. A scheduler which ignores dominant API duration cannot make effective resource allocation or scheduling decisions.
+Second, current systems like vLLM treat each segment of agentic workflow as an independent task. This approach optimizes for a local metric—the response time of the current segment—but fails to optimize the end-to-end Job Completion Time (JCT) for the entire multi-stage request. These dual shortcomings reveal a critical research gap and we need overcome two challenges to design a new paradigm filling this gap:
+Challenge 1: The High-Stakes Trade-off in State Management. Agentic workflows introduce long I/O wait periods where the large KV cache remains idle on the GPU. This presents a critical resource management dilemma: preserving the cache in GPU memory reduces system throughput by occupying scarce resources, while discarding it incurs significant recomputation latency upon resumption. This creates an inherent trade-off between the single-request latency and system-wide throughput.
+Challenge 2: Lifecycle-Aware Scheduling for Global Optimization. The local properties of a segment are severely decoupled from its global impact on the end-to-end JCT, as the latter is determined by future I/O phases. This disconnection introduces the risk of HoL blocking, where a decision to prioritize a seemingly optimal segment can starve other requests during a long API call duration, leading to disastrous global consequences.
+To address the above challenges, we propose a novel scheduling paradigm, to unify a request’s historical state with the prediction of its future behavior, and present Astraea, a lifecycle-centric inference service engine for LLM agentic workflows, which is to optimize the global Job Completion Time (JCT) rather than myopic per-segment metrics. Our main contributions are summarized as:
+•
+We formalize the scheduling problem for LLM agent workflows and prove it to be NP-hard, providing a theoretical foundation for heuristic algorithm design (Sec. 3.1).
+•
+We design a novel state-aware hierarchical preemptive scheduling mechanism, named Astraea, which unifies historical workflow behavior and future predictions. At the macro level, requests are dynamically classified according to their computing and I/O characteristics; at the micro level, scheduling order is determined by a combination of the waiting time and predicted service duration, balancing efficiency and fairness (Sec. 4).
+•
+We implement a prototype of Astraea based on the mainstream vLLM framework and experimentally demonstrate that, under heterogeneous workloads with mixed computing and I/O characteristics, Astraea reduces the average job completion time (JCT) by up to 25.5% compared to baseline methods, significantly improving the quality of experience (QoE) for latency-sensitive interactive applications . Additionally, it exhibits superior robustness, with its performance degrading 3.2x less than baselines as system load increases (Sec. 5).
+2. Background and Motivation
+The rise of LLMs as autonomous agents represents a paradigm shift in computational workloads, moving from one-shot inference to dynamic, multi-stage workflows that interleave computation with external tool use. This new paradigm exposes critical bottlenecks in existing LLM serving systems, which are architected for one-shot queries.
+This section establishes the necessary background by contextualizing this evolution, characterizing the inference workflow, and demonstrating through concrete examples why a new scheduling-centric approach is essential for agentic efficiency.
+2.1. Background
+2.1.1. Evolution from Basic LLMs to LLM-Powered Agents
+Early LLMs excelled in in-context learning (ICL) but essentially operated as standalone text generators, lacking mechanisms for interacting with external environments or dynamically verifying generated knowledge.
+A pivotal advancement was the emergence of structured reasoning frameworks, such as Chain-of-Thought(CoT) (Wei et al., 2022). This transformed the inference workload from a single queryresponse transaction into a longer, sequential reasoning process, implicitly introducing early workflow semantics.
+Building upon this, frameworks like ReAct (Yao et al., 2023) formally integrated reasoning with external tool use, establishing the core agentic loop of interleaved local computation and remote I/O. This shift in capability corresponds directly to a shift in system demands: the workload is no longer a monolithic computation, but a dynamic graph of dependent segments with heterogeneous resource requirements (compute, memory, I/O).
+These agentic capabilities are typically realized through various modes of API calls, which can be categorized into three primary types: integrating non-LLM tools (e.g., translators, retrieval systems), iterative self-calls for complex problem-solving, and multi-component collaboration (e.g., LLMs orchestrating other models). This paradigm has enabled sophisticated frameworks like LangChain (LangChain, 2023) and AgentGraph (Chen et al., 2019), which support complex, multi-agent workflows and present unprecedented challenges for resource management and scheduling in the serving infrastructure.
+Based on this, frameworks such as ReAct (Yao et al., 2023) integrate reasoning with external actions, allowing models to leverage tools and ground their internal reasoning in real-world observations. From a systems perspective, this integration transforms the workload from continuous computation into a loop between local inference and remote I/O, which characterizes agentic workflows.
+The “action” capability of agents is realized through various modes, which can broadly be seen as API calls. Depending on the interaction targets, they can be categorized into three main types: (1) Integrating non-LLM tools, where external dedicated APIs are called to compensate for an LLM’s shortcomings, such as using a translator or an information retrieval system; (2) Iterative self-calls, where the LLM calls itself multiple times to decompose tasks and maintain a reasoning history; and (3) Multi-component collaboration, which combines multiple models and tools into a collaborative system orchestrated by a core planner LLM.
+This paradigm gave rise to frameworks such as LangChain (LangChain, 2023) and AgentGraph (Chen et al., 2019), thereby enabling complex multi-agent collaborative workflows.
+2.1.2. LLM Inference Workflow
+LLMs drive various chatbot and AI applications, primarily utilizing Transformer-based models such as GPT (Radford et al., 2018), Claude (Bai et al., 2022), and LLaMA (Touvron et al., 2023). The LLM inference process generally consists of two main stages: Prefill and Decode.
+In the prefill stage, the system processes the input prompt, converting it into an intermediate token state through a single forward pass. This stage is computation-intensive as it requires processing the entire input to generate the initial KV cache, which stores intermediate state information needed for the model’s generation process, speeding up subsequent token generation.
+Next, in the decode stage, the model generates new tokens one by one in an autoregressive manner, relying on previously generated tokens. This process is memory-bandwidth intensive, as the model frequently accesses the previously generated tokens and KV cache to generate the next tokens. Through this mechanism, the model can generate coherent outputs without recalculating all previous tokens, significantly improving efficiency.
+However, in the case of LLM agent inference, the system may need to make external tool calls (e.g., querying a database, performing complex calculations, or accessing external APIs). These external calls interrupt the inference process, causing the system to enter a waiting state until the external tool returns its result. API call times are highly unpredictable, ranging from sub-millisecond API calls to human responses taking several minutes.
+At this point, the system must choose how to manage the interrupted KV cache sequence. Common strategies involve a trade-off between latency and memory overhead. The Preserve strategy keeps the KV cache fully in GPU memory, which improves resumption latency but increases memory pressure and reduces system throughput. At the other extreme, the Discard strategy releases all KV cache and re-executes the prefill stage once the tool returns; this simplifies state management but leads to redundant computation. A hybrid approach is the Swap strategy, which migrates the KV cache to CPU memory during the interruption and moves it back afterward, balancing memory pressure and computational efficiency at the cost of I/O transfer delays.
+After the API call ends, its response is treated as an additional token sequence, appended to the original input sequence. The model only needs to perform a forward pass on the newly added part and append the generated key-value cache to the original cache.
+2.2. Motivation
+Although often designed to minimize end-to-end latency, traditional schedulers prove counterproductive in agentic workflows. By treating each computational segment as an independent task, they adopt a myopic perspective.
+While this may optimize local performance, it neglects the chained dependencies inherent in a request’s lifecycle, leading to suboptimal global performance and a decrease in overall system efficiency.
+This is an example image showing ...
+Figure 2. Gantt charts visualizing the execution timelines for the two requests under the four scheduling policies. This is an example image showing …
+To illustrate this limitation, we present a motivating example with two concurrent requests, A and B, whose segment execution times are detailed in Figure 2. Request A consists of three segments, each requiring 3 time units to process. Request B is composed of three segments with processing times of 4, 1, and 2 time units, respectively. We compare the performance of four scheduling policies in this scenario:
+•
+First-Come-First-Served (FCFS): A baseline policy that executes segments strictly by their arrival order. In this example, its arbitrary initial choice (prioritizing A1 over B1) creates a cascading delay for B’s subsequent segments due to the chained dependencies of agentic workflow, resulting in a poor average JCT of 15.0.
+•
+Shortest-Job-First (SJF) at the segment level: A myopic policy that always selects the ready segment with the shortest processing time. While this strategy rapidly completes all of Request A’s short segments, achieving an excellent local JCT of 9.0 for A, it completely starves the longer Request B until A finishes, resulting in a bad JCT of 16.0 for B and a mediocre average JCT of 12.5.
+•
+Least-Attained-Service (LAS): A fairness-oriented policy that prioritizes the request which has received the least cumulative service. It interleaves A and B, but fails to recognize that prioritizing B’s short final segments (B2, B3) would be more globally efficient, resulting in a high average JCT of 14.5.
+•
+Shortest-Job-First (SJF) at the request level: An oracle policy that prioritizes the request with the shortest total service time, representing the optimum. It intelligently prioritizes the completion of the shorter Request B first, thereby minimizing the average JCT to 11.5.
+The analysis reveals that while traditional scheduling policies possess distinct merits, such as the simplicity and starvation-free guarantee of FCFS, the inter-request fairness of LAS and the proven effectiveness of segment-level SJF’s greedy optimization in one-shot inference, their shared inability to model the multi-stage leads to severe cascading delays or HoL blocking. In this work, we propose Astraea, a state-aware scheduling engine designed to transcend these limitations. By unifying historical context with predictive forecasting, Astraea approximates the benefits of a global, lifecycle-oriented perspective in an online setting.
+3. System Model and Problem Formalization
+To address the scheduling challenges of alternating “compute-I/O” execution in LLM agent inference, this section will first formally models the agentic execution workflow and then defines the scheduling objectives.
+3.1. Problem Formalization
+LLM agents accomplish complex tasks through using external tools, making their execution inherently multi-stage.
+We define an end-to-end inference task initiated by a user as a parent request (or complete request), denoted as RiR_{i}. Its execution process is not a single computational process but a dynamic, multi-stage workflow composed of several segments. We formally represent the lifecycle of RiR_{i} as an ordered sequence of segmented requests:
+Ri=⟨Si1,Si2,…,Sik⟩,R_{i}=\langle S_{i}^{1},S_{i}^{2},\dots,S_{i}^{k}\rangle,
+where kik_{i} is the total number of segments in request RiR_{i}, which is unknown upon the request’s initial arrival.
+The internal execution flow of each segmented request SijS_{i}^{j} can be further abstracted into three ordered stages with distinct resource consumption characteristics:
+•
+Prefill Stage: This stage is responsible for a parallel Attention computation on the current context to generate the initial KV cache. Its execution speed is primarily limited by the GPU’s floating-point operations per second (FLOPS). Therefore, we classify this stage as Compute-bound.
+•
+Decoding Stage: This stage generates tokens one by one in an autoregressive manner. Its execution speed is mainly limited by the GPU’s memory bandwidth. We classify this stage as Memory-bound.
+•
+API Call Stage: This stage involves interaction with external network services, during which local compute and memory resources remain idle. We classify this stage as I/O-bound.
+To formally model the segmented request SijS_{i}^{j}, we represent it as a triplet, where each element represents the expected service time cost of the corresponding stage:
+Sij=(T⁡(Pij),T⁡(Dij),T⁡(Aij)).S_{i}^{j}=(T(P_{i}^{j}),T(D_{i}^{j}),T(A_{i}^{j})).
+The alternating presence of different resource bottlenecks within a request’s lifecycle is the core challenge of this scheduling problem. Traditional schedulers typically treat each ready computational task (i.e., segment SijS_{i}^{j}) as an independent, stateless scheduling unit, which systematically penalizes requests with multiple I/O interruptions.
+The core scheduling objective of this research is defined as minimizing the average end-to-end Job Completion Time (JCT) for all requests. We define the JCT of a complete request RiR_{i} as the total duration from its arrival time, tarrival​(Ri)t_{\text{arrival}}(R_{i}), to the completion of its final segment’s computation, tfinish​(Ri)t_{\text{finish}}(R_{i}).
+This duration is composed of the actual processing time of all its segments and the waiting time in the ready queue. Let C⁡(Sij)C(S_{i}^{j}) be the completion time of segment SijS_{i}^{j}, then tfinish​(Ri)=C⁡(Sik)t_{\text{finish}}(R_{i})=C(S_{i}^{k}). The completion time of a segment can be recursively defined as:
+(1)
+C⁡(Sij)={tarrival​(Ri)+W⁡(Si1)+Tcomp​(Si1)if ​j=1C⁡(Sij−1)+T⁡(Aij−1)+W⁡(Sij)+Tcomp​(Sij)if ​j>1,C(S_{i}^{j})=\begin{cases}t_{\text{arrival}}(R_{i})+W(S_{i}^{1})+T_{\text{comp}}(S_{i}^{1})&\text{if }j=1\\
+C(S_{i}^{j-1})+T(A_{i}^{j-1})+W(S_{i}^{j})+T_{\text{comp}}(S_{i}^{j})&\text{if }j>1\end{cases},
+where Tcomp​(Sij)T_{\text{comp}}(S_{i}^{j}) and T⁡(Aij)T(A_{i}^{j}) represent the actual time spent in the computation stages (prefill and decoding) and the API call stage of segment SijS_{i}^{j}, respectively. W⁡(Sij)W(S_{i}^{j}) is the waiting time of the segment in the ready queue before being scheduled for execution.
+Thus, the JCT of request RiR_{i} can be expressed as:
+(2)
+J​C​T​(Ri)=C⁡(Sik)−tarrival​(Ri)=∑j=1k(W⁡(Sij)+Tcomp​(Sij))+∑j=1k−1T⁡(Aij),JCT(R_{i})=C(S_{i}^{k})-t_{\text{arrival}}(R_{i})=\sum_{j=1}^{k}\left(W(S_{i}^{j})+T_{\text{comp}}(S_{i}^{j})\right)+\sum_{j=1}^{k-1}T(A_{i}^{j}),
+the problem’s optimization objective can be formally defined as:
+(3)
+Minimize1|ℛ|​∑Ri∈ℛJCT​(Ri),\text{Minimize}\quad\frac{1}{|\mathcal{R}|}\sum_{R_{i}\in\mathcal{R}}\text{JCT}(R_{i}),
+where ℛ\mathcal{R} represents the set of all requests processed by the system.
+3.2. Problem Complexity
+We prove that the scheduling problem defined in Section 3.1 is NP-hard.
+Theorem 3.1. The LLM agent scheduling problem is NP-hard.
+Proof.
+The detailed proof by reduction from the classic
+1​|p​r​e​c|​∑Cj1|prec|\sum C_{j} problem is provided in Appendix A.
+∎
+4. Scheduling Mechanism Design
+4.1. Overall Architecture
+Figure 3. The overall architecture of Astraea.This is an example image showing …
+To address the complexities of agentic workflows, we have designed a scheduling system named Astraea. Its architecture, illustrated in Figure 3, is composed of several key components designed to work in concert: a unified Request Pool, a Service Time Predictor, a state-aware Scheduler, an LLM Inference Engine, and an adaptive KV Cache Manager.The three core components are overviewed below to illustrate their primary functions.
+•
+Service Time Predictor (Sec. 4.2): This component annotates request segments with estimated computation time and API duration. It combines offline profiling for prefill latency, a segment-level generation length oracle, and category-based API latency statistics to provide essential metadata for scheduling decisions.
+•
+Stateful-MLFQ Scheduler (Sec. 4.3): As the system’s core decision-maker, this scheduler implements a multi-level feedback queue algorithm that dynamically classifies requests based on compute and I/O behavior. It uses token cost thresholds for priority migration and an enhanced HRRN policy for intra-queue ordering to balance efficiency and fairness.
+•
+KV Cache Manager (Sec. 4.4): This manager handles the latency-throughput tradeoff during I/O waits by dynamically selecting strategy based on GPU memory pressure to minimizes memory waste.
+These components operate in a coordinated, cyclic workflow: After ready segments are collected in the Request Pool, they are annotated by the Predictor with crucial metadata, including estimated computation times and API call durations. The Scheduler then prioritizes and batches them for execution by the Inference Engine. Once a segment triggers an external API call, its state is managed by the KV Cache Manager during the wait. This orchestrated workflow enables global optimization across the entire request lifecycle.
+4.2. Service Time Predictor Design
+The efficacy of our scheduling decisions hinges on accurate service time predictions for each stage of a request. The design of the predictor and the scheduling algorithm are orthogonal problems. To rigorously evaluate our scheduler’s performance, isolated from potential prediction inaccuracies, we employ an idealized yet practical prediction methodology.
+Compute Time Prediction.
+The total computation time, Tcomp​(Sij)T_{\text{comp}}(S_{i}^{j}), is composed of prefill and decoding time. For the prefill stage, which is a deterministic function of input length, we build a data-driven performance model by offline-profiling the target hardware with various sequence lengths. For the decoding stage, predicting the generation length is a known challenge. Prior work has demonstrated high-accuracy predictors are feasible. Based on this, we adopt a segment-level oracle for the number of generated tokens (ngenn_{\text{gen}}), using the ground-truth value from our dataset. It is critical to note this oracle has no knowledge of future segments, thus preserving the online nature of the scheduling problem. The total predicted computation time is then: Tcomp​(Sij)=fprefill​(nin)+ngen⋅avg_decode_latency_per_tokenT_{\text{comp}}(S_{i}^{j})=f_{\text{prefill}}(n_{\text{in}})+n_{\text{gen}}\cdot\text{avg\_decode\_latency\_per\_token}.
+API Latency Prediction.
+API call durations are highly variable and depend on external factors. Static analysis is often intractable. However, we observe that APIs within the same functional category exhibit stable latency distributions. For example, math-related API calls average 9e-5 seconds, while image generation and chatbot APIs can take tens of seconds (e.g., means of 20.03s and 28.6s respectively). Leveraging this, we build a statistical model based on these categories. During scheduling, we extract the API category from the prompt and use the category’s mean latency as the predicted value TA​(Sij)T_{A}(S_{i}^{j}).
+4.3. Stateful-MLFQ Scheduling Algorithm
+4.3.1. Algorithm Design Overview
+To operationalize the global optimization objective defined in Section 3.1, we design a state-aware multi-level feedback queue scheduling algorithm (Stateful-MLFQ), with its full logic presented in Algorithm 1. The core of this algorithm lies in its “Stateful” nature: it not only evaluates a segment’s current characteristics (e.g., estimated service time) but also unifies the parent request’s historical behavior (e.g., accumulated wait time, past compute and I/O patterns) with future predictions into a single decision-making framework. It is a hierarchical, preemptive scheduling algorithm that aims to strike a balance between efficiency and fairness through macro and micro-level controls.
+4.3.2. Macro-level Control: Event-driven Priority Migration
+The algorithm’s macro-level framework is built upon a multi-level feedback queue (MLFQ) structure, consisting of mm queues Q0,…,Qm−1Q_{0},...,Q_{m-1} with strict priorities.
+We adopt Token Cost instead of a time slice as the migration threshold because the time slice is an unstable metric heavily influenced by batch composition in continuous batching. In contrast, Token Cost is a deterministic, intrinsic metric that solely measures the computational work a request has received. This stability makes priority migration decisions fairer and more robust.
+The migration of requests between queues is event-driven, as defined in the event-handling functions of Algorithm 1.
+(1)
+On Request Arrival: All new requests are placed into the highest-priority queue Q0Q_{0} to ensure a fast response.
+(2)
+On Segment Completion: After a segment finishes execution, the system dynamically adjusts its parent request’s priority based on its behavior.
+•
+Demotion: If a segment’s computational cost exceeds its queue’s threshold, the parent request is identified as compute-intensive and demoted to the next lower-priority queue.
+•
+Promotion: If a segment yields to an API call before exhausting its token cost quota, the parent request is identified as I/O-intensive and is promoted to a higher-priority queue. This policy aims to prioritize I/O-bound requests to minimize their impact on the total JCT.
+Algorithm 1 Stateful-MLFQ Scheduling
+Input :
+mm: Number of queues; QQ: Priority queues; TT: Token thresholds; τ\tau: Aging threshold.
+Output :
+The next execution batch BB.
+1
+function BuildNextBatch(Q,T,τQ,T,\tau):
+// 1. Starvation Prevention (Aging)
+2
+foreach request R∈Qm−1R\in Q_{m-1} do
+3
+if (R.waitTime+R.nextprocTime)/R.nextprocTime>τ(R.waitTime+R.nextprocTime)/R.nextprocTime>\tau then
+4
+Q0←Q0∪{R}Q_{0}\leftarrow Q_{0}\cup\{R\};
+5
+Qm−1←Qm−1∖{R}Q_{m-1}\leftarrow Q_{m-1}\setminus\{R\};
+// 2. Batch Construction
+6
+B←∅B\leftarrow\emptyset;
+7
+for k←0k\leftarrow 0 to m−1m-1 do
+8
+if QkQ_{k} is not empty then
+9
+C←GetAllReadySegments​(Qk)C\leftarrow\text{GetAllReadySegments}(Q_{k});
+// 3. Intra-queue sorting using HRRN
+10
+foreach segment S∈CS\in C do
+11
+S.HRRNscore←(S.totalwaitTime+S.procTime)/S.procTimeS.HRRNscore\leftarrow(S.totalwaitTime+S.procTime)/S.procTime;
+12
+Cs​o​r​t​e​d←SortByHRRNScore​(C,DESC)C_{sorted}\leftarrow\text{SortByHRRNScore}(C,\text{DESC});
+// 4. Pack batch respecting memory constraints
+13
+foreach segment S∈Cs​o​r​t​e​dS\in C_{sorted} do
+14
+if CanFitInMemory(B∪{S}B\cup\{S\}) then
+15
+B←B∪{S}B\leftarrow B\cup\{S\};
+16
+return BB;
+17
+return BB;
+4.3.3. Scheduling Cycle: Batch Building and Intra-Queue Sorting
+In each scheduling cycle, our core scheduling function, BuildNextBatch, is invoked to determine the next batch of requests to execute.
+The function’s first step is to handle starvation (lines 1-6). It inspects all requests in the lowest-priority queue, Qm−1Q_{m-1}, and if a request’s response ratio exceeds a predefined aging threshold, it is preemptively promoted to the highest-priority queue, Q0Q_{0}.
+After handling starvation, the scheduler iterates from the highest-priority queue Q0Q_{0} downwards (line 8) to find the first non-empty queue, QkQ_{k}. For all ready segments within this queue, the scheduler performs micro-level, intra-queue sorting (lines 11-14). We employ the Highest Response Ratio Next (HRRN) policy to calculate a score for each segment:
+(4)
+S​c​o​r​eH​R​R​N​(Sij)=W⁡(Ri)+Tproc​(Sij)Tproc​(Sij),Score_{HRRN}(S_{i}^{j})=\frac{W(R_{i})+T_{\text{proc}}(S_{i}^{j})}{T_{\text{proc}}(S_{i}^{j})},
+where W⁡(Ri)W(R_{i}) is the accumulated waiting time of its parent request and Tproc​(Sij)T_{\text{proc}}(S_{i}^{j}) is the estimated service time of the current segment. This mechanism behaves like Shortest Remaining Processing Time (SRPT) when waiting times are comparable, enhancing efficiency. As the waiting time of a long job accumulates, its score increases, ensuring intra-queue fairness.
+Finally, after sorting candidate segments by their HRRN score, the scheduler packs them sequentially into the next batch until GPU memory capacity is reached (lines 15-20).
+4.3.4. Preemption Granularity
+It is important to note that our algorithm’s preemption occurs at the segment level. Once a batch of tasks begins execution, it runs to completion (i.e., until all segments in the batch either trigger an API call or generate a final response) without being interrupted at the iteration level. Preemption is realized in each new scheduling cycle: a newly arrived or promoted high-priority request can “preempt” the execution opportunity of a lower-priority request when the next batch is being constructed. This design avoids the prohibitive overhead of fine-grained preemption and its associated KV cache swapping costs.
+4.4. KV Cache Management
+The preemptive nature of our scheduling mechanism necessitates the preservation of intermediate states (KV cache) for all preempted yet incomplete requests.
+Without an effective management policy, GPU memory would become a critical bottleneck, limiting the scheduler’s efficacy and potentially reintroducing the HoL blocking we aim to solve.
+To address this, Astraea integrates an adaptive KV cache management policy designed to dynamically balance single-request latency with overall system throughput. The policy is governed by a high-watermark threshold for GPU memory usage, creating two distinct operational modes. In low-load scenarios (i.e., below the threshold), the system defaults to a Preserve policy for all I/O-bound requests to prioritize low latency.
+Conversely, when memory pressure is high, the objective shifts to maximizing resource utilization by minimizing memory-time waste. The system evaluates the potential waste for three candidate policies: Preserve, Discard, and Swap, choosing the one with the minimum cost. Following the model proposed by Infercept [1], the waste (WW) for each policy is estimated as:
+(5)
+Wpreserve\displaystyle W_{\text{preserve}}
+=Tapi⋅Cself⋅M,\displaystyle=T_{\text{api}}\cdot C_{\text{self}}\cdot M,
+(6)
+Wdiscard\displaystyle W_{\text{discard}}
+=Trecompute⋅Cbatch⋅M,\displaystyle=T_{\text{recompute}}\cdot C_{\text{batch}}\cdot M,
+(7)
+Wswap\displaystyle W_{\text{swap}}
+=2⋅Tswap⋅Cbatch⋅M.\displaystyle=2\cdot T_{\text{swap}}\cdot C_{\text{batch}}\cdot M.
+Here, TapiT_{\text{api}}, Tr​e​c​o​m​p​u​t​eT_{recompute}, and Ts​w​a​pT_{swap} are the predicted durations for the API call, KV cache recomputation, and swap I/O, respectively. Cs​e​l​fC_{self} is the token count of the request’s own cache, Cb​a​t​c​hC_{batch} is the total token count of other requests that could be batched if memory were freed, and MM is the memory required per token’s KV cache.
+The system then selects the optimal strategy that results in the least memory waste:
+(8)
+Strategy=arg⁡mins∈{Preserve, Discard, Swap}⁡Ws.\text{Strategy}=\mathop{\arg\min}\limits_{s\in\{\text{Preserve, Discard, Swap}\}}W_{s}.
+This adaptive policy ensures high resource utilization under contentious loads while maintaining responsiveness in uncongested scenarios.
+5. Experimental Evaluation
+5.1. Experimental Setup
+Testbed Implementation
+We implemented the Astraea system on top of vLLM, retaining its high-efficiency inference architecture while improving upon its original KV Cache management. Astraea introduces a dynamic scheduling policy based on GPU memory utilization. When memory availability is sufficient, the system prioritizes reducing request latency by enforcing the “Preserve” policy to ensure a fast response. Conversely, when memory resources become scarce, the system automatically adjusts its policy to prioritize maximizing overall resource utilization, employing the “Discard” and “Swap” strategies to balance memory occupation and system throughput. Our improvements in memory management and scheduling are highly modular, allowing for seamless integration with other non-interfering LLM optimization methods.
+Environment
+The experiments were conducted on a machine equipped with two NVIDIA A100 80GB GPUs connected via NVLink, a 28-core Intel Xeon Gold 6330 CPU at 2.0GHz, and 503GB of RAM. To evaluate the generality and robustness of the proposed algorithm across different model scales, we conducted experiments on two open-source large models: the 6B-parameter GPT-J (Wang B, 2021) and Vicuna-13B (Zheng et al., 2023). GPT-J was run on a single A100, suitable for
+medium inference load scenarios, while Vicuna-13B was run in a multi-GPU environment with two A100s to create higher memory pressure scenarios, testing the policy’s performance under complex resource contention conditions.
+Dataset
+We used the dataset released by Infercept for our experiments. This dataset comprises six sub-tasks:
+•
+Arithmetic Operations: Based on the GSM8K-XL dataset (Hao et al., 2023), covering math problems that require multi-step reasoning.
+•
+Knowledge Question Answering: Based on the MultiHop QA dataset (Yang et al., 2018), representing knowledge base retrieval requests.
+•
+Virtual Environment: Based on the ALFWorld dataset (Shridhar et al., 2018), simulating an LLM controlling entities in a virtual environment to complete tasks.
+•
+Multi-turn Dialogue: Based on the ShareGPT dataset (Chen et al., 2024), simulating multi-turn human interactions.
+•
+Image Generation: Using ChatGPT (Welsby and Cheung, 2023) to automatically generate prompt sequences that trigger calls to the Stable Diffusion model (Rombach et al., 2022).
+•
+Text-to-Speech: Using ChatGPT to generate prompt sequences that trigger calls to the Bark TTS model (AI, 2023).
+The original dataset was uniformly sampled from these six task types. However, to better highlight the performance differences among various scheduling and memory policies, we artificially increased the sampling proportion of long-latency API requests in our experiments to construct a more challenging system load.
+Baseline Methods
+Our experiments will compare Astraea with the following four different policies: (1) vLLM with FCFS (First-Come-First-Served) scheduling; (2) vLLM with SJF (Shortest Job First) scheduling; (3) vLLM with LAS (Least Attained Service) scheduling, which is the core scheduling idea adopted by Autellix (Luo et al., 2025); and (4) Infercept (with its default FCFS policy).
+Metrics
+Our primary evaluation metric is the average Job Completion Time (JCT), which measures the end-to-end latency from request submission to final completion. Unlike intermediate metrics like Time-To-First-Token (TTFT) or Time-Per-Output-Token (TPOT), JCT provides a holistic measure of system performance and user experience for multi-stage agentic workflows.
+5.2. End-to-End Performance Analysis
+We conducted a series of experiments on both the 6B-parameter GPT-J model and the larger 13B-parameter Vicuna model. To evaluate performance under varying system load and memory pressure, we measured the average JCT across a range of Queries Per Second (QPS) at four distinct GPU memory availability levels: 30%, 50%, 70%, and 90%. The results for both models are presented in Figure 4 and Figure 5.
+(a) 30% memory availability
+(b) 50% memory availability
+(c) 70% memory availability
+(d) 90% memory availability
+Figure 4. Comparison of average JCT of various scheduling policies on the GPT-J model.This is an example image showing …
+On the GPT-J model (Figures 4), Astraea outperforms all baseline methods. The performance advantage is most pronounced under high memory pressure (30% and 50% availability). In the most contentious scenario with 30% memory availability, the JCT of all baseline methods rises sharply with increasing QPS, indicating severe performance degradation. In contrast, Astraea’s performance curve remains flatter, demonstrating its superior stability. For example, at QPS=5, Astraea’s JCT is 122.88s, which is 19.1% lower than Infercept and 25.5% lower than vLLM-FCFS.
+(a) 30% memory availability
+(b) 50% memory availability
+(c) 70% memory availability
+(d) 90% memory availability
+Figure 5. Comparison of average JCT of various scheduling policies on the Vicuna-13B model.This is an example image showing …
+This performance advantage is even more critical on the larger Vicuna-13B model, where the higher memory footprint of the model itself intensifies resource contention. As shown in Figures 5, the performance degradation of baseline methods under memory pressure is more severe. At 30% memory availability and a high load of QPS=5, Astraea achieves a JCT of 140.02s. This is a significant improvement over vLLM-SJF (171.16s) and vLLM-LAS (153.96s), showcasing Astraea’s robustness when scheduling for larger models. Even in the high-availability 90% memory scenario, Astraea’s JCT at QPS=5 (132.53s) is 13.4% and 16.0% lower than Infercept and vLLM-FCFS, respectively.
+In summary, the results across both models validate our state-aware scheduling and adaptive cache management are effective. The benefits of Astraea are particularly magnified in challenging, resource-constrained environments and on larger-scale models, which are representative of real-world production scenarios.
+5.3. Ablation Study
+To further dissect the sources of Astraea’s performance advantages, we designed an ablation study to isolate the contribution of our core Stateful-MLFQ scheduling algorithm from the adaptive KV cache management policy. To achieve this, we deployed Stateful-MLFQ and all baseline scheduling algorithms on top of the native vLLM framework, which uses a PagedAttention memory manager without cache swapping or discarding.
+(a) GPT-J model
+(b) Vicuna-13B model
+Figure 6. Ablation study comparing the performance of different scheduling algorithms on the (a) GPT-J and (b) Vicuna-13B models at a fixed load of QPS=3.This is an example image showing …
+The results at a fixed system load of QPS=3 are shown in Figure 6. On the GPT-J model (Figure 6(a)), Stateful-MLFQ demonstrates the best performance across all memory configurations. Its advantage is particularly evident under high memory pressure. For instance, at 30% memory availability, Stateful-MLFQ’s JCT of 137.66s is 2.3% lower than FCFS, and a significant 19.3% lower than SJF. This shows that even without our adaptive cache manager, the lifecycle-aware scheduling logic can effectively mitigate queuing delay and head-of-line blocking.
+We further validated the algorithm’s effectiveness on the larger Vicuna-13B model (Figure 6(b)). In the most memory-constrained (30%) scenario, Stateful-MLFQ’s average JCT was 146.24s, yielding performance improvements of 2.5%, 3.8%, and 11.0% compared to FCFS, LAS, and SJF, respectively. This result confirms the robust advantage of our state-aware scheduling policy under high memory pressure on large-scale models. In summary, the ablation study proves that Stateful-MLFQ is a potent scheduling algorithm in its own right, exhibiting good generality and stability across different models and resource configurations.
+5.4. Sensitivity, Overhead, and Stability
+We conducted further analyses to evaluate the robustness of our hyperparameter choices and the practical overhead of our system. A parameter sensitivity study confirmed that our default-chosen thresholds for both the aging mechanism and the MLFQ token costs are effective and near-optimal. Furthermore, we quantified the computational overhead of the Astraea scheduler, finding it to be negligible, accounting for only 0.0006% of the average JCT in a high-load scenario.
+We also analyzed system stability by measuring the degradation of JCT as QPS increases. Under high memory pressure (30% availability), the JCT of baseline methods like vLLM-SJF increased by as much as 51.9% when moving from low to high load, whereas Astraea’s JCT increased by only 16.2%. This demonstrates Astraea’s superior stability and robustness in contentious environments. The detailed results and corresponding figures for these analyses are provided in Appendix B and C.
+6. Related Work
+The optimization of LLM inference serving is a rapidly evolving field. Our work is positioned within the emerging domain of advanced scheduling for multi-stage agentic workflows, establishing a distinct research direction that differs from prior work in memory and batching optimizations and scheduling for one-shot queries.
+Memory and Batching Optimizations.
+A lot of research aims to mitigate the large KV cache overhead to improve GPU throughput. Innovations in memory management, such as vLLM’s PagedAttention (Kwon et al., 2023), LightLLM’s token-level management (ModelTC, 2024), and S³’s pre-allocation scheme (Jin et al., 2023b), focus on finer-grained control. Other approaches include OLLA (Steiner et al., 2022), which optimizes array lifetime and location to cut memory usage without model changes, and FlashAttention (Dao et al., 2022), an IO-aware exact attention algorithm that reduces memory reads/writes for faster training and longer sequences. Concurrently, advanced batching techniques like ORCA’s continuous batching (Yu et al., 2022) and the split-and-merge in Sarathi (Agrawal et al., 2024) and DeepSpeed-FastGen (Holmes et al., 2024) optimize request grouping. Batching innovations also cover DVABatch (Cui et al., 2022), introducing diversity-aware multi-entry multi-exit batching for DNN serving, and FlexGen (Sheng et al., 2023), enabling high-throughput LLM inference on a single GPU via memory aggregation and compression. While foundational, these methods mainly optimize individual computational segments and not the inter segment scheduling in agentic workflows with long I/O phases.
+Scheduling Policies.
+Another line of work focuses on scheduling policies. For single-request optimization, FastServe (Wu et al., 2023) uses job-level preemption to prioritize short queries. REEF (Han et al., 2022) achieves microsecond-scale preemption for low-latency GPU-accelerated
+DNN inference. In multi-tenant scenarios, VTC (Sheng et al., 2024) employs a cost function to ensure fairness. Other directions include disaggregation, with systems like Splitwise (Patel et al., 2024), TetriInfer (Hu et al., 2024), and DistServe (Zhong et al., 2024) separating prefill and decode stages for better load balancing. Model parallelism is leveraged by AlpaServe (Li et al., 2023a) for statistical multiplexing, improving latency under bursty workloads. Llumnix (Sun et al., 2024) introduces dynamic scheduling to handle heterogeneous requests and tail latencies. However, these schedulers target traditional, one-shot LLM queries. Infercept (Abhyankar et al., 2024) and LAMPS (Shahout et al., 2024) pioneer offloading KV cache during I/O waits to improve memory utilization. Autellix (Luo et al., 2025) first proposed a request-level scheduling policy (LAS) for agentic tasks.
+In contrast to Autellix’s retrospective policy, Astraea is the first to introduce proactive scheduling that leverages predictions of both compute and I/O durations to optimize for the global JCT.
+7. Conclusion
+This paper focuses on the efficiency challenges posed by agentic workflows emerging from tool-augmented large language models (LLMs). Such workflows often involve frequent external API calls, particularly Web-based retrieval and service access. In these scenarios, the alternating pattern of computation and I/O commonly leads to significant end-to-end latency. To address this, we model the request lifecycle with the global objective of minimizing average job completion time, and prove that the scheduling problem is NP-hard. Building on this, we propose Astraea, an inference serving engine tailored for agentic workflows. At its core lies a state-aware multi-level feedback queue (Stateful-MLFQ) scheduling algorithm that dynamically adjusts priorities and extends optimization from individual segments to the entire lifecycle. Experiments across diverse workloads and models demonstrate that Astraea substantially reduces average JCT, validating its effectiveness and robustness in Web-augmented inference scenarios.
+References
+[1]
+R. Abhyankar, Z. He, V. Srivatsa, H. Zhang, and Y. Zhang (2024)
+INFERCEPT: efficient intercept support for augmented large language model inference.
+In Proceedings of the 41st International Conference on Machine Learning,
+pp. 81–95.
+Cited by: §6.
+[2]
+A. Agrawal, N. Kedia, A. Panwar, J. Mohan, N. Kwatra, B. Gulavani, A. Tumanov, and R. Ramjee (2024)
+Taming {\{throughput-latency}\} tradeoff in {\{llm}\} inference with {\{sarathi-serve}\}.
+In 18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24),
+pp. 117–134.
+Cited by: §6.
+[3]
+S. AI (2023)
+Bark: text-to-speech model.
+Note: [Accessed: Sep. 28, 2025]
+External Links: Link
+Cited by: 6th item.
+[4]
+Y. Bai, S. Kadavath, S. Kundu, A. Askell, J. Kernion, A. Jones, A. Chen, A. Goldie, A. Mirhoseini, C. McKinnon, et al. (2022)
+Constitutional ai: harmlessness from ai feedback.
+arXiv preprint arXiv:2212.08073.
+Cited by: §2.1.2.
+[5]
+L. Chen, J. Li, X. Dong, P. Zhang, C. He, J. Wang, F. Zhao, and D. Lin (2024)
+Sharegpt4v: improving large multi-modal models with better captions.
+In European Conference on Computer Vision,
+pp. 370–387.
+Cited by: 4th item.
+[6]
+L. Chen, Z. Chen, B. Tan, S. Long, M. Gašić, and K. Yu (2019)
+AgentGraph: toward universal dialogue management with structured deep reinforcement learning.
+IEEE/ACM Transactions on Audio, Speech, and Language Processing 27 (9), pp. 1378–1391.
+Cited by: §2.1.1,
+§2.1.1.
+[7]
+W. Cui, H. Zhao, Q. Chen, H. Wei, Z. Li, D. Zeng, C. Li, and M. Guo (2022)
+{\{dvabatch}\}: Diversity-aware {\{multi-entry}\}{\{multi-exit}\} batching for efficient processing of {\{dnn}\} services on {\{gpus}\}.
+In 2022 USENIX Annual Technical Conference (USENIX ATC 22),
+pp. 183–198.
+Cited by: §6.
+[8]
+T. Dao, D. Fu, S. Ermon, A. Rudra, and C. Ré (2022)
+Flashattention: fast and memory-efficient exact attention with io-awareness.
+Advances in neural information processing systems 35, pp. 16344–16359.
+Cited by: §6.
+[9]
+G. DeepMind (2024)
+AI achieves silver-medal standard solving international mathematical olympiad problems.
+Note: [Accessed: Nov. 18, 2024]
+External Links: Link
+Cited by: §1.
+[10]
+L. Gao, A. Madaan, S. Zhou, U. Alon, P. Liu, Y. Yang, J. Callan, and G. Neubig (2023)
+Pal: program-aided language models.
+In International Conference on Machine Learning,
+pp. 10764–10799.
+Cited by: §1.
+[11]
+I. Gur, H. Furuta, A. V. Huang, M. Safdari, Y. Matsuo, D. Eck, and A. Faust (2024)
+A real-world webagent with planning, long context understanding, and program synthesis.
+In The Twelfth International Conference on Learning Representations,
+Cited by: §1.
+[12]
+M. Han, H. Zhang, R. Chen, and H. Chen (2022)
+Microsecond-scale preemption for concurrent {\{gpu-accelerated}\}{\{dnn}\} inferences.
+In 16th USENIX Symposium on Operating Systems Design and Implementation (OSDI 22),
+pp. 539–558.
+Cited by: §6.
+[13]
+S. Hao, T. Liu, Z. Wang, and Z. Hu (2023)
+Toolkengpt: augmenting frozen language models with massive tools via tool embeddings.
+Advances in neural information processing systems 36, pp. 45870–45894.
+Cited by: 1st item.
+[14]
+C. Holmes, M. Tanaka, M. Wyatt, A. A. Awan, J. Rasley, S. Rajbhandari, R. Y. Aminabadi, H. Qin, A. Bakhtiari, L. Kurilenko, et al. (2024)
+Deepspeed-fastgen: high-throughput text generation for llms via mii and deepspeed-inference.
+arXiv preprint arXiv:2401.08671.
+Cited by: §6.
+[15]
+C. Hu, H. Huang, L. Xu, X. Chen, J. Xu, S. Chen, H. Feng, C. Wang, S. Wang, Y. Bao, et al. (2024)
+Inference without interference: disaggregate llm inference for mixed downstream workloads.
+arXiv preprint arXiv:2401.11181.
+Cited by: §6.
+[16]
+C. E. Jimenez, J. Yang, A. Wettig, S. Yao, K. Pei, O. Press, and K. Narasimhan (2024)
+SWE-bench: can language models resolve real-world github issues?.
+In 12th International Conference on Learning Representations, ICLR 2024,
+Cited by: §1.
+[17]
+Y. Jin, C. Wu, D. Brooks, and G. Wei (2023)
+S​ˆ​3S\^{}3: Increasing gpu utilization during generative inference for higher throughput.
+Advances in Neural Information Processing Systems 36, pp. 18015–18027.
+Cited by: §1.
+[18]
+Y. Jin, C. Wu, D. Brooks, and G. Wei (2023)
+S​ˆ​3S\^{}3: Increasing gpu utilization during generative inference for higher throughput.
+Advances in Neural Information Processing Systems 36, pp. 18015–18027.
+Cited by: §6.
+[19]
+A. Kumarappan, M. Tiwari, P. Song, R. J. George, C. Xiao, and A. Anandkumar (2025)
+LeanAgent: lifelong learning for formal theorem proving.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §1.
+[20]
+W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. Gonzalez, H. Zhang, and I. Stoica (2023)
+Efficient memory management for large language model serving with pagedattention.
+In Proceedings of the 29th symposium on operating systems principles,
+pp. 611–626.
+Cited by: §6.
+[21]
+LangChain (2023)
+LangChain.
+Note: [Accessed: Sep. 28, 2025]
+External Links: Link
+Cited by: §2.1.1,
+§2.1.1.
+[22]
+Z. Li, L. Zheng, Y. Zhong, V. Liu, Y. Sheng, X. Jin, Y. Huang, Z. Chen, H. Zhang, J. E. Gonzalez, et al. (2023)
+{\{alpaserve}\}: Statistical multiplexing with model parallelism for deep learning serving.
+In 17th USENIX Symposium on Operating Systems Design and Implementation (OSDI 23),
+pp. 663–679.
+Cited by: §6.
+[23]
+Z. Li, L. Zheng, Y. Zhong, V. Liu, Y. Sheng, X. Jin, Y. Huang, Z. Chen, H. Zhang, J. E. Gonzalez, et al. (2023)
+{\{alpaserve}\}: Statistical multiplexing with model parallelism for deep learning serving.
+In 17th USENIX Symposium on Operating Systems Design and Implementation (OSDI 23),
+pp. 663–679.
+Cited by: §1.
+[24]
+R. Liu, J. Wei, S. S. Gu, T. Wu, S. Vosoughi, C. Cui, D. Zhou, and A. M. Dai (2022)
+Mind’s eye: grounded language model reasoning through simulation.
+arXiv preprint arXiv:2210.05359.
+Cited by: §1.
+[25]
+M. Luo, X. Shi, C. Cai, T. Zhang, J. Wong, Y. Wang, C. Wang, Y. Huang, Z. Chen, J. E. Gonzalez, et al. (2025)
+Autellix: an efficient serving engine for llm agents as general programs.
+arXiv preprint arXiv:2502.13965.
+Cited by: §5.1,
+§6.
+[26]
+ModelTC (2024)
+LightLLM.
+Note: [Accessed: Sep. 28, 2025]
+External Links: Link
+Cited by: §6.
+[27]
+NVIDIA (2023)
+Fastertransformer.
+Note: [Accessed: Sep. 28, 2025]
+External Links: Link
+Cited by: §1.
+[28]
+P. Patel, E. Choukse, C. Zhang, A. Shah, Í. Goiri, S. Maleki, and R. Bianchini (2024)
+Splitwise: efficient generative llm inference using phase splitting.
+In 2024 ACM/IEEE 51st Annual International Symposium on Computer Architecture (ISCA),
+pp. 118–132.
+Cited by: §6.
+[29]
+O. Press, M. Zhang, S. Min, L. Schmidt, N. A. Smith, and M. Lewis (2022)
+Measuring and narrowing the compositionality gap in language models.
+arXiv preprint arXiv:2210.03350.
+Cited by: §1.
+[30]
+A. Radford, K. Narasimhan, T. Salimans, I. Sutskever, et al. (2018)
+Improving language understanding by generative pre-training.
+Technical report
+San Francisco, CA, USA, OpenAI.
+Cited by: §2.1.2.
+[31]
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer (2022)
+High-resolution image synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10684–10695.
+Cited by: 5th item.
+[32]
+R. Shahout, C. Liang, S. Xin, Q. Lao, Y. Cui, M. Yu, and M. Mitzenmacher (2024)
+Fast inference for augmented large language models.
+arXiv preprint arXiv:2410.18248.
+Cited by: §6.
+[33]
+Y. Sheng, S. Cao, D. Li, B. Zhu, Z. Li, D. Zhuo, J. E. Gonzalez, and I. Stoica (2024)
+Fairness in serving large language models.
+In 18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24),
+pp. 965–988.
+Cited by: §6.
+[34]
+Y. Sheng, L. Zheng, B. Yuan, Z. Li, M. Ryabinin, B. Chen, P. Liang, C. Ré, I. Stoica, and C. Zhang (2023)
+Flexgen: high-throughput generative inference of large language models with a single gpu.
+In International Conference on Machine Learning,
+pp. 31094–31116.
+Cited by: §6.
+[35]
+M. Shridhar, X. Yuan, M. Cote, Y. Bisk, A. Trischler, and M. Hausknecht (2018)
+ALFWorld: aligning text and embodied environments for interactive learning.
+In International Conference on Learning Representations,
+Cited by: 3rd item.
+[36]
+B. Steiner, M. Elhoushi, J. Kahn, and J. Hegarty (2022)
+Olla: optimizing the lifetime and location of arrays to reduce the memory usage of neural networks.
+arXiv preprint arXiv:2210.12924.
+Cited by: §6.
+[37]
+B. Sun, Z. Huang, H. Zhao, W. Xiao, X. Zhang, Y. Li, and W. Lin (2024)
+Llumnix: dynamic scheduling for large language model serving.
+In 18th USENIX symposium on operating systems design and implementation (OSDI 24),
+pp. 173–191.
+Cited by: §6.
+[38]
+H. Touvron, T. Lavril, G. Izacard, X. Martinet, M. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar, et al. (2023)
+Llama: open and efficient foundation language models.
+arXiv preprint arXiv:2302.13971.
+Cited by: §2.1.2.
+[39]
+K. A. Wang B (2021)
+GPT-j-6b: a 6 billion parameter autoregressive language model.
+Note: [Accessed: Sep. 28, 2025]
+External Links: Link
+Cited by: §5.1.
+[40]
+X. Wang, B. Li, Y. Song, F. F. Xu, X. Tang, M. Zhuge, J. Pan, Y. Song, B. Li, J. Singh, et al. (2025)
+OpenHands: an open platform for ai software developers as generalist agents.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §1.
+[41]
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, F. Xia, E. Chi, Q. V. Le, D. Zhou, et al. (2022)
+Chain-of-thought prompting elicits reasoning in large language models.
+Advances in neural information processing systems 35, pp. 24824–24837.
+Cited by: §2.1.1.
+[42]
+P. Welsby and B. M. Cheung (2023)
+ChatGPT.
+Vol. 99, Oxford University Press.
+Cited by: 5th item.
+[43]
+B. Wu, Y. Zhong, Z. Zhang, S. Liu, F. Liu, Y. Sun, G. Huang, X. Liu, and X. Jin (2023)
+Fast distributed inference serving for large language models.
+arXiv preprint arXiv:2305.05920.
+Cited by: §6.
+[44]
+J. Yang, C. E. Jimenez, A. Wettig, K. Lieret, S. Yao, K. Narasimhan, and O. Press (2024)
+Swe-agent: agent-computer interfaces enable automated software engineering.
+Advances in Neural Information Processing Systems 37, pp. 50528–50652.
+Cited by: §1.
+[45]
+Z. Yang, P. Qi, S. Zhang, Y. Bengio, W. Cohen, R. Salakhutdinov, and C. D. Manning (2018)
+HotpotQA: a dataset for diverse, explainable multi-hop question answering.
+In Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing,
+pp. 2369–2380.
+Cited by: 2nd item.
+[46]
+S. Yao, H. Chen, J. Yang, and K. Narasimhan (2022)
+Webshop: towards scalable real-world web interaction with grounded language agents.
+Advances in Neural Information Processing Systems 35, pp. 20744–20757.
+Cited by: §1.
+[47]
+S. Yao, J. Zhao, D. Yu, N. Du, I. Shafran, K. Narasimhan, and Y. Cao (2023)
+React: synergizing reasoning and acting in language models.
+In International Conference on Learning Representations (ICLR),
+Cited by: §2.1.1,
+§2.1.1.
+[48]
+G. Yu, J. S. Jeong, G. Kim, S. Kim, and B. Chun (2022)
+Orca: a distributed serving system for {\{transformer-based}\} generative models.
+In 16th USENIX Symposium on Operating Systems Design and Implementation (OSDI 22),
+pp. 521–538.
+Cited by: §6.
+[49]
+L. Zheng, W. Chiang, Y. Sheng, S. Zhuang, Z. Wu, Y. Zhuang, Z. Lin, Z. Li, D. Li, E. Xing, et al. (2023)
+Judging llm-as-a-judge with mt-bench and chatbot arena.
+Advances in neural information processing systems 36, pp. 46595–46623.
+Cited by: §5.1.
+[50]
+Y. Zhong, S. Liu, J. Chen, J. Hu, Y. Zhu, X. Liu, X. Jin, and H. Zhang (2024)
+{\{distserve}\}: Disaggregating prefill and decoding for goodput-optimized large language model serving.
+In 18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24),
+pp. 193–210.
+Cited by: §6.
+[51]
+S. Zhou, F. F. Xu, H. Zhu, X. Zhou, R. Lo, A. Sridhar, X. Cheng, T. Ou, Y. Bisk, D. Fried, et al. (2024)
+WebArena: a realistic web environment for building autonomous agents.
+In The Twelfth International Conference on Learning Representations,
+Cited by: §1.
+Appendix A Problem Complexity
+We prove that the scheduling problem is NP-hard by reduction from the classic NP-hard problem of minimizing the total completion time on a single machine with precedence constraints, denoted as 1​|p​r​e​c|​∑Cj1|prec|\sum C_{j}.
+Proof.
+An instance of 1​|p​r​e​c|​∑Cj1|prec|\sum C_{j} consists of a set of jobs J={J1,J2,…,Jn}J=\{J_{1},J_{2},...,J_{n}\}, where each job JkJ_{k} has a processing time pkp_{k}, and a precedence relation prec.
+Given an arbitrary instance of 1​|p​r​e​c|​∑Cj1|prec|\sum C_{j}, we construct an instance of our LLM agent scheduling problem as follows. We consider a simplified version of our problem where the batch size is one, meaning the GPU can only process one computational segment at a time.
+(1)
+Decomposition: First, we decompose the precedence graph of jobs into a set of disjoint chains (e.g., Ja→Jb→JcJ_{a}\to J_{b}\to J_{c}) and isolated jobs (e.g., JdJ_{d}).
+(2)
+Mapping Construction:
+•
+For each chain of jobs, like Ja→Jb→JcJ_{a}\to J_{b}\to J_{c}, we create a single parent request RiR_{i} composed of a sequence of segments ⟨Si1,Si2,Si3⟩\langle S_{i}^{1},S_{i}^{2},S_{i}^{3}\rangle.
+•
+For each isolated job JdJ_{d}, we create a single-segment request Rj=⟨Sj1⟩R_{j}=\langle S_{j}^{1}\rangle.
+(3)
+Service Time Assignment: The processing time pkp_{k} of each job JkJ_{k} is mapped to the computational service time of its corresponding segment SkS_{k}. For the purpose of this reduction, we assume the API call time for all constructed segments is zero. Specifically:
+•
+For the request RiR_{i} derived from the chain Ja→Jb→JcJ_{a}\to J_{b}\to J_{c}, we set: Tc​o​m​p​(Si1)=paT_{comp}(S_{i}^{1})=p_{a} and T⁡(Ai1)=0T(A_{i}^{1})=0; Tc​o​m​p​(Si2)=pbT_{comp}(S_{i}^{2})=p_{b} and T⁡(Ai2)=0T(A_{i}^{2})=0; and so on.
+•
+For the request RjR_{j} derived from the isolated job JdJ_{d}, we set Tc​o​m​p​(Sj1)=pdT_{comp}(S_{j}^{1})=p_{d} and T⁡(Aj1)=0T(A_{j}^{1})=0.
+This construction is completed in polynomial time. By setting the API call times to zero, the dependency between segments SijS_{i}^{j} and Sij+1S_{i}^{j+1} becomes an immediate precedence constraint that perfectly mimics the Jk→JlJ_{k}\to J_{l} relationship in the original problem. A valid schedule for the constructed requests is thus a permutation of the computational tasks {Tc​o​m​p​(S1),…,Tc​o​m​p​(Sn)}\{T_{comp}(S_{1}),...,T_{comp}(S_{n})\} that respects the intra-request ordering, which directly corresponds to a valid schedule for the jobs {J1,…,Jn}\{J_{1},...,J_{n}\}.
+The completion time of a job JkJ_{k} (CkC_{k}) is equivalent to the completion time of the computational part of its corresponding segment SkS_{k}. Therefore, minimizing the sum of job completion times ∑Ck\sum C_{k} is equivalent to minimizing the sum of segment completion times. As minimizing the total (or average) Job Completion Time (JCT) of all requests requires minimizing the sum of its underlying segment completion times, a solution to our problem provides a solution to the 1​|p​r​e​c|​∑Cj1|prec|\sum C_{j} problem.
+Since an arbitrary instance of the NP-hard problem 1​|p​r​e​c|​∑Cj1|prec|\sum C_{j} can be reduced in polynomial time to a special case of our LLM agent scheduling problem (where batch size is 1 and API times are 0), our general problem is also NP-hard.
+∎
+Appendix B Parameter Sensitivity Analysis
+To validate the rationality and robustness of the key hyperparameter choices in our proposed method, this section conducts a sensitivity analysis on the aging threshold and the queue cost thresholds. All experiments were performed on the GPT-J model with 50% memory availability.
+B.1. Analysis of Aging Threshold
+The aging mechanism is key to ensuring fairness in the Stateful-MLFQ algorithm. To investigate the impact of its core parameter, the aging threshold, we conducted a series of sensitivity experiments, setting the threshold (response ratio) to its default value of 5, a halved value of 2.5, a doubled value of 10, and infinity (disabling the mechanism). The results in Figure 7 show that disabling the aging mechanism performed the worst at all tested QPS loads, with its JCT being up to 7% higher than the default configuration. This confirms the critical role of the anti-starvation mechanism. Furthermore, the results show that halving or doubling the threshold from the default value both led to an increase in average JCT, proving that an optimal parameter range exists.
+This is an example image showing ...
+Figure 7. Impact of the aging threshold on performance under different system loads.This is an example image showing …
+B.2. Analysis of Queue Cost Thresholds
+In the Stateful-MLFQ algorithm, queue migration thresholds are determined by the computational cost (token count) of a segment. The default thresholds for the six queues were set to [128, 256, 384, 512, 640]. To examine the sensitivity of this parameter, we halved and doubled the thresholds while keeping other configurations constant. The results in Figure 8 show that the default configuration maintained optimal performance across all loads. Setting the thresholds too low caused medium-length segments to be demoted prematurely, while setting them too high weakened the protection for I/O-intensive requests.
+This is an example image showing ...
+Figure 8. Impact of queue cost thresholds on performance under different system loads.This is an example image showing …
+Appendix C System Overhead and Stability Analysis
+To quantify the computational overhead of the Stateful-MLFQ scheduling logic itself, we tested the duration of a single scheduling decision. Under a typical high-load scenario (GPT-J 6B model, 50% memory availability, QPS=5), the average single scheduling decision time for Astraea was 0.132 milliseconds. Given that a complete request in the workload averages 5.17 segments, the total scheduling overhead for a full request lifecycle is approximately 0.68 milliseconds. Compared to the average JCT of 123.6 seconds in this scenario, the total computational overhead of the scheduler itself is negligible, accounting for only 0.0006%.
+The stability of Astraea is best demonstrated by its performance under high-load and memory-constrained conditions, as shown in the performance evaluation (Figure 4). Stability can be measured by the steepness of the JCT curve as QPS increases.
+In the most contentious scenarios (e.g., 30% memory availability on GPT-J, Figure 4(a)), baseline methods exhibit high instability. For instance, the JCT of vLLM-SJF skyrockets from 116.05s at QPS=1 to 176.34s at QPS=5, a 51.9% increase, indicating severe performance degradation under load. In contrast, Astraea’s JCT curve remains significantly flatter, rising from 105.77s to only 122.88s, an increase of just 16.2%.
+This demonstrates that Astraea possesses superior load adaptability and scheduling stability. By effectively mitigating resource contention and head-of-line blocking through its state-aware policies, it maintains a predictable and robust performance profile, which is a critical requirement for deploying LLM agent services in production environments with fluctuating loads and stringent resource constraints.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

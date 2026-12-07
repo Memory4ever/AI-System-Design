@@ -1,0 +1,1702 @@
+1Introduction
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background
+2.1 LLM Inference
+2.2 Block-Sparse Attention
+3 Related Work
+3.1 Training-Based Sparse Attention
+3.2 Inference-Time Sparse Attention
+3.2.1 Inference-Time Static Attention
+3.2.2 Inference-Time Dynamic Attention
+3.3 Discussion and Open Question
+4 Design
+4.1 Intuition and Overview
+4.2 Multi-Granularity Compression
+4.3 Dynamic Block Selection
+4.4 Complexity Analysis
+5 Hardware-Aware Implementation
+6 Experiments
+6.1 Experimental Setup
+6.2 Main Results
+6.3 Efficiency Results
+6.4 Ablation Study
+7 Conclusion
+References
+A Detailed Analysis on HELMET Subtasks
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14082v1 [cs.CL] 16 Dec 2025
+marginparsep has been altered.
+topmargin has been altered.
+marginparwidth has been altered.
+marginparpush has been altered.
+The page layout violates the ICML style.
+Please do not change the page layout, or include packages like geometry,
+savetrees, or fullpage, which change it for you.
+We’re not able to reliably undo arbitrary changes to the style. Please remove
+the offending package(s), or layout-changing commands and try again.
+A Unified Sparse Attention via Multi-Granularity Compression
+Siran Liu 1 2
+Zane Cao 2
+Yongchao He 2
+††footnotetext: 1Peking University
+2SCITIX (SGP) TECH PTE. LTD.
+Abstract
+Efficient long-context understanding and reasoning are increasingly vital for large language model (LLM) applications such as multi-turn dialogue and program analysis. However, the core self-attention mechanism scales quadratically with sequence length, creating a fundamental computational bottleneck. Existing sparse attention methods alleviate this issue but face trade-offs: training-based methods are costly and cannot be directly applied as acceleration plugins for other models, while inference-time methods often compromise efficiency or cross-modal generality. To address these limitations, we present UniSparse, a unified mechanism that introduces the notion of composite tokens—compact representations that aggregate multi-granularity contextual information. Building on this abstraction, UniSparse dynamically constructs sparse attention through multi-granularity compression and block-level selection, enabling efficient and hardware-friendly execution on GPU. Across multiple modalities and tasks ranging from synthetic benchmarks to real-world applications, UniSparse consistently surpasses state-of-the-art sparse attention methods (e.g., MInference, XAttention, FlexPrefill) in both accuracy and efficiency, achieving ≥\geq 99% of full-attention accuracy and up to 2.61×\times faster attention computation than FlashAttention.
+1 Introduction
+The unprecedented success of Transformer-based Vaswani et al. (2017) large language models (LLMs) across natural language processing, computer vision, and multi-modal tasks is largely driven by their core self-attention mechanism. This mechanism computes pairwise similarities between query and key token representations to produce contextualized outputs, forming a dense all-to-all interaction matrix among tokens. As applications increasingly demand understanding and generation over long contexts—ranging from multi-turn dialogue and document reasoning to code and program analysis—efficiently processing long sequences has become critical for both accuracy and usability. However, the computational cost of self-attention scales quadratically (O⁡(L2)O(L^{2})) with the sequence length LL, becoming the dominant bottleneck for long-context processing. For example, extending the context from 4K to 128K tokens—a trend in recent long-context models such as DeepSeek DeepSeek-V3.2-Exp (2025)—increases the attention computation cost by about 1024×\times, amounting to trillions of floating-point operations even with optimized kernels. While tensor, pipeline, or sequence parallelism He et al. (2025a); Kim et al. (2025) can distribute memory across devices, they cannot mitigate the quadratic compute growth or the substantial inter-GPU communication it incurs. Consequently, dense attention remains computationally prohibitive for long-context modeling.
+A variety of methods have been proposed to mitigate this quadratic overhead by introducing sparsity into self-attention, either learned during training or applied post-hoc at inference.
+Training-based approaches Yuan et al. (2025); Lu et al. (2025) learn data-dependent sparsity patterns that align well with model representations.
+In contrast, inference-time methods — including static Zaheer et al. (2020); Xiao et al. (2023); He et al. (2025b) and dynamic ones Jiang et al. (2024); Gao et al. (2024); Xu et al. (2025); Lai et al. (2025) — apply sparsification to pre-trained models.
+To maximize GPU parallelism, these sparsification strategies employ a block-wise design that enhances hardware efficiency by restricting computation to selected query–key block pairs indicated by a sparse mask matrix ℳ\mathcal{M}.
+However, existing approaches expose a clear system tension between fidelity and efficiency. Training-coupled methods achieve accuracy but lack plug-and-play generality, while inference-time heuristics offer speed at the cost of robustness and adaptability (validated in §6). In practice, this trade-off centers on how ℳ\mathcal{M} is determined—typically via a lightweight proxy computation that estimates block importance without performing full attention. Existing proxies either rely on expensive attention-like operations or on oversimplified heuristics that fail to capture semantic relevance, leading to a difficult trade-off between proxy accuracy and cost. This persistent gap raises a question: is there a sparse attention mechanism that is both hardware-efficient and robust, generalizing across modalities without retraining?
+This paper presents UniSparse, a unified, hardware-friendly mechanism for dynamic sparse attention that operates at inference time and exhibits strong generalization across different modalities. The key insight underlying UniSparse is that semantically meaningful attention patterns can be faithfully inferred within a drastically compressed token space. Instead of evaluating token importance at full sequence resolution, UniSparse constructs composite tokens—coarse-grained summaries formed through spatial aggregation of fine-grained tokens—that preserve essential contextual structure while reducing proxy computation cost.
+Building on this insight, UniSparse implements a multi-granularity compression mechanism that projects query and key representations into a reduced space along both sequence and head dimensions, enabling lightweight yet expressive proxy computations. A dynamic block selection algorithm then computes attention scores in the compressed space, aggregates them to block-level importance, and identifies the most salient region. The resulting mask ℳ\mathcal{M} guides efficient block-sparse attention computation using standard attention kernels, e.g., FlashAttention Dao et al. (2022), ensuring both software portability and hardware efficiency.
+Together, these techniques enable UniSparse to deliver high-fidelity sparse attention without any model retraining or task-specific heuristics. Across text and multi-modal benchmarks, UniSparse consistently
+surpasses state-of-the-art sparse methods in both attention score accuracy and computational efficiency, and does so using 1.5–2×\times fewer attention blocks. End-to-end, UniSparse attains up to 2.61×\times faster attention computation with over 99% accuracy retention, demonstrating that its composite tokens, together with multi-granularity compression and block-level selection, generalize effectively across modalities and model architectures while preserving full-attention quality.
+In summary, this paper makes the following contributions:
+(1) We characterize the trade-off between attention accuracy and computational cost in existing sparse attention methods, highlighting its system-level implications;
+(2) We propose UniSparse, which realizes efficient sparse attention by introducing composite tokens for compact multi-granularity context representation, enabled through multi-granularity compression and dynamic block selection;
+and (3) We implement and evaluate UniSparse across diverse workloads, achieving up to 2.61×\times speedup in attention computation with ≤\leq1% accuracy loss.
+2 Background
+2.1 LLM Inference
+Modern LLMs rely on stacked Transformer blocks combining attention and MLP layers. During inference, the prefill phase—a full-sequence forward pass with quadratic attention cost—dominates runtime in long-context tasks (e.g., code analysis, document understanding). This work targets prefill sparsity optimization, as the subsequent decoding phase is comparatively lightweight.
+To see this bottleneck concretely, consider a single attention head for a sequence of length LL and per-head dimension dkd_{k}. Let 𝐐,𝐊,𝐕∈ℝL×dk\mathbf{Q},\mathbf{K},\mathbf{V}\in\mathbb{R}^{L\times d_{k}} be the query, key, and value matrices obtained via learned projections. The attention output 𝐎∈ℝL×dk\mathbf{O}\in\mathbb{R}^{L\times d_{k}} is 𝐎=softmax​(𝐐𝐊Tdk)​𝐕.\mathbf{O}=\text{softmax}\Big(\frac{\mathbf{Q}\mathbf{K}^{T}}{\sqrt{d_{k}}}\Big)\mathbf{V}.
+The dominant computation is forming the L×LL\times L attention score matrix 𝐐𝐊T\mathbf{Q}\mathbf{K}^{T}, giving complexity 𝒪⁡(L2​dk)\mathcal{O}(L^{2}d_{k}).
+Modern attention implementations on GPU, such as FlashAttention Dao et al. (2022), compute attention in a block-wise manner. The sequence is partitioned into blocks of size SS, producing N=L/SN=L/S query blocks {𝐐i}i=1N\{\mathbf{Q}_{i}\}_{i=1}^{N} and key blocks {𝐊j}j=1N\{\mathbf{K}_{j}\}_{j=1}^{N}. Attention is computed tile-by-tile, loading one query block and one key block at a time into fast on-chip memory. This improves GPU utilization and memory efficiency for long sequences.
+2.2 Block-Sparse Attention
+While block-wise implementations improve GPU throughput, the quadratic complexity 𝒪⁡(L2​dk)\mathcal{O}(L^{2}d_{k}) still dominates for very long sequences. Block-sparse attention Jiang et al. (2024); Guo et al. (2024) addresses this by computing attention only on a subset of block pairs: A block-level binary mask ℳ∈{0,1}N×N\mathcal{M}\in\{0,1\}^{N\times N} specifies which query-key block pairs to compute, where ℳi​j=1\mathcal{M}_{ij}=1 indicates that query block ii attends to key block jj, and ℳi​j=0\mathcal{M}_{ij}=0 skips that pair. For auto-regressive LLMs, causality requires ℳi​j=0\mathcal{M}_{ij}=0, ∀j>i\forall j>i.
+The attention output is computed by masking the attention scores before softmax: 𝐎=softmax​(𝐐𝐊Tdk+ℳ~)​𝐕\mathbf{O}=\text{softmax}\Big(\frac{\mathbf{Q}\mathbf{K}^{T}}{\sqrt{d_{k}}}+\tilde{\mathcal{M}}\Big)\mathbf{V},
+where ℳ~\tilde{\mathcal{M}} is the token-level mask derived from ℳ\mathcal{M}, with 00 for selected blocks and −∞-\infty for masked positions.
+The computational savings are determined by the sparsity ratio ρ=1−2N⁡(N+1)​∑i≥jℳi​j\rho=1-\frac{2}{N(N+1)}\sum_{i\geq j}\mathcal{M}_{ij} under causality. The total cost of block-sparse attention can be decomposed as
+Ctotal=Cselect⏟Mask Determination+ρ⋅Cfull⏟Sparse ComputationC_{\text{total}}=\underbrace{C_{\text{select}}}_{\text{Mask Determination}}+\underbrace{\rho\cdot C_{\text{full}}}_{\text{Sparse Computation}}
+(1)
+where Cfull=𝒪⁡(L2​dk)C_{\text{full}}=\mathcal{O}(L^{2}d_{k}) is the cost of full attention on selected blocks, and CselectC_{\text{select}} is the overhead of determining ℳ\mathcal{M}. For a given sparsity ρ\rho, most methods have similar sparse computation costs, so CselectC_{\text{select}} becomes the main factor distinguishing their efficiency. The fundamental challenge is designing a selection mechanism that balances low CselectC_{\text{select}} with high accuracy in identifying important blocks, i.e., ℳ\mathcal{M}.
+3 Related Work
+To reduce the quadratic cost of attention, numerous methods exploit sparse patterns. These approaches differ along two axes: when sparsity is applied—training or inference—and how it is defined—static versus dynamic. We review these methods and highlight their trade-offs in adaptivity, overhead, and generality.
+3.1 Training-Based Sparse Attention
+Training-based sparsity methods embed sparse structures directly into the model during pre-training or fine-tuning. For example, DeepSeek’s Native Sparse Attention employs a hierarchical strategy to learn sparse patterns Yuan et al. (2025), while Kimi’s Mixture-of-Block-Attention trains a lightweight router to select relevant blocks Lu et al. (2025). Although such training-based sparsity enables data-aligned attention patterns, the additional training overhead and the tight coupling between sparse structures and model weights hinder flexibility—these approaches cannot serve as drop-in accelerators for existing densely-trained models. Moreover, their learned patterns are often domain-specific: a router trained on text rarely generalizes to video, necessitating expensive modality-specific retraining. Hence, real-world deployments favor inference-time sparsification techniques.
+3.2 Inference-Time Sparse Attention
+3.2.1 Inference-Time Static Attention
+Static methods apply a pre-defined, input-agnostic sparse pattern during inference, incurring zero selection overhead (Cselect=0C_{\text{select}}=0). Examples include BigBird Zaheer et al. (2020), which combines sliding window, global, and random attention; StreamLLM Xiao et al. (2023), which retains early sink tokens; and TriangleMix He et al. (2025b), which skips intermediate Q–K block interactions in deeper layers.
+While computationally efficient, such fixed patterns lack adaptability to input-dependent long-range dependencies or modality-specific structures. Originally tuned for text, most static designs struggle to capture spatio-temporal or cross-modal relationships in domains like video or audio, leading to degraded comprehension and reasoning.
+3.2.2 Inference-Time Dynamic Attention
+Dynamic methods construct the mask ℳ\mathcal{M} on-the-fly via lightweight proxy computation, with the central challenge of balancing proxy accuracy (model quality), computational cost, and hardware efficiency. Existing approaches can be broadly grouped into two families.
+(1) High-Fidelity Proxy Methods.
+These methods aim to closely approximate dense attention patterns with more expressive but costly proxies.
+For instance, MInference Jiang et al. (2024) conducts offline searches to assign predefined patterns, while SeerAttention Gao et al. (2024) introduces learnable gating networks for runtime selection.
+Although effective, such designs are heavyweight: they require model-specific pre-processing or additional training, which compromises generality and plug-and-play usability.
+(2) Low-Complexity Proxy Methods.
+An alternative line of work employs simple heuristics to minimize runtime overhead.
+XAttention Xu et al. (2025), for example, uses the sum of anti-diagonal elements within each block as a low-cost proxy, while FlexPrefill Lai et al. (2025) exploits the attention pattern of the last query block as a probe to select important vertical and slash structures.
+These approaches achieve high throughput, but their effectiveness hinges on the alignment between the heuristic and the data modality.
+In complex multimodal tasks, the assumption that a single block can represent global context often fails, leading to sub-optimal sparsity and accuracy degradation.
+3.3 Discussion and Open Question
+Overall, existing inference-time dynamic approaches exhibit a persistent trade-off. High-fidelity proxy methods can achieve high accuracy but often lack practicality and generality due to their complexity and the need for model-specific preprocessing. In contrast, low-cost static heuristic approaches are computationally efficient but fragile, as they rely on oversimplified, modality-specific assumptions.
+This tension motivates a fundamental question guiding our work: Is there a proxy computation paradigm that is structurally simple and hardware-friendly, yet robust enough to generate effective sparse patterns across diverse modalities—without any model training or adaptation?
+Figure 1: Spearman correlation between compressed and original block importance rankings on HELMET.
+4 Design
+This section introduces UniSparse, a unified mechanism for dynamic sparse attention. We begin with the core intuition (§4.1), followed by a description of the compression mechanism (§4.2) and the dynamic block selection algorithm (§4.3), and conclude with a complexity analysis (§4.4).
+Figure 2: Workflow of UniSparse for efficient sparse attention.
+4.1 Intuition and Overview
+Key Insight: Composite Tokens as Universal Summaries. The central hypothesis of UniSparse is that semantically meaningful attention patterns can be reliably approximated in a drastically compressed token space. Rather than computing importance scores at the native token granularity or relying on partial evaluations that sample only a subset of query-key interactions, we propose to construct composite tokens—coarse-grained summary vectors obtained through spatial pooling (i.e., aggregating neighboring tokens within local regions) of fine-grained tokens. The intuition is rooted in the observation that tokens within local neighborhoods often exhibit semantic coherence, making their aggregate representation a faithful proxy for the collective importance of the underlying fine-grained tokens.
+Formally, consider a query block 𝐐i∈ℝS×dk\mathbf{Q}_{i}\in\mathbb{R}^{S\times d_{k}} and key block 𝐊j∈ℝS×dk\mathbf{K}_{j}\in\mathbb{R}^{S\times d_{k}}. Instead of computing the full S×SS\times S attention score matrix between them (which would scale the selection cost to be comparable to the attention computation itself), we compress them into composite representations 𝐐~i∈ℝS′×dk\tilde{\mathbf{Q}}_{i}\in\mathbb{R}^{S^{\prime}\times d_{k}} and 𝐊~j∈ℝS′×dk\tilde{\mathbf{K}}_{j}\in\mathbb{R}^{S^{\prime}\times d_{k}} where S′≪SS^{\prime}\ll S, compute a much smaller S′×S′S^{\prime}\times S^{\prime} score matrix, and use block-wise aggregated scores from this compressed space to determine block importance.
+To validate this hypothesis, we conduct a preliminary experiment on the HELMET Yen et al. (2025), measuring the Spearman correlation between block importance rankings computed in compressed space (compression ratio c=8c=8) versus original token-level rankings. Figure 1 shows consistently high correlation (ρ>0.98\rho>0.98) across different sequence lengths on both RAG and LongQA tasks for Llama and Qwen models, while reducing the proxy computation cost by orders of magnitude. This strong rank preservation validates our core insight: block selection fundamentally requires accurate relative ordering rather than absolute scores, as we elaborate in the following analysis (§4.2).
+Crucially, this compression-based proxy is modality-agnostic. Unlike methods that rely on domain-specific heuristics—such as structural assumptions about sequential dependencies or partial query-key evaluations designed for specific data patterns—spatial pooling is a universal operation applicable to any sequential data, be it text tokens, video frame patches, or audio segments. This universality is the foundation of UniSparse’s cross-modality effectiveness.
+Overview.
+UniSparse addresses the two fundamental challenges of dynamic sparse attention: (i) how to obtain a compact yet faithful representation of attention structure, and (ii) how to identify the most important regions for computation.
+Accordingly, as shown in Figure 2 it operates in two stages.
+In the multi-granularity compression stage (❶), the query and key matrices are independently compressed along the sequence dimension (and optionally the head dimension) using average pooling, transforming fine-grained tokens into coarser composite tokens.
+In the subsequent dynamic block selection stage (❷), attention scores are computed in the compressed token space, aggregated at the block level, and filtered through a Top-PP mechanism to identify the most important blocks.
+The resulting sparse mask ℳ\mathcal{M} is then used to perform efficient block-sparse attention with standard attention kernels such as FlashAttention (❸).
+4.2 Multi-Granularity Compression
+Sequence-Level Compression. Given a sequence of length LL with N=L/SN=L/S blocks of size SS, we define two compression factors: cqc_{q} for queries and ckc_{k} for keys, where cq,ck∈ℤ+c_{q},c_{k}\in\mathbb{Z}^{+}. The compressed sequence lengths are Lq′=L/cqL^{\prime}_{q}=L/c_{q} and Lk′=L/ckL^{\prime}_{k}=L/c_{k}, yielding Nq′=Lq′/SN^{\prime}_{q}=L^{\prime}_{q}/S and Nk′=Lk′/SN^{\prime}_{k}=L^{\prime}_{k}/S compressed blocks.
+For the ii-th query block 𝐐i=[𝐪i,1,…,𝐪i,S]T∈ℝS×dk\mathbf{Q}_{i}=[\mathbf{q}_{i,1},\ldots,\mathbf{q}_{i,S}]^{T}\in\mathbb{R}^{S\times d_{k}}, where 𝐪i,t∈ℝdk\mathbf{q}_{i,t}\in\mathbb{R}^{d_{k}} is the tt-th token within the block, we construct compressed block 𝐐~i′∈ℝS/cq×dk\tilde{\mathbf{Q}}_{i^{\prime}}\in\mathbb{R}^{S/c_{q}\times d_{k}} through average pooling:
+𝐪~i′,t′=1cq∑m=0cq−1𝐪i,t′⋅cq+m,t′=1,2,…,S/cq\tilde{\mathbf{q}}_{i^{\prime},t^{\prime}}=\frac{1}{c_{q}}\sum_{m=0}^{c_{q}-1}\mathbf{q}_{i,t^{\prime}\cdot c_{q}+m},\quad t^{\prime}=1,2,\ldots,S/c_{q}
+(2)
+where i′=⌊i/(cq/S)⌋i^{\prime}=\lfloor i/(c_{q}/S)\rfloor maps the original block index to the compressed space. The compressed query matrix is 𝐐~∈ℝLq′×dk\tilde{\mathbf{Q}}\in\mathbb{R}^{L^{\prime}_{q}\times d_{k}}. Similarly, we obtain compressed key matrix 𝐊~∈ℝLk′×dk\tilde{\mathbf{K}}\in\mathbb{R}^{L^{\prime}_{k}\times d_{k}} using compression factor ckc_{k}.
+Head-Level Compression (Optional). To further reduce overhead, we introduce an optional head dimension compression with factor chc_{h}. For a multi-head attention layer with HH heads, we group every chc_{h} consecutive heads and compute their average:
+𝐐~(h′)=1ch∑m=0ch−1𝐐~(h′⋅ch+m),h′=0,1,…,Hch−1\tilde{\mathbf{Q}}^{(h^{\prime})}=\frac{1}{c_{h}}\sum_{m=0}^{c_{h}-1}\tilde{\mathbf{Q}}^{(h^{\prime}\cdot c_{h}+m)},\quad h^{\prime}=0,1,\ldots,\frac{H}{c_{h}}-1
+(3)
+This yields H′=H/chH^{\prime}=H/c_{h} compressed heads. The same operation is applied to keys. Critically, the sparse pattern determined from compressed heads is broadcast to all original heads within each group, maintaining per-head expressiveness while amortizing the selection cost. Head compression can be viewed as a distillation of consensus importance signals across heads, with effectiveness varying across different tasks and model architectures.
+Algorithm 1 UniSparse: Multi-Granularity Block Selection
+Input: 𝑸,𝑲,𝑽∈ℝL×dk\bm{Q},\bm{K},\bm{V}\in\mathbb{R}^{L\times d_{k}}, block size SS, compression factors cq,ck,chc_{q},c_{k},c_{h}, threshold P∈(0,1]P\in(0,1]
+# Step 1: Multi-Granularity Compression
+𝑸~,𝑲~←AvgPoolseq​(𝑸,cq),AvgPoolseq​(𝑲,ck)\tilde{\bm{Q}},\tilde{\bm{K}}\leftarrow\texttt{AvgPool}_{\text{seq}}(\bm{Q},c_{q}),\texttt{AvgPool}_{\text{seq}}(\bm{K},c_{k})
+if ch>1c_{h}>1 then
+𝑸~,𝑲~←AvgPoolhead​(𝑸~,ch),AvgPoolhead​(𝑲~,ch)\tilde{\bm{Q}},\tilde{\bm{K}}\leftarrow\texttt{AvgPool}_{\text{head}}(\tilde{\bm{Q}},c_{h}),\texttt{AvgPool}_{\text{head}}(\tilde{\bm{K}},c_{h})
+end if# Step 2: Compressed Attention Computation
+𝑷~←𝑸~​𝑲~T/dk\tilde{\bm{P}}\leftarrow\tilde{\bm{Q}}\tilde{\bm{K}}^{T}/\sqrt{d_{k}}
+𝑨~←softmax​(𝑷~)\tilde{\bm{A}}\leftarrow\texttt{softmax}(\tilde{\bm{P}})
+# Step 3: Block-Level Score Aggregation
+𝑺​𝒄​𝒐​𝒓​𝒆←BlockAggregate​(𝑨~,S,cq,ck)\bm{Score}\leftarrow\texttt{BlockAggregate}(\tilde{\bm{A}},S,c_{q},c_{k})
+# Step 4: Top-PP Block Selection with Causal Mask
+for i=1i=1 to NN do
+𝑺​𝒄​𝒐​𝒓​𝒆​[i,j]←−∞\bm{Score}[i,j]\leftarrow-\infty for all j>ij>i
+𝒯P(i)←TopP_Select(𝑺𝒄𝒐𝒓𝒆[i,:],P)\mathcal{T}_{P}(i)\leftarrow\texttt{TopP\_Select}(\bm{Score}[i,:],P)
+𝓜⁡[i,𝒯P​(i)]←1\bm{\mathcal{M}}[i,\mathcal{T}_{P}(i)]\leftarrow 1
+end for
+if ch>1c_{h}>1 then
+𝓜←Broadcasthead​(𝓜,ch)\bm{\mathcal{M}}\leftarrow\texttt{Broadcast}_{\text{head}}(\bm{\mathcal{M}},c_{h})
+end if# Step 5: Block-Sparse Attention Computation
+𝑶←SparseFlashAttention​(𝑸,𝑲,𝑽,𝓜)\bm{O}\leftarrow\texttt{SparseFlashAttention}(\bm{Q},\bm{K},\bm{V},\bm{\mathcal{M}})
+Output: 𝑶∈ℝL×dk\bm{O}\in\mathbb{R}^{L\times d_{k}}
+Why Compression Preserves Importance.
+The effectiveness of compression in block importance estimation stems from a key insight: block selection is essentially a ranking rather than a scoring problem. As long as compression preserves the relative ordering of block importance, selection quality remains high. Average pooling over composite tokens naturally maintains this ordering by summarizing local semantics into representative vectors that reflect the collective relevance of fine-grained tokens. Our experiments (§6) confirm that such compression-based rankings closely match those derived from full token-level computations.
+4.3 Dynamic Block Selection
+Compressed Attention Score Computation. Using the compressed queries 𝐐~∈ℝLq′×dk\tilde{\mathbf{Q}}\in\mathbb{R}^{L^{\prime}_{q}\times d_{k}} and keys 𝐊~∈ℝLk′×dk\tilde{\mathbf{K}}\in\mathbb{R}^{L^{\prime}_{k}\times d_{k}}, we compute the attention score matrix in the compressed space 𝐏~=𝐐~​𝐊~Tdk∈ℝLq′×Lk′\tilde{\mathbf{P}}=\frac{\tilde{\mathbf{Q}}\tilde{\mathbf{K}}^{T}}{\sqrt{d_{k}}}\in\mathbb{R}^{L^{\prime}_{q}\times L^{\prime}_{k}}.
+This matrix has size (L/cq)×(L/ck)(L/c_{q})\times(L/c_{k}), which is a factor of cq⋅ckc_{q}\cdot c_{k} smaller than the full L×LL\times L score matrix. We then apply softmax normalization at the composite token granularity 𝐀~=softmax​(𝐏~)∈ℝLq′×Lk′\tilde{\mathbf{A}}=\texttt{softmax}(\tilde{\mathbf{P}})\in\mathbb{R}^{L^{\prime}_{q}\times L^{\prime}_{k}},
+where softmax is applied row-wise across all composite key tokens for each composite query token. This compressed attention matrix, operating at the coarse-grained composite token level, serves as our lightweight proxy for block importance estimation.
+Block-Level Score Aggregation. To determine which blocks in the original space are important, we aggregate the compressed attention scores at block granularity. For each query block 𝐐i\mathbf{Q}_{i} (in the original space), we identify its corresponding region in the compressed space and sum the attention scores to each key block 𝐊j\mathbf{K}_{j}:
+Score​(i,j)=∑t′∈ℛq​(i)∑s′∈ℛk​(j)𝐀~t′,s′\texttt{Score}(i,j)=\sum_{t^{\prime}\in\mathcal{R}_{q}(i)}\sum_{s^{\prime}\in\mathcal{R}_{k}(j)}\tilde{\mathbf{A}}_{t^{\prime},s^{\prime}}
+(4)
+where ℛq​(i)\mathcal{R}_{q}(i) denotes the set of compressed token indices corresponding to original query block ii, and ℛk​(j)\mathcal{R}_{k}(j) for key block jj. Specifically:
+ℛx​(u)={z′∣⌊z′⋅cxS⌋=u},x∈{q,k}\displaystyle\mathcal{R}_{x}(u)=\left\{z^{\prime}\mid\left\lfloor\frac{z^{\prime}\cdot c_{x}}{S}\right\rfloor=u\right\},\quad x\in\{q,k\}
+(5)
+where u=iu=i and z′=t′z^{\prime}=t^{\prime} when x=qx=q, and u=ju=j, z′=s′z^{\prime}=s^{\prime} when x=kx=k.
+This aggregation produces a block-level score matrix 𝐒𝐜𝐨𝐫𝐞∈ℝN×N\mathbf{Score}\in\mathbb{R}^{N\times N}, where N=L/SN=L/S is the number of blocks in the original space.
+Top-PP Block Selection. For each query block ii, we select the top-PP key blocks based on their aggregated scores. The sparsity is controlled by a threshold P∈(0,1]P\in(0,1], representing the proportion of total attention mass to retain. Formally, we define the mask entry as ℳi​j=1\mathcal{M}_{ij}=1 if j∈𝒯P​(i)j\in\mathcal{T}_{P}(i) and 00 otherwise,
+where 𝒯P​(i)\mathcal{T}_{P}(i) is the set of key block indices selected for query block ii. We construct 𝒯P​(i)\mathcal{T}_{P}(i) by sorting key blocks in descending order of Score​(i,j)\texttt{Score}(i,j) and greedily accumulating blocks until the cumulative score reaches the threshold:
+𝒯P​(i)={j∣∑j′∈𝒯P​(i)Score​(i,j′)∑j′=1NScore​(i,j′)≥P}\mathcal{T}_{P}(i)=\left\{j\mid\frac{\sum_{j^{\prime}\in\mathcal{T}_{P}(i)}\texttt{Score}(i,j^{\prime})}{\sum_{j^{\prime}=1}^{N}\texttt{Score}(i,j^{\prime})}\geq P\right\}
+(6)
+Finally, we summarize the overall workflow of UniSparse in Algorithm 1.
+4.4 Complexity Analysis
+Selection Overhead. Understanding the computational cost of dynamic sparsity is critical for evaluating its practical efficiency. In particular, the overhead introduced by block selection often determines whether a sparse attention method offers real runtime benefits.
+We therefore analyze the computational complexity of UniSparse (Algorithm 1), focusing on the selection overhead CselectC_{\text{select}}—the primary distinguishing factor among different sparse attention methods. The total overhead decomposes as:
+𝒪⁡(L​h​dk)⏟Compression+𝒪⁡(L2​h​dkcq⋅ck⋅ch)⏟Compressed QK+𝒪⁡(L2​hcq⋅ck⋅ch)⏟softmax&Aggregation+𝒪⁡(N2​h​log⁡N)⏟Top-​P\underbrace{\mathcal{O}(Lhd_{k})}_{\texttt{Compression}}+\underbrace{\mathcal{O}\left(\frac{L^{2}hd_{k}}{c_{q}\cdot c_{k}\cdot c_{h}}\right)}_{\text{{{Compressed QK}}}}+\underbrace{\mathcal{O}\left(\frac{L^{2}h}{c_{q}\cdot c_{k}\cdot c_{h}}\right)}_{\texttt{softmax}\&\texttt{Aggregation}}+\underbrace{\mathcal{O}(N^{2}h\log N)}_{\texttt{Top-}P}
+(7)
+where hh is the number of attention heads. The compressed attention score computation dominates, with complexity 𝒪⁡(L2​h​dk/(cq⋅ck⋅ch))\mathcal{O}(L^{2}hd_{k}/(c_{q}\cdot c_{k}\cdot c_{h})). The softmax and aggregation have the same order of complexity but with lower constants. The Top-PP selection has complexity 𝒪⁡(N2​h​log⁡N)=𝒪⁡((L2​h/S2)​log⁡(L/S))\mathcal{O}(N^{2}h\log N)=\mathcal{O}((L^{2}h/S^{2})\log(L/S)), which is negligible for reasonably large block sizes (e.g., S=128S=128).
+Table 1: Complexity and evaluation scope of dynamic sparse attention methods.
+Method
+Selection Complexity CselectC_{\text{select}}
+Evaluation Scope
+Minference
+𝒪⁡(S⋅L⋅h⋅dk)+𝒪offline\mathcal{O}(S\cdot L\cdot h\cdot d_{k})+\mathcal{O}_{\text{offline}}
+Local(Last Query Block)
+FlexPrefill
+𝒪⁡(S⋅L⋅h⋅dk)\mathcal{O}(S\cdot L\cdot h\cdot d_{k})
+Local(Last Query Block)
+XAttention
+𝒪⁡(L2​h​dk/stride)\mathcal{O}(L^{2}hd_{k}/\text{stride})
+Global(Strided Sampling)
+UniSparse
+𝒪⁡(L2​h​dk/(cq​ck​ch))\mathcal{O}(L^{2}hd_{k}/(c_{q}c_{k}c_{h}))
+Global(Compressed Space)
+Table 2: Performance comparison on RULER across context lengths from 4K to 128K tokens. We report accuracy scores at each length and average sparsity ratios. The best results among sparse methods at similar sparsity levels are highlighted.
+Model
+Method
+Sparsity (↑)
+4K
+8K
+16K
+32K
+64K
+128K
+Overall (↑)
+Llama-3.1-8B-Instruct
+FlashAttention
+-
+97.30
+96.95
+96.42
+93.96
+89.96
+82.65
+92.87
+FlexPrefill (0.95)
+64.16%
+95.58
+96.29
+95.79
+94.38
+90.89
+81.31
+92.37
+XAttention (0.9)
+56.44%
+97.21
+96.57
+95.85
+93.73
+89.02
+79.17
+91.93
+UniSparse (0.9)
+58.90%
+97.38
+96.59
+96.43
+94.25
+89.29
+80.73
+92.44
+MInference
+50.39%
+97.29
+96.69
+96.71
+93.40
+88.67
+81.38
+92.35
+FlexPrefill (0.99)
+36.51%
+97.33
+96.79
+96.35
+93.99
+90.53
+80.52
+92.59
+XAttention (0.95)
+44.33%
+97.27
+96.49
+96.15
+93.82
+90.16
+81.34
+92.54
+UniSparse (0.95)
+46.33%
+97.16
+96.52
+96.31
+94.03
+89.40
+81.94
+92.56
+Qwen2.5-7B-Instruct
+FlashAttention
+-
+94.77
+89.42
+87.84
+85.46
+81.18
+70.92
+84.93
+FlexPrefill (0.95)
+64.14%
+83.78
+81.45
+80.20
+76.50
+71.21
+58.06
+75.20
+XAttention (0.9)
+58.17%
+92.84
+87.91
+85.02
+82.80
+77.14
+66.58
+82.05
+UniSparse (0.9)
+60.12%
+93.23
+87.69
+85.99
+84.26
+79.25
+68.00
+83.07
+MInference
+39.32%
+94.68
+89.65
+88.56
+85.04
+78.47
+65.08
+83.58
+FlexPrefill (0.99)
+37.75%
+92.42
+88.77
+85.91
+84.13
+77.89
+67.69
+82.80
+XAttention (0.95)
+46.44%
+93.87
+88.36
+86.84
+84.15
+79.04
+69.51
+83.63
+UniSparse (0.95)
+47.25%
+94.31
+88.96
+87.19
+85.23
+80.42
+69.47
+84.26
+Table 3: Performance comparison on HELMET across context lengths from 8K to 128K tokens (metrics follows Table 2).
+Model
+Method
+Sparsity (↑)
+8K
+16K
+32K
+64K
+128K
+Overall(↑)
+Llama-3.1-8B-Instruct
+FlashAttention
+-
+61.06
+58.73
+56.57
+55.92
+49.79
+56.41
+FlexPrefill (0.95)
+65.92%
+55.89
+54.73
+53.14
+50.45
+48.42
+52.53
+XAttention (0.9)
+59.80%
+59.81
+57.40
+55.55
+53.74
+47.74
+54.85
+UniSparse (0.9)
+61.82%
+60.86
+57.70
+56.21
+54.24
+48.91
+55.58
+MInference
+56.34%
+61.44
+57.96
+55.49
+53.69
+48.29
+55.37
+FlexPrefill (0.99)
+38.52%
+60.66
+58.05
+56.22
+55.44
+49.68
+56.01
+XAttention (0.95)
+47.45%
+60.76
+57.80
+55.92
+54.75
+49.37
+55.72
+UniSparse (0.95)
+48.65%
+61.37
+58.34
+56.22
+55.27
+50.22
+56.21
+Qwen2.5-7B-Instruct
+FlashAttention
+-
+55.10
+50.54
+48.51
+44.85
+39.33
+47.67
+FlexPrefill (0.95)
+63.03%
+44.23
+40.79
+39.87
+36.28
+30.06
+38.25
+XAttention (0.9)
+59.08%
+52.46
+47.99
+45.63
+43.17
+36.92
+45.23
+UniSparse (0.9)
+60.84%
+53.13
+48.62
+46.93
+44.22
+38.11
+46.20
+MInference
+46.95%
+54.91
+50.36
+46.93
+42.62
+34.05
+45.77
+FlexPrefill (0.99)
+37.75%
+52.77
+48.91
+46.39
+43.06
+36.60
+45.55
+XAttention (0.95)
+47.31%
+53.93
+49.59
+47.10
+44.65
+38.19
+46.69
+UniSparse (0.95)
+47.51%
+53.91
+49.96
+47.76
+44.95
+38.58
+47.03
+Comparison with Existing Methods. Table 1 provides a systematic comparison with existing dynamic methods, categorizing them by evaluation scope: global methods consider all query-key interactions, while local methods sample only a subset of queries to estimate importance.
+UniSparse achieves global evaluation by considering the full query-key interaction space in a compressed domain. Compared to local evaluation methods (MInference Jiang et al. (2024), FlexPrefill Lai et al. (2025)), which suffer from structural bias and modality-specific limitations as discussed in Section 3, UniSparse provides broader coverage of semantic dependencies. Compared to the other global method XAttention Xu et al. (2025), UniSparse achieves substantially lower selection overhead through multi-granularity compression. In fact, with appropriate compression factors (cq,ck,ch)(c_{q},c_{k},c_{h}), UniSparse’s overhead can be comparable to local methods, while maintaining the superior accuracy benefits of global evaluation (validated in §6.3). This positions UniSparse at the favorable ”sweet spot” of the proxy-performance trade-off identified in Section 3.3: structurally simple for low overhead, yet representationally robust for high-quality block selection across diverse modalities.
+5 Hardware-Aware Implementation
+Library and Integration. UniSparse is a standalone sparse attention library exposing a simple unisparse_attn API, that accepts (𝐐,𝐊,𝐕)(\mathbf{Q},\mathbf{K},\mathbf{V}) and returns 𝐎\mathbf{O}. All complexity—including token selection, compression, and block-sparse computation—is encapsulated, enabling a drop-in replacement of standard attention layers. UniSparse supports arbitrary compression factors (cq,ck,ch)(c_{q},c_{k},c_{h}) with guaranteed causal correctness for auto-regressive models, and employs kernel templating and auto-tuning to enable aggressive thread-level parallelization at higher compression ratios, thereby optimizing GPU occupancy across configurations. This enables seamless integration with existing frameworks (e.g., PyTorch, Transformers Wolf et al. (2020)) without requiring model architecture changes or retraining. Combined with orthogonal techniques for decoding acceleration (e.g., KV cache compression and quantization Li et al. (2024); Tang et al. (2024); Li et al. (2025)), UniSparse enables efficient end-to-end long-context inference.
+Fused Kernel Optimization. Algorithm 1 involves multiple sequential operations (e.g., compression, softmax, Top-P) that would incur substantial memory traffic if implemented naively. Our fused kernel design keeps intermediate results in on-chip memory (shared memory and registers) rather than global HBM, combining these operations into unified kernel launches to minimize data movement. For causal masking, we precompute valid attention ranges and integrate masking directly into scoring kernels. These optimizations ensure CselectC_{\text{select}} remains a small fraction of end-to-end latency. For sparse attention computation, we integrate with block-sparse FlashAttention kernels that skip pruned blocks while maintaining memory efficiency.
+6 Experiments
+This section evaluates UniSparse across models and workloads and addresses three key questions:
+(i) Can UniSparse generalize across models and modalities?
+(ii) Does UniSparse achieve hardware efficiency?
+(iii) How does each design choice contribute to the overall results?
+6.1 Experimental Setup
+All experiments are run on a single NVIDIA H200 GPU. For fairness, all methods apply sparse attention computation only during the prefill stage, while maintaining full KV cache and dense computation during decode stage.
+Models.
+We evaluate UniSparse on three representative language and vision-language models to assess its generality across architectures. (1) Meta-Llama-3.1-8B-Instruct [15] is a decoder-only model supporting 128K tokens via RoPE scaling. (2) Qwen2.5-7B-Instruct [16] extends the context length to 128K using YaRN interpolation and provides strong multilingual capability. (3) Qwen2.5-VL-7B-Instruct [17] is a unified vision-language model that handles both text and video inputs. Together, these models cover diverse positional encoding schemes and modalities, enabling a comprehensive evaluation of UniSparse.
+Workloads.
+To evaluate UniSparse across diverse modalities and reasoning complexities—from synthetic to real-world tasks and from text to video understanding—we employ three challenging long-context benchmarks that together provide comprehensive coverage of long-context challenges across modalities and reasoning levels.
+(1) RULER Hsieh et al. (2024) is a synthetic benchmark with controllable task complexity, testing core long-context abilities such as retrieval, aggregation, and multi-hop reasoning over sequences up to 128K tokens.
+(2) HELMET Yen et al. (2025) is a real-world benchmark spanning seven application-oriented categories (e.g., long-document QA, summarization, RAG) across diverse domains, requiring deep semantic understanding of real documents up to 128K tokens.
+(3) Video-MME Fu et al. (2024) evaluates full-spectrum video understanding over 6 visual domains and 30 subfields, incorporating multi-modal inputs (frames, subtitles, audio) and testing temporal as well as cross-modal reasoning.
+Table 4: Performance comparison on Video-MME using Qwen2.5-VL-7B-Instruct. We report accuracy on short (<< 2 min), medium (4-15 min), and long (>> 30 min) videos, with and without subtitle inputs.
+Method
+Without Subtitles
+With Subtitles
+Sparsity(↑)
+Short
+Medium
+Long
+Overall(↑)
+Sparsity(↑)
+Short
+Medium
+Long
+Overall(↑)
+FlashAttention
+-
+75.1
+66.7
+54.2
+65.3
+-
+75.3
+71.7
+61.7
+69.6
+FlexPrefill (0.95)
+57.9%
+73.9
+65.8
+53.7
+64.4
+66.3%
+75.2
+69.9
+61.7
+68.9
+XAttention (0.9)
+60.2%
+73.6
+63.6
+51.9
+63.0
+61.1%
+74.0
+69.8
+60.4
+68.1
+UniSparse (0.9)
+57.7%
+74.4
+65.9
+53.3
+64.6
+58.6%
+74.9
+71.2
+63.4
+69.9
+FlexPrefill (0.99)
+27.3%
+74.6
+66.8
+53.7
+65.0
+36.3%
+75.4
+71.7
+61.7
+69.6
+XAttention (0.95)
+49.2%
+74.1
+64.7
+52.8
+63.9
+50.4%
+75.2
+70.8
+61.1
+69.0
+UniSparse (0.95)
+45.9%
+74.8
+65.8
+54.3
+65.0
+47.2%
+75.3
+71.7
+62.0
+69.7
+Baselines and Configuration.
+UniSparse applies multi-granularity compression with global evaluation, using cq=ck=8c_{q}{=}c_{k}{=}8 and Top-PP thresholds P=0.9,0.95P{=}0.9,0.95 by default; additional compression settings are analyzed in Section 6.4.
+We compare UniSparse against four widely adopted baselines under comparable sparsity levels, following official parameter recommendations denoted as τ\tau and γ\gamma.
+(1) FlashAttention Dao et al. (2022) serves as the full attention baseline with memory-efficient implementation, providing the accuracy upper bound.
+(2) MInference Jiang et al. (2024) adopts offline pattern search and head-specific sparse configurations; we use its official searched files for each model.
+(3) FlexPrefill Lai et al. (2025) employs a lightweight local evaluation using the last Q-block as probe, evaluated with τ=0.1\tau{=}0.1 and sparsity levels γ=0.95,0.99\gamma{=}0.95,0.99.
+(4) XAttention Xu et al. (2025) performs global evaluation via anti-diagonal scoring with strided sampling (stride=8\text{stride}{=}8), tested with τ=0.9,0.95\tau{=}0.9,0.95.
+We organize comparisons into two sparsity groups: moderate sparsity (eg., FlexPrefill-0.99, XAttention-0.95) and high sparsity (eg., FlexPrefill-0.95, XAttention-0.9).
+Figure 3: Block selection speedup across sequence lengths.
+Figure 4: End-to-end attention speedup across sequence lengths (16K-128K tokens).
+6.2 Main Results
+Tables 2–4 summarize results on text benchmarks (RULER, HELMET) using Meta-Llama-3.1-8B-Instruct and Qwen2.5-7B-Instruct, and on the video benchmark (Video-MME) using Qwen2.5-VL-7B-Instruct. Across all modalities and context lengths (up to 128K tokens or long-duration videos), UniSparse consistently achieves superior accuracy–efficiency trade-offs.
+Synthetic Long-Context Tasks. On RULER’s synthetic tasks, UniSparse achieves the best overall performance among sparse methods across both sparsity settings. On Llama, UniSparse-0.95 achieves 92.56 overall accuracy, matching FlexPrefill-0.99 at 92.59 while maintaining higher sparsity (46.33% vs. 36.51%). On Qwen, UniSparse-0.95 significantly outperforms all baselines, achieving 84.26 overall accuracy compared to MInference’s 83.58 and XAttention-0.95’s 83.63. Notably, UniSparse demonstrates consistent performance across all context lengths, from 4K to 128K tokens, with particularly strong results at extreme lengths where long-range dependency modeling is critical.
+Real-World Semantic Understanding. The advantages of UniSparse become more pronounced on HELMET’s real-world tasks, which require complex semantic understanding. On Llama, UniSparse-0.95 achieves 56.21 overall accuracy with 48.65% sparsity, outperforming both FlexPrefill-0.99 at 56.01 and MInference at 55.37. Notably, UniSparse maintains consistent performance across different context lengths, demonstrating robust long-range dependency modeling. On Qwen, UniSparse-0.95 achieves 47.03 overall accuracy, surpassing all baselines including MInference’s 45.77 and XAttention-0.95’s 46.69. The consistent improvements across both models and benchmarks validate UniSparse’s effectiveness in text-based long-context scenarios. Detailed task-level analysis is provided in attached supplemental material Appendix A.
+Multi-Modal Video Understanding. UniSparse demonstrates strong cross-modal reasoning capabilities in both subtitle configurations. Under high sparsity, UniSparse-0.9 achieves 64.6 overall accuracy (57.7% sparsity) without subtitles, outperforming FlexPrefill-0.95 at 64.4 and significantly surpassing XAttention-0.9 at 63.0. With subtitles, UniSparse-0.9 achieves 69.9 accuracy with 58.6% sparsity, even surpassing FlashAttention’s full attention performance, demonstrating its ability to preserve critical cross-modal information under aggressive compression.
+These results highlight UniSparse’s capability to handle temporal reasoning and multi-modal inputs where important information is distributed across visual and textual modalities.
+Overall Performance Summary. Across all three benchmarks spanning text and video modalities, UniSparse demonstrates exceptional accuracy retention while computing less than half of attention blocks. It consistently retains over 99% of FlashAttention’s accuracy and even surpasses full attention performance in certain cases. Compared to existing strong sparse attention methods, UniSparse’s multi-granularity compression enables more effective adaptive evaluation that captures both coarse and fine-grained attention patterns. This results in consistent performance advantages across synthetic reasoning, real-world semantic understanding, and multi-modal video tasks without requiring task-specific tuning.
+Table 5: Ablation study on compression strategies. Results show the average sparsity and overall scores computed over context lengths ranging from 4K to 128K for Meta-Llama-3.1-8B-Instruct and Qwen2.5-7B-Instruct models.
+Meta-Llama-3.1-8B-Instruct
+Qwen2.5-7B-Instruct
+Method
+Sparsity (↑)
+RULER (↑)
+Sparsity (↑)
+HELMET (↑)
+Sparsity (↑)
+RULER (↑)
+Sparsity (↑)
+HELMET (↑)
+UniSparse
+46.33%
+92.56
+48.65%
+56.21
+47.25%
+84.26
+47.51%
+47.03
+Max
+53.93%
+92.11
+56.85%
+54.83
+56.09%
+81.01
+58.98%
+43.46
+Stochastic
+51.68%
+92.21
+54.44%
+55.23
+54.21%
+80.84
+56.39%
+44.05
+6.3 Efficiency Results
+We measure efficiency on the HELMET benchmark using Meta-Llama-3.1-8B-Instruct, whose real-world tasks better reflect practical deployment scenarios.
+Block Selection Overhead. Figure 3 compares the selection overhead CselectC_{\text{select}} of global evaluation methods across sequence lengths from 16K to 128K tokens. We exclude FlexPrefill and MInference due to their limited local evaluation scope as discussed in Table 1. UniSparse-0.95 achieves 1.62×\times speedup over XAttention-0.95 at 128K tokens. Unlike XAttention’s fixed-stride sampling, UniSparse performs global evaluation incorporating information from all query and key tokens while reducing scoring complexity to 𝒪⁡(L2​h​dk/(cq​ck​ch))\mathcal{O}(L^{2}hd_{k}/(c_{q}c_{k}c_{h})) through multi-granularity compression, ensuring comprehensive attention pattern capture with lower computational cost. With optional head compression (ch=2c_{h}=2), UniSparse-0.95 achieves 2.64×\times speedup over XAttention-0.95, further reducing redundant cross-head evaluations.
+End-to-End Attention Speedup. Figure 4 presents the end-to-end attention computation time, including both block selection and sparse attention computation. At 128K tokens, UniSparse-0.95 achieves a 2.52×\times speedup over FlashAttention while retaining over 99% of its accuracy. With head compression(ch=2c_{h}=2), UniSparse reaches 2.61×\times speedup. We exclude MInference, a high-fidelity proxy method, due to its expensive offline pattern search. UniSparse consistently outperforms FlexPrefill and XAttention across all sequence lengths. FlexPrefill-0.99, despite lower selection overhead from local evaluation, is slower overall due to higher sparsity requirements caused by imprecise local block selection. XAttention-0.95 achieves competitive attention computation time but incurs higher selection overhead, leading to longer total latency. These results demonstrate that UniSparse’s balanced design—efficient multi-granularity compression for selection combined with effective sparse pattern identification—delivers superior end-to-end efficiency while maintaining the accuracy advantages.
+Table 6: Ablation study on Q-K compression ratio allocation. We fix the total compression factor (cq×ck=64c_{q}\times c_{k}=64) while varying the allocation between queries and keys.
+Meta-Llama-3.1-8B-Instruct
+Qwen2.5-7B-Instruct
+Method
+Sparsity (↑)
+RULER (↑)
+Sparsity (↑)
+HELMET (↑)
+Sparsity (↑)
+RULER (↑)
+Sparsity (↑)
+HELMET (↑)
+cq=32,ck=2c_{q}=32,c_{k}=2
+48.32%
+91.37
+49.75%
+54.88
+49.90%
+81.93
+49.94%
+45.87
+cq=16,ck=4c_{q}=16,c_{k}=4
+46.84%
+92.46
+49.02%
+55.63
+48.93%
+83.61
+49.07%
+46.89
+UniSparse
+46.33%
+92.56
+48.65%
+56.21
+47.25%
+84.26
+47.51%
+47.03
+cq=4,ck=16c_{q}=4,c_{k}=16
+46.32%
+92.54
+48.67%
+55.99
+47.48%
+84.11
+47.81%
+47.27
+cq=2,ck=32c_{q}=2,c_{k}=32
+44.88%
+92.57
+47.15%
+55.97
+45.68%
+83.93
+46.11%
+47.24
+Table 7: Ablation study on compression granularity. We vary the compression factor cc while maintaining balanced Q-K compression (cq=ck=cc_{q}=c_{k}=c). Our default choice c=8c=8 provides an effective balance between accuracy and efficiency.
+Meta-Llama-3.1-8B-Instruct
+Qwen2.5-7B-Instruct
+Method
+Sparsity (↑)
+RULER (↑)
+Sparsity (↑)
+HELMET (↑)
+Sparsity (↑)
+RULER (↑)
+Sparsity (↑)
+HELMET (↑)
+c=4c=4
+47.42%
+92.59
+49.79%
+56.02
+48.82%
+84.51
+49.09%
+47.01
+UniSparse
+46.33%
+92.56
+48.65%
+56.21
+47.25%
+84.26
+47.51%
+47.03
+c=16c=16
+46.86%
+92.64
+49.36%
+55.94
+48.84%
+83.43
+49.25%
+46.54
+c=32c=32
+46.16%
+92.54
+48.64%
+55.87
+48.30%
+83.38
+48.87%
+46.49
+Table 8: Ablation study on head compression. We evaluate head-level compression factor chc_{h} under two Top-PP settings.
+Meta-Llama-3.1-8B-Instruct
+Qwen2.5-7B-Instruct
+Top-PP
+Method
+Sparsity (↑)
+RULER (↑)
+Sparsity (↑)
+HELMET (↑)
+Sparsity (↑)
+RULER (↑)
+Sparsity (↑)
+HELMET (↑)
+0.9
+UniSparse
+58.90%
+92.44
+61.82%
+55.58
+60.12%
+83.07
+60.84%
+46.20
+0.9
+ch=2c_{h}=2
+57.54%
+92.05
+60.65%
+55.72
+53.90%
+83.06
+54.92%
+46.53
+0.9
+ch=4c_{h}=4
+56.31%
+91.82
+59.64%
+55.36
+46.82%
+82.74
+47.94%
+46.82
+0.95
+UniSparse
+46.33%
+92.56
+48.65%
+56.21
+47.25%
+84.26
+47.51%
+47.03
+0.95
+ch=2c_{h}=2
+45.13%
+92.37
+47.73%
+56.02
+41.73%
+84.27
+42.27%
+47.27
+0.95
+ch=4c_{h}=4
+44.45%
+92.30
+47.39%
+55.93
+35.32%
+83.99
+36.18%
+47.10
+6.4 Ablation Study
+We conduct comprehensive ablation studies to analyze the impact of key design choices in UniSparse, including compression strategies, Q-K allocation ratios, compression granularity, and optional head compression.
+Compression Strategy. Table 5 compares different compression strategies for constructing composite tokens. UniSparse adopts average pooling (Eq. 2) as the default strategy. While max pooling and stochastic pooling achieve higher sparsity ratios, they sacrifice accuracy due to incomplete information aggregation: max pooling only retains the most salient feature within each window, while stochastic pooling selects a single token probabilistically based on their normalized magnitudes, both failing to capture the full contextual information within the compression window. In contrast, average pooling preserves comprehensive information by uniformly aggregating all tokens within each window, enabling more accurate block importance estimation while maintaining competitive sparsity levels.
+Q-K Compression Ratio Allocation. Table 6 investigates different allocations of compression ratios between queries and keys while fixing the total compression factor (cq×ck=64c_{q}\times c_{k}=64). Results show that balanced compression (cq=ck=8c_{q}=c_{k}=8) achieves the best overall performance across both models and benchmarks. Query-biased compression (e.g., cq=32,ck=2c_{q}=32,c_{k}=2) leads to significant performance degradation, as over-compressing queries loses fine-grained distinctions needed for accurate importance scoring. Interestingly, key-biased compression (e.g., cq=4,ck=16c_{q}=4,c_{k}=16) performs competitively in certain cases, particularly on Qwen2.5-7B, suggesting potential model-specific characteristics that warrant further investigation. Beyond accuracy considerations, balanced compression also enables more efficient implementations under causal masking, as symmetric Q-K granularity simplifies the computation of valid attention ranges during block selection.
+Compression Granularity. Table 7 examines the impact of compression factor cc while maintaining balanced Q-K compression (cq=ck=cc_{q}=c_{k}=c). Smaller compression factors (e.g., c=4c=4) provide finer-grained representations that capture more nuanced attention patterns, but incurring higher selection overhead. Conversely, larger factors (e.g., c=16c=16) reduce computational cost but risk over-smoothing local variations in attention importance, potentially missing critical fine-grained patterns. Our default choice of c=8c=8 strikes a practical balance, achieving compression sufficient for efficient global evaluation while preserving enough granularity to distinguish important blocks, resulting in robust performance across diverse tasks and models.
+Head Compression. Table 8 evaluates optional head-level compression under two sparsity settings. Without head compression (ch=1c_{h}=1, our default), UniSparse preserves complete cross-head information and achieves the best accuracy in most cases. Head compression leverages the observation that different heads often focus on similar important positions—compressing across heads distills this consensus while reducing selection overhead. However, head compression reduces achieved sparsity under the same Top-PP threshold because aggregating head information makes more blocks appear important (e.g., on Llama at Top-PP=0.95, ch=2c_{h}=2 achieves 45.13% vs. 46.33% sparsity).
+The efficiency impact reflects this trade-off (§6.3): while head compression dramatically reduces selection overhead (2.64×\times vs. 1.62×\times speedup over XAttention), end-to-end speedup is modest (2.61×\times vs. 2.52×\times over FlashAttention) due to lower sparsity. Overall, we provide head compression as an optional configuration that is most beneficial when selection overhead dominates or for tasks where attention patterns are more concentrated, with the accuracy-efficiency trade-off being task and model dependent.
+7 Conclusion
+In this work, we introduce UniSparse, which leverages composite tokens as a universal summary for efficient sparse attention.
+Extensive evaluations across tasks and modalities show that UniSparse achieves state-of-the-art accuracy while reducing computation costs. By bridging efficiency and generality, UniSparse enables scalable long-context modeling and provides a practical foundation for future research in dynamic sparse attention.
+References
+Dao et al. (2022)
+T. Dao, D. Fu, S. Ermon, A. Rudra, and C. Ré
+Flashattention: fast and memory-efficient exact attention with io-awareness.
+Advances in neural information processing systems 35, pp. 16344–16359.
+Cited by: §1,
+§2.1,
+§6.1.
+DeepSeek-V3.2-Exp (2025)
+Note: https://api-docs.deepseek.com/news/news250929
+Cited by: §1.
+Fu et al. (2024)
+C. Fu, Y. Dai, Y. Luo, L. Li, S. Ren, R. Zhang, Z. Wang, C. Zhou, Y. Shen, M. Zhang, et al.
+Video-mme: the first-ever comprehensive evaluation benchmark of multi-modal llms in video analysis.
+arXiv preprint arXiv:2405.21075.
+Cited by: §6.1.
+Gao et al. (2024)
+Y. Gao, Z. Zeng, D. Du, S. Cao, P. Zhou, J. Qi, J. Lai, H. K. So, T. Cao, F. Yang, et al.
+Seerattention: learning intrinsic sparse attention in your llms.
+arXiv preprint arXiv:2410.13276.
+Cited by: §1,
+§3.2.2.
+Guo et al. (2024)
+J. Guo, H. Tang, S. Yang, Z. Zhang, Z. Liu, and S. Han
+Block Sparse Attention.
+GitHub.
+Note: https://github.com/mit-han-lab/Block-Sparse-Attention
+Cited by: §2.2.
+He et al. (2025a)
+Y. He, B. Zhao, and Z. Cao
+SiPipe: bridging the cpu-gpu utilization gap for efficient pipeline-parallel llm inference.
+arXiv preprint arXiv:2506.22033.
+Cited by: §1.
+He et al. (2025b)
+Z. He, Y. Zhang, C. Zhang, H. Jiang, Y. Yang, and L. Qiu
+TriangleMix: a lossless and efficient attention pattern for long context prefilling.
+arXiv preprint arXiv:2507.21526.
+Cited by: §1,
+§3.2.1.
+Hsieh et al. (2024)
+C. Hsieh, S. Sun, S. Kriman, S. Acharya, D. Rekesh, F. Jia, Y. Zhang, and B. Ginsburg
+RULER: what’s the real context size of your long-context language models?.
+arXiv preprint arXiv:2404.06654.
+Cited by: §6.1.
+Jiang et al. (2024)
+H. Jiang, Y. Li, C. Zhang, Q. Wu, X. Luo, S. Ahn, Z. Han, A. H. Abdi, D. Li, C. Lin, et al.
+Minference 1.0: accelerating pre-filling for long-context llms via dynamic sparse attention.
+Advances in Neural Information Processing Systems 37, pp. 52481–52515.
+Cited by: §1,
+§2.2,
+§3.2.2,
+§4.4,
+§6.1.
+Kim et al. (2025)
+H. Kim, D. Hoang, A. Kundu, M. Samragh, and M. Cho
+SPD: sync-point drop for efficient tensor parallelism of large language models.
+arXiv preprint arXiv:2502.20727.
+Cited by: §1.
+Lai et al. (2025)
+X. Lai, J. Lu, Y. Luo, Y. Ma, and X. Zhou
+Flexprefill: a context-aware sparse attention mechanism for efficient long-sequence inference.
+arXiv preprint arXiv:2502.20766.
+Cited by: §1,
+§3.2.2,
+§4.4,
+§6.1.
+Li et al. (2025)
+X. Li, Z. Xing, Y. Li, L. Qu, H. Zhen, W. Liu, Y. Yao, S. J. Pan, and M. Yuan
+KVTuner: sensitivity-aware layer-wise mixed-precision kv cache quantization for efficient and nearly lossless llm inference.
+Cited by: §5.
+Li et al. (2024)
+Y. Li, Y. Huang, B. Yang, B. Venkitesh, A. Locatelli, H. Ye, T. Cai, P. Lewis, and D. Chen
+SnapKV: llm knows what you are looking for before generation.
+Cited by: §5.
+Lu et al. (2025)
+E. Lu, Z. Jiang, J. Liu, Y. Du, T. Jiang, C. Hong, S. Liu, W. He, E. Yuan, Y. Wang, et al.
+Moba: mixture of block attention for long-context llms.
+arXiv preprint arXiv:2502.13189.
+Cited by: §1,
+§3.1.
+[15]
+Note: https://huggingface.co/meta-llama/Llama-3.1-8B-Instruct
+Cited by: §6.1.
+[16]
+Note: https://huggingface.co/Qwen/Qwen2.5-7B-Instruct
+Cited by: §6.1.
+[17]
+Note: https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct
+Cited by: §6.1.
+Tang et al. (2024)
+J. Tang, Y. Zhao, K. Zhu, G. Xiao, B. Kasikci, and S. Han
+Quest: query-aware sparsity for efficient long-context llm inference.
+Cited by: §5.
+Vaswani et al. (2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need.
+Advances in neural information processing systems 30.
+Cited by: §1.
+Wolf et al. (2020)
+T. Wolf, L. Debut, V. Sanh, J. Chaumond, C. Delangue, A. Moi, P. Cistac, T. Rault, R. Louf, M. Funtowicz, J. Davison, S. Shleifer, P. von Platen, C. Ma, Y. Jernite, J. Plu, C. Xu, T. L. Scao, S. Gugger, M. Drame, Q. Lhoest, and A. M. Rush
+Transformers: state-of-the-art natural language processing.
+In Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing: System Demonstrations,
+Online, pp. 38–45.
+External Links: Link
+Cited by: §5.
+Xiao et al. (2023)
+G. Xiao, Y. Tian, B. Chen, S. Han, and M. Lewis
+Efficient streaming language models with attention sinks.
+arXiv preprint arXiv:2309.17453.
+Cited by: §1,
+§3.2.1.
+Xu et al. (2025)
+R. Xu, G. Xiao, H. Huang, J. Guo, and S. Han
+Xattention: block sparse attention with antidiagonal scoring.
+arXiv preprint arXiv:2503.16428.
+Cited by: §1,
+§3.2.2,
+§4.4,
+§6.1.
+Yen et al. (2025)
+H. Yen, T. Gao, M. Hou, K. Ding, D. Fleischer, P. Izsak, M. Wasserblat, and D. Chen
+HELMET: how to evaluate long-context language models effectively and thoroughly.
+In International Conference on Learning Representations (ICLR),
+Cited by: §4.1,
+§6.1.
+Yuan et al. (2025)
+J. Yuan, H. Gao, D. Dai, J. Luo, L. Zhao, Z. Zhang, Z. Xie, Y. Wei, L. Wang, Z. Xiao, et al.
+Native sparse attention: hardware-aligned and natively trainable sparse attention.
+arXiv preprint arXiv:2502.11089.
+Cited by: §1,
+§3.1.
+Zaheer et al. (2020)
+M. Zaheer, G. Guruganesh, K. A. Dubey, J. Ainslie, C. Alberti, S. Ontanon, P. Pham, A. Ravula, Q. Wang, L. Yang, et al.
+Big bird: transformers for longer sequences.
+Advances in neural information processing systems 33, pp. 17283–17297.
+Cited by: §1,
+§3.2.1.
+Appendix A Detailed Analysis on HELMET Subtasks
+Tables 9 and 10 present detailed performance across HELMET’s six subtasks, evaluating diverse aspects of long-context understanding from 8K to 128K tokens. We analyze each task category below.
+Retrieval-Augmented Generation (RAG). This task evaluates the ability to identify and utilize relevant passages from retrieved documents. UniSparse-0.95 maintains competitive performance with FlashAttention across all sequence lengths on both models—achieving 59.21 vs. 58.67 at 128K on Llama and 46.88 vs. 46.75 at 128K on Qwen. The compressed global evaluation effectively captures document-level relevance patterns, consistently outperforming other sparse methods at comparable sparsity levels.
+Passage Re-Ranking (ReRank). Re-ranking requires fine-grained discrimination between candidate passages. UniSparse-0.95 demonstrates strong performance at moderate lengths, particularly excelling at 16K-32K tokens where it achieves 52.32 and 40.80 on Llama versus XAttention-0.95’s 50.21 and 40.04, and FlexPrefill-0.99’s 50.31 and 43.53. On Qwen, UniSparse-0.95 leads consistently at longer sequences (26.26 at 32K, 14.25 at 64K, 8.34 at 128K), validating that Top-PP selection adapts effectively to fine-grained relevance signals.
+Generation with Citations (Cite). Citation tasks demand precise localization of information sources. UniSparse-0.95 maintains competitive accuracy across sequence lengths, leading at 32K-64K on Qwen with scores of 13.59 and 12.45 respectively. While all sparse methods face challenges at extreme lengths due to the inherent difficulty of exact positional tracking under compression, UniSparse’s global evaluation preserves sufficient positional information for accurate source attribution at practical sparsity levels.
+Long-Document QA (LongQA). Long-form question answering requires comprehensive reasoning across extended contexts. UniSparse-0.95 excels on this task, consistently achieving top performance among sparse methods—reaching 46.54 versus XAttention-0.95’s 45.60 at 128K on Llama, and 43.19 versus XAttention-0.95’s 42.17 at 128K on Qwen. The advantage becomes more pronounced as context length increases, demonstrating that global evaluation scope enables effective capture of long-range dependencies essential for complex reasoning.
+Many-Shot In-Context Learning (ICL). ICL evaluates the ability to leverage examples within context for novel tasks. UniSparse-0.95 maintains consistently high and stable performance across all sequence lengths on both models, progressing from 71.16 to 84.36 across 8K to 128K on Llama, and from 69.52 to 79.88 on Qwen, closely matching FlashAttention’s trajectory. This demonstrates that average pooling preserves semantic relationships between in-context examples and queries, enabling effective pattern recognition under high sparsity without degradation at extreme lengths.
+Synthetic Recall (Recall). Recall tests precise information retrieval from long contexts. UniSparse shows strong performance particularly where other methods degrade significantly. UniSparse-0.9 achieves perfect 100.00 at 8K on Llama, and maintains robust recall at extreme lengths with 95.25 at 128K on Llama and 47.81 at 128K on Qwen, substantially outperforming XAttention-0.95’s 91.56 and 45.56 respectively. The comprehensive global evaluation ensures critical information is not missed, unlike strided sampling that creates blind spots.
+Summary. Across all six task categories and sequence lengths, UniSparse consistently demonstrates superior or competitive performance compared to existing sparse attention methods while maintaining higher sparsity levels. The multi-granularity compression enables efficient global evaluation that adapts to diverse attention patterns—from fine-grained re-ranking to long-range reasoning—without task-specific tuning. Notably, UniSparse’s advantage becomes more pronounced at extreme sequence lengths, where it maintains stable performance while other methods experience significant degradation. Combined with its superior computational efficiency (§6.3)—achieving up to 2.61×\times speedup over FlashAttention and consistently outperforming other sparse methods in both selection overhead and end-to-end latency—this consistent effectiveness validates our core insight: compression-based ranking preserves the semantic fidelity necessary for accurate block selection across multiple modalities and heterogeneous real-world tasks, establishing UniSparse as a unified and robust solution for long-context understanding.
+Table 9: Detailed HELMET task breakdown for Meta-Llama-3.1-8B-Instruct. Each section shows performance on six sub-tasks (RAG, ReRank, Cite, LongQA, ICL, Recall) at a specific sequence length. The best results among sparse methods at similar sparsity levels are highlighted.
+Seqlen
+Method
+RAG
+ReRank
+Cite
+LongQA
+ICL
+Recall
+Overall (↑)
+8K
+FlashAttention
+70.08
+65.74
+32.65
+26.89
+71.00
+100.00
+61.06
+FlexPrefill (0.95)
+65.62
+53.43
+22.61
+28.45
+68.52
+96.69
+55.89
+XAttention (0.9)
+68.67
+66.03
+29.21
+26.54
+70.48
+97.94
+59.81
+UniSparse (0.9)
+69.67
+64.53
+30.84
+29.38
+70.72
+100.00
+60.86
+MInference
+69.67
+66.59
+34.37
+27.08
+70.92
+100.00
+61.44
+FlexPrefill (0.99)
+68.96
+62.91
+33.52
+28.26
+71.00
+100.00
+60.66
+XAttention (0.95)
+69.00
+66.08
+30.94
+28.26
+71.04
+99.25
+60.76
+UniSparse (0.95)
+69.58
+66.25
+33.84
+27.40
+71.16
+100.00
+61.37
+16K
+FlashAttention
+67.29
+51.18
+24.85
+33.59
+75.72
+99.75
+58.73
+FlexPrefill (0.95)
+65.08
+41.86
+14.58
+35.16
+75.44
+96.25
+54.73
+XAttention (0.9)
+67.29
+48.57
+20.08
+34.21
+76.24
+98.00
+57.40
+UniSparse (0.9)
+67.38
+49.39
+18.60
+34.87
+76.48
+99.50
+57.70
+MInference
+67.33
+50.28
+21.17
+32.74
+76.24
+100.00
+57.96
+FlexPrefill (0.99)
+67.33
+50.31
+21.47
+33.64
+75.56
+100.00
+58.05
+XAttention (0.95)
+67.33
+50.21
+20.70
+33.30
+76.28
+99.00
+57.80
+UniSparse (0.95)
+67.50
+52.32
+20.78
+33.45
+76.52
+99.50
+58.34
+32K
+FlashAttention
+65.21
+43.01
+10.43
+42.66
+78.44
+99.69
+56.57
+FlexPrefill (0.95)
+64.58
+30.38
+8.35
+39.28
+79.16
+97.06
+53.14
+XAttention (0.9)
+65.33
+39.62
+10.48
+41.20
+78.48
+98.19
+55.55
+UniSparse (0.9)
+65.29
+40.80
+10.83
+41.78
+79.08
+99.50
+56.21
+MInference
+64.92
+40.31
+11.59
+37.65
+79.36
+99.12
+55.49
+FlexPrefill (0.99)
+65.58
+43.53
+9.28
+41.98
+77.60
+99.38
+56.22
+XAttention (0.95)
+65.08
+40.04
+10.91
+41.43
+78.80
+99.25
+55.92
+UniSparse (0.95)
+65.12
+40.80
+10.22
+40.70
+78.84
+99.50
+55.87
+64K
+FlashAttention
+64.71
+33.06
+11.32
+45.65
+81.56
+99.19
+55.92
+FlexPrefill (0.95)
+63.58
+16.22
+6.15
+40.36
+81.92
+94.44
+50.45
+XAttention (0.9)
+64.33
+28.46
+6.00
+45.01
+82.44
+96.19
+53.74
+UniSparse (0.9)
+64.50
+29.80
+6.67
+44.41
+82.36
+97.69
+54.24
+MInference
+62.21
+31.02
+8.52
+38.59
+82.88
+98.94
+53.69
+FlexPrefill (0.99)
+64.96
+32.97
+10.46
+43.86
+80.92
+99.50
+55.44
+XAttention (0.95)
+64.83
+29.57
+9.17
+44.62
+82.00
+98.31
+54.75
+UniSparse (0.95)
+64.58
+32.41
+9.50
+44.81
+82.04
+98.31
+55.27
+128K
+FlashAttention
+58.67
+14.23
+2.76
+44.30
+83.92
+94.88
+49.79
+FlexPrefill (0.95)
+59.88
+5.19
+2.54
+44.32
+85.40
+93.19
+48.42
+XAttention (0.9)
+58.62
+9.60
+3.03
+43.96
+85.32
+85.88
+47.74
+UniSparse (0.9)
+59.38
+9.87
+2.78
+44.52
+85.44
+91.50
+48.91
+MInference
+55.88
+14.35
+1.72
+40.58
+83.84
+93.38
+48.29
+FlexPrefill (0.99)
+58.62
+13.73
+2.88
+44.09
+83.28
+95.50
+49.68
+XAttention (0.95)
+59.17
+12.46
+2.74
+45.60
+84.68
+91.56
+49.37
+UniSparse (0.95)
+59.21
+12.76
+3.23
+46.54
+84.36
+95.25
+50.22
+Table 10: Detailed HELMET task breakdown for Qwen2.5-7B-Instruct. Each section shows performance on six sub-tasks (RAG, ReRank, Cite, LongQA, ICL, Recall) at a specific sequence length.
+Seqlen
+Method
+RAG
+ReRank
+Cite
+LongQA
+ICL
+Recall
+Overall (↑)
+8K
+FlashAttention
+60.83
+58.77
+27.61
+34.23
+69.56
+79.62
+55.10
+FlexPrefill (0.95)
+52.33
+39.94
+12.69
+32.32
+67.92
+60.19
+44.23
+XAttention (0.9)
+59.38
+57.09
+25.37
+30.96
+69.40
+72.56
+52.46
+UniSparse (0.9)
+59.92
+56.45
+24.51
+33.34
+69.24
+75.31
+53.13
+MInference
+60.79
+59.04
+26.07
+32.28
+69.92
+81.38
+54.91
+FlexPrefill (0.99)
+58.46
+51.87
+24.09
+35.91
+69.92
+76.38
+52.77
+XAttention (0.95)
+59.58
+57.73
+27.54
+32.05
+69.64
+77.06
+53.93
+UniSparse (0.95)
+60.21
+56.57
+26.36
+31.75
+69.52
+79.06
+53.91
+16K
+FlashAttention
+59.25
+37.70
+16.77
+37.35
+74.40
+77.75
+50.54
+FlexPrefill (0.95)
+50.67
+22.92
+7.83
+35.25
+73.32
+54.75
+40.79
+XAttention (0.9)
+59.88
+37.46
+13.18
+37.41
+74.80
+65.19
+47.99
+UniSparse (0.9)
+58.96
+37.30
+13.08
+37.27
+74.80
+70.31
+48.62
+MInference
+58.38
+37.54
+14.87
+38.69
+73.84
+78.88
+50.36
+FlexPrefill (0.99)
+56.88
+36.26
+13.72
+38.89
+73.36
+74.38
+48.91
+XAttention (0.95)
+60.08
+38.32
+15.03
+36.95
+74.40
+72.75
+49.59
+UniSparse (0.95)
+59.42
+38.48
+15.46
+37.34
+74.36
+74.69
+49.96
+32K
+FlashAttention
+56.21
+25.79
+13.87
+42.51
+76.56
+76.12
+48.51
+FlexPrefill (0.95)
+48.75
+13.43
+6.73
+37.44
+76.52
+56.38
+39.87
+XAttention (0.9)
+54.88
+20.05
+13.20
+43.79
+76.28
+65.56
+45.63
+UniSparse (0.9)
+55.75
+25.26
+11.98
+41.43
+76.40
+70.75
+46.93
+MInference
+53.96
+23.96
+11.13
+41.55
+74.16
+76.81
+46.93
+FlexPrefill (0.99)
+55.33
+22.55
+12.57
+38.60
+74.64
+74.62
+46.39
+XAttention (0.95)
+55.88
+25.75
+13.26
+42.76
+76.52
+68.44
+47.10
+UniSparse (0.95)
+55.71
+26.26
+13.59
+41.90
+76.40
+72.69
+47.76
+64K
+FlashAttention
+55.21
+14.49
+10.93
+44.67
+77.00
+66.81
+44.85
+FlexPrefill (0.95)
+43.92
+6.83
+4.07
+35.17
+76.56
+51.12
+36.28
+XAttention (0.9)
+55.67
+15.85
+8.49
+47.03
+77.24
+54.75
+43.17
+UniSparse (0.9)
+55.12
+13.83
+10.59
+46.88
+77.20
+61.69
+44.22
+MInference
+51.83
+15.46
+8.54
+41.85
+70.56
+67.50
+42.62
+FlexPrefill (0.99)
+53.83
+13.58
+8.12
+43.45
+75.68
+63.69
+43.06
+XAttention (0.95)
+55.67
+15.78
+11.81
+47.09
+77.08
+60.50
+44.65
+UniSparse (0.95)
+54.96
+14.25
+12.45
+46.94
+76.88
+64.19
+44.95
+128K
+FlashAttention
+46.75
+7.76
+6.57
+45.68
+79.28
+49.94
+39.33
+FlexPrefill (0.95)
+34.12
+3.75
+2.48
+24.07
+77.48
+38.44
+30.06
+XAttention (0.9)
+47.33
+6.44
+4.76
+40.71
+80.04
+42.25
+36.92
+UniSparse (0.9)
+47.29
+7.24
+5.54
+40.76
+80.04
+47.81
+38.11
+MInference
+44.54
+5.34
+6.29
+38.15
+69.28
+40.69
+34.05
+FlexPrefill (0.99)
+44.46
+7.39
+5.37
+36.56
+78.20
+47.62
+36.60
+XAttention (0.95)
+47.67
+8.01
+6.31
+42.17
+79.44
+45.56
+38.19
+UniSparse (0.95)
+46.88
+8.34
+5.36
+43.19
+79.88
+47.81
+38.58
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -1,0 +1,784 @@
+PruneX: A Hierarchical Communication-Efficient System for Distributed CNN Training with Structured Pruning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1 Introduction
+Paper Organization.
+2 Pruning-Aware Distributed Training Setup
+2.1 Structured Sparsity Constraints
+2.2 Constrained Distributed Optimization
+2.3 Hierarchical Consensus Reformulation
+3 Hierarchical Structured ADMM (H-SADMM)
+3.1 Minimization Step for 𝜽\boldsymbol{\theta}
+3.2 Minimization Step for 𝐳i\mathbf{z}_{i}
+3.3 Minimization Step for Global 𝐳\mathbf{z}
+3.4 Dual Variable Updates
+4 System Design and Implementation
+4.1 General Architecture
+4.1.1 Distributed Execution Substrate
+4.1.2 Hierarchical State Manager
+4.1.3 Pruning and Projection Engine
+4.1.4 Orchestration Control Loop
+4.1.5 Extensibility to Deeper Hierarchies
+4.2 Runtime Execution Flow
+4.3 Bitwise Mask Synchronization
+4.4 Physical Shrinkage and Recovery Mechanism
+4.4.1 Tensor Shrinkage
+4.4.2 Compacted Global Aggregation
+4.4.3 Recovery and Consistency
+4.5 Mask Freezing and Retraining Phase
+5 Evaluation
+5.1 Evaluation Methodology
+5.1.1 Software specifications
+5.1.2 Hardware specifications
+5.1.3 Datasets
+5.1.4 Baselines
+5.1.5 Hyperparameter Tuning and Reproducibility
+5.2 End-to-End Training Efficiency
+5.2.1 Time-to-Accuracy
+5.2.2 Sample Efficiency per Byte
+5.3 Communication Efficiency Analysis
+5.3.1 Bandwidth Reduction via Physical Shrinkage
+5.3.2 Latency Hiding via Hierarchical Consensus
+5.3.3 Breakdown of Hierarchical Latency
+5.4 Scalability Analysis
+5.5 Algorithmic Convergence and Stability
+5.5.1 Consensus Stability Across Ranks
+5.5.2 Layer-wise Convergence Dynamics
+5.6 Sparsity-Accuracy Trade-off
+5.6.1 Pareto Frontier Analysis
+5.6.2 Visualization of Structured Support
+6 Conclusion
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14628v1 [cs.DC] 16 Dec 2025
+PruneX: A Hierarchical Communication-Efficient System for Distributed CNN Training with Structured Pruning
+Alireza Olama
+email: alireza.olama@abo.fi
+Affiliation: Åbo Akademi University, Finland
+,
+Andreas Lundell
+email: andreas.lundell@abo.fi
+Affiliation: Åbo Akademi University, Finland
+,
+Izzat El Hajj
+email: izzat.elhajj@aub.edu.lb
+Affiliation: American University of Beirut, Lebanon
+,
+Johan Lilius
+email: johan.lilius@abo.fi
+Affiliation: Åbo Akademi University, Finland
+and
+Jerker Björkqvist
+email: jerker.bjorkqvist@abo.fi
+Affiliation: Åbo Akademi University, Finland
+Abstract.
+Inter-node communication bandwidth increasingly constrains distributed training at scale on multi-node GPU clusters. While compact models are the ultimate deployment target, conventional pruning-aware distributed training systems typically fail to reduce communication overhead because unstructured sparsity cannot be efficiently exploited by highly-optimized dense collective primitives. We present PruneX, a distributed data parallel training system that co-designs pruning algorithms with cluster hierarchy to reduce inter-node bandwidth usage. PruneX introduces Hierarchical Structured ADMM (H-SADMM) algorithm, which enforces node-level structured sparsity before inter-node synchronization, enabling dynamic buffer compaction that eliminates both zero-valued transmissions and indexing overhead. The system adopts a leader–follower execution model with separated intra-node and inter-node process groups, performing dense collectives on compacted tensors over bandwidth-limited links while confining full synchronization to high-bandwidth intra-node interconnects. Evaluation on ResNet architectures across 64 GPUs demonstrates that PruneX reduces inter-node communication volume by approximately 60% and achieves 6.75×\times strong scaling speedup, outperforming the dense baseline (5.81×\times) and Top-K gradient compression (3.71×\times), on the Puhti supercomputer at CSC – IT Center for Science (Finland).
+Keywords: Distributed Deep Learning, Structured Pruning, ADMM, Communication Efficiency, High-Performance Computing
+1. Introduction
+The rapid growth of deep learning has been fueled by ever-larger datasets and increasingly complex models which necessitate distributed training systems with massive parallelism across Graphics Processing Unit (GPU) clusters (Liang et al., 2024; Amini et al., 2025; Narayanan et al., 2021; Shoeybi et al., 2019; Rajbhandari et al., 2021).
+While frameworks like PyTorch DDP (Li et al., 2020) and Horovod (Sergeev and Del Balso, 2018) maximize throughput via dense, synchronous aggregation, they consume enormous amounts of compute and communication bandwidth to train these models (Liang et al., 2024; Daily et al., 2018; Yu et al., 2023).
+At the same time, many deployments run on resource-constrained edge devices, where executing billions of floating-point operations is simply too costly (Tu et al., 2025; Somvanshi et al., 2025). This has driven a strong need for structured sparsity that can be efficiently mapped to hardware accelerators and exploited through highly optimized dense kernels (Cheng et al., 2024; He and Xiao, 2023).
+There is a fundamental tension in current workflows because training is optimized for speed on large clusters while model compression is often left to a separate, post-hoc ‘train-prune-fine-tune’ stage (Cheng et al., 2024; He and Xiao, 2023).
+This approach is inherently inefficient since it consumes costly cluster resources on parameters that will ultimately be discarded. Moreover, because massive datasets are stored across distributed cloud systems, enabling pruning during single-node training is impractical. To overcome these challenges, model pruning must be integrated directly into the distributed training process, allowing efficiency from the start rather than as an afterthought.
+Related works and research gap
+Recent research has sought to address these challenges by introducing sparsity directly into the distributed training loop, generally following two main strategies.
+The first strategy focuses on mitigating communication bottlenecks by sparsifying gradients before model updates. Methods such as Top-K and Deep Gradient Compression (DGC) (Lin et al., 2017) achieve high theoretical sparsity ratios (up to 99.9%) but rely on unstructured pruning. As shown in Table 1, methods relying on unstructured sparsity (Top-K, DGC) theoretically reduce data volume but often fail to accelerate training in practice (Mishra et al., 2021; Wang, 2020). Recent studies demonstrate that gradient compression provides speedup in less than 3% of data center scenarios due to the computational overhead of encoding and the reliance on non-scalable primitives like AllGather (Agarwal et al., 2022). Newer frameworks like Parallax (Kim et al., 2019) and EmbRace (Li et al., 2022) optimize communication for sparse natural language processing embeddings using hybrid architectures, yet they still incur indexing costs and fail to accelerate dense compute kernels on edge hardware due to irregular memory access patterns. PacTrain (Wang et al., 2025) improves integration with AllReduce via mask tracking but remains bound by unstructured sparsity, offering limited computational speedup on standard accelerators.
+As the second strategy, pruning-aware training algorithms attempt to reduce computational cost by learning sparse structures during optimization.
+Approaches like PruneTrain (Lym et al., 2019) enforce structured sparsity (e.g., channel pruning) to enable efficient dense execution but rely on expensive ‘stop-and-reconfigure’ mechanisms that periodically disrupt the training pipeline.
+ClickTrain (Zhang et al., 2021a) adopts fine-grained pattern pruning to balance flexibility and efficiency, yet its performance depends heavily on specialized compiler optimizations.
+Moreover, all existing frameworks treat the compute cluster as a flat topology, ignoring the bandwidth disparity between intra-node and inter-node links.
+Table 1. Comparison of PruneX against state-of-the-art distributed training frameworks.
+Method
+Sparsity Type
+Metadata Overhead
+Comm. Primitive
+Topology
+Aware
+Communication Speedup
+(Network Efficiency)
+Inference Acceleration
+(GPU Compute Efficiency)
+Top-K / DGC (Lin et al., 2017)
+Unstructured
+High (Indices)
+AllGather / Gossip
+No
+Low (Latency Bound)
+None (Irregular Memory)
+OmniReduce (Fei et al., 2021)
+Unstructured
+Medium (Bitmaps)
+Streaming Agg.
+No
+Medium (Protocol Bound)
+None (Sparse Indexing)
+Parallax (Kim et al., 2019)
+Unstructured
+Low (Indices)
+Hybrid (PS + AR)
+No
+High (Bandwidth)
+None (Sparse Ops)
+EmbRace (Li et al., 2022)
+Unstructured
+Medium (Indices)
+Hybrid (AllToAll)
+No
+High (Overlap)
+None (Sparse Ops)
+PacTrain (Wang et al., 2025)
+Unstructured
+Low (Mask Tracker)
+AllReduce
+No
+High (Dense Packed)
+Low (Masked Ops)
+ClickTrain (Zhang et al., 2021a)
+Fine-Grained
+Low (Pattern Mask)
+AllReduce
+No
+High (Compiler Bound)
+Medium (Compiler Dep.)
+PruneTrain (Lym et al., 2019)
+Structured
+Zero (Reconfiguration)
+AllReduce
+No
+Medium (Reconfig Cost)
+High (Dense Model)
+PruneX
+Structured
+Zero (Implicit)
+Hierarchical AR
+Yes
+High (Shrunk Tensors)
+High (Dense Kernels)
+A promising mathematical framework for structured pruning is the Alternating Direction Method of Multipliers (ADMM), which offers a rigorous method for enforcing geometric constraints such as filter or channel sparsity, primarily in centralized, single-device settings (Boyd et al., 2011; Zhang et al., 2021b; Yuan et al., 2024; Wang, 2024; Lee et al., 2023).
+This optimization-based approach offers theoretical advantages such as data-driven mask adaptation, and dynamic sparsity over the heuristic scheduling mechanisms employed by frameworks like PruneTrain and ClickTrain (Zhang et al., 2021b).
+However, standard distributed ADMM formulations are ill-suited for large-scale problems (Olama et al., 2019; Yang et al., 2022) and when applied to sparse optimization, sparsity is typically enforced on the global consensus variable after node aggregation. Therefore, workers are forced to synchronize full-precision, dense parameter vectors across the network before the pruning step can be applied, effectively negating any potential communication benefits (Olama et al., 2024; Olama et al., 2023). To make structured pruning viable at scale, the optimization algorithm cannot be treated in isolation; it must be co-designed with the underlying physical topology to enforce sparsity before communication occurs.
+This paper introduces PruneX, a hierarchical distributed training system that couples structured pruning with a consensus-ADMM formulation aligned to the cluster topology. PruneX implements a novel Hierarchical Structured ADMM (H-SADMM) algorithm that enforces structured sparsity on node-level consensus tensors. This enables a physical shrinkage mechanism in which node leaders compress active parameters into contiguous dense buffers before inter-node synchronization, achieving bandwidth savings without the metadata overhead of sparse formats.
+Contributions
+The main contributions of this paper are summarized as follows:
+(1)
+We propose H-SADMM, a hierarchical consensus algorithm that enforces structured sparsity at the node level before inter-node communication, aligning optimization structure with cluster topology.
+(2)
+We design a physical buffer shrinkage mechanism that compacts tensors using sparsity masks, enabling optimized dense collectives on reduced payloads without sparse-format metadata overhead.
+(3)
+We implement a sparsity-aware leader-follower distributed architecture with separate intra-node and inter-node process groups, confining dense synchronization traffic to high-bandwidth local interconnects
+(4)
+We release PruneX as open-source: https://github.com/Alirezalm/PruneX
+Paper Organization.
+The remainder of this paper is organized as follows. In Section 2, we formally describe the distributed training problem serving as the foundation for deriving the H-SADMM algorithm in Section 3. Section 4 details the system architecture of PruneX. Finally, Section 5 presents our experimental evaluation, and Section 6 concludes the paper.
+(a) Hierarchical structure
+(b) Flat structure
+Figure 1. A schematic comparison between (a) the proposed hierarchical consensus structure utilizing node leaders to bridge local and global states, and (b) the standard flat consensus structure where all workers communicate directly with the global variable.
+2. Pruning-Aware Distributed Training Setup
+Consider a convolutional neural network (CNN) parameterized by a set of LL learnable weight tensors 𝒲={𝐖ℓ}ℓ=1L\mathcal{W}=\{\mathbf{W}^{\ell}\}_{\ell=1}^{L} and corresponding bias vectors ℬ={𝐛ℓ}ℓ=1L\mathcal{B}=\{\mathbf{b}^{\ell}\}_{\ell=1}^{L}. For a convolutional layer ℓ\ell, the weight tensor is defined as 𝐖ℓ∈ℝCoutℓ×Cinℓ×KHℓ×KWℓ\mathbf{W}^{\ell}\in\mathbb{R}^{C^{\ell}_{\text{out}}\times C^{\ell}_{\text{in}}\times K^{\ell}_{H}\times K^{\ell}_{W}}, where CoutℓC^{\ell}_{\text{out}} and CinℓC^{\ell}_{\text{in}} denote the output and input channel dimensions, and (KHℓ,KWℓ)(K^{\ell}_{H},K^{\ell}_{W}) define the kernel’s spatial height and width. For fully connected layers, the weights are defined as 𝐖ℓ∈ℝdoutℓ×dinℓ\mathbf{W}^{\ell}\in\mathbb{R}^{d^{\ell}_{\text{out}}\times d^{\ell}_{\text{in}}}.
+Given input batch 𝐗\mathbf{X} and target labels 𝐘\mathbf{Y}, the parameters 𝜽={𝒲,ℬ}\boldsymbol{\theta}=\{\mathcal{W},\mathcal{B}\} are optimized by minimizing the empirical risk over the training dataset 𝒟\mathcal{D} by minimizing the loss function
+(1)
+f⁡(𝜽)=1|𝒟|​∑(𝐗,𝐘)∈𝒟ℓce​(Φ⁡(𝐗,𝜽),𝐘)+λ2​∑ℓ=1L‖𝐖ℓ‖F2,f(\boldsymbol{\theta})=\frac{1}{|\mathcal{D}|}\sum_{(\mathbf{X},\mathbf{Y})\in\mathcal{D}}\ell_{\text{ce}}\big(\Phi(\mathbf{X};\boldsymbol{\theta}),\mathbf{Y}\big)+\frac{\lambda}{2}\sum_{\ell=1}^{L}\|\mathbf{W}^{\ell}\|_{F}^{2},
+where Φ⁡(𝐗,𝜽)\Phi(\mathbf{X};\boldsymbol{\theta}) defines model’s forward mapping, λ\lambda is the weight decay coefficient and ℓce\ell_{\text{ce}} denotes the cross-entropy loss function.
+We adopt a data-parallel training paradigm on a hierarchical computing system consisting of MM compute nodes, indexed by i∈{1,…,M}i\in\{1,\dots,M\}. Each node is equipped with PP accelerators (e.g., GPUs), indexed by j∈{1,…,P}j\in\{1,\dots,P\}.
+The training dataset 𝒟\mathcal{D} is divided into NN disjoint, equally sized shards, with each shard stored exclusively on the jj-th accelerator of the ii-th node.
+Consequently, the global objective function defined in Eq. (1) can be reformulated as the average of local objective functions as follows:
+(2)
+min𝜽⁡f⁡(𝜽)=1N​∑i=1M∑j=1Pfi,j​(𝜽)+λ2​∑ℓ=1L‖𝐖ℓ‖F2.\min_{\boldsymbol{\theta}}f(\boldsymbol{\theta})=\frac{1}{N}\sum_{i=1}^{M}\sum_{j=1}^{P}f_{i,j}(\boldsymbol{\theta})+\frac{\lambda}{2}\sum_{\ell=1}^{L}\|\mathbf{W}^{\ell}\|_{F}^{2}.
+where N=M×PN=M\times P denotes the total number of accelerators.
+2.1. Structured Sparsity Constraints
+To reduce computation and communication overhead, we impose structured sparsity on the convolutional layers ℒconv⊂{1,…,L}\mathcal{L}_{\text{conv}}\subset\{1,\dots,L\}. Filter sparsity controls the number of active output channels by defining a vector 𝐦f∈ℝCoutℓ\mathbf{m}_{f}\in\mathbb{R}^{C^{\ell}_{\text{out}}} with entries (𝐦f)k=∥𝐖ℓ,k,:,:,:∥F(\mathbf{m}_{f})_{k}=\|\mathbf{W}_{\ell,k,:,:,:}\|_{F}, and restricting the weight tensor to 𝒮fℓ={𝐖ℓ∣‖𝐦f‖0≤αoutℓ}\mathcal{S}_{f}^{\ell}=\{\mathbf{W}^{\ell}\mid\|\mathbf{m}_{f}\|_{0}\leq\alpha^{\ell}_{\text{out}}\}.
+Channel sparsity similarly limits the number of active input channels using 𝐦c∈ℝCinℓ\mathbf{m}_{c}\in\mathbb{R}^{C^{\ell}_{\text{in}}} where (𝐦c)k=∥𝐖ℓ,:,k,:,:∥F(\mathbf{m}_{c})_{k}=\|\mathbf{W}_{\ell,:,k,:,:}\|_{F}, resulting in 𝒮cℓ={𝐖ℓ∣‖𝐦c‖0≤αinℓ}\mathcal{S}_{c}^{\ell}=\{\mathbf{W}^{\ell}\mid\|\mathbf{m}_{c}\|_{0}\leq\alpha^{\ell}_{\text{in}}\}. Shape sparsity constrains the spatial receptive field by defining a magnitude tensor ℳs∈ℝCinℓ×KHℓ×KWℓ\mathcal{M}_{s}\in\mathbb{R}^{C^{\ell}_{\text{in}}\times K^{\ell}_{H}\times K^{\ell}_{W}} with (ℳs)b,u,v=∥𝐖ℓ,:,b,u,v∥F(\mathcal{M}_{s})_{b,u,v}=\|\mathbf{W}_{\ell,:,b,u,v}\|_{F} and restricting the weights to 𝒮sℓ={𝐖ℓ∣‖vec​(ℳs)‖0≤αkernℓ}\mathcal{S}_{s}^{\ell}=\{\mathbf{W}^{\ell}\mid\|\text{vec}(\mathcal{M}_{s})\|_{0}\leq\alpha^{\ell}_{\text{kern}}\}.
+We define the composite structured sparsity set 𝒮ℓ\mathcal{S}^{\ell} as the intersection of all applicable constraints as 𝒮ℓ=𝒮fℓ∩𝒮cℓ∩𝒮sℓ.\mathcal{S}^{\ell}=\mathcal{S}_{f}^{\ell}\cap\mathcal{S}_{c}^{\ell}\cap\mathcal{S}_{s}^{\ell}.
+For layers where a specific constraint is not enforced, the corresponding set is treated as the unconstrained parameter space.
+2.2. Constrained Distributed Optimization
+Combining the distributed objective formulation from Eq. (2) with the sparsity constraints defined by 𝒮ℓ\mathcal{S}^{\ell}, the final constrained optimization problem solved during training is formulated as
+(3)
+min𝜽1N​∑i=1M∑j=1Pfi,j​(𝜽)+λ2​∑ℓ=1L‖𝐖ℓ‖F2\displaystyle\min_{\boldsymbol{\theta}}\quad\frac{1}{N}\sum_{i=1}^{M}\sum_{j=1}^{P}f_{i,j}(\boldsymbol{\theta})+\frac{\lambda}{2}\sum_{\ell=1}^{L}\|\mathbf{W}^{\ell}\|_{F}^{2}
+s.t.𝐖ℓ∈𝒮ℓ,ℓ=1,…,L.\displaystyle\text{s.t.}\quad\mathbf{W}^{\ell}\in\mathcal{S}^{\ell},\quad\ell=1,\dots,L.
+This formulation seeks a global model that simultaneously minimizes the regularized empirical risk and satisfies the pruning constraints imposed by the sparsity sets 𝒮ℓ\mathcal{S}^{\ell}.
+2.3. Hierarchical Consensus Reformulation
+To enable fully decoupled parallel optimization and exploit the hierarchical nature of modern data center hardware, we reformulate problem (3) by introducing local copies of the model parameters. Let 𝜽i,j\boldsymbol{\theta}_{i,j} denote the local model parameters residing on the jj-th accelerator of the ii-th node. In a standard distributed setting, all local copies are constrained to agree directly with a global variable (Boyd et al., 2011; Olama et al., 2024) as illustrated in Figure 1(b).
+However, this flat consensus model fails to account for the bandwidth disparity between intra-node interconnects (e.g., NVLink) and inter-node networks (e.g., Ethernet or InfiniBand). To address this limitation, we decompose the global consensus into a two-level hierarchy involving intermediate node-level consensus variables 𝐳i={𝐳iℓ}ℓ=1L\mathbf{z}_{i}=\{\mathbf{z}_{i}^{\ell}\}_{\ell=1}^{L} and global consensus variables 𝐳={𝐳ℓ}ℓ=1L\mathbf{z}=\{\mathbf{z}^{\ell}\}_{\ell=1}^{L}. This introduces two distinct constraints: intra-node consensus, where 𝜽i,jℓ=𝐳iℓ\boldsymbol{\theta}_{i,j}^{\ell}=\mathbf{z}_{i}^{\ell} for all accelerators jj within node ii; and inter-node consensus, where 𝐳iℓ=𝐳ℓ\mathbf{z}_{i}^{\ell}=\mathbf{z}^{\ell} across node leaders (see Figure 1(a)).
+Crucially, we enforce the structured sparsity constraints 𝒮ℓ\mathcal{S}^{\ell} explicitly on the node-level variables 𝐳iℓ\mathbf{z}_{i}^{\ell} rather than solely on the global variable. The reformulated problem is given by
+(4)
+min{𝜽i,j},{𝐳i},𝐳1N​∑i=1M∑j=1Pfi,j​(𝜽i,j)+λ2​∑ℓ=1L‖𝐳ℓ‖F2\displaystyle\min_{\{\boldsymbol{\theta}_{i,j}\},\{\mathbf{z}_{i}\},\mathbf{z}}\quad\frac{1}{N}\sum_{i=1}^{M}\sum_{j=1}^{P}f_{i,j}(\boldsymbol{\theta}_{i,j})+\frac{\lambda}{2}\sum_{\ell=1}^{L}\|\mathbf{z}^{\ell}\|_{F}^{2}
+s.t.𝜽i,jℓ=𝐳iℓ,∀i∈{1,…,M},j∈{1,…,P},ℓ∈{1,…,L},\displaystyle\text{s.t.}\quad\boldsymbol{\theta}_{i,j}^{\ell}=\mathbf{z}_{i}^{\ell},\quad\forall i\in\{1,\dots,M\},j\in\{1,\dots,P\},\ell\in\{1,\dots,L\},
+𝐳iℓ=𝐳ℓ,∀i∈{1,…,M},ℓ∈{1,…,L},\displaystyle\mathbf{z}_{i}^{\ell}=\mathbf{z}^{\ell},\quad\forall i\in\{1,\dots,M\},\ell\in\{1,\dots,L\},
+𝐳iℓ∈𝒮ℓ,∀i∈{1,…,M},ℓ∈{1,…,L}.\displaystyle\mathbf{z}_{i}^{\ell}\in\mathcal{S}^{\ell},\quad\forall i\in\{1,\dots,M\},\ell\in\{1,\dots,L\}.
+This specific placement of the sparsity constraint provides an algorithmic advantage over standard pruning-aware distributed ADMM approaches (Olama et al., 2024; Olama et al., 2019) where the sparsity is typically enforced after model synchronization.
+In contrast, our hierarchical formulation enforces 𝐳iℓ∈𝒮ℓ\mathbf{z}_{i}^{\ell}\in\mathcal{S}^{\ell} at the node level. This ensures that the node-level consensus variables are sparse before inter-node synchronization. Since the constraints in 𝒮ℓ\mathcal{S}^{\ell} (e.g., filter or channel pruning) physically reduce tensor dimensions, we can utilize significantly smaller communication buffers for the inter-node exchange of 𝐳iℓ\mathbf{z}_{i}^{\ell}.
+3. Hierarchical Structured ADMM (H-SADMM)
+In this section, we introduce our proposed H-SADMM algorithm for solving Eq. (4). For any structured sparsity set 𝒮ℓ\mathcal{S}^{\ell}, we use the indicator function 𝕀𝒮ℓ​(𝐯)\mathbb{I}_{\mathcal{S}^{\ell}}(\mathbf{v}), which equals 00 if 𝐯∈𝒮ℓ\mathbf{v}\in\mathcal{S}^{\ell} and +∞+\infty otherwise (Boyd et al., 2011). This reformulation allows us to embed the sparsity constraints directly into the objective function. Equivalently, problem (4) can be written as
+(5)
+min{𝜽i,j},{𝐳i},𝐳⁡1N​∑i=1M∑j=1Pfi,j​(𝜽i,j)+∑i=1M∑ℓ=1L(λ2​M​‖𝐳iℓ‖F2+𝕀𝒮ℓ​(𝐳iℓ))\displaystyle\min_{\{\boldsymbol{\theta}_{i,j}\},\{\mathbf{z}_{i}\},\mathbf{z}}\ \frac{1}{N}\sum_{i=1}^{M}\sum_{j=1}^{P}f_{i,j}(\boldsymbol{\theta}_{i,j})+\sum_{i=1}^{M}\sum_{\ell=1}^{L}\left(\frac{\lambda}{2M}\|\mathbf{z}_{i}^{\ell}\|_{F}^{2}+\mathbb{I}_{\mathcal{S}^{\ell}}(\mathbf{z}_{i}^{\ell})\right)
+s.t.𝜽i,jℓ=𝐳iℓ,∀i,j,ℓ,\displaystyle\text{s.t.}\quad\boldsymbol{\theta}_{i,j}^{\ell}=\mathbf{z}_{i}^{\ell},\quad\forall i,j,\ell,
+𝐳iℓ=𝐳ℓ,∀i,ℓ.\displaystyle\mathbf{z}_{i}^{\ell}=\mathbf{z}^{\ell},\quad\forall i,\ell.
+To solve problem Eq. (5), we construct the Augmented Lagrangian in the scaled form by introducing two sets of layer-wise penalty parameters, 𝝆1={ρ1ℓ}ℓ=1L\boldsymbol{\rho}_{1}=\{\rho_{1}^{\ell}\}_{\ell=1}^{L} and 𝝆2={ρ2ℓ}ℓ=1L\boldsymbol{\rho}_{2}=\{\rho_{2}^{\ell}\}_{\ell=1}^{L}, corresponding to the intra-node and inter-node constraints, respectively.
+Let 𝐮i,jℓ\mathbf{u}_{i,j}^{\ell} denote the scaled dual variables associated with the intra-node constraints (𝜽i,jℓ=𝐳iℓ\boldsymbol{\theta}_{i,j}^{\ell}=\mathbf{z}_{i}^{\ell}), and let 𝐯iℓ\mathbf{v}_{i}^{\ell} denote the scaled dual variables associated with the inter-node constraints (𝐳iℓ=𝐳ℓ\mathbf{z}_{i}^{\ell}=\mathbf{z}^{\ell}).
+The Augmented Lagrangian function L𝝆​({𝜽i,j},{𝐳i},𝐳,{𝐮i,j},{𝐯i})L_{\boldsymbol{\rho}}(\{\boldsymbol{\theta}_{i,j}\},\{\mathbf{z}_{i}\},\mathbf{z},\{\mathbf{u}_{i,j}\},\{\mathbf{v}_{i}\}) is defined as
+(6)
+L𝝆\displaystyle L_{\boldsymbol{\rho}}
+=1N​∑i=1M∑j=1Pfi,j​(𝜽i,j)+∑i=1M∑ℓ=1L(λ2​M​‖𝐳iℓ‖F2+𝕀𝒮ℓ​(𝐳iℓ))\displaystyle=\frac{1}{N}\sum_{i=1}^{M}\sum_{j=1}^{P}f_{i,j}(\boldsymbol{\theta}_{i,j})+\sum_{i=1}^{M}\sum_{\ell=1}^{L}\left(\frac{\lambda}{2M}\|\mathbf{z}_{i}^{\ell}\|_{F}^{2}+\mathbb{I}_{\mathcal{S}^{\ell}}(\mathbf{z}_{i}^{\ell})\right)
++∑i=1M∑j=1P∑ℓ=1Lρ1ℓ2‖𝜽i,jℓ−𝐳iℓ+𝐮i,jℓ‖F2\displaystyle+\sum_{i=1}^{M}\sum_{j=1}^{P}\sum_{\ell=1}^{L}\frac{\rho_{1}^{\ell}}{2}\left\|\boldsymbol{\theta}_{i,j}^{\ell}-\mathbf{z}_{i}^{\ell}+\mathbf{u}_{i,j}^{\ell}\right\|_{F}^{2}
++∑i=1M∑ℓ=1Lρ2ℓ2‖𝐳iℓ−𝐳ℓ+𝐯iℓ‖F2,\displaystyle+\sum_{i=1}^{M}\sum_{\ell=1}^{L}\frac{\rho_{2}^{\ell}}{2}\left\|\mathbf{z}_{i}^{\ell}-\mathbf{z}^{\ell}+\mathbf{v}_{i}^{\ell}\right\|_{F}^{2},
+where constant terms involving only the dual variables are omitted for brevity.
+Our proposed H-SADMM algorithm solves this optimization problem by applying Block Coordinate Descent (BCD) to the Augmented Lagrangian (Boyd et al., 2011; Tseng, 2001). Instead of jointly optimizing all variables, the BCD iteratively minimizes LρL_{\rho} with respect to one block of variables
+while holding the others fixed. In the following subsections, we discuss each minimization step.
+3.1. Minimization Step for 𝜽\boldsymbol{\theta}
+The first step of the H-SADMM algorithm involves minimizing (6) with respect to 𝜽i,j\boldsymbol{\theta}_{i,j}, which decomposes into NN independent sub-problems that can be solved in parallel by each accelerator.
+For a specific accelerator jj on node ii at iteration kk, the update rule is given by
+(7)
+𝜽i,jk+1=arg⁡min𝜽⁡(fi,j​(𝜽)+∑ℓ=1Lρ1ℓ2​‖𝜽ℓ−𝐳iℓ,k+𝐮i,jℓ,k‖F2).\boldsymbol{\theta}_{i,j}^{k+1}=\arg\min_{\boldsymbol{\theta}}\left(f_{i,j}(\boldsymbol{\theta})+\sum_{\ell=1}^{L}\frac{\rho_{1}^{\ell}}{2}\left\|\boldsymbol{\theta}^{\ell}-\mathbf{z}_{i}^{\ell,k}+\mathbf{u}_{i,j}^{\ell,k}\right\|_{F}^{2}\right).
+Problem (7) can be interpreted as standard local training with an additional proximal regularization term. The first term, fi,j​(𝜽)f_{i,j}(\boldsymbol{\theta}), drives the parameters to minimize the empirical risk on the local dataset shard. The second term is a quadratic penalty that enforces consistency with the current node-level consensus variable 𝐳ik\mathbf{z}_{i}^{k}, shifted by the accumulated dual residual 𝐮i,jk\mathbf{u}_{i,j}^{k}.
+We approximate the solution of Problem (7) using multiple steps of SGD on the local dataset. Initializing 𝜽i,jk,0=𝜽i,jk\boldsymbol{\theta}_{i,j}^{k,0}=\boldsymbol{\theta}_{i,j}^{k}, we perform EE local epochs, and for each mini-batch ξ\xi the inner update at iteration τ\tau is
+(8)
+𝜽i,jk,τ+1=𝜽i,jk,τ−η⁡(∇fi,j​(𝜽i,jk,τ,ξ)+𝝆1⊙(𝜽i,jk,τ−𝐳ik+𝐮i,jk)),\boldsymbol{\theta}_{i,j}^{k,\tau+1}=\boldsymbol{\theta}_{i,j}^{k,\tau}-\eta\left(\nabla f_{i,j}(\boldsymbol{\theta}_{i,j}^{k,\tau};\xi)+\boldsymbol{\rho}_{1}\odot(\boldsymbol{\theta}_{i,j}^{k,\tau}-\mathbf{z}_{i}^{k}+\mathbf{u}_{i,j}^{k})\right),
+where η\eta is the learning rate, ∇fi,j​(⋅,ξ)\nabla f_{i,j}(\cdot;\xi) is the stochastic gradient of the loss function computed on mini-batch ξ\xi, and ⊙\odot denotes element-wise multiplication broadcasting the layer-wise penalties 𝝆1\boldsymbol{\rho}_{1} across the parameter tensors. After EE epochs, we set 𝜽i,jk+1=𝜽i,jk,τend\boldsymbol{\theta}_{i,j}^{k+1}=\boldsymbol{\theta}_{i,j}^{k,\tau_{\text{end}}}.
+3.2. Minimization Step for 𝐳i\mathbf{z}_{i}
+The second step of the H-SADMM algorithm updates the node-level consensus variables 𝐳i\mathbf{z}_{i}. This step is critical as it enforces the structured sparsity constraints defined in 𝒮ℓ\mathcal{S}^{\ell} before any inter-node communication occurs.
+Because of the quadratic structure of the ℓ2\ell_{2}-regularized objective and the indicator function in (6), the solution of this step can be decoupled into an unconstrained quadratic minimization over 𝐳i\mathbf{z}_{i} followed by a Euclidean projection of 𝐳i\mathbf{z}_{i} onto the sparsity set 𝒮ℓ\mathcal{S}^{\ell}.
+Let γℓ=λM+P​ρ1ℓ+ρ2ℓ\gamma^{\ell}=\frac{\lambda}{M}+P\rho_{1}^{\ell}+\rho_{2}^{\ell} be the normalization factor. The dense candidate solution is given by the weighted average of the local updates and the global consensus
+(9)
+𝐳~iℓ,k+1=1γℓ​[ρ1ℓ​∑j=1P(𝜽i,jℓ,k+1+𝐮i,jℓ,k)+ρ2ℓ​(𝐳ℓ,k−𝐯iℓ,k)].\tilde{\mathbf{z}}_{i}^{\ell,k+1}=\frac{1}{\gamma^{\ell}}\left[\rho_{1}^{\ell}\sum_{j=1}^{P}(\boldsymbol{\theta}_{i,j}^{\ell,k+1}+\mathbf{u}_{i,j}^{\ell,k})+\rho_{2}^{\ell}(\mathbf{z}^{\ell,k}-\mathbf{v}_{i}^{\ell,k})\right].
+Second, we obtain the sparse node-level variable by applying the projection operator Π𝒮ℓ​(⋅)\Pi_{\mathcal{S}^{\ell}}(\cdot):
+(10)
+𝐳iℓ,k+1=Π𝒮ℓ​(𝐳~iℓ,k+1).\mathbf{z}_{i}^{\ell,k+1}=\Pi_{\mathcal{S}^{\ell}}\big(\tilde{\mathbf{z}}_{i}^{\ell,k+1}\big).
+The projection operator Π𝒮ℓ​(𝐗)\Pi_{\mathcal{S}^{\ell}}(\mathbf{X}) finds the tensor in 𝒮ℓ\mathcal{S}^{\ell} closest to 𝐗\mathbf{X} in terms of the Frobenius norm. We compute the closed-form solutions for these projections for each sparsity set, following the methodology in (Zhang et al., 2021b).
+When multiple constraints are enforced simultaneously (e.g., 𝒮ℓ=𝒮fℓ∩𝒮cℓ\mathcal{S}^{\ell}=\mathcal{S}_{f}^{\ell}\cap\mathcal{S}_{c}^{\ell}), the projection Π𝒮ℓ\Pi_{\mathcal{S}^{\ell}} is computed by applying the individual projections sequentially. Since the structural groups (rows vs. columns) are orthogonal in the GEMM representation, the order of projection does not affect the final support set.
+3.3. Minimization Step for Global 𝐳\mathbf{z}
+The third step of the H-SADMM algorithm updates the global consensus variable 𝐳\mathbf{z}. This step enforces consistency across different compute nodes.
+The optimization of the Augmented Lagrangian in Eq. (6) with respect to 𝐳\mathbf{z} reduces to minimizing an unconstrained convex quadratic, whose closed-form solution is given by
+(11)
+𝐳ℓ,k+1=1M​∑i=1M(𝐳iℓ,k+1+𝐯iℓ,k).\mathbf{z}^{\ell,k+1}=\frac{1}{M}\sum_{i=1}^{M}\left(\mathbf{z}_{i}^{\ell,k+1}+\mathbf{v}_{i}^{\ell,k}\right).
+3.4. Dual Variable Updates
+The intra-node dual variables 𝐮i,j\mathbf{u}_{i,j} capturing the mismatch between local accelerators and the node-level consensus, are updated as
+(12)
+𝐮i,jℓ,k+1=𝐮i,jℓ,k+(𝜽i,jℓ,k+1−𝐳iℓ,k+1).\mathbf{u}_{i,j}^{\ell,k+1}=\mathbf{u}_{i,j}^{\ell,k}+\left(\boldsymbol{\theta}_{i,j}^{\ell,k+1}-\mathbf{z}_{i}^{\ell,k+1}\right).
+The inter-node dual variables 𝐯i\mathbf{v}_{i} tracking discrepancies between the node-level and global models, follow
+(13)
+𝐯iℓ,k+1=𝐯iℓ,k+(𝐳iℓ,k+1−𝐳ℓ,k+1).\mathbf{v}_{i}^{\ell,k+1}=\mathbf{v}_{i}^{\ell,k}+\left(\mathbf{z}_{i}^{\ell,k+1}-\mathbf{z}^{\ell,k+1}\right).
+We monitor convergence using layer-wise primal and dual residuals at both hierarchy levels. For intra-node consensus, the primal and dual residuals are 𝐫intra,i,jℓ,k+1=𝜽i,jℓ,k+1−𝐳iℓ,k+1\mathbf{r}_{\text{intra},i,j}^{\ell,k+1}=\boldsymbol{\theta}_{i,j}^{\ell,k+1}-\mathbf{z}_{i}^{\ell,k+1} and 𝐬intra,i,jℓ,k+1=ρ1ℓ​(𝐳iℓ,k+1−𝐳iℓ,k)\mathbf{s}_{\text{intra},i,j}^{\ell,k+1}=\rho_{1}^{\ell}(\mathbf{z}_{i}^{\ell,k+1}-\mathbf{z}_{i}^{\ell,k}), while inter-node consensus uses 𝐫inter,iℓ,k+1=𝐳iℓ,k+1−𝐳ℓ,k+1\mathbf{r}_{\text{inter},i}^{\ell,k+1}=\mathbf{z}_{i}^{\ell,k+1}-\mathbf{z}^{\ell,k+1} and 𝐬inter,iℓ,k+1=ρ2ℓ​(𝐳ℓ,k+1−𝐳ℓ,k)\mathbf{s}_{\text{inter},i}^{\ell,k+1}=\rho_{2}^{\ell}(\mathbf{z}^{\ell,k+1}-\mathbf{z}^{\ell,k}).
+Following standard ADMM practice (Boyd et al., 2011), convergence for layer ℓ\ell is declared once the total primal and dual residual norms fall below the feasibility thresholds ϵpriℓ\epsilon_{\text{pri}}^{\ell} and ϵdualℓ\epsilon_{\text{dual}}^{\ell}, defined using the absolute and relative tolerances described in (Boyd et al., 2011). To balance residual decay, we adopt a layer-wise variant of adaptive penalty tuning introduced in (Boyd et al., 2011). This update is applied independently to ρ1ℓ\rho_{1}^{\ell} and ρ2ℓ\rho_{2}^{\ell}, allowing each layer’s penalties to adjust according to synchronization difficulty.
+4. System Design and Implementation
+In this section, we describe the architecture and implementation of PruneX, guided by three design goals:
+(i) Hierarchy-aware orchestration, where intra-node and inter-node consensus levels align with the physical network hierarchy.
+(ii) Sparsity-enabled bandwidth reduction, in which sparsity masks serve as system primitives that determine communication buffer sizes, ensuring inter-node bandwidth scales with model density rather than total parameter count.
+(iii) Dense-kernel compatibility, achieved by leveraging structured sparsity and avoiding unstructured sparse formats with indexing overhead and relying on optimized dense collectives (e.g., NCCL AllReduce (Hu et al., 2025; NVIDIA Corporation, 2019)).
+Figure 2. PruneX System Architecture. The system design maps the physical cluster topology to a four-layer logical software stack, comprising the Distributed Execution Substrate, Hierarchical State Manager, Pruning Engine, and Orchestration Control Loop.
+4.1. General Architecture
+PruneX is architected as a layered system over a standard deep learning execution substrate (e.g., PyTorch Distributed). We consider a homogeneous cluster environment where each node MM is equipped with an identical number of accelerators PP. This symmetry allows for a static mapping of global ranks to physical resources, simplifying the orchestration of hierarchical collectives. The system is organized into four primary layers as depicted in Figure 2.
+4.1.1. Distributed Execution Substrate
+To address the bandwidth disparity between intra-node interconnects (e.g., NVLink) and inter-node networks (e.g., InfiniBand), PruneX adopts a hierarchical leader-follower AllReduce strategy that aligns the execution flow with the physical cluster topology. Unlike standard flat strategies (e.g., Ring-AllReduce) that treat all processes symmetrically, our approach decouples local synchronization from global consensus.
+Upon initialization, the system performs topology discovery to map global ranks to physical hardware resources. We implement a custom process group management layer over the standard execution backend (e.g., torch.distributed with NCCL). The system automatically assigns roles based on locality. Workers are processes responsible for local SGD updates on individual accelerators. Node Leaders are the processes with local rank zero on each node, which manage the interface between the node’s consensus state and the rest of the cluster (see Figure 2).
+To strictly enforce this separation of concerns, PruneX instantiates two distinct levels of communicators using the new_group API. Intra-node Groups connect all workers within a single node to rapidly synchronize the node-level consensus variables ziz_{i}. Inter-node Groups connect only the node leaders across the cluster-wide fabric. By restricting global membership to leaders, we reduce the number of participants in the inter-node AllReduce phase.
+As it will be explained in Section 4.2, the node leader in PruneX is not merely a passive router but an active pruning gateway. In standard hierarchical implementations, leaders simply aggregate and forward dense tensors (Jia et al., 2018). In PruneX, the leader serves as the integration point for the H-SADMM constraints which enforce the projection operator ΠSl\Pi_{S_{l}} and apply the "physical shrinkage" mechanism (see Section 4.4). This ensures that the data entering the Inter-node Group is already compressed into dense, contiguous buffers of active parameters.
+4.1.2. Hierarchical State Manager
+Layered above the communication substrate, the State Manager maps the mathematical variables of the H-SADMM algorithm directly onto the physical process hierarchy. This component partitions the optimization state space into three distinct tiers with strict storage and update ownership rules.
+First, the Device-Local State—comprising model parameters 𝜽i,j\boldsymbol{\theta}_{i,j} and intra-node dual variables 𝐮i,j\mathbf{u}_{i,j}—resides in high-bandwidth device memory. These tensors are allocated independently on each worker and are updated strictly via parallel local compute kernels, requiring no communication. Second, the Node-Consensus State (𝐳i,𝐯i\mathbf{z}_{i},\mathbf{v}_{i}) represents a logically shared node-level view. While these variables are physically replicated across all workers within node ii to facilitate parallel downstream computation, their consistency is maintained via high-frequency intra-node AllReduce operations. Finally, the Global-Consensus State (𝐳\mathbf{z}) represents the cluster-wide view managed by the Inter-node Group. Node leaders update 𝐳\mathbf{z} via sparsity-aware inter-node aggregation and subsequently propagate the result to followers via intra-node Broadcasts. This strict ownership model establishes a clear data movement contract: only the node-level variables 𝐳i\mathbf{z}_{i} and 𝐯i\mathbf{v}_{i} are candidates for inter-node transmission, and only after being projected onto the low-dimensional sparsity manifolds.
+4.1.3. Pruning and Projection Engine
+This component serves as a middleware layer between the optimization logic and the communication subsystem. Its role is to enforce the structured constraints 𝒮ℓ\mathcal{S}^{\ell} while intercepting the node-consensus state 𝐳i\mathbf{z}_{i} to perform projection (pruning) and to generate the corresponding sparsity masks. In addition, the engine reconfigures inter-node communication buffers by packing only the active tensor slices into dense, contiguous memory blocks before transmission through the network stack. Detailed descriptions of the mask synchronization and shrinkage procedures are provided in Section 4.3 and Section 4.4, respectively.
+4.1.4. Orchestration Control Loop
+The top-level controller manages the execution flow of H-SADMM, coordinating the bottom-up propagation of updates (Local Training →\to Node Aggregation →\to Mask Generation →\to Global Aggregation) and the top-down Broadcast of global consensus. Detailed descriptions of the system mapping are provided in Section 4.2. This layered architecture explicitly separates compute-intensive local training from latency-sensitive consensus protocols, enabling efficient scaling by leveraging the bandwidth hierarchy of the underlying physical cluster.
+4.1.5. Extensibility to Deeper Hierarchies
+While the current implementation targets a two-tier hierarchy (node and cluster), the process model is designed to generalize to deeper hierarchies topologies, such as rack-scale aggregations. In such configurations, the system can introduce intermediate consensus variables (e.g., 𝐳rack\mathbf{z}_{\text{rack}}) and corresponding process groups. The modular separation between process group management and the optimization state ensures that such extensions require no fundamental redesign of the core pruning or communication logic.
+Figure 3. Runtime Execution Timeline. The schedule illustrates the overlapping of high-bandwidth intra-node synchronization (AllReduce and Broadcast) with local computation, while latency-sensitive inter-node communication is isolated to the node leaders.
+4.2. Runtime Execution Flow
+The PruneX runtime serializes the mathematical dependencies of the H-SADMM algorithm into an execution sequence consisting of five distinct phases detailed in Algorithm 1. Figure 3 provides a visual timeline of this execution flow.
+Algorithm 1 PruneX H-SADMM Algorithm
+1:
+Dataset shards 𝒟i,j\mathcal{D}_{i,j}, Sparsity Constraints 𝒮\mathcal{S}, Process Groups 𝒢intra,𝒢inter\mathcal{G}_{\text{intra}},\mathcal{G}_{\text{inter}}
+2:
+Hyperparameters: ρ1,ρ2\rho_{1},\rho_{2}, Freeze Epoch TfreezeT_{\text{freeze}}
+3:
+Initialize: 𝜽i,j,𝐳i,𝐳←Random/Pre-trained\boldsymbol{\theta}_{i,j},\mathbf{z}_{i},\mathbf{z}\leftarrow\text{Random/Pre-trained}; 𝐮i,j,𝐯i←𝟎\mathbf{u}_{i,j},\mathbf{v}_{i}\leftarrow\mathbf{0}; 𝐦global←𝟏\mathbf{m}_{\text{global}}\leftarrow\mathbf{1}
+4:
+for iteration k=1k=1 to KmaxK_{\text{max}} do
+5:
+// Phase 1: Local Computation (Parallel on all Accelerators)
+6:
+𝜽i,jk+1←SGD​(∇fi,j,𝜽i,jk,𝐳ik,𝐮i,jk)\boldsymbol{\theta}_{i,j}^{k+1}\leftarrow\text{SGD}(\nabla f_{i,j},\boldsymbol{\theta}_{i,j}^{k},\mathbf{z}_{i}^{k},\mathbf{u}_{i,j}^{k}) ⊳\triangleright Local Training
+7:
+// Phase 2: Intra-node Consensus (High-Bandwidth) —
+8:
+𝐛𝐮𝐟←𝜽i,jk+1+𝐮i,jk\mathbf{buf}\leftarrow\boldsymbol{\theta}_{i,j}^{k+1}+\mathbf{u}_{i,j}^{k}
+9:
+𝐳¯i←AllReduce​(𝐛𝐮𝐟,Sum,𝒢intra)\bar{\mathbf{z}}_{i}\leftarrow\textsc{AllReduce}(\mathbf{buf},\textsc{Sum},\mathcal{G}_{\text{intra}}) ⊳\triangleright Compute dense node candidate
+10:
+𝐳~i←UpdateIntra​(𝐳¯i,𝐳,𝐯i)\tilde{\mathbf{z}}_{i}\leftarrow\textsc{UpdateIntra}(\bar{\mathbf{z}}_{i},\mathbf{z},\mathbf{v}_{i}) ⊳\triangleright Eq. (9)
+11:
+// Phase 3: Node Projection & Mask Generation
+12:
+if k>Tfreezek>T_{\text{freeze}} then
+13:
+𝐳ik+1←𝐳~i⊙𝐦global\mathbf{z}_{i}^{k+1}\leftarrow\tilde{\mathbf{z}}_{i}\odot\mathbf{m}_{\text{global}} ⊳\triangleright Retraining: Apply frozen static mask
+14:
+else
+15:
+𝐳ik+1←Π𝒮​(𝐳~i)\mathbf{z}_{i}^{k+1}\leftarrow\Pi_{\mathcal{S}}(\tilde{\mathbf{z}}_{i}) ⊳\triangleright Dynamic: Project onto sparsity set
+16:
+𝐦i←ℳ⁡(𝐳ik+1)\mathbf{m}_{i}\leftarrow\mathcal{M}(\mathbf{z}_{i}^{k+1})
+17:
+// Phase 4: Inter-node Consensus (Leader-Only, Low-Bandwidth)
+18:
+if IsLeader(r​a​n​k)(rank) then
+19:
+if k≤Tfreezek\leq T_{\text{freeze}} then
+20:
+𝐦global←AllReduce​(𝐦i,BitwiseOr,𝒢inter)\mathbf{m}_{\text{global}}\leftarrow\textsc{AllReduce}(\mathbf{m}_{i},\textsc{BitwiseOr},\mathcal{G}_{\text{inter}}) ⊳\triangleright Sync masks
+21:
+𝐜dense←𝐳ik+1+𝐯ik\mathbf{c}_{\text{dense}}\leftarrow\mathbf{z}_{i}^{k+1}+\mathbf{v}_{i}^{k}
+22:
+𝐜shrunk←Compress​(𝐜dense,𝐦global)\mathbf{c}_{\text{shrunk}}\leftarrow\text{Compress}(\mathbf{c}_{\text{dense}},\mathbf{m}_{\text{global}}) ⊳\triangleright Physically remove pruned params
+23:
+𝐳^←AllReduce​(𝐜shrunk,Avg,𝒢inter)\hat{\mathbf{z}}\leftarrow\textsc{AllReduce}(\mathbf{c}_{\text{shrunk}},\textsc{Avg},\mathcal{G}_{\text{inter}}) ⊳\triangleright Dense collective on small buffer
+24:
+𝐳k+1←Decompress​(𝐳^,𝐦global)\mathbf{z}^{k+1}\leftarrow\text{Decompress}(\hat{\mathbf{z}},\mathbf{m}_{\text{global}}) ⊳\triangleright Restore tensor shape with zeros
+25:
+𝐯ik+1←𝐯ik+(𝐳ik+1−𝐳k+1)\mathbf{v}_{i}^{k+1}\leftarrow\mathbf{v}_{i}^{k}+(\mathbf{z}_{i}^{k+1}-\mathbf{z}^{k+1}) ⊳\triangleright Update inter-node dual variables
+26:
+tsync←kt_{\text{sync}}\leftarrow k
+27:
+Broadcast 𝐳k+1\mathbf{z}^{k+1} to 𝒢intra\mathcal{G}_{\text{intra}} ⊳\triangleright Propagate global view to workers
+28:
+// Phase 5: Dual Update & Convergence Check
+29:
+𝐮i,jk+1←𝐮i,jk+(𝜽i,jk+1−𝐳ik+1)\mathbf{u}_{i,j}^{k+1}\leftarrow\mathbf{u}_{i,j}^{k}+(\boldsymbol{\theta}_{i,j}^{k+1}-\mathbf{z}_{i}^{k+1}) ⊳\triangleright Update intra-node dual variables
+30:
+Rpri,Rdual←ComputeGlobalResiduals​(…)R_{\text{pri}},R_{\text{dual}}\leftarrow\text{ComputeGlobalResiduals}(\dots)
+31:
+if Rpri<ϵpriR_{\text{pri}}<\epsilon^{\text{pri}} and Rdual<ϵdualR_{\text{dual}}<\epsilon^{\text{dual}} then
+32:
+Break ⊳\triangleright Convergence achieved
+33:
+Update ρ1,ρ2\rho_{1},\rho_{2} ⊳\triangleright Adaptive penalty tuning
+The iteration starts with the Local Computation Phase, which corresponds to the minimization of 𝜽i,j\boldsymbol{\theta}_{i,j}. In this stage, each worker independently executes a fixed number of SGD epochs on its local data shard (line 6). The standard loss function is augmented on-the-fly with the quadratic penalty term ρ1ℓ2​‖𝜽i,jℓ−𝐳iℓ,k+𝐮i,jℓ,k‖F2\frac{\rho_{1}^{\ell}}{2}\|\boldsymbol{\theta}_{i,j}^{\ell}-\mathbf{z}_{i}^{\ell,k}+\mathbf{u}_{i,j}^{\ell,k}\|_{F}^{2}. This phase utilizes the full computational throughput of the accelerators and requires no communication.
+Upon completion of local updates, the system transitions to the Intra-node Consensus Phase. This phase resolves the dense node-level candidate 𝐳~i\tilde{\mathbf{z}}_{i} required for the projection step. Each worker constructs a temporary buffer (line 8) combining its local parameters and intra-node duals, 𝜽i,j+𝐮i,j\boldsymbol{\theta}_{i,j}+\mathbf{u}_{i,j}, and participates in an AllReduce sum operation over the high-bandwidth Intra-node Group (line 9). Because this operation occurs over fast interconnects, it is latency-bound rather than bandwidth-bound, incurring minimal synchronization overhead.
+The third stage is the Node-level Projection and Mask Synchronization Phase. Unlike standard data-parallel training which would immediately aggregate dense gradients globally, PruneX enforces a projection barrier (line 15). Each worker uses the aggregated dense candidate to compute the updated node-consensus variable 𝐳i\mathbf{z}_{i} by applying the projection operator Π𝒮ℓ\Pi_{\mathcal{S}^{\ell}}. This derives the binary sparsity masks that define the active structural support (line 16). To ensure a consistent global topology for the subsequent aggregation, these local masks are synchronized across the cluster via bit-wise operations (line 20); the detailed procedure for this mask synchronization step is described in Section 4.3. The outcome is a unified global mask for each layer, agreed upon by all leaders, which dictates the shape of the tensors to be exchanged.
+The fourth phase, Inter-node Consensus and Hierarchical Communication, addresses the system’s primary bandwidth bottleneck. Node leaders construct the inter-node buffers by combining the projected node-consensus variables with the inter-node duals, 𝐳i+𝐯i\mathbf{z}_{i}+\mathbf{v}_{i}. Crucially, before entering the network stack, leaders apply the global masks to physically compact these tensors, discarding pruned elements (line 22); the detailed procedure for this tensor shrinkage step is described in Section 4.4. The leaders then execute the global AllReduce over the Inter-node Group using these shrunk buffers (line 23). The resulting compact global consensus 𝐳\mathbf{z} is then broadcast top-down from leaders to workers within each node, where it is scattered back into the full tensor shape for the next iteration (lines 24 and 27).
+The iteration concludes with the Dual Update and Residual Computation Phase. This memory-bound stage updates the state variables to prepare for the next cycle. Device-level dual variables 𝐮i,j\mathbf{u}_{i,j} are updated based on the divergence between local parameters and the node consensus, while node-level dual variables 𝐯i\mathbf{v}_{i} track the drift between the node and global consensus. Concurrently, the system computes the distributed primal and dual residual norms to drive the adaptive penalty tuning logic.
+4.3. Bitwise Mask Synchronization
+Following the node-level projection phase, individual nodes may arrive at divergent sparsity patterns due to variations in local data distributions and learning dynamics. To enable the subsequent dense inter-node aggregation, the system must reconcile these local views into a single, consistent global topology. This is achieved through a specialized synchronization protocol that generates the global binary mask 𝐦ℓ\mathbf{m}^{\ell} from the set of local node masks {𝐦iℓ}i=1M\{\mathbf{m}_{i}^{\ell}\}_{i=1}^{M}.
+The synchronization proceeds in two steps designed to be robust and bandwidth-efficient. First, the boolean mask tensors are derived from the projection operator. Second, the system invokes a global AllReduce with a logical OR operator across the cluster. This operation effectively computes the logical union of all local masks:
+(14)
+𝐦ℓ=⋁i=1M𝐦iℓ.\mathbf{m}^{\ell}=\bigvee_{i=1}^{M}\mathbf{m}_{i}^{\ell}.
+Finally, this unified mask is stored in the hierarchical state manager to guide the subsequent communication and optimization steps.
+Figure 4. Physical Shrinkage and Recovery Pipeline. The mechanism transforms sparse tensors into compact dense buffers using global masks, executes the inter-node AllReduce on reduced payloads, and restores the full tensor shape via zero-filling for subsequent local training.
+4.4. Physical Shrinkage and Recovery Mechanism
+The key advantage of PruneX for satisfying goal (ii) (Sparsity-Enabled Bandwidth Reduction) is the physical shrinkage of inter-node communication buffers. While standard sparse communication methods often rely on transmitting indices alongside values (e.g., COO format), which incurs significant metadata overhead and processing latency, our approach leverages the globally synchronized masks to restructure tensors into dense, contiguous blocks prior to transmission. The complete pipeline for this physical shrinkage and subsequent shape recovery is illustrated in Figure 4.
+4.4.1. Tensor Shrinkage
+Shrinkage is carried out at the node leaders immediately before the inter-node consensus step. For each layer ℓ\ell, the leader first forms the pre-transmission buffer by combining the projected node-level consensus tensor and the inter-node dual variable, i.e., 𝐜iℓ=𝐳iℓ+𝐯iℓ\mathbf{c}_{i}^{\ell}=\mathbf{z}_{i}^{\ell}+\mathbf{v}_{i}^{\ell}. For convolutional layers, 𝐜iℓ\mathbf{c}_{i}^{\ell} is a four-dimensional tensor of shape (Coutℓ×Cinℓ×KH×KW)(C_{\text{out}}^{\ell}\times C_{\text{in}}^{\ell}\times K_{H}\times K_{W}), and the system uses the globally synchronized mask 𝐦ℓ\mathbf{m}^{\ell} to determine which structured slices remain active and are therefore worth communicating. Concretely, the implementation derives two one-dimensional index sets from the mask: an output-filter set 𝒦outℓ\mathcal{K}_{\text{out}}^{\ell} containing those filters for which at least one masked entry is active, and an input-channel set 𝒦inℓ\mathcal{K}_{\text{in}}^{\ell} containing those channels for which at least one masked entry is active. In code, these sets are obtained by boolean reductions (any) over the spatial dimensions (and the complementary channel/filter dimension) followed by extraction of the nonzero entries; these are standard PyTorch tensor operations and run on the GPU whenever the mask and buffers reside on CUDA.
+Once 𝒦outℓ\mathcal{K}_{\text{out}}^{\ell} and 𝒦inℓ\mathcal{K}_{\text{in}}^{\ell} are computed, the leader physically packs a dense compact tensor by slicing the original 4D buffer along the kept output and input dimensions, producing
+(15)
+𝐜^iℓ=𝐜iℓ[𝒦outℓ,𝒦inℓ,:,:],\hat{\mathbf{c}}_{i}^{\ell}\;=\;\mathbf{c}_{i}^{\ell}\big[\mathcal{K}_{\text{out}}^{\ell},\mathcal{K}_{\text{in}}^{\ell},:,:\big],
+with shape (|𝒦outℓ|×|𝒦inℓ|×KH×KW)(|\mathcal{K}_{\text{out}}^{\ell}|\times|\mathcal{K}_{\text{in}}^{\ell}|\times K_{H}\times K_{W}). The implementation realizes this packing using PyTorch advanced indexing and then materializes the result into contiguous memory (via a .contiguous() call). This packing step is inherently memory-bandwidth bound because it gathers and copies selected structured slices into a new compact buffer; however, it is still beneficial because it produces a contiguous dense tensor that can be communicated using optimized dense collectives.
+Dense collectives require shape agreement across all participants, and the system enforces this by ensuring that 𝐦ℓ\mathbf{m}^{\ell} is synchronized globally before shrinkage as described in Section 4.4. As a result, all leaders compute identical 𝒦outℓ\mathcal{K}_{\text{out}}^{\ell} and 𝒦inℓ\mathcal{K}_{\text{in}}^{\ell} and therefore produce compacted tensors of identical shapes for each layer.
+4.4.2. Compacted Global Aggregation
+When an inter-node synchronization is scheduled, the leaders execute the inter-node consensus directly on the compact buffers produced by the shrinkage operator. In the implementation, this step is realized using a standard dense AllReduce over the inter-node leader group followed by a division by the number of participating leaders.
+To improve the communication efficiency, we implement a bucketed AllReduce strategy inspired by PyTorch Distributed’s gradient bucketing design (Li et al., 2020). Specifically, compact payloads are coalesced into contiguous communication buffers of approximately 32MB before the collective operation is invoked, as illustrated by the equally spaced rectangles in Figure 4. This synchronization strategy amortizes per-call latency and kernel-launch overheads over larger messages, thereby increasing the effective bandwidth utilization of the inter-node fabric and reducing tail latency effects caused by numerous small layer-wise collectives (Li et al., 2020).
+4.4.3. Recovery and Consistency
+After the inter-node AllReduce completes on the compact buffers, each leader obtains the compact consensus tensor 𝐳^ℓ\hat{\mathbf{z}}^{\ell} for each convolutional layer. To restore the original tensor layout required by subsequent local computation, the system expands 𝐳^ℓ\hat{\mathbf{z}}^{\ell} back to the full convolution shape using the cached index mappings 𝒦outℓ\mathcal{K}_{\text{out}}^{\ell} and 𝒦inℓ\mathcal{K}_{\text{in}}^{\ell} computed during shrinkage. The recovery operator allocates a zero-initialized tensor 𝐳ℓ\mathbf{z}^{\ell} of the original size (Coutℓ×Cinℓ×KH×KW)(C_{\text{out}}^{\ell}\times C_{\text{in}}^{\ell}\times K_{H}\times K_{W}) and scatters the compact values into the coordinates determined by the Cartesian product of the kept output and input indices, leaving all other entries exactly zero.
+Equivalently, for any (o,c,h,w)(o,c,h,w),
+𝐳ℓ​[o,c,h,w]={𝐳^ℓ​[p,q,h,w]if ​o=𝒦outℓ​[p]​and​c=𝒦inℓ​[q],0otherwise.\mathbf{z}^{\ell}[o,c,h,w]\;=\;\begin{cases}\hat{\mathbf{z}}^{\ell}[p,q,h,w]&\text{if }o=\mathcal{K}_{\text{out}}^{\ell}[p]\ \text{and}\ c=\mathcal{K}_{\text{in}}^{\ell}[q],\\
+0&\text{otherwise}.\end{cases}
+In the implementation, this zero-fill expansion is performed without explicit Python loops by using a vectorized indexed scatter (PyTorch’s index_put_) into the zero-filled destination tensor, and it executes on the same device as the tensors (GPU if available).
+Because the mask is globally synchronized, all leaders and followers share identical index sets, so the recovered full-sized tensors are shape-consistent and semantically identical across nodes.
+4.5. Mask Freezing and Retraining Phase
+To ensure convergence to a high-accuracy solution, PruneX transitions from dynamic structure discovery to static fine-tuning. As the H-SADMM penalty parameters increase and optimization proceeds, the sparsity patterns naturally stabilize; empirically, mask drift converges to zero within the first 5–15 iterations (see Figure 6). Leveraging this behavior, the system activates the Mask Freezing Protocol once topological stability is detected or when a predefined epoch TfreezeT_{\text{freeze}} is reached. At this stage, the global masks {𝐦ℓ}\{\mathbf{m}^{\ell}\} are fixed, effectively locking the model’s structural support for the remainder of training.
+The projection operator Π𝒮ℓ\Pi_{\mathcal{S}^{\ell}} is replaced by a low-cost element-wise application of the cached static masks. Consequently, the shapes of the compacted inter-node tensors 𝐜^iℓ\hat{\mathbf{c}}_{i}^{\ell} become invariant, enabling One-Shot Buffer Allocation where communication buffers are pre-allocated once and reused. This eliminates the overhead of dynamic shape inference and memory re-allocation, reducing the optimization problem to standard distributed training on a fixed sparse manifold.
+5. Evaluation
+In this section, we present an empirical evaluation of PruneX using the Puhti supercomputer at CSC – IT Center for Science (Finland) (CSC – IT Center for Science, 2025). Our goal is to assess the practical effectiveness of the proposed system under realistic distributed training conditions. To this end, we analyze PruneX along multiple complementary dimensions, including end-to-end training throughput, communication efficiency across the network hierarchy, scalability with increasing numbers of GPUs, and the convergence behavior of the underlying optimization algorithm. Together, these experiments are designed to provide a comprehensive view of both the system-level and algorithmic benefits of PruneX in large-scale distributed settings.
+5.1. Evaluation Methodology
+5.1.1. Software specifications
+We implemented PruneX using PyTorch (v2.9.1) as the primary deep learning framework (Paszke et al., 2019). The distributed control plane is built on top of the torch.distributed package (included in PyTorch 2.9.1), leveraging the NVIDIA NCCL backend (v2.25.1) for high-performance collective communication on CUDA-enabled GPUs (CUDA 12.8). To support the hierarchical process groups described in Section 4.1, we utilize PyTorch’s new_group API to instantiate separate communicators for intra-node and inter-node traffic.
+5.1.2. Hardware specifications
+We evaluate PruneX using the Puhti supercomputer, specifically its Puhti-AI partition comprising 80 GPU nodes. Each node is equipped with four NVIDIA Volta V100 GPUs (Choquette and Gandhi, 2020) (32,GB memory each), connected via NVLink intra-node interconnects. The nodes are interconnected via a low-latency Mellanox HDR InfiniBand fabric, providing 100 Gbps bandwidth per link. Each node is powered by two Intel Xeon Gold 6230 (Cascade Lake) CPUs with 20 cores per socket.
+The experiments are conducted on a configuration of 16 nodes, utilizing a total of 64 GPUs (1616 nodes ×\times 44 GPUs/node), unless otherwise specified.
+5.1.3. Datasets
+For our distributed training workloads, we use the CIFAR-10 dataset (Krizhevsky et al., 2009) and train three deep residual network architectures: ResNet-152, ResNet-18 (He et al., 2016), and WideResNet-50-2 (Zagoruyko and Komodakis, 2016) (see Table 2). ResNet-152 serves as our primary benchmark for scalability and communication analysis due to its significant depth and parameter count.
+Table 2. Evaluated Model Architectures.
+CNN Architecture
+Number of Layers
+Number of Parameters
+GFLOPs
+ResNet-18
+18
+∼\sim11 M
+1.8
+WideResNet-50-2
+50
+∼\sim69 M
+11.4
+ResNet-152
+152
+∼\sim60 M
+11.3
+5.1.4. Baselines
+To evaluate the performance of PruneX, we compare it against two distinct baselines representing the state-of-the-art in distributed training:
+•
+PyTorch DDP (Dense Baseline): We use the standard Pytorch DistributedDataParallel (DDP) module as the primary baseline for throughput and accuracy (Li et al., 2020). DDP performs dense synchronous SGD, aggregating full-precision gradients across all workers at every iteration using a ring-AllReduce algorithm.
+•
+Top-K SGD (Gradient Compression Baseline): To benchmark against prior work, we implement a distributed Top-KK gradient compression baseline (Lin et al., 2017). We configure the sparsification rate to 0.010.01, ensuring that each worker transmits strictly the top 1%1\% of gradient entries by magnitude per layer, while maintaining all other hyperparameters consistent with the dense DDP baseline.
+•
+PruneX (AR): To isolate the performance gains attributable to our system architecture, we evaluate an ablation of PruneX that implements the flat consensus structure depicted in 1(b). In this configuration, all workers communicate directly with the global variable, bypassing the leader-follower hierarchy. Consequently, this baseline does not benefit from the sparsity-enabled buffer shrinkage or the hierarchical bandwidth optimization, serving as a direct reference to quantify the utility of our hierarchy-aware design
+5.1.5. Hyperparameter Tuning and Reproducibility
+We report the key hyperparameters and tuning choices used to perform the experiments. Unless stated otherwise, our experiments use a batch size of 128128 per GPU and SGD with learning rate 10−310^{-3}, momentum 0.90.9 and weight decay 10−410^{-4}. For H-SADMM, we perform up to 60 outer iterations depending on convergence, with 5–10 inner (local) training epochs per iteration, which is typically sufficient for convergence. We initialize the intra-node and inter-node penalty parameters to ρ1=1.5×10−3\rho_{1}=1.5\times 10^{-3} and ρ2=1.5×10−4\rho_{2}=1.5\times 10^{-4}, and cap them at ρ1max=10.0\rho_{1}^{\max}=10.0 and ρ2max=10.0\rho_{2}^{\max}=10.0. Structured sparsity is applied only to convolutional layers: in the primary configuration we use channel pruning with keep rate 0.50.5 (i.e., 50%50\% channel density), while the implementation also supports filter pruning as well as composing multiple sparsity operators (e.g., filter and channel jointly) by intersecting their masks.
+5.2. End-to-End Training Efficiency
+The ultimate metric for system performance is the time-to-accuracy which is the wall-clock time required to train a model to a target validation accuracy. We evaluate this holistic metric in Figure 5, comparing PruneX against the DDP and Top-K baselines on the ResNet-152 workload.
+5.2.1. Time-to-Accuracy
+Figure 5(a) plots the test accuracy against cumulative training time. The standard DDP baseline exhibits a robust initial learning curve but is constrained by the high communication overhead of synchronizing the dense 60 M parameters of ResNet-152, reaching only ∼65%{\sim}65\% accuracy within the 14-minute window. The Top-K baseline, while communicating less data, suffers from the noise induced by gradient sparsification and error accumulation, resulting in significantly slower convergence and lower final accuracy (∼50%{\sim}50\%).
+In contrast, PruneX demonstrates superior efficiency. Although it incurs a slight initial overhead due to the auxiliary variable initialization and the warm-up of the ADMM penalties, it rapidly surpasses the baselines. PruneX crosses the 70%70\% accuracy threshold in approximately 8 minutes, a target that the DDP baseline fails to reach within the allocated time budget. This result confirms that the computational cost of the local projection (Π𝒮ℓ\Pi_{\mathcal{S}^{\ell}}) and mask synchronization is negligible compared to the time saved by reducing inter-node data transfer.
+Figure 5. End-to-End Training Efficiency on ResNet-152. (a) PruneX (Green) reaches the 70% target accuracy faster than DDP (Blue) and Top-K (Pink), validating that algorithmic overhead is outweighed by communication gains. (b) Accuracy vs. Inter-node Communication Volume demonstrates that PruneX achieves high accuracy with a fraction of the data transfer required by dense training.
+5.2.2. Sample Efficiency per Byte
+To isolate the bandwidth efficiency from computational throughput, Figure 5(b) visualizes the test accuracy as a function of the inter-node cumulative communication volume (in GB).
+The dense DDP baseline accumulates over 60 GB of traffic to reach its peak accuracy. PruneX, however, exhibits a strictly steeper ascent, reaching the 70%70\% accuracy target with significantly less cumulative data transfer. This metric effectively represents the ‘accuracy per byte’ efficiency of the system, proving that the structured sparsity filters out redundant parameters before they consume network resources.
+5.3. Communication Efficiency Analysis
+We evaluate the ability of PruneX to reduce network utilization and hide communication latency during training, which directly addresses design goals (i) and (ii).
+5.3.1. Bandwidth Reduction via Physical Shrinkage
+Figure 6 quantifies the impact of the physical shrinkage mechanism on the total data volume exchanged over the inter-node fabric. Figure 6(a) tracks the message size per iteration for ResNet-152. Initially, the compressed size mirrors the original dense size (∼220{\sim}220 MB) as the sparsity masks are initialized to all-ones. As the H-SADMM penalties increase and the projection operator Π𝒮ℓ\Pi_{\mathcal{S}^{\ell}} begins pruning filters, the compressed payload size drops precipitously, stabilizing at approximately 40%40\% of the original volume.
+Figure 6(b) aggregates this reduction over the full training trajectory across three ResNet architectures. The system demonstrates consistent savings across model sizes: ResNet-18 communication volume drops from 2.53 GB to 1.01 GB, while the larger WideResNet-50-2 decreases from 14.88 GB to 5.97 GB. Similarly, for ResNet-152, PruneX reduces the total inter-node traffic from 13.00 GB (Dense DDP) to 5.21 GB. This corresponds to a consistent ∼60%{\sim}60\% reduction in communication volume across all evaluated models.
+Figure 6. Data Volume Analysis on ResNet-152, ResNet18, and WideResNet-50-2 on 64 GPUs. (a) The compressed message size per H-SADMM iteration (ResNet-152). (b) Total communication volume reduction.
+5.3.2. Latency Hiding via Hierarchical Consensus
+We next analyze how this volume reduction translates to wall-clock time. Figure 7 compares the per-iteration communication latency of PruneX against PyTorch DDP. The dense baseline exhibits a constant latency of approximately 0.500.50s per iteration. In contrast, the hierarchical configuration of PruneX achieves a communication latency of roughly 0.100.10s, representing a 5×5\times speedup in the synchronization phase.
+Crucially, the ’PruneX (AR)’ baseline suffers from high variance and latency spikes, confirming that since flat consensus enforces dense synchronization, our hierarchy-aware orchestration is the essential prerequisite for enabling the physical buffer shrinkage that drives communication efficiency.
+Figure 7. Per-Iteration Communication Latency. Comparison of communication latency per iteration, highlighting the speedup of the hierarchical PruneX configuration (blue) against DDP (red) and flat PruneX AllReduce baseline (yellow).
+5.3.3. Breakdown of Hierarchical Latency
+To verify the hierarchy-aware orchestration, we decompose the communication time in Figure 8, averaged across all 64 GPUs.
+The breakdown reveals that the Inter-node AllReduce (cyan) dominates the latency budget, accounting for 68.4%68.4\% of the total communication time.
+The Intra-node AllReduce (purple) and Broadcast (orange) operations, which leverage high-bandwidth NVLink interconnects, consume 17.8%17.8\% and 13.8%13.8\% respectively.
+This distribution empirically validates the design motivation behind PruneX.
+Since the inter-node step constitutes the primary system bottleneck due to slower physical interconnects, applying aggressive compression specifically to this stage allows PruneX to improve performance gains where they are most needed, rather than optimizing the already-fast local communication.
+Figure 8. Breakdown of Communication Latency. Decomposition of communication time averaged across 64 GPUs, revealing that Inter-node AllReduce dominates the latency budget (68.4%), validating the design choice to target inter-node traffic for compression.
+5.4. Scalability Analysis
+To verify that the communication gains translate into actual system scaling, we conducted a strong scaling analysis by increasing the resource count from 8 GPUs (2 nodes) to 64 GPUs (16 nodes).
+Figure 9 presents the speedup and parallel efficiency relative to the 8-GPU baseline. PruneX (Hierarchical) demonstrates superior scalability, achieving a 6.75×6.75\times speedup on 64 GPUs, corresponding to a parallel efficiency of 84.4%84.4\%. In comparison, the standard dense DDP baseline achieves only 5.81×5.81\times speedup (72.7%72.7\% efficiency), as the dense gradient synchronization becomes a bottleneck on the inter-node links.
+Similarly, the Top-K baseline saturates at 3.71×3.71\times speedup, likely due to the computational overhead of sorting and the non-contiguous memory access patterns required for gradient sparsification.
+Figure 9. Strong Scaling Analysis. (a) Speedup and (b) Parallel Efficiency relative to an 8-GPU baseline, showing PruneX (Hierarchical) achieving 6.75x speedup on 64 GPUs and outperforming DDP and Top-K baselines.
+5.5. Algorithmic Convergence and Stability
+A critical requirement for distributed ADMM is ensuring that the decoupled sub-problems actually converge to a consensus solution. We validate this by empirical analysis of the trajectory of the primal residuals, which measure the violation of the consensus constraints 𝜽i,j=𝐳i\boldsymbol{\theta}_{i,j}=\mathbf{z}_{i} (intra-node) and 𝐳i=𝐳\mathbf{z}_{i}=\mathbf{z} (inter-node).
+5.5.1. Consensus Stability Across Ranks
+Figure 10 visualizes the primal residuals for individual ranks during the training of ResNet-152. Figure 10(a) and (b) show the intra-node residuals ‖𝐫intra‖F\|\mathbf{r}_{\text{intra}}\|_{F} for the fully connected (fc) and convolutional (L2.5.C2) layers, respectively. We observe a consistent monotonic decay across all ranks (0–7), driving the residuals from an initial magnitude of 10010^{0} down to 10−210^{-2}. This confirms that the local SGD updates on individual GPUs are successfully being pulled toward their respective node-level means by the penalty term ρ1ℓ\rho_{1}^{\ell}.
+Similarly, Figure 10(c) and (d) depict the inter-node residuals ‖𝐫inter‖F\|\mathbf{r}_{\text{inter}}\|_{F}. This indicates that the node leaders are effectively synchronizing the global state 𝐳\mathbf{z}, and the system is converging to a valid global model where 𝐳i≈𝐳\mathbf{z}_{i}\approx\mathbf{z} for all nodes.
+(a) Intra-node Primal Residuals
+(b) Inter-node Primal Residuals
+Figure 10. Rank-wise Residual Convergence. Trajectories of (a) intra-node and (b) inter-node primal residuals for fully connected and convolutional layers. The consistent monotonic decay across all individual ranks demonstrates consistent decay and successful consensus across all individual ranks.
+5.5.2. Layer-wise Convergence Dynamics
+Deep networks exhibit significant heterogeneity in parameter distributions across layers. Figure 11 plots the total primal residuals for the top-5 layers of ResNet-152. The fully connected layer (fc) exhibits a sharp initial drop, reflecting its dense connectivity and rapid adaptation. In contrast, the convolutional layers (e.g., L2.5.C2) show more gradual convergence profiles.
+This disparity provides strong empirical justification for our layer-wise adaptive penalty tuning strategy. A single global penalty ρ\rho would likely be too aggressive for the sensitive convolutional layers or too lax for the robust FC layers. By adapting ρℓ\rho^{\ell} independently, PruneX ensures that all layers converge synchronously, maintaining stability throughout the optimization process.
+Figure 11. Layer-wise Primal Residuals. The distinct convergence rates of fully connected (blue) vs. convolutional layers (others) validate the necessity of the layer-wise adaptive penalty mechanism.
+5.6. Sparsity-Accuracy Trade-off
+Finally, we evaluate the quality of the compressed models produced by the H-SADMM algorithm. A central premise of PruneX is that deep networks possess significant redundancy, allowing for aggressive structured pruning without compromising representational power.
+5.6.1. Pareto Frontier Analysis
+Figure 12 depicts the Pareto frontier of test accuracy versus pruning ratio for three architectures on CIFAR-10. We observe a strong, but not uniform, resilience to channel pruning across all models. ResNet-152 retains a test accuracy of 81.39%81.39\% at 50%50\% pruning, corresponding to a drop of approximately 4.64.6 percentage points from the unpruned baseline (85.96%85.96\%). Accuracy degradation becomes noticeable at moderate pruning levels: the drop exceeds 1%1\% by 20%20\% pruning and reaches about 3.83.8 points at 40%40\% pruning. While pruning up to 50%50\% still preserves reasonably high performance, this regime cannot be considered strictly lossless. Importantly, the exact accuracy–sparsity trade-off depends on several factors, including hyperparameter tuning, optimizer choice, and the specific pruning criterion. Moreover, alternative strategies such as progressive or iterative pruning, longer fine-tuning, or combining pruning with complementary compression techniques could further mitigate accuracy loss and potentially improve performance at comparable sparsity levels. Similar qualitative trends are observed other models, though with different sensitivity profiles, confirming that the H-SADMM formulation exhibits consistent behavior across architectures.
+Figure 12. Sparsity-Accuracy trade-off. ResNet-152 maintains robust accuracy (82.8%82.8\%) even at 50%50\% structured (channel) sparsity. The swift drop-off only occurs in the hyper-sparse regime (>70%>70\%), demonstrating the effectiveness of the H-SADMM projection in preserving critical features.
+5.6.2. Visualization of Structured Support
+To confirm that the imposed sparsity is indeed structured Figure 13 visualizes the sparsity pattern for four representative convolutional layers of ResNet-152 at 75%75\% sparsity.
+Unlike unstructured magnitude pruning, our masks exhibit distinct vertical and horizontal striations. A solid vertical white stripe corresponds to a completely pruned input channel (𝒮c\mathcal{S}_{c}), while a horizontal stripe corresponds to a pruned output filter (𝒮f\mathcal{S}_{f}). This block-wise structure is what enables PruneX to physically slice the tensors into smaller dense blocks (𝐜^\hat{\mathbf{c}}) for efficient inter-node transmission, validating the end-to-end co-design of the optimization algorithm and the system architecture.
+Figure 13. Visualization of Learned (Channel + Filter) Sparsity Patterns (75%75\% Pruning). The white regions indicate pruned weights.
+6. Conclusion
+We presented PruneX, a hierarchy-aware distributed training system that couples structured pruning with hierarchical synchronization to reduce inter-node communication while preserving accuracy. By enforcing consistent global sparsity masks and physically shrinking inter-node communication buffers, PruneX translates model sparsity into concrete bandwidth savings and improved scalability. Across our evaluation, PruneX achieves reductions in inter-node traffic and communication latency compared to the baselines, while maintaining competitive convergence. Future work includes scaling PruneX along both the model and system axes. On the model side, we plan to extend the method beyond CNNs to larger architectures such as Vision Transformers (ViTs) (Han et al., 2022; Khan et al., 2022) and other attention-based backbones (Vaswani et al., 2017). On the systems side, we aim to validate the approach on much larger GPU clusters (up to thousands of GPUs), where hierarchical communication becomes critical.
+Acknowledgments
+This work was conducted within the Data Analytics for Zero Emission Marine (DAZE) project, with financial support from Business Finland (ref. 6525/31/2022). The authors also wish to acknowledge CSC – IT Center for Science, Finland, for providing computational resources.
+References
+Agarwal et al. (2022)
+S. Agarwal, H. Wang, S. Venkataraman, and D. Papailiopoulos
+On the utility of gradient compression in distributed training systems.
+Proceedings of Machine Learning and Systems 4, pp. 652–672.
+Cited by: §1.
+Amini et al. (2025)
+H. Amini, M. J. Mia, Y. Saadati, A. Imteaj, S. Nabavirazavi, U. Thakker, M. Z. Hossain, A. A. Fime, and S. Iyengar
+Distributed llms and multimodal large language models: a survey on advances, challenges, and future directions.
+arXiv preprint arXiv:2503.16585.
+Cited by: §1.
+Boyd et al. (2011)
+S. Boyd, N. Parikh, E. Chu, B. Peleato, J. Eckstein, et al.
+Distributed optimization and statistical learning via the alternating direction method of multipliers.
+Foundations and Trends® in Machine learning 3 (1), pp. 1–122.
+Cited by: §1,
+§2.3,
+§3.4,
+§3,
+§3.
+Cheng et al. (2024)
+H. Cheng, M. Zhang, and J. Q. Shi
+A survey on deep neural network pruning: taxonomy, comparison, analysis, and recommendations.
+IEEE Transactions on Pattern Analysis and Machine Intelligence.
+Cited by: §1,
+§1.
+Choquette and Gandhi (2020)
+J. Choquette and W. Gandhi
+Nvidia a100 gpu: performance & innovation for gpu computing.
+In 2020 IEEE Hot Chips 32 Symposium (HCS),
+pp. 1–43.
+Cited by: §5.1.2.
+CSC – IT Center for Science (2025)
+CSC – IT Center for Science
+Puhti supercomputer.
+Note: https://docs.csc.fi/computing/systems-puhti/Accessed: 2025-12-16
+Cited by: §5.
+Daily et al. (2018)
+J. Daily, A. Vishnu, C. Siegel, T. Warfel, and V. Amatya
+Gossipgrad: scalable deep learning using gossip communication based asynchronous gradient descent.
+arXiv preprint arXiv:1803.05880.
+Cited by: §1.
+Fei et al. (2021)
+J. Fei, C. Ho, A. N. Sahu, M. Canini, and A. Sapio
+Efficient sparse collective communication and its application to accelerate distributed deep learning.
+In Proceedings of the 2021 ACM SIGCOMM 2021 Conference,
+pp. 676–691.
+Cited by: Table 1.
+Han et al. (2022)
+K. Han, Y. Wang, H. Chen, X. Chen, J. Guo, Z. Liu, Y. Tang, A. Xiao, C. Xu, Y. Xu, et al.
+A survey on vision transformer.
+IEEE transactions on pattern analysis and machine intelligence 45 (1), pp. 87–110.
+Cited by: §6.
+He et al. (2016)
+K. He, X. Zhang, S. Ren, and J. Sun
+Deep residual learning for image recognition.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 770–778.
+Cited by: §5.1.3.
+He and Xiao (2023)
+Y. He and L. Xiao
+Structured pruning for deep convolutional neural networks: a survey.
+IEEE transactions on pattern analysis and machine intelligence 46 (5), pp. 2900–2919.
+Cited by: §1,
+§1.
+Hu et al. (2025)
+Z. Hu, S. Shen, T. Bonato, S. Jeaugey, C. Alexander, E. Spada, J. Dinan, J. Hammond, and T. Hoefler
+Demystifying nccl: an in-depth analysis of gpu communication protocols and algorithms.
+In 2025 IEEE Symposium on High-Performance Interconnects (HOTI),
+pp. 48–59.
+Cited by: §4.
+Jia et al. (2018)
+X. Jia, S. Song, W. He, Y. Wang, H. Rong, F. Zhou, L. Xie, Z. Guo, Y. Yang, L. Yu, et al.
+Highly scalable deep learning training system with mixed-precision: training imagenet in four minutes.
+arXiv preprint arXiv:1807.11205.
+Cited by: §4.1.1.
+Khan et al. (2022)
+S. Khan, M. Naseer, M. Hayat, S. W. Zamir, F. S. Khan, and M. Shah
+Transformers in vision: a survey.
+ACM computing surveys (CSUR) 54 (10s), pp. 1–41.
+Cited by: §6.
+Kim et al. (2019)
+S. Kim, G. Yu, H. Park, S. Cho, E. Jeong, H. Ha, S. Lee, J. S. Jeong, and B. Chun
+Parallax: sparsity-aware data parallel training of deep neural networks.
+In Proceedings of the Fourteenth EuroSys Conference 2019,
+pp. 1–15.
+Cited by: §1,
+Table 1.
+Krizhevsky et al. (2009)
+A. Krizhevsky G. Hinton et al.
+Learning multiple layers of features from tiny images.
+Cited by: §5.1.3.
+Lee et al. (2023)
+K. Lee, S. Hwangbo, D. Yang, and G. Lee
+Compression of deep-learning models through global weight pruning using alternating direction method of multipliers.
+International Journal of Computational Intelligence Systems 16 (1), pp. 17.
+Cited by: §1.
+Li et al. (2020)
+S. Li, Y. Zhao, R. Varma, O. Salpekar, P. Noordhuis, T. Li, A. Paszke, J. Smith, B. Vaughan, P. Damania, et al.
+Pytorch distributed: experiences on accelerating data parallel training.
+arXiv preprint arXiv:2006.15704.
+Cited by: §1,
+§4.4.2,
+1st item.
+Li et al. (2022)
+S. Li, Z. Lai, D. Li, Y. Zhang, X. Ye, and Y. Duan
+Embrace: accelerating sparse communication for distributed training of deep neural networks.
+In Proceedings of the 51st International Conference on Parallel Processing,
+pp. 1–11.
+Cited by: §1,
+Table 1.
+Liang et al. (2024)
+F. Liang, Z. Zhang, H. Lu, V. Leung, Y. Guo, and X. Hu
+Communication-efficient large-scale distributed deep learning: a comprehensive survey.
+arXiv preprint arXiv:2404.06114.
+Cited by: §1.
+Lin et al. (2017)
+Y. Lin, S. Han, H. Mao, Y. Wang, and W. J. Dally
+Deep gradient compression: reducing the communication bandwidth for distributed training.
+arXiv preprint arXiv:1712.01887.
+Cited by: §1,
+Table 1,
+2nd item.
+Lym et al. (2019)
+S. Lym, E. Choukse, S. Zangeneh, W. Wen, S. Sanghavi, and M. Erez
+Prunetrain: fast neural network training by dynamic sparse model reconfiguration.
+In Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis,
+pp. 1–13.
+Cited by: §1,
+Table 1.
+Mishra et al. (2021)
+A. Mishra, J. A. Latorre, J. Pool, D. Stosic, D. Stosic, G. Venkatesh, C. Yu, and P. Micikevicius
+Accelerating sparse deep neural networks.
+arXiv preprint arXiv:2104.08378.
+Cited by: §1.
+Narayanan et al. (2021)
+D. Narayanan, M. Shoeybi, J. Casper, P. LeGresley, M. Patwary, V. Korthikanti, D. Vainbrand, P. Kashinkunti, J. Bernauer, B. Catanzaro, et al.
+Efficient large-scale language model training on gpu clusters using megatron-lm.
+In Proceedings of the international conference for high performance computing, networking, storage and analysis,
+pp. 1–15.
+Cited by: §1.
+NVIDIA Corporation (2019)
+NVIDIA Corporation
+NVIDIA collective communications library (nccl).
+Note: https://developer.nvidia.com/ncclAccessed: 2025-09-19
+Cited by: §4.
+Olama et al. (2019)
+A. Olama, N. Bastianello, P. R. Mendes, and E. Camponogara
+Relaxed hybrid consensus admm for distributed convex optimisation with coupling constraints.
+IET Control Theory & Applications 13 (17), pp. 2828–2837.
+Cited by: §1,
+§2.3.
+Olama et al. (2023)
+A. Olama, G. Carnevale, G. Notarstefano, and E. Camponogara
+A tracking augmented lagrangian method for ℓ0\ell_{0} sparse consensus optimization.
+In 2023 9th International Conference on Control, Decision and Information Technologies (CoDIT),
+pp. 01–06.
+Cited by: §1.
+Olama et al. (2024)
+A. Olama, G. Carnevale, G. Notarstefano, and E. Camponogara
+Distributed ℓ0\ell_{0} sparse aggregative optimization.
+In 2024 IEEE 20th International Conference on Automation Science and Engineering (CASE),
+pp. 1747–1752.
+Cited by: §1,
+§2.3,
+§2.3.
+Paszke et al. (2019)
+A. Paszke, S. Gross, F. Massa, A. Lerer, J. Bradbury, G. Chanan, T. Killeen, Z. Lin, N. Gimelshein, L. Antiga, et al.
+Pytorch: an imperative style, high-performance deep learning library.
+Advances in neural information processing systems 32.
+Cited by: §5.1.1.
+Rajbhandari et al. (2021)
+S. Rajbhandari, O. Ruwase, J. Rasley, S. Smith, and Y. He
+Zero-infinity: breaking the gpu memory wall for extreme scale deep learning.
+In Proceedings of the international conference for high performance computing, networking, storage and analysis,
+pp. 1–14.
+Cited by: §1.
+Sergeev and Del Balso (2018)
+A. Sergeev and M. Del Balso
+Horovod: fast and easy distributed deep learning in tensorflow.
+arXiv preprint arXiv:1802.05799.
+Cited by: §1.
+Shoeybi et al. (2019)
+M. Shoeybi, M. Patwary, R. Puri, P. LeGresley, J. Casper, and B. Catanzaro
+Megatron-lm: training multi-billion parameter language models using model parallelism.
+arXiv preprint arXiv:1909.08053.
+Cited by: §1.
+Somvanshi et al. (2025)
+S. Somvanshi, M. M. Islam, G. Chhetri, R. Chakraborty, M. S. Mimi, S. A. Shuvo, K. S. Islam, S. Javed, S. A. Rafat, A. Dutta, et al.
+From tiny machine learning to tiny deep learning: a survey.
+ACM Computing Surveys.
+Cited by: §1.
+Tseng (2001)
+P. Tseng
+Convergence of a block coordinate descent method for nondifferentiable minimization.
+Journal of optimization theory and applications 109 (3), pp. 475–494.
+Cited by: §3.
+Tu et al. (2025)
+J. Tu, L. Yang, and J. Cao
+Distributed machine learning in edge computing: challenges, solutions and future directions.
+ACM Computing Surveys 57 (5), pp. 1–37.
+Cited by: §1.
+Vaswani et al. (2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need.
+Advances in neural information processing systems 30.
+Cited by: §6.
+Wang (2024)
+T. Wang
+ADMM based semi-structured pattern pruning framework for transformer.
+In 2024 3rd International Conference on Artificial Intelligence, Internet of Things and Cloud Computing Technology (AIoTC),
+pp. 27–34.
+Cited by: §1.
+Wang et al. (2025)
+Y. Wang, R. Wu, X. Li, and D. Kutscher
+PacTrain: pruning and adaptive sparse gradient compression for efficient collective communication in distributed deep learning.
+arXiv preprint arXiv:2505.18563.
+Cited by: §1,
+Table 1.
+Wang (2020)
+Z. Wang
+Sparsert: accelerating unstructured sparsity on gpus for deep learning inference.
+In Proceedings of the ACM international conference on parallel architectures and compilation techniques,
+pp. 31–42.
+Cited by: §1.
+Yang et al. (2022)
+Y. Yang, X. Guan, Q. Jia, L. Yu, B. Xu, and C. J. Spanos
+A survey of admm variants for distributed optimization: problems, algorithms and features.
+arXiv preprint arXiv:2208.03700.
+Cited by: §1.
+Yu et al. (2023)
+E. Yu, D. Dong, and X. Liao
+Communication optimization algorithms for distributed deep learning systems: a survey.
+IEEE Transactions on Parallel and Distributed Systems 34 (12), pp. 3294–3308.
+Cited by: §1.
+Yuan et al. (2024)
+M. Yuan, L. Du, F. Jiang, J. Bai, and G. Chen
+Reweighted alternating direction method of multipliers for dnn weight pruning.
+Neural Networks 179, pp. 106534.
+Cited by: §1.
+Zagoruyko and Komodakis (2016)
+S. Zagoruyko and N. Komodakis
+Wide residual networks.
+arXiv preprint arXiv:1605.07146.
+Cited by: §5.1.3.
+Zhang et al. (2021a)
+C. Zhang, G. Yuan, W. Niu, J. Tian, S. Jin, D. Zhuang, Z. Jiang, Y. Wang, B. Ren, S. L. Song, et al.
+Clicktrain: efficient and accurate end-to-end deep learning training via fine-grained architecture-preserving pruning.
+In Proceedings of the 35th ACM International Conference on Supercomputing,
+pp. 266–278.
+Cited by: §1,
+Table 1.
+Zhang et al. (2021b)
+T. Zhang, S. Ye, X. Feng, X. Ma, K. Zhang, Z. Li, J. Tang, S. Liu, X. Lin, Y. Liu, et al.
+Structadmm: achieving ultrahigh efficiency in structured pruning for dnns.
+IEEE transactions on neural networks and learning systems 33 (5), pp. 2259–2273.
+Cited by: §1,
+§3.2.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

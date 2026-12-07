@@ -6,9 +6,17 @@
 **补充窗口：** 2025-11-30 ～ 2025-11-30
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-10-07T18:30:53+08:00
+**检查时间：** 2026-11-13T17:35:47+08:00
 
 ## 1. 结论
+
+2026-11-13仅补遗漏的新轮已获same sole R9六部分DAY通过，并据此真实保存完成态；执行与写后QA入口见[本轮canonical](../_sources/daily-20251201/REPAIR_20261113.md)，实际FINAL只以[本轮独核](../_sources/daily-20251201/REPAIR_REVIEW_20261113.md)的保存后磁盘结果为准，不由此行预授。以下旧轮“完成/通过/普通待办0”保留其历史范围，不验收本轮。启动全稿已原样保存，整个旧§4含10-07补充连续保护；当前日期差额核验不移动旧窗口或旧候选。
+
+本轮实际补齐48个旧arXiv潜力的日期缺层：28个公告联合区间在Dec1 BJT、19个在Dec2 BJT，均不属新增Nov30；剩余00047虽然arXiv日界跨日，但原出版方同题/作者/题摘的正式PDF首页为Nov9，关闭本窗首次正文待办。不是48篇新候选或Methods完成。两已知撤回分别真核；SCONE的Dec2/Dec8纠错说明与其原Published Dec1分开，后修正文不反填首版。
+
+四主题目标登记切片经查询字段修正、具名正控和半开区间复核后无新增线索，仅支持此有界入口，不支持arXiv公开日零事件。当前确定新增候选0、正式证据审阅/Books写入0，没有以易NC代替中心未闭依赖；旧潜在贡献/反侧仍保留。Google/Hunyuan/Z.ai/MiMo历史子段及ITT-Gen早稿权限保留，不授正面Coverage/Evidence/Books或无遗漏。R9实际DAY已通过，完成SAVE/全稿自读QA与同sole实际FINAL分别见上述两份本日记录，不把DAY回执当FINAL。
+
+### 历史结论（2026-10-07及更早）
 
 本轮实际重新请求14每日来源及有界恢复，新增确定落入补充窗的候选为0，不是零事件或无遗漏证明。此前恢复8项arXiv潜力的有效校准、2511.00115与CourseTimeQA撤回排除、Super公式隔离保留；Sartre16:24已独立确认DeepMind分页描述修复，仅通过这一项，不授全日验收。
 
@@ -22,24 +30,29 @@ Huygens18:07～18:09修后独立复核及最终日级裁决通过，作者据实
 
 ## 2. 来源覆盖
 
-下表为2026-10-07本轮实际范围；查询、错误响应、分页、停止位置与原件见[补查记录](./_sources/supplement-20261007.md)。旧[原始观察](../_sources/daily-20251201/RAW_FIRST_BATCH.md)、[恢复停止点](../_sources/daily-20251201/RECOVERY_NOTES.md)与[补检停点](../_sources/daily-20251201/ADMISSION_FINAL.md)保留有效历史证据，不代替本轮扫描。
+本轮只补2025-11-30自然日；旧有效来源切片与页界按身份/版本/命题复用，不继承完成标签。当前差额原件、完整查询布尔式/停止及旧层对照见[canonical §3～5](../_sources/daily-20251201/REPAIR_20261113.md#3-发现查询正控错误与实际修正)。
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | 本轮RSS 1251项的Nov30切片及Nov26/Dec1邻接；官方域日期首轮查询 | 已检查 | 仅该Feed本窗无item，不外推全机构论文；搜索观察日期/社区帖不作发布 |
-| SRC-ANTHROPIC | 本轮Research HTML内嵌publicationList的Nov25/Dec1/Dec2连续段 | 已检查 | 目录切片未见Nov30；旧SCONE及其日期边界保留，不重归 |
-| SRC-GOOGLE-AI | DeepMind真实首页Dec3/Nov21邻接修复经Sartre确认，Google Blog第1/9页至Nov12；17:54～17:57恢复pubs控件/官方JS，源生category=2025+search=language model得到checked及1–15/37，止首页；category=2025+search=2025-11-30得到checked及0–0/0终页，Huygens修后实核 | 受阻 | filter普通待办已落实；这只是出版年/主题或日期文本搜索，不是首公开日筛选。当前入口没有月/日公开接口，目标Nov30历史批次/具名首公开缺失，已独立接受为不授Coverage的本窗终态保留项。37/678不作本日队列，未翻年度后页不称访问故障；材料到达定点重开 |
-| SRC-META-AI | curl失败后web恢复Publications第4页Dec16/Dec12/Dec1/Nov19至Nov10连续段 | 已检查 | 只认证本轮具体段；AdvancedIF旧去重不改日期，不外推完整机构召回 |
-| SRC-QWEN | 空壳后核部署969模块；实际官方article/retrieval 40条及research配置60条、重合7/合并93身份；Nov13/Dec5相邻日期切片 | 已检查 | 仅当前两条前端数据流的日期切片未见Nov30，不外推全部机构论文；不读93篇正文 |
-| SRC-DEEPSEEK | 官方News页内Research10条Dec2/Nov27邻接，News10条Dec1/Sep29；Dec1具名原文与API Docs一致 | 已检查 | 当前目录段未见Nov30；Research列署日不自动证明arXiv首公告；原DeepSeek日期保留项不改 |
-| SRC-MOONSHOT | 本轮Overview全26项与changelog全页，分别止May29/Apr30 2024 | 已检查 | 最新Nov7/Nov6，未见本窗目录条目；不外推机构全论文 |
-| SRC-TENCENT-HUNYUAN | 本轮Research壳、浏览器timeout、部署与官方POST publicList：total9/list9全2026；GameCraft-2具名题摘恢复 | 受阻 | 当前9条不是旧11条；2025历史All段缺失，不授零事件 |
-| SRC-ZAI | 本轮Research第1/2页至Dec7“没有更多”；release Sep30/Dec8；有限官方域查询 | 受阻 | 当前All未保留November，企业新闻不代研究目录 |
-| SRC-BYTEDANCE-SEED | 本轮部署核GET及locale；2025 type1 18条/total94、type2 15条/total49，token0已跨Dec2/Oct22和Dec2/Nov27 | 已检查 | 停在跨窗段，未翻token20；无locale的type1缺list不是零论文 |
-| SRC-BAIDU-ERNIE | 本轮Blog/zh两页，Dec9/Nov21相邻，第二页含Nov11、Nov7并止Jun30 | 已检查 | 仅这两页Blog本窗无条目，不外推全机构论文 |
-| SRC-XIAOMI-MIMO | 本轮Paper8/Blog15（含More折叠7条）；部署各route日期及Flash官方正文Dec16恢复 | 受阻 | More不是分页，15条身份已读；部分route自身无date，仍不能证明November历史目录完整或借邻route日期 |
-| SRC-MINIMAX | 本轮英中Blog目录各13条，Oct27/Dec23邻接；日期首轮查询 | 已检查 | 仅这两个目录本窗无条目，不外推其他发布渠道 |
-| SRC-ARXIV | 禁止catchup后的四主题Advanced实际题名1–15、systems收窄再读1–5，65次/45ID；原22新v1题摘，23142另恢复完整v1题摘；DDAM/SafeHumanoid必要core。Huygens已独核17潜力/排除扩查及修后三项决定段。短提交首页/API500/cs.DC月初探测仍保留实际权限 | 受阻 | 20新潜力具体首公开日全部未知，修后潜力及隔离边界独立通过，不授确定候选或正面Evidence。月总4120/1031/1398/1449/484不是已审数；空页不授零事件，未筛库存不转队列。必要日证据到达仅重开该身份 |
+| SRC-OPENAI | 复用原RSS1251项的Nov26/Dec1相邻、目标Nov30切片及原官方域补检；不是本轮重抓1251项 | 已检查 | 仅该feed/主题入口，非全机构无论文 |
+| SRC-ANTHROPIC | 复用publicationList Nov25/Dec1/Dec2连续段；本轮重取SCONE原页，Published Dec1及Dec2/Dec8修订说明实核 | 已检查 | SCONE官方日精度非新增Nov30；原hour/午夜精度保留，不采用后修内容反填首版 |
+| SRC-GOOGLE-AI | 复用DeepMind真首页Dec3/Nov21/Nov4、Blog1/9至Nov12；本轮pubs category2025+search日期文本确为checked，0–0/0终页 | 受阻 | 出版年/日期文本不等first-public日检索。Nov30历史批次/具名公开仍缺；不将旧37/678变队列，不以空页授零事件 |
+| SRC-META-AI | 复用原站具体第4页Dec16/Dec12/Dec1/Nov19～Nov10连续段及旧AdvancedIF去重 | 已检查 | 只认证该有界段，不外推机构完整召回或搬旧日期 |
+| SRC-QWEN | 复用article/retrieval40、research配置60、重合7/并集93；Nov13/Dec5邻接、型号日期区别；sole R6另重算原件 | 已检查 | 仅两实际数据流日期切片；未读93篇正文 |
+| SRC-DEEPSEEK | 复用Research10的Dec2/Nov27、News10的Dec1/Sep29；本轮正确API Docs具名页原文Release Dec1 | 已检查 | 官方日精度非Nov30新事件，原hour隔离不变，不把Research署日冒arXiv公告 |
+| SRC-MOONSHOT | 复用Overview全26项及changelog全页，止May29/Apr30 2024，最新Nov7/Nov6 | 已检查 | 仅这些有界目录，不外推机构全论文 |
+| SRC-TENCENT-HUNYUAN | 本轮首查Research壳→真实部署origin/API与All参数→正确api.hunyuan腾讯域POST，英文默认code0/total11/list11；sole R7另实际中文accept-language:zh total13/list13，均全2026，止page1 | 受阻 | 英文11/中文13均非旧9；错误同站base404不作路径穷尽。两个成功All仍无2025历史，不能认证零事件 |
+| SRC-ZAI | 本轮Research请求实际18条date/card，Aug26 2026至Dec7 2025，页面显示没有更多；原release邻接及官方域补检复用 | 受阻 | URL的page2不冒真实第二页；当前这18条不保有November，企业新闻不作替代 |
+| SRC-BYTEDANCE-SEED | 复用正确locale GET：paper18/total94、blog15/total49，token0均跨Dec2/Oct22、Dec2/Nov27，has_more/next20；sole R6核置顶/日期及停止 | 已检查 | 停于跨窗段，不把无locale缺list作零或剩余94/49作Methods队列 |
+| SRC-BAIDU-ERNIE | 复用Blog/zh两页，Dec9/Nov21邻接，第二页Nov11/Nov7至Jun30 | 已检查 | 两页Blog非全机构所有发布渠道 |
+| SRC-XIAOMI-MIMO | 本轮首页Paper8、Blog15含More已有7条；Paper Oct21/Jan8相邻、身份同旧；旧Flash Dec16原文、HSS/Safety route日期复用 | 受阻 | Blog无date路由及November历史完整性仍缺；More不是分页、不借邻route日期 |
+| SRC-MINIMAX | 复用中英文Blog各13条Oct27/Dec23相邻；原官方域主题日期补检 | 已检查 | 只该两目录；无具名Agent Tech Blog触发，不扩全组织仓库 |
+| SRC-ARXIV | 复用四主题65次/45身份相关标题切片及systems收窄/有效AB；本轮48个精确DOI+abs日期核验、两撤回current notice；修字段后四具名正控各1，再四主题半开目标登记窗均total0/totalPages0无next，止page1 | 受阻 | 登记切片不是公开日全量。47项联合公告日窗外、00047已有Nov9正式正文；未知历史日批次/延迟登记不获Coverage、零事件或无遗漏。无catchup或宽整月Methods队列 |
+| SRC-OPENREVIEW | ITT-Gen已知ICML workshop信号定点至kOMbA88m30：API403/challenge，forum/web原站同验证页，有限官方ICML题名查询受robots限制 | 受阻 | 不绕过验证，不拿搜索年龄作first-public；arXiv公告Dec1已核，早稿精确publicdate/逐字版本保留，不扩会议全站 |
+| 表外：[ACL Anthology](https://aclanthology.org/2025.blackboxnlp-1.12/) | 仅00047同题同作者/题摘与正式PDF首页November9 2025、pp206–225、同DOI，已由sole R5实读 | 已检查 | 证明已有更早正文事件，不声称全球最早或与arXiv逐字同版；不展开整届会议 |
+| 补检：[DataCite](https://api.datacite.org/dois) | 同DOI的arxiv.content/findable/唯一v1/registered及2025适用公告发号规则；28项Dec1、19项Dec2；00047跨日另按ACL原件关闭本窗首次正文 | 已检查 | 只公告日有限联合界；不把created/Submitted/月份/周末作公开日或贡献证据 |
+
+旧来源和原执行错误原件均保留于[10-07补查](./_sources/supplement-20261007.md)、[有界主题标题切片](./_sources/history-discovery-20261007.md)及[最终返修](./_sources/final-repair-20261007.md)。本轮不重复声称这些原件是2026-11-13重新抓取，四历史子段及具名外部权限仍隔离。
 
 ## 3. 候选与判断
 
@@ -47,6 +60,8 @@ Huygens18:07～18:09修后独立复核及最终日级裁决通过，作者据实
 | --- | --- | --- | --- | --- |
 
 原确定落窗候选0保留；补充窗确定新增0。旧日期保留项、先前八项及最新20潜力见第5部分及返修记录，不以提交/月号/查询参数代替公开日。原17及修后三项窄准入/隔离已获Huygens独立确认，不冒称全部Evidence或本窗候选通过。
+
+上句为10-07历史状态；2026-11-13当前表仍无新增确定候选，但47个具名arXiv公告日未知层已由原件联合界解除、00047由更早正式正文处理，不能继续一律H。旧小时窗、原日期/评分与潜力不搬移；未知全球first与ITT-Gen早稿精度不冒充Nov30确定事件。当前无需评分的新候选，也无据工作量降分/删P。
 
 ## 4. 证据与知识整合
 
@@ -64,7 +79,21 @@ Sartre已独立读八项完整v1题摘并通过窄准入，另读Super受影响�
 
 Books实际改动0，无可落实的日期确认长效差额；DDAM→MODEL-SELF-ATTENTION、SafeHumanoid→MULTIMODAL-EMBODIED-VLA路由沿用；三项只给root必要恢复路由，不签已有覆盖、不写Books或多owner复制。
 
+### 2026-11-13日期/notice差额与采用边界
+
+启动整个旧§4（包括上面10-07补充）原样连续保留。当前日期原件与逐项字段见[canonical §2](../_sources/daily-20251201/REPAIR_20261113.md#2-48个旧具名arxiv潜力日期层原件及有限联合界)，同sole R3/R5已逐项核47个合法联合区间及00047更早ACL正文；这是日期层恢复，不否定旧准入价值、不授方法收益，也不启动窗外Methods。当前current abs/版本字段轻量观察和两current撤回notice见[§4～5](../_sources/daily-20251201/REPAIR_20261113.md#4-notice与具名早稿实际差额)，Super等既有反证与版本疑点未被删改。
+
+本轮无确认落窗的新采用命题，Books实际改动0、待SAVE/待POST0，不以主题相似签NC，也不写未经证据支持的书稿。SCONE官方日精度Dec1不属补充Nov30；实际读到Dec2 Balancer案例更正及Dec8 Opus4.5 cutoff更正，只核受影响限定，模拟收益/损失规模与成功率、不同cutoff/Best@N协议仍分开，不采用历史首版的后来数字或授生产安全。DeepSeek具名Release Dec1同样不迁旧hour或采用性能宣传。
+
 ## 5. 缺口与下一步
+
+普通研究待办：无。六部分日级独核R9已通过，当前研究没有待Methods、待Books SAVE/POST的确定Nov30新候选；完成态SAVE/全稿磁盘自读QA与same sole实际FINAL按写后顺序记录于canonical/独核文件，不以此声称全源通过。
+
+本轮外部保留：Google pubs缺目标历史日批次/具名原文公开（出版年+日期文本成功终页不补该层）；Hunyuan当前英文All11/中文13条全2026、Z.ai当前18条止Dec7、MiMo无date Blog路由均未恢复November完整历史；ITT-Gen精确forum/API验证阻止早稿publicdate，替代为可核原workshop公开记录/作者首次正文。均不支持正面Evidence/Books/无遗漏，原件到达只重开具名身份/真实日期，不扩整月/下一日。
+
+47项arXiv公告日不再列“未知”：具体Dec1/Dec2身份见canonical日期表；00047已有Nov9正文，不因其arXiv区间跨日继续H。它们不搬移进其他日报、不宣称已深审或全球first已穷尽。无新Nov30早正文/实质修订信号的其余global-first未知不另建无限请求；VGT Nov19结果/Dec1脚本/Dec26代码与论文是不同事件。旧hour限定的SCONE/DeepSeek等保留原字段及历史论证，但官方Dec1日精度不成为新Nov30候选。
+
+### 历史缺口与停点（以下为2026-10-07及更早原文）
 
 本轮精确停点：Sartre八项/撤回/Super隔离及DeepMind修后确认复用；Huygens日级未通过中的三项误关闭已实读决定段重开，Google原生filter已生效且日文本搜索到终页，不授首公开日。修后独立日级裁决通过，普通可执行事项0。Google目标历史日目录、Hunyuan/Z.ai历史目录、MiMo缺日期route及20潜力具体日均为明确隔离的本窗终态保留项，不用于正面证据、Books、Coverage或无遗漏；不把37/678或宽月余量变全文队列。没有具体采用命题时，不要求20篇普通方法/附件全部读完；材料到达只恢复相关身份按真实归属审阅。实际差额及恢复条件见[作者返修](./_sources/final-repair-20261007.md)，验收见[修后最终裁决](./_sources/review-resume-final-20261007.md#作者具名返修后的最终日级裁决)。
 
@@ -84,6 +113,16 @@ Mill指出的六项漏记及QA47局部反证已由作者定点补正，见[六�
 窗外线索：[PEER](https://ai.meta.com/research/publications/peer-a-collaborative-language-model/) 官方2022日期，无本窗新事件；[NavForesee](https://arxiv.org/abs/2512.01550) 提交已在本窗之后，尚无更早作者公开证据；[层级主动推断机器人控制](https://arxiv.org/abs/2512.01924) 提交 Dec1 17:41:01 UTC。仅留原始身份供真实归属恢复，不扩张本窗、未称已深审。
 
 ## 6. 复核
+
+复核者：本日唯一独立sole reader，`01a1d432-09fc-7cf0-83ff-7a3a9ea6ea1f`（非writer）。
+
+结论：通过
+
+同sole R9已从实际磁盘153行全稿、完整diff与当前六部分差额完成DAY独核，允许writer真实保存完成态。R2/R3/R5全部日期差额、两撤回/普通排除分层及R4/R6查询返修、R7/R8 Source/语言与数量窄修、SCONE真实更正均按[本轮独核](../_sources/daily-20251201/REPAIR_REVIEW_20261113.md)实际范围通过，不授未知历史批次Coverage或窗外Methods证据。普通排除本轮额外核3个完整v1题摘，分属视觉数据/通用MARL/领域Agent；其余复用本日旧有效层，不称全量重读。全部当前拟新增候选0；未核完整历史日批次、全部latest Comments/修订史及窗外Methods/附件，不授无遗漏。Books写入0，无PRE/POST对象；writer完成SAVE/fullQA后由本sole实际磁盘FINAL，具体最终SHA与裁决只以本日canonical/复核文件为准。
+
+作者机械检查：当前V3、限定diff --check、Markdown本地引用与原件保存一致性实际通过；完整启动§4及原hour连续保护，未做实现/实验复现。完整完成态全稿QA及实际FINAL另按上述顺序核实，不以机器结果替代语义核查。
+
+### 2026-10-07历史复核（不验收2026-11-13本轮）
 
 复核者：Huygens（Aug01作者、Dec01非作者；本批17窄准入及必要反侧/关闭扩查已返回）；Sartre（此前八项及16:24 DeepMind修后定点确认）
 

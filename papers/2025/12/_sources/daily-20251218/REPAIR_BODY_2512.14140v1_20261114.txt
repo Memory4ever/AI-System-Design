@@ -1,0 +1,842 @@
+SketchAssist: A Practical Assistant for Semantic Edits and Precise Local Redrawing
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Works
+3 Data Generation
+3.1 Problem Definition
+3.2 Instruction-guided Dataset Construction
+3.2.1 Step 1: Constructing Attribute Addition Sequence
+3.2.2 Step 2: Cross-Sequence Sampling for Complex Edit Pairs
+3.2.3 Step 3: Style Diversification via Style-Preserving Removal
+3.3 Line-Guided Redrawing Dataset Construction
+4 Method
+4.1 Unified Input Condition Construction
+4.2 Task-guided Mixture-of-Experts (T-MoE)
+5 Experiments
+5.1 Implementation
+5.2 Quantitative Evaluation
+5.3 Qualitative Comparison
+5.4 Ablation Study
+6 Conclusion
+References
+7 Detailed Evaluation Protocol
+7.1 Supplementary Pixel-wise Evaluation
+7.2 VIEScore Prompt Configuration
+8 Comparison of Data Generation Methods
+Prompt-to-Prompt:
+Object Detection + Inpainting:
+9 More Details of Data Generation
+9.1 Instruction-guided Editing Data
+Attribute Addition Sequence:
+Filtering Process:
+Style Diversification:
+Simulated Guidance Lines:
+Mask Generation:
+10 Training Configuration
+Cross-Sequence Sampling
+Task-guided Mixture-of-Experts (T-MoE) Architecture
+11 More Qualitative Comparison
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14140v1 [cs.CV] 16 Dec 2025
+SketchAssist: A Practical Assistant for Semantic Edits and Precise Local Redrawing
+Han Zou
+Yan Zhang
+Ruiqi Yu
+Cong Xie
+Jie Huang
+Zhenpeng Zhan
+Global Business Unit
+Baidu Inc
+Abstract
+Sketch editing is central to digital illustration, yet existing image editing systems struggle to preserve the sparse, style‑sensitive structure of line art while supporting both high‑level semantic changes and precise local redrawing. We present SketchAssist, an interactive sketch drawing assistant that accelerates creation by unifying instruction‑guided global edits with line‑guided region redrawing, while keeping unrelated regions and overall composition intact. To enable this assistant at scale, we introduce a controllable data generation pipeline that (i) constructs attribute‑addition sequences from attribute‑free base sketches, (ii) forms multi‑step edit chains via cross‑sequence sampling, and (iii) expands stylistic coverage with a style‑preserving attribute‑removal model applied to diverse sketches.
+Building on this data, SketchAssist employs a unified sketch editing framework with minimal changes to DiT‑based [28] editors. We repurpose the RGB channels to encode the inputs, enabling seamless switching between instruction‑guided edits and line‑guided redrawing within a single input interface. To further specialize behavior across modes, we integrate a task‑guided mixture‑of‑experts into LoRA layers, routing by text and visual cues to improve semantic controllability, structural fidelity, and style preservation.
+Extensive experiments show state‑of‑the‑art results on both tasks, with superior instruction adherence and style/structure preservation compared to recent baselines. Together, our dataset and SketchAssist provide a practical, controllable assistant for sketch creation and revision
+Figure 1: A sketch generation workflow using the proposed SketchAssist. Starting from a base figure, visual attributes are added or modified through two modes: (1) instruction-guided sketch editing, directed by prompt sentences (shown in red in the figure); and (2) line-guided redrawing, where subfigures marked with a palette icon are manually drawn within a mask, and SketchAssist redraws the masked region following the provided hand-drawn lines. Through iterative refinement, a complete sketch is produced.
+1 Introduction
+Sketch editing plays a fundamental role in digital art creation. In professional practice, sketch creation is structured as a two-phase, layout-to-detail process. Phase 1 (layout): the artist establishes global composition—pose, body proportions, and framing—iteratively revising until the intended narrative is fixed. Fine local attributes (e.g., eyes, hair, background textures) are deliberately deferred; adding them before the layout stabilizes hinders iteration and wastes effort. Phase 2 (detail): with the composition fixed, the artist incrementally adds and edits local visual attributes, refining line art and secondary structure while preserving the established pose and composition.
+The second stage is where artists spend most strokes and time. To improve efficiency, we harness modern image-generation models to automate the second stage via two complementary interfaces:
+Instruction-Guided Sketch Editing —
+Given a source sketch and a natural-language instruction, the goal is to add, remove,
+or replace visual attributes of the character or scene (e.g., outfit, hairstyle,
+background) while keeping unrelated regions and the overall composition unchanged.
+This interface emphasizes semantic controllability: artists describe what
+should change, and the model proposes a plausible edit that respects the original
+sketch.
+Line-Guided Region Redrawing —
+For edits that are not easily expressible in text alone, the user additionally
+provides a binary mask and guidance lines. These guidance strokes (or reference
+line art) encode explicit spatial and structural cues such as contours and
+proportions, enabling precise synthesis that remains coherent with the surrounding
+(out-of-mask) line art and overall style.
+Although existing image editing and inpainting models have the potential to perform the tasks described above, they still fall short in meeting the specific requirements of sketch editing, with challenges in both data and model aspects.
+From a data perspective, most current editing datasets are derived from real images and do not generalize well to the sparse, line-based nature of sketches due to their structural difference from photorealistic content. Models trained on such datasets are ill-suited for sketch-focused creative assistance. Existing sketch datasets rarely provide controllable paired sketches for editing, i.e., depictions of the same subject under different states, where only specific attributes or regions are changed. Such data are crucial for supervising both instruction-guided edits and region-guided redrawing. However, constructing them is non-trivial: existing strategies for synthesizing editing pairs cannot reliably produce high-quality sketch editing data. This gap motivates our controllable data generation pipeline described below.
+From a model perspective, instruction-based editing typically influences the entire image, whereas localized redrawing demands precise control over targeted regions. Bridging these two modes within a unified framework—while maintaining style fidelity across diverse artistic styles—remains an open challenge. Addressing this gap is a core design goal of our proposed approach.
+To construct a large-scale, style-diverse sketch editing dataset supporting both fine-grained multi-attribute edits and region-based redrawing, we design a controllable data generation pipeline tailored to sketches.
+First, starting from attribute-free base sketches, we generate attribute-addition sequences and apply cross-sequence sampling to produce supervised pairs spanning from single- to multi-attribute edits (Sec. 3.2.1, Sec. 3.2.2).
+Second, to expand stylistic coverage, we apply a pretrained attribute-removal model to multi-element sketches from diverse real and synthetic sources, yielding multi-style edit pairs (Sec. 3.2.3).
+Finally, for line-guided region redrawing, we augment sketches with masks and style-diverse guidance lines: given a sketch and a target mask, we extract its linework and use it as the condition to generate full-image guidance lines, with the mask specifying which region contains rough or stylized hints while keeping the rest unchanged. This produces paired data for localized redrawing, teaching the model to follow the provided structure and harmonize with the original line art. Together, these components deliver rich and diverse supervision for both instruction-guided editing and line-guided redrawing tasks.
+To handle both interfaces within a single model despite their different inputs, we propose a unified sketch editing framework, SketchAssist, specifically designed to handle both instruction‑guided editing and line-guided region redrawing within a single architecture.
+SketchAssist adopts a novel unified conditional representation that encodes the source sketch, target mask, and user strokes into a single structured input, enabling the network to seamlessly interpret spatial and semantic guidance.
+To further accommodate the distinct editing patterns of the two tasks, we introduce Task-guided Mixture-of-Experts [14] that allow different experts to focus on their corresponding task mode.
+This unified design enables flexible switching between text-based semantic edits and line-guided fine‑grained local redrawing while preserving visual quality and stylistic coherence, and achieves state‑of‑the‑art performance on both tasks in our evaluations.
+Our main contributions are:
+1.
+We develop a sketch‑aware data generation pipeline that produces controllable sketch editing pairs for both instruction‑guided editing and region‑guided redrawing.
+2.
+We introduce a style‑diverse dataset construction strategy that ensures consistent edits across various artistic styles.
+3.
+We propose SketchAssist, a unified sketch editing model capable of performing both instruction‑guided editing and region‑guided redrawing within a single framework.
+2 Related Works
+Existing sketch editing studies can be broadly categorized into two directions: instruction-based image editing and local image editing/redrawing, corresponding to the two complementary modes in our target task—global edits guided by textual or semantic instructions, and localized repaints guided by user-provided strokes.
+Instruction-based image editing modifies images according to natural language prompts, enabling global semantic manipulation such as changing character identity, actions, or background. Early approaches combined GANs [10, 5, 17, 18, 19] with CLIP [30] for semantic guidance, followed by VQ-GAN [9, 8] for more diverse generation. Recent works leverage diffusion models [12, 32, 11, 20, 6, 33] and large-scale transformers such as DiT [28, 4, 37, 42] to achieve state-of-the-art quality and flexibility. However, these methods remain limited in fine-grained local control.
+Local image editing and redrawing preserves overall content while selectively modifying specified regions, maintaining stylistic and structural coherence. Mask-based methods [1, 26, 15] are straightforward but lack intuitive direct-editing flexibility. Alternatives include text-based localized editing [3, 7], sketch-based control [39], and multimodal inputs combining masks, text, and edges [25]. These approaches offer better local control but often lack the global semantic manipulation power of instruction-based frameworks. Building on an instruction-based backbone, our work integrates line-guided local editing to provide precise regional control while retaining strong global semantic manipulation capabilities.
+3 Data Generation
+3.1 Problem Definition
+Here, we formalize the two complementary tasks, and specify inputs, outputs, and objectives.
+Instruction-guided Sketch Editing —
+Given a source sketch image Is∈ℝH×W×3I_{s}\in\mathbb{R}^{H\times W\times 3} and a textual instruction tt,
+the goal is to add, remove, or replace one or more visual attributes of the depicted character
+(e.g., hairstyle, clothing, facial expression, background) according to tt, while keeping unrelated
+regions and the overall composition unchanged. This task emphasizes semantic controllability,
+requiring the model to interpret high-level commands and apply fine-grained changes consistent with
+the sketch’s existing style.
+Line-Guided Region Redrawing —
+Given a source sketch image IsI_{s}, a binary mask M∈{0,1}H×WM\in\{0,1\}^{H\times W} indicating the target region,
+and optional a line guidance image G∈ℝH×W×3G\in\mathbb{R}^{H\times W\times 3} provided by the user within MM,
+the objective is to redraw the masked region coherently and in a style-preserving manner so that it blends
+seamlessly with the surrounding sketch. Concretely, the model should respect user-provided strokes in GG
+as structural constraints (e.g., contours, proportions, orientations).
+Since these two tasks differ in their inputs and editing modes, we construct dedicated datasets for each.
+3.2 Instruction-guided Dataset Construction
+Figure 2: Overview of our data generation pipeline. The pipeline comprises three main parts: (a) Constructing Attribute Addition Sequence — starting from an attribute-free base sketch (center in the figure), we progressively refine the same character by adding specific clothing, hairstyle, expression, and background attributes via sequential text instructions, producing diverse appearance variants along multiple attribute-addition sequences (see Seq. I and Seq. II in different colors in the figure); Cross-sequence sampling is then performed among these sequences to form complex edit pairs (illustrated by the blue and green prompts). (b) Style Diversification — a pretrained Attribute Remover is applied to sketches in various artistic styles to erase specific visual attributes , producing paired data for training the edit model.
+(c) Redrawing Pair Generation — a coarse guidance line image is first extracted from a sketch, and then blended with the original sketch using a mask to construct image pairs for training the redrawing task.
+To train the model for instruction-guided sketch editing, our dataset construction process addresses three key challenges.
+First, we construct paired sketches with reliable instruction–image alignment (§3.2.1) by generating controlled attribute-addition sequences where each step introduces a single attribute from a base sketch.
+Second, we capture complex multi-attribute editing scenarios (§3.2.2) by sampling across multiple sequences and time steps.
+Finally, we enhance stylistic diversity (§3.2.3) by applying style-preserving attribute modifications to sketches from diverse sources, improving cross-style generalization and robustness to varied artistic inputs.
+3.2.1 Step 1: Constructing Attribute Addition Sequence
+In Step 1, we begin from a base sketch and construct a coarse-to-fine sequence by introducing visual attributes in a controlled manner, one at a time. This design yields precise single-attribute edit pairs between consecutive sketches and multi-attribute pairs by sampling non-adjacent sketches within the same sequence.
+In the sketch editing regime, we observe that line drawings consist mainly of clean structural contours with minimal color, making them well suited for layout control.
+We therefore incorporate ControlNet [40] as a control module within the generator: conditioned on an input sketch and a text prompt, ControlNet guides the generation to add new content while preserving the original line structure.
+As illustrated in Fig. 2(a), we begin with an attribute-free base sketch I(0)I^{(0)}—a “bare” line drawing containing only structural contours (body outline, pose, proportions) and no semantic attributes.
+We then define a vocabulary of attribute tags organized into categories (e.g., clothes, hairstyle, facial expression, background elements).
+For each base sketch, we randomly sample an ordered list of tags
+{a1,a2,…,aT}\{a_{1},a_{2},\ldots,a_{T}\}, which specifies the attributes to be added.
+Starting from I(0)I^{(0)}, we build I(t)t=0T{I^{(t)}}_{t=0}^{T} by conditioning the generator with ControlNet on I(t−1)I^{(t-1)} and the next attribute tag ata_{t}.
+The sketch serves as a strong structural guide, so changes between I(t−1)I^{(t-1)} and I(t)I^{(t)} are dominated by ata_{t} while pose and composition stay fixed.
+This process yields a coarse-to-fine sequence where each transition
+(I(t−1),I(t))(I^{(t-1)},I^{(t)}) forms a single-attribute add edit pair labeled by ata_{t}.
+Moreover, any pair of sketches (I(i),I(j))(I^{(i)},I^{(j)}) with j>ij>i along the same sequence naturally defines a multi-attribute edit pair, whose attribute difference is the union of {ai+1,…,aj}\{a_{i+1},\ldots,a_{j}\}.
+By sampling both adjacent and non-adjacent pairs from the same sequence, we obtain a rich set of edit pairs that add one or multiple attributes at once, while strictly preserving the underlying pose and composition.
+3.2.2 Step 2: Cross-Sequence Sampling for Complex Edit Pairs
+Using the multiple attribute-addition sequences generated in Step 1 (all originating from the same base sketch), we sample sketch pairs across sequences and across time steps to construct more diverse and complex edit instructions.
+Let I(m,t)I^{(m,t)} denote the sketch at step tt in the mm-th sequence for the same base, and let A(m,t)A^{(m,t)} be the set of attribute tags present in this sketch.
+A complex edit pair is formed by selecting a source (Is,As)(I_{s},A_{s}) and a target (It,At)(I_{t},A_{t}) from all sequences that begin with I(0)I^{(0)}, allowing ms≠mtm_{s}\neq m_{t} and ts≠ttt_{s}\neq t_{t}.
+The attribute difference is computed as At∖AsA_{t}\setminus A_{s} for add operations, As∖AtA_{s}\setminus A_{t} for remove operations, and mutually exclusive tags within the same category for replace operations.
+Aggregating these yields multi-attribute instructions (e.g., “remove hat, change to long hair, add scarf”), while preserving the underlying pose and composition.
+3.2.3 Step 3: Style Diversification via Style-Preserving Removal
+Although the datasets from Steps 3.2.1 and 3.2.2 cover a wide range of attribute edits, all sketches in these datasets are synthesized by the same underlying generator and therefore share a narrow line-art style.
+To expand stylistic coverage, we collect additional sketches from diverse real and synthetic sources, which are typically complete artworks with established and varied artistic styles.
+Applying the addition-based editing mode from Step 3.2.1 to such sketches is unsuitable: available space for new attributes is limited, and inserted elements often disrupt the coherence of the original style.
+Similarly, the ControlNet-based pipeline from Step 3.2.1 is ill-suited for large-scale deletion, as its strong conditioning on the input image tends to preserve original content and produce artifacts.
+To address these limitations, we train an attribute-removal model using removal-operation pairs from Step 3.2.1.
+This model learns to delete specific attributes while preserving line quality and artistic style, and is then applied to the collected multi-style sketches to produce new remove edit pairs with varied styles and controlled attribute differences, enriching the stylistic diversity of the dataset. See Fig. 2(b) for illustration.
+3.3 Line-Guided Redrawing Dataset Construction
+The dataset for Line-Guided Region Redrawing combines two sources:
+sketches generated in the Attribute Addition Sequence stage (§3.2.1) and multi-style sketches collected in the Style Diversification Pipeline (§3.2.3).
+This ensures coverage of both synthetic and real-world artistic styles.
+To simulate diverse, user-provided guidance, we extract linework from each sketch and use it as the control input to ControlNet within a diffusion framework to generate varied guidance lines images for the entire sketch (Fig. 2(c)).
+These guidance lines images vary in detail level and coverage, mimicking realistic hand-drawn strokes within the target region.
+To cover diverse redrawing scenarios, we construct masks in two forms:
+(1) masks generated from body-part and object detection, and
+(2) randomly generated masks of arbitrary shapes and sizes.
+By combining the masked regions with the guidance lines image, we produce input–target pairs (Is,M,G,G^)(I_{s},M,G,\hat{G}).
+Here IsI_{s} is the original sketch, MM is the binary mask, GG is the synthesized guidance lines image for the entire sketch, and G^\hat{G} denotes the portion of GG within MM.
+During training, the model is tasked with redrawing G^\hat{G} so that it harmonizes with the surrounding sketch in IsI_{s}, which serves as the target.
+This construction covers a broad spectrum of editing cases, from loosely defined regions to semantically precise modifications, ensuring diversity and control in the data.
+4 Method
+Figure 3: An overview of our proposed unified framework for sketch editing. The model is capable of performing two complementary tasks: (a) Line-Guided Region Redrawing, as shown by refining the sketch of a head based on a source image, a binary mask, and a guidance sketch; and (b) Instruction-Guided Editing, exemplified by changing the expression to ”laughing” based on a text command. The core of our architecture is a Diffusion Transformer that innovatively incorporates a Task-guided Mixture-of-Experts (T-MoE) layer. This T-MoE layer utilizes a router to dynamically allocate computation to different expert networks, enabling a single model to efficiently handle diverse and complex editing instructions. The final high-quality edited sketch is then generated by the VAE [21] decoder.
+We aim to support both tasks — instruction-guided editing and line-guided region redrawing — in a unified architecture, leveraging and extending existing DiT-based image editing models.
+Existing DiT-based editing models are predominantly instruction-driven, conditioning generation on textual prompts, and are not well-suited for precise, localized redrawing within specific regions.
+To address these limitations, we propose a framework with minimal architectural modifications that unifies support for both tasks, as illustrated in the Fig. 3.
+It contains two key components:
+(1) Unified Input Condition Construction — enabling a single model to flexibly switch between instruction-guided editing and line-guided region redrawing;
+(2) Task-guided Mixture-of-Experts — improving performance by allowing the network to adapt its parameters to different editing modes.
+4.1 Unified Input Condition Construction
+To incorporate localized redrawing into an instruction-based editing model, existing approaches generally follow one of two strategies:
+(1) provide an additional mask image as a conditional input (e.g., OminiControl [34]), which increases inference overhead; or
+(2) expand the standard 3-channel RGB input to include an extra mask channel, as in many inpainting models, which requires retraining the entire network to accommodate the modified input space.
+Both strategies add significant complexity when the goal is to support both tasks in a single framework.
+In contrast, we achieve unified support for both instruction-guided and line-guided editing modes with minimal changes to the original architecture.
+Leveraging the fact that sketch inputs are predominantly monochrome, we repurpose the three RGB channels to encode all necessary inputs:
+•
+R channel: source sketch to be edited — for instruction-guided editing, this is the original sketch; for line-guided region redrawing, this is the original sketch with the masked region removed.
+•
+G channel: binary mask MM defining the editable region.
+•
+B channel: guidance image GG providing line-based guidance for the edit.
+This encoding produces a composite image ℐc​o​n​d∈ℝH×W×3\mathcal{I}_{cond}\in\mathbb{R}^{H\times W\times 3} that serves as the conditional input to the model.
+In the instruction-guided editing mode, MM covers the entire image, enabling attribute modifications according to the textual instruction tt.
+In the line-guided redrawing mode, MM corresponds to the region guided by GG, restricting changes to user-specified areas while keeping the rest of the sketch intact.
+By unifying inputs in this way with minimal architectural changes, the model can switch between modes seamlessly without extra pipelines or retraining.
+4.2 Task-guided Mixture-of-Experts (T-MoE)
+To support both sketch editing and sketch redrawing within a unified framework, we propose the Task-guided Mixture-of-Experts (T-MoE), a sparse MoE architecture integrated into the LoRA [13] layers.
+T-MoE enables mode-specific specialization while preserving shared style and structural representations across tasks.
+Each LoRA layer is divided into:
+(1) Shared LoRA, which learns task-agnostic features for style preservation and structural consistency; and
+(2) Expert LoRA, a set of task-specific experts that capture the distinct editing patterns of each mode.
+During inference, the routing input zz is formed by concatenating text and visual features, which is then used to select the most relevant experts. The final output of a T-MoE layer is computed as:
+Output=BaseLayer​(x)+SharedLoRA​(x)\displaystyle\text{Output}=\text{BaseLayer}(x)+\mathrm{SharedLoRA}(x)
+(1)
++αr∑i=1NG(z)i⋅ExpertLoRAi(x),\displaystyle+\frac{\alpha}{r}\sum_{i=1}^{N}G(z)_{i}\cdot\mathrm{ExpertLoRA}_{i}(x),
+(2)
+where SharedLoRA⁡(x)\mathrm{SharedLoRA}(x) captures task-agnostic features such as style preservation and structural consistency, ExpertLoRAi​(x)\mathrm{ExpertLoRA}_{i}(x) denotes the output of the ii-th task-specific expert LoRA, α\alpha and rr are the LoRA scaling factor and rank, and G​(z)i=Softmax​(TopK⁡(g⁡(z),K))iG(z)_{i}=\mathrm{Softmax}\big(\mathrm{TopK}\big(g(z),K\big)\big)_{i} is the routing probability for expert ii, with g⁡(z)g(z) denoting the pre-softmax routing scores computed from zz and TopK⁡(⋅,K)\mathrm{TopK}(\cdot,K) retaining the top-KK entries while setting others to −∞-\infty to ensure sparsity.
+5 Experiments
+5.1 Implementation
+Dataset For Instruction-guided editing data, we generate 10,000 distinct initial sketch states for Step 1 of data pipeline, each extended into two Editing Chains, yielding approximately 140,000 images, resulting in about 100,000 images after filtering. To improve stylistic diversity, we apply the Style Diversification Pipeline to around 4,000 multi-style sketches collected from public Internet sources, using the pretrained attribute-removal model, to remove selected attributes while preserving line quality and stylistic consistency. For Line-Guided Redrawing data, simulated lines are generated using lineart-conditioned models for each sketch, forming input–target pairs for the Line-Guided Redrawing task.
+Model Configuration We train our unified sketch editing framework, based on FLUX.1-Kontext [Dev] [4], using the constructed dataset. Throughout this paper, all mentions of FLUX.1-Kontext[4] refer to its Dev version.
+During training, the Cross-Sequence Sampling strategy is employed, randomly forming edit pairs containing between one and five sequential operations to simulate both simple and complex editing workflows.
+More details about the data generation and model configuration are provided in the supplementary material.
+5.2 Quantitative Evaluation
+Model
+CLIP-T↑\uparrow
+CLIP-I↑\uparrow
+DINO↑\uparrow
+Q_SC↑\uparrow
+Q_PQ↑\uparrow
+Q_O↑\uparrow
+G_SC↑\uparrow
+G_PQ↑\uparrow
+G_O↑\uparrow
+WR(%)
+ICEdit [42]
+0.270
+0.811
+0.705
+4.13
+7.14
+4.54
+5.86
+7.13
+5.98
+94.81
+FLUX.1 Kontext [4]
+0.296
+0.882
+0.791
+6.62
+7.53
+6.42
+7.54
+7.94
+7.40
+84.45
+Step1X-Edit [24]
+0.295
+0.886
+0.809
+7.60
+7.24
+7.25
+8.44
+7.55
+7.89
+82.76
+Qwen-Image-Edit [37]
+0.292
+0.849
+0.776
+6.89
+7.66
+6.79
+8.13
+7.87
+7.89
+86.91
+Ours
+0.305
+0.931
+0.879
+8.74
+7.49
+7.95
+8.97
+8.17
+8.52
+-
+Table 1: Quantitative results for Instruction-guided Sketch Editing.
+Model
+LPIPS↓\downarrow
+CLIP-I↑\uparrow
+DINO↑\uparrow
+WR(%)
+SketchEdit [39]
+0.1483
+0.903
+0.887
+98.56
+BrushNet [15]
+0.1877
+0.852
+0.795
+97.23
+MagicQuill [25]
+0.1472
+0.903
+0.887
+94.49
+Ours
+0.0972
+0.961
+0.949
+-
+Table 2: Quantitative results for Line-guided Region Redrawing.
+We evaluate our unified framework on separate test sets for the two tasks, each containing 200 curated sketches. Instruction guided samples are generated via the pipeline in Section 3, with diverse prompts from Gemini covering various styles, attributes, and backgrounds, followed by manual review for accuracy and clarity. Line-Guided samples are produced with manual masks defining target regions, plus quality control to ensure clarity and semantic validity. As all test data are pipeline-generated, we have access to accurate target images and captions for the instruction-guided task.
+For the instruction-guided task, we compute CLIP-T [30], CLIP-I [30], and DINO(v2) [27] scores, along with SC (Semantic Consisteny), PQ (Perceptual Quality), and O (Overall Score) using automated evaluation [22] from Gemini-2.0-Flash and Qwen3-VL-30B.
+For the line-guided task, we compute LPIPS [41], CLIP-I, and DINO score. We do not rely solely on pixel-level metrics such as PSNR or SSIM[36], as large white background areas can bias these scores.
+Table 1 reports the quantitative results for the instruction-guided task.
+Our method achieves the highest CLIP-T, CLIP-I, DINO score, Q_SC, and Q_O scores, reflecting superior instruction adherence, style preservation, and overall quality.
+While Qwen-Image-Edit[37] attains the highest Q_PQ score, our method remains competitive in perceptual quality and outperforms all baselines across the majority of metrics. In the user study conducted against competing models, our approach achieves a markedly high winning rate, reflecting a strong preference for its generated results.
+Table 2 summarizes the results for the line-guided task.
+Our method achieves the lowest LPIPS and the highest CLIP-I and DINO scores, demonstrating strong perceptual coherence, semantic alignment, and stylistic consistency in repainted regions. The user study results further confirm our advantage, with participants consistently preferring our outputs over those of other methods.
+Instruction-guided Editing
+Line-Guided Region Redrawing
+Model Variant
+CLIP-T
+CLIP-I
+DINO
+Q_SC
+Q_PQ
+Q_O
+LPIPS
+CLIP-I
+DINO
+Baseline
+0.296
+0.882
+0.791
+6.62
+7.53
+6.42
+0.119
+0.924
+0.890
++ Attribute Addition Seq.
+0.288
+0.892
+0.831
+7.31
+7.67
+7.20
+0.119
+0.946
+0.937
++ Cross-Sequence Sampling
+0.296
+0.901
+0.847
+7.92
+7.67
+7.55
+0.112
+0.950
+0.948
++ Style Diversity
+0.301
+0.931
+0.879
+8.56
+7.44
+7.86
+0.0915
+0.956
+0.956
++ T-MoE (full)
+0.305
+0.931
+0.879
+8.74
+7.49
+8.04
+0.0904
+0.960
+0.956
+Table 3:
+Ablation study on Instruction-guided Editing (left) and Line-Guided Region Redrawing (right) under progressive module addition.
+5.3 Qualitative Comparison
+We present qualitative comparisons for both tasks against state-of-the-art approaches.
+For the Instruction-guided Sketch Editing task (Fig. 4), ICEdit tends to introduce substantial content modifications beyond the intended edit. Qwen-Image-Edit, FLUX.1 Kontext, and Step1X-Edit can follow the textual instructions but cannot effectively preserve the original line-art style, resulting in outputs with mixed stroke qualities or degraded structural integrity. In contrast, ours accurately applies the requested modifications while maintaining both the structural layout and stylistic fidelity.
+For the Line-guided Region Redrawing task (Fig. 5), SketchEdit and BrushNet fail to consistently utilize the provided line guidance, producing modifications that diverge from the specified regions or ignore fine contour details. MagicQuill generates outputs that are stylistically close to the target, yet the redrawn regions frequently fail to align with the guidance lines. Ours adheres closely to the provided guidance lines and produces clean, well-integrated modifications that align with the original sketch structure.
+These visual observations are consistent with the quantitative results, further demonstrating that SketchAssist achieves superior instruction adherence, structural accuracy, and style preservation across both tasks.
+Figure 4: Qualitative comparisons of Instruction-guided Sketch Editing
+Figure 5: Qualitative comparisons of Line-guided Region Redrawing
+5.4 Ablation Study
+Table 3 reports the progressive effect of adding our proposed components to the FLUX.1 Kontext [4] baseline.
+The evaluation of Line-guided Region Redrawing is expanded to 400 samples to fully stress-test SketchAssist’s structural robustness. Specifically, for each of the 200 original images, we generate an additional counterpart using a random mask without semantic definitions. This augmented set covers both instruction-driven editing (on semantic masks) and pure line-guided structural refinement (on random masks), verifying the model’s versatility in scenarios where textual guidance is unavailable.
+As show in the Table, adding the Attribute Addition Sequence improves the model’s generality for instruction-guided editing, yielding gains in CLIP-I (+0.010) and DINO (+0.040) while maintaining comparable scores in other metrics. Introducing Cross-Sequence Sampling expands the training data and increases edit diversity (e.g., varying instruction length and attribute combinations), which strengthens the model’s ability to preserve structural consistency and maintain the main subject across edits.
+This is reflected in clear improvements in DINO score, CLIP-I, and Q_SC, indicating better semantic alignment and content preservation during diverse editing scenarios.
+Augmenting with Style Diversity yields clear improvements in both instruction-guided editing and line-guided region redrawing. It enhances style consistency with the source sketch and strengthens the model’s generalization capability across varied editing conditions. We note that PQ scores are slightly lower, as PQ evaluates image naturalness and the presence of artifacts; many sketches inherently contain irregular or unclean lines, and faithfully preserving such stylistic characteristics can reduce PQ despite improved style adherence.
+Finally, adding the T-MoE) achieves the highest performance in almost all metrics. This module benefits both instruction-guided editing and line-guided region redrawing, enabling the network to adapt its parameters to the specific requirements of each task.
+6 Conclusion
+We presented SketchAssist, an interactive sketch drawing assistant that unifies instruction‑guided editing and line‑guided region redrawing for practical, coarse‑to‑fine creation. On the data side, we introduced a controllable pipeline that builds attribute‑addition sequences from attribute‑free bases, forms multi‑step edit chains, and broadens stylistic coverage. On the model side, we repurpose RGB channels to encode sketch, mask, and guidance in a single input interface, and integrate a task‑guided mixture‑of‑experts into LoRA to specialize across modes while preserving structure and style. Experiments demonstrate state‑of‑the‑art results across both instruction‑guided and line‑guided scenarios, with strong instruction adherence, structural fidelity, and stylistic consistency.
+References
+[1]
+O. Avrahami, D. Lischinski, and O. Fried (2022)
+Blended diffusion for text-driven editing of natural images.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 18208–18218.
+Cited by: §2.
+[2]
+H. Bandyopadhyay, A. K. Bhunia, P. N. Chowdhury, A. Sain, T. Xiang, T. Hospedales, and Y. Song (2024)
+SketchINR: a first look into sketches as implicit neural representations.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+pp. 12565–12574.
+Cited by: §7.1.
+[3]
+O. Bar-Tal, D. Ofri-Amar, R. Fridman, Y. Kasten, and T. Dekel (2022)
+Text2live: text-driven layered image and video editing.
+In European conference on computer vision,
+pp. 707–723.
+Cited by: §2.
+[4]
+S. Batifol, A. Blattmann, F. Boesel, S. Consul, C. Diagne, T. Dockhorn, J. English, Z. English, P. Esser, S. Kulal, et al. (2025)
+FLUX. 1 kontext: flow matching for in-context image generation and editing in latent space.
+arXiv e-prints, pp. arXiv–2506.
+Cited by: §11,
+§2,
+§5.1,
+§5.4,
+Table 1,
+§9.1.
+[5]
+A. Brock, J. Donahue, and K. Simonyan (2018)
+Large scale gan training for high fidelity natural image synthesis.
+arXiv preprint arXiv:1809.11096.
+Cited by: §2.
+[6]
+T. Brooks, A. Holynski, and A. A. Efros (2023)
+Instructpix2pix: learning to follow image editing instructions.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 18392–18402.
+Cited by: §2,
+Figure 6,
+Figure 6,
+item 1,
+§8.
+[7]
+A. Chen, J. Xu, W. Zheng, G. Dai, Y. Wang, R. Zhang, H. Wang, and S. Zhang (2024)
+Training-free regional prompting for diffusion transformers.
+arXiv preprint arXiv:2411.02395.
+Cited by: §2.
+[8]
+K. Crowson, S. Biderman, D. Kornis, D. Stander, E. Hallahan, L. Castricato, and E. Raff (2022)
+Vqgan-clip: open domain image generation and editing with natural language guidance.
+In European conference on computer vision,
+pp. 88–105.
+Cited by: §2.
+[9]
+P. Esser, R. Rombach, and B. Ommer (2021)
+Taming transformers for high-resolution image synthesis.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 12873–12883.
+Cited by: §2.
+[10]
+I. J. Goodfellow, J. Pouget-Abadie, M. Mirza, B. Xu, D. Warde-Farley, S. Ozair, A. Courville, and Y. Bengio (2014)
+Generative adversarial nets.
+Advances in neural information processing systems 27.
+Cited by: §2.
+[11]
+A. Hertz, R. Mokady, J. Tenenbaum, K. Aberman, Y. Pritch, and D. Cohen-Or (2022)
+Prompt-to-prompt image editing with cross attention control.
+arXiv preprint arXiv:2208.01626.
+Cited by: §2,
+Figure 6,
+Figure 6,
+item 1,
+§8.
+[12]
+J. Ho, A. Jain, and P. Abbeel (2020)
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems 33, pp. 6840–6851.
+Cited by: §2.
+[13]
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, W. Chen, et al. (2022)
+Lora: low-rank adaptation of large language models..
+ICLR 1 (2), pp. 3.
+Cited by: §4.2.
+[14]
+R. A. Jacobs, M. I. Jordan, S. J. Nowlan, and G. E. Hinton (1991)
+Adaptive mixtures of local experts.
+Neural computation 3 (1), pp. 79–87.
+Cited by: §1.
+[15]
+X. Ju, X. Liu, X. Wang, Y. Bian, Y. Shan, and Q. Xu (2024)
+Brushnet: a plug-and-play image inpainting model with decomposed dual-branch diffusion.
+In European Conference on Computer Vision,
+pp. 150–168.
+Cited by: §11,
+§2,
+Table 2,
+Table 4.
+[16]
+X. Ju, A. Zeng, J. Wang, Q. Xu, and L. Zhang (2023)
+Human-art: a versatile human-centric dataset bridging natural and artificial scenes.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 618–629.
+Cited by: §9.1,
+§9.1.
+[17]
+T. Karras, M. Aittala, S. Laine, E. Härkönen, J. Hellsten, J. Lehtinen, and T. Aila (2021)
+Alias-free generative adversarial networks.
+Advances in neural information processing systems 34, pp. 852–863.
+Cited by: §2.
+[18]
+T. Karras, S. Laine, and T. Aila (2019)
+A style-based generator architecture for generative adversarial networks.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 4401–4410.
+Cited by: §2.
+[19]
+T. Karras, S. Laine, M. Aittala, J. Hellsten, J. Lehtinen, and T. Aila (2020)
+Analyzing and improving the image quality of stylegan.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 8110–8119.
+Cited by: §2.
+[20]
+B. Kawar, S. Zada, O. Lang, O. Tov, H. Chang, T. Dekel, I. Mosseri, and M. Irani (2023)
+Imagic: text-based real image editing with diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 6007–6017.
+Cited by: §2.
+[21]
+D. P. Kingma and M. Welling (2013)
+Auto-encoding variational bayes.
+arXiv preprint arXiv:1312.6114.
+Cited by: Figure 3,
+Figure 3.
+[22]
+M. Ku, D. Jiang, C. Wei, X. Yue, and W. Chen (2024)
+Viescore: towards explainable metrics for conditional image synthesis evaluation.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 12268–12290.
+Cited by: §5.2,
+§7.2,
+§7.
+[23]
+S. Liu, Z. Zeng, T. Ren, F. Li, H. Zhang, J. Yang, Q. Jiang, C. Li, J. Yang, H. Su, et al. (2024)
+Grounding dino: marrying dino with grounded pre-training for open-set object detection.
+In European conference on computer vision,
+pp. 38–55.
+Cited by: item 2,
+§8.
+[24]
+S. Liu, Y. Han, P. Xing, F. Yin, R. Wang, W. Cheng, J. Liao, Y. Wang, H. Fu, C. Han, et al. (2025)
+Step1x-edit: a practical framework for general image editing.
+arXiv preprint arXiv:2504.17761.
+Cited by: §11,
+Table 1.
+[25]
+Z. Liu, Y. Yu, H. Ouyang, Q. Wang, K. L. Cheng, W. Wang, Z. Liu, Q. Chen, and Y. Shen (2025)
+Magicquill: an intelligent interactive image editing system.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 13072–13082.
+Cited by: §11,
+§2,
+Table 2,
+Table 4.
+[26]
+A. Lugmayr, M. Danelljan, A. Romero, F. Yu, R. Timofte, and L. Van Gool (2022)
+Repaint: inpainting using denoising diffusion probabilistic models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 11461–11471.
+Cited by: §2.
+[27]
+M. Oquab, T. Darcet, T. Moutakanni, H. Vo, M. Szafraniec, V. Khalidov, P. Fernandez, D. Haziza, F. Massa, A. El-Nouby, et al. (2023)
+Dinov2: learning robust visual features without supervision.
+arXiv preprint arXiv:2304.07193.
+Cited by: §5.2.
+[28]
+W. Peebles and S. Xie (2023)
+Scalable diffusion models with transformers.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 4195–4205.
+Cited by: §2,
+Abstract.
+[29]
+D. Podell, Z. English, K. Lacey, A. Blattmann, T. Dockhorn, J. Müller, J. Penna, and R. Rombach (2023)
+Sdxl: improving latent diffusion models for high-resolution image synthesis.
+arXiv preprint arXiv:2307.01952.
+Cited by: §8.
+[30]
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, et al. (2021)
+Learning transferable visual models from natural language supervision.
+In International conference on machine learning,
+pp. 8748–8763.
+Cited by: §2,
+§5.2,
+§9.1.
+[31]
+N. Ravi, V. Gabeur, Y. Hu, R. Hu, C. Ryali, T. Ma, H. Khedr, R. Rädle, C. Rolland, L. Gustafson, et al. (2024)
+Sam 2: segment anything in images and videos.
+arXiv preprint arXiv:2408.00714.
+Cited by: item 2,
+§8.
+[32]
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer (2022)
+High-resolution image synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10684–10695.
+Cited by: §2.
+[33]
+S. Sheynin, A. Polyak, U. Singer, Y. Kirstain, A. Zohar, O. Ashual, D. Parikh, and Y. Taigman (2024)
+Emu edit: precise image editing via recognition and generation tasks.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR),
+pp. 8871–8879.
+Cited by: §2.
+[34]
+Z. Tan, S. Liu, X. Yang, Q. Xue, and X. Wang (2025)
+Ominicontrol: minimal and universal control for diffusion transformer.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 14940–14950.
+Cited by: §4.1.
+[35]
+P. Wang, S. Bai, S. Tan, S. Wang, Z. Fan, J. Bai, K. Chen, X. Liu, J. Wang, W. Ge, Y. Fan, K. Dang, M. Du, X. Ren, R. Men, D. Liu, C. Zhou, J. Zhou, and J. Lin (2024)
+Qwen2-vl: enhancing vision-language model’s perception of the world at any resolution.
+arXiv preprint arXiv:2409.12191.
+Cited by: §9.1.
+[36]
+Z. Wang, A. C. Bovik, H. R. Sheikh, and E. P. Simoncelli (2004)
+Image quality assessment: from error visibility to structural similarity.
+IEEE transactions on image processing 13 (4), pp. 600–612.
+Cited by: §5.2,
+§7.1.
+[37]
+C. Wu, J. Li, J. Zhou, J. Lin, K. Gao, K. Yan, S. Yin, S. Bai, X. Xu, Y. Chen, et al. (2025)
+Qwen-image technical report.
+arXiv preprint arXiv:2508.02324.
+Cited by: §11,
+§2,
+§5.2,
+Table 1.
+[38]
+Q. Yu, W. Chow, Z. Yue, K. Pan, Y. Wu, X. Wan, J. Li, S. Tang, H. Zhang, and Y. Zhuang (2025)
+Anyedit: mastering unified high-quality image editing for any idea.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 26125–26135.
+Cited by: item 2,
+§8.
+[39]
+Y. Zeng, Z. Lin, and V. M. Patel (2022)
+Sketchedit: mask-free local image manipulation with partial sketches.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 5951–5961.
+Cited by: §11,
+§2,
+Table 2,
+Table 4.
+[40]
+L. Zhang, A. Rao, and M. Agrawala (2023)
+Adding conditional control to text-to-image diffusion models.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV),
+pp. 3836–3847.
+Cited by: §3.2.1,
+§9.1,
+§9.1.
+[41]
+R. Zhang, P. Isola, A. A. Efros, E. Shechtman, and O. Wang (2018)
+The unreasonable effectiveness of deep features as a perceptual metric.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 586–595.
+Cited by: §5.2,
+§7.1.
+[42]
+Z. Zhang, J. Xie, Y. Lu, Z. Yang, and Y. Yang
+Enabling instructional image editing with in-context generation in large scale diffusion transformer.
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems,
+Cited by: §2,
+Table 1.
+[43]
+Z. Zhang, J. Xie, Y. Lu, Z. Yang, and Y. Yang (2025)
+In-context edit: enabling instructional image editing with in-context generation in large scale diffusion transformer.
+arXiv preprint arXiv:2504.20690.
+Cited by: §11.
+Supplementary Material
+7 Detailed Evaluation Protocol
+In this section, we provide further details on the evaluation settings, including the specific prompt configurations used for MLLM-based automated evaluation (VIEScore [22]), supplementary pixel-wise metrics, and the rationale behind the evaluation scope for different experimental tables.
+7.1 Supplementary Pixel-wise Evaluation
+Complementing the perceptual and semantic evaluations, we provide pixel-wise evaluations (PSNR and SSIM [36]) in this section. While pixel-wise metrics are known to correlate poorly with semantic editing quality in sparse sketch domains due to background dominance and sensitivity to spatial misalignments [41, 2], we report them here to quantitatively assess the model’s precision in low-level reconstruction.
+•
+Global Metrics (PSNR/SSIM): These serve as a proxy for structural fidelity in unmasked regions, verifying that the model preserves the original context and blends the edited region seamlessly without introducing artifacts.
+•
+Masked-Region Metrics (PSNR-M/SSIM-M): These quantify control fidelity. Since the guidance lines in our test set are derived from the ground truth, high scores within the masked region indicate the model’s ability to correctly interpret the guidance lines to faithfully reconstruct the original ground truth geometry, validating the effectiveness of our robust training strategy.
+Our method achieves state-of-the-art results across both dimensions, demonstrating its ability to perform precise local reconstruction while maintaining superior consistency with the global composition.
+Model
+PSNR↑\uparrow
+PSNR-M↑\uparrow
+SSIM↑\uparrow
+SSIM-M↑\uparrow
+SketchEdit [39]
+17.22
+11.27
+0.795
+0.626
+BrushNet [15]
+16.17
+7.85
+0.798
+0.502
+MagicQuill [25]
+17.78
+9.19
+0.868
+0.583
+Ours
+19.03
+11.41
+0.872
+0.688
+Table 4:
+Additional quantitative results for Line-guided Region Redrawing.
+PSNR-M and SSIM-M denote PSNR and SSIM computed only within the masked region.
+7.2 VIEScore Prompt Configuration
+For the automated evaluation of Instruction-Guided Editing, we utilized the VIEScore [22] protocol with Gemini-2.0-Flash and Qwen3-VL. To ensure reproducibility, we provide the exact system prompts used for evaluating Perceptual Quality (PQ) and Semantic Consistency (SC) in Table 5.
+Table 5: System Prompts for VIEScore Evaluation. The detailed instructions and scoring criteria provided to the MLLM.
+Metric
+System Prompt / Instruction
+Perceptual Quality (PQ)
+RULES:
+The image is an AI-generated image. The objective is to evaluate how successfully the image has been generated.
+From scale 0 to 10:
+A score from 0 to 10 will be given based on image naturalness.
+(0 indicates that the scene in the image does not look natural at all or gives an unnatural feeling such as wrong sense of distance, or wrong shadow, or wrong lighting. 10 indicates that the image looks natural.)
+A second score from 0 to 10 will rate the image artifacts.
+(0 indicates that the image contains a large portion of distortion, or watermark, or scratches, or blurred faces, or unusual body parts, or subjects not harmonized. 10 indicates the image has no artifacts.)
+Put the score in a list such that output score = [naturalness, artifacts]
+Semantic Consistency (SC)
+From scale 0 to 10:
+A score from 0 to 10 will be given based on the success of the editing.
+(0 indicates that the scene in the edited image does not follow the editing instruction at all. 10 indicates that the scene in the edited image follows the editing instruction text perfectly.)
+A second score from 0 to 10 will rate the degree of overediting in the second image.
+(0 indicates that the scene in the edited image is completely different from the original. 10 indicates that the edited image can be recognized as a minimally edited yet effective version of original.)
+Put the score in a list such that output score = [score1, score2], where ‘score1’ evaluates the editing success and ‘score2’ evaluates the degree of overediting.
+Editing instruction: <instruction>
+8 Comparison of Data Generation Methods
+To justify the necessity of our proposed data generation pipeline—which integrates generation with strict post-filtering—we conducted a study to evaluate the quality of the constructed training pairs.
+We compared the editing pairs produced by our pipeline against those generated by standard paradigms. To ensure a rigorous comparison, we employed state-of-the-art generative backbones (SDXL [29] and FLUX) for these baseline methods.
+Our goal is to demonstrate that our pipeline provides significantly more accurate and spatially consistent training data, establishing a superior foundation for training the SketchAssist model compared to:
+1.
+Prompt-to-Prompt Editing [11, 6]:
+This method manipulates image content by modifying the text prompt while keeping the model’s cross-attention maps aligned with the original image (implemented via SDXL). By adding, removing, or replacing certain words in the prompt, local semantic changes can be introduced without altering unrelated image regions.
+2.
+Object detection based Local Editing (adapted from [38]):
+This approach first detects objects or body parts in the image using Grounding Dino [23] and SAM2 [31]. The detected region is then erased and refilled via an inpainting model. To represent the state-of-the-art, we evaluated two variants of this paradigm: one using SDXL-Inpainting and another using FLUX.1-Fill.
+Prompt-to-Prompt:
+We constructed a total of 101 editing pairs using the Prompt-to-Prompt method [11, 6].
+Editing instructions were randomly sampled with lengths between 11 and 55 operations, enabled by Prompt-to-Prompt’s ability to sequentially modify multiple words or phrases within a single prompt—effectively simulating multi-step edits in one generation.
+Participants rated each pair as success or failure.
+As shown in Table 6, our method achieves a substantially higher average success rate (87.88%) compared to Prompt-to-Prompt (46.89%) under the same evaluation protocol.
+Fig. 6 illustrates typical failure cases of Prompt-to-Prompt.
+While Prompt-to-Prompt supports compositional edits by adding, replacing, or removing attributes in the prompt, it often fails to maintain consistent human poses and scene composition across edits.
+In the examples shown, although the target attributes are correctly modified, the resulting images exhibit noticeable changes in body posture or spatial arrangement, breaking the intended continuity between the original and edited versions.
+Figure 6: Failures of generated edit pairs using Prompt-to-Prompt [11, 6].
+While Prompt-to-Prompt supports compositional edits by adding, replacing, or removing attributes in the prompt, it often fails to preserve consistent human poses and scene composition across edits.
+The examples illustrate typical cases where pose or layout consistency is lost despite correct attribute modifications.
+Regions enclosed by red dashed boxes indicate areas where the human pose has changed between the source and edited image.
+Method
+Average Success Rate (%)
+P2P
+46.89
+Ours
+87.88
+Table 6: User study success rate (%) for Prompt-to-Prompt editing pairs compared with our method.
+Object Detection + Inpainting:
+Figure 7: Qualitative comparisons between our method and an object-detection-based inpainting approach (SDXL-Inpainting and FLUX.1-Fill), where both baselines generate content based on segmentation masks, while our method synthesizes results via an addition sequence. In this setting, the detected target region is used to construct a “remove” edit pair by erasing the region and filling it via inpainting. Two common failure cases of the object-detection-based pipeline are illustrated:
+Top — when the segmented region is overly large (e.g., covering clothing), the inpainting process fails to recover the original human pose;
+Bottom — under coarse sketch guidance, Grounding Dino and SAM2 produces inaccurate segmentation masks, leading to incorrect inpainting regions.
+We constructed a total of 64 editing items using an object-detection-based local editing approach adapted from [38]. Grounding Dino [23] and SAM2 [31] were used to detect target regions, which were then erased or replaced via inpainting. Although the detection-based pipeline can be extended to multi-step edits by repeatedly detecting and erasing different regions, such repetition increases complexity and may introduce structural inconsistencies. Therefore, we restrict our comparison to the single-step case.
+The quantitative results in Table 7 show that our method achieves a significantly higher average success rate (91.50%) compared to SDXL-inpainting (16.28%) and FLUX.1-fill (35.31%).
+Beyond the quantitative advantage, Fig. 7 presents qualitative comparisons between our method and an object-detection-based approach. In this setting, the detected target region is used to construct a “remove” edit pair by erasing the region and filling it via inpainting. Two typical failure cases of object-detection-based inpainting are shown: (1) when the segmented region is too large (e.g., covering clothing), the inpainting process fails to restore the original human pose; and (2) when guided by a coarse sketch, SAM2 produces inaccurate segmentation masks, resulting in incorrect inpainting regions.
+Method
+Average Success Rate (%)
+SDXL-inpainting
+16.28
+FLUX.1-fill
+35.31
+Ours
+91.50
+Table 7: User study average success rate (%) for Object Detection + Inpainting editing pairs, compared with our method.
+9 More Details of Data Generation
+9.1 Instruction-guided Editing Data
+Attribute Addition Sequence:
+We construct 10,000\mathbf{10{,}000} distinct attribute addition sequences using Stable Diffusion XL (SDXL) models. Each sequence begins with an initial sketch state and is expanded through two successive attribute-adding chains, yielding approximately 140,000\mathbf{140{,}000} images in total. At each step of the sequence, the sketch generated in the preceding step is fed into a lineart-conditioned ControlNet [40] as structural guidance, thereby preserving the underlying line structure while allowing semantic content to evolve according to the specified attributes.
+Filtering Process:
+We apply the HumanArt [16] model in conjunction with CLIP-based [30] similarity scoring to evaluate structural changes between source–target pairs. Pairs exhibiting significant composition, pose, or structural changes are discarded. Furthermore, we employ Qwen2-VL [35] to verify whether the target image correctly reflects the attribute(s) specified in the editing instruction. Only pairs that pass both the structural-consistency check and the attribute-correctness verification are retained, resulting in a curated subset of roughly 100,000\mathbf{100{,}000} images.
+Style Diversification:
+To expand stylistic coverage, we trained an attribute-removal model based on FLUX.1-Kontext [4] using our synthetic line art sequences and applied it to approximately 4,000 diverse real-world sketches.
+Crucially, the remover generalizes effectively to these unseen styles by leveraging the backbone’s in-context generation design, where texture synthesis is driven by surrounding pixel cues rather than solely on fine-tuned weights.
+This stands in contrast to the addition task, which requires hallucinating new content and is prone to overfitting to the synthetic line art domain of the source data.
+Thus, these generated multi-style pairs act as essential style regularizers, preventing domain overfitting and enabling SketchAssist to support diverse artistic renditions.
+Simulated Guidance Lines:
+We first extract line art structure from a diverse collection of source sketches using the preprocessor provided in ControlNet [40], capturing the essential contours of the subject.
+Based on these structural maps, we employ Stable Diffusion XL (SDXL) combined with a line art-conditioned ControlNet to synthesize the final guidance images. To emulate the imperfect quality of real hand-drawn hints, we incorporate prompt modifiers such as “bad quality” and “sketch”, intentionally producing output lines with lower visual fidelity and jittery strokes.
+Crucially, this synthetic data construction introduces a domain gap between the rough guidance lines and the precise geometry of the original sketch. This forces the model to learn semantic correspondence rather than rigid pixel alignment, enabling it to robustly correct user stroke errors and spatial misalignments during inference.
+Mask Generation:
+As described in the main text, body-part masks are detected using HumanArt [16], and object masks are obtained using Grounding Dino and SAM2.
+10 Training Configuration
+Cross-Sequence Sampling
+During training, we employ a cross-sequence sampling strategy, in which edit pairs are formed by randomly selecting between 𝟏​–​𝟓\mathbf{1\text{--}5} operations from a predefined set of three operation types (e.g., add, remove, replace). Here, the number 1​–​51\text{--}5 refers to the total number of operations included in the sampled edit pair, rather than the actual distance between two samples in a sequence. This design enables the model to learn from both short single-operation edits and longer multi-operation workflows, while maintaining compatibility with the unified framework.
+Task-guided Mixture-of-Experts (T-MoE) Architecture
+The Shared LoRA module is configured with a fixed rank of 2424, and four expert LoRA modules are instantiated with a rank of 1212 each. The router selects the top‑2 experts for each instruction based on a learned text‑conditioned gating mechanism. This design allows the model to distinguish between text-based editing mode and line-based local redrawing mode, while sharing low-level style and structure representations. For fairness in the ablation study, the non-MoE baseline is configured with a single LoRA module of rank 4848, such that the total number of activated LoRA parameters matches that of the T-MoE configuration.
+11 More Qualitative Comparison
+We provide qualitative comparisons of instruction-guided editing task with ICEdit [43], Qwen-Image-Edit [37], FLUX.1 Kontext [4], and Step1X-Edit [24] in Fig. 8 and Fig. 9. In these experiments, we deliberately adopt complex and multi-faceted editing instructions, requiring simultaneous modifications to multiple attributes, objects, or regions. Our method demonstrates a strong ability to accurately follow these instructions while preserving the original scene composition and human pose, without introducing unintended structural changes. This highlights both the advantage of our curated data construction and the efficacy of our Cross-Sequence Sampling strategy in handling multi-instruction edits within a single generation.
+We further provide qualitative comparisons on a line-guided region redrawing task—where the target mask is specified and structural guidance is provided via line drawings—with SketchEdit [39], BrushNet [15], and MagicQuill [25] in Fig. 10. SketchEdit is designed for local sketch-to-image translation and therefore cannot operate directly on complete sketch images. BrushNet and MagicQuill can perform local redrawing on sketch images, but in our evaluation they fail to reliably follow the provided guidance lines, producing structures misaligned with the intended line geometry. Our method, by comparison, redraws the masked region in strict accordance with the guidance lines while maintaining high stylistic fidelity.
+Figure 8: Qualitative comparisons of instruction-based editing. The text beneath each example corresponds to the editing instruction applied.
+Figure 9: Qualitative comparisons of instruction-based editing. The text beneath each example corresponds to the editing instruction applied.
+Figure 10: Qualitative comparisons of Line-guided Redrawing
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

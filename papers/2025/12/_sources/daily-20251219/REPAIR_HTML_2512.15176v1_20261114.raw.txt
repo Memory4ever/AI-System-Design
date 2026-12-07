@@ -1,0 +1,419 @@
+1: Draft with Diffusion, Verify with Autoregressive Models Skip to main content
+2: Report GitHub Issue
+3: × Title:
+4: Content selection saved. Describe the issue below:
+5: Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+6: Abstract
+7: 1 Introduction
+8: 2 Related Work
+9: 2.1 Speculative Decoding
+10: 2.2 Self-Drafting and Hybrid Architectures
+11: 2.3 Diffusion language models
+12: 3 DEER
+13: 3.1 Diffusion-to-AR Alignment
+14: Notation
+15: 3.1.1 Stage I: AR-style Distillation
+16: 3.1.2 Stage II: Scribe Refinement
+17: 3.2 Inference
+18: Uncertainty accumulation vs. stable block proposals.
+19: Overall decoding procedure.
+20: 4 Experiment
+21: 4.1 Experimental Settings
+22: 4.2 Performance on Code Generation (RQ1)
+23: 4.2.1 Overall Efficiency
+24: 4.2.2 Acceptance Distribution Mechanism
+25: 4.3 Ablation Study and Sensitivity Analysis (RQ2)
+26: 4.3.1 Impact of Stage II
+27: 4.3.2 Hyperparameter Sensitivity
+28: 4.4 Batch Inference Scalability (RQ3)
+29: 4.5 Generative Capabilities (RQ4)
+30: 4.6 Performance on Mathematical Reasoning (RQ5)
+31: 5 Conclusion
+32: References
+33: A Details of Experimental Settings
+34: Draft model for code tasks.
+35: Draft model for math tasks.
+36: B More Sensitivity Analysis and Experiment
+37: B.1 Details of Accept lenth
+38: B.2 Sensitivity Analysis of block size
+39: C Additional Analysis of Drafter Size
+40: D Training Cost Comparison
+41: E Correctness Proof of the DEER Speculative Decoding Algorithm
+42: E.1 A One-Step Draft–Then–Verify Lemma
+43: E.2 Instantiating the Proposal with the DEER Drafter
+44: E.3 Sequence-Level Losslessness of DEER
+45: F KV cache of DLLM
+46: License: arXiv.org perpetual non-exclusive license arXiv:2512.15176v1 [cs.LG] 17 Dec 2025
+47: Draft with Diffusion, Verify with Autoregressive Models
+48: Zicong Cheng Affiliation: Tsinghua University Affiliation: Proxseer Inc Affiliation: Shanghai Jiao Tong University Guo-Wei Yang Affiliation: Proxseer Inc Jia Li Affiliation: Tsinghua University Zhijie Deng Affiliation: Shanghai Jiao Tong University Meng-Hao Guo🖂 Affiliation: Tsinghua University Shi-Min Hu Affiliation: Tsinghua University Correspondence to: gmh@tsinghua.edu.cn
+49: Abstract
+50: Efficiency, as a critical practical challenge for LLM-driven agentic and reasoning systems, is increasingly constrained by the inherent latency of autoregressive (AR) decoding. Speculative decoding mitigates this cost through a draft–verify scheme, yet existing approaches rely on AR draft models (a.k.a., drafters), which introduce two fundamental issues: (1) step-wise uncertainty accumulation leads to a progressive collapse of trust between the target model and the drafter, and (2) inherently sequential decoding of AR drafters. Together, these factors cause limited speedups. In this paper, we show that a diffusion large language model (dLLM) drafters can naturally overcome these issues through its fundamentally different probabilistic modeling and efficient parallel decoding strategy. Building on this insight, we introduce DEER, an efficient speculative decoding framework that drafts with diffusion and verifies with AR models. To enable high-quality drafting, DEER employs a two-stage training pipeline to align the dLLM-based drafters with the target AR model, and further adopts single-step decoding to generate long draft segments. Experiments show DEER reaches draft acceptance lengths of up to 32 tokens, far surpassing the 10 tokens achieved by EAGLE-3. Moreover, on HumanEval with Qwen3-30B-A3B, DEER attains a 5.54× speedup, while EAGLE-3 achieves only 2.41×. Code, model, demo, etc, will be available at https://czc726.github.io/DEER/
+51: Keywords:
+52: Machine Learning, ICML ††affiliationnotice:
+53: 1 Introduction
+54: Figure 1: Performance Comparison of DEER and EAGLE-3: Speedup and τ\tau Across Models (tokens/s) at Temperature=0
+55: Large language models (LLMs) have fundamentally reshaped the modern AI ecosystem, owing to their remarkable generalization (Chen et al., 2025; Le et al., 2024; Zhang et al., 2025). Meanwhile, as the demand for extended context continues to rise, particularly in complex reasoning and agentic tasks, efficiency becomes increasingly critical. To mitigate this growing bottleneck while preserving model fidelity, speculative decoding (Leviathan et al., 2023; Chen et al., 2023) has emerged as an effective approach for efficient decoding, providing lossless acceleration by enabling lightweight drafters to propose candidate continuations that are verified by the target model.
+56: However, existing speculative decoding methods overwhelmingly rely on AR drafters, which impose two structural limitations. On the one hand, left-to-right decoding induces step-wise uncertainty accumulation, where uncertainties in early draft tokens propagate through the sequence, progressively degrading alignment with the target model and sharply limiting acceptance length. We term this phenomenon as gradual collapse of trust between the drafter and the target model. As illustrated in Figure 2, when the drafter conditions on its own unverified outputs, even a small discrepancy from the target model at early positions is recursively amplified through left-to-right decoding. The draft trajectory gradually drifts outside the acceptance region, causing the verifier to reject increasing portions of the draft. On the other hand, AR drafters themselves must decode sequentially, preventing them from exploiting parallel generation. Together, above structural limitations become the bottleneck that restricts attainable speedups.
+57: Figure 2: Left: Comparison between the dependence-based and independence-based drafting strategies. T Right: Accuracy@k and cross-entropy loss across intermediate checkpoints of the EAGLE-3 training pipeline. Together, the plots illustrate draft–backbone alignment and the progression of training performance.
+58: We address above two challenges by introducing DEER, a novel framework that utilizes discrete-space dLLMs as efficient draft generators. Ideally, unlike AR drafters, a dLLM-based drafter can naturally generate an entire sequence of tokens in a single denoising process, thereby not only overcoming the efficiency limitations of serial AR decoding, but also theoretically eliminating the multi-step uncertainty accumulation inherent in AR sequential generation. However, naïvely applying dLLMs as drafters for speculative decoding bring serious distribution mismatch, as standard dLLMs are trained for global sequence generation rather than prefix-conditioned local continuation, leading draft proposals are misaligned with the target AR distribution.
+59: To address this challenge, we develop a two-stage training strategy that adapts pretrained dLLMs into efficient and high-fidelity blockwise drafters. Stage-1, AR-Style Continuation Distillation, aligns the diffusion model with the target AR distribution by training on truncated teacher answers appended with a special SEP marker, enabling stable prefix-conditioned continuation. Stage-2, Prefix-Conditioned Accuracy Refinement, enhances continuation fidelity through weighted suffix masking with an exponentially decaying loss, improving token-level stability near the AR verification boundary. Combined, these stages produce a dLLM-based drafter that supports reliable blockwise generation. Furthermore, we observe above training pipeline unlocks an emergent capability we term reliable block regeneration: the ability of the dLLM to repeatedly accept partially masked suffixes and regenerate them in a coherent manner.
+60: During inference, DEER supports one-step block drafting, eliminating left-to-right dependency and enabling significantly longer accepted drafts. Across various code-generation benchmarks, DEER achieves acceptance lengths of up to 32 tokens, far exceeding the 10 tokens typical of advanced methods such as EAGLE-3. On HumanEval with Qwen3-30B-A3B, DEER delivers a 5.54×\times speedup, surpassing the 2.41×\times speedup of EAGLE-3 and establishing dLLM-based drafting as a promising path for acceleration.
+61: In summary, our key contributions are as follows:
+62: •
+63: We introduce DEER, the first speculative decoding framework that relies exclusively on a discrete-space dLLM as the drafter, removing the need for auxiliary AR models or hybrid drafting architectures. Further, we reveal a novel generative capability in DEER, termed reliable block regeneration, wherein the dLLM can perform genuinely blockwise generation from incrementally masked suffixes.
+64: •
+65: We propose a two-stage alignment method that adapts dLLMs to the structural requirements of speculative decoding: Stage-1 resolves the distribution mismatch for prefix-conditioned continuation, while Stage-2 provides fine-grained local accuracy through exponentially weighted suffix masking.
+66: •
+67: Experiments on diverse benchmarks and model scales (Qwen3–4B to 30B), DEER consistently outperforms existing approaches. For instance, on HumanEval with Qwen3-30B-A3B, DEER attains a 5.54× speedup, while EAGLE-3 achieves only 2.41×.
+68: 2 Related Work
+69: 2.1 Speculative Decoding
+70: Autoregressive and Tree-based Drafting. Standard methods employ small auxiliary AR models (Leviathan et al., 2023) or manipulate hidden states to predict tree-structured continuations (e.g., Medusa (Cai et al., 2024), Hydra (Ankner et al., 2024), EAGLE series (Li et al., 2024b; Li et al., 2024a; Li et al., 2025b)). While effective, these methods remain inherently sequential: draft tokens are generated left-to-right, meaning early uncertainties propagate and corrupt the draft chain. In contrast, DEER eliminates this serial dependency by generating a full block of tokens in a single diffusion step, preventing uncertainty accumulation even at long draft lengths.
+71: NN-gram and Heuristic Drafting. Lightweight approaches like Lookahead (Fu et al., 2024) and DiffuSpec (Li et al., 2025a) construct drafts via nn-gram matching or retrieval. While efficient, they lack global context, causing acceptance rates to drop on complex sequences. DEER leverages dLLMs’ global modeling to keep drafts coherent and contextually consistent over long spans.
+72: Diffusion-based Drafting. Speculative Diffusion Decoding (SDD) (Christopher et al., 2025) pioneered using dLLMs for drafting but relies on continuous-space, multi-step denoising. This prohibits precise temperature control and introduces step-wise drift from the AR verifier. DEER diverges by operating in discrete space with a strictly aligned one-step generation process, ensuring high compatibility with the target AR distribution.
+73: 2.2 Self-Drafting and Hybrid Architectures
+74: Latent and Intermediate Self-Drafting. Methods such as SSDD (Gao et al., 2025) and SSMD (Campbell et al., 2025) exploit intermediate noisy states or self-generated diffusion logits to form drafts. However, these intermediate representations are often noisy and unaligned with the final autoregressive objective. DEER avoids this by utilizing a fully denoised, alignment-tuned output distribution, yielding significantly cleaner and more stable proposals.
+75: Hybrid AR-Diffusion Training. Approaches like TiDAR (Liu et al., 2025) retrain AR models to jointly perform diffusion-style generation. While this unifies drafting and verification, the dual-objective training is computationally expensive and often induces conflict that degrades base model performance. DEER employs a modular design with a dedicated, lightweight dLLM. This avoids expensive retraining of the target LLM and preserves its original capabilities without objective conflicts.
+76: 2.3 Diffusion language models
+77: Early work such as D3PM (Austin et al., 2021a) and Diffusion-LM (Li et al., 2022) introduced diffusion language models in continuous spaces, while later approaches like LLADA (Nie et al., 2025) and Dream (Ye et al., 2025) scaled them to discrete tokens and larger model sizes. A key benefit of diffusion models is their ability to generate multiple tokens in parallel, reducing autoregressive dependency. Leveraging this, dLLMs support coherent block-wise token generation for efficient speculative decoding.
+78: Figure 3: Overview of the DEER pipeline. Stage I (AR-Style Continuation Distrilling) structurally adapts the dLLM to generate full suffix blocks from prefix + [SEP] using truncated teacher answers. Stage II (Scribe Refinement) stabilizes local coherence through weighted suffix masking with an exponential decaying loss. Stage III Inference performs draft-then-verify decoding, where large draft blocks proposed by the dLLM are accepted or corrected by the target AR model, accelerating inference while preserving quality.
+79: 3 DEER
+80: Speculative decoding accelerates autoregressive (AR) inference by enabling a lightweight model to propose multiple tokens in parallel, which are then verified by the target AR model. However, existing AR-based drafters inevitably suffer from left-to-right uncertainty accumulation (a.k.a., gradual collapse of trust between drafters and target model): each drafted token conditions on previously unverified ones, amplifying early deviations. As draft depth increases, acceptance sharply declines, limiting speedup.
+81: DEER resolves this bottleneck by leveraging a dLLM as the drafter. Unlike AR generation, diffusion models jointly reconstruct the entire suffix, making proposal quality largely invariant to token depth. To adapt pretrained dLLMs to prefix-conditioned continuation, we propose a two-stage Diffusion-to-Autoregressive (D2A) Alignment pipeline, followed by a lightweight block-wise verification procedure.
+82: 3.1 Diffusion-to-AR Alignment
+83: Diffusion models operate through global denoising and are not inherently consistent with AR-style prefix continuation. Directly employing a pretrained dLLM as a drafter causes severe distribution mismatch, producing unstable suffix predictions. To make dLLMs suitable for as drafters, D2A adapts them to prefix-conditioned continuation behavior.
+84: Notation
+85: We denote: pARp_{\mathrm{AR}}: AR teacher model; x0x_{0}: original tokens with masked future spans; xtx_{t}: noised tokens at timestep tt; LL: full length of a teacher-generated answer; lql_{q}: prefix/question length; 𝐌\mathbf{M}: mask token; SEP: separator token indicating truncation; pθp_{\theta}: aligned dLLM.
+86: Table 1: Performance Comparison of Acceleration Methods Across Models (temperature=0.6), with KV cache
+87: Method MBPP CodeAlpacaPy HumanEval LiveCodeBench Mean
+88: Speedup τ\tau Speedup τ\tau Speedup τ\tau Speedup τ\tau Speedup τ\tau
+89: Qwen3-4B
+90: EAGLE3 ×1.98 2.60 ×1.86 2.43 ×2.01 2.63 ×1.79 2.51 ×1.91 2.54
+91: DEER ×2.82 4.79 ×2.51 4.10 ×2.59 4.51 ×2.14 4.25 ×2.52 4.41
+92: Qwen3-8B
+93: EAGLE3 ×2.12 3.46 ×1.55 2.58 ×2.18 3.23 ×1.33 2.42 ×1.80 2.92
+94: DEER ×3.35 4.84 ×2.40 3.81 ×3.18 4.66 ×1.59 2.93 ×2.63 4.06
+95: Qwen2-7B
+96: EAGLE3 ×2.40 3.28 ×2.18 3.23 ×2.41 3.25 ×2.39 2.91 ×2.35 3.18
+97: DEER ×2.45 3.81 ×2.27 3.50 ×2.52 3.90 ×2.84 4.39 ×2.52 3.90
+98: Qwen3-14B
+99: EAGLE3 ×1.89 2.22 ×2.01 2.44 ×1.91 2.61 ×1.75 2.30 ×1.89 2.39
+100: DEER ×3.67 4.93 ×2.80 3.69 ×3.50 5.00 ×2.53 3.93 ×3.13 4.39
+101: Qwen3-30B-A3B
+102: EAGLE3 ×2.07 2.35 ×1.91 2.31 ×2.14 2.57 ×1.90 2.38 ×2.01 2.40
+103: DEER ×3.69 4.79 ×3.23 3.82 ×4.32 5.48 ×3.24 4.09 ×3.62 4.45
+104: Table 2: Performance Comparison of Acceleration Methods Across Models (tokens/s), temperature=0, with KV cache
+105: Method MBPP CodeAlpacaPy HumanEval LiveCodeBench Mean
+106: Speedup τ\tau Speedup τ\tau Speedup τ\tau Speedup τ\tau Speedup τ\tau
+107: Qwen3-4B
+108: MEDUSA ×1.20 2.07 ×1.22 1.85 ×1.34 1.94 ×1.17 1.89 ×1.23 1.94
+109: Hydra ×2.33 2.70 ×2.17 2.50 ×2.30 2.53 ×2.08 2.54 ×2.22 2.58
+110: EAGLE3 ×2.59 3.37 ×2.20 3.11 ×2.47 3.26 ×2.33 3.50 ×2.40 3.31
+111: DEER ×2.86 4.91 ×2.58 4.21 ×2.97 4.68 ×2.67 4.63 ×2.77 4.61
+112: Qwen3-8B
+113: MEDUSA ×1.29 1.93 ×1.33 1.98 ×1.32 1.97 ×1.34 1.99 ×1.32 1.97
+114: Hydra ×2.37 2.79 ×2.02 2.53 ×2.39 2.58 ×2.23 2.72 ×2.25 2.66
+115: EAGLE3 ×2.59 3.31 ×2.21 3.25 ×2.65 3.87 ×2.46 3.38 ×2.48 3.45
+116: DEER ×3.00 5.12 ×2.35 4.06 ×3.30 5.00 ×2.67 4.27 ×2.83 4.61
+117: Qwen2-7B
+118: EAGLE3 ×2.36 3.32 ×2.40 3.27 ×2.65 3.34 ×2.29 2.94 ×2.43 3.22
+119: DEER ×2.45 3.57 ×2.50 3.69 ×2.79 4.21 ×3.06 4.96 ×2.70 4.11
+120: Qwen3-14B
+121: EAGLE3 ×2.50 3.52 ×2.13 3.45 ×2.62 3.72 ×2.30 3.48 ×2.39 3.54
+122: DEER ×3.18 5.28 ×2.43 3.98 ×3.59 5.72 ×2.73 4.31 ×2.98 4.82
+123: Qwen3-30B-A3B
+124: EAGLE3 ×2.22 3.07 ×2.06 2.89 ×2.41 3.21 ×2.14 3.01 ×2.21 3.05
+125: DEER ×4.00 4.87 ×3.08 4.04 ×5.54 6.58 ×3.52 4.62 ×4.04 5.03
+126: Table 3: Average accepted-token lengths on Qwen3-30B-A3B with and without Stage II refinement.
+127: Benchmark w/o Refinement w/ Refinement
+128: MBPP 4.74 4.87
+129: CodeAlpacaPy 3.47 4.04
+130: HumanEval 5.38 6.58
+131: LiveCodeBench 3.87 5.03
+132: 3.1.1 Stage I: AR-style Distillation
+133: A dLLM pre-trained with full-sentence denoising does not inherently model causal continuation: if the prefix is truncated, its denoising process still implicitly relies on future tokens that are no longer available. To enable prefix-conditioned generation, we finetune the model to imitate an AR teacher on continuation-style data.
+134: Given a teacher-generated answer 𝒜={an1:ln},\mathcal{A}=\{a_{n}^{1:l_{n}}\}, we randomly truncate each answer, mask the suffix, and append a SEP token to mark the continuation boundary. The dLLM observes a noisy version xtx_{t} and is trained to denoise only the masked continuation:
+135: ℒDistill=−𝔼t,x0,xt[1t∑i=lqL−1𝟏[xti=𝐌]ri].\mathcal{L}_{\mathrm{Distill}}=-\mathbb{E}_{t,x_{0},x_{t}}\left[\frac{1}{t}\sum_{i=l_{q}}^{L-1}\mathbf{1}[x_{t}^{i}=\mathbf{M}]\,r_{i}\right]. (1)
+136: ri=log⁡pθ​(x0i∣xt)r_{i}=\log p_{\theta}(x_{0}^{i}\mid x_{t}) (2)
+137: This first stage adapts the dLLM to a setting where the past is observed but the future must be predicted, aligning its continuation behavior with the AR teacher and making it compatible with speculative decoding.
+138: 3.1.2 Stage II: Scribe Refinement
+139: While the above training enables causal continuation, speculative acceptance is particularly sensitive to the tokens that appear immediately after the prefix. To refine accuracy precisely in this region, we mask only the last R∼Uniform⁡(1,96)R\sim\mathrm{Uniform}(1,96) tokens of the answer, instead of the entire suffix. Tokens closer to the prefix are emphasized with exponentially increasing weights:
+140: wi=αR−i,i=1,…,R,w_{i}=\alpha^{R-i},\qquad i=1,\dots,R, (3)
+141: leading to the refinement objective:
+142: ℒRefine=−𝔼t,x0,xt[1t∑i=lqL−1wi 1[xti=𝐌]ri].\mathcal{L}_{\mathrm{Refine}}=-\mathbb{E}_{t,x_{0},x_{t}}\left[\frac{1}{t}\sum_{i=l_{q}}^{L-1}w_{i}\,\mathbf{1}[x_{t}^{i}=\mathbf{M}]\,r_{i}\right]. (4)
+143: Through this masked-span curriculum, the dLLM increasingly concentrates capacity on the region where speculative verification first interacts with the draft, leading to more reliable block acceptance.
+144: 3.2 Inference
+145: At inference time, we use the aligned dLLM as a parallel drafter and an AR model as an exact verifier within a block-wise speculative decoding scheme. Given a current prefix 𝐱1:j\mathbf{x}_{1:j}, the dLLM proposes a block of kk tokens in parallel: 𝐲^j+1:j+k∼qθ(⋅∣𝐱1:j),\hat{\mathbf{y}}_{j+1:j+k}\sim q_{\theta}(\cdot\mid\mathbf{x}_{1:j}), and the AR model then decides, token by token, whether to accept each proposal.
+146: For the ii-th token in the block, we compute an acceptance probability
+147: αi=min(1,pAR(y^j+i∣𝐱1:j+i−1)qθ(y^j+i∣𝐱1:j)),i=1,…,k.\alpha_{i}=\min\!\left(1,\;\frac{p_{\mathrm{AR}}(\hat{y}_{j+i}\mid\mathbf{x}_{1:j+i-1})}{q_{\theta}(\hat{y}_{j+i}\mid\mathbf{x}_{1:j})}\right),\quad i=1,\dots,k. (5)
+148: With probability αi\alpha_{i} the draft token is accepted; otherwise it is replaced by an AR sample:
+149: y^j+i∝max(0,pAR(⋅∣𝐱1:j+i−1)−qθ(⋅∣𝐱1:j)),\hat{y}_{j+i}\;\propto\;\max\Bigl(0,\,p_{\mathrm{AR}}(\cdot\mid\mathbf{x}_{1:j+i-1})-q_{\theta}(\cdot\mid\mathbf{x}_{1:j})\Bigr), (6)
+150: In both cases, the chosen token (either the accepted draft or the AR resample) is appended to the prefix and becomes part of the context for subsequent positions.
+151: Uncertainty accumulation vs. stable block proposals.
+152: In classical speculative decoding with an autoregressive drafter, the draft distribution at position ii depends on previously sampled draft tokens: qAR(y^i∣𝐱1:j,𝐲^1:i−1)≠qAR(y^i∣𝐱1:j),q^{\mathrm{AR}}(\hat{y}_{i}\mid\mathbf{x}_{1:j},\hat{\mathbf{y}}_{1:i-1})\neq q^{\mathrm{AR}}(\hat{y}_{i}\mid\mathbf{x}_{1:j}), so any divergence between the drafter and pARp_{\mathrm{AR}} at early positions propagates to later ones. As a result, the distribution mismatch KL(pAR(y^i∣𝐱1:j+i−1)∥qAR(y^i∣𝐱1:j,𝐲^1:i−1))\mathrm{KL}\!\left(p_{\mathrm{AR}}(\hat{y}_{i}\mid\mathbf{x}_{1:j+i-1})\;\big\|\;q^{\mathrm{AR}}(\hat{y}_{i}\mid\mathbf{x}_{1:j},\hat{\mathbf{y}}_{1:i-1})\right) tends to grow with ii, leading to left-to-right uncertainty accumulation and rapidly decreasing acceptance rates.
+153: In contrast, the dLLM uses block-wise masked conditioning, which yields qθ(y^i∣𝐱1:j,𝐲^1:i−1)=qθ(y^i∣𝐱1:j),q_{\theta}(\hat{y}_{i}\mid\mathbf{x}_{1:j},\hat{\mathbf{y}}_{1:i-1})=q_{\theta}(\hat{y}_{i}\mid\mathbf{x}_{1:j}), so the proposal at position ii is independent of previously drafted tokens. The mismatch between pARp_{\mathrm{AR}} and qθq_{\theta} at depth ii is therefore determined solely by how well qθ(⋅∣𝐱1:j)q_{\theta}(\cdot\mid\mathbf{x}_{1:j}) matches pAR(⋅∣𝐱1:j+i−1)p_{\mathrm{AR}}(\cdot\mid\mathbf{x}_{1:j+i-1}), rather than by accumulated errors in earlier drafts. In other words, the drafter does not amplify its own past mistakes, which is the primary source of degradation in AR-based speculative decoding.
+154: Overall decoding procedure.
+155: Putting these pieces together, decoding proceeds by alternating between (i) parallel block proposals from the dLLM and (ii) token-wise validation and correction by the AR model. Most computation is shifted to the parallelizable drafting step, while the AR model is used only for lightweight verification to guarantee exact marginal correctness. The full inference routine is summarized in Algorithm 1.
+156: Algorithm 1 DEER Inference
+157: 1: Input: prefix 𝐱1:j\mathbf{x}_{1:j}, block size kk 2: while not EOS and length limit not reached do 3: Sample draft block 𝐲^j+1:j+k∼qθ(⋅∣𝐱1:j)\hat{\mathbf{y}}_{j+1:j+k}\sim q_{\theta}(\cdot\mid\mathbf{x}_{1:j}) 4: for i=1​…​ki=1\dots k do 5: Compute αi\alpha_{i} via Eq. 5 6: Sample u∼Uniform⁡(0,1)u\sim\mathrm{Uniform}(0,1) 7: if u≤αiu\leq\alpha_{i} then 8: accept y^j+i\hat{y}_{j+i} and set 𝐱1:j+i←𝐱1:j+i−1∘y^j+i\mathbf{x}_{1:j+i}\leftarrow\mathbf{x}_{1:j+i-1}\circ\hat{y}_{j+i} 9: else 10: sample y^j+i∼pAR(⋅∣𝐱1:j+i−1)\hat{y}_{j+i}\sim p_{\mathrm{AR}}(\cdot\mid\mathbf{x}_{1:j+i-1}) via Eq. 6 and set 𝐱1:j+i←𝐱1:j+i−1∘y^j+i\mathbf{x}_{1:j+i}\leftarrow\mathbf{x}_{1:j+i-1}\circ\hat{y}_{j+i} 11: end if 12: if y^j+i\hat{y}_{j+i} is EOS then 13: break 14: end if 15: end for 16: Update j←length​(𝐱)j\leftarrow\text{length}(\mathbf{x}) 17: end while
+158: 4 Experiment
+159: In this section, we conduct extensive experiments to evaluate the effectiveness and generalizability of DEER. Our empirical study is organized around the following research questions:
+160: •
+161: RQ1: How does DEER perform on code generation tasks in terms of inference efficiency and draft acceptance distribution?
+162: •
+163: RQ2: What is the impact of the Stage II and how sensitive is it to hyperparameter choices?
+164: •
+165: RQ3: How does DEER support batch inference scalability?
+166: •
+167: RQ4: Does DEER endow dLLMs with new generative capabilities beyond standard denoising?
+168: •
+169: RQ5: How does DEER perform on mathematical reasoning benchmarks?
+170: 4.1 Experimental Settings
+171: Datasets. For code generation, we train our draft model on the OpenCodeInstruct dataset (Ahmad et al., 2025) and evaluate on HumanEval (Chen et al., 2021), MBPP (Austin et al., 2021b), LiveCodeBench (Jain et al., 2024), and the Python subset of CodeAlpaca (Lhoest et al., 2021).For the math reasoning setting, we train using data from UltraChat (Ding et al., 2023) and ShareGPT (shareAI, 2023), and evaluate on GSM8K (Cobbe et al., 2021), Math500 (Lightman et al., 2023), and Minerva Math (Lewkowycz et al., 2022).
+172: Models.For code generation experiments, we adopt Open-dLLM (Peng et al., 2025) as our base diffusion model and apply our continued-training procedure to obtain the draft model.For math reasoning, we start with Qwen2.5-0.5B-Instruct (Yang et al., 2024; Team, 2024), modify it with a diffusion decoding head, and then apply our two-stage continued training to derive the corresponding draft model.
+173: Baselines.We compare DEER with state-of-the-art speculative decoding methods for which official training code is publicly available, including Medusa (Cai et al., 2024), Hydra (Ankner et al., 2024), and EAGLE-3 (Li et al., 2025b).
+174: Metrics. Since DEER preserves the original model weights and employs strict rejection sampling to guarantee lossless speculative decoding, we do not report accuracy-based metrics. Following standard practice in prior work on speculative decoding, we evaluate using two key metrics:
+175: •
+176: Speedup Ratio. The empirical end-to-end speedup compared with standard autoregressive decoding.
+177: •
+178: Average Acceptance Length (τ\tau). The average number of tokens accepted from the draft per drafting–verification cycle, reflecting the effective number of tokens generated in each speculative step.
+179: 4.2 Performance on Code Generation (RQ1)
+180: In this section, DEER is used with KV cache enabled.
+181: 4.2.1 Overall Efficiency
+182: (a) Qwen3-4B
+183: (b) Qwen3-8B.
+184: (c) Qwen3-14B.
+185: Figure 4: Proportion of short (<<8 tokens) and long (≥\geq8 tokens) accepted tokens for different model.
+186: As shown in Tables 1 and 2, DEER consistently outperforms state-of-the-art speculative decoding methods across all model scales and datasets, in both average acceptance length τ\tau and end-to-end speedup.
+187: For Qwen3-30B-A3B at temperature =0=0, DEER achieves an average acceptance length of 5.035.03, a 67%67\% increase over EAGLE-3 (τ=3.05\tau=3.05). This demonstrates that speculative decoding can remain highly effective even for modern large models with complex, high-entropy vocabularies. Prior methods are constrained by cumulative left-to-right draft errors, which sharply limit acceptance lengths on such models. In contrast, DEER greatly mitigates this error accumulation through its one-step block-generation mechanism, yielding a substantially more stable verification process.
+188: Across model families, DEER improves τ\tau by 50​–​120%50\text{--}120\% relative to EAGLE-3, depending on model scale and task. On HumanEval, the acceptance length of Qwen3-30B-A3B under DEER is more than twice that of EAGLE-3 (6.586.58 vs. 3.213.21), and this longer acceptance directly translates into faster decoding: DEER achieves up to 2×2\times the speedup of EAGLE-3 under the same setting. Overall, these results indicate that controlling draft error accumulation is crucial for achieving robust acceleration on contemporary LLMs, and that DEER provides a practical way to do so.
+189: Table 4: Maximum accepted token lengths across models.
+190: Model EAGLE-3 DEER
+191: Qwen3-4B 8 32
+192: Qwen3-8B 8 32
+193: Qwen3-14B 8 32
+194: Qwen3-30B-A3B 7 32
+195: Table 5: Batch inference performance (tokens/s) on HumanEval across different batch sizes.
+196: Method Batch 2 Batch 4 Batch 8 Batch 16
+197: AR 34.03 32.50 38.35 49.76
+198: DEER 82.97 103.95 159.87 175.66
+199: 4.2.2 Acceptance Distribution Mechanism
+200: To understand the performance gains, we examine how DEER reshapes the distribution of accepted token lengths, which directly reflects the model’s ability to propose longer drafts for parallel verification. As shown in Figure 4, the probability of accepting drafts longer than 8 tokens consistently exceeds 15%15\% across all tested models, and this probability slightly increases with model scale, from 15.8%15.8\% for Qwen3-4B to 16.6%16.6\% for Qwen3-30B-A3B. Table 4 further shows DEER attains a maximum acceptance length of 32 tokens, whereas EAGLE-3 is limited to 7​–​87\text{--}8 tokens.
+201: These distributions confirm that the one-step generation in DEER effectively decouples token dependencies within each draft block, substantially reducing the left-to-right uncertainty accumulation that typically constrains speculative decoding. As a result, DEER can reliably produce longer contiguous blocks of accepted tokens, leading to higher throughput and greater acceleration potential than conventional autoregressive drafters.
+202: Quicksort Generation (Block Diffusion) Prompt:Write a Python function for quicksort. Answer: def quicksort(arr): if len(arr) <= 1: return arr pivot = arr[0] left = [x for x in arr if x < pivot] middle = [x for x in arr if x == pivot] right = [x for x > pivot] return quicksort(left) + middle + quicksort(right) Color legend: Iteration 0 (initial completion), Iteration 1 (refined extension), Iteration 2 (final refinement).
+203: Figure 5: Illustration of block-diffusion generation. Different colors represent tokens produced at successive denoising iterations, showing that the dLLM can extend partial code blocks without requiring a full-sentence prompt.
+204: Figure 6: Sensitivity analysis of the exponential weighting factor α\alpha during Stage II.The figure illustrates how different values of the exponential weighting coefficient α∈{1.01,1.02,1.05}\alpha\in\{1.01,1.02,1.05\} influence the loss trajectory throughout the Quench Refinement process. Each curve is smoothed using an exponential moving average to highlight the underlying optimization dynamics while suppressing stochastic noise.
+205: Table 6: Performance of acceleration methods on the Qwen3-30B-A3B model (temperature = 0.6) across math benchmarks. Reported metrics are speedup (×) and Kendall’s τ\tau correlation.
+206: Metric EAGLE3 DEER
+207: Math500
+208: Speedup ×1.89 ×2.12
+209: τ\tau 2.04 2.45
+210: GSM8K
+211: Speedup ×1.92 ×2.23
+212: τ\tau 2.43 2.70
+213: Minerva Math
+214: Speedup ×1.91 ×2.02
+215: τ\tau 2.07 2.31
+216: Mean (across benchmarks)
+217: Speedup ×1.91 ×2.12
+218: τ\tau 2.18 2.47
+219: 4.3 Ablation Study and Sensitivity Analysis (RQ2)
+220: In this section, we evaluate the role of Stage II in shaping the dLLM into a more reliable draft generator and analyze the sensitivity of its key hyperparameters.
+221: 4.3.1 Impact of Stage II
+222: We measure the effect of Stage II by comparing the average accepted-token lengths of models trained with and without refinement (Table 3). Enabling Stage II consistently increase the number of accepted tokens across all four code-generation benchmarks: from 4.74 to 4.87 on MBPP, 3.47 to 4.04 on CodeAlpacaPy, 5.38 to 6.58 on HumanEval, and 3.87 to 5.03 on LiveCodeBench.
+223: The gap between the two settings grows with benchmark difficulty, with the largest reductions on HumanEval and LiveCodeBench (1.20 and 1.16 tokens). This suggests that the refinement stage encourages the dLLM to produce suffixes that are more tightly aligned with the AR teacher, especially in settings with more complex or long-range structure, resulting in more precise and reliable drafts.
+224: 4.3.2 Hyperparameter Sensitivity
+225: Stage II introduces position-dependent weights parameterized by a scaling factor α\alpha, controling how strongly the loss emphasizes the most recent masked tokens. This exponential weighting makes training sensitive to the choice of α\alpha.
+226: As shown in Figure 6, when α=1.01\alpha=1.01, optimization is stable and the loss decreases smoothly. Increasing α\alpha to 1.021.02 yields noticeably noisier training curves with slight upward drift, and setting α=1.05\alpha=1.05 leads to early divergence. These results indicate that Stage II has a relatively narrow stability window: overly aggressive weighting amplifies gradients near the masked boundary and destabilizes optimization. Within the stable regime, however, the refinement stage consistently improves suffix alignment without requiring additional data or extended training.
+227: 4.4 Batch Inference Scalability (RQ3)
+228: We evaluate DEER’s batch inference performance on HumanEval by measuring throughput (tokens/s) under different batch sizes. Since there is currently no mature framework for efficient dLLM+KV-cache deployment, both the baseline autoregressive decoding and DEER are run without KV-cache, so the comparison reflects raw model.
+229: Table 5 reports results for batch sizes 2, 4, 8 and 16. Across all settings, DEER yields substantial speedups over the autoregressive baseline and scales well with batch size. For example, at batch size 8, DEER reaches 159.87 tokens/s, nearly 4×4\times the baseline throughput of 38.35 tokens/s.
+230: These results show that improvements in per-step acceptance length translate into batch-level acceleration: one-step draft generation combined with parallel verification allows DEER to better exploit GPU parallelism, especially at larger batch sizes. Modest efficiency gaps at smaller batch sizes are mainly due to fixed speculative-decoding overheads, which become negligible as batch size increases.
+231: 4.5 Generative Capabilities (RQ4)
+232: We observe an interesting emergent behavior in dLLMs trained with our DEER: the models are able to perform reliable block regeneration. As shown in Figure 5, the model can extend an incomplete code segment purely from its local prefix, generating new tokens in a diffusion-style manner without requiring a full-sentence prompt.
+233: Different colors in Figure 5 indicate tokens produced at different denoising iterations, highlighting how the model incrementally refines and extends the partial block. This illustrates that DEER enables dLLMs to treat block-level continuation as a natural generation mode, even without any architectural modifications such as padding tokens or altered attention patterns.
+234: 4.6 Performance on Mathematical Reasoning (RQ5)
+235: Since no pretrained dLLMs are publicly available for mathematical-reasoning tasks, we construct our draft model by converting Qwen2.5-0.5B-Instruct into a diffusion model and training it for 40 epochs on the UltraChat dataset (Ding et al., 2023). This yields only a partially converged dLLM—its standalone generations are not yet semantically reliable—yet DEER still achieves consistent acceleration improvements on mathematical benchmarks.
+236: Table 6 shows that, despite the weakly trained draft model, DEER surpasses EAGLE-3 across all datasets. On Math500, DEER improves speedup from 1.89× → 2.12× (+12.2%) and increases the acceptance length from 2.04 → 2.45 (+20.1%). Similar gains hold for GSM8K (speedup 1.92× → 2.23×, τ\tau 2.43 → 2.70) and Minerva Math (speedup 1.91× → 2.02×, τ\tau 2.07 → 2.31). Averaged over the three datasets, DEER delivers a mean speedup of 2.12×, outperforming EAGLE-3’s 1.91×, with an average acceptance length of 2.47, compared to 2.18 for EAGLE-3.
+237: These results demonstrate that DEER generalizes beyond code generation and remains effective even when the underlying dLLM is far from convergence. This suggests that the one-step drafting mechanism produces stable, high-quality proposals for the verifier, enabling reliable speculative decoding in domains where fully trained diffusion-based LLMs are not yet available.
+238: 5 Conclusion
+239: We presented DEER, a speculative decoding framework that uses a discrete dLLM as the sole drafter, avoiding the left-to-right uncertainty accumulation of autoregressive drafters. To make dLLMs suitable for prefix-conditioned continuation, we introduced a Diffusion-to-AR Alignment pipeline that combines AR-style distillation with a lightweight refinement stage near the prefix boundary. On multiple code-generation benchmarks and model scales, DEER yields longer accepted blocks and consistent speedups, even without KV caching, demonstrating dLLMs as a practical, highly parallelizable alternative for efficient LLM decoding.
+240: References
+241: Ahmad et al. (2025) W. U. Ahmad, A. Ficek, M. Samadi, J. Huang, V. Noroozi, S. Majumdar, and B. Ginsburg OpenCodeInstruct: a large-scale instruction tuning dataset for code llms. External Links: 2504.04030, Link Cited by: §4.1.
+242: Ankner et al. (2024) Z. Ankner, R. Parthasarathy, A. Nrusimha, C. Rinard, J. Ragan-Kelley, and W. Brandon Hydra: sequentially-dependent draft heads for medusa decoding. CoRR abs/2402.05109. Cited by: §2.1, §4.1.
+243: Austin et al. (2021a) J. Austin, D. D. Johnson, J. Ho, D. Tarlow, and R. Van Den Berg Structured denoising diffusion models in discrete state-spaces. Advances in neural information processing systems 34, pp. 17981–17993. Cited by: §2.3.
+244: Austin et al. (2021b) J. Austin, A. Odena, M. Nye, M. Bosma, H. Michalewski, D. Dohan, E. Jiang, C. Cai, M. Terry, Q. Le, et al. Program synthesis with large language models. arXiv preprint arXiv:2108.07732. Cited by: §4.1.
+245: Cai et al. (2024) T. Cai, Y. Li, Z. Geng, H. Peng, J. D. Lee, D. Chen, and T. Dao Medusa: simple LLM inference acceleration framework with multiple decoding heads. In Forty-first International Conference on Machine Learning, ICML 2024, Vienna, Austria, July 21-27, 2024, Cited by: §2.1, §4.1.
+246: Campbell et al. (2025) A. Campbell, V. D. Bortoli, J. Shi, and A. Doucet Self-speculative masked diffusions. CoRR abs/2510.03929. Cited by: §2.2.
+247: Chen et al. (2023) C. Chen, S. Borgeaud, G. Irving, J. Lespiau, L. Sifre, and J. M. Jumper Accelerating large language model decoding with speculative sampling. ArXiv. Cited by: §1.
+248: Chen et al. (2021) M. Chen, J. Tworek, H. Jun, Q. Yuan, H. P. de Oliveira Pinto, J. Kaplan, H. Edwards, Y. Burda, N. Joseph, G. Brockman, A. Ray, R. Puri, G. Krueger, M. Petrov, H. Khlaaf, G. Sastry, P. Mishkin, B. Chan, S. Gray, N. Ryder, M. Pavlov, A. Power, L. Kaiser, M. Bavarian, C. Winter, P. Tillet, F. P. Such, D. Cummings, M. Plappert, F. Chantzis, E. Barnes, A. Herbert-Voss, W. H. Guss, A. Nichol, A. Paino, N. Tezak, J. Tang, I. Babuschkin, S. Balaji, S. Jain, W. Saunders, C. Hesse, A. N. Carr, J. Leike, J. Achiam, V. Misra, E. Morikawa, A. Radford, M. Knight, M. Brundage, M. Murati, K. Mayer, P. Welinder, B. McGrew, D. Amodei, S. McCandlish, I. Sutskever, and W. Zaremba Evaluating large language models trained on code. External Links: 2107.03374 Cited by: §4.1.
+249: Chen et al. (2025) Z. Chen, T. Liu, M. Tian, Q. Tong, W. Luo, and Z. Liu Advancing mathematical reasoning in language models: the impact of problem-solving data, data synthesis methods, and training stages. In International Conference on Learning Representations, External Links: Link Cited by: §1.
+250: Christopher et al. (2025) J. K. Christopher, B. R. Bartoldson, T. Ben-Nun, M. Cardei, B. Kailkhura, and F. Fioretto Speculative diffusion decoding: accelerating language generation through diffusion. In Proceedings of the 2025 Conference of the Nations of the Americas Chapter of the Association for Computational Linguistics: Human Language Technologies, NAACL 2025 - Volume 1: Long Papers, Albuquerque, New Mexico, USA, April 29 - May 4, 2025, pp. 12042–12059. Cited by: §2.1.
+251: Cobbe et al. (2021) K. Cobbe, V. Kosaraju, M. Bavarian, M. Chen, H. Jun, L. Kaiser, M. Plappert, J. Tworek, J. Hilton, R. Nakano, C. Hesse, and J. Schulman Training verifiers to solve math word problems. arXiv preprint arXiv:2110.14168. Cited by: §4.1.
+252: Ding et al. (2023) N. Ding, Y. Chen, B. Xu, Y. Qin, Z. Zheng, S. Hu, Z. Liu, M. Sun, and B. Zhou Enhancing chat language models by scaling high-quality instructional conversations. External Links: 2305.14233 Cited by: Appendix A, §4.1, §4.6.
+253: Fu et al. (2024) Y. Fu, P. Bailis, I. Stoica, and H. Zhang Break the sequential dependency of LLM inference using lookahead decoding. In Forty-first International Conference on Machine Learning, ICML 2024, Vienna, Austria, July 21-27, 2024, Cited by: §2.1.
+254: Gao et al. (2025) Y. Gao, Z. Ji, Y. Wang, B. Qi, H. Xu, and L. Zhang Self speculative decoding for diffusion large language models. CoRR abs/2510.04147. Cited by: §2.2.
+255: Jain et al. (2024) N. Jain, K. Han, A. Gu, W. Li, F. Yan, T. Zhang, S. Wang, A. Solar-Lezama, K. Sen, and I. Stoica LiveCodeBench: holistic and contamination free evaluation of large language models for code. arXiv preprint arXiv:2403.07974. Cited by: §4.1.
+256: Kwon et al. (2023) W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez, H. Zhang, and I. Stoica Efficient memory management for large language model serving with pagedattention. Proceedings of the 29th Symposium on Operating Systems Principles. External Links: Link Cited by: Appendix F.
+257: Le et al. (2024) H. Le, D. Sahoo, Y. Zhou, C. Xiong, and S. Savarese INDICT: code generation with internal dialogues of critiques for both security and helpfulness. Advances in Neural Information Processing Systems 37, pp. 85546–85582. Cited by: §1.
+258: Leviathan et al. (2023) Y. Leviathan, M. Kalman, and Y. Matias Fast inference from transformers via speculative decoding. In International Conference on Machine Learning, ICML 2023, 23-29 July 2023, Honolulu, Hawaii, USA, Proceedings of Machine Learning Research, Vol. 202, pp. 19274–19286. Cited by: §E.1, §E.2, §1, §2.1.
+259: Lewkowycz et al. (2022) A. Lewkowycz, A. Andreassen, D. Dohan, E. Dyer, H. Michalewski, V. V. Ramasesh, A. Slone, C. Anil, I. Schlag, T. Gutman-Solo, Y. Wu, B. Neyshabur, G. Gur-Ari, and V. Misra Solving quantitative reasoning problems with language models. ArXiv. Cited by: §4.1.
+260: Lhoest et al. (2021) Q. Lhoest, A. Villanova del Moral, Y. Jernite, A. Thakur, P. von Platen, S. Patil, J. Chaumond, M. Drame, J. Plu, L. Tunstall, J. Davison, M. Šaško, G. Chhablani, B. Malik, S. Brandeis, T. Le Scao, V. Sanh, C. Xu, N. Patry, A. McMillan-Major, P. Schmid, S. Gugger, C. Delangue, T. Matussière, L. Debut, S. Bekman, P. Cistac, T. Goehringer, V. Mustar, F. Lagunas, A. Rush, and T. Wolf Datasets: a community library for natural language processing. In Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing: System Demonstrations, Cited by: §4.1.
+261: Li et al. (2025a) G. Li, Z. Fu, M. Fang, Q. Zhao, M. Tang, C. Yuan, and J. Wang DiffuSpec: unlocking diffusion language models for speculative decoding. CoRR abs/2510.02358. Cited by: §2.1.
+262: Li et al. (2022) X. Li, J. Thickstun, I. Gulrajani, P. S. Liang, and T. B. Hashimoto Diffusion-lm improves controllable text generation. Advances in neural information processing systems 35, pp. 4328–4343. Cited by: §2.3.
+263: Li et al. (2024a) Y. Li, F. Wei, C. Zhang, and H. Zhang EAGLE-2: faster inference of language models with dynamic draft trees. In Conference on Empirical Methods in Natural Language Processing, Cited by: §2.1.
+264: Li et al. (2024b) Y. Li, F. Wei, C. Zhang, and H. Zhang EAGLE: speculative sampling requires rethinking feature uncertainty. In Forty-first International Conference on Machine Learning, ICML 2024, Vienna, Austria, July 21-27, 2024, Cited by: §2.1.
+265: Li et al. (2025b) Y. Li, F. Wei, C. Zhang, and H. Zhang EAGLE-3: scaling up inference acceleration of large language models via training-time test. ArXiv. Cited by: §2.1, §4.1.
+266: Lightman et al. (2023) H. Lightman, V. Kosaraju, Y. Burda, H. Edwards, B. Baker, T. Lee, J. Leike, J. Schulman, I. Sutskever, and K. Cobbe Let’s verify step by step. arXiv preprint arXiv:2305.20050. Cited by: §4.1.
+267: Liu et al. (2025) J. Liu, X. Dong, Z. Ye, R. Mehta, Y. Fu, V. Singh, J. Kautz, C. Zhang, and P. Molchanov TiDAR: think in diffusion, talk in autoregression. External Links: Link Cited by: §2.2.
+268: Ma et al. (2025) Y. Ma, L. Du, L. Wei, K. Chen, Q. Xu, K. Wang, G. Feng, G. Lu, L. Liu, X. Qi, X. Zhang, Z. Tao, H. Feng, Z. Jiang, Y. Xu, Z. Huang, Y. Zhuang, H. Xu, J. Hu, Z. Lan, J. Zhao, J. Li, and D. Zheng DInfer: an efficient inference framework for diffusion language models. CoRR abs/2510.08666. Cited by: Appendix F.
+269: Nie et al. (2025) S. Nie, F. Zhu, Z. You, X. Zhang, J. Ou, J. Hu, J. Zhou, Y. Lin, J. Wen, and C. Li Large language diffusion models. ArXiv. Cited by: §2.3.
+270: Peng et al. (2025) F. Z. Peng, S. Zhang, A. Tong, and contributors Open-dllm: open diffusion large language models. Note: https://github.com/pengzhangzhi/Open-dLLMBlog: https://oval-shell-31c.notion.site/..., Model: https://huggingface.co/fredzzp/open-dcoder-0.5B Cited by: §4.1.
+271: shareAI (2023) shareAI ShareGPT-chinese-english-90k bilingual human-machine qa dataset. huggingface. Note: https://huggingface.co/datasets/shareAI/ShareGPT-Chinese-English-90k Cited by: §4.1.
+272: Team (2024) Q. Team Qwen2.5: a party of foundation models. External Links: Link Cited by: §4.1.
+273: Wu et al. (2025) C. Wu, H. Zhang, S. Xue, Z. Liu, S. Diao, L. Zhu, P. Luo, S. Han, and E. Xie Fast-dllm: training-free acceleration of diffusion LLM by enabling KV cache and parallel decoding. CoRR abs/2505.22618. Cited by: Appendix F.
+274: Yang et al. (2024) A. Yang, B. Yang, B. Hui, B. Zheng, B. Yu, C. Zhou, C. Li, C. Li, D. Liu, F. Huang, G. Dong, H. Wei, H. Lin, J. Tang, J. Wang, J. Yang, J. Tu, J. Zhang, J. Ma, J. Xu, J. Zhou, J. Bai, J. He, J. Lin, K. Dang, K. Lu, K. Chen, K. Yang, M. Li, M. Xue, N. Ni, P. Zhang, P. Wang, R. Peng, R. Men, R. Gao, R. Lin, S. Wang, S. Bai, S. Tan, T. Zhu, T. Li, T. Liu, W. Ge, X. Deng, X. Zhou, X. Ren, X. Zhang, X. Wei, X. Ren, Y. Fan, Y. Yao, Y. Zhang, Y. Wan, Y. Chu, Y. Liu, Z. Cui, Z. Zhang, and Z. Fan Qwen2 technical report. arXiv preprint arXiv:2407.10671. Cited by: §4.1.
+275: Ye et al. (2025) J. Ye, Z. Xie, L. Zheng, J. Gao, Z. Wu, X. Jiang, Z. Li, and L. Kong Dream 7b: diffusion large language models. arXiv preprint arXiv:2508.15487. Cited by: §2.3.
+276: Zhang et al. (2025) Y. Zhang, B. Ni, X. Chen, H. Zhang, Y. Rao, H. Peng, Q. Lu, H. Hu, M. Guo, and S. Hu Bee: a high-quality corpus and full-stack suite to unlock advanced fully open mllms. External Links: 2510.13795, Link Cited by: §1.
+277: Zheng et al. (2024) L. Zheng, L. Yin, Z. Xie, C. Sun, J. Huang, C. H. Yu, S. Cao, C. Kozyrakis, I. Stoica, J. E. Gonzalez, C. W. Barrett, and Y. Sheng SGLang: efficient execution of structured language model programs. In Advances in Neural Information Processing Systems 38: Annual Conference on Neural Information Processing Systems 2024, NeurIPS 2024, Vancouver, BC, Canada, December 10 - 15, 2024, Cited by: Appendix F.
+278: Appendix A Details of Experimental Settings
+279: All experiments are conducted on a cluster equipped with eight NVIDIA A100 GPUs with 80 GB of memory each.
+280: Draft model for code tasks.
+281: For code generation benchmarks, we use a 0.5B-parameter diffusion drafter obtained by modifying the open-dCoder checkpoint into a discrete diffusion language model. In Stage I (AR-style continuation distillation), we optimize the drafter with the AdamW optimizer, using a learning rate of 1×10−41\times 10^{-4} and training for 1 epoch over the code training corpus. In Stage II (prefix-conditioned refinement), we continue training the same drafter with AdamW, a learning rate of 5×10−55\times 10^{-5}, and 1 epoch on a subset of 100k examples.
+282: Draft model for math tasks.
+283: For mathematical reasoning benchmarks, we also use a 0.5B-parameter drafter, initialized from Qwen2.5-0.5B. We convert the original autoregressive checkpoint into a diffusion language model and train it on the UltraChat dataset (Ding et al., 2023) for 40 epochs. In Stage I, we apply AR-style continuation distillation with AdamW, a learning rate of 1×10−41\times 10^{-4}, and train for 5 epochs. In Stage II, we perform the refinement stage with AdamW, using a learning rate of 1×10−41\times 10^{-4} for 1 additional epoch.
+284: Appendix B More Sensitivity Analysis and Experiment
+285: B.1 Details of Accept lenth
+286: As shown in Figure 7, we observe an intriguing pattern in the empirical acceptance-length distribution. For accepted lengths below 30, DEER exhibits an approximately exponential decay, which is consistent with the behavior reported for most speculative decoding methods. However, once the acceptance length exceeds 30 and approaches the maximum range, the probability mass starts to increase again, and this resurgence is quite pronounced. We refer to this phenomenon as the long-block resurgence effect. We argue that this effect provides further evidence for our motivation regarding uncertainty accumulation: when later draft tokens are no longer conditioned on earlier draft tokens from the drafter, they are less exposed to left-to-right error propagation and can therefore support substantially longer accepted drafts.
+287: (a) Qwen3-8B
+288: (b) Qwen3-14B
+289: (c) Qwen3-30B-A3B
+290: Figure 7: Token-length distribution of accuracy differences across four code benchmarks for Qwen3 models. (a)–(c) correspond to Qwen3-8B, Qwen3-14B, and Qwen3-30B-A3B, respectively. The x-axis denotes the number of tokens and the y-axis shows the frequency (log scale).
+291: B.2 Sensitivity Analysis of block size
+292: As shown in Figure 8, the average acceptance length consistently increases with larger block sizes, while the growth rate gradually slows down, indicating a trade-off between longer blocks and the corresponding computation overhead. Furthermore, the scaling of the backbone models significantly enhances the acceptance behavior. Across block sizes from 4 to 32, Qwen3-14B improves acceptance length by 5%–14% over Qwen3-8B, while Qwen3-30B-A3B delivers further gains of 14%–33%. We attribute this improvement to stronger output determinism in larger base models, which enables DLLM to more effectively fit deterministic token patterns. Therefore, we expect our acceleration method to yield even greater benefits when deployed on larger-scale LLMs.
+293: (a) Qwen3-8B
+294: (b) Qwen3-14B
+295: (c) Qwen3-30B-A3B
+296: Figure 8: Block-size distribution of average acceptance lengths for Qwen3 models evaluated on the HumanEval benchmark. Subfigures (a)–(c) correspond to Qwen3-8B, Qwen3-14B, and Qwen3-30B-A3B, respectively. The x-axis represents the block size, while the y-axis denotes the average acceptance length.
+297: Appendix C Additional Analysis of Drafter Size
+298: One potential concern is that the gains of DEER might stem from using a much larger drafter than prior speculative decoding methods such as EAGLE-3, rather than from the proposed drafting strategy itself. To examine this factor, we compare the parameter scales of the drafters used by EAGLE-3 and DEER under the same target backbones. The results are summarized in Table 7.
+299: As shown in Table 7, the drafter sizes of EAGLE-3 and DEER are of the same order of magnitude (hundreds of millions of parameters) and remain well below the corresponding target model sizes. For the 8B backbone, DEER uses a slightly larger drafter than EAGLE-3 (470M vs. 400M), whereas for the 14B backbone EAGLE-3 employs an even larger drafter (610M vs. 470M). For the 30B backbone, DEER again uses a larger drafter (470M vs. 140M), but the drafter still accounts for only a small fraction of the 30B target. Under these matched-capacity regimes, DEER nevertheless achieves substantially longer average acceptance lengths (see Table 2) and higher maximum accepted block sizes (see Table 4) than EAGLE-3. This indicates that our improvements primarily come from the discrete diffusion drafting mechanism and the proposed alignment pipeline, rather than from simply scaling up the drafter model.
+300: Table 7: Comparison of drafter sizes between EAGLE-3 and DEER under matched target models.
+301: Target model Target params (B) Method Drafter type Drafter params (M)
+302: Qwen3-8B 8.0 EAGLE-3 AR draft head 400
+303: DEER discrete DLLM 470
+304: Qwen3-14B 14.0 EAGLE-3 AR draft head 610
+305: DEER discrete DLLM 470
+306: Qwen3-30B-A3B 30.0 EAGLE-3 AR draft head 140
+307: DEER discrete DLLM 470
+308: Note: Drafter parameter counts for EAGLE-3 are taken from the original paper. DEER uses a 0.5B-parameter discrete diffusion model as the drafter for all target models.
+309: Appendix D Training Cost Comparison
+310: We further compare the fine-tuning cost of different speculative decoding drafters. In particular, we report the approximate training time for Medusa, Hydra, EAGLE-3, and DEER on the Qwen3-8B backbone, and attempt to scale the same configurations to Qwen3-14B. The results are summarized in Table 8.
+311: As shown in Table 8, all four methods can be trained on Qwen3-8B within a comparable range of GPU hours. However, when moving to the Qwen3-14B backbone, both Medusa and Hydra encounter out-of-memory (OOM) errors under their default publicly released configurations in our setup, even after standard tuning of batch size and sequence length. Consequently, we only report training times for EAGLE-3 and DEER on Qwen3-14B, and exclude Medusa and Hydra from 14B-scale efficiency comparisons.
+312: Table 8: Approximate fine-tuning time of different speculative decoding drafters on Qwen3 backbones.
+313: Target model Method Training time (GPU hours) Status
+314: Qwen3-8B Medusa 768 succeeds
+315: Hydra 1800 succeeds
+316: EAGLE-3 696 succeeds
+317: DEER 240 succeeds
+318: Qwen3-14B Medusa – OOM (default config)
+319: Hydra – OOM (default config)
+320: EAGLE-3 1440 succeeds
+321: DEER 240 succeeds
+322: Note: GPU hours are approximate wall-clock measurements under our training setup using the official or default configurations released for each method. For Qwen3-14B, Medusa and Hydra run out of memory (OOM) under their default settings in our environment, so we only report training times for EAGLE-3 and DEER.
+323: Appendix E Correctness Proof of the DEER Speculative Decoding Algorithm
+324: In this section, we provide a formal proof that DEER is lossless, i.e., it produces exactly the same output distribution as sampling directly from the target autoregressive (AR) model pARp_{\mathrm{AR}}.
+325: E.1 A One-Step Draft–Then–Verify Lemma
+326: We first analyze a single decoding position. Fix a time step j+ij+i and a realized prefix 𝐱1:j+i−1\mathbf{x}_{1:j+i-1}. For convenience, define the target conditional distribution at position j+ij+i as
+327: p(x)≜pAR(xj+i=x∣𝐱1:j+i−1),p(x)\;\triangleq\;p_{\mathrm{AR}}\bigl(x_{j+i}=x\mid\mathbf{x}_{1:j+i-1}\bigr),
+328: and let
+329: P⁡(x)≜P⁡(xj+i=x)P(x)\;\triangleq\;P\bigl(x_{j+i}=x\bigr)
+330: be an arbitrary proposal distribution over the same vocabulary. We only require the standard support condition
+331: p⁡(x)>0⇒P⁡(x)>0for all ​x,p(x)>0\;\Rightarrow\;P(x)>0\quad\text{for all }x, (7)
+332: i.e., the proposal never assigns zero probability where the target is positive.
+333: Following the classical speculative decoding analysis (Leviathan et al., 2023), we define the pointwise overlap
+334: m⁡(x)≜min⁡(p⁡(x),P⁡(x)),m(x)\;\triangleq\;\min\bigl(p(x),P(x)\bigr),
+335: its total mass
+336: γ≜∑xm⁡(x),\gamma\;\triangleq\;\sum_{x}m(x),
+337: and the residual distribution
+338: pres​(x)≜p⁡(x)−m⁡(x)1−γfor ​1−γ>0,p_{\mathrm{res}}(x)\;\triangleq\;\frac{p(x)-m(x)}{1-\gamma}\quad\text{for }1-\gamma>0, (8)
+339: with any arbitrary definition (e.g., pres=pp_{\mathrm{res}}=p) in the degenerate case γ=1\gamma=1 (note that then the residual branch is never used).
+340: Lemma E.1 (One-step lossless speculative sampling).
+341: Consider the following sampling procedure for the token at position j+ij+i given 𝐱1:j+i−1\mathbf{x}_{1:j+i-1}:
+342: 1.
+343: Draw a draft token Y∼P⁡(⋅)Y\sim P(\cdot).
+344: 2.
+345: Define the acceptance probability
+346: α⁡(Y)=min⁡(1,p⁡(Y)P⁡(Y))=m⁡(Y)P⁡(Y).\alpha(Y)\;=\;\min\!\Bigl(1,\tfrac{p(Y)}{P(Y)}\Bigr)\;=\;\frac{m(Y)}{P(Y)}. (9)
+347: 3.
+348: Draw U∼Uniform⁡(0,1)U\sim\mathrm{Uniform}(0,1) independently.
+349: •
+350: If U≤α⁡(Y)U\leq\alpha(Y), accept the draft and set Z=YZ=Y.
+351: •
+352: Otherwise, reject the draft and set Z∼pres​(⋅)Z\sim p_{\mathrm{res}}(\cdot) as in (8).
+353: Then, for every token aa in the vocabulary,
+354: ℙ[Z=a∣𝐱1:j+i−1]=p(a),\mathbb{P}\bigl[Z=a\mid\mathbf{x}_{1:j+i-1}\bigr]\;=\;p(a),
+355: i.e., the final token ZZ has exactly the target distribution p⁡(⋅)p(\cdot) at position j+ij+i.
+356: Proof.
+357: Fix any token aa. The probability that the procedure outputs aa can be decomposed into two disjoint events: (i) aa is drafted and accepted, and (ii) the draft is rejected and aa is obtained from the residual distribution:
+358: ℙ[Z=a]\displaystyle\mathbb{P}[Z=a] =ℙ[accept and Z=a]⏟draft accepted+ℙ⁡[reject]​ℙ​[Z=a∣reject]⏟draft rejected.\displaystyle=\underbrace{\mathbb{P}[\text{accept and }Z=a]}_{\text{draft accepted}}+\underbrace{\mathbb{P}[\text{reject}]\,\mathbb{P}[Z=a\mid\text{reject}]}_{\text{draft rejected}}.
+359: For the first term, using (9) we have
+360: ℙ[accept and Z=a]=ℙ[Y=a]α(a)=P(a)m⁡(a)P⁡(a)=m(a).\mathbb{P}[\text{accept and }Z=a]=\mathbb{P}[Y=a]\,\alpha(a)=P(a)\,\frac{m(a)}{P(a)}=m(a).
+361: For the rejection probability,
+362: ℙ[reject]=1−∑xℙ[Y=x]α(x)=1−∑xP(x)m⁡(x)P⁡(x)=1−∑xm(x)=1−γ.\mathbb{P}[\text{reject}]=1-\sum_{x}\mathbb{P}[Y=x]\,\alpha(x)=1-\sum_{x}P(x)\,\frac{m(x)}{P(x)}=1-\sum_{x}m(x)=1-\gamma.
+363: Conditioned on rejection, ZZ is drawn from presp_{\mathrm{res}} in (8), so
+364: ℙ⁡[Z=a∣reject]=pres​(a)=p⁡(a)−m⁡(a)1−γ.\mathbb{P}[Z=a\mid\text{reject}]=p_{\mathrm{res}}(a)=\frac{p(a)-m(a)}{1-\gamma}.
+365: Putting everything together,
+366: ℙ[Z=a]\displaystyle\mathbb{P}[Z=a] =m⁡(a)+(1−γ)​p⁡(a)−m⁡(a)1−γ\displaystyle=m(a)+(1-\gamma)\,\frac{p(a)-m(a)}{1-\gamma}
+367: =m⁡(a)+p⁡(a)−m⁡(a)\displaystyle=m(a)+p(a)-m(a)
+368: =p⁡(a),\displaystyle=p(a),
+369: which proves the claim. ∎
+370: Lemma E.1 shows that for any proposal P⁡(xj+i)P(x_{j+i}) satisfying the support condition (7), the draft–then–verify step with acceptance probability α⁡(⋅)\alpha(\cdot) and residual distribution pres​(⋅)p_{\mathrm{res}}(\cdot) is exactly lossless.
+371: E.2 Instantiating the Proposal with the DEER Drafter
+372: We now instantiate Lemma E.1 with the proposal used in DEER. At position j+ij+i, given the prefix 𝐱1:j+i−1\mathbf{x}_{1:j+i-1}, the target conditional is
+373: p(x)=pAR(xj+i=x∣𝐱1:j+i−1),p(x)=p_{\mathrm{AR}}\bigl(x_{j+i}=x\mid\mathbf{x}_{1:j+i-1}\bigr),
+374: while the DEER drafter proposes tokens according to the diffusion model
+375: P(x)=qθ(xj+i=x∣𝐱1:j).P(x)=q_{\theta}\bigl(x_{j+i}=x\mid\mathbf{x}_{1:j}\bigr).
+376: Our training in Section 3.1 ensures that whenever
+377: pAR(xj+i=x∣𝐱1:j+i−1)>0,p_{\mathrm{AR}}\bigl(x_{j+i}=x\mid\mathbf{x}_{1:j+i-1}\bigr)>0,
+378: we also have
+379: qθ(xj+i=x∣𝐱1:j)>0,q_{\theta}\bigl(x_{j+i}=x\mid\mathbf{x}_{1:j}\bigr)>0,
+380: so the support condition (7) holds.
+381: Plugging these pp and PP into Lemma E.1, the acceptance probability takes the familiar form
+382: αi=min(1,pAR(y^j+i∣𝐱1:j+i−1)qθ(y^j+i∣𝐱1:j)),\alpha_{i}=\min\!\left(1,\;\frac{p_{\mathrm{AR}}(\hat{y}_{j+i}\mid\mathbf{x}_{1:j+i-1})}{q_{\theta}(\hat{y}_{j+i}\mid\mathbf{x}_{1:j})}\right), (10)
+383: which is exactly Eq. (5) in the main text. When the draft token at position j+ij+i is rejected, Lemma E.1 tells us that it should be replaced by a sample from the corresponding residual distribution
+384: pres,j+i(x)=pAR(x∣𝐱1:j+i−1)−min(pAR(x∣𝐱1:j+i−1),qθ(x∣𝐱1:j))1−∑x′min(pAR(x′∣𝐱1:j+i−1),qθ(x′∣𝐱1:j)).p_{\mathrm{res},j+i}(x)=\frac{p_{\mathrm{AR}}(x\mid\mathbf{x}_{1:j+i-1})-\min\!\Bigl(p_{\mathrm{AR}}(x\mid\mathbf{x}_{1:j+i-1}),q_{\theta}(x\mid\mathbf{x}_{1:j})\Bigr)}{1-\sum_{x^{\prime}}\min\!\Bigl(p_{\mathrm{AR}}(x^{\prime}\mid\mathbf{x}_{1:j+i-1}),q_{\theta}(x^{\prime}\mid\mathbf{x}_{1:j})\Bigr)}.
+385: Conceptually, this replacement step corresponds to Eq. (6) in the main text:
+386: y^j+i∼pAR(⋅∣𝐱1:j+i−1),\hat{y}_{j+i}\sim p_{\mathrm{AR}}(\cdot\mid\mathbf{x}_{1:j+i-1}), (11)
+387: together with the standard residual construction of speculative decoding (Leviathan et al., 2023). Under this interpretation, Lemma E.1 directly implies that for every position j+ij+i,
+388: ℙ[xj+i=x∣𝐱1:j+i−1]=pAR(xj+i=x∣𝐱1:j+i−1),\mathbb{P}\bigl[x_{j+i}=x\mid\mathbf{x}_{1:j+i-1}\bigr]=p_{\mathrm{AR}}\bigl(x_{j+i}=x\mid\mathbf{x}_{1:j+i-1}\bigr),
+389: i.e., the conditional distribution of the final token matches the AR model exactly.
+390: E.3 Sequence-Level Losslessness of DEER
+391: Finally, we extend the one-step result to the whole generated sequence.
+392: Theorem E.2 (Losslessness of DEER decoding).
+393: Let pARp_{\mathrm{AR}} denote the target autoregressive model. Consider running DEER decoding with drafter qθq_{\theta} and acceptance/resampling rules given by Eqs. (5) and (6). Then for any finite sequence 𝐱1:T\mathbf{x}_{1:T},
+394: ℙDEER(𝐱1:T)=∏t=1TpAR(xt∣𝐱1:t−1),\mathbb{P}_{\mathrm{DEER}}(\mathbf{x}_{1:T})=\prod_{t=1}^{T}p_{\mathrm{AR}}\bigl(x_{t}\mid\mathbf{x}_{1:t-1}\bigr),
+395: i.e., DEER produces exactly the same joint distribution over outputs as direct autoregressive sampling from pARp_{\mathrm{AR}}.
+396: Proof.
+397: We proceed by induction on tt.
+398: Base case. For t=1t=1, there is no history, and DEER samples from the target model by construction, so
+399: ℙDEER​(x1)=pAR​(x1).\mathbb{P}_{\mathrm{DEER}}(x_{1})=p_{\mathrm{AR}}(x_{1}).
+400: Inductive step. Assume that for some t≥2t\geq 2, the joint distribution over the first t−1t-1 tokens generated by DEER matches that of pARp_{\mathrm{AR}}:
+401: ℙDEER(𝐱1:t−1)=∏s=1t−1pAR(xs∣𝐱1:s−1).\mathbb{P}_{\mathrm{DEER}}(\mathbf{x}_{1:t-1})=\prod_{s=1}^{t-1}p_{\mathrm{AR}}(x_{s}\mid\mathbf{x}_{1:s-1}).
+402: Conditioned on any realized prefix 𝐱1:t−1\mathbf{x}_{1:t-1}, the one-step analysis in Lemma E.1 (instantiated as above) implies
+403: ℙDEER(xt∣𝐱1:t−1)=pAR(xt∣𝐱1:t−1).\mathbb{P}_{\mathrm{DEER}}(x_{t}\mid\mathbf{x}_{1:t-1})=p_{\mathrm{AR}}(x_{t}\mid\mathbf{x}_{1:t-1}).
+404: Therefore,
+405: ℙDEER(𝐱1:t)\displaystyle\mathbb{P}_{\mathrm{DEER}}(\mathbf{x}_{1:t}) =ℙDEER(𝐱1:t−1)ℙDEER(xt∣𝐱1:t−1)\displaystyle=\mathbb{P}_{\mathrm{DEER}}(\mathbf{x}_{1:t-1})\,\mathbb{P}_{\mathrm{DEER}}(x_{t}\mid\mathbf{x}_{1:t-1})
+406: =(∏s=1t−1pAR(xs∣𝐱1:s−1))pAR(xt∣𝐱1:t−1)\displaystyle=\Biggl(\prod_{s=1}^{t-1}p_{\mathrm{AR}}(x_{s}\mid\mathbf{x}_{1:s-1})\Biggr)p_{\mathrm{AR}}(x_{t}\mid\mathbf{x}_{1:t-1})
+407: =∏s=1tpAR(xs∣𝐱1:s−1),\displaystyle=\prod_{s=1}^{t}p_{\mathrm{AR}}(x_{s}\mid\mathbf{x}_{1:s-1}),
+408: which completes the induction. ∎
+409: Theorem E.2 formally establishes that DEER is a lossless decoding scheme: it achieves acceleration by using the diffusion drafter qθq_{\theta} to propose blocks of tokens, while provably preserving the exact output distribution of the target autoregressive model pARp_{\mathrm{AR}}.
+410: Appendix F KV cache of DLLM
+411: At present, the community lacks mature support for diffusion language models (DLLMs) with KV caching in mainstream inference frameworks. Consequently, for batch size B>1B>1 our implementation cannot yet be integrated with popular systems such as vLLM (Kwon et al., 2023) and SGLang (Zheng et al., 2024). Nevertheless, there has been rapid progress on enabling KV cache for DLLMs. Fast-dLLM (Wu et al., 2025) is among the earliest attempts to explore KV caching for diffusion-based LMs, and its design is particularly well aligned with block diffusion architectures. More recently, dInfer (Ma et al., 2025) proposes a complete and efficient KV cache mechanism for dLLMs together with a dedicated high-throughput inference engine. We expect these techniques to be gradually incorporated into mainstream inference frameworks such as vLLM and SGLang. Once such integration becomes available, DEER can naturally leverage these KV cache implementations and is expected to exhibit substantial advantages in batched inference scenarios.
+412: Experimental support, please view the build logs for errors. Generated by L A T E xml .
+413: Instructions for reporting errors
+414: We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+415: Click the "Report Issue" ( ) button, located in the page header.
+416: Tip: You can select the relevant text first, to include it in your report.
+417: Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+418: Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+419: We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

@@ -1,0 +1,269 @@
+[None] Poodle: Seamlessly Scaling Down Large Language Models with Just-in-Time Model Replacement
+[abstract1] Abstract.
+[S1] 1. Introduction
+[S1.p1] With the advent of llm ( llm ) and their availability through cloud-based services, using ml ( ml ) has never been so easy. llm providers offer simple API integration, zero model development cost for customers, no need for extensive data collection or labeling, and instant access to state-of-the-art capabilities without requiring AI expertise.
+Organizations that previously developed custom models now use llm to reduce development cost and time, while organizations without prior ml experience adopt llm for ml automation. As a result, many organizations
+offload simple, rectask to complex llm even though they could be handled by much smaller, specialized models at lower cost.
+[S1.F1] Figure 1 . Sentiment classification use case. (1) a rectask and usage patterns are detected, (2) a jitr system develops and tests a surrogatemodel , and (3) the user is offered to switch to the surrogate.
+[S1.p2] As a running example, consider the following scenario shown in Figure 1 :
+Startup S continuously collects product reviews in a database table.
+S uses the flagship model of a popular llm provider to monitor customer satisfaction by predicting the value of the sentiment column from the review’s text.
+A developer is tasked with prompt engineering and to write the glue code to process each review by
+calling the llm provider’s API, parsing the response, and inserting it into the sentiment column.
+While much simpler models are sufficient for review sentiment classification, this would result in a longer development cycle and require significantly more expertise and computational resources.
+The developer would have to (i) generate a training dataset, (ii) search for an appropriate model (e.g., on HuggingFace ( Hugging Face, 2025 ) ), and fine-tune the model, (iii) test and deploy the model, and (iv) monitor the model’s performance.
+Thus, even though using an llm results in higher operational cost after deployment, the company still opts for this option due to significantly lower development cost.
+[S1.p3] In this paper, we present jitr ( jitr ), our vision for combining the low development effort of llm with the lower inference latency and resource requirements of specialized models.
+As shown in Figure 1 , similar to just-in-time compilation , where interpreted code is replaced with compiled code, a jitr system monitors llm requests, identifies rectask , and records request-response pairs 1 .
+Once sufficient evidence has been observed for a rectask ( rectask ), a surrogatemodel ( surrogatemodel ) is generated using the recorded responses as training data 2 .
+Future requests are then handled using the surrogatemodel , whose performance is monitored to intervene if necessary 3 .
+We envision jitr being used by llm providers to lower serving cost and offer new pricing models. For example, after detecting repeated instances of S’s sentiment analysis task, the provider could offer S a price reduction for switching to a fine-tuned BERT model. Additionally, organizations deploying llm locally may use jitr to reduce cost and energy consumption for rectask .
+[S1.p4] jitr is not the first proposal for reducing inference cost by replacing llm with cheaper models, but it is unique in specifically being designed to automatically detect and optimize rectask .
+Qin et al. ( Qian
+et al., 2023 ) and Cai et al. ( Cai
+et al., 2024 ) propose to automatically generate Python code for a task using an llm .
+While this approach works well for simple problems, such as extracting text from REST API responses, it fails for tasks like sentiment classification.
+Chen et al. ( Chen
+et al., 2023 ) propose a cascade of llm where the first model is a cheap llm and in case of insufficient response quality, the query is escalated to more capable models.
+However, they neither discuss task identification nor fast model development.
+Given a task, Shen et al. ( Shen
+et al., 2023 ) use an llm to coordinate task solving by finding and combining different models on HuggingFace. Models are selected solely based on their description. However, even high-quality documentation is often not sufficient for predicting the performance of a model on a new task ( Renggli et al., 2022a ; Li
+et al., 2023 ; Achille et al., 2019 ; Strassenburg
+et al., 2025 ) .
+[S1.p5] Several conditions have to be met for jitr to be effective:
+(i) rectask can be identified successfully from requests to an llm ;
+(ii) the logged requests and llm responses provide sufficient training data for developing a surrogatemodel ;
+(iii) the generated surrogatemodel has satisfactory performance;
+(iv) monitoring can detect performance degradation of deployed surrogatemodel and intervene;
+and (v) the total cost of task identification, model development, and monitoring can be amortized due to the reduced inference cost of the surrogatemodel .
+[S1.p6] While meeting each of these conditions has its own challenges that we will discuss in this work, we argue that generating a surrogatemodel with good accuracy without incurring overhead that is hard to amortize is the main challenge.
+A performant model store offering effective techniques for model search is paramount for achieving our vision of jitr .
+Specifically, we propose to generate a surrogatemodel by using the training data generated during task identification to select a promising base model from a model store and fine-tuning this model.
+The rationale for this approach is that when the right base model is chosen, then fine-tuning requires significantly less training data,
+converges faster, and leads to higher accuracy than training a new model from scratch. This increases the likelihood that the resources spent on identifying the task and creating the surrogatemodel will be amortized by repeated execution of the task with the surrogatemodel .
+While existing model search approaches have been shown to be effective ( Renggli et al., 2022a ; Renggli et al., 2022b ; Li
+et al., 2023 ) , we argue that further research is needed to speed up model search from a systems perspective and to scale model search to a rapidly increasing number of available models ( Hugging Face, 2025 ) .
+[S1.p7] The main contributions of this work are: • We present our vision for jitr to reduce inference cost by transparently replacing llm with surrogatemodel , discuss challenges, and identify research questions ( Section 2 ). • We introduce Poodle , a prototype jitr system built on top of an efficient model search system ( Section 3 ). • We conduct a preliminary evaluation of the trade-offs involved in jitr ( Section 4 ).
+[S1.I1.i1.p1] We present our vision for jitr to reduce inference cost by transparently replacing llm with surrogatemodel , discuss challenges, and identify research questions ( Section 2 ).
+[S1.I1.i2.p1] We introduce Poodle , a prototype jitr system built on top of an efficient model search system ( Section 3 ).
+[S1.I1.i3.p1] We conduct a preliminary evaluation of the trade-offs involved in jitr ( Section 4 ).
+[S2] 2. Just-in-Time Model Replacement
+[S2.p1] In this section, we discuss challenges, possible solutions, and open research questions for each of the steps involved in developing a jitr ( jitr ) system as shown in Figure 2 .
+[S2.p2] We envision several alternatives of user interaction ranging from (i) no user involvement: the system switches to surrogatemodel without informing or involving the user to (ii) full user control: the user has to explicitly approve the use of a surrogatemodel and what action is taken when a surrogatemodel exhibits performance degradation. A jitr framework may be employed either by the llm host or by the client transparent to the llm host.
+[S2.F2] Figure 2 . The jitr workflow.
+[S2.SS1] 2.1. Task Identification and Dataset Generation
+[S2.SS1.p1] As shown in Figure 2 , assuming an llm is currently used to handle a rectask , the first step in developing a surrogatemodel is to identify the rectask and to collect labeled training data by monitoring and saving incoming requests and responses.
+A rectask can be represented as a template prompt for the llm , which is instantiated into a concrete prompt by binding values to the template’s parameters.
+In addition, a rectask is associated with task metadata, performance metadata, and a task dataset.
+The task metadata consists of information such as the input and output data modalities and the task type (e.g., classification).
+The performance metadata may include, for example, the request frequency, current latency, and current throughput.
+The task dataset consists of incoming requests paired with the corresponding responses or ground truth labels if available.
+[S2.SS1.SSS0.Px1] Challenges
+[S2.SS1.SSS0.Px1.p1] The main challenge in this step is to detect the rectask as early as possible and gather associated data and metadata without significant overhead during llm inference.
+[S2.SS1.SSS0.Px2] Possible Solutions
+[S2.SS1.SSS0.Px2.p1] The easiest approach from a systems perspective is to let the user provide labeled data examples, a prompt template, the task metadata, and minimum performance requirements in a structured format.
+A more lightweight approach is to expect the user to describe the rectask in natural language, which we then use to extract all relevant task information.
+[S2.SS1.SSS0.Px2.p2] To automatically detect a rectask , we can continuously monitor the user inputs or the KV cache of the llm inference engine for recurring patterns. If, for example, the prefix of most prompts has high similarity or the KV cache shows similar context across different requests, there is a high likelihood that the user is employing the llm for a repetitive task.
+A more explicit way to extract the task type, input data characteristics, and other relevant metadata is to use what we call a wrapper prompt .
+We wrap each incoming request in an additional prompt that instructs the llm to simultaneously answer the user’s request and extract task information from it.
+For sentiment classification, we show an example prompt template in Figure 3 , a wrapper prompt in Figure 4 , and an example response in Figure 5 .
+Finally, we can combine these methods, empowering users to provide as much data as they can and automatically complete the missing task information, possibly with user feedback.
+[S2.SS1.SSS0.Px3] Open Research Questions
+[S2.SS1.SSS0.Px3.p1] A key research question is how to balance metadata quality against detection overhead.
+The more explicit and reliable the metadata, the better informed our decisions about the model development versus inference resource savings trade-off will be. For example, knowing upfront how often the task will repeat and what performance requirements exist enables strategic resource allocation.
+However, obtaining high-quality metadata entails either increased effort for the user or a more elaborate wrapper prompt, which imposes a higher input token count and, thus, higher cost.
+Another research question is how many user requests we need to analyze, and at what level of detail, before triggering surrogatemodel development.
+Starting surrogatemodel development earlier increases inference cost reduction by replacing the llm earlier, but increases the risk of choosing a surrogatemodel with low accuracy, wasting development resources.
+[S2.SS2] 2.2. Base Model Search
+[S2.SS2.p1] Once a rectask is detected, we want to replace the llm with a surrogatemodel that minimizes resource consumption while meeting accuracy constraints. The amount of labeled training examples for a task generated by monitoring the requests to the llm has to be kept relatively small for jitr to be effective. Training a surrogatemodel from scratch with such limited training data will often not be possible. Furthermore, the cost of fully training a model will be hard to amortize.
+Instead, as shown in Figure 2 , we propose to find an appropriate base model using a model search system ( Renggli et al., 2022b ; Strassenburg
+et al., 2025 ) and then fine-tune this model given the collected training data.
+In the search we want to utilize the training data for the rectask and additional constraints such as limiting maximum inference time and memory consumption. Models may either come from a private model store, if available, or a public model store such as HuggingFace ( Hugging Face, 2025 ) .
+[S2.SS2.SSS0.Px1] Challenges
+[S2.SS2.SSS0.Px1.p1] Model search faces two key challenges:
+(i) Effective search : How do we identify the most promising model from a set of candidates that satisfies constraints on inference latency and memory consumption while maximizing accuracy?
+(ii) Scaling : How do we scale the search to the thousands or millions of models available on stores like HuggingFace ( Hugging Face, 2025 ) ?
+For the model store, the core challenges are storing large numbers of models and supporting efficient search through rapid model access.
+[S2.SS2.SSS0.Px2] Possible Solutions
+[S2.SS2.SSS0.Px2.p1] The naive approach to model search involves manually selecting a model from the model store by a human expert. However, this requires expert knowledge and does often still not lead to optimal choices ( Renggli et al., 2022a ) .
+A naive automated baseline is to exhaustively evaluate all models in the model store. While this approach is guaranteed to find the best model, it requires fine-tuning all models for the rectask , which is prohibitively expensive.
+[S2.SS2.SSS0.Px2.p2] Model search techniques explored in industry and academia ( Renggli et al., 2022a ; Huang
+et al., 2022 ; Li
+et al., 2023 ) approximate this baseline in different ways and thus scale better to large numbers of models.
+Most model search methods operate independently on top of a model store. However, we argue that model search systems and model stores should be codesigned to enable system-level optimizations that accelerate the search process, as explored in ( Strassenburg
+et al., 2025 ) .
+Promising directions for making model storage and access more efficient include indexing models and storing them block-wise or in compressed or approximated formats that can exploit overlap between similar models ( Miao
+et al., 2017 ; Strassenburg
+et al., 2022 ; Strassenburg
+et al., 2025 ) .
+[S2.SS2.SSS0.Px2.p3] We envision a model search approach that optimizes this process along multiple dimensions.
+It limits search to models which have demonstrated strong accuracy on some real-world datasets, reducing the search space to high-quality candidates. User-specified performance constraints further narrow this set.
+Next, we cluster the remaining models, e.g., using task-to-vec embeddings ( Achille et al., 2019 ) , intermediate inference results, and other information.
+We then select representatives from each cluster and evaluate them using compressed model versions to identify the most promising clusters.
+Finally, we evaluate additional top cluster candidates in full precision, leveraging partial model access and caching as proposed by Alsatian ( Strassenburg
+et al., 2025 ) to create the final ranking.
+[S2.F3.p1] You are a sentiment analysis assistant.
+Your job is to read movie reviews and classify their sentiment as either "positive" or "negative".
+Only respond in
+this exact JSON format:
+"sentiment": "positive" or "sentiment": "negative".
+Do not provide any explanation or additional text.
+Review: <REVIEW TEXT>
+[S2.F3] Figure 3 . Base Prompt
+[S2.F4.p1] You are a powerful language model. You are
+given a user request consisting of a system prompt and a user message.
+Your task is as follows: 1. Identify the type of input
+the user is providing:
+one of ["text", "image", "table", "other"] 2. Infer what task you are expected to perform, choosing from:
+["sentiment classification", "summarization", "translation", "question answering", "information extraction", "topic modeling", "other"] 3. Solve the task that the user is giving you and put your response in a separate field called "user_response" which is in JSON format. Respond with a JSON object containing: "input_type", "task_type", "user_response" (JSON describing user response) USER REQUEST: <USER REQUEST>
+[S2.F4] Figure 4 . Wrapper Prompt
+[S2.F5.p1] {"input_type": "text",
+"task_type": "sentiment classification",
+"user_response": "sentiment": "negative"
+}
+[S2.F5] Figure 5 . Wrapped Response
+[S2.SS2.SSS0.Px3] Open Research Questions
+[S2.SS2.SSS0.Px3.p1] We see scaling model search as the greatest research challenge to enable jitr because model search is a resource-intensive operation, and if scaled to thousands or millions of models, is often more time-consuming than fine-tuning the model ( Strassenburg
+et al., 2025 ; Renggli et al., 2022b ) .
+We argue that both model and task metadata can be effective for pruning large parts of the search space, e.g., pruning models designed for different data modalities or model that do not match resource constraints, but that evaluating suitability of the remaining candidates requires prediction of model performance on the task training data as done in ( Strassenburg
+et al., 2025 ; Renggli et al., 2022b ) .
+[S2.SS2.SSS0.Px3.p2] A key research direction is to investigate which types of metadata are most valuable for model search and what trade-offs arise when deciding which of them to store. A variety of metadata can be recorded for a model, such as references to the training data and base model, details of the data preprocessing pipeline, input shape, task type, loss curves, number of parameters, model size, inference latency across hardware platforms, and accuracy on benchmarking datasets.
+However, not all metadata is effective for model search, and metadata types differ in the effort required to extract and store them. For example, the number of model parameters can be determined automatically to effectively filter large collections of models. Storing intermediate results produced during model inference helps with clustering, which speeds up model search, but comes at a high storage cost. Inference latency on unseen hardware is difficult to estimate, yet crucial for model selection.
+[S2.SS2.SSS0.Px3.p3] Another research direction is model indexing and clustering. Open questions include identifying which features are most effective for measuring model similarity and determining which clustering algorithms perform best for organizing models. A key challenge is to assess whether a single, universal clustering scheme can serve all model search queries, or whether multiple specialized clusters or indices are required.
+A resulting research question is how to evaluate cluster suitability. Potential approaches include: selecting a representative model for testing,
+generating a new model to approximate the entire cluster,
+or to try and estimate the range of possible predictions for multiple models at once.
+[S2.SS2.SSS0.Px3.p4] Model compression and compact storage formats for models are also of interest.
+Recent advances in model search approximate a model’s performance based on intermediate results generated during model inference ( Renggli et al., 2022b ; Renggli et al., 2022a ) .
+Performing this inference requires loading each model into memory and can become a major bottleneck ( Strassenburg
+et al., 2025 ) .
+Accelerating model loading, therefore, represents an important research direction. Key questions include whether searching over approximated models can yield results comparable to those obtained from full-precision models, and how storage formats can be optimized for faster loading. In particular, exploring storage designs that are aware of hardware and cloud-specific characteristics could substantially improve model retrieval efficiency.
+[S2.SS2.SSS0.Px3.p5] Given the large scale at which modern llm providers operate, it may be beneficial to group model access and model search queries to reduce redundant computations.
+This opens opportunities for multi-query optimization in the context of model retrieval and search, where shared computations or overlapping data access patterns can be identified and reused across queries, thereby improving overall system efficiency and throughput. Another direction involves tracking past model search results and success rates. For new requests, this enables prioritizing models that have demonstrated strong performance on similar tasks while pruning historically underperforming models early in the search process.
+[S2.SS3] 2.3. Surrogate Model Development
+[S2.SS3.p1] Once we have identified a promising base model via model search ( Figure 2 ), we adapt it for the specific rectask .
+The main challenge is to perform this adaptation as efficiently as possible to minimize the time until the surrogatemodel can be deployed.
+The most promising approach is to utilize the labeled data generated by the llm and fine-tune the model returned from model search by distilling knowledge ( Hinton
+et al., 2015 ) from the llm into the surrogatemodel .
+[S2.SS3.SSS0.Px1] Open Research Questions
+[S2.SS3.SSS0.Px1.p1] Several open questions remain regarding the optimal model development strategy. First, we need to determine what types of knowledge distillation to employ and whether we should extract more than just the final predictions from the llm , which would add overhead during llm inference.
+Second, it is unclear how to predict how much training data is needed to achieve robust model performance. Third, we must investigate to what extent fine-tuning or distillation can compensate for suboptimal choices made during model search.
+Finally, there is the question of whether we should apply additional model compression techniques beyond distillation to further improve efficiency.
+[S2.SS4] 2.4. Model Evaluation and Monitoring
+[S2.SS4.p1] Once we have generated a surrogatemodel , the question is if or when to replace the llm .
+As shown in Figure 2 , the replacement process involves multiple stages: identifying whether the surrogate model is a suitable candidate, deploying it if appropriate, and continuously monitoring its performance to ensure consistent quality. If the surrogatemodel proves unsuitable or its performance degrades during deployment, we must adjust our approach by returning to earlier stages such as collecting more labeled data, conducting model search, performing model fine-tuning, or decide not to replace the llm for this task.
+[S2.SS4.SSS0.Px1] Challenges
+[S2.SS4.SSS0.Px1.p1] The main challenges we face are:
+(i) How do we validate that a surrogatemodel is a good candidate to replace the llm ?
+(ii) Once deployed, how do we ensure consistently high performance, even in the event of distribution shift?
+(iii) How do we choose the right tradeoff between competing constraints on cost, inference latency, throughput, and accuracy?
+(iv) Which earlier stages of the jitr should be repeated when adjustments are needed?
+[S2.SS4.SSS0.Px2] Possible Solutions
+[S2.SS4.SSS0.Px2.p1] A possible solution to challenge (i) is to deploy the surrogatemodel alongside the llm for a certain period of time to compare the surrogatemodel ’s accuracy and other performance metrics to those of the llm .
+A different solution is to collect additional labeled data during task identification, model search, and model development to evaluate the surrogatemodel ’s accuracy on a validation dataset, requiring only a short benchmarking period for the performance metrics.
+For challenge (ii), we can also take the approach of parallel llm and surrogatemodel deployment, regularly routing a fraction of requests to both the llm and surrogatemodel to compare their performance. We can also allow the user to add additional labeled training example at any point after surrogatemodel deployment. The monitor can then employ distribution shift detection to determine whether the model needs to be retrained.
+For challenge (iii), one solution is to start with a conservative approach: attempting to match the llm ’s accuracy within a narrow range at all cost while compromising on cost, inference latency, and throughput reduction.
+Over time, we can incrementally widen the accuracy threshold and focus more on performance metrics.
+[S2.SS4.SSS0.Px3] Open Research Questions
+[S2.SS4.SSS0.Px3.p1] Several open research questions remain regarding the optimal monitoring strategy and performance tradeoffs.
+We need to determine the right monitoring level and amount of data to collect since unnecessary monitoring introduces overhead.
+We also need to establish how to prioritize the different metrics – inference latency, memory consumption, throughput, and accuracy. Equally important is maintaining consistent predictive performance, since customers are sensitive to fluctuations in prediction quality, which raises the question of how frequently we can switch models without negatively impacting user experience.
+Similar to the trade-off for surrogatemodel development, decreasing the length of the trial period for a model and frequency of monitoring during deployment increases the risk of failing to detect a poorly performing model, but results in larger cost savings.
+[S3] 3. Poodle : A Just-in-Time Model Replacement Prototype
+[S3.p1] In this section, we present Poodle , a proof-of-concept prototype for jitr .
+As shown in Figure 6 , Poodle consists of four components.
+[S3.SS0.SSS0.Px1] Data Collector
+[S3.SS0.SSS0.Px1.p1] The Data Collector identifies tasks and collects training data.
+It continuously monitors incoming requests and the llm ’s responses to collect a dataset for training. Additionally, it gathers metadata and performance metrics for request serving, including cost, inference latency, and the number of tokens.
+[S3.SS0.SSS0.Px1.p2] For all additional rectask metadata, such as the input data type, the task type, and other metrics, Poodle implements a wrapper-prompt approach. Poodle wraps incoming requests such as the one in Figure 3 in a wrapper prompt as shown in Figure 4 .
+Afterward, Poodle sends the wrapped request to the llm and receives a response similar to what is shown in Figure 5 . The response includes the requested metadata, which the Data Collector keeps, and the actual user response, which Poodle forwards to the user.
+[S3.SS0.SSS0.Px2] Model Generator and Model Store
+[S3.SS0.SSS0.Px2.p1] The Model Generator receives task definitions from the Data Collector, including the training dataset that has been collected for the task.
+It uses a subset of the target dataset to issue a model search request to the Model Store .
+The Model Store follows Alsatian’s ( Strassenburg
+et al., 2025 ) baseline and ranks all models by approximating how well a specific model will perform when being fully fine-tuned.
+The Model Generator uses the training dataset consisting of llm requests and responses to distill ( Hinton
+et al., 2015 ) the knowledge of the llm into the small model via fine-tuning to create a surrogatemodel .
+Finally, it persists the surrogatemodel in the Model Store for future use.
+[S3.F6] Figure 6 . jitr architecture.
+[S3.SS0.SSS0.Px3] Model Monitor
+[S3.SS0.SSS0.Px3.p1] The Model Monitor evaluates candidate models against the deployed llm . Utilizing and extending the data collected by the Data Collector, the Model Monitor tracks inference latency, accuracy, and costs for both models.
+Once a candidate demonstrates comparable accuracy at a lower cost, the monitor issues a model replacement offer to the user and replaces the model once accepted.
+A replacement offer reads, for example, as follows: You are currently using a Llama 405B Turbo model. By pressing "accept", you can switch to a custom BERT model that delivers the same accuracy and lower latency while saving you $1420 per one million requests. After deployment, the Model Monitor continuously tracks the new model’s performance and periodically compares it to the llm to detect data drift. While we leave the implementation of calculating energy consumption or the CO 2 footprint, as well as continuous monitoring, for future work, we estimate the cost savings as follows.
+For the llm cost, we track the number of input and output tokens and multiply them by the cost as listed by the llm provider.
+To estimate Poodle ’s cost, we sum
+(i) the cost to process the first i i wrapped requests,
+(ii) an estimate of the surrogatemodel development cost,
+and (iii) the cost for processing remaining requests with the surrogatemodel .
+[S4] 4. Preliminary Results
+[S4.p1] We conducted preliminary experiments to demonstrate that jitr is effective. We first examine cost reduction in Section 4.1 and inference time reduction in Section 4.2 before analyzing the effect of jitr on accuracy in Section 4.3 and demonstrating that model search followed by fine-tuning outperforms other model development approaches in Section 4.4 .
+[S4.SS1] 4.1. Monetary Cost - Client-side jitr
+[S4.SS1.p1] For this experiment, we consider a scenario where the user of an llm provider wants to use jitr to lower their cost.
+We determine the cost break-even point, which is the number of requests after which jitr with Poodle is cheaper than using an llm .
+[S4.SS1.p2] We use sentiment classification on the IMDB movie reviews dataset ( Maas
+et al., 2011 ) using the baseline prompt from Figure 3 , the wrapper prompt from Figure 4 , and the token prices from Table 1 .
+We assume a switch from the llm to a custom BERT model after 5,000 requests, and assign a development cost of $ 4 \$4 , which roughly equals three hours of an AWS A10G GPU instance.
+[S4.T1] Table 1 . Model pricing per 1 million tokens, date August 2025. Model Input Output Provider Ref GPT-4.1 $2.00 $8.00 OpenAI ( ope, 2025 ) GPT-4.1-nano $0.10 $0.40 OpenAI ( ope, 2025 ) Llama 405B Turbo $3.50 $3.50 TogetherAI ( tog, 2025c ) Llama 8B $0.20 $0.20 TogetherAI ( tog, 2025a ) BERT 80M $0.01 $0.01 TogetherAI ( tog, 2025b )
+[S4.F7.sf1] (a) GPT-4.1 nano
+[S4.F7.sf2] (b) GPT-4.1
+[S4.F7.sf3] (c) Llama 405B Turbo
+[S4.F7] Figure 7 . Cost analysis when replacing an llm .
+[S4.SS1.p3] Figure 7 shows the break-even point and cost reduction for different llm models.
+For GPT-4.1 nano Poodle breaks even after approximately 100,000 requests, and saves $33 for 1M requests.
+With larger models such as GPT-4.1 or Llama 405 Turbo, the break-even point is lower than 10,000 requests, and Poodle is 60 × 60\times ($850) and 82 × 82\times ($1420) cheaper for 1M requests.
+[S4.SS1.p4] While these results already suggest that significant savings are possible, we expect real-world savings to be even greater.
+This is because llm flagship prices are currently subsidized by major providers, often leading to net losses ( sanj.dev, 2025 ; TapTwice
+Digital, 2025 ) .
+[S4.SS1.p5] Takeaway: Even when using an expensive technique (wrapper prompts) for task identification, jitr amortizes its overhead after a moderate number of instances and achieves significant cost reduction at scale.
+[S4.SS2] 4.2. Inference Time - Self-hosted Models
+[S4.SS2.p1] For this experiment, we consider a scenario where the user is locally hosting models and wants to use jitr to lower their inference time and resource consumption.
+We determine the inference time break-even point, which is the number of requests after which jitr with Poodle becomes faster than using an llm .
+[S4.SS2.p2] We measure the inference latency using different batch sizes and the IMDB dataset on an NVIDIA RTX A5000 GPU for (i) a BERT model,
+(ii) a Llama-2-7B model using a base prompt, and (iii) a Llama-2-7B model using a wrapper prompt.
+An llm approach using Llama-2-7B and a jitr approach (starting with Llama-2-7B and switching to BERT after 5,000 requests) break even within the first 100,000 requests.
+Llama-2-7B processes 13 items per second at a maximum batch size of 16 while BERT processes 19.6 × 19.6\times more items in the same time at a maximum batch size of 128. The time reduction increases with larger request volumes.
+For 1M requests, Poodle takes 7.5 × 7.5\times less time than the llm , and for 2M requests more than 10 × 10\times .
+Since Llama-2-7B is a small model compared to flagships llm , we expect real-world speedups to be even larger.
+[S4.SS2.p3] Takeaway: For local deployment, even when using a small llm as the baseline, jitr significantly reduces inference time.
+[S4.SS3] 4.3. Accuracy
+[S4.SS3.p1] In this section, we show that small models can compete with LLMs on simple tasks.
+We use 10,000 random items from the IMDB dataset with a 50/50 training-test split and compare the accuracy of an llm ( NousResearch, 2023 ) with the accuracy of a BERT ( Google-BERT, 2018 ) model fine-tuned on the ground truth or llm generated labels.
+The llm reaches an accuracy of 0.926 on the training and 0.937 on the test data.
+The results for the BERT model in Table 2 show that a surrogatemodel reaches competitive accuracy, even though
+(i) we do not tune hyperparameters,
+(ii) the llm might have seen the IMDB data before,
+(iii) and that BERT uses 256 tokens while the LLM sees 1024.
+[S4.T2] Table 2 . Accuracy of BERT model fine-tuned on IMDB data. Ground Truth LLM-Generated # Items Accuracy Epochs Accuracy Epochs 500 0.86 9 0.88 6 1,000 0.88 5 0.88 7 2,000 0.89 3 0.88 5 5,000 0.90 5 0.90 2
+[S4.SS3.p2] Related work has come to similar conclusions.
+Across multiple studies and datasets, fine-tuned models (e.g., RoBERTa ) consistently outperform llm on text classification tasks ( Bucher and
+Martini, 2024 ; Bosley et al., 2023 ; Edwards and
+Camacho-Collados, 2024 ; Dai
+et al., 2024 ) .
+Pangakis et al. ( Pangakis and
+Wolken, 2024 ) avoid test-set contamination and compare GPT-4 few-shot performance with small models
+trained on either human or GPT-4 –generated labels.
+Small models trained on the ground-truth slightly outperform GPT-4 , and those trained on GPT-4 labels achieve accuracy nearly matching GPT-4 itself.
+[S4.SS3.p3] Takeaway: For the well-scoped tasks that we target with jitr , smaller, specialized models achieve accuracy that is competitive with llm .
+[S4.SS4] 4.4. Model Search
+[S4.SS4.p1] In this section, we use the IMDB dataset to confirm that (1) model search identifies the most promising model and (2) model search, followed by fine-tuning, outperforms other approaches in terms of development time, accuracy, and required dataset size.
+[S4.SS4.p2] We select ten models from Hugging Face, including the base version of BERT , three models trained for sentiment classification ( Socher et al., 2013 ; Zhang
+et al., 2023 ) ,
+and six task-specific non-sentiment classification models to evaluate the rankings produced by model search.
+We use Alsatian’s ( Strassenburg
+et al., 2025 ) baseline approach and 500 test and training samples to search the models and generate the ground truth ranking by fully fine-tuning all ten models.
+Model search ranks domain-specific models lowest, the BERT base model in the middle, and sentiment classification models highest. The highest-ranked model achieves the highest accuracy when being fully fine-tuned.
+[S4.SS4.p3] We compare four approaches, all utilizing llm -generated labels, with the goal of reaching 0.89 accuracy.
+Our baseline collects n n llm -generated labels and then fine-tunes a standard BERT model to evaluate model development time. For this, a minimum of 5,000 items are required to reach the target accuracy of 0.89, which takes eleven minutes.
+The naive search baseline ( S-naive ) takes 53 minutes to fine-tune all ten available models on 5,000 items and select the best-performing one. It achieves an accuracy of 0.92.
+The model search approach ( S-500 ) selects the best-performing model and fine-tunes it on 500 training samples. With under three minutes, it completes 4 × \times faster than the baseline and 19 × \times faster than the naive search while reaching an accuracy of 0.91.
+With 500 samples for model search and 5,000 samples for fine-tuning, S-5000 takes twelve minutes and matches the accuracy of the naive search baseline while being 4.4 × 4.4\times faster.
+When aiming for the highest accuracy using a naive search approach, model search is the bottleneck. In our experiment, this shifts when using a more advanced search method or more data for fine-tuning than for searching. However, the bottleneck shifts back to model search when searching through all 6,000 fine-tuned BERT variants or all 2,000,000 models on Hugging Face, making model search the bottleneck again.
+[S4.F8] Figure 8 . Time for different model development approaches.
+[S4.SS4.p4] Takeaway: Model search followed by fine-tuning outperforms alternative model development approaches in development time, accuracy, and required dataset size.
+[S5] 5. Summary and Discussion
+[S5.p1] We have demonstrated that jitr significantly reduces inference latency and resource requirements for rectask while providing the same advantages for these tasks as using an llm :
+(i) zero manual model development,
+(ii) no need for manual data collection and labeling,
+(iii) and no AI expertise required.
+Given the increasing number of publicly available and privately stored models ( Delangue, 2023 ) , it is likely that a suitable model exists that can be fine-tuned to produce an accurate surrogatemodel . However, identifying the right base model among millions of models that will lead to low development cost and good accuracy requires further work on improving the performance and effectiveness of model stores and model search.
+[bib] References

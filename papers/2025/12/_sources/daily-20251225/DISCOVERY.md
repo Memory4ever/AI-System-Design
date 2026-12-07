@@ -46,6 +46,16 @@ Agent补检：title OR agent / RAG / memory，同日期与分类参数，实际6
 
 公开日期有限恢复已试：announced_date_first日粒度无效；官方长月表只能身份；版本published/Submitted不是首次公开；官方catchup/cs.CL/2025-12-24 Cache miss；OAI版本日期与datestamp语义不提供首公告。已直接读取2025原始holiday公告，仍无法据接收排期确定上述ID实际公告。安全隔离这些潜在线索，不用于候选、Books、零事件或覆盖保证。重开条件为逐ID官方new公告批次/历史首公开时间或作者可验证首次公开范围；确认所属日后再完成贡献及精确正文。
 
+## 2026-11-21 补查：恢复具名日期，保留既有 Kimi 候选
+
+在冻结原小时窗/候选/旧证据之外，仅核北京时间 12 月 24 日自然日。实查上面原 66 个题摘身份和 13 个追加 Agent 身份，以 DataCite `client-id=arxiv.content`、`query=doi:(完整 DOI OR ...)`、`page[size]=10` 分 16 组（15 组各 5、末组 4）。实际 79 个精确 DOI、逐组全到、无下一页或失败；根据同一身份的唯一 v1 提交与精确登记，23 个可限定北京时间 24 日、43 个落 23 日、5 个落 25 日、8 个跨日。组内身份不同会弃用该组，不以宽列表数量充候选。旧判决/安全反证不因恢复日期而改变。
+
+- 23 个可限本窗公告日的身份：19849、19879、19905、19920、19941、20061、20080、20083、20092、20111、20159、20168、20169、20184、20188、20210、20237、20276、20278、20362、20458、20573、20612。具名样本 v1 Submitted → DOI 登记（UTC）：2512.19849 (`2025-12-22T20:05:09Z` → `2025-12-24T02:30:48Z`)。它们还须核具体早稿/修订、贡献及正文，公告归属不等于首发/准入。
+- 跨日 8 个：19769、20687、22219、22226、22234、22238、22245、22250，仍未定单日，不将一端当新证据。官方延期规则已在原来源记录，若实际属于延期提交区间须用当期公告作可能下界，不按日程独立确认。
+- [Seed-Prover 中文官方正文](https://seed.bytedance.com/zh/blog/seed-prover-1-5-%E5%85%A8%E6%96%B0-agentic-%E6%9E%B6%E6%9E%84-%E6%9B%B4%E5%BC%BA%E6%95%B0%E5%AD%A6%E6%8E%A8%E7%90%86%E8%A1%A8%E7%8E%B0)明标 12 月 24 日，按日粒度接纳的是博客事件，不是单凭午夜字段确定时刻。[同题 v1](https://arxiv.org/abs/2512.17260v1)公告界是 12-22 01:00～02:40:34 UTC，而更早的作者公开讨论有同一个技术报告和同一结果（早稿见 [12 月 19 日作者参与的公开讨论](https://leanprover-community.github.io/archive/stream/219941-Machine-Learning-for-Theorem-Proving/topic/Seed.20Prover.201.2E5.20proves.2011.20.2F.2012.20Putnam.202025.20in.209.20hours.html)）。作者仓库中 `Putnam2025.zip` 最早提交 `ac61b7d` 是 12-19 08:07:25 UTC；报告 `454d622` 12-19 06:32:55 UTC，后有 `5407e9c` 12-21 标为修正笔误。Git 日期不单独证明公开。博客的递归分解、形式检查、复用和比赛结果不应不比较早稿就作为本日新机制，计划开放 API 也不是已交付。保留需核的定点版差额，不为同家族重复评分。
+
+只完成上述发现面日期复算，尚未通过本日准入、Books 或独立复核；不留作日级终审凭证。
+
 ## 实际触发的安全线索
 
 [GHSA-67mc-j5jh-9m9f](https://github.com/advisories/GHSA-67mc-j5jh-9m9f)在Hunyuan搜索中发现，实际完整读到GitHub ingested Dec24、NVD Dec23；不是首次披露。定点原始[ZDI-25-1032](https://www.zerodayinitiative.com/advisories/ZDI-25-1032/)明确coordinated public release与updated均2025-12-01，涉及MimicMotion create_pipeline不可信反序列化且需要用户交互。官方Tencent/MimicMotion commit6907bdcc259a6a048d41a365e840d22274f9256c实际API日期2025-11-18T06:29:06Z，patch为兼容低版本torch的safe_globals分支。事件在本窗外，不以GitHub收录改归属、不声称所有安装root或已安全修复；交真实日期恢复，不阻塞本窗。未因此扩扫安全数据库。

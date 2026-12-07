@@ -1,0 +1,601 @@
+Segmental Attention Decoding With Long Form Acoustic Encodings
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction and Related Work
+2 Definitions
+2.1 Attention-based Encoder-Decoder Model
+2.2 Long-Form Acoustic Encodings
+3 Proposed Modifications
+3.1 Explicit Positional Encodings in Cross Attention
+3.2 Data-level transformations
+4 Experiments
+4.1 Results
+4.2 Final results
+5 Conclusions
+6 Acknowledgements
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14652v1 [eess.AS] 16 Dec 2025
+Swietojanski
+Li
+Xu
+Hori
+Can
+Zhuang
+AppleUSA
+Segmental Attention Decoding With Long Form Acoustic Encodings
+Pawel
+Xinwei
+Mingbin
+Takaaki
+Dogan
+Xiaodan
+Affiliation:
+Abstract
+We address the fundamental incompatibility of attention-based encoder-decoder (AED) models with long-form acoustic encodings. AED models trained on segmented utterances learn to encode absolute frame positions by exploiting limited acoustic context beyond segment boundaries, but fail to generalize when decoding long-form segments where these cues vanish. The model loses ability to order acoustic encodings due to permutation invariance of keys and values in cross-attention. We propose four modifications: (1) injecting explicit absolute positional encodings into cross-attention for each decoded segment, (2) long-form training with extended acoustic context to eliminate implicit absolute position encoding, (3) segment concatenation to cover diverse segmentations needed during training, and (4) semantic segmentation to align AED-decoded segments with training segments. We show these modifications close the accuracy gap between continuous and segmented acoustic encodings, enabling auto-regressive use of the attention decoder.
+keywordsattention decoder, long form ASR
+††email: {pswietojanski, xinwei_li2}@apple.com
+1 Introduction and Related Work
+Attention encoder decoder (AED) models [7, 3] make a popular family of end-to-end speech recognition models offering powerful auto-regressive capabilities, though long-form (LF) ASR with AED models remains a challenge [6, 23, 10]. Current approaches typically rely on external segmentation systems or different windowing techniques [27, 15, 16] that artificially recreate boundary conditions.
+As such, attention decoder (AD) is often used in multi-pass settings instead where the first pass hypotheses are refined by AD [35, 33].
+Such rescoring, however, operates on n-best lists or discrete tokens, rather than full auto-regressive decoding limiting potential accuracy gains.
+Most recent efforts related to LF ASR focus on transformer encoders with linearized attention [26, 20], or alternative architectures [37].
+[2] recently proposed long-form (LF) training, and evaluated different flavours of linear-time encoders on LF tasks.
+In this work we are interested in the AD inability to use LF encodings in auto-regressive manner. Issues with AD on LF data were identified before [23], though not addressed to date to our knowledge.
+Our contributions are fourfold: (1) We identify the permutation invariance problem in attention-based ASR for LF audio, demonstrating how short-form boundary effects hide this limitation during training. (2) To tackle (1), we propose modifications including cross-attention positional encodings and LF training. (3) We demonstrate that our approach achieves parity between segmented and long-form performance while maintaining competitive results against similarly-sized models. (4) Extend the model with first pass semantic segmentation capabilities, showing it outperforms voice-activity-detection (VAD).
+Figure 1: Illustration of LFE, left/right acoustic context and boundary conditions. Shaded areas denote regions crucial to LFE, absent during training and inference on segmented data.
+2 Definitions
+2.1 Attention-based Encoder-Decoder Model
+The AED model converts speech audio to text using three main parts: an acoustic encoder, a cross-attention mechanism, and an autoregressive decoder [3, 7].
+Acoustic Encoder: The encoder ℋ=ℰθ​(𝒳){\mathcal{H}}={\mathcal{E}}_{\theta}({\mathcal{X}}) takes a sequence of acoustic features 𝒳=(x1,…,xT′){\mathcal{X}}=(x_{1},...,x_{T^{\prime}}) and converts them into sequence of acoustic encodings ℋ=(h1,…,hT){\mathcal{H}}=(h_{1},...,h_{T}), with T≤T′T\leq T^{\prime}. Modern encoders use conformer [13, 28] or transformer [32, 36] blocks with convolutional downsampling.
+Attention Decoder: The decoder yu=𝒟θ​(yu−1,𝒞<u,ℋ)y_{u}={\mathcal{D}}_{\theta}(y_{u-1},{\mathcal{C}}_{<u},{\mathcal{H}}) produces output tokens 𝒴=(y1,…,yU){\mathcal{Y}}=(y_{1},...,y_{U}) auto-regressively one token at a time. At each step uu, the decoder combines three pieces of information: the previous token embedding yu−1y_{u-1}, its previous internal state 𝒞<u{\mathcal{C}}_{<u} up to uu, and acoustic encodings ℋ{\mathcal{H}}.
+Cross-Attention Mechanism: 𝒟θ{\mathcal{D}}_{\theta} interacts with encoder ℰθ{\mathcal{E}}_{\theta} via cross-attention [32] layers.
+In AED, dot-product cross-attention queries come from decoder states 𝒞{\mathcal{C}}, while the keys and values are derived from the acoustic encodings ℋ{\mathcal{H}}.
+2.2 Long-Form Acoustic Encodings
+In this work, we investigate the relationship between the receptive field of the transformer-based encoder ℰθ{\mathcal{E}}_{\theta} and the ability of the attention decoder 𝒟θ{\mathcal{D}}_{\theta} to transcribe any segment ℋs∈ℋ{\mathcal{H}}^{s}\in{\mathcal{H}}, for encodings ℋ{\mathcal{H}} computed from an arbitrarily audio stream 𝒳{\mathcal{X}}.
+Contrary to recurrent neural networks, the transformer architecture enables precise control of the neighbourhood information at each step. For example, acoustic encoding at time tt, ht=ℰθ​(𝒳)th_{t}={\mathcal{E}}_{\theta}({\mathcal{X}})_{t}, may be derived from an arbitrary subset of features in 𝒳{\mathcal{X}}, as defined by the structure of the mask ℳ{\mathcal{M}} used in the self-attention layers of ℰθ{\mathcal{E}}_{\theta}.
+Definitions 1 and 2 specify the notions of long-form acoustic encoding, and long-form segment as relevant for this work:
+Definition 1 (Long-Form Acoustic Encoding (LFE)).
+An acoustic encoding hth_{t} is an LFE when it satisfies:
+ht=ℰθ​(𝒳)twithCL​(t)=CLmax,CR​(t)=CRmaxh_{t}=\mathcal{E}_{\theta}(\mathcal{X})_{t}\quad\text{with}\quad C_{L}(t)=C_{L}^{\max},\quad C_{R}(t)=C_{R}^{\max}
+where CLmaxC_{L}^{\max} and CRmaxC_{R}^{\max} denote the maximum left/right context supported by the encoder ℰθ\mathcal{E}_{\theta} when processing inputs 𝒳{\mathcal{X}}.
+Definition 2 (Long-form segment).
+A segment ss is considered long-form if each encoding hts∈ℋsh^{s}_{t}\in{\mathcal{H}}^{s} is an LFE encoding.
+In other words, the encoding hth_{t} becomes LFE when computed with the full bidirectional context defined by the masking strategy of ℰθ\mathcal{E}_{\theta}. Fig. 1 illustrates the crucial difference between short-form encodings (SFE) and LFE for any segment SS, and its corresponding acoustic encodings ℋs=(htbs,….,htes){\mathcal{H}}^{s}=(h_{t_{b}}^{s},....,h_{t_{e}}^{s}). In particular, for segmented utterances (without shaded regions) CL​(tb)C_{L}(t_{b}) of htbsh_{t_{b}}^{s} and CR​(te)C_{R}(t_{e}) of htesh_{t_{e}}^{s} is 00. In contrast, for LFE (with shaded regions) CL​(tb)=CLmaxC_{L}(t_{b})=C_{L}^{\max} and CR​(te)=CRmaxC_{R}(t_{e})=C_{R}^{\max}. Global attention makes a special case, as any encoding at any time can be anchored relative to the recording’s edge encodings (h1h_{1} and hTh_{T}), thus mitigating the LF AD issue. Global attention, however, is not always practical as i) the encoder may be expected to be streaming, and more importantly, ii) global attention for speech is known to be sensitive to duration mismatch between training and inference conditions [21, 24], an issue that is likely to only be exacerbated in long-form scenarios with ever-growing left-context. In general, it is not straightforward to eliminate the short/long form mismatch for arbitrary length sequences, as the length of training utterances is usually more constrained than the length of unsegmented audio streams during inference.
+In this work, we keep the left and right contexts of ℰθ\mathcal{E}_{\theta} fixed to a number of look-back and look-ahead conformer frames, similar to [36], ensuring robust estimation within this regime.
+Under this formulation, the expected context to obtain LFE depends on the finite number of NN ”look-back” frames each self-attention layer sees in the preceding layer, the number of transformer layers LL and decimation factor RR: CLmax=L⋅N⋅RC^{\max}_{L}=L\cdot N\cdot R acoustic frames. For the right context, we use causal chunks [5] as a good trade-off between latency, accuracy and hardware utilization, thus CRmax=M⋅RC^{\max}_{R}=M\cdot R, where MM is the maximum number of frames within the chunk that self-attention layers can look at in the future. Additionally, similar to [31] we train models with several chunk sizes so the latency/accuracy trade-off can be configured during inference. This context limited architecture works well in long-form applications.
+3 Proposed Modifications
+3.1 Explicit Positional Encodings in Cross Attention
+The fundamental property of dot-product cross-attention is its permutation invariance [32]. Given any ordering of inputs ℋ{\mathcal{H}}, attention produces the same output, meaning it cannot distinguish between different acoustic orderings based solely on content, unless content itself encodes sequential order.
+This property becomes problematic for continuous long form acoustic streams as AED is typically trained on segmented utterances where attention can implicitly learn to exploit edge effects as positional anchors where acoustic encodings at segment boundaries lack full bidirectional context (cf. Fig. 1, without shaded areas). This creates distinctive patterns that help the decoder implicitly track the ordering of ℋ{\mathcal{H}}. However, when the encoder processes enough acoustic signal as is the case in the long-form scenario (cf. Fig 1 with shaded areas), these edge cues vanish and all embeddings appear contextually similar, causing the issues with positional tracking. This limitation manifests as repeated transcription outputs and an inability of AD to emit end-of-sentence (EOS) tokens.
+To address permutation invariance, we add an absolute positional codes 𝐩{\mathbf{p}} to each segment ℋs{\mathcal{H}}^{s}, i.e. ℋps=ℋs+𝐩{\mathcal{H}}^{s}_{p}={\mathcal{H}}^{s}+{\mathbf{p}}. This is on top of the usual positional information injected at the encoder inputs [32, 30], as we also explicitly incorporate those at the LFE level ℋ{\mathcal{H}}, before they are fed into cross-attention keys and values. This ensures attention weights reflect temporal position, while positional information specific to segment ss propagates to the decoder. Crucially, position indices are reset for each decoded segment rather than maintaining global positions, providing sufficient temporal grounding without unbounded growth.
+3.2 Data-level transformations
+Typically ASR is trained using segmented data, allowing models to (unintentionally) exploit boundary effects that may become absent in long-form scenarios (see Section 2.2). To encourage the model to leverage explicit signals for acoustic ordering using PE codes (Section 3.1) rather than relying on these artifacts, we propose a long-form training approach exposing AD to long-form segments (Definition 2). This differs from other data-level long-form training regimes [4, 2], as we teach AD to specifically decode LFE segments ℋs{\mathcal{H}}^{s} in a long stream of audio encodings ℋ{\mathcal{H}}.
+Expanding acoustic context (AC): During training with a pair {𝒴s,𝒳s}\{{\mathcal{Y}}^{s},{\mathcal{X}}^{s}\}, we expand the acoustic encodings to 𝒳Es=[𝒳Ls,𝒳s,𝒳Rs]{\mathcal{X}}^{s}_{E}=[{\mathcal{X}}^{s}_{L},{\mathcal{X}}^{s},{\mathcal{X}}^{s}_{R}] for randomly selected LF examples to include necessary left/right acoustic contexts for a valid LF segment ℋs{\mathcal{H}}^{s} (Definition 2). Lack of edge encodings encourages AD to identify alternative information sources for understanding acoustic encoding order when computing cross-attention, moving beyond reliance on segment boundaries. For AED loss computation and cross-attention, we only use the valid subset of expanded ℋEs{\mathcal{H}}^{s}_{E} relevant for 𝒴s{\mathcal{Y}}^{s}, discarding left ℋLs{\mathcal{H}}^{s}_{L} and right ℋRs{\mathcal{H}}^{s}_{R} encodings computed for 𝒳Ls{\mathcal{X}}^{s}_{L} and 𝒳Rs{\mathcal{X}}^{s}_{R}, respectively (see shaded regions of Fig. 1).
+Segment concatenation (SC): LF acoustic recordings allow us concatenate arbitrary numbers of consecutive segments, including their corresponding contiguous acoustic features 𝒳{\mathcal{X}} (with all non-speech audio in the neighbourhood of concatenated segments). We found this to improve AD by i) exposing attention to more diverse segment durations and ii) exposing AD to more LFE encodings. A similar approach has been also recently used in [2]. SC differs from AC as the latter removes boundary conditions while the former varies training segment lengths, and both can be applied jointly.
+Semantic segmentation (SS): In the spirit of using CTC to aid attention decoding [22, 16], and to tie segmentations with decoding [18] we explicitly use CTC head to model segmentation tokens _segE. These are used to indicate boundaries of semantically coherent sentences, as opposed to relying on audio-only VAD. This tag, when emitted by CTC, is used to determine segments ℋs{\mathcal{H}}^{s} for which to run second pass AD. Note that the ability of AD to decode arbitrary subsets of LFE ℋs∈ℋ{\mathcal{H}}^{s}\in{\mathcal{H}} is one of the main contributions of this work, without which one would need to recompute the encodings ℋs{\mathcal{H}}^{s} to introduce boundary cues (see Sections 3.1 and 4.1 to see why). We append segmentation tags for training transcripts using the Segment any Text model [11].
+4 Experiments
+All models in this work are based on the CTC-AED architecture [34]. It offers appealing deployment flexibility, from streaming to offline or two pass systems. We train two model sizes, referred to as Ours.base and Ours.small with approximately 90M and 240M parameters, respectively. Both models share the same R=6R=6 times convolutional downsampling frontend and attention decoder 𝒟θ{\mathcal{D}}_{\theta} architecture composed of 3 unidirectional transformer blocks totalling 18M parameters. Acoustic encoders ℰθ{\mathcal{E}}_{\theta} are based on causal Conformer blocks [13]11
+1
+We use Layer Norm instead of Batch Norm, and RoPE encodings.
+and have 70M and 219M paremters, respectively. Both share 512 dimensionality and 8 attention heads, with different numbers of blocks and feed-forward (FF) dimensions. Ours.base has 12 blocks with 2048 FF units, while Ours.small has 28 blocks and 3072 FF dimension.
+While architectures like Whisper [27] distribute parameters equally between encoder and decoder, we scaled the encoder and kept the decoder fixed at 18M params. This allows an efficient decoder for on-device auto-regressive decoding, and a more powerful encoder that better leverages neural accelerators. AD and CTC heads model a distribution over the same 6081 byte-pair subword units [29].
+We train our models using a mixture of publicly available data using Adam optimizer for 300k updates, each update using 6144 sentences with an average length of 33 seconds.
+The training data is composed of English corpora accessible through LDC22
+2
+https://catalog.ldc.upenn.edu/. We used Fisher, Callhome and ISCI, SpeechOcean, LibriHeavy [19] but also a large-scale LF conversational audio dataset collected from publicly accessible sources, referred to as SpeechCrawl [12]. SpeechCrawl uses pseudo-labels generated using an ensemble of open-source [27, 28] and in-house models, followed by ROVER committee voting [9]. Not all datasets have long form contiguous acoustic recordings, as such long-form transformations (Section 3.2) are applied on LibriHeavy, SpeechCrawl and SpeechOcean. We report our results on public benchmarks including Tedlium3 [14] and Earnings21 [8] for LF and CommonVoice [1], Librispeech [25] for SF decodes, respectively.
+4.1 Results
+Table 1: Impact of proposed modifications on attention decoding on short– and long-form acoustic encodings (AE). WER (%) reported on TED-LIUM3 long-form test for Ours.base model.
+Mdl
+AE
+Modifications
+WER (%)
+SC
+AC
+PE
+SS
+AR
+AD
+CAT
+0
+SFE
+✗
+✗
+✗
+✗
+5.8
+5.1
+4.9
+LFE
+5.4
+295
+14.5
+1
+SFE
+✓
+✗
+✗
+✗
+5.5
+4.9
+4.8
+LFE
+5.1
+295
+16.6
+2
+SFE
+✓
+✓
+✗
+✗
+5.6
+4.9
+4.8
+LFE
+5.1
+40.3
+8.4
+3
+SFE
+✓
+✗
+✓
+✗
+5.6
+5.0
+4.8
+LFE
+5.1
+145
+5.5
+4
+SFE
+✓
+✓
+✓
+✗
+5.5
+4.9
+4.7
+LFE
+5.1
+5.0
+4.5
+5
+LFE
+✓
+✓
+✓
+✓
+4.7
+4.8
+4.3
+•
+SC - Segment Concatenation, AC - Acoustic Context,
+PE - Positional Encoding, SS - Semantic Segmentations
+AR - Attention Rescoring, CAT - Joint CTC-Attention
+Table 2: WER results for the best systems. Results both on segmented and long-form public benchmarks.
+Model
+Decoder
+Chunk Size
+Segmented
+Long-form
+(seconds)
+Lbs_clean
+Lbs_other
+CommonV.
+Tedlium3
+Tedlium3
+Earnings21
+Whisper base.en [27]
+AD
+30
+4.1
+9.6
+17.5
+4.6
+4.6
+12.5
+Ours.base
+AR
+0.96
+2.3
+5.9
+16.3
+4.8
+4.7
+13.4
+Ours.base
+AD
+0.96
+2.2
+5.5
+14.1
+4.8
+4.8
+13.3
+Ours.base
+CAT
+0.96
+2.1
+5.4
+14.4
+4.4
+4.3
+12.2
+Ours.base
+CAT
+3.84
+1.9
+4.9
+13.7
+4.3
+4.3
+12.1
+Whisper small.en [27]
+AD
+30
+3.2
+6.7
+12.6
+4.3
+4.6
+10.8
+Ours.small
+AR
+0.96
+2.0
+4.8
+13.4
+4.6
+4.5
+12.5
+Ours.small
+AD
+0.96
+2.0
+4.6
+12.1
+4.4
+4.4
+12.1
+Ours.small
+CAT
+0.96
+1.8
+4.4
+12.4
+4.1
+4.0
+11.4
+Ours.small
+CAT
+3.84
+1.7
+3.9
+11.4
+3.9
+3.9
+11.4
+•
+AD - Attention Decoding, AR - Attention Rescoring, CAT - Joint CTC-Attention
+Table 1 presents a systematic study demonstrating the impact of each proposed modification for fixing AD issues on LFE introduced in Section 2. We report results for the three decoding modes - attention rescoring [35] (Resc), Attention [7] (Att) and joint ctc-attention [17] (CTC-Att). All three utilize AD in different ways, demonstrating varying behaviour when decoding LF data. Unless stated otherwise, segmentations for SFE and LFE are identical and derived from a stand-alone VAD system for Models 0 - 4. The results show a stark contrast between performance on SFE and LFE, highlighting the challenges of applying AD to transcribe LF audio segments.
+Baseline Performance (Model 0)
+The first block of Table 1 reports word error rates (WER) for the baseline AED model. We can see that i) there is a significant accuracy gain when going from attention rescoring to autoregressive decoding (5.8% to 4.9%) for SFE, and ii) going from SFE to LFE is also beneficial for attention rescoring (5.8% to 5.4%, due to better quality of first pass CTC hypotheses). However, there is a significant degradation for LFE with attention or CTC attention decoders. This demonstrates that vanilla AD trained on segmented data is incompatible with LFE representations (Definition 1). Closer investigation showed that the model struggled to emit EOS token, which resulted in re-decoding same chunks over and over again causing excessive insertions (only limited by decoder setting of max number of tokens).
+Segment Concatenations (SC, Model 1)
+Segment concatenation is the first modification we introduce to increase AD performance on LF data, by training it on longer multi-segment utterances (up to 2 minute 30 seconds in this work). We can see this approach decreases general WER across the board for all decoding modes for SFE, though does not solve the crucial AD failure for LFE segments, i.e. the segments with no boundary cues preserved (Definition 2).
+Impact of Acoustic Context (AC, Model 2)
+Introducing acoustic context during training maintains segmented performance while mitigating the baseline’s difficulties on LFE, reducing WER from 295% to 40.3%, still a large performance gap when compared to SFE. The extended AC encourages the model to rely less on boundary cues and more on the existing relative positional information present in acoustic embeddings via the existing input RoPE [30] positional encodings. For Ours.base model, L=12,N=16,M=16L=12,N=16,M=16 and R=6R=6, so CLmax=1152C_{L}^{\max}=1152 and CRmax=96C_{R}^{\max}=96 acoustic frames. To obtain LFE, we append thus 11.52s and 0.96s seconds of left and right context, respectively (see also Section 2.2).
+Positional Encoding Effects (PE, Model 3)
+Adding auxiliary absolute positional encodings to ℋs{\mathcal{H}}^{s} (Model 3) shows modest improvements, roughly halving long-form AD WER to 145% compared to Model 1. Although less effective than acoustic context, positional encoding should provide essential temporal structure information that helps AD make sense of sequence ordering in long-form audio. Interestingly, appending these is not sufficient for the model to fully leverage them, likely due to boundary cues in segmented training data being an easier shortcut to learning temporal ordering. Note, however, that these auxiliary position codes do improve over existing Rope encodings already present in the inputs (cf. Model 1).
+While the results for attention-only decoding for Model 3 suggest that AC expansion (Model 2) produces larger WER reductions than segmental PE codes (Model 3), a deeper analysis reveals more nuanced differences between these approaches. Positional codes (Model 3) enable the attention mechanism to decode more coherent and longer sentences, but the model struggled to emit EOS tokens. In contrast, acoustic expansion (Model 2) generated EOS tokens more frequently, though at the cost of increased deletion errors.
+These findings suggest that Model 3 could achieve superior overall performance if provided with better guidance on when to stop decoding. We tested this hypothesis using joint CTC-Attention decoding [17], with results shown in the last column of Table 1. When guided by CTC, attention decoding with auxiliary positional codes (Model 3) demonstrates better accuracy than the model with expanded acoustic context during training (Model 2), 5.5% vs 8.4% WER, respectively.
+Combined Context and Positional Encoding (Model 4)
+The combination of acoustic context and positional encoding (Model 4), though, yields significant improvements, achieving parity on long-form audio w/ AD between SFE and LFE encodings. This result suggests that both spatial (acoustic context) and temporal (positional encoding) information are complementary and necessary for long-form attention decoding, and that exposing the model to more data without boundary cues during training encourages it to rely more on auxiliary positional encodings. This result also demonstrates that explicit PE information added to ℋs{\mathcal{H}}^{s} is important (compare Table 1 Att decode results of Models 4 and 2).
+Complete System with all modifications (Model 5)) Model 5 demonstrates that using first-pass CTC semantic segmentation tokens to trigger attention decoding consistently outperforms VAD-based approaches. This improvement is expected since the attention decoder is trained primarily on correctly segmented utterances, while VAD may introduce non-semantic boundaries that create inference mismatches. In our long-form experiments, these VAD inconsistencies typically resulted in increased deletion errors.
+The CTC-attention hybrid decoder achieves the best overall performance across all decoding modes. Notably, Model 5 operates naturally in the LFE space, with Model 4 serving as its corresponding SFE baseline when using VAD segmentation. Similar performance trends were observed on the Earnings-21 long-form test set, though these results are not reported here.
+4.2 Final results
+Table 2 demonstrates that our proposed system achieves strong performance across both segmented and long-form evaluation datasets. Importantly, the adaptations made to enable effective long-form processing do not degrade performance on standard segmented audio, indicating our architectural modifications are robust to different types of segmentations.
+Parameter-wise our models deliver comparable performance to similarly-sized Whisper variants, while doing so at lower latency. Our model matches Whisper base.en performance on long-form datasets while improving on segmented tasks, and our small model consistently outperforms Whisper small.en across most benchmarks. Note that Librispeech lbs_clean, lbs_other and CommonVoice are zero shot for Whisper, but not for our systems, which could explain better performance of our models across these three benchmarks.
+The use of CAT decoding provides additional practical advantages. This hybrid approach often yields the best performance (e.g., 1.8% WER on lbs_clean vs. 2.0% with pure attention), while also enabling streaming first pass inference capabilities, semantic segmentation tags for when to trigger AD, and providing more robust decoding in challenging acoustic conditions where attention-based decoding is prone to hallucinations. Since our model was trained with variable masking at the encoder level, we can configure the model’s chunk size to a larger value. We report these results in Table 2 for chunk size of 3.96s for the best CAT decodes. The overall trend is WER gets further reduced, as expected, but at higher latency cost.
+5 Conclusions
+We presented a set of modifications to train attention decoder models so that they can process long-form acoustic encodings. Through acoustic context expansion, auxiliary positional encoding, and long-form segment sampling and concatenation, the attention decoder based system achieves transcription quality of long-form acoustic encodings that is on par with decoding of segmented encodings, enabling new ways to use attention decoders. The hybrid CTC-attention system with first pass semantic segmentation tags provides a low latency approach to use AD two-pass architecture, when compared to models that need to operate on fixed size input windows or raw signal based voice-activity-detection decisions. While we enabled AD to work seamlessly with long-form acoustic encodings, we did not investigate additional ways to extend AED with contextual continuity between different segments [15, 27]. We leave this effort for the future work. Described advancements helped to improve a number of user-facing features such as Live Translation, Call Screening, Hold Assist, Live Voicemail, Visual Voicemail & Call Transcription, FaceTime Live Captions & System-wide Live Captions, Audio Transcription in Notes, Voice Memos & Journal and Transcribe to Captions in Final Cut Pro.
+6 Acknowledgements
+We thank Nikos Flemotomos, Erik McDermott and Barry Theobald for useful suggestions on this work. Thanks to Shaoen Qin for large scale SpeechCrawl pseudo-labelling.
+References
+[1]
+R. Ardila, M. Branson, K. Davis, M. Kohler, J. Meyer, M. Henretty, R. Morais, L. Saunders, F. Tyers, and G. Weber (2020)
+Common voice: a massively-multilingual speech corpus.
+In Proc. LREC,
+pp. 4218–4222 (eng).
+External Links: ISBN 979-10-95546-34-4
+Cited by: §4.
+[2]
+C. Carvalho, J. Tian, W. Chen, Y. Peng, A. Abad, and S. Watanabe (2025)
+Exploring Linear Variant Transformers and k-NN Memory Inference for Long-Form ASR.
+In Interspeech,
+pp. 3583–3587.
+External Links: Document,
+ISSN 2958-1796
+Cited by: §1,
+§3.2,
+§3.2.
+[3]
+W. Chan, N. Jaitly, Q. Le, and O. Vinyals (2016)
+Listen, attend and spell: a neural network for large vocabulary conversational speech recognition.
+In Proc. ICASSP,
+pp. 4960–4964.
+Cited by: §1,
+§2.1.
+[4]
+W. Chen, T. Kano, A. Ogawa, M. Delcroix, and S. Watanabe (2024)
+Train long and test long:leveraging full document contexts in speech processing.
+In Proc. ICASSP,
+Vol. , pp. 13066–13070.
+External Links: Document
+Cited by: §3.2.
+[5]
+X. Chen, Y. Wu, Z. Wang, S. Liu, and J. Li (2021)
+Developing real-time streaming transformer transducer for speech recognition on large-scale dataset.
+In Proc. ICASSP,
+Cited by: §2.2.
+[6]
+C. Chiu, W. Han, Y. Zhang, R. Pang, S. Kishchenko, P. Nguyen, A. Narayanan, H. Liao, S. Zhang, A. Kannan, et al. (2019)
+A comparison of end-to-end models for long-form speech recognition.
+In Proc. ASRU,
+pp. 889–896.
+Cited by: §1.
+[7]
+J. Chorowski, D. Bahdanau, D. Serdyuk, K. Cho, and Y. Bengio (2015)
+Attention-based models for speech recognition.
+In Proc. NIPS,
+NIPS’15, pp. 577–585.
+Cited by: §1,
+§2.1,
+§4.1.
+[8]
+M. Del Rio, N. Delworth, R. Westerman, M. Huang, N. Bhandari, J. Palakapilly, Q. McNamara, J. Dong, P. Żelasko, and M. Jetté (2021)
+Earnings-21: a practical benchmark for asr in the wild.
+In Interspeech 2021,
+pp. 3465–3469.
+External Links: Link,
+Document
+Cited by: §4.
+[9]
+J.G. Fiscus (1997)
+A post-processing system to yield reduced word error rates: recognizer output voting error reduction (rover).
+In Proc ASRU,
+Vol. , pp. 347–354.
+External Links: Document
+Cited by: §4.
+[10]
+J. D. Fox, D. Raj, N. Delworth, Q. McNamara, C. Miller, and M. Jetté (2024)
+Updated corpora and benchmarks for long-form speech recognition.
+In Proc. ICASSP,
+pp. 13246–13250.
+Cited by: §1.
+[11]
+M. Frohmann, I. Sterner, I. Vulić, B. Minixhofer, and M. Schedl (2024)
+Segment any text: a universal approach for robust, efficient and adaptable sentence segmentation.
+In Proc. EMNLP,
+pp. 11908–11941.
+External Links: Link
+Cited by: §3.2.
+[12]
+Z. Gu, T. Likhomanenko, and N. Jaitly (2025)
+Omni-router: sharing routing decisions in sparse mixture-of-experts for speech recognition.
+arXiv preprint arXiv:2507.05724.
+Cited by: §4.
+[13]
+A. Gulati, J. Qin, C. Chiu, N. Parmar, Y. Zhang, J. Yu, W. Han, S. Wang, Z. Zhang, Y. Wu, and R. Pang (2020)
+Conformer: convolution-augmented transformer for speech recognition.
+In Proc. Interspeech,
+pp. 5036–5040.
+Cited by: §2.1,
+§4.
+[14]
+F. Hernandez, V. Nguyen, S. Ghannay, N. Tomashenko, and Y. Estève (2018)
+TED-lium 3: twice as much data and corpus repartition for experiments on speaker adaptation.
+In Proc. SPECOM,
+pp. 198–208.
+Cited by: §4.
+[15]
+T. Hori, N. Moritz, C. Hori, and J. L. Roux (2020)
+Transformer-based long-context end-to-end speech recognition.
+In Interspeech 2020,
+pp. 5011–5015.
+External Links: Document,
+ISSN 2958-1796
+Cited by: §1,
+§5.
+[16]
+T. Hori, N. Moritz, C. Hori, and J. L. Roux (2021)
+Advanced long-context end-to-end speech recognition using context-expanded transformers.
+In Proc. Interspeech,
+pp. 2097–2101.
+Cited by: §1,
+§3.2.
+[17]
+T. Hori, S. Watanabe, and J. Hershey (2017)
+Joint CTC/attention decoding for end-to-end speech recognition.
+In Proc. ACL (Volume 1: Long Papers),
+pp. 518–529.
+External Links: Document
+Cited by: §4.1,
+§4.1.
+[18]
+W. R. Huang, S. Chang, D. Rybach, R. Prabhavalkar, T. N. Sainath, C. Allauzen, C. Peyser, and Z. Lu (2022)
+E2E Segmenter: Joint Segmenting and Decoding for Long-Form ASR.
+In Interspeech,
+External Links: Link
+Cited by: §3.2.
+[19]
+W. Kang, X. Yang, Z. Yao, F. Kuang, Y. Yang, L. Guo, L. Lin, and D. Povey (2023)
+Libriheavy: a 50,000 hours ASR corpus with punctuation casing and context.
+External Links: 2309.08105
+Cited by: §4.
+[20]
+K. Kim, F. Wu, Y. Peng, J. Pan, P. Sridhar, K. J. Han, and S. Watanabe (2023)
+E-branchformer: Branchformer with enhanced merging for speech recognition.
+In Proc. SLT,
+pp. 84–91.
+Cited by: §1.
+[21]
+T. Likhomanenko, Q. Xu, G. Synnaeve, R. Collobert, and A. Rogozhnikov (2021)
+CAPE: Encoding Relative Positions with Continuous Augmented Positional Embeddings.
+In Proc NeurIPS,
+Vol. 34, pp. 16079–16092.
+Cited by: §2.2.
+[22]
+N. Moritz, T. Hori, and J. Le Roux (2019)
+Triggered attention for end-to-end speech recognition.
+In Proc. ICASSP,
+pp. 5666–5670.
+Cited by: §3.2.
+[23]
+A. Narayanan, T. N. Sainath, R. Pang, J. Yu, C. Chiu, R. Prabhavalkar, E. Variani, and T. Strohman (2020)
+Cascaded encoders for unifying streaming and non-streaming asr.
+Proc. ICASSP, pp. 5629–5633.
+Cited by: §1.
+[24]
+J. Pan, T. Lei, K. Kim, K. J. Han, and S. Watanabe (2022)
+SRU++: Pioneering Fast Recurrence with Attention for Speech Recognition.
+In Proc ICASSP,
+Vol. , pp. 7872–7876.
+External Links: Document
+Cited by: §2.2.
+[25]
+V. Panayotov, G. Chen, D. Povey, and S. Khudanpur (2015)
+Librispeech: An ASR corpus based on public domain audio books.
+In Proc. ICASSP,
+Vol. , pp. 5206–5210.
+External Links: Document
+Cited by: §4.
+[26]
+T. Parcollet, R. van Dalen, S. Zhang, and S. Bhattacharya (2023)
+SummaryMixing: a linear-complexity alternative to self-attention for speech recognition and understanding.
+Note: arXiv:2307.07421
+External Links: 2307.07421
+Cited by: §1.
+[27]
+A. Radford, J. W. Kim, T. Xu, G. Brockman, C. McLeavey, and I. Sutskever (2022)
+Robust speech recognition via large-scale weak supervision.
+arXiv preprint arXiv:2212.04356.
+Cited by: §1,
+Table 2,
+Table 2,
+§4,
+§4,
+§5.
+[28]
+D. Rekesh, N. R. Koluguri, S. Kriman, S. Majumdar, V. Noroozi, H. Huang, O. Hrinchuk, K. Puvvada, A. Kumar, J. Balam, et al. (2023)
+Fast conformer with linearly scalable attention for efficient speech recognition.
+In Proc. ASRU,
+pp. 1–8.
+Cited by: §2.1,
+§4.
+[29]
+R. Sennrich, B. Haddow, and A. Birch (2016)
+Neural machine translation of rare words with subword units.
+In Proc. ACL,
+pp. 1715–1725.
+Cited by: §4.
+[30]
+J. Su, M. Ahmed, Y. Lu, S. Pan, W. Bo, and Y. Liu (2024)
+RoFormer: enhanced transformer with rotary position embedding.
+Neurocomput. 568 (C).
+External Links: Document
+Cited by: §3.1,
+§4.1.
+[31]
+P. Swietojanski, S. Braun, D. Can, T. F. da Silva, A. Ghoshal, T. Hori, R. Hsiao, H. Mason, E. McDermott, H. Silovsky, et al. (2023)
+Variable attention masking for configurable transformer transducer speech recognition.
+In Proc. ICASSP,
+Cited by: §2.2.
+[32]
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin (2017)
+Attention is all you need.
+In Proc. NeurIPS,
+pp. 6000–6010.
+External Links: ISBN 9781510860964
+Cited by: §2.1,
+§2.1,
+§3.1,
+§3.1.
+[33]
+T. Wang, Y. Fujita, X. Chang, and S. Watanabe (2021)
+Streaming end-to-end ASR based on blockwise non-autoregressive models.
+In Interspeech,
+pp. 2266–2270.
+Cited by: §1.
+[34]
+S. Watanabe, T. Hori, S. Kim, J. R. Hershey, and T. Hayashi (2017)
+Hybrid ctc/attention architecture for end-to-end speech recognition.
+IEEE Journal of Selected Topics in Signal Processing 11 (8), pp. 1240–1253.
+Cited by: §4.
+[35]
+Z. Yao, D. Wu, X. Wang, B. Zhang, F. Yu, C. Yang, Z. Peng, X. Chen, L. Xie, and X. Lei (2021)
+WeNet: production oriented streaming and non-streaming end-to-end speech recognition toolkit.
+In Proc. Interspeech,
+pp. 4054–4058.
+Cited by: §1,
+§4.1.
+[36]
+Q. Zhang, H. Lu, H. Sak, A. Tripathi, E. McDermott, S. Koo, and S. Kumar (2020)
+Transformer transducer: A streamable speech recognition model with transformer encoders and rnn-t loss.
+In Proc. ICASSP,
+pp. 7829–7833.
+Cited by: §2.1,
+§2.2.
+[37]
+X. Zhang, Q. Zhang, H. Liu, T. Xiao, X. Qian, B. Ahmed, E. Ambikairajah, H. Li, and J. Epps (2025)
+Mamba in speech: Towards an alternative to self-attention.
+IEEE TASLP.
+Cited by: §1.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

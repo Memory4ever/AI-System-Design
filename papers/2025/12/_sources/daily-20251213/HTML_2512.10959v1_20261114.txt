@@ -1,0 +1,1376 @@
+StereoSpace: Depth-Free Synthesis of Stereo Geometry via End-to-End Diffusion in a Canonical Space
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 Method
+3.1 Viewpoint Conditioning
+3.2 Architecture
+3.3 Warping Loss
+4 Experimental Results
+4.1 Training Datasets
+4.2 Implementation Details
+4.3 Setup
+4.4 Ablation Study
+4.5 Results on Single-Layer Geometries
+4.6 Results on Multi-Layer Geometries
+5 Conclusion
+References
+6 Training Details
+7 Viewpoint Conditioning
+8 Evaluation Sets Composition
+9 Qualitative Results
+License: CC BY-NC-SA 4.0
+arXiv:2512.10959v1 [cs.CV] 11 Dec 2025
+StereoSpace: Depth-Free Synthesis of Stereo Geometry
+via End-to-End Diffusion in a Canonical Space
+​​​​Tjark Behrens
+​​ Anton Obukhov
+Affiliation: ETH Zürich University of Bologna HUAWEI Bayer Lab
+Project page:
+https://hf.co/spaces/prs-eth/stereospace_web
+​​ Bingxin Ke
+​​ Fabio Tosi
+​​ Matteo Poggi
+​​ Konrad Schindler
+Affiliation:
+Abstract
+We introduce StereoSpace, a diffusion-based framework for monocular-to-stereo synthesis that models geometry purely through viewpoint conditioning, without explicit depth or warping. A canonical rectified space and the conditioning guide the generator to infer correspondences and fill disocclusions end-to-end. To ensure fair and leakage-free evaluation, we introduce an end-to-end protocol that excludes any ground truth or proxy geometry estimates at test time. The protocol emphasizes metrics reflecting downstream relevance: iSQoE for perceptual comfort and MEt3R for geometric consistency. StereoSpace surpasses other methods from the warp & inpaint, latent-warping, and warped-conditioning categories, achieving sharp parallax and strong robustness on layered and non-Lambertian scenes. This establishes viewpoint-conditioned diffusion as a scalable, depth-free solution for stereo generation.
+Figure 1:
+StereoSpace for generating stereo
+from monocular images.
+Left:
+Built on a foundational LDM, our framework efficiently leverages learned priors for end-to-end view synthesis.
+The target baseline in world units acts as conditioning for precise view control.
+Images featuring the dragon are illustrative examples.
+Right:
+Implicit scene understanding allows us to tackle the most complex cases where geometry cues alone are insufficient for novel view synthesis.
+Best viewed zoomed-in.
+Legend:
+□\square (warping),
+○\bigcirc (breaks),
+— (bends),
+→\rightarrow (ghosting).
+StereoSpace consistently outperforms recent monocular competition, including generative 3DGS models like Lyra [2].
+1 Introduction
+Stereo imaging provides a principled way to infer three-dimensional structure from two-dimensional observations captured from slightly displaced viewpoints.
+As this mechanism mirrors human depth perception, stereo imaging also represents a key technology for spatially immersive entertainment. In 3D cinema, virtual reality, and augmented reality, presenting slightly offset stereo images to human eyes stimulates binocular disparity and produces a convincing illusion of depth for the viewer.
+This exploitation of a biologically grounded perception mechanism enhances visual realism and audience engagement, making stereo imaging not only a tool for 3D reconstruction but also a cornerstone in spatially immersive visual media.
+However, acquiring high-quality stereo imagery for entertainment purposes can be both costly and technically demanding, as it requires precise camera alignment, synchronization, and calibration, with even minor mismatches possibly leading to visual discomfort or distortion in the perceived 3D effect.
+Consequently, generating stereo image pairs out of single monocular images has emerged as an attractive alternative for reducing production costs and potentially enable conversion of any 2D content into 3D media.
+The simplest and most intuitive way to achieve this is to recover the depth of the single image and use it to project its pixels over another camera frame placed on its right, e.g., by a simple forward warping operation [86, 90, 59].
+This approach assumes the availability of a reliable and generalizable depth estimator, which is a reasonable requirement given the latest advances in single-image depth estimation [98, 88]. As a result, the stereo generation process becomes akin to an inpainting task, aimed at filling empty pixels after warping rather than a 3D generative task.
+However, we argue that this shortcut exposes the entire generation process to failure cases inherited from the depth estimator itself. Among these, the presence of multiple depth layers within a scene – occurring, for instance, in the presence of glass or transparent surfaces – represents a particularly severe challenge, given the inability of depth estimation models to deal with such complex structures.
+Driven by these arguments, in this paper we reformulate the stereo generation problem as an image-conditioned 3D generative task by getting rid of depth estimation as a preliminary requirement. Inspired by the recent success achieved by the simple repurposing of diffusion-based image generators for dense predictive tasks [37, 38], we follow the same path and design a novel depth-free framework for stereo image generation.
+The key to compensating for the lack of structural guidance provided by depth is a proper encoding of relative displacements between viewpoints in a metric, pose-canonicalized frame.
+Relative extrinsics and dense intrinsics encodings define a canonical StereoSpace, which suggests the name for our framework.
+This lets users set the stereo baseline BB directly in physical units at inference, yielding predictable control and generalization across baselines, as shown in Fig. 1 on the left.
+We build StereoSpace around the rich text-to-image generative prior of Stable Diffusion [67].
+A mixture of off-the-shelf single-baseline stereo datasets and custom-made multi-baseline datasets, rendered by means of novel view synthesis techniques [83, 43], ensures efficient transfer of the generative prior to the downstream task.
+To assess StereoSpace’s generation quality, we establish a novel evaluation protocol based on iSQoE [78], aimed at quantifying perceptual comfort, and MEt3R [1], to evaluate geometric consistency of the generated image with the input.
+This evaluation is carried out on four real-world stereo datasets, covering both indoor scenes and outdoor driving scenarios, as well as multi-layered structures where conventional, depth-based approaches struggle, as shown in
+the right part of the teaser figure.
+Our results confirm the effectiveness of StereoSpace in generating stereo images despite the lack of explicit depth estimation performed in advance.
+Our main contributions can be summarized as follows:
+•
+StereoSpace for single-image conditional generation of counterpart views, free from explicit geometric shortcuts
+•
+End-to-end training procedure for efficient transfer of the rich task-agnostic foundation prior to the task at hand
+•
+A novel perceptual and geometry-aware evaluation
+2 Related Work
+Novel View Synthesis (NVS). Recent breakthroughs in novel view synthesis are rooted in neural rendering and implicit and explicit 3D scene representations. Neural Radiance Fields (NeRFs) introduced implicit neural representations by mapping spatial coordinates to density and radiance, rendered via differentiable volume integration. Despite capturing fine geometry and view-dependent effects, NeRFs require slow per-scene optimization and dense ray marching. Subsequent work improved efficiency [55, 12], anti-aliasing [5, 6], sparse-view reconstruction [102, 13], and dynamic scene handling [56, 58, 20]. NeRFs trained from monocular sequences have also been exploited to generate stereo training data by rendering rectified stereo pairs with controllable baselines [83].
+3D Gaussian Splatting (3DGS) [39], instead, introduced an explicit representation based on anisotropic Gaussian primitives rendered by efficient rasterization, enabling real-time performance. Building on this, recent works enhanced geometry [28], appearance [31], dynamics [49], and generalization [11, 15].
+While these methods aim at general novel view synthesis from arbitrary views in a multi-view setting, our work focuses on synthesizing a single translationally-shifted viewpoint (the stereo pair) from a monocular image using a diffusion model.
+Diffusion Models for Vision Tasks. Diffusion Models (DM) [25, 99] have transformed generative modeling, achieving state-of-the-art results in image [17] and video synthesis [26, 7]. Latent Diffusion Models (LDMs) [66] further improve efficiency by operating in compressed latent space, while conditional variants such as ControlNet [105] and T2I-Adapter [54] enable fine-grained control through structural inputs (e.g., depth or edges). Beyond generation, DMs have been adapted for structured prediction, including monocular depth or surface normals [38, 37, 60, 19], segmentation [4, 96, 62, 80], object detection [14, 23], and inpainting [48]. For multi-view generation, existing methods generate multiple consistent views that span object-centric [73, 45] and scene-level [68, 79] settings. Some approaches [21] reconstruct multi-view images into explicit 3D representations via expensive per-scene optimization, while camera-controlled video diffusion models [91, 108, 22, 95, 3] enable viewpoint conditioning, with recent works adopting Plücker coordinates for pixel-wise control; feed-forward 3D models [2, 44] then distill scene knowledge from such video priors. Following the paradigm of camera-conditioned diffusion, we adapt LDMs for stereo generation, synthesizing geometrically consistent stereo pairs through a dual-stream architecture conditioned on Plücker ray embeddings.
+Monocular-to-Stereo Generation. Research on monocular-to-stereo synthesis has evolved from explicit
+geometry-based pipelines to diffusion-driven generation. Early work, such as Deep3D [94], introduced end-to-end neural architectures
+trained on stereo pairs to predict disparity-like maps for direct view
+synthesis. Recent diffusion-based methods, instead, can be categorized into distinct paradigms. Warp-and-inpaint approaches [90, 104, 16, 106, 74, 29, 50] estimates disparity from monocular depth, forward-warp the input image, and inpaint disoccluded regions using diffusion priors, with [103] focusing specifically on tiny-baseline setups.
+Latent warping [86, 72] performs disparity shifts directly in diffusion latent space without explicit training, while Warped conditioning [59] applies warping to canonical coordinate embeddings that condition the denoising process. Training-free variants [16], instead, operate without fine-tuning. Other extensions include stereo matching through synthesis [90] and multi-baseline depth estimation [46]. Our work differs fundamentally by learning stereo geometry directly via viewpoint conditioning in canonicalized space, enabling metric baseline control through viewpoint conditioning, and achieving depth-free handling of complex multi-layer scenes with strong cross-baseline generalization.
+Figure 2: Architecture overview.
+The model uses a dual U-Net initialized from Stable Diffusion v2.0.
+The top branch operates on the source view latent as well as the viewpoint condition.
+The target baseline is encoded similarly and is concatenated with the latent code of the counterpart view.
+Latent and pixel-space losses supervise fine-tuning, wherein target view synthesis leverages source view features through end-to-end cross attention.
+Red arrows denote operations at training time only.
+Refer to Sec. 3 for details on conditioning and warping.
+3 Method
+We consider a standard rectified pinhole stereo setting with known intrinsics ff and a metric baseline BB. In rectified stereo, epipolar lines are horizontal and disparities vary only along the image x-axis. Hence, the mapping from source to target view is fully determined by the relative calibration (f,B)(f,B), rather than by the absolute camera poses in the world. Put differently, in stereo view synthesis, the critical variable is the inter-camera geometry, not absolute position in space.
+To exploit this, we introduce StereoSpace that canonicalizes any rectified stereo pair by re-expressing its extrinsics in a shared frame. The teaser figure (Fig. 1, left) visualizes our formulation of StereoSpace: the center of the stereo rig is fixed at the origin and the two cameras are constrained to lie on the x-axis, separated by the baseline BB. This creates a common metric baseline along which all cameras move horizontally. Canonicalization in this space concentrates the training distribution: the model no longer needs to explain variation due to arbitrary world poses and can instead focus on the stereo-induced appearance changes and epipolar-consistent correspondences.
+Unlike warping-based pipelines, we avoid building an intermediate depth volume. We argue that the representational capacity of a diffusion model is sufficient to learn stereo view synthesis directly in our StereoSpace. In practice, the generative model is conditioned on the source image and the relative calibration (f,B)(f,B) and predicts the target view. This yields a depth-free formulation: geometry is injected through the conditioning variables and the canonical frame, not through an explicit 3D reconstruction.
+3.1 Viewpoint Conditioning
+We formulate stereo view generation as conditional diffusion: given a rectified source view IsI_{s}, the model synthesizes the paired target view ItI_{t} at the horizontally displaced viewpoint, conditioned on the known stereo configuration. We follow the standard latent diffusion setup and train with the velocity parameterization used in recent work [67, 36]. Concretely, for a noisy latent ztz_{t} of the target, we minimize:
+|
+| ℒvel=𝔼(Is,It),ϵ,t​[‖v−vθ​(zt,t,Is,Φ)‖2],\mathcal{L}_{\mathrm{vel}}=\mathbb{E}_{(I_{s},I_{t}),\epsilon,t}\big[\,\left\|v-v_{\theta}\left(z_{t},t;I_{s},\Phi\right)\right\|^{2}\,\big],
+|
+| (1)
+where vv is the ground truth velocity for the chosen noise schedule, vθv_{\theta} is the predicted velocity, and Φ\Phi denotes the viewpoint-conditioning signal.
+The purpose of Φ\Phi is to impose our canonical StereoSpace by providing exact camera control. We add this viewpoint conditioning Φ\Phi as Plücker embeddings in the diffusion process. Each camera ray is represented as a normalized 6D Plücker vector (moment and direction) that encodes the intrinsics and extrinsics along that sightline while being invariant to translations along the ray [30]. Distances in the StereoSpace are kept metric. Hence, Plücker rays retain a metric structure, and the diffusion process receives a geometry-aware, scale-preserving description of the target camera. Although we use Plücker embeddings as our default parameterization, the method is not tied to it: other camera-aware parameterizations, as well as mixtures thereof, can be substituted without substantial differences (Sec. 4.4).
+Through the imposed canonicalization into StereoSpace via viewpoint conditioning, a single model can operate across multiple baselines and focal lengths observed during training and can handle datasets containing several stereo rigs, without being tied to a specific calibrated setup, which in turn allows generalization beyond those configurations at inference time.
+3.2 Architecture
+Our model adopts a dual U-Net diffusion backbone for stereo view generation [59]: a reference U-Net encodes the source view into semantically rich features, while a denoising U-Net synthesizes the target view conditioned on these features, providing a natural trade-off between semantic preservation and geometric adaptation [71, 27]. Both U-Nets are initialized from Stable Diffusion checkpoints [65], transferring strong semantic and structural priors from large-scale image pretraining to our stereo setting. Viewpoint information Φ\Phi is injected via pixel-wise Plücker rays [57] computed for both source and target images in the canonical StereoSpace. This dense per-pixel pose representation is injected via Adaptive Layer Normalization into the ResNet blocks of both U-Nets [107], and additionally concatenated to the input latents [21], so that the diffusion process can attend directly to the underlying 3D ray configuration. The complete architecture is depicted in Fig. 2.
+3.3 Warping Loss
+DDIM [75] sampling admits a closed-form expression for the clean sample at t=0t=0, which we interpret as the predicted target-view image I^t\widehat{I}_{t}. We first supervise I^t\widehat{I}_{t} with a photometric loss that combines structural similarity and per-pixel ℓ1\ell_{1}:
+|
+| ℒpix=α⁡(1−SSIM⁡(I^t,It))+(1−α)​‖I^t−It‖1.\mathcal{L}_{\mathrm{pix}}=\alpha\bigl(1-\mathrm{SSIM}(\widehat{I}_{t},I_{t})\bigr)+(1-\alpha)\,\|\widehat{I}_{t}-I_{t}\|_{1}.
+|
+| (2)
+Unlike prior warping-based approaches, our model is not conditioned on disparity. Hence, the ground truth source-view disparity dsd_{s} is used purely as a supervision, injecting explicit scene geometry into learning. We define a differentiable backward-warping operator 𝒲ds\mathcal{W}_{d_{s}} that maps I^t\widehat{I}_{t} into the source frame using dsd_{s} and known camera geometry. A binary validity mask MM removes pixels that are out-of-bounds or fail a left–right consistency check, thus avoiding penalties on occlusions and invalid regions. The warp-consistency loss is then given by the masked ℓ1\ell_{1} residual:
+|
+| ℒwarp=1‖M‖1​‖M⊙(𝒲ds​(I^t)−Is)‖1,\mathcal{L}_{\mathrm{warp}}=\frac{1}{\|M\|_{1}}\,\big\|M\odot\big(\mathcal{W}_{d_{s}}(\widehat{I}_{t})-I_{s}\big)\big\|_{1},
+|
+| (3)
+where ⊙\odot denotes element-wise multiplication and the norms are taken over spatial dimensions. Our final training objective combines the velocity, photometric, and warp-consistency terms:
+|
+| ℒtotal=ℒvel+λpix​ℒpix+λwarp​ℒwarp.\mathcal{L}_{\mathrm{total}}=\mathcal{L}_{\mathrm{vel}}+\lambda_{\mathrm{pix}}\mathcal{L}_{\mathrm{pix}}+\lambda_{\mathrm{warp}}\,\mathcal{L}_{\mathrm{warp}}.
+|
+| (4)
+|
+|
+Figure 3: Multi-baseline training data. Samples from SceneSplat-7K (top two rows) and NeRF-Stereo (bottom row). Scenes span indoor and outdoor environments and are observed under multiple, controlled baselines, providing explicit cues on how stereo geometry changes with baseline length; numbers below each view indicate the distance (cm) to the left-most view in the corresponding tuple.
+4 Experimental Results
+We now introduce our experimental evaluation.
+4.1 Training Datasets
+We train StereoSpace on a mixed-dataset strategy combining ∼\sim750K single-baseline stereo pairs from 12 synthetic and photorealistic datasets. The main data sources include TartanAir [89] (306K pairs), Dynamic Replica [35] (145K), IRS [87] (103K), Falling Things [84] (61K), and LayeredFlow [93] (31K), among others [9, 32, 33, 82, 51, 81, 8], covering indoor and outdoor scenes. Importantly, we incorporate multi-baseline data to help the model understand baseline effects, a key distinction from prior work. Specifically, we use 27K multi-view tuples from NeRF-Stereo [83] and 5K from SceneSplat-7K [43] (Hypersim [64], Replica [76], ScanNet++ [101] subsets). For the Gaussian Splats provided in SceneSplat-7K, we recover the training cameras, constrain virtual viewpoints to their geometric hull, and cluster cameras by orientation to obtain locally consistent epipolar groups from which we render short virtual-baseline stacks along stereo directions. Examples are shown in Fig. 3. Each tuple contains 5-7 rectified views along a shared baseline direction, generating 10-21 stereo pairs per tuple.
+Smaller datasets are resampled to 10%10\% of the largest dataset size for balance. Multi-baseline tuples are weighted by 10×#​tuples10{\times}\#\text{tuples} to account for multiple pairs per tuple.
+4.2 Implementation Details
+Architecture. For our proposed StereoSpace architecture, we fine-tune both streams of the dual U-Net on top of a Stable Diffusion 2.0 checkpoint. The first convolution of each branch is modified to accept 10 channels: 4-channel VAE latent concatenated with 6D Plücker ray embeddings. New channels are zero-initialized to preserve pretrained weights. All parameters are trainable except the highest-resolution up-block of the reference U-Net, frozen to stabilize appearance features. Semantic conditioning uses a frozen CLIP ViT-H/14 (LAION-5B [70]) providing 1024-dim features matching the SD 2.0’s cross-attention dimension.
+Training and Inference. We train on mixed synthetic and photorealistic stereo data (Sec. 4.1). Images are resized to 768×768768\times 768 by short-side scaling and center cropping to preserve the rectified geometry. Paired crops are generated on-the-fly for consistent left-right transforms. We use AdamW [47] with learning rate 1×10−51{\times}10^{-5}, (β1,β2)=(0.9,0.999)(\beta_{1},\beta_{2}){=}(0.9,0.999), weight decay=1×10−21{\times}10^{-2}, ϵ=1×10−8\epsilon{=}1{\times}10^{-8}, constant schedule, and gradient clipping at 1.0. For the total loss in Eq. 4, we set the loss weights to λpix=1.0\lambda_{\mathrm{pix}}=1.0 and λwarp=0.3\lambda_{\mathrm{warp}}=0.3. Per-device batch size is 1 with gradient accumulation 6, yielding an effective batch size of 6×NGPU6\times N_{\text{GPU}}, with NGPU=12N_{\text{GPU}}=12. We employ the diffusers [85] DDIM scheduler with velocity parameterization, enabling a deterministic mapping and closed-form solution at (t=0)
+for pixel-space reconstruction. The scheduler uses 1000 steps with a scaled-linear (β\beta) schedule, zero-SNR (γSNR=5.0\gamma_{\text{SNR}}=5.0) and a 0.050.05 noise offset. Classifier-free guidance is applied on CLIP and reference U-Net features with 0.1 unconditional drop ratio. Inference uses 50 steps and guidance scale of 1.5.
+4.3 Setup
+Evaluation Protocol. Assessing geometric consistency in stereo generation remains challenging: most pipelines are still evaluated solely with photometric metrics (PSNR, SSIM, LPIPS), which often assign the highest scores to over-smoothed, averaged predictions that visibly wash out high-frequency detail and depth edges [100, 1].
+Recent work has sought to standardize these metrics in the context of tiny-baseline stereo [103], but this evaluation protocol remains tailored to a setting that is markedly different from ours. Moreover, these metrics are not expressive for ranking perceptual realism, as they penalize pixel misalignment between generated and ground-truth images more heavily than blur or unrealistic hallucinations.
+We therefore propose an evaluation protocol that combines MEt3R [1] and iSQoE [78], two complementary metrics that operate on orthogonal axes: MEt3R measures stereo consistency by lifting per-pixel semantic features (DINO+FeatUp [10, 18]) into a common 3D frame predicted by a pretrained geometry model (MASt3R [41]), reprojecting them into both views, and computing symmetric cosine-similarity maps SS:
+|
+| MEt3R⁡(𝐈1,𝐈2)=1−12​(S⁡(𝐈1,𝐈2)+S⁡(𝐈2,𝐈1)).\mathrm{MEt3R}(\mathbf{I}_{1},\mathbf{I}_{2})=1-\tfrac{1}{2}\big(S(\mathbf{I}_{1},\mathbf{I}_{2})+S(\mathbf{I}_{2},\mathbf{I}_{1})\big).
+|
+| (5)
+The perceptual estimate of stereo fidelity and viewing comfort is provided with iSQoE [78], a learned stereoscopic QoE predictor that maps a left–right pair to a single scalar trained on VR preference data.
+In Sec. 4.5 and 4.6, we demonstrate that iSQoE and MEt3R provide more informative assessments than PSNR and SSIM, both qualitatively and quantitatively.
+Furthermore, previous evaluation protocols [86, 59] for stereo generation suffer from test-time leakage, as they condition inference on ground truth disparity, and thus remove the need to predict geometry. We instead evaluate all methods strictly end-to-end, without access to ground truth geometry, and account for monocular scale ambiguity via per-scene calibration: for each method and scene, we choose the camera baseline (ours) or depth-to-disparity scale that best aligns the generated stereo pair with the ground truth, using a coarse-to-fine search that minimizes the RMSE between SGBM [24] disparity maps on real versus synthesized views over jointly valid pixels. The selected scale is then fixed for all metrics reported, equalizing difficulty across methods while avoiding any target-side information during generation.
+Baselines. We compare against state-of-the-art monocular-to-stereo view generators: ZeroStereo’s Stereo-Gen [90] inpainting module (warp-and-inpaint, DAv2 [98] backbone), StereoDiffusion [86] (latent warping), and GenStereo [59] (warped conditioning). Within our end-to-end evaluation pipeline, we perform the coarse-to-fine search over the baseline and scale parameter in [0.025,1][0.025,1], respectively. To probe the behavior of large open-world generative models on this task, we additionally evaluate Lyra [2], where we approximate the right view by simulating a small camera translation along its xx-axis and selecting the frame that minimizes the same RMSE criterion used for scale calibration.
+Datasets.
+We perform architectural ablations on Middlebury 2014 [69] and evaluate the final model on DrivingStereo [97], which we select over KITTI [52] due to its more favorable aspect ratio, as well as on Booster [63] and LayeredFlow [93].
+This suite collectively balances canonical stereo evaluation with diverse, real-world conditions (multi-layered depth, weather changes, non-Lambertian surfaces). For all datasets, we rescale the shorter image side to each model’s native input resolution and then apply a square center crop to match the required aspect ratio while preserving stereo geometry. To ensure a fair comparison, all generated stereo pairs are finally downsampled to a common resolution of 512×512512{\times}512 before computing metrics.
+4.4 Ablation Study
+Before comparing with state-of-the-art models, we study the impact of the different components in StereoSpace.
+Viewpoint Conditioning. Our dual U-Net architecture exposes multiple injection points for viewpoint conditioning. We compare three alternatives on Middlebury (Tab. 1): (i) a CLIP [61] text embedding that encodes the desired stereo baseline as a prompt (“Stereo baseline xx cm to the left/right”) into the denoising U-Net, (ii) PRoPE-style [42] projective attention that injects full camera frustums into the cross-attention between the two U-Nets, and (iii) a dense Plücker ray embedding of the target camera,. Each conditioning alone already surpasses GenStereo on both iSQoE and MEt3R, indicating that our viewpoint-conditioned diffusion framework is effective. Adding PRoPE on top of Plücker does not yield further improvements, indicating that stacking multiple conditioning signals is not beneficial in this regime. Plücker conditioning achieves the best scores and is used as our default, it further exposes camera intrinsics explicitly and avoids an additional text encoder.
+|
+| Middlebury 2014 [69]
+| Method
+| iSQoE (↓\downarrow)
+| MEt3R (↓\downarrow)
+| GenStereo [59]
+| 0.69330.6933
+| 0.13390.1339
+| StereoSpace w/ text
+| 0.68410.6841
+| 0.0907
+| StereoSpace w/ Plücker
+| 0.6823
+| 0.0901
+| StereoSpace w/ PRoPe
+| 0.68650.6865
+| 0.09370.0937
+| StereoSpace w/ Plücker+PRoPE
+| 0.6828
+| 0.09450.0945
+| StereoSpace w/ Plücker
+| 0.6823
+| 0.0901
+| StereoSpace wo/ multi-baseline
+| 0.69070.6907
+| 0.10950.1095
+| StereoSpace w/ warping loss
+| 0.6829
+| 0.0893
+Table 1: Ablation study on Middlebury dataset. Metrics are iSQoE (↓\downarrow) and MEt3R (↓\downarrow). Best and second-best scores highlighted over subcategories.
+Training Data and Disparity Loss. To assess the impact of additional multi-view stereo data (NeRF-Stereo, SceneSplat), we train a variant of our model without these sources, using effectively the same training corpus as GenStereo. Performance drops noticeably on both iSQoE and MEt3R compared to our full dataset, confirming the benefit of the extra multi-view supervision, yet this reduced-data variant still outperforms GenStereo, supporting the robustness of our viewpoint conditioning design. Finally, we enable an auxiliary disparity loss during training. This variant achieves a modest improvement in MEt3R at the cost of a slight degradation in iSQoE, consistent with our hypothesis that disparity supervision encourages stronger geometric alignment while mildly trading off perceived viewing comfort.
+|
+|
+|
+| Middlebury 2014 [69]
+| Drivingstereo [97]
+| Method
+| Category
+| Depth
+| iSQoE (↓\downarrow)
+| MEt3R (↓\downarrow)
+| iSQoE (↓\downarrow)
+| MEt3R (↓\downarrow)
+| StereoDiffusion [86]
+| Warp-and-inpaint
+| DAv2 [98]
+| 0.74750.7475
+| 0.19330.1933
+| 0.7887
+| 0.10150.1015
+| ZeroStereo [90]
+| Latent warping
+| DAv2 [98]
+| 0.74230.7423
+| 0.20570.2057
+| 0.79640.7964
+| 0.0798
+| GenStereo [59]
+| Warped conditioning
+| DAv2 [98]
+| 0.6933
+| 0.1339
+| 0.7850
+| 0.0728
+| Lyra [2]
+| 3DGS generative model
+| MoGe-2 [88]
+| 0.7184
+| 0.1163
+| 0.78910.7891
+| 0.09490.0949
+| StereoSpace (ours)
+| Depth-free
+| -
+| 0.6829
+| 0.0893
+| 0.7829
+| 0.0717
+Table 2: Results on Middlebury and Drivingstereo. Metrics are iSQoE (↓\downarrow) and MEt3R (↓\downarrow). For each model, we report its category, followed by the depth estimator it uses at inference time.
+Best, second- and third-best scores highlighted.
+4.5 Results on Single-Layer Geometries
+We first compare with state-of-the-art methods on two datasets: Middlebury 2014 [69] (indoor) and DrivingStereo [97] (outdoor).
+Quantitative Results. Table 2 collects both iSQoE and MEt3R metrics achieved by the four baselines and our StereoSpace framework on the two datasets.
+On Middlebury 2014, StereoSpace achieves the lowest iSQoE (0.6829) and MEt3R (0.0893), improving upon the scores of GenStereo [59] and Lyra [2] in the latter metric by more than 30% and 20%, respectively. ZeroStereo [90] and StereoDiffusion [86] trail on this benchmark, with the highest errors in both metrics. For DrivingStereo, our method again yields the best iSQoE and attains a MEt3R score of 0.0717, while ZeroStereo is competitive in geometry (better than StereoDiffusion), but remains behind GenStereo (0.0728) and ours. We can notice how the margins on this dataset are lower due to the simpler geometry characteristic of driving environments.
+Ground truthGenStereo []StereoSpace (ours)PSNR = 18.3323SSIM = 0.6061PSNR = 14.3611SSIM = 0.4211PSNR = 21.8872SSIM = 0.6733PSNR = 19.8066SSIM = 0.5463
+Figure 4: Qualitative results on Middlebury 2014 [69]. On top: Storage; at bottom: Adirondack. Compared to GenStereo (left), StereoSpace (right) preserves realistic image details, such as the shadow on top or the flyer near the mug at the bottom. We also report PSNR and SSIM to highlight their inability to account for it.
+These trends align with the qualitative behavior of the baselines. StereoDiffusion often produces overly smooth, monochrome completions: such artifacts can inflate pixel similarity measures yet harm stereo viewing comfort. This is reflected by poorer iSQoE and notably higher MEt3R scores, especially on Middlebury. ZeroStereo preserves warped structure where visible, but its inpainted regions are frequently inconsistent, which elevates iSQoE and, on Middlebury, also degrades MEt3R. It fares better on DrivingStereo where geometry is simpler, yet still lags behind GenStereo and StereoSpace. GenStereo’s warped conditioning is less susceptible to these issues: benefiting from a strong monocular depth prior, it provides accurate disparity guidance in latent space and achieves the best DrivingStereo MEt3R among the baselines. Nevertheless, our end-to-end formulation surpasses GenStereo in overall quality, delivering the strongest iSQoE on both datasets, as well as the best geometric consistency.
+Notably, Lyra mostly competes with GenStereo for the second place on Middlebury, probably a consequence of its open-world capabilities avoiding specialization on the considered stereo setting.
+These results suggest that incorporating geometry directly into the generative model yields stereo pairs that are both perceptually appealing and geometrically accurate in typical settings.
+Qualitative Results. Figure 4 shows two qualitative samples from Storage and Adirondack scenes, reporting the results rendered by GenStereo and StereoSpace. On the former sample, our method accurately deals with the complex overlaying in the background, faithfully recreating the shadows effect and realistic occlusions between objects. In contrast, GenStereo produces unrealistic overlaps between foreground and background objects, mainly trying to inpaint the occlusions caused by the warping process. At the bottom, we can notice how GenStereo exposes some artifacts near the mug, failing at properly interpolating the wall occluded by it, whereas StereoSpace properly deals with it and reproduces a more realistic background to the scene.
+The Ineffectiveness of Conventional Metrics. In Figure 4, we additionally report both PSNR and SSIM computed on images generated by GenStereo and StereoSpace with respect to the ground truth right image. We can observe that the former achieves better scores than our method, despite the evident artifacts and its inability to properly handle complex geometries and shadows.
+We attribute this behavior to the tighter pixel-wise alignment between rendered and ground-truth views achieved by depth-warping methods. As a result, these metrics tend to penalize our approach, which does not rely on depth priors, yet produces more realistic and geometry-consistent images, as reflected by iSQoE and MEt3R, which we consider more appropriate for benchmarking this task.
+|
+|
+|
+| Booster [63]
+| LayeredFlow [93]
+| Method
+| Category
+| Depth
+| iSQoE (↓\downarrow)
+| MEt3R (↓\downarrow)
+| iSQoE (↓\downarrow)
+| MEt3R (↓\downarrow)
+| StereoDiffusion [86]
+| Warp-and-inpaint
+| DAv2 [98]
+| 0.72480.7248
+| 0.20110.2011
+| 0.80460.8046
+| 0.30740.3074
+| ZeroStereo [90]
+| Latent warping
+| DAv2 [98]
+| 0.75030.7503
+| 0.31710.3171
+| 0.81080.8108
+| 0.36300.3630
+| GenStereo [59]
+| Warped conditioning
+| DAv2 [98]
+| 0.6901
+| 0.1457
+| 0.7678
+| 0.2275
+| Lyra [2]
+| 3DGS generative model
+| MoGe-2 [88]
+| 0.6989
+| 0.1293
+| 0.7802
+| 0.1877
+| StereoSpace (ours)
+| Depth-free
+| -
+| 0.6764
+| 0.1013
+| 0.7489
+| 0.1619
+Table 3: Results on Booster and LayeredFlow. Metrics are iSQoE (↓\downarrow) and Met3r (↓\downarrow). Best, second- and third-best scores highlighted.
+For each model, we report the category it belongs to, followed by the depth model it uses at inference time.
+4.6 Results on Multi-Layer Geometries
+As a final comparison, we evaluate against the same baselines on Booster [63] and LayeredFlow [93], showcasing complex geometry and transparency-induced depth layers.
+Quantitative Results. Table 3 collects both iSQoE and MEt3R metrics achieved by the four baselines and our StereoSpace framework on the two datasets.
+On these more challenging benchmarks, all methods exhibit degradation consistent with multi-level depth, transparency, and irregular reflectance. These phenomena violate the single-surface assumption inherent in warping pipelines. A single disparity map cannot model semi-transparent layers, specular highlights, or view-dependent reflections simultaneously, leading to geometric drift and compensatory blur. As a consequence, StereoSpace attains the best scores on both metrics across both datasets by a large margin. ZeroStereo is the most affected, with its reliance on explicit warping and impainting yielding the highest errors. While StereoDiffusion performs slightly better but still suffers from oversmoothing, GenStereo remains competitive, but trails our method on both iSQoE and MEt3R, mostly competing with Lyra for the second place.
+Ground truthGenStereo []StereoSpace (ours)PSNR = 19.9080SSIM = 0.5933PSNR = 19.9534SSIM = 0.5697PSNR = 17.4539SSIM = 0.5243PSNR = 17.6472SSIM = 0.5099
+Figure 5:
+Qualitative results on LayeredFlow [93].
+While GenStereo (left) fails at modeling layered structures in the presence of transparent surfaces, StereoSpace (right) excels at this.
+This confirms that embedding stereo reasoning into the generator confers robustness to non-ideal optics and layered geometry, which are ubiquitous outside controlled settings.
+Qualitative Results. Figure 5 shows two qualitative samples from the LayeredFlow dataset, which depict in particular a glass railing (on top) and a kitchen (on the bottom), together with the results rendered by GenStereo and StereoSpace. In the former sample, it is clearly evident how the reliance on depth priors and warping makes GenStereo unable to handle the two different layers in the scene, i.e., the glass railing itself and the wall in the background visible through it. Indeed, we can observe how the painting on the wall is split in the rendered image, with its bottom part being moved further to the left as if it belongs to the first depth layer. In contrast, GenStereo is not affected by this issue and can render the painting more faithfully. In the bottom, we can observe major artifacts in the GenStereo prediction, completely deforming the fridge visible behind the glassdoor, most likely due to a failure of the depth estimation model, Depth Anything v2 [98]. On the contrary, StereoSpace is free from this hard limitation and still maintains the real structure of the fridge.
+The Ineffectiveness of Conventional Metrics. As for single-layer geometry, Figure 5 also reports both PSNR and SSIM computed on images generated by GenStereo and StereoSpace with respect to the ground truth right image. Although PSNR is somewhat sensitive to the artifacts produced by GenStereo in this case, SSIM still fails to meaningfully reflect the inability to model multi-layered geometry, even though this limitation is clearly visible to the human eye.
+In contrast, this effect is reflected by both iSQoE and MEt3R, which show consistently higher margins between the results of StereoSpace and existing methods.
+This supports our claim that these metrics are more reliable than conventional ones for benchmarking this task.
+More qualitative results. We refer the reader to the supplementary material for higher-resolution qualitative results.
+5 Conclusion
+In this paper, we presented StereoSpace, an end-to-end approach to stereo view synthesis. While existing solution to this task [90, 86, 59, 2] heavily rely on depth priors to exploit warping and turn the generative task into an inpainting problem, our framework removes this requirement and only relies on view conditioning to effectively learn stereo geometry. StereoSpace generates more realistic novel views, in particular when running on images depicting multi-layered geometry, as confirmed by both perceptual and geometry based metrics. Future developments will aim at extending StereoSpace to stereo video generation.
+References
+[1]
+M. Asim, C. Wewer, T. Wimmer, B. Schiele, and J. E. Lenssen (2025)
+MEt3R: measuring multi-view consistency in generated images.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §1,
+§4.3,
+§4.3,
+Figure 8,
+Figure 8,
+Figure 9,
+Figure 9,
+§9.
+[2]
+S. Bahmani, T. Shen, J. Ren, J. Huang, Y. Jiang, H. Turki, A. Tagliasacchi, D. B. Lindell, Z. Gojcic, S. Fidler, et al. (2025)
+Lyra: generative 3d scene reconstruction via video diffusion model self-distillation.
+preprint arXiv:2509.19296.
+Cited by: Figure 1,
+Figure 1,
+§2,
+§4.3,
+§4.5,
+Table 2,
+Table 3,
+§5,
+Figure 10,
+Figure 11,
+Figure 8,
+Figure 9.
+[3]
+S. Bahmani, I. Skorokhodov, G. Qian, A. Siarohin, W. Menapace, A. Tagliasacchi, D. B. Lindell, and S. Tulyakov (2025)
+AC3D: analyzing and improving 3d camera control in video diffusion transformers.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[4]
+D. Baranchuk, A. Voynov, I. Rubachev, V. Khrulkov, and A. Babenko (2022)
+Label-efficient semantic segmentation with diffusion models.
+In International Conference on Learning Representations (ICLR),
+Cited by: §2.
+[5]
+J. T. Barron, B. Mildenhall, M. Tancik, P. Hedman, R. Martin-Brualla, and P. P. Srinivasan (2021)
+Mip-NeRF: a multiscale representation for anti-aliasing neural radiance fields.
+In IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §2.
+[6]
+J. T. Barron, B. Mildenhall, D. Verbin, P. P. Srinivasan, and P. Hedman (2022)
+Mip-NeRF 360: unbounded anti-aliased neural radiance fields.
+IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR).
+Cited by: §2.
+[7]
+A. Blattmann, R. Rombach, H. Ling, T. Dockhorn, S. W. Kim, S. Fidler, and K. Kreis (2023)
+Align your latents: high-resolution video synthesis with latent diffusion models.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[8]
+D. J. Butler, J. Wulff, G. B. Stanley, and M. J. Black (2012)
+A naturalistic open source movie for optical flow evaluation.
+In European Conference on Computer Vision (ECCV),
+Cited by: §4.1,
+Table 4.
+[9]
+Y. Cabon, N. Murray, and M. Humenberger (2020)
+Virtual Kitti 2.
+preprint arXiv:2001.10773.
+Cited by: §4.1,
+Table 4.
+[10]
+M. Caron, H. Touvron, I. Misra, H. Jégou, J. Mairal, P. Bojanowski, and A. Joulin (2021)
+Emerging properties in self-supervised vision transformers.
+In IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §4.3.
+[11]
+D. Charatan, S. L. Li, A. Tagliasacchi, and V. Sitzmann (2024)
+pixelSplat: 3d gaussian splats from image pairs for scalable generalizable 3d reconstruction.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[12]
+A. Chen, Z. Xu, A. Geiger, J. Yu, and H. Su (2022)
+TensoRF: tensorial radiance fields.
+In European Conference on Computer Vision (ECCV),
+Cited by: §2.
+[13]
+A. Chen, Z. Xu, F. Zhao, X. Zhang, F. Xiang, J. Yu, and H. Su (2021)
+MVSNeRF: fast generalizable radiance field reconstruction from multi-view stereo.
+In IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §2.
+[14]
+S. Chen, P. Sun, Y. Song, and P. Luo (2023)
+DiffusionDet: diffusion model for object detection.
+In IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §2.
+[15]
+Y. Chen, H. Xu, C. Zheng, B. Zhuang, M. Pollefeys, A. Geiger, T. Cham, and J. Cai (2024)
+MVSplat: efficient 3d gaussian splatting from sparse multi-view images.
+In European Conference on Computer Vision (ECCV),
+Cited by: §2.
+[16]
+P. Dai, F. Tan, Q. Xu, D. Futschik, R. Du, S. Fanello, X. Qi, and Y. Zhang (2025)
+SVG: 3d stereoscopic video generation via denoising frame matrix.
+In International Conference on Learning Representations (ICLR),
+Cited by: §2.
+[17]
+P. Dhariwal and A. Nichol (2021)
+Diffusion models beat gans on image synthesis.
+In Advances in Neural Information Processing Systems (NeurIPS),
+Cited by: §2.
+[18]
+S. Fu, M. Hamilton, L. E. Brandt, A. Feldmann, Z. Zhang, and W. T. Freeman (2024)
+FeatUp: a model-agnostic framework for features at any resolution.
+In International Conference on Learning Representations (ICLR),
+Cited by: §4.3.
+[19]
+X. Fu, W. Yin, M. Hu, K. Wang, Y. Ma, P. Tan, S. Shen, D. Lin, and X. Long (2024)
+Geowizard: unleashing the diffusion priors for 3d geometry estimation from a single image.
+In European Conference on Computer Vision (ECCV),
+Cited by: §2.
+[20]
+C. Gao, A. Saraf, J. Kopf, and J. Huang (2021)
+Dynamic view synthesis from dynamic monocular video.
+In IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §2.
+[21]
+R. Gao*, A. Holynski*, P. Henzler, A. Brussee, R. Martin-Brualla, P. P. Srinivasan, J. T. Barron, and B. Poole* (2024)
+CAT3D: create anything in 3d with multi-view diffusion models.
+Advances in Neural Information Processing Systems (NeurIPS).
+Cited by: §2,
+§3.2.
+[22]
+H. He, Y. Xu, Y. Guo, G. Wetzstein, B. Dai, H. Li, and C. Yang (2024)
+CameraCtrl: enabling camera control for text-to-video generation.
+preprint arXiv:2404.02101.
+Cited by: §2.
+[23]
+H. He, J. Zhang, H. Chen, X. Chen, Z. Li, X. Chen, Y. Wang, C. Wang, and L. Xie (2024)
+A diffusion-based framework for multi-class anomaly detection.
+In AAAI Conference on Artificial Intelligence,
+Cited by: §2.
+[24]
+H. Hirschmuller (2008)
+Stereo processing by semiglobal matching and mutual information.
+IEEE Transactions on Pattern Analysis and Machine Intelligence 30 (2), pp. 328–341.
+Cited by: §4.3.
+[25]
+J. Ho, A. Jain, and P. Abbeel (2020)
+Denoising diffusion probabilistic models.
+Advances in Neural Information Processing Systems (NeurIPS).
+Cited by: §2.
+[26]
+J. Ho, T. Salimans, A. Gritsenko, W. Chan, M. Norouzi, and D. J. Fleet (2022)
+Video diffusion models.
+Advances in Neural Information Processing Systems (NeurIPS).
+Cited by: §2.
+[27]
+L. Hu (2024)
+Animate anyone: consistent and controllable image-to-video synthesis for character animation.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+pp. 8153–8163.
+Cited by: §3.2.
+[28]
+B. Huang, Z. Yu, A. Chen, A. Geiger, and S. Gao (2024)
+2d gaussian splatting for geometrically accurate radiance fields.
+In ACM SigGraph,
+pp. 1–11.
+Cited by: §2.
+[29]
+X. Huang, A. K. Singh, F. Dubost, C. N. Vasconcelos, S. Khattar, L. Shi, C. Theobalt, C. Oztireli, and G. Singh (2025)
+Restereo: diffusion stereo video generation and restoration.
+preprint arXiv:2506.06023.
+Cited by: §2.
+[30]
+Y. Jia (2024)
+Plücker coordinates for lines in the space.
+Note: COMS 4770/5770 Notes, Iowa State UniversityLecture notes
+Cited by: §3.1,
+§7,
+§7.
+[31]
+Y. Jiang, J. Tu, Y. Liu, X. Gao, X. Long, W. Wang, and Y. Ma (2024)
+GaussianShader: 3d gaussian splatting with shading functions for reflective surfaces.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[32]
+J. Jing, Y. Mao, A. Qiu, and K. Mikolajczyk (2024)
+Match stereo videos via bidirectional alignment.
+preprint arXiv:2409.20283.
+Cited by: §4.1,
+Table 4.
+[33]
+L. Jospin, A. Antony, L. Xu, H. Laga, F. Boussaid, and M. Bennamoun (2022)
+Active-passive simstereo-benchmarking the cross-generalization capabilities of deep learning-based stereo methods.
+Advances in Neural Information Processing Systems (NeurIPS).
+Cited by: §4.1,
+Table 4.
+[34]
+Y. Kant, A. Siarohin, Z. Wu, M. Vasilkovsky, G. Qian, J. Ren, R. A. Guler, B. Ghanem, S. Tulyakov, and I. Gilitschenski (2024)
+SPAD: spatially aware multi-view diffusers.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §7.
+[35]
+N. Karaev, I. Rocco, B. Graham, N. Neverova, A. Vedaldi, and C. Rupprecht (2023)
+DynamicStereo: consistent dynamic depth from stereo videos.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §4.1,
+Table 4.
+[36]
+T. Karras, M. Aittala, T. Aila, and S. Laine (2022)
+Elucidating the design space of diffusion-based generative models.
+In Advances in Neural Information Processing Systems (NeurIPS),
+Cited by: §3.1.
+[37]
+B. Ke, A. Obukhov, S. Huang, N. Metzger, R. C. Daudt, and K. Schindler (2024)
+Repurposing diffusion-based image generators for monocular depth estimation.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §1,
+§2.
+[38]
+B. Ke, K. Qu, T. Wang, N. Metzger, S. Huang, B. Li, A. Obukhov, and K. Schindler (2025)
+Marigold: affordable adaptation of diffusion-based image generators for image analysis.
+preprint arXiv:2505.09358.
+Cited by: §1,
+§2.
+[39]
+B. Kerbl, G. Kopanas, T. Leimkühler, and G. Drettakis (2023)
+3D gaussian splatting for real-time radiance field rendering.
+ACM Transactions on Graphics (TOG) 42 (4), pp. 139–1.
+Cited by: §2.
+[40]
+X. Kong, S. Liu, X. Lyu, M. Taher, X. Qi, and A. J. Davison (2024)
+EscherNet: a generative model for scalable view synthesis.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §7.
+[41]
+V. Leroy, Y. Cabon, and J. Revaud (2024)
+Grounding image matching in 3d with mast3r.
+In European Conference on Computer Vision,
+pp. 71–91.
+Cited by: §4.3,
+§9.
+[42]
+R. Li, B. Yi, J. Liu, H. Gao, Y. Ma, and A. Kanazawa (2025)
+Cameras as relative positional encoding.
+preprint arXiv:2507.10496.
+Cited by: §4.4,
+§7.
+[43]
+Y. Li, Q. Ma, R. Yang, H. Li, M. Ma, B. Ren, N. Popovic, N. Sebe, E. Konukoglu, T. Gevers, et al. (2025)
+SceneSplat: gaussian splatting-based scene understanding with vision-language pretraining.
+In IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §1,
+§4.1,
+Table 4,
+§6.
+[44]
+H. Liang, J. Cao, V. Goel, G. Qian, S. Korolev, D. Terzopoulos, K. N. Plataniotis, S. Tulyakov, and J. Ren (2025)
+Wonderland: navigating 3d scenes from a single image.
+IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR).
+Cited by: §2.
+[45]
+R. Liu, R. Wu, B. Van Hoorick, P. Tokmakov, S. Zakharov, and C. Vondrick (2023)
+Zero-1-to-3: zero-shot one image to 3d object.
+In IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §2.
+[46]
+Z. Liu, Y. Li, S. Zhang, and M. Okutomi (2025)
+DMS: diffusion-based multi-baseline stereo generation for improving self-supervised depth estimation.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[47]
+I. Loshchilov and F. Hutter (2017)
+Decoupled weight decay regularization.
+preprint arXiv:1711.05101.
+Cited by: §4.2.
+[48]
+A. Lugmayr, M. Danelljan, A. Romero, F. Yu, R. Timofte, and L. Van Gool (2022)
+Repaint: inpainting using denoising diffusion probabilistic models.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[49]
+J. Luiten, G. Kopanas, B. Leibe, and D. Ramanan (2024)
+Dynamic 3d gaussians: tracking by persistent dynamic view synthesis.
+In International Conference on 3D Vision (3DV),
+Cited by: §2.
+[50]
+Z. Lv, Y. Long, C. Huang, C. Li, C. Lv, H. Ren, and D. Zheng (2025)
+SpatialDreamer: self-supervised stereo video synthesis from monocular input.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[51]
+L. Mehl, J. Schmalfuss, A. Jahedi, Y. Nalivayko, and A. Bruhn (2023)
+Spring: a high-resolution high-detail dataset and benchmark for scene flow, optical flow and stereo.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §4.1,
+Table 4.
+[52]
+M. Menze and A. Geiger (2015)
+Object scene flow for autonomous vehicles.
+In Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR),
+Cited by: §4.3.
+[53]
+T. Miyato, B. Jaeger, M. Welling, and A. Geiger (2024)
+GTA: a geometry-aware attention mechanism for multi-view transformers.
+In International Conference on Learning Representations (ICLR),
+Cited by: §7.
+[54]
+C. Mou, X. Wang, L. Xie, Y. Wu, J. Zhang, Z. Qi, and Y. Shan (2024)
+T2I-Adapter: learning adapters to dig out more controllable ability for text-to-image diffusion models.
+In AAAI Conference on Artificial Intelligence,
+Cited by: §2.
+[55]
+T. Müller, A. Evans, C. Schied, and A. Keller (2022)
+Instant neural graphics primitives with a multiresolution hash encoding.
+ACM Transactions on Graphics (TOG) 41 (4), pp. 1–15.
+Cited by: §2.
+[56]
+K. Park, U. Sinha, J. T. Barron, S. Bouaziz, D. B. Goldman, S. M. Seitz, and R. Martin-Brualla (2021)
+Nerfies: deformable neural radiance fields.
+In IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §2.
+[57]
+J. Plücker (1865)
+On a new geometry of space.
+Philosophical Transactions of the Royal Society of London 155, pp. 725–791.
+Cited by: §3.2.
+[58]
+A. Pumarola, E. Corona, G. Pons-Moll, and F. Moreno-Noguer (2020)
+D-NeRF: neural radiance fields for dynamic scenes.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[59]
+F. Qiao, Z. Xiong, E. Xing, and N. Jacobs (2025)
+GenStereo: towards open-world generation of stereo images and unsupervised matching.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §1,
+§2,
+§3.2,
+Figure 4,
+Figure 5,
+§4.3,
+§4.3,
+§4.5,
+Table 1,
+Table 2,
+Table 3,
+§5,
+§6,
+Figure 10,
+Figure 11,
+Figure 8,
+Figure 9.
+[60]
+L. Qiu, G. Chen, X. Gu, Q. Zuo, M. Xu, Y. Wu, W. Yuan, Z. Dong, L. Bo, and X. Han (2024)
+RichDreamer: a generalizable normal-depth diffusion model for detail richness in text-to-3d.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[61]
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, et al. (2021)
+Learning transferable visual models from natural language supervision.
+In International Conference on Machine Learning (ICML),
+Cited by: §4.4.
+[62]
+A. Rahman, J. M. J. Valanarasu, I. Hacihaliloglu, and V. M. Patel (2023)
+Ambiguous medical image segmentation using diffusion models.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[63]
+P. Z. Ramirez, F. Tosi, M. Poggi, S. Salti, S. Mattoccia, and L. Di Stefano (2022)
+Open challenges in deep stereo: the booster dataset.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §4.3,
+§4.6,
+Table 3,
+Figure 11,
+Figure 11,
+§8,
+§9.
+[64]
+M. Roberts, J. Ramapuram, A. Ranjan, A. Kumar, M. A. Bautista, N. Paczan, R. Webb, and J. M. Susskind (2021)
+Hypersim: a photorealistic synthetic dataset for holistic indoor scene understanding.
+In ICCV,
+External Links: Link
+Cited by: §4.1,
+§6.
+[65]
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer (2022)
+High-resolution image synthesis with latent diffusion models.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+pp. 10684–10695.
+Cited by: §3.2.
+[66]
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer (2022)
+High-resolution image synthesis with latent diffusion models.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[67]
+T. Salimans and J. Ho (2022)
+Progressive distillation for fast sampling of diffusion models.
+In International Conference on Learning Representations (ICLR),
+Cited by: §1,
+§3.1.
+[68]
+K. Sargent, Z. Li, T. Shah, C. Herrmann, H. Yu, Y. Zhang, E. R. Chan, D. Lagun, L. Fei-Fei, D. Sun, and J. Wu (2024)
+ZeroNVS: zero-shot 360-degree view synthesis from a single image.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[69]
+D. Scharstein, H. Hirschmüller, Y. Kitajima, G. Krathwohl, N. Nešić, X. Wang, and P. Westling (2014)
+High-resolution stereo datasets with subpixel-accurate ground truth.
+In Pattern Recognition, X. Jiang, J. Hornegger, and R. Koch (Eds.),
+pp. 31–42.
+Cited by: Figure 4,
+Figure 4,
+§4.3,
+§4.5,
+Table 1,
+Table 2,
+Figure 10,
+Figure 10,
+Figure 8,
+Figure 8,
+§8,
+§9.
+[70]
+C. Schuhmann, R. Beaumont, R. Vencu, C. W. Gordon, R. Wightman, M. Cherti, T. Coombes, A. Katta, C. Mullis, M. Wortsman, P. Schramowski, S. R. Kundurthy, K. Crowson, L. Schmidt, R. Kaczmarczyk, and J. Jitsev (2022)
+LAION-5b: an open large-scale dataset for training next generation image-text models.
+In Advances in Neural Information Processing Systems (NeurIPS),
+Cited by: §4.2.
+[71]
+J. Seo, K. Fukuda, T. Shibuya, T. Narihira, N. Murata, S. Hu, C. Lai, S. Kim, and Y. Mitsufuji (2024)
+GenWarp: single image to novel views with semantic-preserving generative warping.
+Advances in Neural Information Processing Systems (NeurIPS).
+Cited by: §3.2.
+[72]
+J. Shi, Q. Wang, Z. Li, R. Idoughi, and P. Wonka (2024)
+StereoCrafter-Zero: zero-shot stereo video generation with noisy restart.
+preprint arXiv:2411.14295.
+Cited by: §2.
+[73]
+Y. Shi, P. Wang, J. Ye, L. Mai, K. Li, and X. Yang (2024)
+MVDream: multi-view diffusion for 3d generation.
+In International Conference on Learning Representations (ICLR),
+Cited by: §2.
+[74]
+N. Shvetsova, G. Bhat, P. Truong, H. Kuehne, and F. Tombari (2025)
+M2SVid: end-to-end inpainting and refinement for monocular-to-stereo video conversion.
+preprint arXiv:2505.16565.
+Cited by: §2.
+[75]
+J. Song, C. Meng, and S. Ermon (2021)
+Denoising diffusion implicit models.
+In International Conference on Learning Representations,
+Cited by: §3.3.
+[76]
+J. Straub, T. Whelan, L. Ma, Y. Chen, E. Wijmans, S. Green, J. J. Engel, R. Mur-Artal, C. Ren, S. Verma, A. Clarkson, M. Yan, B. Budge, Y. Yan, X. Pan, J. Yon, Y. Zou, K. Leon, N. Carter, J. Briales, T. Gillingham, E. Mueggler, L. Pesqueira, M. Savva, D. Batra, H. M. Strasdat, R. D. Nardi, M. Goesele, S. Lovegrove, and R. Newcombe (2019)
+The Replica dataset: a digital replica of indoor spaces.
+arXiv preprint arXiv:1906.05797.
+Cited by: §4.1,
+§6.
+[77]
+J. Su, M. Ahmed, Y. Lu, S. Pan, W. Bo, and Y. Liu (2024)
+RoFormer: enhanced transformer with rotary position embedding.
+Neurocomputing 568, pp. 127063.
+Cited by: §7.
+[78]
+N. Tamir, S. Amir, R. Itzhaky, N. Atia, S. Sundaram, S. Fu, R. Sokolovsky, P. Isola, T. Dekel, R. Zhang, and M. Farber (2025)
+What makes for a good stereoscopic image?.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §1,
+§4.3,
+§4.3.
+[79]
+S. Tang, F. Zhang, J. Chen, P. Wang, and Y. Furukawa (2023)
+MVDiffusion: enabling holistic multi-view image generation with correspondence-aware diffusion.
+Advances in Neural Information Processing Systems (NeurIPS).
+Cited by: §2.
+[80]
+J. Tian, L. Aggarwal, A. Colaco, Z. Kira, and M. Gonzalez-Franco (2024)
+Diffuse attend and segment: unsupervised zero-shot segmentation using stable diffusion.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[81]
+J. Tokarsky, I. Abdulhafiz, S. Ayyalasomayajula, M. Mohsen, N. G. Rao, and A. Forbes (2024)
+PLT-D3: a high-fidelity dynamic driving simulation dataset for stereo depth and scene flow.
+preprint arXiv:2406.07667.
+Cited by: §4.1,
+Table 4.
+[82]
+F. Tosi, Y. Liao, C. Schmitt, and A. Geiger (2021)
+SMD-Nets: stereo mixture density networks.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §4.1,
+Table 4.
+[83]
+F. Tosi, A. Tonioni, D. De Gregorio, and M. Poggi (2023)
+NeRF-supervised deep stereo.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §1,
+§2,
+§4.1,
+Table 4.
+[84]
+J. Tremblay, T. To, and S. Birchfield (2018)
+Falling things: a synthetic dataset for 3d object detection and pose estimation.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition Workshops (CVPRW),
+Cited by: §4.1,
+Table 4.
+[85]
+P. von Platen, S. Patil, A. Lozhkov, P. Cuenca, N. Lambert, K. Rasul, M. Davaadorj, D. Nair, S. Paul, W. Berman, Y. Xu, S. Liu, and T. Wolf (2022)
+Diffusers: state-of-the-art diffusion models.
+GitHub.
+Note: https://github.com/huggingface/diffusers
+Cited by: §4.2.
+[86]
+L. Wang, J. R. Frisvad, M. B. Jensen, and S. A. Bigdeli (2024)
+StereoDiffusion: training-free stereo image generation using latent diffusion models.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §1,
+§2,
+§4.3,
+§4.3,
+§4.5,
+Table 2,
+Table 3,
+§5,
+Figure 10,
+Figure 11,
+Figure 8,
+Figure 9.
+[87]
+Q. Wang, S. Zheng, Q. Yan, F. Deng, K. Zhao, and X. Chu (2021)
+IRS: a large naturalistic indoor robotics stereo dataset to train deep models for disparity and surface normal estimation.
+In IEEE International Conference on Multimedia and Expo (ICME),
+pp. 1–6.
+Cited by: §4.1,
+Table 4.
+[88]
+R. Wang, S. Xu, Y. Dong, Y. Deng, J. Xiang, Z. Lv, G. Sun, X. Tong, and J. Yang (2025)
+MoGe-2: accurate monocular geometry with metric scale and sharp details.
+In Advances in Neural Information Processing Systems (NeurIPS),
+Cited by: §1,
+Table 2,
+Table 3.
+[89]
+W. Wang, D. Zhu, X. Wang, Y. Hu, Y. Qiu, C. Wang, Y. Hu, A. Kapoor, and S. Scherer (2020)
+TartanAir: a dataset to push the limits of visual slam.
+In IEE/RSJ International Conference on Intelligent Robotics and Systems,
+Cited by: §4.1,
+Table 4.
+[90]
+X. Wang, H. Yang, G. Xu, J. Cheng, M. Lin, Y. Deng, J. Zang, Y. Chen, and X. Yang (2025)
+ZeroStereo: zero-shot stereo matching from single images.
+In IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §1,
+§2,
+§4.3,
+§4.5,
+Table 2,
+Table 3,
+§5,
+Figure 10,
+Figure 11,
+Figure 8,
+Figure 9.
+[91]
+Z. Wang, Z. Yuan, X. Wang, Y. Li, T. Chen, M. Xia, P. Luo, and Y. Shan (2024)
+MotionCtrl: a unified and flexible motion controller for video generation.
+In ACM SigGraph,
+Cited by: §2.
+[92]
+B. Wen, M. Trepte, J. Aribido, J. Kautz, O. Gallo, and S. Birchfield (2025)
+FoundationStereo: zero-shot stereo matching.
+CVPR.
+Cited by: §6.
+[93]
+H. Wen, E. Liang, and J. Deng (2024)
+LayeredFlow: a real-world benchmark for non-lambertian multi-layer optical flow.
+In European Conference on Computer Vision (ECCV),
+Cited by: Figure 5,
+Figure 5,
+§4.1,
+§4.3,
+§4.6,
+Table 3,
+Table 4,
+Figure 11,
+Figure 11,
+Figure 9,
+Figure 9,
+§8,
+§9,
+§9.
+[94]
+J. Xie, R. Girshick, and A. Farhadi (2016)
+Deep3D: fully automatic 2d-to-3d video conversion with deep convolutional neural networks.
+In European Conference on Computer Vision (ECCV),
+Cited by: §2.
+[95]
+D. Xu, W. Nie, C. Liu, S. Liu, J. Kautz, Z. Wang, and A. Vahdat (2024)
+CamCo: camera-controllable 3d-consistent image-to-video generation.
+preprint arXiv:2406.02509.
+Cited by: §2.
+[96]
+J. Xu, S. Liu, A. Vahdat, W. Byeon, X. Wang, and S. De Mello (2023)
+Open-vocabulary panoptic segmentation with text-to-image diffusion models.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[97]
+G. Yang, X. Song, C. Huang, Z. Deng, J. Shi, and B. Zhou (2019)
+DrivingStereo: a large-scale dataset for stereo matching in autonomous driving scenarios.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §4.3,
+§4.5,
+Table 2,
+Figure 10,
+Figure 10,
+§8,
+§9.
+[98]
+L. Yang, B. Kang, Z. Huang, Z. Zhao, X. Xu, J. Feng, and H. Zhao (2024)
+Depth anything v2.
+Advances in Neural Information Processing Systems (NeurIPS).
+Cited by: §1,
+§4.3,
+§4.6,
+Table 2,
+Table 2,
+Table 2,
+Table 3,
+Table 3,
+Table 3.
+[99]
+L. Yang, Z. Zhang, Y. Song, S. Hong, R. Xu, Y. Zhao, W. Zhang, B. Cui, and M. Yang (2023)
+Diffusion models: a comprehensive survey of methods and applications.
+ACM Computing Surveys 56 (4), pp. 1–39.
+Cited by: §2.
+[100]
+X. Yang, Y. Zuo, S. Ramasinghe, L. Bazzani, G. Avraham, and A. van den Hengel (2024)
+ViewFusion: towards multi-view consistency via interpolated denoising.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §4.3.
+[101]
+C. Yeshwanth, Y. Liu, M. Nießner, and A. Dai (2023)
+ScanNet++: a high-fidelity dataset of 3d indoor scenes.
+In Proceedings of the International Conference on Computer Vision (ICCV),
+Cited by: §4.1,
+§6.
+[102]
+A. Yu, V. Ye, M. Tancik, and A. Kanazawa (2021)
+pixelNeRF: neural radiance fields from one or few images.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2.
+[103]
+S. Yu, Y. Chen, Z. Qi, Z. Xie, Y. W. L. Wang, Y. Shan, and H. Lu (2025)
+Mono2Stereo: a benchmark and empirical study for stereo conversion.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §2,
+§4.3.
+[104]
+J. Zhang, Q. Jia, Y. Liu, W. Zhang, W. Wei, and X. Tian (2024)
+SpatialMe: stereo video conversion using depth-warping and blend-inpainting.
+preprint arXiv:2412.11512.
+Cited by: §2.
+[105]
+L. Zhang, A. Rao, and M. Agrawala (2023)
+Adding conditional control to text-to-image diffusion models.
+In IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §2.
+[106]
+S. Zhao, W. Hu, X. Cun, Y. Zhang, X. Li, Z. Kong, X. Gao, M. Niu, and Y. Shan (2024)
+StereoCrafter: diffusion-based generation of long and high-fidelity stereoscopic 3d from monocular videos.
+In preprint arXiv:2407.00367,
+Cited by: §2.
+[107]
+C. Zheng and A. Vedaldi (2024)
+Free3D: consistent novel view synthesis without 3d representation.
+In IEEE/CVF Conference on Computer Vision and Pattern Recogition (CVPR),
+Cited by: §3.2,
+§7.
+[108]
+J. Zhou, H. Gao, V. Voleti, A. Vasishta, C. Yao, M. Boss, P. Torr, C. Rupprecht, and V. Jampani (2025)
+Stable virtual camera: generative view synthesis with diffusion models.
+preprint arXiv:2503.14489.
+Cited by: §2.
+Supplementary Material
+| Dataset
+| Baseline
+| Setting
+| #Samples
+| Year
+| NeRF-Stereo [83]
+|
+|
+| 27K
+| 2023
+| SceneSplat [43]
+|
+|
+| 5K
+| 2025
+| [.5pt/1.6pt]
+TartanAir [89]
+| 2525 cm
+|
+| 306K
+| 2020
+| Dynamic Replica [35]
+|
+|
+| 145K
+| 2023
+| IRS [87]
+| 1010 cm
+|
+| 103K
+| 2021
+| Falling Things [84]
+| 66 cm
+|
+| 61K
+| 2018
+| LayeredFlow [93]
+|
+|
+| 31K
+| 2024
+| VKITTI2 [9]
+| 53.353.3 cm
+|
+| 21K
+| 2020
+| InfinigenSV [32]
+|
+|
+| 17K
+| 2024
+| SimStereo [33]
+| 1616 cm
+|
+| 14K
+| 2022
+| UnrealStereo4K [82]
+|
+|
+| 8K
+| 2021
+| Spring [51]
+|
+|
+| 5K
+| 2023
+| PLT-D3 [81]
+| 1212 cm
+|
+| 3K
+| 2024
+| Sintel [8]
+| 1010 cm
+|
+| 1K
+| 2012
+Table 4: Training data. Stereo datasets used for mixed training of StereoSpace. For each dataset, we report the baseline (fixed value when available,
+indicates a variable baseline), scene type (indoor
+or outdoor
+), the number of samples, and the release year. Datasets above the dotted line are multi-baseline.
+Section 6 reports additional details concerning the training of StereoSpace, Section 7 describes the main conditioning mechanisms used to allow for camera control, Section 8 describes the evaluation split composition in detail and finally Section 9 shows further qualitative results.
+6 Training Details
+Dataset Composition. Our training data is drawn from 14 publicly available data sources. Here, we provide additional statistics in Tab. 4 for the stereo datasets. We report the nominal baseline, whether a dataset primarily contains indoor or outdoor scenes, the number of training stereo pairs and the release year, respectively. Together, these sources cover a diverse range of camera baselines, scene scales, and photorealism levels.
+Disparity Supervision. Most datasets provide ground-truth left-to-right and right-to-left disparity maps. When some direction is missing, we infer the respective disparity using a strong off-the-shelf stereo matcher (FoundationStereo [92]), and treat the resulting pair as pseudo-ground-truth. Having both directions is required to compute the left–right consistency mask used in the warping loss (Sec. 3.3 in the main paper),
+which restricts supervision to pixels that are co-visible in the source and target views. The synthetic LayeredFlow dataset is a notable exception: its multi-layer depth representation violates the single-surface assumption underlying our view warping formulation. Therefore, for LayeredFlow samples, we disable the warping loss and re-weight the training batches accordingly.
+Rendered Multi-Baseline Tuples. For SceneSplat-7K [43], we derive multi-baseline, rectified stacks from the pre-optimized Gaussian splats. We restrict to the Hypersim [64], Replica [76], and ScanNet++ [101] subsets, filtering scenes using the dataset-provided PSNR, SSIM, LPIPS, and depth ℓ1\ell_{1} metrics to discard photometrically or geometrically unstable reconstructions. Within each retained scene, we form candidate stacks with moderate baselines and subsamples up to 2020 diverse bundles via kk-means over stack centroids per splat. Each selected stack is rendered to RGB and depth with a small global focal-length scaling jitter, and stacks with insufficient geometric support are removed based on simple depth- and opacity-based heuristics.
+Training Schedule. StereoSpace, including all its tested variations, is trained for 33 epochs, corresponding to approximately 48.648.6 K optimizer steps. This schedule matches the GenStereo [59] setup and ensures a comparable training budget between variants in the ablation study (Sec. 4.4). We also experimented with the extension of training to 55 epochs, but observed saturated performance and no consistent improvement relative to added computation, so all reported results adhere to the 33-epoch schedule. In contrast to prior work, StereoSpace is trained in both stereo directions (left→\rightarrowright and right→\rightarrowleft). Empirically, this bidirectional supervision did not degrade performance, while enabling inference-time stereo generation in either direction, whereas competing approaches typically support only the left→\rightarrowright direction.
+7 Viewpoint Conditioning
+In this section, we recall the principles behind the conditioning mechanisms used by StereoSpace.
+Plücker rays.
+A 3D line ℓ\ell can be represented by a point 𝐨∈ℝ3\mathbf{o}\in\mathbb{R}^{3} and a (unit) direction 𝐝∈ℝ3\mathbf{d}\in\mathbb{R}^{3} (Fig. 6). Its Plücker (Grassmann) coordinates are the homogeneous 6D vector
+|
+| ℓ≡(𝐝,𝐦),𝐦=𝐨×𝐝.\ell\equiv(\mathbf{d},\,\mathbf{m}),\qquad\mathbf{m}=\mathbf{o}\times\mathbf{d}.
+|
+| (6)
+By construction 𝐝⋅𝐦=0\mathbf{d}\!\cdot\!\mathbf{m}=0 (the Plücker constraint), and for any other point 𝐨′=𝐨+λ​𝐝\mathbf{o}^{\prime}=\mathbf{o}+\lambda\mathbf{d} on the same line we have (𝐨′×𝐝)=𝐦(\mathbf{o}^{\prime}\times\mathbf{d})=\mathbf{m}. Hence, Plücker coordinates are invariant to sliding 𝐨\mathbf{o} along the line, which makes them a natural parametrization of camera rays [30].
+Figure 6: Plücker coordinates of line ℓ\ell are given by the 6D homogeneous vector (𝐝,𝐦)(\mathbf{d},\,\mathbf{m}).
+For a pinhole camera with center 𝐜\mathbf{c} (in world coordinates), the ray through the pixel (i,j)(i,j) has Plücker coordinates ℓi​j=(𝐝i​j,𝐦i​j)\ell_{ij}=(\mathbf{d}_{ij},\mathbf{m}_{ij}) with
+|
+| 𝐦i​j=𝐜×𝐝i​j.\mathbf{m}_{ij}=\mathbf{c}\times\mathbf{d}_{ij}.
+|
+| (7)
+We form dense Plücker embeddings 𝐅plucker∈ℝ6×H×W\mathbf{F}_{\text{plucker}}\in\mathbb{R}^{6\times H\times W} by concatenating (𝐝i​j,𝐦i​j)(\mathbf{d}_{ij},\mathbf{m}_{ij}) for each pixel of an image of size (H,W)(H,W). Because (𝐝,𝐦)(\mathbf{d},\mathbf{m}) are homogeneous, s⁡(𝐝,𝐦)s(\mathbf{d},\mathbf{m}) with s≠0s\!\neq\!0 represents the same (unoriented) line. For rays, we fix this gauge by normalizing ‖𝐝‖=1\|\mathbf{d}\|=1 and choosing the sign so that 𝐝\mathbf{d} points from the camera into the scene.
+This representation encodes the camera geometry in a distributed way: instead of a single global pose vector, each pixel’s ray is tagged with a 6D vector that implicitly contains the camera intrinsics and extrinsics for that viewline. Thus, the diffusion model can, in principle, attend to the 3D configuration of rays when conditioning on the view.
+Plücker coordinates also admit simple expressions for line-line relations. Given two rays
+ℓk=(𝐝k,𝐦k)\ell_{k}=(\mathbf{d}_{k},\mathbf{m}_{k}), the reciprocal product
+|
+| ⟨ℓ1,ℓ2⟩=𝐝1⋅𝐦2+𝐝2⋅𝐦1\langle\ell_{1},\ell_{2}\rangle\;=\;\mathbf{d}_{1}\!\cdot\!\mathbf{m}_{2}\;+\;\mathbf{d}_{2}\!\cdot\!\mathbf{m}_{1}
+|
+| (8)
+vanishes iff the two rays are coplanar (i.e., they intersect or are parallel) [30]. For non-parallel rays, their shortest distance is
+|
+| d⁡(ℓ1,ℓ2)=|𝐝1⋅𝐦2+𝐝2⋅𝐦1|‖𝐝1×𝐝2‖.d(\ell_{1},\ell_{2})\;=\;\frac{\big|\mathbf{d}_{1}\!\cdot\!\mathbf{m}_{2}+\mathbf{d}_{2}\!\cdot\!\mathbf{m}_{1}\big|}{\|\mathbf{d}_{1}\times\mathbf{d}_{2}\|}.
+|
+| (9)
+Rays that image the same 3D point are coplanar and intersect, and rays to nearby points have small reciprocal product and line-line distance. Importantly, these quantities are bilinear in (𝐝,𝐦)(\mathbf{d},\mathbf{m}), so they can be implemented by linear projections and dot products on 𝐅plucker\mathbf{F}_{\text{plucker}}.
+Although the computation of such expressions is not enforced explicitly in the network, Plücker ray embeddings provide an inductive bias that makes cross-view geometric consistency easy to test in the input space. Empirically, such per-pixel ray conditioning has been shown to improve camera pose accuracy and 3D consistency in generative models [107, 34], and we observe similar benefits. By contrast, global pose encodings (e.g., Euler angles) offer no direct notion of pixel-to-pixel correspondences across views and often suffer from symmetries such as front-back ambiguity.
+|
+| -0.4m
+-0.2m
+Source
+0.2m
+0.4m
+Figure 7: Qualitative results of multiple inferences with varying baseline. StereoSpace naturally supports rendering images captured with arbitrary baselines, including viewpoints located to the left (negative baseline) and to the right (positive baseline) of the source image.
+PRoPE attention.
+Besides Plücker-ray conditioning, we also evaluate an attention-level camera encoding based on Geometric Transform Attention (GTA) [53], CaPE [40], RoPE [77], and the recent PRoPE [42]. In this variant, each token tt from camera i⁡(t)i(t) is associated with (i) a projective transform derived from the camera’s projection matrix and (ii) a rotary position embedding of its 2D image coordinates (xt,yt)(x_{t},y_{t}). Following the GTA framework, these per-token transforms DtD_{t} are multiplied into Q,K,VQ,K,V so that attention logits depend on the relative projective transform between the cameras of the query and key tokens, while RoPE handles within-image spatial relations.
+We apply PRoPE-style attention in all cross-attention layers where the denoising stream attends to reference views. The PRoPE mechanism complements Plücker embeddings: both encode the full camera frustum (intrinsics ++ extrinsics) but at different stages: Plücker rays provide per-pixel geometry in the input channels and ResNet blocks, while PRoPE aligns token features via the relative projective transform inside attention.
+However, as reported in our ablation study, the combination of the two does not produce any significant improvement, but Plücker embeddings alone achieve both the lowest iSQoE and MEt3R scores.
+|
+| Left Image
+| ZeroStereo [90]
+| StereoDiffusion [86]
+| GenStereo [59]
+| Lyra [2]
+| StereoSpace (ours)
+|
+Adirondack
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.1670
+| 0.2045
+| 0.1311
+| 0.1016
+| 0.0747
+|
+Piano
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.1241
+| 0.1285
+| 0.0709
+| 0.0755
+| 0.0582
+|
+Pipes
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.2342
+| 0.2486
+| 0.1683
+| 0.1573
+| 0.1137
+|
+Shopvac
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.2318
+| 0.1919
+| 0.1471
+| 0.1135
+| 0.0732
+|
+Sticks
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.2394
+| 0.3091
+| 0.1938
+| 0.1568
+| 0.1118
+Figure 8: Visualization of MEt3R score [1] maps on Middlebury dataset [69]. We report, from left to right, the original left image for four samples in the dataset, followed by the MEt3R score maps computed between it and the right images generated by different methods. The coloring is according to the magma colormap, with green regions representing occlusions (discarded by MEt3R when computing the average score). Under each score map, we report the global score computed by MEt3R (the lower, the better).
+|
+| Left Image
+| ZeroStereo [90]
+| StereoDiffusion [86]
+| GenStereo [59]
+| Lyra [2]
+| StereoSpace (ours)
+|
+215
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.1553
+| 0.3044
+| 0.3088
+| 0.1901
+| 0.1367
+|
+249
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.5380
+| 0.2258
+| 0.3114
+| 0.1697
+| 0.1351
+|
+250
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.1542
+| 0.4504
+| 0.1523
+| 0.1923
+| 0.1449
+|
+252
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.0893
+| 0.4622
+| 0.0942
+| 0.1717
+| 0.1114
+|
+285
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.2926
+| 0.1685
+| 0.1493
+| 0.1454
+| 0.0852
+|
+297
+|
+|
+|
+|
+|
+|
+|
+| MEt3R scores:
+| 0.4125
+| 0.2727
+| 0.3697
+| 0.2200
+| 0.1936
+Figure 9: Visualization of MEt3R score [1] maps on LayeredFlow dataset [93]. We report, from left to right, the original left image for four samples in the dataset, followed by the MEt3R score maps computed between it and the right images generated by different methods. The coloring is according to the magma colormap, with green regions representing occlusions (discarded by MEt3R when computing the average score). Under each score map, we report the global score computed by MEt3R (the lower, the better).
+Ground truthZeroStereo []StereoDiffusion []GenStereo []Lyra []StereoSpace (ours)
+Figure 10: Qualitative results on Middlebury [69] and DrivingStereo [97] datasets.
+Ground truthZeroStereo []StereoDiffusion []GenStereo []Lyra []StereoSpace (ours)
+Figure 11: Qualitative results on Booster [63] and LayeredFlow [93] datasets.
+8 Evaluation Sets Composition
+We evaluate on four real-world stereo benchmarks: Middlebury 2014 [69], DrivingStereo [97], Booster [63], and LayeredFlow [93], none of these datasets are used during training. For Middlebury 2014, we follow the official evaluation protocol and use the same split as GenStereo and StereoDiffusion. For DrivingStereo, we uniformly sample 50 stereo pairs from the 500 released pairs for each weather condition, yielding 200 evaluation images in total. For Booster, we report results on the union of the official train and test splits. For LayeredFlow, we evaluate on the 300 real-world stereo pairs from the official validation and evaluation splits of the benchmark. In our mixed training set, we only include the separate synthetic stereo split of LayeredFlow rendered in Blender.
+9 Qualitative Results
+We conclude by reporting additional qualitative results.
+Native Multi-baseline Inference. Thanks to our viewpoint conditioning mechanism and training schedule, StereoSpace natively supports the generation images at arbitrary horizontal baselines on either side of the input view (Fig. 7). Warping-based frameworks can also be extended to this setting, but require either manually rescaling the monocular disparity used for warping or flipping the image to synthesize views on the opposite side of the reference image.
+MEt3R Score Map Visualization.
+To better illustrate the margin in MEt3R [1] scores across methods, we visualize the per-pixel score maps produced by MEt3R before averaging, which makes local differences between methods directly observable.
+Fig. 8 shows results on five samples from the Middlebury dataset.
+Overall, warping-based methods produce higher MEt3R scores, particularly near depth discontinuities, whereas both Lyra and StereoSpace exhibit substantially lower scores.
+We also observe that the overall quality of the generated images affects the ability of MEt3R (through its MASt3R [41] backbone) to accurately estimate the relative transformation between the original and synthesized images.
+This is visible in the green regions, which represent areas of the scene that are not overlapping between the two images.
+Warping-based solutions show larger non-overlapping regions at both the top and bottom of the frame, although these areas should overlap in a stereo setup.
+By contrast, such regions are often much narrower (or absent) in the Lyra and StereoSpace score maps.
+Fig. 9 collects six samples from the LayeredFlow dataset [93]. The multi-layered geometry peculiar to these scenes leads to a significant increase in the MEt3R scores, in particular for warping-based solutions.
+As discussed, this effect is mostly related to the use of estimated depth, which fails to account for the multiple layers in the scene.
+On the contrary, StereoSpace shines in these cases, as it does not inherit the limitations inherent to warping-based methods.
+Further Qualitative Comparisons. Finally, to highlight the superior realism of StereoSpace, we present extensive qualitative comparisons with images generated by all competing methods considered in our evaluation. Fig. 10 reports two samples from Middlebury [69] and two from the DrivingStereo [97] datasets. In the Middlebury examples, we highlight the bleeding artifacts introduced by ZeroStereo, as well as the interpolation effects between foreground and background objects produced by StereoDiffusion, clearly visible in the Shopvac scene, and both caused by warping. We can also appreciate how Lyra itself, despite its high realism, tends to introduce oversmoothing.
+On DrivingStereo, we observe fewer artifacts due to simpler scene geometry and smaller disparities from larger depths. Nevertheless, StereoSpace still demonstrates superior reconstruction of thin structures.
+Fig. 11 shows two scenes from Booster [63] and two from LayeredFlow [93]. At the top, we can notice how reflective and transparent objects in general are a significant challenge for methods relying on estimated depth, as highlighted by the artifacts produced in correspondence with the mirror or the deformations visible in the jars. At the bottom, depth-based approaches again struggle to deal with transparent surfaces that induce multiple depth layers, while StereoSpace maintains more faithful geometry and appearance.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -1,0 +1,490 @@
+ESS: An Offload-Centric Latent-Cache Management Architecture for DeepSeek-V3.2-Exp
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract.
+1 Introduction
+2 Background and Motivation
+2.1 GPU Memory Limits Throughput
+2.2 Temporal Locality of Important Cache Entries
+3 ESS System Design and Analysis
+3.1 Small-Block Data Transfers
+3.2 Cache Miss Behavior
+3.3 Compute–Communication Overlap
+3.4 Scalability Across Various Context Lengths
+4 Simulation Validation
+4.1 Simulator
+4.2 End-to-End Performance Evaluation
+5 Ralated Work
+Static KV-Cache Compression
+Dynamic KV-Cache Compression
+Offload-Prefetch
+6 Conclusion and Future Work
+References
+License: CC BY-NC-SA 4.0
+arXiv:2512.10576v1 [cs.DC] 11 Dec 2025
+ESS: An Offload-Centric Latent-Cache Management Architecture for DeepSeek-V3.2-Exp
+Conference: ; ;
+Xinhang Chen
+email: chenxinhang@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+,
+Chao Zhang
+email: zhangchao71@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+,
+Jiahuan He
+email: hejiahuan@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+,
+Wei Liu
+Note: Wei Liu is the corresponding author.
+email: liuwei88@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+,
+Jianming Zhang
+email: zhangjianming@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+,
+Wenlong Zhou
+email: zhouwenlong01@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+,
+Xiao Li
+email: lixiao31@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+,
+Pai Zeng
+email: zengpai@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+,
+Shiyong Li
+email: lishiyong@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+,
+Yuanpan Qian
+email: qianyuanpan@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+,
+Dong Li
+email: lidong13@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+and
+Zhaogeng Li
+email: lizhaogeng01@baidu.com
+Affiliation: Baige AI Team, Baidu Inc.
+© none
+Abstract.
+DeepSeek-V3.2-Exp introduces a sparse attention mechanism that significantly reduces inference latency in long-context scenarios. Although the overall throughput has improved greatly, the Decode-stage of PD disaggregation remains to be a major bottleneck. This bottleneck primarily stems from the conflict between linear growth of Latent-Cache with sequence length and the limited GPU memory capacity, which constrains the feasible batch-size and thereby suppresses Decode-stage throughput.
+To address this challenge, we propose ESS (Extended Sparse Server), an offload-centric system design tailored for DeepSeek-V3.2-Exp. ESS selectively offloads Latent-Cache to CPU memory while preserving latency-critical components on GPU. By freeing up GPU memory, ESS effectively decoupling batch-size scaling from GPU memory constraints. This design significantly improves Decode-stage throughput, thereby reducing deployment costs in real-world settings.
+Our high-fidelity simulations show that ESS delivers 69.4% throughput improvement at 32K context length and up to 123% throughput improvement at 128K, demonstrating its effectiveness for large-context inference workloads. These results highlight ESS as a practical and scalable solution for long-context LLM serving.
+Keywords: LLM Inference, KV Cache, Batch Size Scaling, DeepSeek-V3.2-Exp, System Optimization
+1. Introduction
+The rapid growth of large language models (LLMs) (Achiam et al., 2023; Touvron et al., 2023; Jiang et al., 2023) has led to an increasing demand for serving long-context requests in various real-world applications, such as document summarization (Goyal and Durrett, 2020; Zhang et al., 2024), reasoning (Wei et al., 2022b; Liu et al., 2023), code completion (Roziere et al., 2023; Chen et al., 2021), dialogue systems (Thoppilan et al., 2022; Yuan et al., 2022; Wei et al., 2022a; Zhang et al., 2024) and agent-based decision making (Park et al., 2023; Jiang et al., 2024). DeepSeek-V3.2-Exp (Liu et al., 2025a), in particular, adopts a sparse attention mechanism that substantially reduces the inference latency for these long-context scenarios. Despite these algorithmic optimizations, we observed that the Decode stage becomes a significant bottleneck under the PD disaggregation architecture (Pope et al., 2023), in which Prefill and Decode are executed on disaggregated resources, especially as the sequence length increases.
+The fundamental challenge lies in the memory footprint of the Latent-Cache. During Decode, the size of Latent-Cache increases linearly along with the processed sequence length. However, GPU memory capacity remains fixed, preventing the system from scaling batch-size as context length grows. This mismatch suppresses Decode-stage throughput and leads to rapidly increasing serving cost for long-context applications. Although sparse attention effectively alleviates LLM’s computational burden, the GPU memory bottleneck imposed by Latent-Cache persists as the primary limitation for higher throughput.
+Motivated by these observations, we aim to design a serving architecture specifically for DeepSeek-V3.2-Exp that significantly improves decode throughput without compromising the model’s intrinsic accuracy.
+Our key observation is that the Top-2K Latent-Cache selected by DeepSeek-V3.2-Exp exhibits strong temporal locality. This allows us to maintain a Sparse Memory Pool on the GPU that stores a subset of Latent-Cache entries and updates it dynamically during the Decode-stage. Based on this finding, we conducted a systematic bottleneck analysis to further verify our assumption. Eventually, we proposed ESS, a system design that extends effective GPU memory capacity through efficient Offload-Prefetch strategies, while preserving the sparse attention computation pipeline.
+Table 1. Basic Setting
+| Optimization Options
+| Value
+| MTP
+| 2
+| Node
+| 4
+| TP-Size
+| 1
+| EP-Size
+| 32
+| Context
+| 32K
+| Attention-Engine
+| FlashMLA
+| Two-Batch Overlap
+| open
+| MTP-Accept-Ratio
+| 1.7
+| Model
+| DeepSeek-V3.2-Exp
+| PCIe
+| 5th
+ESS addresses three fundamental challenges of Offload–Prefetch strategies. First, it leverages Unified Virtual Addressing (UVA) to mitigate the low bandwidth efficiency caused by small-granularity data transfers. Second, it reduces the total number of Cache Misses during the Decode phase through an LRU-based replacement policy and a corresponding warm-up mechanism. Third, it introduces a layer-wise overlap scheme that enables effective compute–communication pipeline. By resolving these bottlenecks, ESS significantly increases the achievable batch-size of long-context inference, thereby improving end-to-end throughput.
+In this paper, our main contributions are as follows:
+•
+Feasibility analysis of Latent-Cache Offload for DeepSeek-V3.2-Exp: We systematically evaluate the feasibility of Latent-Cache offloading in DeepSeek-V3.2-Exp, providing a comprehensive analysis of its performance, key bottlenecks, and achievable gains across various system configurations and context lengths.
+•
+The ESS system: ESS introduces an offload-centric architecture that enables lossless scaling of Decode-stage throughput while preserving model accuracy. By transferring Latent-Cache storage to the CPU side, ESS alleviates the memory-capacity constraints that typically limit Decode performance. It also works seamlessly with existing inference optimizations, such as MTP and Two-Batch overlap, making it a practical enhancement for large-scale industrial LLM serving systems.
+Figure 1. Relationship Between Throughput and Batch Size.
+•
+A high-fidelity simulator for reliable performance prediction: We build a simulation framework that precisely models computation, communication, and Offload–Prefetch overheads while reconstructing the full execution pipeline based on real computation and data-transfer flows. The simulator also incorporates system-level optimizations such as MTP and Two-Batch overlap execution to capture their impact faithfully. With this high-precision modeling, we can accurately estimate the LLM inference performance without relying on extensive real-world experiments, thereby substantially reducing validation costs and accelerating system design iteration.
+Simulations show that ESS improves throughput by 69.4% at 32K and by up to 123% at 128K, demonstrating robust scalability under long-context workloads..
+Figure 2. Intra-Layer Similarity Across Different Context Lengths.
+2. Background and Motivation
+2.1. GPU Memory Limits Throughput
+Figure 1 illustrates the relationship between batch-size and Decode throughput under a 32K context length, with all data generated by our high-fidelity simulator; the corresponding system configuration is shown in Table 1. In theory, throughput should continue to increase as batch-size grows. This is primarily because batch-size is closely tied to the arithmetic intensity of GEMM operations. Larger batches yield higher Model FLOPs Utilization (MFU) and thus improve overall compute utilization.
+However, with our current configuration, we observe that GPU memory capacity becomes the critical bottleneck: the batch-size can only scale up to 52, achieving a maximum throughput of just 9,647 tokens/s. Due to the full occupation of GPU memory, the system cannot further increase the computation batch, resulting in a throughput that is far below the hardware theoretical upper-bound. From this, we conclude that GPU memory capacity is the primary factor blocking Decode-throughput scaling.
+This finding highlights the necessity and value of Offload-Prefetch strategies: by decoupling the Latent-Cache from GPU memory, the system can break through the existing throughput ceiling and unlock its computational potential.
+2.2. Temporal Locality of Important Cache Entries
+To alleviate GPU memory pressure while preserving model accuracy, offloading part of the Cache to the CPU is a practical and feasible optimization strategy. However, for this approach to be effective, a critical prerequisite must be satisfied: the Cache access pattern must exhibit strong locality. Only when the model’s access pattern to the Latent-Cache exhibits sufficient repetitiveness or locality can a high cache hit rate be sustained. Otherwise, extensive CPU–GPU data transfers over PCIe will introduce substantial latency, ultimately negating the benefits of the Offload-Prefetch strategy.
+To determine whether the Latent-Cache in DeepSeek-V3.2-Exp exhibits sufficient locality, we analyze its access pattern from the perspective of intra-layer access. This metric captures the stability and consistency of Cache indices accessed within the same layer between consecutive decoding steps.
+We define a metric, Intra-Layer Similarity, to quantify the locality of the two access patterns described above. Let IlI^{l} denote the set of Latent-Cache indices currently stored on the GPU for layer ll, and let KtlK_{t}^{l} represent the Top-K index set required by layer ll during the decoding step tt. Equations (1) provide the mathematical definitions of intra-layer similarity. This metric is constructed based on set similarity, where a larger overlap indicates better locality and thus provides more favorable conditions for the effectiveness of the Offload-Prefetch strategy.
+| (1)
+|
+| rtl=|Kt−1l∩Ktl||Ktl|r_{t}^{l}=\frac{|K^{l}_{t-1}\cap K^{l}_{t}|}{|K^{l}_{t}|}
+|
+Based on the pattern evaluation of LongBench V2 to DeepSeek-V3.2-Exp (see Figure 2), we observe consistent and high similarity in intra-layer access patterns. This indicates that Latent-Cache accesses exhibit strong locality. Consequently, using CPU memory as an extension of HBM through offloading remains a viable approach.
+However, when integrating the PD disaggregation architecture and the SGLang inference framework with the DeepSeek-V3.2 model, we encounter several unique challenges that set our scenario apart from prior CPU–GPU collaborative storage efforts.
+Figure 3. Latent-Cache Offload–Prefetch Timing in the PD disaggregation Setting.
+•
+Inefficient Small-Block Bandwidth: In DeepSeek-V3.2-Exp, each Cache block is only 656 bytes, and the 2,048 Cache blocks accessed at each step are scattered across the Memory Pool. Such highly fragmented, small-block access patterns make it difficult for PCIe to form efficient batch transfers, substantially reducing bandwidth utilization and becoming a primary bottleneck for offload-based designs.
+•
+Difficulty of Maintaining a Low Miss Count: To increase the batch-size, the amount of Cache residing on the GPU must be minimized. However, reducing the GPU-side Cache raises the likelihood of Cache Misses, thereby increasing the volume of H2D (Host-to-Device) transfers. Since these transfers cannot be fully overlapped with computation, the resulting data-transfer latency causes the Decode-stage throughput to fall short of expectations.
+•
+Unhidden Data-Transfer Latency: During the Decode stage, the amount of computation available is insufficient to fully hide data-transfer latency. When Cache miss occurs frequently, these transfer delays become exposed along the critical path, further degrading the inference performance.
+3. ESS System Design and Analysis
+As discussed earlier, Offload–Prefetch is a widely adopted lossless optimization strategy in recent years, particularly suitable for inference scenarios that are highly sensitive to accuracy. Following the same principle, our design also places offloading at its core. For DeepSeek-V3.2-Exp, the Cache consists of two components: the Indexer-Cache and the Latent-Cache. The Indexer Cache is responsible for computing the importance of each Latent-Cache entry and selecting the top 2,048 critical entries for computation. According to our architectural analysis, the Indexer Cache requires full computation and accounts for only 16.8% of the total Cache storage. Based on this observation, we choose not to offload the Indexer-Cache. Instead, we apply the Offload–Prefetch optimization solely to the Latent-Cache.
+Figure 3 summarizes the triggering points of offload and prefetch operations for the PD disaggregation architecture. In addition, this subsection further analyzes the key challenges outlined in Section 2.2 and introduces corresponding optimizations derived from these insights.
+3.1. Small-Block Data Transfers
+Although PCIe 5.0 provides up to 64 GB/s of unidirectional bandwidth, which makes Offload–Prefetch–style approaches theoretically feasible, this bandwidth is often difficult to fully utilize in modern inference frameworks such as SGLang. This is because SGLang employs PagedAttention (Kwon et al., 2023) to manage the Latent, partitioning it into multiple pages that are physically non-contiguous. Furthermore, DeepSeek-V3.2-Exp adopts an even finer-grained sparsification strategy, reducing the minimum swap unit to a single Latent-Cache entry. Such highly fragmented, small-block access patterns breaks the high-bandwidth PCIe link into numerous tiny transactions, drastically degrading the effective usable bandwidth.
+Considering that each Latent-Cache block is only 656 bytes, the effective bandwidth of cudaMemcpyAsync in our measurements is extremely limited: 0.79 GB/s for H2D and 0.23 GB/s for D2H, respectively.
+FlashTrans Accelerates Fragmented Data Transfers
+To mitigate this issue, we incorporate UVA into our design, allowing the GPU to directly access pinned memory on CPU side and reducing the management overhead associated with small-block transfers over PCIe. Utilizing UVA design, we design the FlashTrans operator, which enables address-based on-demand transfers and eliminates the scheduling overhead of frequent cudaMemcpyAsync calls. FlashTrans significantly improves effective bandwidth under fine-grained, non-contiguous Latent-Cache access patterns, enabling practical Offload–Prefetch in DeepSeek-V3.2-Exp.
+Our experiments show that FlashTrans achieves 37 GB/s for H2D transfers and 43 GB/s for D2H transfers.
+3.2. Cache Miss Behavior
+A low Cache Miss Count significantly reduces data-transfer volume. To achieve this, ESS employs an LRU-based swap engine that systematically analyzes Cache Miss behavior throughout the inference process. In addition, we introduce LRU-Warmup, a technique designed to maintain a low Miss Count during the initial stages of decoding.
+LRU-Warmup
+The initial state of the GPU-side Sparse Memory Pool has a significant impact on the performance of early-stage generation. As shown in Figure 4, a large number of Cache Miss occurs at the beginning of decoding, but this effect quickly diminishes as decode progresses. To reduce the additional overhead during this initial phase, we apply an LRU Warm-up to preheat the LRU Cache. Specifically, we extract the Top-2K Latent-Cache IDs selected within the last 32 windows of the Prefill stage and sequentially insert them into the LRU cache, thereby constructing a cache state that better matches the access requirements of early decoding. As shown in Figure 4, this strategy substantially reduces the Cache Miss Count at the beginning of Decode, improving efficiency during the early stages of inference.
+Before LRU-Warmup
+After LRU-Warmup
+Figure 4. Effect of LRU-Warmup on Early Decode Cache Miss Count (MTP = 1, Sparse Memory Ratio = 0.2).
+LRU-Based Cache Eviction and Admission
+In Section 2.2, we demonstrate that Latent-Cache access in DeepSeek-V3.2-Exp exhibits strong temporal locality both within layers and across layers. This property indicates that once a Latent-Cache entry is accessed at a given step, it is highly likely to be accessed again in subsequent steps. Motivated by this observation, we apply an LRU-Based strategy to continuously update the GPU-side Sparse Memory Pool, ensuring that entries with the highest likelihood of future reuse are preferentially retained.
+Figure 5. Intra-Layer Cache Miss Analysis.
+Figure 5 reports the average number of Latent-Cache misses per batch when the Sparse Memory Pool is constructed based on Intra-Layer Access. We further compare different Sparse Memory Ratios, the proportion of the total Cache that resides on the GPU, and these results collectively characterize the Cache Miss Count under varying GPU memory budgets, helping us identify appropriate Sparse Memory Ratio values and reveal underlying patterns.
+3.3. Compute–Communication Overlap
+Another key factor that affects end-to-end performance is the overlap between computation and communication. Based on a systematic breakdown and analysis of the existing implementation in SGLang, we design two techniques, Dual-Attention (DA) Overlap and DualBatch-Attention (DBA) Overlap, to maximize the overlap between computation and data transfer, thereby further improving overall throughput.
+Analysis of the Impact of Overlap
+Figure 7 shows the complete inference timeline when no Overlap strategy is applied. In the figure, H2D denotes the subsequent retrieval of the Latent-Cache. In addition, a smaller D2H operation is present, which writes the newly generated Latent-Cache from the current step back to the CPU-side Total Memory Pool.
+Without Overlap enabled, both types of data transfer must wait for the Indexer computation to finish before they can begin, and the subsequent Attention computation cannot proceed until all transfers have completed. This strict dependency prevents any parallelism between stages, resulting in a fully serialized execution pipeline that significantly limits overall throughput.
+Without Overlap
+This mode corresponds to the default implementation in SGLang, where there’s no overlap between computation and communication. In this setting, the GPU remains idle while waiting for H2D transfers of Latent-Cache data, resulting in markedly lower end-to-end throughput compared with the achievable hardware limits.
+Figure 6. Comparison of Overlap Strategies.
+Figure 7. Overhead Comparison of Overlap Strategies.
+DA Overlap
+In DeepSeek-V3.2-Exp’s SGLang implementation, Attention consists of two stages: forward_prepare and forward_core. The forward_prepare stage can be further decomposed into PreAttn and Indexer. Indexer session represents both the Indexer itself and all computations that depend on its results, while PreAttn includes operations independent of the Indexer, such as q_b_proj, bmm, copy_pe, and rotary_embedding.
+To improve the degree of overlap between computation and H2D prefetching, we first decouple PreAttn from forward_prepare and defer its execution until after the Indexer finishes. However, the compute workload of PreAttn alone is insufficient to fully hide the Prefetch latency of Latent-Cache.
+To further improve the overlap ratio, we divided SparseMLA into two sub-stages: Attn0 and Attn1. Attn0 proceeds Latent-Cache already resident on the GPU, while Attn1 waits for the complete of H2D prefetch and then continues using the newly fetched cache. The results of the two stages are then merged.
+Since Attn0 can run concurrently with H2D transfers, this design effectively hides data transfer latency and significantly improves overall overlap efficiency.
+Figure 8. Cache Miss Count Comparison Across Different Context Lengths (MTP = 2, Ratio = 0.2).
+DBA Overlap
+Because the compute cost of Attention remains nearly constant once the context length exceeds 2K, the overlap benefit of Dual-Attn becomes limited in long-context scenarios. To further expand the opportunity of overlap, we propose DualBatch-Attention (DBA) Overlap.
+DBA builds upon Dual-Attn by partitioning the Indexer along the batch dimension, enabling approximately half of the Indexer computation to participate in the overlap. This not only increases the amount of computation that can be hide but also preserves substantial compute–communication overlap even with long-context settings. As the result, we could further improve end-to-end throughput.
+More specifically, in DBA Overlap, we primarily incorporate the paged_mqa_logits computation and the Top-K selection into the overlap region. We choose these components because their computational intensity does not decrease significantly when the batch-size is reduced. This allows them to effectively compensate for the performance loss introduced by batch partitioning and thereby improve the overall overlap efficiency.
+Figure 7 presents a timeline comparison between DA Overlap and DBA Overlap during actual execution.
+Layer-Wise Overlap Strategy
+As shown in Figure 5, the Cache Miss behavior varies significantly between different layers, especially when the Sparse Memory Ratio is small. For example, when the Sparse Memory Ratio is 0.2, the number of Cache Misses per batch ranges from 16.66 to 605. This large variability indicates that a single Overlap strategy cannot effectively handle all layers.
+Under the setting of Context = 128K, BS = 160, MTP = 2, Two-Batch Overlap enabled, and PCIe bandwidth = 37 GB/s, we evaluate the performance degradation of the three Overlap strategies under varying Cache Miss Counts, as illustrated in Figure 7. In the DBA Overlap strategy, the computational cost of the Indexer increases linearly with the context length, enabling it to effectively hide Latent-Cache transfer latency in long-context scenarios. Consequently, DBA remains highly effective when the Cache Miss count reaches 512.
+When the Cache Miss level is lower, DA Overlap becomes more favorable, as it can fully hide the data-transfer time without introducing the Indexer splitting overhead.
+We argue that the choice of Overlap strategy is primarily determined by two factors: the Cache Miss pattern and the context length. First, we observe, that across different context lengths, the Cache Miss distribution along the Layer ID dimension exhibits highly consistent trends (as shown in Figure 8). This allows us to identify, through offline profiling, the key layers that are most likely to incur a large number of Cache Misses during inference.
+On the other hand, under the same Sparse Memory Ratio, the overall Cache Miss level varies with the context length. Therefore, it is necessary to empirically determine the Cache Miss threshold at which the system should switch to the DBA strategy.
+Figure 9. Cache Miss Behavior Across Different Context Lengths.
+3.4. Scalability Across Various Context Lengths
+As shown in Figure 9, along with the increase of context length, the average Cache Miss Count remains relatively stable with Sparse Memory Ratio greater than 0.2. Noticeably, the most severe Cache Miss behavior occurs in the 32K context setting when the Sparse Memory Ratio is small. This is primarily due to the limited Sparse Memory Pool size, which triggers frequent swap-in and swap-out operations and substantially increases the likelihood of misses. From a scalability perspective, we recommend configuring the GPU buffer to be no smaller than 6.4K.
+Furthermore, Figure 9 also indicates that, under the same Sparse Memory Ratio, the average Cache Miss Count decreases as the context length grows. This suggests that ESS yields even higher throughput improvements in longer-context scenarios.
+4. Simulation Validation
+4.1. Simulator
+We conduct our performance evaluation using an internally developed high-fidelity simulator. The simulator is based on metadata collected from real machine executions, with missing data points filled in through linear interpolation. It constructs the full execution pipeline based on actual computation and data-transfer flows, while also incorporating system-level optimizations such as MTP and Two-Batch Overlap execution.
+Thanks to its high-accuracy modeling, the simulator provides a reliably prediction of the inference performance of large models without requiring extensive real-world experiments, that significantly reduced the cost of design validation.
+| Setting
+| Batch Size
+| Throughput
+| OTPS
+|
+MTP = 2
+Context = 32K
+Accept Ratio = 1.7
+| 52 (1)
+| 9647.71
+| 23.19
+| 64 (0.82)
+| 10693.31
+| 20.89
+| 96 (0.48)
+| 13155.98
+| 17.13
+| 128 (0.31)
+| 15620.14
+| 15.25
+| 160 (0.21)
+| 16347.88
+| 12.77
+|
+MTP = 4
+Context = 32K
+Accept Ratio = 2.8
+| 52 (1)
+| 12168.02
+| 29.25
+| 64 (0.82)
+| 13656.66
+| 26.67
+| 96 (0.48)
+| 15814.07
+| 20.59
+| 128 (0.31)
+| 17746.10
+| 17.33
+| 160 (0.21)
+| 17601.03
+| 13.75
+|
+MTP = 4
+Context = 32K
+Accept Ratio = 3.4
+| 52 (1)
+| 14775.45
+| 35.52
+| 64 (0.82)
+| 16583.08
+| 32.39
+| 96 (0.48)
+| 19202.80
+| 25.00
+| 128 (0.31)
+| 21548.83
+| 21.04
+| 160 (0.21)
+| 21372.68
+| 16.70
+|
+MTP = 2
+Context = 128K
+Accept Ratio = 1.7
+| 13 (1)
+| 3669.19
+| 23.19
+| 40 (0.2)
+| 6925.06
+| 21.64
+| 54 (0.1)
+| 8169.60
+| 18.91
+Table 2. Throughput and OTPS Under Different MTP and Acceptance Settings (Values in parentheses indicate the corresponding Sparse Memory Ratio).
+4.2. End-to-End Performance Evaluation
+In this experiment, we evaluate the performance of the 32K context setting with different MTP values and acceptance rates, while keeping all other configurations consistent with Table 1. Based on the throughput and OPTS results produced by our simulator (Table 2), we observe that MTP = 2 achieves a 69.4% improvement in end-to-end throughput. When MTP = 4 with an acceptance rate of 3.4, the end-to-end throughput improves by 45.8%.
+We further evaluate the 128K ultra-long context setting with MTP = 2 and an acceptance rate of 1.7. Since the batch-size remains relatively small at this context length, we disable the Two-Batch Overlap optimization in this experiment. As shown in Figure 9, longer context lengths allow the system to operate with a lower Sparse Memory Ratio. The final results are summarized in Table 2, where a Sparse Memory Ratio of 0.1 yields a 123% improvement in end-to-end throughput.
+5. Ralated Work
+In this section, we categorize prior work on KV-cache optimization into two main directions.
+Static KV-Cache Compression
+This line of work focuses on permanently removing less important KV entries based on predefined or pre-trained importance metrics.
+H2O (Zhang et al., 2023), for example, computes a historical KV-score that reflects each token’s long-term contribution and retains only the most influential cache elements. SnapKV (Li et al., 2024) further exploits locality and reduces the cost of computing importance scores by maintaining an observation window that quickly identifies high-value KV entries. StreamingLLM (Xiao et al., 2023) observes a different phenomenon—KV activations tend to concentrate on the earliest few tokens, an effect referred to as the sink phenomenon, enabling aggressive pruning of later positions.
+Other studies highlight that sparsity patterns vary significantly across layers and even across attention heads. PyramidKV (Cai et al., 2024) leverages this observation by allocating cache budgets in a layer-wise manner. AdaKV (Feng et al., 2024) goes one step further by adopting an adaptive strategy that assigns adaptive cache budgets to different heads based on their estimated utility. DuoAttention (Xiao et al., 2024) splits attention heads into streaming heads and retrieval heads: the streaming heads use a sink-plus-local attention pattern, while the retrieval heads compute full attention. This design substantially reduces overall attention complexity while preserving long-range modeling capability.
+Dynamic KV-Cache Compression
+Unlike static compression methods, dynamic approaches generally aim to retain the entire KV cache, but during decoding they compute attention only over a selected subset of KV entries. For example, Quest (Tang et al., 2024) treats adjacent KV-Cache as clusters and, at each decoding step, selects different clusters to participate in attention computation, thereby reducing the overall computational cost. MagicPig (Chen et al., 2024) instead uses locality-sensitive hashing to efficiently retrieve important KV entries while offloading most of the cache to CPU memory, which improves batch-size and throughput. RetrievalAttention (Liu et al., 2024) exploits the dynamic sparsity inherent in the attention mechanism, constructing Approximate Nearest Neighbor Search (ANNS) indexes for KV vectors in CPU memory and retrieving the most relevant KV pairs via vector search during generation. Other works following similar dynamic selection ideas include ShadowKV (Sun et al., 2024), PQCache (Zhang et al., 2025), and FreeKV (Liu et al., 2025b).
+Offload-Prefetch
+This is an engineering-oriented optimization technique that is often combined with dynamic compression. The approach offloads a large portion of the KV-Cache to CPU memory and retrieves the required segments over PCIe only when needed for computation. FlexGen(Sheng et al., 2023) delivers high-throughput inference for billion-scale LLMs on a single commodity GPU by optimizing the placement of weights, activations, and KV-Cache across GPU–CPU–SSD, together with a block-level execution schedule and overlapped I/O. SparseServe (Zhou et al., 2025) further addresses fragmented data transfers and employs dynamic batch-size management to prevent cache thrashing and excessive KV-Cache loading.
+6. Conclusion and Future Work
+As an engineering-oriented technique for increasing batch-size without compromising accuracy, Offload–Prefetch has been validated and widely adopted in many previous works. In this paper, we design and simulate the corresponding Offload strategy tailored to the inference pipeline of DeepSeek-V3.2-Exp using SGLang. Our experimental results demonstrate the feasibility and performance potential of Offload–Prefetch for this model, laying the groundwork for further system optimizations. In future work, we plan to integrate this approach into the actual framework and explore combining it with lossy compression methods such as SnapKV to further improve overall inference throughput.
+References
+Achiam et al. (2023)
+J. Achiam, S. Adler, S. Agarwal, L. Ahmad, I. Akkaya, F. L. Aleman, D. Almeida, J. Altenschmidt, S. Altman, S. Anadkat, et al.
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774.
+Cited by: §1.
+Cai et al. (2024)
+Z. Cai, Y. Zhang, B. Gao, Y. Liu, Y. Li, T. Liu, K. Lu, W. Xiong, Y. Dong, J. Hu, et al.
+Pyramidkv: dynamic kv cache compression based on pyramidal information funneling.
+arXiv preprint arXiv:2406.02069.
+Cited by: §5.
+Chen et al. (2021)
+M. Chen, J. Tworek, H. Jun, Q. Yuan, H. P. D. O. Pinto, J. Kaplan, H. Edwards, Y. Burda, N. Joseph, G. Brockman, et al.
+Evaluating large language models trained on code.
+arXiv preprint arXiv:2107.03374.
+Cited by: §1.
+Chen et al. (2024)
+Z. Chen, R. Sadhukhan, Z. Ye, Y. Zhou, J. Zhang, N. Nolte, Y. Tian, M. Douze, L. Bottou, Z. Jia, et al.
+Magicpig: lsh sampling for efficient llm generation.
+arXiv preprint arXiv:2410.16179.
+Cited by: §5.
+Feng et al. (2024)
+Y. Feng, J. Lv, Y. Cao, X. Xie, and S. K. Zhou
+Ada-kv: optimizing kv cache eviction by adaptive budget allocation for efficient llm inference.
+arXiv preprint arXiv:2407.11550.
+Cited by: §5.
+Goyal and Durrett (2020)
+T. Goyal and G. Durrett
+Evaluating factuality in generation with dependency-level entailment.
+arXiv preprint arXiv:2010.05478.
+Cited by: §1.
+Jiang et al. (2023)
+A. Q. Jiang, A. Sablayrolles, A. Mensch, C. Bamford, D. S. Chaplot, D. d. l. Casas, F. Bressand, G. Lengyel, G. Lample, L. Saulnier, et al.
+Mistral 7b.
+arXiv preprint arXiv:2310.06825.
+Cited by: §1.
+Jiang et al. (2024)
+Z. Jiang, Y. Shi, M. Li, H. Xiao, Y. Qin, Q. Wei, Y. Wang, and Y. Zhang
+Casevo: a cognitive agents and social evolution simulator.
+arXiv preprint arXiv:2412.19498.
+Cited by: §1.
+Kwon et al. (2023)
+W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. Gonzalez, H. Zhang, and I. Stoica
+Efficient memory management for large language model serving with pagedattention.
+In Proceedings of the 29th symposium on operating systems principles,
+pp. 611–626.
+Cited by: §3.1.
+Li et al. (2024)
+Y. Li, Y. Huang, B. Yang, B. Venkitesh, A. Locatelli, H. Ye, T. Cai, P. Lewis, and D. Chen
+Snapkv: llm knows what you are looking for before generation.
+Advances in Neural Information Processing Systems 37, pp. 22947–22970.
+Cited by: §5.
+Liu et al. (2025a)
+A. Liu, A. Mei, B. Lin, B. Xue, B. Wang, B. Xu, B. Wu, B. Zhang, C. Lin, C. Dong, et al.
+DeepSeek-v3. 2: pushing the frontier of open large language models.
+arXiv preprint arXiv:2512.02556.
+Cited by: §1.
+Liu et al. (2024)
+D. Liu, M. Chen, B. Lu, H. Jiang, Z. Han, Q. Zhang, Q. Chen, C. Zhang, B. Ding, K. Zhang, et al.
+Retrievalattention: accelerating long-context llm inference via vector retrieval.
+arXiv preprint arXiv:2409.10516.
+Cited by: §5.
+Liu et al. (2025b)
+G. Liu, C. Li, Z. Ning, J. Lin, Y. Yao, D. Ke, M. Guo, and J. Zhao
+FreeKV: boosting kv cache retrieval for efficient llm inference.
+arXiv preprint arXiv:2505.13109.
+Cited by: §5.
+Liu et al. (2023)
+H. Liu, R. Ning, Z. Teng, J. Liu, Q. Zhou, and Y. Zhang
+Evaluating the logical reasoning ability of chatgpt and gpt-4.
+arXiv preprint arXiv:2304.03439.
+Cited by: §1.
+Park et al. (2023)
+J. S. Park, J. O’Brien, C. J. Cai, M. R. Morris, P. Liang, and M. S. Bernstein
+Generative agents: interactive simulacra of human behavior.
+In Proceedings of the 36th annual acm symposium on user interface software and technology,
+pp. 1–22.
+Cited by: §1.
+Pope et al. (2023)
+R. Pope, S. Douglas, A. Chowdhery, J. Devlin, J. Bradbury, J. Heek, K. Xiao, S. Agrawal, and J. Dean
+Efficiently scaling transformer inference.
+Proceedings of machine learning and systems 5, pp. 606–624.
+Cited by: §1.
+Roziere et al. (2023)
+B. Roziere, J. Gehring, F. Gloeckle, S. Sootla, I. Gat, X. E. Tan, Y. Adi, J. Liu, R. Sauvestre, T. Remez, et al.
+Code llama: open foundation models for code.
+arXiv preprint arXiv:2308.12950.
+Cited by: §1.
+Sheng et al. (2023)
+Y. Sheng, L. Zheng, B. Yuan, Z. Li, M. Ryabinin, B. Chen, P. Liang, C. Ré, I. Stoica, and C. Zhang
+Flexgen: high-throughput generative inference of large language models with a single gpu.
+In International Conference on Machine Learning,
+pp. 31094–31116.
+Cited by: §5.
+Sun et al. (2024)
+H. Sun, L. Chang, W. Bao, S. Zheng, N. Zheng, X. Liu, H. Dong, Y. Chi, and B. Chen
+Shadowkv: kv cache in shadows for high-throughput long-context llm inference.
+arXiv preprint arXiv:2410.21465.
+Cited by: §5.
+Tang et al. (2024)
+J. Tang, Y. Zhao, K. Zhu, G. Xiao, B. Kasikci, and S. Han
+Quest: query-aware sparsity for efficient long-context llm inference.
+arXiv preprint arXiv:2406.10774.
+Cited by: §5.
+Thoppilan et al. (2022)
+R. Thoppilan, D. De Freitas, J. Hall, N. Shazeer, A. Kulshreshtha, H. Cheng, A. Jin, T. Bos, L. Baker, Y. Du, et al.
+Lamda: language models for dialog applications.
+arXiv preprint arXiv:2201.08239.
+Cited by: §1.
+Touvron et al. (2023)
+H. Touvron, T. Lavril, G. Izacard, X. Martinet, M. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar, et al.
+Llama: open and efficient foundation language models.
+arXiv preprint arXiv:2302.13971.
+Cited by: §1.
+Wei et al. (2022a)
+J. Wei, Y. Tay, R. Bommasani, C. Raffel, B. Zoph, S. Borgeaud, D. Yogatama, M. Bosma, D. Zhou, D. Metzler, et al.
+Emergent abilities of large language models.
+arXiv preprint arXiv:2206.07682.
+Cited by: §1.
+Wei et al. (2022b)
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, F. Xia, E. Chi, Q. V. Le, D. Zhou, et al.
+Chain-of-thought prompting elicits reasoning in large language models.
+Advances in neural information processing systems 35, pp. 24824–24837.
+Cited by: §1.
+Xiao et al. (2024)
+G. Xiao, J. Tang, J. Zuo, J. Guo, S. Yang, H. Tang, Y. Fu, and S. Han
+Duoattention: efficient long-context llm inference with retrieval and streaming heads.
+arXiv preprint arXiv:2410.10819.
+Cited by: §5.
+Xiao et al. (2023)
+G. Xiao, Y. Tian, B. Chen, S. Han, and M. Lewis
+Efficient streaming language models with attention sinks.
+arXiv preprint arXiv:2309.17453.
+Cited by: §5.
+Yuan et al. (2022)
+A. Yuan, A. Coenen, E. Reif, and D. Ippolito
+Wordcraft: story writing with large language models.
+In Proceedings of the 27th International Conference on Intelligent User Interfaces,
+pp. 841–852.
+Cited by: §1.
+Zhang et al. (2025)
+H. Zhang, X. Ji, Y. Chen, F. Fu, X. Miao, X. Nie, W. Chen, and B. Cui
+Pqcache: product quantization-based kvcache for long context llm inference.
+Proceedings of the ACM on Management of Data 3 (3), pp. 1–30.
+Cited by: §5.
+Zhang et al. (2024)
+T. Zhang, F. Ladhak, E. Durmus, P. Liang, K. McKeown, and T. B. Hashimoto
+Benchmarking large language models for news summarization.
+Transactions of the Association for Computational Linguistics 12, pp. 39–57.
+Cited by: §1.
+Zhang et al. (2023)
+Z. Zhang, Y. Sheng, T. Zhou, T. Chen, L. Zheng, R. Cai, Z. Song, Y. Tian, C. Ré, C. Barrett, et al.
+H2o: heavy-hitter oracle for efficient generative inference of large language models.
+Advances in Neural Information Processing Systems 36, pp. 34661–34710.
+Cited by: §5.
+Zhou et al. (2025)
+Q. Zhou, P. Yin, P. Zuo, and J. Cheng
+Sparseserve: unlocking parallelism for dynamic sparse attention in long-context llm serving.
+arXiv preprint arXiv:2509.24626.
+Cited by: §5.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

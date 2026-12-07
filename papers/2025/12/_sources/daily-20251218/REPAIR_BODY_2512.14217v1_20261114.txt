@@ -1,0 +1,695 @@
+Draw2Act: Turning Depth-Encoded Trajectories into Robotic Demonstration Videos
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+I INTRODUCTION
+II RELATED WORK
+II-A Video Diffusion for Robotics
+II-B Trajectory Control in Video Generation
+III METHOD
+III-A Task Formulation and Model Overview
+III-B Encoding Trajectory Representations
+III-C Control Injection Module
+III-D Multimodal Generation
+III-E Multimodal Policy Model
+IV EXPERIMENTS AND RESULTS
+IV-A Experimental setup
+IV-B Qualitative and Quantitative Evaluation
+IV-C Ablation Study
+V CONCLUSIONS
+References
+License: CC BY-NC-SA 4.0
+arXiv:2512.14217v1 [cs.CV] 16 Dec 2025
+Draw2Act: Turning Depth-Encoded Trajectories into Robotic Demonstration Videos
+Yang Bai
+Affiliation: Ludwig Maximilian University of Munich
+Affiliation: Munich Center for Machine Learning (MCML)
+Liudi Yang
+Affiliation: University of Freiburg
+George Eskandar
+Affiliation: Huawei Heisenberg Research Center (Munich)
+Fengyi Shen
+Affiliation: Technical University of Munich
+Mohammad Altillawi
+Affiliation: Huawei Heisenberg Research Center (Munich)
+Ziyuan Liu
+††thanks: ✉ : Corresponding author.
+Gitta Kutyniok
+Affiliation: Ludwig Maximilian University of Munich
+Affiliation: Munich Center for Machine Learning (MCML)
+Abstract
+Video diffusion models provide powerful real-world simulators for embodied AI but remain limited in controllability for robotic manipulation. Recent works on trajectory-conditioned video generation address this gap but often rely on 2D trajectories or single modality conditioning, which restricts their ability to produce controllable and consistent robotic demonstrations. We present Draw2Act, a depth-aware trajectory-conditioned video generation framework that extracts multiple orthogonal representations from the input trajectory, capturing depth, semantics, shape and motion, and injects them into the diffusion model. Moreover, we propose to jointly generate spatially aligned RGB and depth videos, leveraging cross-modality attention mechanisms and depth supervision to enhance the spatio-temporal consistency. Finally, we introduce a multimodal policy model conditioned on the generated RGB and depth sequences to regress the robot’s joint angles. Experiments on Bridge V2, Berkeley Autolab, and simulation benchmarks show that Draw2Act achieves superior visual fidelity and consistency while yielding higher manipulation success rates compared to existing baselines.
+Fig. 1: Capabilities of our proposed model, Draw2Act, which supports a variety of features, including changing the manipulated object, adjusting motion trajectories, and co-generating RGB and depth videos.
+I INTRODUCTION
+The growing interest in embodied intelligence has catalyzed extensive research on video-based learning methods for robotic arm training [1, 2, 3, 4, 5, 6, 7]. Recent frameworks such as Vid2Robot [8] have shown that policies can be learned directly from videos. However, collecting large-scale datasets with real robots is costly and often requires teleoperation or human supervision to ensure safe manipulation. Recently, video diffusion models [9] have shown an excellent ability to synthesize robotic demonstrations, thereby enriching training data and enabling the development of more capable video-based policy models [10, 11] and/or Vision-Language-Action models (VLAs) [12, 13].
+Conventional video generation models typically rely on natural language prompts as conditions [14, 15]. While effective for general-purpose video synthesis, language alone often lacks the precision needed to describe detailed robotic motions or manipulation trajectories. In robotic video generation, fine-grained controllability is crucial to ensure alignment with physical constraints and task requirements. Therefore, multimodal inputs such as sketches, object start/end points, or explicit motion trajectories are needed to guide the generation process and achieve more accurate and controllable video synthesis.
+Recent works such as Tora [16], DragAnything [17], and FreeTraj [18] explore 2D trajectory-conditioned video generation by either introducing motion encoders, conditioning on the VAE latents of displaced objects, or modifying the initial noise sampling. However, robotic arm motion is inherently defined in 3D space, making purely 2D guidance insufficient. Incorporating depth information can improve controllability and better handle occlusions and disocclusions in image space. Methods like LeviTor [19] take a step toward integrating 3D trajectory information, but when applied to robotic demonstrations, they often lack explicit action control, resulting in inconsistent interactions between the arm and objects. Achieving precise 3D trajectory control in the generated video while preserving object and interaction consistency thus remains an open challenge for current video generation models. It requires a more holistic approach that captures all relevant aspects of the trajectory.
+Contributions: To address these limitations, we propose Draw2Act, a novel framework that encodes multiple complementary trajectory representations inside a video diffusion model, enhancing its trajectory-following capabilities. Instead of relying one one trajectory representation like previous works, we fuse depth-encoded 3D trajectories, high-level semantic DINOv2 object features and pixel-coordinates augmented instruction prompts. Moreover, our model co-generates RGB and depth videos. Our insight is that adding multimodal generation capabilities to the model improves the video consistency through depth supervision. Finally, we propose a multimodal policy model conditioned on the generated video and depth sequence, enabling the regression of joint control commands of robotic arms. In summary, our contributions are:
+1.
+We propose a trajectory-conditioned video diffusion model that integrates complementary trajectory representations into the diffusion transformer (DiT), namely: depth-aware 3D trajectories, high-level semantic features, and coordinate augmented text captions.
+2.
+We introduce an object-centric feature control method, which extracts DINOv2 features of the manipulated object from the first frame and propagates them along the corresponding trajectory in subsequent frames. This encoding helps capture shape, semantics, and motion information, and is further injected inside the DiT.
+3.
+We co-generate depth sequences alongside RGB videos, using depth supervision to enforce constraints and improve the quality of the generated videos. Moreover, we propose a multimodal policy model (RGB + Depth videos) for robotic manipulation, enabling more consistent learning.
+4.
+Our experiments show that our framework produces better video quality and higher task success rates than previous trajectory-conditioned video methods, demonstrating its effectiveness for real-world robotic learning.
+II RELATED WORK
+II-A Video Diffusion for Robotics
+Video generation [20, 21, 22, 23, 24] has recently emerged as a promising tool for robotic manipulation, serving as a world model, simulator, and data augmentation source. Early studies used generated videos to predict future robot actions and states, enabling policy learning [1, 2]. Other works incorporate gestures, text instructions, or robot end-effector’s 3D trajectory-based control [25], which relies on precise motion data that is often difficult to obtain in practice. Large-scale synthetic datasets such as UniPi [9] and UniSim [26] have been proposed to support scalable robot learning, while model-based approaches like DreamerV3 [27] and DayDreamer [28] further combine latent world models with inverse dynamics to predict rewards and generate optimal actions. Despite these advances, many existing methods still face challenges in achieving fine-grained controllability.
+In contrast, our method uses object-level trajectories, which are easier to acquire and allow explicit control over both robot arms and objects, providing more precise and interpretable manipulation videos.
+II-B Trajectory Control in Video Generation
+Recent advances in controllable video generation have sought to improve motion precision while retaining the generative power of diffusion models. Early approaches employed optical flow or recurrent networks to encode object trajectories [16, 17], but achieved only coarse control. Subsequent methods introduced bounding-box representations (e.g., TrailBlazer [29]) and trajectory vector maps (e.g., MotionCtrl [30], DragNUWA [31]) for instance-level guidance, while entity-aware methods such as DragAnything exploited segmentation masks for higher-fidelity motion. To address the limitations of 2D control, approaches like 3DTrajMaster [32] and LeviTor [19] incorporated depth cues and 6-DoF pose sequences to enable more realistic object manipulation. Multi-object trajectory control has also been explored for better coordination in complex scenes.
+Both training-based and training-free paradigms have been investigated. Methods such as Tune-A-Video [33] and MotionDirector [34] leverage reference videos to generalize motion patterns, whereas training-free approaches like Peekaboo [35], TrailBlazer [29], and DragAnything [17] use attention modulation or explicit trajectory guidance during inference, reducing annotation costs. Yet both methods face challenges when applied to robot demonstrations, particularly in maintaining consistency during robot-object interactions.
+Building on these insights, our work trains a robotic arm video generation model with several explicit and implicit trajectories representations (depth, high-level semantics, corrdiantes) to achieve fine-grained controllable motion.
+III METHOD
+Fig. 1: Model Architecture. We extract several representations from the trajectory (DINOv2 object-level features, pixel coordinates augmented prompt and reference image with the depth-aware trajectory overlaid. DINOv2 features are injected into each block through DINOv2 fusion Layers. To enable multimodal output generation, we concatenate the reference frame, RGB frames, and depth frames in the time dimension, and process them with the same patch embedding module.
+This section introduces the key components and functionality of Draw2Act. As shown in Fig. 1, Draw2Act supports two output modalities, RGB and depth videos and incorporates three forms of control signals: depth-awared trajectories, object-level DINOv2 features and text prompt augmented with pixel coordinates. We first review our Task Formulation (Sec. III-A), followed by the details of our Representation Encoding pipeline (Sec. III-B) our Control Injection Module (Sec. III-C), and Multimodal Generation (Sec. III-D) and Multimodal Policy Model (Sec. III-E).
+III-A Task Formulation and Model Overview
+Task Formulation: Our goal is to synthesize a realistic manipulation video with N frames, V∈ℝN×3×H×W\textit{V}\in\mathbb{R}^{N\times 3\times H\times W}, given an initial frame I∈ℝ3×H×W\textit{I}\in\mathbb{R}^{3\times H\times W} containing task-relevant objects, a binary mask M∈ℝH×W\textit{M}\in\mathbb{R}^{H\times W} specifying the manipulated object, a user-defined textual prompt c, and an object trajectory sequence q={(xi,yi,di)}i=0N−1\textit{q}=\{(x_{i},y_{i},d_{i})\}_{i=0}^{N-1}, where x and y are pixel coordinates relative to the image origin and d represents the relative depth value at each frame i. The trajectory sequence q explicitly defines the manipulated object’s motion from a starting point (e.g. for picking) to a target location (e.g. for placing), providing direct control over the task.
+Model Overview: We design our model as a conditional multimodal Latent Diffusion Model (LDM). We encode different representations of the input trajectory, capturing different but complementary aspects of the video to be generated: depth, motion, object semantics and shape. Namely, we extract three representations: 𝒟={z0ref,yd​i​n​o,yc}\mathcal{D}=\{z_{0}^{\text{ref}},y_{dino},y_{c}\}, where:
+•
+z0refz_{0}^{\text{ref}} is the latent representation of the first video frame with the color-coded depth-aware trajectory.
+•
+yd​i​n​oy_{dino} represents the sequence of DINOv2 features of the manipulated object, propagated along its trajectory.
+•
+ycy_{c} is the text prompt augmented with detailed pixel-level positional information derived from the trajectory.
+To encode the videos into a latent space, we employ a pre-trained open-source 3D causal variational autoencoder (VAE) ℰ\mathcal{E}. For a video V={Ii}i=0N−1V=\{I_{i}\}_{i=0}^{N-1} of dimension ℝ3×N×H×W\mathbb{R}^{3\times N\times H\times W}, where IiI_{i} denotes it​hi^{th} image frame, NN represents the number of frames, and HH and WW are the height and width of each frames, the VAE outputs a latent feature zz of dimension ℝ16×n×h×w\mathbb{R}^{16\times n\times h\times w}, where hh and ww refer to the height and width in the latent space and nn represents the number of frames after the VAE’s temporal compression.
+We thus train the denoising network ϵθ​(⋅,t)\epsilon_{\theta}(\cdot,t), implemented as a DiT, to learn to progressively remove the added noise and reconstruct the video sequence given the set of input conditions. The training objective is:
+ℒdiffusion=𝔼z,𝒟,ϵ∼𝒩⁡(0,1),t​‖ϵ−ϵθ​(zt,𝒟,t)‖22\mathcal{L}_{\text{diffusion}}=\mathbb{E}_{z,\mathcal{D},\epsilon\sim\mathcal{N}(0,1),t}\left\|\epsilon-\epsilon_{\theta}(z_{t},\mathcal{D},t)\right\|_{2}^{2}
+III-B Encoding Trajectory Representations
+To obtain the trajectory of the manipulated object, we first identify the object name from the caption and extract its binary mask in each frame using Grounded-SAM[36] and TrackAnything [37] (see Fig. 2).
+Given the sequence of object masks M={Mi}i=0N−1M=\{M_{i}\}_{i=0}^{N-1}, we compute the center of each mask to derive pixel-relative 2D coordinates {(xi,yi)}i=0N−1\{(x_{i},y_{i})\}_{i=0}^{N-1} forming the 2D trajectory sequence. Next, we employ the depth estimation network Video Depth Anything [38] to predict relative depth video Vdepth={Iid​e​p​t​h}i=0N−1,Iid​e​p​t​h∈ℝ3×H×WV_{\text{depth}}=\{I_{i}^{depth}\}_{i=0}^{N-1},\quad I_{i}^{depth}\in\mathbb{R}^{3\times H\times W}, which matches the resolution and frame count of the original RGB video. Our approach does not require highly accurate metric depth measurements, simplifying user interaction during inference. Finally, we associate each 2D trajectory point with its corresponding depth value did_{i} extracted from the corresponding depth video:
+di=Iid​e​p​t​h​(xi,yi).d_{i}=I_{i}^{depth}(x_{i},y_{i}).
+By combining the 2D coordinates with estimated depth values, we construct depth-aware control trajectory sequences.
+q={(xi,yi,di)}i=0N−1.q=\{(x_{i},y_{i},d_{i})\}_{i=0}^{N-1}.
+Text Prompt. We provide a detailed description of the robotic arm task in the form of a textual prompt (e.g., “The robotic arm at blue point (xrobot,yrobot)(x_{\textrm{robot}},y_{\textrm{robot}}) moves to the object at red point (xobj,yobj)(x_{\textrm{obj}},y_{\textrm{obj}}), picks it up, and then moves to green point (xdes,ydes)(x_{\textrm{des}},y_{\textrm{des}})”), where all point coordinates are pixel-relative. The text prompt is encoded using the T5 model [39], producing a feature vector ycy_{c} that is incorporated into the denoising network ϵθ\epsilon_{\theta} through cross-attention. The caption provides a representation for the trajectory on a coarse level.
+Fig. 2: Left: Representation Encoding. We first extract object masks MM using Grounded-SAM-TrackAnything to obtain the 2D trajectory of the manipulated object and augment it with relative depth estimates. In parallel, we extract DINOv2 features from the object and align them to the trajectory coordinates. We augment the text prompt with the start and end positions. Right: utilize modal Policy Model to predict robot joint angles and gripper state
+Reference Image. We generate a reference image I0refI_{0}^{\textrm{ref}} in the following way: we draw the object’s start and end points as well as the trajectory line color-coded with the depth value on the first frame I0I_{0}. I0refI_{0}^{\textrm{ref}} is then encoded by a VAE to obtain latent feature representations z0ref∈ℝ16×1×h×wz_{0}^{\textrm{ref}}\in\mathbb{R}^{16\times 1\times h\times w}. The latent feature z0refz_{0}^{\textrm{ref}} is then concatenated time-wise with zz, and then fed into the denoising network ϵθ\epsilon_{\theta}. This reference-frame latent feature encodes depth and motion providing a conditioning signal that propagates to other frames through self-attention.
+DINOv2 Object Features. To provide object-centric semantic and motion information, we use a sequence of DINOv2 features as a key condition. First, we extract the manipulated object region from the initial frame I0I_{0} using its mask M0M_{0}. To maximize the retention of object features and minimize background influence, we crop this region using the bounding box size and extract DINOv2 features from it. The DINOv2 model outputs features from its last layer that are rich in high-dimensional semantic information, which is essential for accurate object modeling.
+We process the extracted object DINOv2 features on a blank background and resize them to match the latent space dimensions. This preserves object information while suppressing background noise. We then propagate these features along the object’s motion trajectory qq, placing them at their corresponding locations in each frame to create a feature map of the same size as the video latent. This representation encodes the object’s semantics, shape, and motion.
+Finally, we apply temporal interpolation to the DINOv2 features, compressing the time dimension to match that of the latent representation. The final feature has the same temporal and spatial dimensions as the latent space after the VAE process yd​i​n​o∈ℝ1024×n×h×w.y_{dino}\in\mathbb{R}^{1024\times n\times h\times w}.
+III-C Control Injection Module
+We design a DINOv2 patch embedding module that first performs spatio-temporal downsampling on the input yd​i​n​oy_{dino} to match the dimensions of the latents features after patch embedding yd​i​n​o∈ℝC×(n/2×h/2×w/2)y_{dino}\in\mathbb{R}^{C\times(n/2\times h/2\times w/2)}.
+Then, we inject the patchified DINOv2 features into the DiT backbone using a specialized Fusion Block. This module employs a gating mechanism to selectively modulate the DINOv2 features, followed by LayerNorm to stabilize the output. The modulated features are then residually integrated with the Transformer’s hidden states. This allows for the progressive fusion of the DINOv2 features into each DiT block while preserving the integrity of the original hidden state. The fusion process is defined by:
+h′=h+LayerNorm​(yd​i​n​o⊙G)⊙(yd​i​n​o⊙G)\quad h^{\prime}=h+\text{LayerNorm}(y_{dino}\odot G)\odot(y_{dino}\odot G)
+G=σ⁡(Wg​yd​i​n​o+bg)\quad G=\sigma(W_{g}y_{dino}+b_{g})
+where hh denotes the Transformer hidden states, σ\sigma is the Sigmoid activation function, ⊙\odot denotes element-wise multiplication, WgW_{g} and bgb_{g} are the learnable weights and biases of the gating mechanism, GG is the gating mask, and h′h^{\prime} is the fused output.
+III-D Multimodal Generation
+We incorporate the depth video, generated by Video Depth Anything, as an additional modality to leverage its rich spatial information (as illustrated in Fig. 1). By simultaneously generating both depth and RGB frames, the model is able to produce robust spatial information while preserving the scene’s contextual structure. During training, the model applies self-attention across both modalities, enabling it to jointly capture and leverage the complementary information from the RGB and depth video streams.
+To encode the depth information, we use the same VAE we use for the RGB frames. The two modalities are concatenated along the temporal dimension at the input, rather than along the channel dimension. In this setting, the input is effectively a single long sequence formed by concatenating the RGB and depth videos in time. This approach has the advantage of avoiding the need for additional embedding layers and separate convolution projection layers to predict independent depth noise, which reduces training complexity. Consequently, the final denoiser is formulated as:
+Dθ((z∥zdepth);σ,{z0r​e​f,yd​i​n​o,yc}).D_{\theta}\big((z\|\,z_{\textrm{depth}});\sigma,\{z_{0}^{ref},y_{dino},y_{c}\}\big).
+Dataset
+Method
+Vbench Evaluation
+Trajectory Deviation
+Task Evaluation
+Mot.Cons.↑\uparrow
+Bg.Cons.↑\uparrow
+Subj.Cons.↑\uparrow
+Tem.Fli.↑\uparrow
+Object Traj. Error ↓\downarrow
+Success Rate(%)↑\uparrow
+Bridge V2
+LeviTor
+0.9712
+0.9289
+0.9272
+0.9817
+46.52
+N/A
+Tora
+0.9875
+0.9507
+0.9346
+0.9821
+35.67
+N/A
+MotionCtrl
+0.9792
+0.9471
+0.9317
+0.9811
+38.24
+N/A
+DragAnything
+0.9810
+0.9442
+0.9289
+0.9832
+37.11
+N/A
+Ours
+0.9891
+0.9512
+0.9383
+0.9849
+25.30
+N/A
+Berkeley UR5
+LeviTor
+0.9803
+0.9436
+0.9325
+0.9761
+47.29
+N/A
+Tora
+0.9818
+0.9502
+0.9410
+0.9833
+35.73
+N/A
+MotionCtrl
+0.9844
+0.9472
+0.9391
+0.9761
+37.91
+N/A
+DragAnything
+0.9827
+0.9488
+0.9402
+0.9761
+39.76
+N/A
+Ours
+0.9845
+0.9509
+0.9417
+0.9833
+22.37
+N/A
+Simulator
+LeviTor
+0.9711
+0.9394
+0.9381
+0.9819
+33.52
+0.0
+Tora
+0.9844
+0.9441
+0.9452
+0.9803
+35.44
+36.8
+MotionCtrl
+0.9832
+0.9387
+0.9392
+0.9813
+29.83
+29.6
+DragAnything
+0.9811
+0.9424
+0.9433
+0.9811
+30.27
+31.2
+Ours
+0.9865
+0.9473
+0.9495
+0.9821
+19.88
+65.2
+TABLE I: Main comparison of trajectory-conditioned video generation models. Bold numbers indicate the best performance.
+Dataset
+Method
+Vbench Evaluation
+Depth Deviation
+Trajectory Deviation
+Mot.Smth..↑\uparrow
+Bg.Cons.↑\uparrow
+Subj.Cons.↑\uparrow
+Tem.Fli.↑\uparrow
+LPIPS ↓\downarrow
+SSIM ↑\uparrow
+PSNR ↑\uparrow
+FVD↓\downarrow
+Object Traj. Error ↓\downarrow
+Bridge V2
+first frame (RGB)
+0.9777
+0.9183
+0.9155
+0.9817
+N/A
+N/A
+N/A
+N/A
+39.88
+first frame (RGB and Depth)
+0.9813
+0.9202
+0.9164
+0.9821
+0.3480
+0.7022
+15.33
+222.7
+45.27
+point frame
+0.9892
+0.9221
+0.9268
+0.9849
+0.3449
+0.6822
+15.12
+196.6
+36.41
+2D traj. frame
+0.9864
+0.9369
+0.9373
+0.9804
+0.3485
+0.6643
+14.98
+181.8
+29.67
+3D(depth) traj. frame
+0.9887
+0.9509
+0.9377
+0.9845
+0.3199
+0.7305
+15.86
+169.4
+26.81
+3D(depth) traj.&Dino
+0.9891
+0.9512
+0.9383
+0.9849
+0.3152
+0.7326
+15.91
+177.1
+25.30
+Simulator
+first frame (RGB)
+0.9832
+0.9018
+0.9082
+0.9818
+N/A
+N/A
+N/A
+N/A
+61.32
+first frame (RGB and Depth)
+0.9854
+0.9125
+0.9091
+0.9820
+0.3972
+0.4888
+7.230
+174.6
+69.17
+point frame
+0.9855
+0.9226
+0.9130
+0.9816
+0.3959
+0.4906
+7.331
+163.05
+26.83
+2D traj. frame
+0.9852
+0.9253
+0.9317
+0.9814
+0.3889
+0.4920
+7.329
+164.39
+22.17
+3D(depth) traj. frame
+0.9851
+0.9357
+0.9396
+0.9811
+0.3889
+0.4981
+7.350
+159.45
+21.39
+3D(depth) traj.&Dino
+0.9865
+0.9473
+0.9495
+0.9821
+0.3886
+0.4981
+7.347
+158.44
+19.88
+TABLE II: Ablation study on different different types of input condition.
+III-E Multimodal Policy Model
+We propose an architecture see right part of Fig. 2 to estimate robot joint states from RGB and depth videos. RGB and depth videos are first encoded using VAE to obtain latent representations, which are then processed separately through their respective patch embedding. Each latent feature is first processed through a spatial transformer and then a temporal transformer to capture spatial and temporal dependencies. The two features then interact through a cross-attention block, exchanging information, and are finally summed before being decoded through a ResNet-based decoder to predict the robot’s gripper state and joint angles.
+IV EXPERIMENTS AND RESULTS
+To thoroughly evaluate the effectiveness of fine-grained control through trajectories and DINOv2 features, we conducted extensive experiments on multiple datasets and diffusion base model. Sec. IV-A details the experimental setup, and Sec. IV-B presents the results and comparative analysis, then we do the ablation study in Sec. IV-C
+IV-A Experimental setup
+Datasets:
+We utilize four robotic arm datasets, including two publicly available datasets: BridgeDataV2(WidowX Robot)[40] and Berkeley Autolab(UR5)[41]. The third dataset was generated in the MuJoCo simulator with a Franka Panda robotic arm. In total, we curated approximately 50.6K videos. All datasets were preprocessed following the procedure outlined in the Method Sec. 1.
+Baseline Models:
+To evaluate the effectiveness of our method, we compare it against several state-of-the-art trajectory-controlled video generation approaches: LeviTor [19], Tora [16], MotionCtrl [30], DragAnything [17].
+Evaluation:
+We evaluate our approach on a total of 300 test samples, consisting of 100 samples from each dataset. The evaluation set covers diverse environments, robotic arms, manipulation instructions, and object types. Our evaluation is based on three criteria:
+1.
+Video Quality: We use the following quantitative
+metrics for automatic evaluation: Motion Smoothness(Mot. Smth.), I2V Background consistency (Bg. Cons.), I2V Subject Consistency(Subj. Cons), Temporal flickering (Tem. Fli.). The metrics are calculated using VBench-2.0[42] to assess the overall quality of the videos.
+2.
+Trajectory Accuracy: We measure object trajectory fidelity by computing the Trajectory Error (Object Traj. Error), defined as the mean L1 distance between the input trajectories and those extracted from generated videos.
+3.
+Task Success Rate: While not the focus of our work, we measure the efficiency of the multimodal policy model compared to the RGB only policy and the existing baselines. The RGB only policy model is used to evaluate task success rates for baselines on simulated datasets, as they do not generate depth videos. Furthermore, we compare task success rates when regressing trajectories from our generated videos using both RGB and depth versus only RGB.
+4.
+Depth Video Quality:We report LPIPS, SSIM, PSNR and FVD by comparing our generated depth videos with depth maps inferred from the generated RGB videos using Video Depth Anything.
+Implementation details: Our conditional video diffusion model is implemented based on the pre-trained CogVideoX-Fun-5B architecture [43]. We use a 69×320×32069\times 320\times 320 resolution video for both training and inference. The model is trained with the AdamW optimizer on 8 NVIDIA A800 GPUs for approximately 3 days, over a total of 50K training steps.
+Fig. 3: Qualitative comparison of trajectory-conditioned video generation approaches.
+IV-B Qualitative and Quantitative Evaluation
+Quantitative evaluation:
+Our model outperforms all baselines across all evaluation metrics, including video quality, trajectory accuracy, and task success rate on the simulation dataset(see Tab. I). LeviTor, due to the lack of prompt-based control, fails to drive interactions between the robot arm and objects. Other methods can complete the tasks, but deformations occurring during object–robot interactions degrade video quality, resulting in low success rates.
+Qualitative evaluation: As shown in Fig. 3, our model produces the best visual quality among all methods. Competing approaches often struggle to move objects correctly along the intended trajectories and exhibit issues such as object disappearance, geometric distortions, or inconsistent appearances across frames. For example, in the first task of moving sushi, none of the baselines are able to follow the trajectory and move the object correctly. In the second task, while some models succeed in following the trajectory, the toy suffer from noticeable deformations. In the third task, MotionCtrl generates videos in which the bottle undergoes severe distortions. In the simulator task, TORA results in object disappearance, whereas DragAnything places the object in an incorrect location. In contrast, our method reliably follows the given trajectories while preserving object geometry, resulting in more coherent and realistic manipulation videos.
+Policy Model
+Condition
+Success Rate(%)↑\uparrow
+RGB
+First Frame RGB
+15.4
+RGB & Depth
+First Frame Multimodal
+21.0
+Point Frame
+35.6
+2D Trajectory Image
+52.4
+3D Trajectory Image
+61.8
+3D Trajectory w/ DINOv2
+65.2
+TABLE III: Ablation study on different types of input condition’s task success rate.
+IV-C Ablation Study
+To demonstrate the novel contributions and design choices of our method, we conduct ablation studies using different types of input conditions to the DiT: First Frame RGB (without trajectory or point information, vanilla I2V), First Frame Multimodal (I2V with both RGB and depth videos), Point Image (object start and end points), 2D Trajectory Image (adding a 2D path on the point image), 3D Trajectory Image (adding depth information), and 3D Trajectory with DINOv2 features (combining depth trajectory and DINOv2 features).
+From Tab. II, we can see that co-generating RGB and depth videos can help improve video quality. Moreover, using trajectory reference images further enhances video quality. Finally, depth-aware trajectories yield the best visual results and produce depth videos that are closer to those inferred by Video Depth Anything, highlighting the importance of depth information for fidelity.
+We can see from Fig. 4,
+inputs based on the first frame or points provide coarse control, making task completion difficult. For example, when executing the first task, conditioning on the first frame causes the robot arm to mistakenly manipulate the yellow cloth instead of the can, and conditioning on the point image also results in the object failing to move as expected. Similarly, As shown in Fig. 5, we observe that using the first frame does not move the bowl to the designated position, while using the point frame leads to severe deformation of both the robot arm and the object. As shown in Fig. 4, while 2D and depth trajectories improve control precision, they still suffer from object inconsistency, such as appearance changes in the can and varying the shape of the bowl. In contrast, our final method—combining depth trajectories with DINOv2 features—not only follows the intended trajectories but also preserves object consistency, thereby achieving best video quality and trajectory accuracy. Task success rates are reported in Tab. III, showing that using RGB and depth videos for trajectory regression outperforms using RGB only. Furthermore, the 3D trajectory with DINOv2 features achieves the highest video quality, and the highest task success rate.
+Fig. 4: Qualitative Ablation study against different control approaches on the Bridge dataset
+Fig. 5: Qualitative Ablation study against different control approaches on the Simulation dataset
+V CONCLUSIONS
+We propose Draw2Act, a depth-aware trajectory-conditioned video generation framework for robotic manipulation. Our approach advances three fronts: (1) depth-aware 3D trajectories enable precise control of both robot arms and manipulated objects; (2) object-centric DINOv2 features enhance geometric and motion consistency, avoiding trajectory drift, object disappearance, and distortion observed in baselines; (3) RGB and depth videos co-generation improves visual quality and provides multimodal data that boosts downstream policy performance, as confirmed by ablation studies. Together, these contributions yield more accurate, coherent, and controllable robotic manipulation videos, validated across open-source benchmarks and simulator datasets.
+While promising, challenges remain. Our model does not support long-horizon controllability. Moreover, we currently support the controllability of one object only in the scene. Future works can address generation conditioned on multiple trajectories in parallel or sequentially to enable multi-object manipulation.
+References
+[1]
+Y. Liu, A. Gupta, P. Abbeel, and S. Levine (2018)
+Imitation from observation: learning to imitate behaviors from raw video via context translation.
+In 2018 IEEE international conference on robotics and automation (ICRA),
+pp. 1118–1125.
+Cited by: §I,
+§II-A.
+[2]
+H. Xiong, Q. Li, Y. Chen, H. Bharadhwaj, S. Sinha, and A. Garg (2021)
+Learning by watching: physical imitation of manipulation skills from human videos.
+In 2021 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS),
+pp. 7827–7834.
+Cited by: §I,
+§II-A.
+[3]
+L. Smith, N. Dhawan, M. Zhang, P. Abbeel, and S. Levine (2019)
+Avid: learning multi-stage tasks via pixel-level translation of human videos.
+arXiv preprint arXiv:1912.04443.
+Cited by: §I.
+[4]
+P. Sharma, D. Pathak, and A. Gupta (2019)
+Third-person visual imitation learning via decoupled hierarchical controller.
+In NeurIPS,
+Cited by: §I.
+[5]
+K. Schmeckpeper, O. Rybkin, K. Daniilidis, S. Levine, and C. Finn (2020)
+Reinforcement learning with videos: combining offline observations with interaction.
+Conference on Robot Learning.
+Cited by: §I.
+[6]
+M. Xu, Z. Xu, C. Chi, M. Veloso, and S. Song (2023)
+Xskill: cross embodiment skill discovery.
+In Conference on Robot Learning,
+pp. 3536–3555.
+Cited by: §I.
+[7]
+L. Yang, Y. Bai, G. Eskandar, F. Shen, M. Altillawi, D. Chen, S. Majumder, Z. Liu, G. Kutyniok, and A. Valada (2025)
+RoboEnvision: a long-horizon video generation model for multi-task robot manipulation.
+arXiv preprint arXiv:2506.22007.
+Cited by: §I.
+[8]
+V. Jain, M. Attarian, N. J. Joshi, Wahid, et al. (2024)
+Vid2Robot: End-to-end Video-conditioned Policy Learning with Cross-Attention Transformers.
+In Proceedings of Robotics: Science and Systems,
+Delft, Netherlands.
+Cited by: §I.
+[9]
+Y. Du, M. Yang, B. Dai, H. Dai, O. Nachum, J. B. Tenenbaum, D. Schuurmans, and P. Abbeel (2023)
+Learning universal policies via text-guided video generation.
+arXiv e-prints, pp. arXiv–2302.
+Cited by: §I,
+§II-A.
+[10]
+C. Chi, S. Feng, Y. Du, Z. Xu, E. Cousineau, B. Burchfiel, and S. Song (2023)
+Diffusion policy: visuomotor policy learning via action diffusion.
+In Proceedings of Robotics: Science and Systems (RSS),
+Cited by: §I.
+[11]
+T. Z. Zhao, V. Kumar, S. Levine, and C. Finn (2023)
+Learning fine-grained bimanual manipulation with low-cost hardware.
+arXiv preprint arXiv:2304.13705.
+Cited by: §I.
+[12]
+M. J. Kim, K. Pertsch, S. Karamcheti, T. Xiao, et al. (2024)
+OpenVLA: an open-source vision-language-action model.
+arXiv preprint arXiv:2406.09246.
+Cited by: §I.
+[13]
+Black, Kevin, Brown, Noah, Driess, Danny, Esmail, et al. (2024)
+P​i0Pi_{0}: A vision-language-action flow model for general robot control.
+arXiv preprint arXiv:2410.24164.
+Cited by: §I.
+[14]
+X. Peng, Z. Zheng, C. Shen, et al. (2025)
+Open-sora 2.0: training a commercial-level video generation model in 200k.
+arXiv preprint arXiv:2503.09642.
+Cited by: §I.
+[15]
+T. Wan, A. Wang, B. Ai, B. Wen, et al. (2025)
+Wan: open and advanced large-scale video generative models.
+arXiv preprint arXiv:2503.20314.
+Cited by: §I.
+[16]
+Z. Zhang, J. Liao, M. Li, Z. Dai, B. Qiu, S. Zhu, L. Qin, and W. Wang (2025)
+Tora: trajectory-oriented diffusion transformer for video generation.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 2063–2073.
+Cited by: §I,
+§II-B,
+§IV-A.
+[17]
+W. Wu, Z. Li, Y. Gu, R. Zhao, Y. He, D. J. Zhang, M. Z. Shou, Y. Li, and D. Z. Tingting Gao (2024)
+DragAnything: motion control for anything using entity representation.
+External Links: 2403.07420
+Cited by: §I,
+§II-B,
+§II-B,
+§IV-A.
+[18]
+H. Qiu, Z. Chen, Z. Wang, Y. He, M. Xia, and Z. Liu (2024)
+FreeTraj: tuning-free trajectory control in video diffusion models.
+External Links: 2406.16863
+Cited by: §I.
+[19]
+H. Wang, H. Ouyang, Q. Wang, W. Wang, K. L. Cheng, Q. Chen, Y. Shen, and L. Wang (2024)
+LeviTor: 3d trajectory oriented image-to-video synthesis.
+arXiv preprint arXiv:2412.15214.
+External Links: 2412.15214
+Cited by: §I,
+§II-B,
+§IV-A.
+[20]
+A. Blattmann, R. Rombach, H. Ling, T. Dockhorn, S. W. Kim, S. Fidler, and K. Kreis (2023)
+Align your latents: high-resolution video synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 22563–22575.
+Cited by: §II-A.
+[21]
+J. Ho, W. Chan, C. Saharia, J. Whang, R. Gao, A. Gritsenko, D. P. Kingma, B. Poole, M. Norouzi, D. J. Fleet, et al. (2022)
+Imagen video: high definition video generation with diffusion models.
+arXiv preprint arXiv:2210.02303.
+Cited by: §II-A.
+[22]
+H. Chen, Y. Zhang, X. Cun, M. Xia, X. Wang, C. Weng, and Y. Shan (2024)
+Videocrafter2: overcoming data limitations for high-quality video diffusion models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 7310–7320.
+Cited by: §II-A.
+[23]
+Z. Yang, J. Teng, W. Zheng, M. Ding, S. Huang, J. Xu, Y. Yang, W. Hong, X. Zhang, G. Feng, et al. (2024)
+CogVideoX: text-to-video diffusion models with an expert transformer.
+arXiv preprint arXiv:2408.06072.
+Cited by: §II-A.
+[24]
+A. Blattmann, T. Dockhorn, S. Kulal, D. Mendelevitch, M. Kilian, D. Lorenz, Y. Levi, Z. English, V. Voleti, A. Letts, et al. (2023)
+Stable video diffusion: scaling latent video diffusion models to large datasets.
+arXiv preprint arXiv:2311.15127.
+Cited by: §II-A.
+[25]
+F. Zhu, H. Wu, S. Guo, Y. Liu, C. Cheang, and T. Kong (2024)
+Irasim: learning interactive real-robot action simulators.
+arXiv preprint arXiv:2406.14540.
+Cited by: §II-A.
+[26]
+M. Yang, Y. Du, K. Ghasemipour, J. Tompson, D. Schuurmans, and P. Abbeel (2023)
+Learning interactive real-world simulators.
+arXiv preprint arXiv:2310.06114.
+Cited by: §II-A.
+[27]
+D. Hafner, J. Pasukonis, J. Ba, and T. Lillicrap (2023)
+Mastering diverse domains through world models.
+arXiv preprint arXiv:2301.04104.
+Cited by: §II-A.
+[28]
+P. Wu, A. Escontrela, D. Hafner, P. Abbeel, and K. Goldberg (2023)
+Daydreamer: world models for physical robot learning.
+In Conference on robot learning,
+pp. 2226–2240.
+Cited by: §II-A.
+[29]
+L. D. English, S. Humble, and V. E. Barnes (2010)
+Trailblazers.
+Teaching children mathematics 16 (7), pp. 402–409.
+Cited by: §II-B,
+§II-B.
+[30]
+Z. Wang, Z. Yuan, X. Wang, Y. Li, T. Chen, M. Xia, P. Luo, and Y. Shan (2024)
+Motionctrl: a unified and flexible motion controller for video generation.
+In ACM SIGGRAPH 2024 Conference Papers,
+pp. 1–11.
+Cited by: §II-B,
+§IV-A.
+[31]
+S. Yin, C. Wu, J. Liang, J. Shi, H. Li, G. Ming, and N. Duan (2023)
+DragNUWA: fine-grained control in video generation by integrating text.
+Image, and Trajectory.
+Cited by: §II-B.
+[32]
+X. Fu, X. Liu, X. Wang, S. Peng, M. Xia, X. Shi, Z. Yuan, P. Wan, D. Zhang, and D. Lin (2024)
+3dtrajmaster: mastering 3d trajectory for multi-entity motion in video generation.
+arXiv preprint arXiv:2412.07759.
+Cited by: §II-B.
+[33]
+J. Z. Wu, Y. Ge, X. Wang, S. W. Lei, Y. Gu, Y. Shi, W. Hsu, Y. Shan, X. Qie, and M. Z. Shou (2023)
+Tune-a-video: one-shot tuning of image diffusion models for text-to-video generation.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 7623–7633.
+Cited by: §II-B.
+[34]
+R. Zhao, Y. Gu, J. Z. Wu, D. J. Zhang, J. Liu, W. Wu, J. Keppo, and M. Z. Shou (2024)
+Motiondirector: motion customization of text-to-video diffusion models.
+In European Conference on Computer Vision,
+pp. 273–290.
+Cited by: §II-B.
+[35]
+H. Wu, Ö. Alay, A. Brunstrom, S. Ferlin, and G. Caso (2020)
+Peekaboo: learning-based multipath scheduling for dynamic heterogeneous environments.
+IEEE Journal on Selected Areas in Communications 38 (10), pp. 2295–2310.
+Cited by: §II-B.
+[36]
+T. Ren, S. Liu, A. Zeng, J. Lin, K. Li, H. Cao, J. Chen, X. Huang, Y. Chen, F. Yan, et al. (2024)
+Grounded sam: assembling open-world models for diverse visual tasks.
+arXiv preprint arXiv:2401.14159.
+Cited by: §III-B.
+[37]
+J. Yang, M. Gao, Z. Li, S. Gao, F. Wang, and F. Zheng (2023)
+Track anything: segment anything meets videos.
+External Links: 2304.11968
+Cited by: §III-B.
+[38]
+S. Chen, H. Guo, S. Zhu, F. Zhang, Z. Huang, J. Feng, and B. Kang (2025)
+Video depth anything: consistent depth estimation for super-long videos.
+arXiv:2501.12375.
+Cited by: §III-B.
+[39]
+C. Raffel, N. Shazeer, A. Roberts, K. Lee, S. Narang, M. Matena, Y. Zhou, W. Li, and P. J. Liu (2020)
+Exploring the limits of transfer learning with a unified text-to-text transformer.
+Journal of machine learning research 21 (140), pp. 1–67.
+Cited by: §III-B.
+[40]
+H. Walke, K. Black, A. Lee, M. J. Kim, M. Du, C. Zheng, T. Zhao, P. Hansen-Estruch, Q. Vuong, A. He, V. Myers, K. Fang, C. Finn, and S. Levine (2023)
+BridgeData v2: a dataset for robot learning at scale.
+In Conference on Robot Learning (CoRL),
+Cited by: §IV-A.
+[41]
+L. Y. Chen, S. Adebola, and K. Goldberg
+Berkeley UR5 demonstration dataset.
+Cited by: §IV-A.
+[42]
+Z. Huang, F. Zhang, X. Xu, Y. He, J. Yu, Z. Dong, Q. Ma, N. Chanpaisit, C. Si, Y. Jiang, Y. Wang, X. Chen, Y. Chen, L. Wang, D. Lin, Y. Qiao, and Z. Liu (2024)
+VBench++: comprehensive and versatile benchmark suite for video generative models.
+arXiv preprint arXiv:2411.13503.
+Cited by: item 1.
+[43]
+Z. Yang, J. Teng, W. Zheng, M. Ding, S. Huang, J. Xu, Y. Yang, W. Hong, X. Zhang, G. Feng, et al. (2024)
+CogVideoX: text-to-video diffusion models with an expert transformer.
+arXiv preprint arXiv:2408.06072.
+Cited by: §IV-A.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

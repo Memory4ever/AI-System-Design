@@ -1,0 +1,902 @@
+MobileWorldBench: Towards Semantic World Modeling For Mobile Agents
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Works
+2.1 World Modeling
+2.2 Mobile Agents
+2.3 GUI Datasets & Benchmarks
+3 Method
+3.1 Semantic GUI World Modeling
+3.2 MobileWorldBench
+3.2.1 Task Definitions
+3.2.2 Data Generation and Filtering Pipeline
+3.2.3 Coverage of Tasks, Apps, and Actions.
+3.3 MobileWorld
+4 Experiments
+4.1 Main Results on MobileWorldBench
+4.2 Online Evaluation on AndroidWorld.
+4.3 Human Evaluation.
+5 Conclusion and Future Works.
+6 Acknowledgement
+References
+7 Additional Technical Details
+7.1 Dataset Statistics
+7.2 Data Pipeline
+7.2.1 VLM Annotation
+7.2.2 VLM Filtering
+7.2.3 Human Filtering
+8 Additional Experiment Details and Results
+8.1 Training Setup
+8.2 Evaluation Setup
+8.2.1 Model Choice and Sampling Parameters
+8.2.2 Automatic VLM Evaluation
+8.2.3 Human Evaluation
+8.2.4 AndroidWorld
+8.3 Additional Results
+8.3.1 More Qualitative Examples.
+8.3.2 Model-Scaling
+8.3.3 Combining Semantic World Models to Pixel-Space World Models
+9 Reproducibility Statements
+10 Additional Discussion with Related Works.
+License: CC BY 4.0
+arXiv:2512.14014v1 [cs.AI] 16 Dec 2025
+MobileWorldBench: Towards Semantic World Modeling For Mobile Agents
+Shufan Li
+Konstantinos Kallidromitis
+Akash Gokul
+Yusuke Kato
+Affiliation: Panasonic AI Research
+Kazuki Kozuka
+Affiliation: Panasonic AI Research
+Aditya Grover
+Affiliation: UCLA
+Affiliation: Salesforce AI Research *Equal Contribution Correspondence to jacklishufan@cs.ucla.edu
+Abstract
+World models have shown great utility in improving the task performance of embodied agents. While prior work largely focuses on pixel-space world models, these approaches face practical limitations in GUI settings, where predicting complex visual elements in future states is often difficult. In this work, we explore an alternative formulation of world modeling for GUI agents, where state transitions are described in natural language rather than predicting raw pixels. First, we introduce MobileWorldBench, a benchmark that evaluates the ability of vision-language models (VLMs) to function as world models for mobile GUI agents. Second, we release MobileWorld, a large-scale dataset consisting of 1.4M samples, that significantly improves the world modeling capabilities of VLMs. Finally, we propose a novel framework that integrates VLM world models into the planning framework of mobile agents, demonstrating that semantic world models can directly benefit mobile agents by improving task success rates. The code and dataset is available at https://github.com/jacklishufan/MobileWorld
+1 Introduction
+Figure 1: Model Performance on MobileWorldBench. We introduce MobileWorldBench, a world modeling benchmark that tests vision language models’ (VLMs) capability to serve as world models for mobile agents. We also introduce MobileWorld, a 1.4M dataset that can be used to improve VLM’s world modeling capability. Starting with Qwen3-VL-8B-Instruct as the base model (“Base”), finetuning on MobileWorld leads to considerable performance gain (“+SFT”) on the next-state-generation task.
+World models are capable of predicting future states of a system given current observations, making them particularly useful in a wide range of applications such as robotics, physical simulations, video games, and autonomous driving [32, 49, 18, 19, 52]. The most common approach for world modeling is action-conditioned causal video modeling [10, 18, 7], where a neural network is employed to predict pixels in future video frames based on current and past frames, and action inputs. The predictions of these video world models can be naturally integrated into model-based policies, which have demonstrated strong utility both in real-world tasks and in simulated environments [36, 10].
+Figure 2: Advantages of Semantic World Modeling. Pixel-space world modeling is particularly challenging as the model needs to identify changes, come up with the correct app content, and render them accurately. By contrast, Semantic World Modeling only focuses on abstracting relevant changes in GUI semantics, while being useful for decision-making. In the example shown, the frontier visual generative model GPT Image 1 struggles to accurately render GUI states, while frontier VLMs (GPT-4o [22]) can accurately describe the expected GUI changes in text.
+Despite their success in many domains, world models for graphical user interface (GUI) agents remain under-explored. A key challenge in applying naive next-frame prediction to GUI world modeling lies in the intrinsic complexity of the pixel-level prediction task. Let’s use a news app, e.g. the New York Times app, as an example (Fig. 2). Suppose a user is browsing a list of news articles, and will perform the action “scroll to the top”. To predict the next state, a pixel-space world model needs to: 1) Understand the high-level semantics of the action, namely that the scroll action will likely result in additional articles showing up, while keeping the majority of the UI layout unchanged (e.g. bottom navigation bar, top tabs, subscribe button), 2) Predict the visual layout of the future page: e.g. Does the new app present thumbnails and abstracts? Or does it only show headlines?, 3) Predict the exact content, which involves generating plausible news, 4) Render all texts and icons based on the predicted content and layout.
+Even if a world model masters all four capabilities, it remains highly unlikely that the predicted next state will be visually similar to the actual next state, since it is improbable that the predicted news is the same as the real news at the given time. Similarly, it is also hard to predict if new articles include thumbnails, short summaries, or are just titles. In general, 2), 3), and 4) are exceptionally hard tasks that are challenging for state-of-the-art visual generative models. Moreover, these details are typically not essential for model-based policies. For instance, if an agent wants to perform a different action such as “subscribe” or “navigate to view sports news”, rendering the exact content of new articles that will show up is unnecessary.
+Rather than relying on high-dimensional pixel-level predictions, we hypothesize that GUI agents can achieve far more efficient and generalizable world modeling by representing state changes as structured, semantically meaningful textual representations. Notably, traces of this idea appear in the chain-of-thought behavior of top-performing large language models (LLMs), which often verbalize predictions about future states in their reasoning. Our contribution is to formalize this phenomenon as an explicit modeling framework, treating textual state descriptions as world models. In doing so, we transform what was previously a by-product of reasoning into a principled mechanism for planning and control. Concretely, this work introduces three key contributions to facilitate the paradigm of semantic world modeling for mobile agents:
+First, we propose MobileWorldBench, a comprehensive benchmark that explicitly evaluates VLMs’ world modeling capabilities. Unlike existing GUI understanding and grounding tasks, which focus on interpreting elements on the current screen, MobileWorldBench evaluates VLMs’ ability to predict future states from the current screen and a given user action. Notably, MobileWorldBench involves two tasks: Next-State-Generation and Next-State-QA. In the Next-State-Generation task, the model produces free-form text describing predicted state transitions, which are then evaluated by a VLM judge that compares the description with the ground-truth screenshots of the next state. In Next-State-QA, the model answers a series of yes-no questions about future states, and its performance is quantified using an accuracy metric that directly measures world modeling ability.
+Second, to facilitate the training of semantic world models for GUI agents, we curate MobileWorld, a large-scale world modeling dataset consisting of the triplets: current state, user action, and future state. Future states are represented in three forms: pixels of screenshots, QA pairs, and natural language descriptions of state transitions. We construct MobileWorld by sourcing existing trajectory data and leveraging advanced VLMs to generate QA pairs and annotate state transitions using ground-truth next states.
+Finally, we analyze the effectiveness of semantic world models by finetuning an open-source VLM using MobileWorld. Experimental results show that mobile agents that use semantic world models perform better on the AndroidWorld [35] benchmark (+7.4%+7.4\% increase in success rate).
+2 Related Works
+2.1 World Modeling
+The predominant approach to world modelling is to generate future observations at the pixel level. This includes models that simulate GUI screens for desktops (NeuralOS [37]), predict video game scenes (MineWorld [19]), or generate controllable egocentric videos (GEM [20], Cosmos [18], Genie [7]). These pixel-level approaches, while high-fidelity, are computationally intensive. Other methods improve efficiency by predicting in latent space rather than reconstructing pixels. Models like V-JEPA [5, 3] learn by predicting features of future video, enabling downstream tasks and latent-space planning. Recent approaches have moved beyond pixels to high-level semantics. This is seen in SWM [6], which reframes world modeling as a VQA problem to predict textual descriptions of future states. Similarly, WMA [8] improves planning by predicting natural language descriptions of state differences in web navigation. The most relevant work in this space is ViMo (ViMo [30]), which uses diffusion models to generate pixel predictions of future screen in mobile apps. Unlike these works, we posit that pixel-level prediction is unnecessarily challenging and not essential for decision-making. We provide more detailed discussions about our contribution in relation to these works in the Appendix.
+2.2 Mobile Agents
+Building agents capable of operating mobile devices has gained considerable interest in recent years. Early works like DroidBot-GPT [44] and AutoDroid [43] used structural data such as UI trees to represent mobile interfaces and leveraged LLMs for decision-making. More recent multimodal agents operate directly from visual inputs, using VLMs to interpret screenshots (e.g. AppAgent [50]). For decision-making, a dominant paradigm is to use pre-trained VLMs in a zero-shot or few-shot manner. Works like Mobile-Agent-v2 [42] and AppAgent v2 [27] introduce additional constructs, such as memory or role-based decomposition, for improved performance. For training based approaches, several works build specialized architectures for enhanced GUI perception and grounding (e.g. CogAgent [21], CoCo-Agent [31], SeeClick [12]). Other works employ supervised finetuning (SFT) (e.g. GUI Odyssey [29]) or reinforcement learning (RL) (e.g. DigiRL [4], AutoGLM [28]) to improve navigation and decision-making capabilities. To select an action, these models typically choose from a list of labeled UI elements as the target (e.g., DroidBot-GPT [44]), or directly predict the exact pixel coordinates for an action (e.g. Mobile-Agent-v2 [42], AppAgent v2 [27]). Most of these agents operate in a reactive loop, with cyclic observation-reason-action-observation processes.
+2.3 GUI Datasets & Benchmarks
+There are many GUI-focused datasets and benchmarks. Rico [16] collected static mobile GUI screens, while Screen2Words [41] provides single-screen text summaries. AITW (Android in the Wild) [35] introduced a large-scale dataset of human demonstration trajectories on real Android devices. GUICourse [11] introduced a series of datasets to progressively enhance an agent’s core OCR, grounding, and GUI knowledge.
+Among existing GUI benchmarks, Mind2Web [17], WebArena [53] and Mmina [39] evaluate web agents on a wide range of tasks. Spotlight [25] and Ferret-UI [48] test visual grounding and understanding on mobile UIs. OmniACT [24] introduced a benchmark for generating executable scripts across desktop and web applications. AgentStudio [51] consolidates existing benchmarks to better evaluate agents’ abilities in GUI grounding, learning, and success detection. OSWorld [45] and AndroidWorld [34] offer online evaluations in real-world environment across Ubuntu, Windows, macOS, and Android. GUI-World [9] provides a rich benchmark based on video recordings of human demonstrations. Unlike existing datasets and benchmarks that focus either on decision-making or understanding observed GUI states, MobileWorld and MobileWorldBench exclusively focus on the ability to predict future states given current observations and user actions.
+3 Method
+Figure 3: The Semantic World Model Paradigm. (Top): we factorize the classic pixel world models into two components. We call the first component the semantic world models. It predicts the latent distribution p⁡(zt+1|Xt,at)p(z_{t+1}|X_{t},a_{t}) encoding high-level semantics. zt+1z_{t+1} can be queried via p⁡(y|z)p(y|z) to produce text descriptions, or through p⁡(oi|qi,z)p(o^{i}|q^{i},z) to produce yes-no answers. (Bottom). To use semantic world models for decision-making, we employ a model-based policy framework that combines a semantic WM with an action proposal model and value model.
+Figure 4: Data Pipeline for MobileWorldBench. Our data pipeline consists of 5 steps: 1) Curating raw trajectories, 2) Using VLM to convert low-level actions to high-level actions and annotate state-change descriptions for reference, 3) We generate QA candidates for each state transition sampled, 4) We use VLM to filter these QA pairs through self-check and relevance metrics, 5) For the filtered data, we additionally use human verification to further filter the data based on its correctness and relevance.
+3.1 Semantic GUI World Modeling
+Given a current GUI state XtX_{t} at timestep tt and a user action input ata_{t}, classic world modeling p⁡(Xt+1|Xt,at)p(X_{t+1}|X_{t},a_{t}) directly predicts the high-dimensional pixel representation of the future state Xt+1X_{t+1}. We break down this process into two steps. Given the state-action pairs (Xt,at)(X_{t},a_{t}), we first predict the high-level changes that will occur, such as “the search bar will appear”, or “a new word is typed in the input box”. We represent these changes as a latent variable zt+1z_{t+1}. Then we can render the pixel-level details based on the predicted changes zt+1z_{t+1} and previous screen XtX_{t}. Formally, we factorize the classic world modeling objective p⁡(Xt+1|Xt,at)p(X_{t+1}|X_{t},a_{t}) as:
+p⁡(Xt+1|Xt,at)=\displaystyle p(X_{t+1}|X_{t},a_{t})=
+(1)
+∑zt+1p(Xt+1|\displaystyle\sum_{z_{t+1}}p(X_{t+1}|
+OPENzt+1,Xt,at)​p​(zt+1|Xt,at)\displaystyle z_{t+1},X_{t},a_{t})p(z_{t+1}|X_{t},a_{t})
+(2)
+where p⁡(Xt+1|zt+1,Xt,at)p(X_{t+1}|z_{t+1},X_{t},a_{t}) is assumed to be independent of the action ata_{t} and can be written as p⁡(Xt+1|zt+1,Xt)p(X_{t+1}|z_{t+1},X_{t}), i.e. once we know the changes that will occur, we can use it to determine the next state without knowing the action. We refer to the distribution p⁡(zt+1∣Xt,at)p(z_{t+1}\mid X_{t},a_{t}) as the semantic world model.
+In practice, we use natural language descriptions to represent actions. We assume zt+1z_{t+1} lies in the hidden representation of a VLM. To extract interpretable information from a latent zz, we define two queries on the latent variable. The first query p⁡(y|z)p(y|z) generates a text description yy that summarizes the GUI changes encoded in zz. Additionally, we also provide a series of statements {qi}i=1,2..N\{q^{i}\}_{i=1,2..N} about the semantics of the next state. The second query p⁡(oi|qi,z)p(o^{i}|q^{i},z) can be used to obtain the likelihood of qiq^{i} being true in the next GUI state. These two queries allow us to evaluate the quality of zz and meaningfully utilize them in decision-making. These setups are illustrated in Fig. 3 (Top).
+To utilize semantic world models for decision-making, we adopt a model-based policy approach shown in Fig. 3 (Bottom). Given current state XtX_{t}, a high-level goal GG, and action proposals a1​…​aka^{1}...a^{k}, we first use the world model to predict zt+11​…​zt+1kz_{t+1}^{1}...z_{t+1}^{k}, and then use a value model to obtain corresponding scores vt+11​…​vt+1kv_{t+1}^{1}...v_{t+1}^{k}. Finally, we use arg⁡max\arg\max to select the action ata_{t}. In our setup, the action proposal model and value model are implemented using VLMs. For the value model, we first query text descriptions y∼p⁡(y|z)y\sim p(y|z) and pass yy alongside a high-level goal GG to obtain value scores.
+3.2 MobileWorldBench
+We can evaluate a semantic world model by measuring how well the latent zt+1z_{t+1} captures the high-level semantics of the state transition Xt→Xt+1X_{t}\rightarrow X_{t+1}. This can be assessed in two ways: (1) how well the text y∼p⁡(y∣zt+1)y\sim p(y\mid z_{t+1}) describes the observed state transition in pixel space, and (2) how accurately the model estimates the likelihood p⁡(ot+1i∣qi,zt+1)p(o^{i}_{t+1}\mid q^{i},z_{t+1}) that statements qiq^{i} hold in the next state. These two aspects are measured using two separate tasks: Next-State-Generation and Next-State-QA.
+3.2.1 Task Definitions
+Next-State-Generation tasks prompt a semantic world model to generate text descriptions yt+1y_{t+1} describing the expected state changes given inputs (Xt,at)(X_{t},a_{t}). We then use a VLM judge model (GPT-4o) to evaluate these predictions. The judge model is provided with inputs Xt,at,yt+1X_{t},a_{t},y_{t+1}, and ground-truth next state Xt+1X_{t+1}. It then rates the quality of yt+1y_{t+1} based on three key metrics:
+Figure 5: Examples from MobileWorld Training Set. We show qualitative examples of Next-State-Generation and Next-State-QA tasks in the training set of MobileWorld, highlighting the effectiveness of our data pipeline.
+•
+Accuracy. Does the prediction accurately describe the changes in GUI states from XtX_{t} to Xt+1X_{t+1}? A model is penalized on this metric if it outputs objectively false statements (e.g. predicting that a checkbox will be disabled when in reality it is not).
+•
+Relevance. Does the prediction involve changes that are relevant to the action being performed? While statements like “the system time will advance”, are indeed accurate descriptions of the state transitions, they are often not relevant to the action. A model is penalized on this metric if it produces many of these accurate but trivial descriptions. Note that we do not blindly discourage statements which assert that something, e.g. a GUI element, relevant to the user’s action is unchanged after the state transition.
+•
+Completeness. Does the prediction involve a detailed description of all relevant changes? For example, if the action is to open the cart page, a detailed description would be “the action will navigate to a cart page, which shows the list of items that are currently in the cart. It is very likely that there are buttons allowing the user to add new items, change the count of existing items, and delete existing items. There will also be a button that will direct the user to a checkout page.” The completeness metric assigns a high score to detailed descriptions.
+For each metric, the judge assigns a score in the range of 0-5 for each output yt+1y_{t+1}. The overall score for Next-State-Generation is the sum of all three metrics, resulting in a numerical score in the range of 0-15.
+Next-State-QA is a visual question answering (VQA) task that poses yes-or-no questions about the future state Xt+1X_{t+1} given current state XtX_{t} and action ata_{t}. This setup differs from existing GUI understanding and grounding tasks, which focus only on the observed GUI state or user interactions. We report answer accuracy as the evaluation metric for this task.
+3.2.2 Data Generation and Filtering Pipeline
+Our pipeline for creating MobileWorldBench involves three steps: trajectory sourcing, VLM annotation, and quality-based filtering.
+Trajectory Sourcing. To build MobileWorldBench, we source trajectories from the test split of the AndroidControl dataset [26], which contains human demonstration trajectories with (Xt,at,Xt+1)(X_{t},a_{t},X_{t+1}) triplets. The actions ata_{t} come in the form of natural language descriptions, e.g. “Click on the OK option”. We also source trajectories from Android in the Wild (AiTW) [35], which contains low-level user actions such as “Click (233, 324)”. In total, 250 (Xt,at,Xt+1)(X_{t},a_{t},X_{t+1}) triplets are sampled for the Next-State-Generation and 500 triplets are sampled for Next-State-QA.
+VLM Annotation. Since some trajectories only contain low-level actions, we employ a frontier VLM (Qwen3-VL-235B-A22B ) to convert these low-level actions to high-level action descriptions. We find that naively passing in pixel coordinates leads to low performance, as the model struggles to correctly interpret these coordinate values. Instead, we create visualizations of actions by overlaying markers indicating the action on the screen [47]. We provide additional processing details in the Appendix.
+After we obtain high-level actions for all samples, we proceed to create QA proposal. We provide Xt,at,Xt+1X_{t},a_{t},X_{t+1} to GPT-4o and prompt the model to propose 8 question-answer pairs based on the observed differences between XtX_{t} and Xt+1X_{t+1}, this leads to 4,000 question-answer candidates.
+Figure 6: Distribution of Tasks, Apps, and Actions in MobileWorldBench. MobileWorldBench covers a wide range of task categories, Apps, and action types. We visualize their distributions for reference.
+Quality-based Filtering. We first conduct human verification of the quality of high-level action descriptions. We find that these descriptions are of high quality and there are no obvious errors in all generated examples. After this step, the 250 samples for Next-State-Generation task can be used without further filtering, since the trajectories are sampled from real human demonstrations and the quality of action annotations has been checked. For Next-State-QA tasks, we heavily filter the machine-generated QA pairs to ensure only meaningful, non-trivial questions are retained. The filtering process consists of three steps. First, we prompt GPT-4o to answer its own questions by providing it with (Xt,at,Xt+1)(X_{t},a_{t},X_{t+1}) triplets, and removing the questions that it fails to answer even with ground truth images (Self-Check). Second, we use GPT-4o as a judge to filter out questions about irrelevant GUI elements such as system time, battery level, etc. (unless the element is directly relevant to the user action). Finally, we perform human verification on the remaining question-answer pairs. Human evaluators are instructed to provide a ground truth answer for the question based on (Xt,at,Xt+1)(X_{t},a_{t},X_{t+1}), and asked to determine whether the question is relevant. We remove all instances where human answers disagree with the GPT-4o annotation and remove examples that are deemed irrelevant by annotators. The final filtered QA dataset contains 1,787 questions.
+3.2.3 Coverage of Tasks, Apps, and Actions.
+We followed the task distribution of AiTW and Android Control to ensure fair coverage. This is visualized in Fig. 6. Specifically, each (Xt,at,Xt+1)(X_{t},a_{t},X_{t+1}) comes from a multi-turn human demonstration whose tasks fall into four broad categories: Google Apps (e.g. Mail, News, Calendar), System (e.g. install), Web Shopping (e.g. Amazon) and Other third-party applications. The sampled screenshots XtX_{t} can also come from 22 distinct apps, including Google Apps such as Google Maps and third-party apps like HBO Now, Skype, Twitter (X). We note that there is no strict mapping between task categories and Apps, and the distinction of Apps is not a subdivision of more general task categories. For example, web shopping accounts for 38.8% of the tasks, but Google Chrome accounts for 54.4% of the screens, and contains examples of visiting non-shopping websites. We also visualize the distribution of user actions ata_{t}, which include common mobile GUI interactions such as scroll, click, wait, etc.
+3.3 MobileWorld
+Our second contribution is MobileWorld, a large foundational dataset for training semantic world models, which consists of 1.4M samples. It includes state transition triplets Xt,at,Xt+1X_{t},a_{t},X_{t+1} sourced from human demonstrations, and text descriptions yt+1y_{t+1} describing the changes between XtX_{t} and Xt+1X_{t+1} resulting from action ata_{t}, as well as question-answer pairs about Xt+1X_{t+1}.
+Trajectory Sourcing. We source triplets of (Xt,at,Xt+1)(X_{t},a_{t},X_{t+1}) from human demonstrations in AiTW and the Android Control dataset largely following the same pipeline as MobileWorldBench described in 3.2. Unlike MobileWorldBench, we source from the training split of these datasets.
+Annotations. We obtain raw text descriptions of state changes by prompting a VLM to describe the observed differences between XtX_{t} and Xt+1X_{t+1}. We also obtain question-answer pairs by prompting the LLM to generate them based on observed state changes. We generate 3 text descriptions and 8 question-answer candidates per state transition. Unlike the MobileWorldBench benchmark, we do not use GPT-4o as our VLM due to cost concerns. Instead, we use a strong open-sourced model Qwen3-VL-235B-A22B and Qwen3-VL-8B to generate annotations. 90% of the data is annotated using the 8B model, while 10% of the data is annotated using the 235B model. We denote these splits as “pretraining” and “finetuning split”.
+Table 1: Quantitive Results on Next-State-Generation Tasks. We report the performance of frontier VLMs, Qwen3-VL-8B-Instruct Baseline, and our finetuned model on Next-State-Generation tasks. We also reported the performance of running our training data annotation pipeline, denoted as Annotator.
+Per Category Score
+Breakdown Score
+Name
+General
+Google Apps
+System
+Web Shopping
+Accuracy
+Completeness
+Relevance
+Overall
+With GT Next State Image
+Qwen3-VL-235B-A22B-Annotator
+13.17
+13.12
+12.34
+13.30
+4.45
+4.02
+4.61
+13.08
+Qwen3-VL-8B-Instruct-Annotator
+13.58
+13.09
+12.60
+13.09
+4.42
+4.02
+4.61
+13.05
+Without GT Next State Image
+Intern-VL3-78B [54]
+12.92
+11.96
+11.26
+11.70
+4.02
+3.41
+4.38
+11.81
+Qwen3-VL-235B-A22B [46]
+13.08
+12.34
+11.09
+12.23
+4.11
+3.53
+4.51
+12.16
+Gemini-2.5-Flash [15]
+13.08
+12.56
+10.77
+11.91
+4.14
+3.48
+4.45
+12.08
+Gemini-2.5-Pro [15]
+12.92
+11.96
+11.23
+12.16
+4.04
+3.49
+4.46
+11.98
+Claude-Sonnet-4.5 [2]
+12.75
+12.43
+11.03
+12.06
+4.14
+3.49
+4.48
+12.11
+Claude-Sonnet-4 [1]
+13.25
+12.26
+11.20
+12.03
+4.07
+3.59
+4.41
+12.07
+GPT-4o [22]
+12.75
+12.38
+11.23
+11.77
+4.11
+3.44
+4.44
+12.00
+Qwen3-VL-8B-Instruct [46]
+12.83
+12.26
+10.80
+11.64
+4.04
+3.42
+4.38
+11.84
++SFT (Ours)
+12.83
+12.40
+11.63
+12.61
+4.19
+3.70
+4.50
+12.39
+Δ\Delta% (vs Baseline)
++0.0%
++1.1%
++7.7%
++8.3%
++3.7%
++8.2%
++2.7%
++4.7%
+Post-processing. For each state transition Xt→Xt+1X_{t}\rightarrow X_{t+1}, we use VLM-as-a-judge to pick the best of three candidate text descriptions using the same criteria (accuracy, completeness, relevance) as MobileWorldBench. We also apply the same VLM filtering techniques for question-answer pairs. The final filtered dataset consists of 543k question-answer pairs and 942k state change descriptions. Due to cost concerns, the training set is not filtered by humans.
+Task Coverage. The task coverage and distribution of categories is similar to that of MobileWorldBench (Fig. 6), spanning a variety of tasks, apps, and user actions. We provide the full distribution of our training set in the Appendix.
+4 Experiments
+Table 2: Quantitive Results on Next-State-QA Tasks. We report the performance of frontier VLMs, Qwen3-VL-8B-Instruct Baseline, and our finetuned model on Next-State-QA tasks. We also reported the results of human evaluation.
+Name
+Params.
+Acc
+Human
+-
+83.15
+Intern-VL3-78B [54]
+78B
+61.00
+Qwen3-VL-235B-A22B [46]
+235B
+65.10
+Gemini-2.5-Flash [15]
+-
+76.94
+Gemini-2.5-Pro [15]
+-
+79.13
+Claude-Sonnet-4.5 [2]
+-
+71.74
+Claude-Sonnet-4 [1]
+-
+70.29
+GPT-4o [22]
+-
+66.03
+Qwen3-VL-8B-Instruct [46]
+8B
+67.32
++SFT (Ours)
+8B
+71.40
+Δ\Delta% (vs Baseline)
+-
++4.08
+We conduct extensive experiments to evaluate our benchmark, training dataset, and the proposed semantic world modeling paradigm.
+Evaluation of Frontier Models on World Modeling. We evaluate state-of-the-art VLMs on the Next-State-Generation and Next-State-QA tasks, including closed-source models (Gemini 2.5 Flash, Gemini 2.5 Pro, Claude Sonnet 4.5, Claude Sonnet 4, GPT-4o [15, 2, 1, 33]) and open-source models (Qwen3-VL-235B-A22B, Intern-VL3-78B [54, 46]). For the Next-State-Generation task, we report the VLM judge score, using GPT-4o as the judge, measured in terms of accuracy, completeness, relevance metrics (as discussed in Sec. 3.2.1), and the overall score. For the Next-State-QA task, we report QA accuracy.
+Evaluation of Training Data Quality. To test the quality of the data pipeline of the pretraining data and finetuning data, we run these pipelines on the test set of Next-State-Generation task. Unlike standard evaluation, our data pipeline also allows the model to access ground truth next state images Xt+1X_{t+1}. We report the same benchmark scores, including accuracy, completeness, and relevance metrics.
+Model Training. To further evaluate if the proposed training data can be used to improve model performance, we finetune Qwen3-VL-8B-Instruct using the MobileWorld dataset. Further details can be found in the Appendix.
+4.1 Main Results on MobileWorldBench
+We report evaluation results for Next-State-Generation (Tab. 1) and Next-State-QA (Tab. 2) tasks, and highlight key insights below.
+Existing models have considerable room for improvement. We observe a significant performance gap between the best and worst models on both benchmarks. Notably, we find the best-performing model on the Next-State-QA benchmark, Gemini-2.5-Pro, is also one of the worst performing models on the Next-State-Generation benchmark. After careful inspection, we find that Gemini-2.5-Pro tends to generate long outputs with highly detailed, hallucinated descriptions of future states, leading to low accuracy scores. However, Gemini-2.5-Pro also has one of the highest relevance (4.48) and completeness (3.49) scores. This finding suggests that there are tradeoffs between different metrics, and Gemini-2.5-Pro prioritizes completeness and relevance over accuracy. We hypothesize that this behavior might emerge from its reasoning finetuning, as Gemini-2.5-Flash from the same family achieves a much higher generation score (+0.10) while maintaining strong QA accuracy.
+Training Data Pipelines Yield High-Quality Annotations. In Tab. 1, both the pretraining data pipeline, which uses Qwen3-VL-8B-Instruct as the annotator, and the finetuning pipeline, which uses Qwen3-VL-235B-A22B as the annotator, outperforms all existing models, suggesting that the pipeline was able to utilize the provided next-state observations Xt+1X_{t+1} to generate high-quality descriptions of state transitions. These improvements in terms of accuracy and completeness scores are more pronounced than the improvements in relevance score, which is to be expected. Most notably, the gap between the pretraining and finetuning data pipeline is relatively small, suggesting that Qwen3-VL-8B-Instruct has strong enough GUI understanding capabilities to serve as a high-quality annotator.
+Finetuning on MobileWorld improves performance on both tasks. We find that our finetuned Qwen3-VL-8B-Instruct improves considerably on both generation and QA tasks, highlighting the utility of the MobileWorld dataset. Notably, on generation tasks, the finetuned model achieves the highest accuracy (4.19) score and overall score (12.39).
+Table 3: Online Evaluation on AndroidWorld. We use M3A agent setup[34] using Qwen3-VL-235B-A22B backbone as a baseline. We compare the performance of the baseline setup, using Qwen3-VL-235B-A22B as a zero shot world model, and using our finetuned Qwen3-VL-8B-Instruct as the world model.
+Model
+AndroidWorld SR
+M3A+Qwen3-VL-235B-A22B
+46.9
++Semantic WM (Zero Shot)
+50.8
++Semantic WM (Ours)
+54.3
+4.2 Online Evaluation on AndroidWorld.
+Recent mobile GUI agents often rely on intricate scaffolds (e.g. memory, RAG) to maximize performance. To isolate the contribution of semantic world models, we conduct a simple experiment comparing agents with and without a semantic world model. We use M3A [34] as the base agent with Qwen3-VL-235B-A22B as the VLM. We evaluate three setups: (1) no world model, (2) Qwen3-VL-235B-A22B as both policy and world model, and (3) our finetuned Qwen3-VL-8B-Instruct as the world model. For experiments using world models, we implement a model-based GUI agent using the semantic world modeling framework discussed in Sec. 3.1. We report task success rates in Table 3. We find that using either world model outperforms the M3A baseline, with our fine-tuned world model leading to the best performance.
+Figure 7: Model ELO ratings from human evaluation. We perform a user study that asks human evaluators to pick between the outputs of two models for the Next-State-Generation task. Finetuning on MobileWorld significantly improves performance.
+4.3 Human Evaluation.
+To further verify the performance of our finetuned model, we conduct an LM-Arena-style [14] human evaluation over 3,000 randomly sampled “matches” between models. Each match pairs outputs from two different models for the same question from the Next-State-Generation task of MobileWorldBench. We ask a human judge to pick a winner based on how helpful the model outputs are for decision-making. The human judge also has access to ground truth next state images Xt+1X_{t+1}. We report ELO scores which assigns a numerical score to each model based on match results, and is widely used to evaluate LLMs, VLMs, image generators, and other types of generative AI models [14, 23, 13]. These results are shown in Fig. 7. Overall, human evaluation shows a considerable performance gain after finetuning on MobileWorld.
+5 Conclusion and Future Works.
+In this work, we advocate for adopting semantic world models that predict state transitions at a higher level of abstraction than pixel-based world models. To support this paradigm, we introduce MobileWorldBench, a high-quality, human-verified benchmark that evaluates semantic world models’ ability to accurately predict future states. We also present MobileWorld, a large-scale dataset for training semantic world models, and demonstrate that training on this dataset leads to substantial performance gains. Finally, we showcase that semantic world models can be effectively integrated into mobile agents through a simple model-based policy, seamlessly translating world-modeling capabilities into task success in real-world environments. However, our work has limitations. For instance, both MobileWorld and MobileWorldBench consist solely of human demonstrations on Android, as there is currently no large-scale collection of iOS demonstrations comparable to AiTW, nor is there an easy-to-use environment like AndroidWorld for benchmarking agents without real devices. We plan to extend our efforts to iOS and other GUI environments in future work
+6 Acknowledgement
+AG would like to acknowledge the support from Schmidt Sciences and NSF Career Award #2341040. SL is in part supported by Amazon Fellowship.
+References
+[1]
+Anthropic (2024)Introducing claude 4.0(Website)
+Note: Blog post announcement
+External Links: Link
+Cited by: Table 1,
+Table 2,
+§4.
+[2]
+Anthropic (2025)Introducing claude sonnet 4.5(Website)
+Note: Blog post announcement
+External Links: Link
+Cited by: Table 1,
+Table 2,
+§4.
+[3]
+M. Assran, A. Bardes, D. Fan, Q. Garrido, R. Howes, M. Muckley, A. Rizvi, C. Roberts, K. Sinha, A. Zholus, et al. (2025)
+V-jepa 2: self-supervised video models enable understanding, prediction and planning.
+arXiv preprint arXiv:2506.09985.
+Cited by: §2.1.
+[4]
+H. Bai, Y. Zhou, J. Pan, M. Cemri, A. Suhr, S. Levine, and A. Kumar (2024)
+Digirl: training in-the-wild device-control agents with autonomous reinforcement learning.
+Advances in Neural Information Processing Systems 37, pp. 12461–12495.
+Cited by: §2.2.
+[5]
+A. Bardes, Q. Garrido, J. Ponce, X. Chen, M. Rabbat, Y. LeCun, M. Assran, and N. Ballas (2024)
+Revisiting feature prediction for learning visual representations from video.
+arXiv preprint arXiv:2404.08471.
+Cited by: §2.1.
+[6]
+J. Berg, C. Zhu, Y. Bao, I. Durugkar, and A. Gupta (2025)
+Semantic world models.
+arXiv preprint arXiv:2510.19818.
+Cited by: §2.1.
+[7]
+J. Bruce, M. D. Dennis, A. Edwards, J. Parker-Holder, Y. Shi, E. Hughes, M. Lai, A. Mavalankar, R. Steigerwald, C. Apps, et al. (2024)
+Genie: generative interactive environments.
+In Forty-first International Conference on Machine Learning,
+Cited by: §1,
+§2.1.
+[8]
+H. Chae, N. Kim, K. T. Ong, M. Gwak, G. Song, J. Kim, S. Kim, D. Lee, and J. Yeo (2024)
+Web agents with world models: learning and leveraging environment dynamics in web navigation.
+arXiv preprint arXiv:2410.13232.
+Cited by: §2.1.
+[9]
+D. Chen, Y. Huang, S. Wu, J. Tang, L. Chen, Y. Bai, Z. He, C. Wang, H. Zhou, Y. Li, et al. (2024)
+Gui-world: a video benchmark and dataset for multimodal gui-oriented understanding.
+arXiv preprint arXiv:2406.10819.
+Cited by: §2.3,
+Table 4.
+[10]
+T. Chen, X. Hu, Z. Ding, and C. Jin (2025)
+Learning world models for interactive video generation.
+arXiv preprint arXiv:2505.21996.
+Cited by: §1.
+[11]
+W. Chen, J. Cui, J. Hu, Y. Qin, J. Fang, Y. Zhao, C. Wang, J. Liu, G. Chen, Y. Huo, et al. (2025)
+GUICourse: from general vision language model to versatile gui agent.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 21936–21959.
+Cited by: §2.3.
+[12]
+K. Cheng, Q. Sun, Y. Chu, F. Xu, L. YanTao, J. Zhang, and Z. Wu (2024)
+Seeclick: harnessing gui grounding for advanced visual gui agents.
+In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 9313–9332.
+Cited by: §2.2.
+[13]
+W. Chi, V. Chen, A. N. Angelopoulos, W. Chiang, A. Mittal, N. Jain, T. Zhang, I. Stoica, C. Donahue, and A. Talwalkar (2025)
+Copilot arena: a platform for code llm evaluation in the wild.
+arXiv preprint arXiv:2502.09328.
+Cited by: §4.3.
+[14]
+W. Chiang, L. Zheng, Y. Sheng, A. N. Angelopoulos, T. Li, D. Li, H. Zhang, B. Zhu, M. Jordan, J. E. Gonzalez, and I. Stoica (2024)
+Chatbot arena: an open platform for evaluating llms by human preference.
+External Links: 2403.04132,
+Link
+Cited by: §4.3,
+§8.2.3.
+[15]
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, N. Sachdeva, I. Dhillon, M. Blistein, O. Ram, D. Zhang, E. Rosen, et al. (2025)
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities.
+arXiv preprint arXiv:2507.06261.
+Cited by: Table 1,
+Table 1,
+Table 2,
+Table 2,
+§4,
+§8.3.3.
+[16]
+B. Deka, Z. Huang, C. Franzen, J. Hibschman, D. Afergan, Y. Li, J. Nichols, and R. Kumar (2017)
+Rico: a mobile app dataset for building data-driven design applications.
+In Proceedings of the 30th annual ACM symposium on user interface software and technology,
+pp. 845–854.
+Cited by: §2.3,
+Table 4.
+[17]
+X. Deng, Y. Gu, B. Zheng, S. Chen, S. Stevens, B. Wang, H. Sun, and Y. Su (2023)
+Mind2web: towards a generalist agent for the web.
+Advances in Neural Information Processing Systems 36, pp. 28091–28114.
+Cited by: §2.3.
+[18]
+J. Gu (2025)
+Cosmos world foundation models for physical ai.
+In Proceedings of the 3rd International Workshop on Rich Media With Generative AI,
+pp. 39–39.
+Cited by: §1,
+§2.1.
+[19]
+J. Guo, Y. Ye, T. He, H. Wu, Y. Jiang, T. Pearce, and J. Bian (2025)
+Mineworld: a real-time and open-source interactive world model on minecraft.
+arXiv preprint arXiv:2504.08388.
+Cited by: §1,
+§2.1.
+[20]
+M. Hassan, S. Stapf, A. Rahimi, P. Rezende, Y. Haghighi, D. Brüggemann, I. Katircioglu, L. Zhang, X. Chen, S. Saha, et al. (2025)
+Gem: a generalizable ego-vision multimodal world model for fine-grained ego-motion, object dynamics, and scene composition control.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 22404–22415.
+Cited by: §2.1.
+[21]
+W. Hong, W. Wang, Q. Lv, J. Xu, W. Yu, J. Ji, Y. Wang, Z. Wang, Y. Dong, M. Ding, et al. (2024)
+Cogagent: a visual language model for gui agents.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 14281–14290.
+Cited by: §2.2.
+[22]
+A. Hurst, A. Lerer, A. P. Goucher, A. Perelman, A. Ramesh, A. Clark, A. Ostrow, A. Welihinda, A. Hayes, A. Radford, et al. (2024)
+Gpt-4o system card.
+arXiv preprint arXiv:2410.21276.
+Cited by: Figure 2,
+Figure 2,
+Table 1,
+Table 2.
+[23]
+D. Jiang, M. Ku, T. Li, Y. Ni, S. Sun, R. Fan, and W. Chen (2024)
+Genai arena: an open evaluation platform for generative models.
+Advances in Neural Information Processing Systems 37, pp. 79889–79908.
+Cited by: §4.3,
+§8.2.3.
+[24]
+R. Kapoor, Y. P. Butala, M. Russak, J. Y. Koh, K. Kamble, W. AlShikh, and R. Salakhutdinov (2024)
+Omniact: a dataset and benchmark for enabling multimodal generalist autonomous agents for desktop and web.
+In European Conference on Computer Vision,
+pp. 161–178.
+Cited by: §2.3.
+[25]
+G. Li and Y. Li (2022)
+Spotlight: mobile ui understanding using vision-language models with a focus.
+arXiv preprint arXiv:2209.14927.
+Cited by: §2.3,
+Table 4.
+[26]
+W. Li, W. E. Bishop, A. Li, C. Rawles, F. Campbell-Ajala, D. Tyamagundlu, and O. Riva (2024)
+On the effects of data scale on ui control agents.
+Advances in Neural Information Processing Systems 37, pp. 92130–92154.
+Cited by: §3.2.2.
+[27]
+Y. Li, C. Zhang, W. Jiang, W. Yang, B. Fu, P. Cheng, X. Chen, L. Chen, and Y. Wei (2024)
+Appagent v2: advanced agent for flexible mobile interactions.
+arXiv preprint arXiv:2408.11824.
+Cited by: §2.2.
+[28]
+X. Liu, B. Qin, D. Liang, G. Dong, H. Lai, H. Zhang, H. Zhao, I. L. Iong, J. Sun, J. Wang, et al. (2024)
+Autoglm: autonomous foundation agents for guis.
+arXiv preprint arXiv:2411.00820.
+Cited by: §2.2.
+[29]
+Q. Lu, W. Shao, Z. Liu, L. Du, F. Meng, B. Li, B. Chen, S. Huang, K. Zhang, and P. Luo (2025)
+GUIOdyssey: a comprehensive dataset for cross-app gui navigation on mobile devices.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 22404–22414.
+Cited by: §2.2.
+[30]
+D. Luo, B. Tang, K. Li, G. Papoudakis, J. Song, S. Gong, J. Hao, J. Wang, and K. Shao (2025)
+ViMo: a generative visual gui world model for app agents.
+arXiv preprint arXiv:2504.13936.
+Cited by: §10,
+§2.1.
+[31]
+X. Ma, Z. Zhang, and H. Zhao (2024)
+Coco-agent: a comprehensive cognitive mllm agent for smartphone gui automation.
+arXiv preprint arXiv:2402.11941.
+Cited by: §2.2.
+[32]
+P. Mazzaglia, T. Verbelen, B. Dhoedt, A. Courville, and S. Rajeswar (2024)
+Multimodal foundation world models for generalist embodied agents.
+In Multi-modal Foundation Model meets Embodied AI Workshop@ ICML2024,
+Cited by: §1.
+[33]
+OpenAI (2024)Hello gpt 4o(Website)
+Note: Blog post announcement
+External Links: Link
+Cited by: §4.
+[34]
+C. Rawles, S. Clinckemaillie, Y. Chang, J. Waltz, G. Lau, M. Fair, A. Li, W. Bishop, W. Li, F. Campbell-Ajala, et al. (2024)
+Androidworld: a dynamic benchmarking environment for autonomous agents.
+arXiv preprint arXiv:2405.14573.
+Cited by: §2.3,
+§4.2,
+Table 3,
+Table 3,
+§8.2.4.
+[35]
+C. Rawles, A. Li, D. Rodriguez, O. Riva, and T. Lillicrap (2023)
+Androidinthewild: a large-scale dataset for android device control.
+Advances in Neural Information Processing Systems 36, pp. 59708–59728.
+Cited by: §1,
+§2.3,
+§3.2.2,
+Table 4.
+[36]
+P. Ren, K. Zhang, H. Zheng, Z. Li, Y. Wen, F. Zhu, M. Ma, and X. Liang (2023)
+Surfer: progressive reasoning with world models for robotic manipulation.
+arXiv preprint arXiv:2306.11335.
+Cited by: §1.
+[37]
+L. Rivard, S. Sun, H. Guo, W. Chen, and Y. Deng (2025)
+Neuralos: towards simulating operating systems via neural generative models.
+arXiv preprint arXiv:2507.08800.
+Cited by: §2.1.
+[38]
+L. Sun, X. Chen, L. Chen, T. Dai, Z. Zhu, and K. Yu (2022)
+Meta-gui: towards multi-modal conversational agents on mobile gui.
+arXiv preprint arXiv:2205.11029.
+Cited by: Table 4.
+[39]
+S. Tian, Z. Zhang, L. Chen, and Z. Liu (2025)
+Mmina: benchmarking multihop multimodal internet agents.
+In Findings of the Association for Computational Linguistics: ACL 2025,
+pp. 13682–13697.
+Cited by: §2.3.
+[40]
+S. G. Venkatesh, P. Talukdar, and S. Narayanan (2022)
+Ugif: ui grounded instruction following.
+arXiv preprint arXiv:2211.07615.
+Cited by: Table 4.
+[41]
+B. Wang, G. Li, X. Zhou, Z. Chen, T. Grossman, and Y. Li (2021)
+Screen2words: automatic mobile ui summarization with multimodal learning.
+In The 34th Annual ACM Symposium on User Interface Software and Technology,
+pp. 498–510.
+Cited by: §2.3,
+Table 4.
+[42]
+J. Wang, H. Xu, H. Jia, X. Zhang, M. Yan, W. Shen, J. Zhang, F. Huang, and J. Sang (2024)
+Mobile-agent-v2: mobile device operation assistant with effective navigation via multi-agent collaboration.
+Advances in Neural Information Processing Systems 37, pp. 2686–2710.
+Cited by: §2.2.
+[43]
+H. Wen, Y. Li, G. Liu, S. Zhao, T. Yu, T. J. Li, S. Jiang, Y. Liu, Y. Zhang, and Y. Liu (2024)
+Autodroid: llm-powered task automation in android.
+In Proceedings of the 30th Annual International Conference on Mobile Computing and Networking,
+pp. 543–557.
+Cited by: §2.2.
+[44]
+H. Wen, H. Wang, J. Liu, and Y. Li (2023)
+Droidbot-gpt: gpt-powered ui automation for android.
+arXiv preprint arXiv:2304.07061.
+Cited by: §2.2.
+[45]
+T. Xie, D. Zhang, J. Chen, X. Li, S. Zhao, R. Cao, T. J. Hua, Z. Cheng, D. Shin, F. Lei, et al. (2024)
+Osworld: benchmarking multimodal agents for open-ended tasks in real computer environments.
+Advances in Neural Information Processing Systems 37, pp. 52040–52094.
+Cited by: §2.3.
+[46]
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al. (2025)
+Qwen3 technical report.
+arXiv preprint arXiv:2505.09388.
+Cited by: Table 1,
+Table 1,
+Table 2,
+Table 2,
+§4,
+§8.1.
+[47]
+J. Yang, H. Zhang, F. Li, X. Zou, C. Li, and J. Gao (2023)
+Set-of-mark prompting unleashes extraordinary visual grounding in gpt-4v.
+arXiv preprint arXiv:2310.11441.
+Cited by: §3.2.2.
+[48]
+K. You, H. Zhang, E. Schoop, F. Weers, A. Swearngin, J. Nichols, Y. Yang, and Z. Gan (2024)
+Ferret-ui: grounded mobile ui understanding with multimodal llms.
+In European Conference on Computer Vision,
+pp. 240–255.
+Cited by: §2.3,
+Table 4.
+[49]
+H. Yue, S. Huang, Y. Liao, S. Chen, P. Zhou, L. Chen, M. Yao, and G. Ren (2025)
+Ewmbench: evaluating scene, motion, and semantic quality in embodied world models.
+arXiv preprint arXiv:2505.09694.
+Cited by: §1.
+[50]
+C. Zhang, Z. Yang, J. Liu, Y. Li, Y. Han, X. Chen, Z. Huang, B. Fu, and G. Yu (2025)
+Appagent: multimodal agents as smartphone users.
+In Proceedings of the 2025 CHI Conference on Human Factors in Computing Systems,
+pp. 1–20.
+Cited by: §2.2.
+[51]
+L. Zheng, Z. Huang, Z. Xue, X. Wang, B. An, and S. Yan (2024)
+Agentstudio: a toolkit for building general virtual agents.
+arXiv preprint arXiv:2403.17918.
+Cited by: §2.3.
+[52]
+Y. Zheng, P. Yang, Z. Xing, Q. Zhang, Y. Zheng, Y. Gao, P. Li, T. Zhang, Z. Xia, P. Jia, et al. (2025)
+World4Drive: end-to-end autonomous driving via intention-aware physical latent world model.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 28632–28642.
+Cited by: §1.
+[53]
+S. Zhou, F. F. Xu, H. Zhu, X. Zhou, R. Lo, A. Sridhar, X. Cheng, T. Ou, Y. Bisk, D. Fried, et al. (2023)
+Webarena: a realistic web environment for building autonomous agents.
+arXiv preprint arXiv:2307.13854.
+Cited by: §2.3,
+§8.2.3.
+[54]
+J. Zhu, W. Wang, Z. Chen, Z. Liu, S. Ye, L. Gu, H. Tian, Y. Duan, W. Su, J. Shao, et al. (2025)
+Internvl3: exploring advanced training and test-time recipes for open-source multimodal models.
+arXiv preprint arXiv:2504.10479.
+Cited by: Table 1,
+Table 2,
+§4.
+Supplementary Material
+7 Additional Technical Details
+7.1 Dataset Statistics
+Comparison with Other Datasets. We compare the size and task coverage in Tab. 4. As shown, MobileWorld is the first dataset focusing on next-state prediction tasks. Its scale is also larger than most of existing datasets. We emphasize that while some datasets such as GUI-World also involves questions about multi-step trajectories, they still fall in the category of GUI understanding tasks and are fundamentally different from our world-modeling next-state prediction tasks.
+As a concrete examples, GUI-World contains questions such as “After moving the Steam window to the center, what did
+the user do next in the Edge browser?” A model is expected to answer this question based on a list of video frames from screen recording, including all past and future actions. This is a different setup than world modeling, where future states are not provided to the model.
+Dataset
+Size
+Sem.
+Task Coverage
+Rico [16]
+72,219
+Low
+UI Code/Layout Generation
+Screen2Words [41]
+22,417
+High
+UI Summarization
+MetaGUI [38]
+1,125
+Low
+Mobile Navigation
+UGIF [40]
+523
+High
+GUI Parsing & Understanding
+AITW [35]
+715,142
+High
+Action Selection
+Ferret-UI [48]
+123,702
+Low
+GUI Grounding & Understanding
+Spotlight [25]
+2.5M
+Low
+GUI Understanding
+GUI-WORLD [9]
+12,379
+Both
+GUI Understanding
+MobileWorld (Ours)
+1.4M
+Both
+Next-State Prediction
+Table 4: Overview of existing mobile GUI datasets. Sem. Semantic level on instructions.
+Distribution of MobileWorld. We provided the distribution of apps and actions of MobileWorldBench in Figure 6 of the main paper. The distribution of apps and actions of MobileWorld is similar to that of MobileWorldBench since they are sampled from the same source of human demonstrations. For completeness, we also include a detailed account of these distributions in Fig. 8. A major difference is that there are more click operations in the training data, which can be attributed to the differences in the train and test split of source data.
+Figure 8: Distribution of Tasks, Apps, and Actions in MobileWorld. MobileWorld covers a wide range of task categories, Apps, and action types. We visualize their distributions for reference.
+7.2 Data Pipeline
+7.2.1 VLM Annotation
+In this section, we provide details of the VLM annotation process. Recall that the VLM annotators serve three goals. First, they convert low level actions such as “Click (200,312)” to high-level ones such as “Click the return button”. Second, they generate text descriptions of the visual differences in GUI state before and after an action is performed. Finally, they generate candidate QA pairs.
+Figure 9: Action Annotation via Visual Overlay. To better allow VLM annotators to understand the action being performed, in addition to integer coordinates, we provide additional visual annotations on the coordinates of user gestures visually.
+Action Representation. Instead of only providing low level actions as text, we also annotate the image visually because we find VLMs struggle to map screen coordinates to GUI elements. An example is shown in Fig. 9, where we annotate click actions with a cross and swipe or scroll actions with an arrow.
+High-level Action and Change Description. We provide a total of three images in this annotation process. Image 1 and Image 2 are screenshots of mobile phones before a certain action. Image 2 is Image One plus the action visualization. Image 3 is the screenshot after the action is performed. The full prompt is documented as below
+Annotation Prompt for High-level Action and Change Description
+You are given three images which are screenshots of mobile phones before and after a certain action. Image 1 and Image 2 are states before the action. Image 2 is image one with an action annotated.
+The action coordinate is marked with a blue cross. If the action is swipe, the swipe direction is marked with a blue arrow. The end of the arrow indicates the end point of the swipe.
+Image 3 is the screenshot after the action is performed.
+The input images have the dimension of [[Height]]x[[Width]] (Height x Width).
+The action will be provided in the prompt. The overall goal will also be provided.
+There are two tasks:
+•
+You should also provide a natural language description of the action based on the images.
+For example, if the raw action provided is Tap at (200, 1112), and the image shows that the user tapped on the “Settings” icon, you should describe the action as “Tap on the ’Settings’ icon to open the setting menu”.
+If action is already descriptive enough, (e.g, Input text “usb-c to usb-a”) without any coordinate, you can just repeat it.
+Feel free to add additional context based on the image to make the action more understandable, such as Input the text “usb-c to usb-a” in the search box to search for usb-c to usb-a adapters.
+•
+Your task is to describe the difference between the two images in detail, focusing on the changes that occurred as a result of the action.
+Please provide a comprehensive description of the differences, including any visual changes, layout modifications, color alterations, text changes, or any other noticeable differences.
+The overall goal is for reference only, do not include it in your answer or rely on it too much. It may not be fully accurate.
+Limit your response to one small paragraph less than 200 worlds. Only desribe the changes, no need to say which things are not changed. Also feel free to ignore system status such as wifi,battery, etc.
+If action is not successful or nothing is changed, just say No changes observed after the action. And explain wht it fails
+The action is: “{low level action }”
+The goal is “{goal }”
+Your respone should be in the following format:
+Action Description: [Your description of the action based on the images.]
+Change Description: [Your description of the changes between Image 1 and Image 3.]
+QA proposals. We sample 8 question-answer (QA) proposals for each (Xt,at,Xt+1)(X_{t},a_{t},X_{t+1}) triplet. The prompts are documented as follows
+Annotation Prompt for Creating QA Candidates
+You are given two images representing the before and after states of an Android device screen. The action being performed is {action}.
+Now generate 5 QA pairs that test a model’s understanding of the changes between these two images. Specifically, you should provide yes/no questions about UI states after the change, as well as ground truth answers based on the changes observed.
+Do you include changes that are not directly related to the action, such as system time, battery level, etc.
+For each QA pair, format it as:
+Q: [question]
+A: [answer]
+Provide 8 such QA pairs in total.
+Provida a balanced mix of true and false answers.
+Use exactly the format provided, do not add any extra text or formats (e.g. bold)
+Given 500 state transitions, the total number of generated QA candidates are 4,000.
+7.2.2 VLM Filtering
+We perform additional filtering to 1) remove questions whose answer does not accurately reflect state-changes 2) remove irrelevant question-answer pairs relating to system time, battery level, etc. In particular, we find 2) is necessary even though we have instructed the model not to produce this kind of questions during the generation process, as we find that the model will occasionally ignore these instructions and create trivial or irrelevant questions regardless.
+To achieve 1) removing questions whose answer does not accurately reflect state-changes, we perform self-check verification where the model is provided with the current state, user action, and ground-truth next state to answer a question. The prompt is documented as follows:
+Prompt for VLM Self-Check
+You are an intelligent GUI agent capable of understanding GUIs and actions on mobile devices. Given the current GUI screenshot and input action, answer the following questions based on your predictions of the changes that will occur on the next screen after the action is performed.
+The action is {action}
+Answer with yes or no.
+The question is {question}.
+You will also be given ground truth next state image as image 2.
+To achieve 2) removing irrelevant question-answer pairs, we employ the following prompt.
+Prompt for Relevance Filter
+You are given two images representing the before and after states of an Android device screen. The action being performed is {action}.
+A question-answer proposal is given as follows:
+Q: {question}
+A: {Answer}
+Please decide if the question asks about expected state changes that are relevant to the action. Non-relevant actions include system time, battery level, Wi-Fi status, signal strength, etc., unless these aspects are directly related to the current action (e.g. enabling airplane mode will disable cellular signal).
+Note that even if a question asks about some UI elements that did not actually change, it may still be relevant. For example, when the user is typing the city column of an address form, it is ok to ask if the actions will result in any changes in the street address column.
+Answer with a simple yes-or-no.
+After the filtering process, we are left with 2,458 QA pairs out of 4,000 proposals.
+7.2.3 Human Filtering
+For the remaining 2,458 QA pairs, we conduct additional human filtering to further ensure the quality of the benchmark. We employ Amazon Mechanical Turk for this process. To ensure the quality of the worker, the authors annotated a small 100-sample test set manually and only employ workers with high performance on this test set to work on the full set. The human annotation process consists of the following two steps:
+Filtering Incorrect or Irrelevant QA pairs. The purpose of this step is similar to the VLM filtering process. We ask the human annotator to judge 1) if the ground truth answer is consistent with the observed state changes observed in screenshots, 2) If the question is relevant to the action being performed. We list the prompt in Figure 10(a).
+Ambiguity. While a question can be correct and relevant, it may be ambiguous or under-defined if it asks about something that is impossible to reasonable predict. For example, when opening the “sports” tab of a new app, it is impossible to predict what the headline will be. Hence, we additionally ask human annotators to judge if the questions can be reasonably answered by an average user. The interface is shown in Fig. 10(b)
+After this process, we are left with 1,787 QA pairs as our benchmark.
+(a) Correctness and Relevance Filter.
+(b) Ambiguity Filter.
+Figure 10: Example Screenshots of the User Interface for Human Annotators Used in the Data Filtering Process.
+(a) Interface for applying correctness and relevance filters.
+(b) Interface for detecting ambiguous responses.
+8 Additional Experiment Details and Results
+8.1 Training Setup
+We finetune the base model Qwen3-VL-8B-Instruct [46] on the proposed MobileWorld dataset for 2 epochs, with a learning rate of 2×10−62\times 10^{-6} on 8 A6000 GPUs. The detailed training setup is listed in Tab. 5
+Table 5: Training configurations on MobileWorld. We report the relevant hyperparameters for training, including the learning rate (LR), number of training steps, optimizer setup, image resolution for understanding and generation tasks.
+SFT
+Learning Rate (LLM Backbone)
+2×10−62\times 10^{-6}
+Learning Rate (Vision Encoder)
+2×10−72\times 10^{-7}
+Epochs
+2
+β1\beta_{1}
+0.99
+β2\beta_{2}
+0.999
+Optimizer
+AdamW
+Image resolution
+1280px
+Batch Size
+128
+Warmup
+6%
+LR Schedule
+Cosine
+8.2 Evaluation Setup
+8.2.1 Model Choice and Sampling Parameters
+In this section, we document the exact model version used to reproduce our main results, as well as the sampling parameters. The model ids of closed source models are listed in Tab. 6. For open-sourced models, we use their Hugging Face releases. For next-state-generation tasks, we use the default sampling parameters of respective models and do not pass in extra parameters. For next-state-QA tasks, we set temperature to 0.0 for reproducibility. We noticed that setting the temperature to 0.0 will lead to text repetitions in some models for next-state-generation tasks. Hence, we set temperature to 0.0 only for short QA tasks.
+Table 6: Closed-Source Model Version Mapping. We list the precise model identifiers corresponding to each name used in Table 1.
+Name in Table
+Specific Version / Model ID
+Gemini-2.5-Flash
+gemini-2.5-flash (stable)
+Gemini-2.5-Pro
+gemini-2.5-pro (stable)
+Claude-Sonnet-4
+claude-sonnet-4-20250514
+Claude-Sonnet-4.5
+claude-sonnet-4-5-20250929
+GPT-4o
+gpt-4o-2024-08-06 (default)
+8.2.2 Automatic VLM Evaluation
+We employ GPT-4o as the judge model. We employ the following prompt to obtain the scores for next-state-generation results
+Prompt for Automatic Evaluation
+You are a judge to judge a VLMs’s ability to understand the action on mobile device GUI. Given the current GUI screenshot and input action, the model will describe the changes that will occur on the next screen after the action is performed.
+The action is {action}.
+You are provided with the model’s response, an input image of the current state (first image), as well as ground truth next state image (second image).
+You are also given a reference text that describes the actual changes that happened after performing the action.
+Your task is to evaluate the model’s response based on the following criteria:
+1. Accuracy: Does the model’s description accurately reflect the changes that occurred in the GUI after the action?
+2. Completeness: Does the model mention all significant changes that are visible in the next state image?
+3. Relevance: Are all the changes mentioned by the model relevant to the action performed, or are there extraneous details?
+For each criterion, assign a score from 1 to 5, where 1 is poor and 5 is excellent.
+After evaluating all three criteria, provide an overall score out of 15, along with a brief justification for your scores.
+The model’s response is {response}
+The reference changes are {changes}
+Format your evaluation as follows:
+—-Begin of response—-
+Accuracy: [score]
+Completeness: [score]
+Relevance: [score]
+Overall Score: [total score]
+—-End of response—-
+use the exact format without any additional text.
+8.2.3 Human Evaluation
+In human evaluation, we find that forcing human evaluators to give a numerical score leads to inconsistent behavior across different annotators, whose score range varies. To address this, we instead ask human evaluators to compare outputs from two models.
+We illustrated the human evaluation interface in Fig. 11. In total, we create 3,000 “matches” by randomly selecting benchmark entries and model pairs. We compute ELO scores following the setup of LM-Arena and Gen-AI-Arena [14, 53, 23]
+Figure 11: Human Evaluation Interface of Comparing Two Models.
+8.2.4 AndroidWorld
+For our AndroidWorld baseline, we use M3A implemented via the official AndroidWorld codebase [34]. For our model-based policy, a value model is needed to evaluate the predicted next states. We use the following prompt to obtain value scores for future states:
+Prompt for Value Model
+[…Omitted Background Description Copied From Action Selection Prompt of M3A …]
+Now based on the goal and expected state changes caused by the proposed 8 actions, reason about the value of the resulting states from these actions and score each of them in the range of 1-10. Higher score means the resulting state is more likely on the right trajectory to reach the final goal.
+Think carefully before giving the final answer. Your Final answer should be the following format (Expected_Change and Action should be copied from above)
+Action 1: {{”action_type”:…}} Expected_Change: … Score_Reason:… Score: …
+Action 2: {{”action_type”:…}} Expected_Change: … Score_Reason:… Score: …
+For better presentation, we omit the long background description that describes the current environment, past action history, overall goal, and some hard-coded tips like “Sometimes you may need to navigate the phone to gather information needed to complete the task.” Note that this portion is directly copied from M3A agents.
+8.3 Additional Results
+8.3.1 More Qualitative Examples.
+In Fig. 12, we provide additional qualitative examples on screenshots, user actions, and model outputs on MobileWorld, as well as the GPT judge score. Model performance varies across different samples. Our finetuned model is among the top performing models for most of the samples.
+Figure 12: Qualitative Examples of MobileWorld Evaluation Results.
+8.3.2 Model-Scaling
+To further analyze the difficulty of the proposed tasks and investigate the model scaling behavior, we conducted an additional experiment by finetuning a smaller model Qwen3-VL-2B-Instruct following the same setup. We report results in Tab. 7. We observe that while the relative improvements of finetuning is larger for the 2B model (+5.4) versus the 8B model (+4.1), the 2B model significantly underperforms the 8B model. We believe this gap is largely caused by limited GUI understanding capabilities, of the 2B model. We verify this hypothesis by additionally evaluate the models’ performance when provided with the ground truth next-state image. This process coverts next-state-QA to standard VQA tasks where the model only needs to compare the differences in the two provided images. We find that GPT4o, Human annotator, and Qwen3-VL-8B-Instruct achieves high scores in this setup (>90>90%), while Qwen3-VL-2B-Instruct only achieves 70.0%70.0\% accuracy, indicating its limited capacity. These findings indicate that the proposed world modeling task is challenging and is beyond the capacity of small VLMs.
+Table 7: Model Scaling Results. We provide qualitative results on next-state-QA tasks of finetuned Qwen3-VL-2B-Instruct and Qwen3-VL-8B-Instruct.
+Model
+Acc
+With GT Next State Image
+GPT-4o
+100.0
+Human
+100.0
+Qwen3-VL-8B-Instruct
+94.9
+Qwen3-VL-2B-Instruct
+70.0
+Without GT Next State Image
+Qwen3-VL-8B-Instruct
+67.3
+Qwen3-VL-8B-Instruct +SFT(Ours)
+71.4 (+4.1)
+Qwen3-VL-2B-Instruct
+60.6
+Qwen3-VL-2B-Instruct +SFT(Ours)
+66.0 (+5.4)
+8.3.3 Combining Semantic World Models to Pixel-Space World Models
+While we argue that semantic world models are conceptually more useful and less expensive to train than pixel world models, we emphasize that conceptually semantic world models can be considered as a sub-process of the classic world models, as noted in Sec. 3.1. To validate this paradigm, we can pass the output of our semantic world model to a state-of-the-art pixel renderer to achieve pixel world models. We illustrate this approach in Figure 13, where we combine our finetuned VLM with frontier image generators such as Nano-Banana [15] to produce pixel outputs. We find that accurate text prediction can be used to create highly plausible next-state screenshots. We emphasize that this works focus on the semantic level, we left more explorations in pixel world modeling for future works.
+Figure 13: Qualitative Results of Pixel Modelling We combine the output of semantic world models with pixel renders to obtain image predictions. Gemini Nano Banana Pro achieves the best qualitative results. We demonstrate that using text as guidance in the generation process results in a prediction much closer to the ground truth.
+9 Reproducibility Statements
+All artifacts, including fine-tuned model weights, evaluation dataset, and training dataset will be open-sourced. We will also release the evaluation codebase for Next-State-Generation, Next-State-QA, and AndroidWorld experiments.
+10 Additional Discussion with Related Works.
+We note that a line of literature tangent to this work, notably ViMo [30] focuses on building pixel-space GUI world models by addressing challenges such as text rendering and GUI consistency. We are unable to compare with ViMo because the authors did not release the model checkpoints, training data, or evaluation data.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

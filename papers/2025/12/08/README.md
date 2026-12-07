@@ -2,52 +2,56 @@
 
 **规范：** V3
 **窗口：** 2025-12-07T09:00:00+08:00 ～ 2025-12-08T09:00:00+08:00
-**窗口说明：** 用户授权仅補已有2025 Daily来源遗漏；原候选/date/score/window及连续完整旧§4冻结，新增仅前一完整BJT自然日。
+**窗口说明：** 用户授权只补已有2025 Daily遗漏；保护原候选日期、评分、小时窗及整个启动§4（含旧补充），新增按前一完整BJT自然日。旧空候选表不阻止新增。
 **补充窗口：** 2025-12-07 ～ 2025-12-07
 **冻结候选日期：** [补查前原报告](../_sources/daily-20251208/baseline-before-supplement-20261014.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-10-14T09:41:22+08:00
+**检查时间：** 2026-11-13T23:12:53+08:00
 
 ## 1. 结论
 
-本轮只补2025-12-07完整BJT自然日，原小时window、空候选/date/score、完整§3与连续旧§4冻结。原15arxiv潜力经官方current撤回校准为**14P1W**；AgentNet++00614 currentv2明确withdrawn/confounded/overclaims/fabricated references，原v1只保历史身份与反侧，已清本日潜力、日期请求、评分/采用链。root精确id/name Books rg无匹配只支持这两串无命中，不证明所有别名无历史采用，也不授书写。其余原题摘/必要core与反侧按精确身份/命题复用，不重全文。
+本轮仅补2025-12-07 BJT自然日。原20项日期责任已逐项恢复，不继承旧终态：19个arXiv v1中14项可限Dec02/04/05，DMAS完整界Dec03～05也在窗前；DSCP限Dec08，HiveMind/BSFA/碰撞分析限Dec09。GLM官方Dec08原发布及所链2507.01006的v5/v6分责已恢复，不再保留无具体身份的“所有更早论文”请求，也不声称全球首次必为Dec08。
 
-本日由精确VLC abs真实browse进入cs.DC/2025-12，332月库存/首50只有月身份；实际只前十，Feynman§7/9已核**5P（00719/00705/00902/01357/01549）与5C（00233/00398/00623/00595/01039）**。八含糊项完整AB、00398完整AB抽核、00623明确题名止；FlexiWalker直接表示学习采样关系及两个strong-C最低域/反侧已核，不扩剩40或332全文。旧29 arxiv完整题摘与新9完整题摘分层共38个实际AB身份（含00614历史v1，不等采用），另新1题名止和旧9窗后Submitted下界只身份；不称48篇当天论文或全Evidence。
+有限主题/同义搜索和相关题名补检新增9个未撤回身份，连旧19共28个arXiv事件已核日期界：19窗前（含DMAS跨日但全窗前）/9窗后，不是28篇本日论文；没有把宽月库存变Methods队列。新CourseTimeQA及旧AgentNet++各为官方撤回W，反侧保留，不评分、不绕v1采用。旧20个具体贡献关闭及必要反侧按精确身份/命题复用，独立刷新样本与范围见§6。
 
-当前19 arxiv窄潜力未获必要公开日，GLM更早论文另责，Feynman§13实际核为20唯一日期保留。GLM/AutoGLM官方Dec08 release只该事件窗后O已Feynman§11–13核，不抹去更早研究责任；AutoGLM原Blog2024PhoneUse与本次开放release分开，不创造无身份的所有早稿请求。原14 arxiv C及Virgin采用访谈C有效复用，新5C后当前20个具体关闭（19arxiv＋1访谈），不是全量原库存关闭。新旧所有未知日项均不先评分/入表/正面Evidence/Books；本日正式/评分/采用Evidence/Books新写仍0。
+目前确定当窗候选0、正式评分/标准或深入审阅新增0、Books新写0；这是时间资格分流，不是将潜力改成贡献C或以已有覆盖省略审阅。VideoVLA有已知更早NeurIPS稿但原公开日仍无法确认，单独隔离；其arXiv Dec09事件不能替代会议稿日期。未采用摘要性能、安全宣称或当前版本反投。
 
-14每日源已按本日实际入口/恢复/有限停止执行；成功目录字段与Meta/Qwen/Hunyuan/Zai/MiMo历史限制分责，不授全Coverage或无遗漏。新七current仅AB/元说明比较，BSFA current具体评价差额不倒填v1；IslandRun静态规范/伪码冲突不称运行漏洞，01039 expected KPI不称自系统实测。原BSFA条件owner/gap未采用且无新Books锁/写，不以潜力替日证。详情见[Source](../_sources/daily-20251208/SUP_SOURCE_20261014.md)、[FIRST](../_sources/daily-20251208/SUP_FIRST_20261014.md)、[CURRENT](../_sources/daily-20251208/SUP_CURRENT_20261014.md)、[DATE](../_sources/daily-20251208/SUP_DATE_20261014.md)。Feynman§14真实完整六节DAY与§15实际保存完成态FINAL均通过，普通研究/来源/写书待办0；root§16已实际接纳本日报安全终态，State由root更新73/132、59待；本日行政闭合后fresh已有Dec09，不重研究。
+14每日源的有效旧范围分层复用，新增Google pubs三页主题目录、混元中文All13项、智谱累计18项尾页及MiMo原发布行；历史索引缺段仍隔离，不授全Coverage或无遗漏。same sole本轮R9已实际完整六部分DAY通过，词形检索缺层闭合；研究/来源/Books普通待办0。本稿为完成态保存，writer全稿磁盘自读QA与same sole实际最终读回保存在[canonical](../_sources/daily-20251208/REPAIR_20261113.md)及[独核记录](../_sources/daily-20251208/REPAIR_REVIEW_20261113.md)的后续实际条目，不以旧完成标签代验。
 
 ## 2. 来源覆盖
 
-下表是本轮实际范围；[SOURCE§1–4](../_sources/daily-20251208/SUP_SOURCE_20261014.md)保留请求/字段、失败与恢复原件，旧[WINDOW](../_sources/daily-20251208/WINDOW_REVIEW.md)仅作精确有效身份/原读域复用，不代本次来源检查。没有未读全pool或重复失败循环；字段无命中不授机构零研究。并行Nov12的429/timeout不是本日观察。
+未标“本轮新增”的行均复用10-14实际入口/原件与相同窗口的有效判断，[SOURCE§1–4](../_sources/daily-20251208/SUP_SOURCE_20261014.md)保留请求/字段/失败恢复；不冒本轮重新抓取。新增差额与停止见[canonical §4–5](../_sources/daily-20251208/REPAIR_20261113.md)。字段无命中、当前目录或错误响应不授机构零研究；未扫描每周组，按需只处理具名触发。
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | 新RSS首请求exit28/316282部分XML无效；一次压缩恢复200、解压785022/标准XML1288项，Dec05Australia→Dec08Virgin08BJT/Enterprise12/Instacart14→Dec09邻接，Dec07该feed无项 | 已检查 | 仅feed段，不授全机构；旧Virgin完整问答C有效，Dec08原事件不搬到Dec07 |
-| SRC-ANTHROPIC | 新HTML283753；30JSON值＝27结构root＋3scalar，post179出现/176唯一slug/170非空唯一datevalue，Dec04 17Z→Dec18/19，Dec07字段无项 | 已检查 | 目录字段非冻结2025全史/170对象，不读2026正文 |
-| SRC-GOOGLE-AI | 2025Blog首12/of9页：Dec10→Dec04→Dec03→Nov；DeepMind Publications首30/265：2026→Dec03→Nov21/04，未翻next | 已检查 | 仅有限相邻主题切片，库存265非全文队列/全召回 |
-| SRC-META-AI | 本次Research0可读行；旧p4接口失败只复用限制，不冒本次p4成功 | 受阻 | 缺具名2025原Research邻接/dated研究发布；不授零项或正面Coverage |
+| SRC-OPENAI | 10-14 RSS首请求exit28/316282部分XML无效；一次压缩恢复200、解压785022/标准XML1288项，Dec05Australia→Dec08Virgin08BJT/Enterprise12/Instacart14→Dec09邻接，Dec07该feed无项 | 已检查 | 仅feed段，不授全机构；旧Virgin完整问答C有效，Dec08原事件不搬到Dec07 |
+| SRC-ANTHROPIC | 10-14 HTML283753；30JSON值＝27结构root＋3scalar，post179出现/176唯一slug/170非空唯一datevalue，Dec04 17Z→Dec18/19，Dec07字段无项 | 已检查 | 目录字段非冻结2025全史/170对象，不读2026正文 |
+| SRC-GOOGLE-AI | 复用2025Blog首12/9页及DeepMind首30有限Dec10→Dec04/03→Nov邻接；本轮新增Google pubs有效2025+language-model过滤3/3页15/15/7题名行，37行/35唯一标题；官网Dec07补检只恢复NeurIPS活动日历，不扩175论文 | 已检查 | pubs年份/会期不能授Dec07首公开，日级历史索引仍受限；标题行非Methods队列，当前目录不保证全召回 |
+| SRC-META-AI | 10-14 Research0可读行；旧p4接口失败只复用限制，另本轮具名Dec07官网搜索未恢复dated研究发布，不冒原入口成功 | 受阻 | 缺具名2025原Research邻接/dated研究发布；不授零项或正面Coverage |
 | SRC-QWEN | 首compressed传输529898/部分file2254876、exit28；一次完整JSON4781799/40 articles，元date SAPO/TTSDec05→OmniFlashDec09→Dec19/23/31，Dec07字段无项 | 受阻 | 成功数组有限字段可用，无total/next不授完整2025；未收录历史段需具名原2025记录，不重raw |
 | SRC-DEEPSEEK | Docs news原GET200/48088却Your First API Call，webtimeout；主站真实Research link恢复V3.2 News原title/2025-12-01发布开头 | 已检查 | 错误重定向不作正文；只已知Dec01事件/原入口，不授Dec07全机构零项/完整技术Source |
 | SRC-MOONSHOT | 指定Kimi Blog26最近Nov07，经真实link读changelog Nov06→Oct27→Sep05 | 已检查 | 限目录/原邻接，不扩其他locale或日常GitHub提交 |
-| SRC-TENCENT-HUNYUAN | Research0行；新publicList page1/size20/EN、code0/data.totalNum9/list9，published/display均2026最早Feb03、update另责 | 受阻 | 当前9项非旧11成功或2025零项；需具名2025原Research/发布邻接，Jun25发布与Apr23展示不混钟 |
-| SRC-ZAI | Research All15末Dec10/09/查看更多，实际page2不可达；AutoGLM原BlogDec08、GLM同家族ZH release Dec08日期有效复用 | 受阻 | 两release事件窗后已核；更早GLM论文另责，历史page2/未收录段缺口不沿旧15/18成功或CMSDec07上线 |
-| SRC-BYTEDANCE-SEED | 本次US两API2025paper/blog各18/total94及45、next20/has_moretrue；paper Dec15→Dec02→Oct22，Blog Dec24/18/16→Dec02→Nov27，Dec07字段无项 | 已检查 | 仅各18元字段，非94/45整年或18全文；PublishDate/UpdateTime/pin分责，不补上线秒 |
+| SRC-TENCENT-HUNYUAN | 本轮新增循Research部署JS恢复生产API，网页host404原件保留；正确api host+accept-language:zh、page1/size100/render0，HTTP200/code0/total13/list13，published/display最早2026Feb03，13/13停止 | 受阻 | 中文All13与旧EN9分开，当前均2026不授2025零项；需2025原目录邻接或dated发布；published/display/update不混钟 |
+| SRC-ZAI | 本轮新增首15/next2/hasMoretrue，实际?page=2恢复累计18/next3/hasMorefalse，停止页2；145AutoGLM/144GLM/143GLM4.7按ID不按严格日期排序；原Blog脚本与ZH更新均明示GLM Dec08，AutoGLM原Blog Dec08 | 受阻 | 旧page2失败已补，不再列为待恢复；仍缺未收录2025更早段，CMS Dec07 16Z/2026迁移不授上线日，晚release不证明全球最早 |
+| SRC-BYTEDANCE-SEED | 10-14 US两API2025paper/blog各18/total94及45、next20/has_moretrue；paper Dec15→Dec02→Oct22，Blog Dec24/18/16→Dec02→Nov27，Dec07字段无项 | 已检查 | 仅各18元字段，非94/45整年或18全文；PublishDate/UpdateTime/pin分责，不补上线秒 |
 | SRC-BAIDU-ERNIE | 首页Dec09→Nov21，真实下一页2/2 Nov11/07→Jun30末 | 已检查 | 限该历史邻接，1203型号不授发布日期/全机构零项 |
-| SRC-XIAOMI-MIMO | Paper8最新2025Oct21/Sep19；Blog15无date/More不可用，实际/blog UnexpectedStatusCode | 受阻 | 本次未恢复Flash正文/日期，不沿前日成功；需具名2025 dated原Blog/目录，不读Science/2026 |
+| SRC-XIAOMI-MIMO | Paper8/Blog15元字段有效复用并刷新；本轮新增具名原/mimo-v2-flash发布行December16,2025，窗后；不采用性能正文 | 受阻 | Flash日期缺层已补；More/旧Blog未收录历史仍缺，不用2026或月份datetime证明Dec07零项 |
 | SRC-MINIMAX | EN12末Dec23→Oct27；CN重定向minimax.cn、13项末Jan15；实际AgentTech三2026元条目，不读正文 | 已检查 | 英中分母/入口分开，不取消已触发Tech Blog，也不循llms全index扩2026研究 |
-| SRC-ARXIV | 四组Dec07主线query仅纯数学06623题名止；原OS23/MA25有限题摘域复用；真实cs.DC/2025-12 332/首50仅前十，5P5C已核；旧十五current轻核含W/七元差额 | 受阻 | month/Submitted不授日；19arxiv唯一必要日证未得、GLM论文另责，不扩库存/全文、不catchup；本人无legacy在途，新legacy请求待root有限ownership |
+| SRC-ARXIV | 本轮模型形成/训练/推理/GPU编译/多模态VLA/Agent/RAG评价有界主题及日期同义搜索；CL/LG返回各50仅浏览首1–24相关标题，未next/all；旧OS23/MA25/DC首10有效层复用；28个具名事件按精确v1/官方规则+registered联合界分流 | 已检查 | 19窗前/9窗后只arXiv事件；搜索非全学科召回，VideoVLA更早会议正文另隔离；不以周末/Submitted/月/零登记授零论文，无catchup |
+| 补检：[DataCite](https://api.datacite.org/dois) | client-id=arxiv.content，本日BJT对应registered切片七主题page1/100；原7组及补单复数/同义7组均0/无next，原件与请求保留；身份+Dec09正控1/同身份Dec07反控0/同身份language models主题正控1；第1页停止 | 已检查 | 只登记切片，不是公告全集；以官方题名/日期搜索补检延迟登记风险，不以0响应授无遗漏 |
+| SRC-OPENREVIEW | VideoVLA原项目指向UPHlqbZFZB；网页验证、api2已由sole实测403，writer有限旧api替代403；出版社具体页同题同作者但无首公开日 | 受阻 | 已发生的按需触发；需公开note日期/权限与对应正文，详§5，不扩会议扫描 |
 
 ## 3. 候选与判断
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
 
-尚无可列为确定落窗的家族；潜在项置§5，不伪造时刻、评分或Evidence完成。
+确定当窗家族0。窗外事件不列本日候选、不评分；VideoVLA日期未定不先作为确定候选。旧空表不是禁止新增；将来具名原件到达时，只重开受影响事件并据准入结果更新此表及§4。
 
 ## 4. 证据与知识整合
+
+以下三段为启动时整个§4连续原文（含10-14旧补充），只保护有效读域/历史判断；其中“未取得first-public/日期恢复后”不代表本轮仍有同样日期待办。当前处置见原块后补充。
 
 [本日原始记录](../_sources/daily-20251208/WINDOW_REVIEW.md)保留BSFA Algorithm1及Table1、SRPG双流融合、HiveMind coalition剪枝/functional determinism的必要核心与关键反证。全文片段已读不等于当日准入或证据验收。GLM native visual tool payload与AutoGLM开放device adapter/data backend分工保留为release机制线索；当前README版本不能反填历史隐私/权限。
 
@@ -55,30 +59,36 @@
 
 Books暂缓：实际对读`INFER-PREFILL` [Ch43](../../../../books/part-05-inference-system/43-prefill.md)约62–155行与Ch42/44交接，已有approximate discovery/selection/fallback，但不是“exact QK后省PV”分支的具体覆盖。日期恢复后可在dense FA/discovery交接处补局部草案：保留全QK只减少value/softmax work，仍改变dense归一化语义；校准target k不等于固定执行预算，需结算QK/selection及质量回退。精确原始证据/owner/条件草案已给主线程，不冒称整合完成。
 
+### 本轮补充：资格恢复不等正面采用
+
+19个旧arXiv精确原件的[逐项字段与界](../_sources/daily-20251208/repair-date-envelopes-20261113.json)和[独核R4](../_sources/daily-20251208/REPAIR_REVIEW_20261113.md)已恢复：DMAS不强造唯一日，其余18可限同日；其arXiv事件都不在Dec07。新9身份同样以原件分流，潜力及安全反侧不因时间排除变成贡献C。GLM所链报告v5只4.1/4.5，currentv6才含4.6，原Blog脚本日期Dec08；不会把后来正文回投或以泛“更早论文”制造无限请求。BSFA仍不是已有覆盖/整合完成，但它的Dec09事件不在本日，不因原条件草案在本日启动Books。无Books新写或待POST。
+
+AgentNet++ current官方撤回的confounds/overclaims/hallucinated citations，以及CourseTimeQA measurement-error撤回均保留为排除反侧，不评分、不采用。IslandRun伪码与规范不闭合不称运行漏洞，01039 expected KPI不称实际系统测量；DSCP currentv4的surrogate/executed-policy措辞不反投v1或沿旧v2轻核宣全篇未变。上述都不构成性能/安全保证或复现声明。
+
 ## 5. 缺口与下一步
 
-作者本日实际可用入口、必要准入/反侧及有限日期出口已执行，Feynman§14真实六部分DAY与§15实际保存态FINAL均通过，普通研究/来源/书写待办0；root§16已实际接纳本日，不将已完成行政状态写成外部资源hold。新采集不是待全API pool；本轮协调暂不启动新legacy arxiv API/RSS/OAI，本人无在途，需新请求先root授单作者有限块，429/timeout不作空Atom/零论文。无本轮Books锁或写入。
+研究/来源/Books可执行待办：无。same sole R8新增来源/早稿关系及R9词形补检与完整六部分DAY均已实际通过；完成态保存后的writer全稿磁盘自读QA和same sole actualFINAL以本日两文件的实际记录为准，不预签、不自行启动下一日或写State/index。
 
-以下20必要日期和五来源历史缺段为**本窗终态保留项**：不用于正面证据、不进入 Books、不支撑无遗漏或性能/安全保证，也不计Coverage/Evidence通过；收到下述具名替代原材料后仅定点重开该家族真实归属日/对应来源缺段，不重全月或已核研究。
+以下为**本窗终态保留项**，不用于正面证据、不进入Books、不支撑无遗漏或性能/安全保证，不计Coverage/Evidence通过；收到具体材料只重对应家族/来源缺段，不重全月。
 
-必要日期保留20身份只各请求一次：19 arxiv精确v1为[VLC04320](https://arxiv.org/abs/2512.04320v1)、[BiRouter00740](https://arxiv.org/abs/2512.00740v1)、[SocialDriveGen01363](https://arxiv.org/abs/2512.01363v1)、[DMAS02410](https://arxiv.org/abs/2512.02410v1)、[Network Sheaves03248](https://arxiv.org/abs/2512.03248v1)、[AsymPuzl03466](https://arxiv.org/abs/2512.03466v1)、[SRPG03694](https://arxiv.org/abs/2512.03694v1)、[SEMI-CTDE04653](https://arxiv.org/abs/2512.04653v1)、[DSCP05447](https://arxiv.org/abs/2512.05447v1)、[HiveMind06432](https://arxiv.org/abs/2512.06432v1)、[BSFA07011](https://arxiv.org/abs/2512.07011v1)、[AgentODRL00602](https://arxiv.org/abs/2512.00602v1)、[劳动市场04988](https://arxiv.org/abs/2512.04988v1)、[碰撞分析06645](https://arxiv.org/abs/2512.06645v1)、[SIMPLE00719](https://arxiv.org/abs/2512.00719v1)、[FlexiWalker00705](https://arxiv.org/abs/2512.00705v1)、[SmartFed00902](https://arxiv.org/abs/2512.00902v1)、[Tangram01357](https://arxiv.org/abs/2512.01357v1)、[Delta Sum01549](https://arxiv.org/abs/2512.01549v1)；另GLM-4.6V更早native visual/tool输入输出研究正文的原公开事件身份。共同唯一必要原证为匹配具体v1/core的官方new公告/RSS/email或原作者dated研究正文；现在只有提交/月/后出版或不可恢复原dated入口，不能确定Dec07当窗，故不评分、正式、正面Evidence或Books。每项具体现有出口/原证替代和重开位置见[DATE§1–4](../_sources/daily-20251208/SUP_DATE_20261014.md)，材料到达只重本家族真实归属日/欲采用命题，不重全月/全文/全部Git史或索同bytes/全球absence。
+- [VideoVLA 2512.06963v1](https://arxiv.org/abs/2512.06963v1)的更早NeurIPS正文：arXiv公告界已限Dec09，但作者项目明确链接[OpenReview UPHlqbZFZB](https://openreview.net/forum?id=UPHlqbZFZB)，其首公开日/对应版本仍必要；网页验证、api2/旧api403，[出版社同题页](https://proceedings.neurips.cc/paper_files/paper/2025/hash/89a3b655a8b68ae1c76b768152c9c19d-Abstract-Conference.html)只有卷年/DOI。需该公开note的公开日期/读权限与对应正文，或作者dated同core发布，不能用会期、cdate/提交、当前目录可见、repo创建代替。现不评分/确定候选/采用；材料到达仅重此关系。
 
-新五日门出口中FlexiWalker原repo同题/EuroSys26但无dated原发布，1commit不是first；SIMPLE/SmartFed精确query未恢复原日、SmartFed原repo网页失败；Tangram v1真实匿名artifact link0行、AccessedAug20只是引用访问日；DeltaSum UGent搜索仅NOMS2026/createdSep2026出版元字段、原页实际失败。不抹P、不冒全文/代码读取、不因检索无结果证明窗外。原旧14日门有效接口失败/字段权限按精确身份复用，不重复legacy失败队列。
+- 历史来源缺段：Meta原Research邻接；Qwen40数组未收录2025段；Hunyuan中文All13全2026之前的2025原目录；Zai累计18目录未收录更早2025段；MiMo More/旧dated Blog；Google pubs只有year/topic的日级原公开关系。§2及[canonical §5](../_sources/daily-20251208/REPAIR_20261113.md)保实际停止/已执行替代；需要具名2025原目录邻接、dated研究发布或匹配正文的官方公开记录。当前字段不足/失败不能授零项，已恢复的Zai page2、MiMo Flash日期不再请求。
 
-两具名机构release已经Feynman§11–12核为**2025-12-08窗后事件**：AutoGLM原Blog开源release（旧2024PhoneUse另事件）、GLM官方ZH明确发布行；不扩本次窗口或称整个家族最早Dec08。当前AutoGLM adapter/2026对象不能反填2025版本权限；没有另一个具名Dec07稿件则不凭全家族可能性新造无限请求。GLM更早论文的必要未知责任仍在上述20中。原9窗后arxiv Submitted下界12530/12615/13047/14946/15028/16238/18436/24637/25065只身份，不否认其他渠道更早稿、不扩九全文。
+窗外线索另列、不阻塞本窗：DSCP Dec08 arXiv；HiveMind/BSFA/碰撞分析和新RMAdapter/SDA/DoVer/MMDuet2/VideoVLA Dec09 arXiv。只有VideoVLA已建立更早会议正文的具体待核关系；其他有限题名/原作者检索未建立另一个具名Dec07稿，不要求全球absence-proof。GLM/AutoGLM Dec08和MiMo Flash Dec16为相应release事件，GLM旧2507.01006v5与后来v6分责；不在本次处理窗外Methods或重开他日。
 
-00614官方current撤回是**1W不是日期/访问保留**，已清本潜力/采用/评分，不继续请求其first；原v1实际读域与旧快照保历史，不能绕撤回重建采用。新两个strong-C静态/声明反侧仍需保留，不以C授安全认证。原15C（含Virgin）＋新5C有效，普通不含全库存未知条目。BSFA原Ch43条件gap/PRE草案仍未采用，不因当前可见v2或无新锁变成已有覆盖/整合完成。
-
-来源历史保留按§2具名隔离：Meta原Research段、Qwen数组未收录2025段、Hunyuan2025原目录、Zai page2/未收录段、MiMo dated旧Blog。所需为对应2025原目录邻接或dated原研究发布，失败/当前字段不足不能支持正面Coverage/无遗漏；也不要求恢复全年94/45等目录。这些外部保留不等Evidence/Coverage通过，不是零事件。
+旧9个更晚提交下界身份12530/12615/13047/14946/15028/16238/18436/24637/25065仅保旧有限处置，不称全球first或本轮新审。两个W不再请求first，不从撤回版恢复采用。原BSFA owner条件gap保历史，不是本日待写Books，也不冒已有覆盖。
 
 ## 6. 复核
 
-复核者：Feynman，agent ID `01a13334-3cd9-71c3-919c-13054871a97c`，非作者Carson；旧Mill同身份/v1/core有效层仅定点复用。
+复核者：本日唯一sole `01a1d56e-6266-7b71-87f7-7a6fc5d7ee1a`，非writer `01a1d56e-62d5-7141-a27d-369f2293e7e9`。
 
 结论：通过
 
-Feynman[本日独核§14](../_sources/daily-20251208/SUP_INDEPENDENT_20261014.md)已实际完整读六部分保存稿/Source4/Current4/Date4并执行DAY，通过。§1–13有效层已实际检查原有效身份/必要core与安全反侧复用、四指定current、必要00614撤回、SIMPLE及首十5P5C、Qwen完整数组/费用口径、七旧current与两精确v1AB比较、Source有限尾与两Dec08 release日期角色。首十中的八含糊项完整AB及FlexiWalkerconsumer、IslandRun/01039strong-C最低域全核；00398完整AB普通抽核、00623仅明确题名止。原普通关闭按OS运行时/存储/compiler、MA应用/组合分层复用Mill实际校准，不称本轮全部原附件或普通负侧全文重读；全部旧窄potential精确v1已有效读，未知日不冒完整候选Evidence。
+same sole R9已实际完整六部分DAY；完成态实际FINAL读回另见同档后续条目，不预签。
 
-00614官方withdrawn为1W，current全稿无PDF/声明纠正已清正面采用；root精确id/name依赖rg无匹配只该两串，不作全别名采用证明。07011 current评价差额单列、不反投v1，04988/04653/05447等后版仅相应AB/说明域，不授全篇未变。Source部分失败与后完整恢复真实分责，不将他日拥塞或reader首RSSpartial冒作者恢复失败；各来源有限停点与未核历史段在§2自包含。当前无Books新写/POST，原BSFA条件owner/gap不等采用。
+本轮[same sole实际记录R1–R9](../_sources/daily-20251208/REPAIR_REVIEW_20261113.md)已完成：方法正控/19旧+9新日期原件独立复算；旧有效题摘/必要core/反侧分层复用；普通排除按图执行/嵌入式运行时/Science pipeline三层实际抽核00233/00400/00398，其他普通项只复用已核范围，不称本轮全量独立重读。强信号00614撤回、05983 overlap/早稿、IslandRun及01039必要反侧逐项实际刷新；新00360撤回亦实核。所有新潜力完整题摘/身份角色已核，不采用摘要数字；没有确定当窗候选，不冒Evidence标准或深入完成。
 
-作者已实际完整读Feynman§13–15，20唯一日门及自包含14表/六部分安全终态DAY14与真实完成态FINAL15均通过，普通0；当前仅已发生FINAL15/root16接纳指向行政同步，不重Source/准入/最低反侧。completion首次V3缺显式终态保留项标记已窄补，真实再次exit0；非writer§15实际读回修正与保存稿，window/完整§3/1305字符连续§4与baseline/HEAD冻结、12本地引用/9文件、14SRC、限定Markdown cached/unstaged diffcheck均通过。root§16已实际完整回读six/FINAL15和最后行政层并接纳计本日73/132；此次同步只记录既成结果，不自行改State。本轮未执行stage/commit/push或改共享State/index/scripts/Books，已存在及并发cached/worktree保护，scope stat中reader或他人cached归并差额不归本人。
+来源旧XML/JSON已实际结构核验，新增范围与GLM/VideoVLA关系已R8实际独核。R7具名正控发现DataCite单数language model返回0而复数language models返回1，已保原查询并定点补实际缺层，R9实际核修正原件/正控通过，不把旧空响应当覆盖。旧Feynman/Mill的有效层只按同身份版本命题复用，旧日级FINAL/完成与月计数不替本轮验收。
+
+本轮已实际执行V3及限定diff检查通过，12个报告本地引用无缺；原小时窗相同，完整启动§4正文2050 bytes连续保护（非只旧前缀）。完成态再次QA及same sole actualFINAL只在实际发生后记入本日canonical/review。没有Books新增或待POST，不写State/index，不stage/unstage/commit/push。

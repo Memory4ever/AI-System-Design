@@ -1,0 +1,203 @@
+STACHE: Local Black-Box Explanations for Reinforcement Learning Policies Skip to main content Report GitHub Issue × Title: 
+Content selection saved. Describe the issue below: 
+Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme Abstract 1 Introduction Implementation: 2 Related Work Explainable AI (XAI). Explainable RL (XRL). Robustness in RL. 3 Preliminaries 3.1 User-Defined Factorization of a Markov Game 3.2 Hybrid Factored State Distance 4 Methodology 4.1 Robustness Regions 4.2 Characterizing the States within Robustness Regions 4.3 Minimal Counterfactual State 4.4 Composite Explanations 4.5 Nature of Explanatory Robustness 4.6 Algorithmic Computation 5 Experiments 5.1 Taxi-v3: Evolution of Policy Logic 5.2 MiniGrid: Diagnosing Policy Brittleness 6 Discussion and Limitations 7 Conclusion References A Additional Experimental Details A.1 Environment Details B Extended Algorithmic Details B.1 Truncated Search for Scalability (STACHE-CUTOFF) B.2 Complexity Analysis C Theoretical Guarantees License: CC BY 4.0 arXiv:2512.09909v1 [cs.LG] 10 Dec 2025 
+STACHE: Local Black-Box Explanations for Reinforcement Learning Policies 
+Andrew Elashkin Affiliation: Faculty of Computer Science, Technion – Israel Institute of Technology Orna Grumberg Affiliation: Faculty of Computer Science, Technion – Israel Institute of Technology Abstract 
+Reinforcement learning agents often behave unexpectedly in sparse-reward or safety-critical environments, creating a strong need for reliable debugging and verification tools. In this paper, we propose STACHE, a comprehensive framework for generating local, black-box explanations for an agent’s specific action within discrete Markov games. Our method produces a Composite Explanation consisting of two complementary components: (1) a Robustness Region , the connected neighborhood of states where the agent’s action remains invariant, and (2) Minimal Counterfactuals , the smallest state perturbations required to alter that decision. By exploiting the structure of factored state spaces, we introduce an exact, search-based algorithm that circumvents the fidelity gaps of surrogate models. Empirical validation on Gymnasium environments demonstrates that our framework not only explains policy actions, but also effectively captures the evolution of policy logic during training — from erratic, unstable behavior to optimized, robust strategies — providing actionable insights into agent sensitivity and decision boundaries. 
+1 Introduction 
+Despite the impressive advances made by deep reinforcement learning (RL) agents, their decision-making processes remain opaque Cheng et al. (2025) ; Qing et al. (2022) . This "black-box" nature poses serious concerns for settings where trust and reliability are critical. Deploying RL agents requires ensuring they make decisions for the right reasons, yet standard metrics like cumulative reward do not reveal the logic behind individual actions Milani et al. (2022) . 
+While much research focuses on explaining global policy behavior or summarizing trajectories, there are critical scenarios where explaining a single action is paramount. For instance, an agent that generally performs well might make a sudden, catastrophic error—such as a taxi agent turning into a wall. Understanding the precise cause of such a decision requires local explainability methods that can isolate the specific state factors responsible. 
+In this paper, we address this challenge by establishing a framework for Composite Explanations . We argue that to fully understand an action a a taken in state s s , one must answer two questions: "How stable is this decision?" and "What would make it change?". To this end, we combine two analytical constructs: 
+• 
+Robustness Regions: The set of states in the local neighborhood of s s where the agent’s policy remains invariant. This quantifies stability and reveals which factors the agent is ignoring (robustness) versus which it is strictly adhering to. 
+• 
+Minimal Counterfactuals: The smallest perturbations to s s that trigger a change in action. This identifies the decision boundary and the specific features the agent is most sensitive to. 
+We make three main contributions: (1) We formalize a model-agnostic framework for local explanations in discrete Markov games, integrating Robustness Regions —connected components of invariant behavior—with Minimal Counterfactuals to simultaneously characterize decision stability and sensitivity without relying on policy approximations; (2) We introduce an exact, search-based algorithm that treats the policy purely as a black box—requiring no access to internal weights or gradients—to compute these explanations with 100% fidelity to the agent’s actual logic; and (3) We empirically demonstrate that our metrics effectively track the evolution of policy logic , revealing that competent policies tend to develop narrow stability regions for actions requiring precision (like pickups) while growing broader, more stable regions for general navigation, offering a practical way to spot brittle behavior. 
+Implementation: 
+The complete code for STACHE, including all experiments and visualization tools used in this paper, is available at https://github.com/aelashkin/STACHE . 
+2 Related Work 
+Our work sits at the intersection of Explainable AI (XAI), Reinforcement Learning (RL), and robustness analysis. We distinguish our contribution by focusing on exact , model-agnostic explanations for discrete environments, contrasting with approximation-based or white-box approaches. 
+Explainable AI (XAI). 
+Early XAI focused on supervised learning. Feature attribution methods like LIME Ribeiro et al. (2016) and SHAP Lundberg and Lee (2017) approximate local behavior via surrogate models or Shapley values. While powerful, these methods provide scalar importance scores rather than concrete alternative states. Our work aligns with the "counterfactual" branch of XAI Wachter et al. (2017) , which offers contrastive explanations ("Why P rather than Q?"), arguing these are more cognitively accessible to humans Miller (2019) . 
+Explainable RL (XRL). 
+Global XRL methods often distill policies into decision trees Bastani et al. (2018) or programmatic policies Verma et al. (2019) . While interpretable, surrogates suffer from fidelity gaps. Local XRL methods include saliency maps Greydanus et al. (2018) , which highlight visual attention but can be unreliable Atrey et al. (2020) . Recent work has adapted counterfactuals to RL. Olson et al. (2021) generate counterfactual states for Atari, while Amitai et al. (2024) use visual outcome comparisons. Unlike methods requiring generative models (GANs) or causal graphs Madumal et al. (2019) , our approach relies on exact search in factored state spaces, ensuring 100% fidelity to the policy being explained. 
+Robustness in RL. 
+Traditional "Robust RL" aims to train agents resilient to uncertainty Pinto et al. (2017) . Our work differs fundamentally: we use robustness as an explanatory tool to analyze a fixed policy post-hoc. We define robustness regions as connected components of action invariance, distinct from formal verification methods like adversarial perturbation bounds Zhang et al. (2020) which often require white-box access. 
+3 Preliminaries 
+We consider a reinforcement learning (RL) agent interacting with an environment modeled as a Markov game (or MDP in the single-agent case), defined by the tuple ⟨ S , A , P , R , γ ⟩ \langle S,A,P,R,\gamma\rangle . We assume the agent operates according to a deterministic policy π : S → A \pi:S\to A . 
+Definition 3.1 (Markov Game) . 
+A Markov game is a tuple ⟨ S , A , P , R , γ ⟩ \langle S,A,P,R,\gamma\rangle , where S S is the state space, A A is the action space, P P is the transition function, R R is the reward function, and γ \gamma is the discount factor. 
+We focus on factored state representations , where each state s ∈ S s\in S is a vector of k k distinct variables ( x 1 , … , x k ) (x_{1},\dots,x_{k}) . Each factor X j X_{j} draws values from a domain 𝒳 j \mathcal{X}_{j} . We classify factors into two types: 
+• 
+Numerical: 𝒳 j \mathcal{X}_{j} has a meaningful total order (e.g., coordinates, counts). 
+• 
+Categorical: 𝒳 j \mathcal{X}_{j} has no intrinsic order; only equality is meaningful (e.g., colors, object types). 
+3.1 User-Defined Factorization of a Markov Game 
+Even when a Markov game environment admits a factored state representation, there is often more than one sensible way to choose the factors. Each way of partitioning the raw environment state into a set of typed variables —what we call a user-defined factorization — determines how we define state similarity and what counts as an elementary change. This, in turn, shapes the state-similarity graph on which our explanation methods operate. 
+Definition 3.2 (User-Defined Factorization ℱ \mathcal{F} ) . 
+A user-defined factorization ℱ \mathcal{F} of a state space S S is a mapping from each raw state s ∈ S s\in S to a tuple of k k factor values ( x 1 , x 2 , … , x k ) (x_{1},x_{2},\dots,x_{k}) , comprised of: 
+1. 
+A set of k k state variables (or factors) X 1 , X 2 , … , X k X_{1},X_{2},\dots,X_{k} . 
+2. 
+For each factor X j X_{j} , its corresponding domain 𝒳 j \mathcal{X}_{j} . The overall state is the Cartesian product 𝒳 1 × 𝒳 2 × ⋯ × 𝒳 k \mathcal{X}_{1}\times\mathcal{X}_{2}\times\dots\times\mathcal{X}_{k} . 
+3. 
+For each factor X j X_{j} , an assigned type (Numerical or Categorical). 
+The factorization ℱ \mathcal{F} specifies how each state is decomposed and interpreted for explanation. Different choices of ℱ \mathcal{F} can yield different distances between the same pair of raw states, and thus different sets of neighbors. 
+3.2 Hybrid Factored State Distance 
+To define "minimal" changes and "neighborhoods," we require a distance metric d : S × S → ℝ ≥ 0 d:S\times S\to\mathbb{R}_{\geq 0} . Standard metrics like Euclidean or Hamming distance are insufficient for mixed attribute spaces. We propose a hybrid metric: 
+Definition 3.3 (Hybrid Factored State Distance) . 
+Let I N I_{N} and I C I_{C} be the sets of indices for numerical and categorical factors, respectively. The distance between states s = ( x 1 , … , x k ) s=(x_{1},\dots,x_{k}) and s ′ = ( x 1 ′ , … , x k ′ ) s^{\prime}=(x^{\prime}_{1},\dots,x^{\prime}_{k}) is: 
+d hybrid ​ ( s , s ′ ) = ∑ j ∈ I N | x j − x j ′ | + ∑ j ∈ I C 𝕀 ⁡ ( x j ≠ x j ′ ) d_{\text{hybrid}}(s,s^{\prime})=\sum_{j\in I_{N}}|x_{j}-x^{\prime}_{j}|+\sum_{j\in I_{C}}\mathbb{I}(x_{j}\neq x^{\prime}_{j}) 
+This metric sums the Manhattan distance for numerical factors and the Hamming distance for categorical ones. 
+Induced Graph Structure. The metric naturally induces a graph structure over the state space. Let δ unit \delta_{\text{unit}} be the smallest positive distance definable by d d (typically 1 for discrete domains). We define the set of immediate neighbors of a state s s as 𝒩 ⁡ ( s ) = { s ′ ∈ S ∣ d ⁡ ( s , s ′ ) = δ unit } \mathcal{N}(s)=\{s^{\prime}\in S\mid d(s,s^{\prime})=\delta_{\text{unit}}\} . The state space can thus be viewed as a graph G = ( S , E d ) G=(S,E_{d}) where an edge ( s , s ′ ) ∈ E d (s,s^{\prime})\in E_{d} exists if s ′ ∈ 𝒩 ⁡ ( s ) s^{\prime}\in\mathcal{N}(s) . Our explanation methods operate by exploring this graph. 
+4 Methodology 
+We aim to explain a decision π ⁡ ( s 0 ) = a 0 \pi(s_{0})=a_{0} made by a deterministic policy π \pi . We rely only on query access to π \pi . 
+4.1 Robustness Regions 
+The robustness region is defined not just by the distance, but rather by connectivity within the induced graph. We require two conditions: Action Invariance and Connectivity. 
+Definition 4.1 (Robustness Region) . 
+The robustness region ℛ ⁡ ( s 0 , π ) \mathcal{R}(s_{0},\pi) of a policy π \pi in the state s 0 s_{0} is the set of all states s ′ ∈ S s^{\prime}\in S such that: 
+1. 
+π ⁡ ( s ′ ) = π ⁡ ( s 0 ) \pi(s^{\prime})=\pi(s_{0}) 
+2. 
+There exists a simple continuous path 𝒫 = ( s 0 , … , s ′ ) \mathcal{P}=(s_{0},\dots,s^{\prime}) such that for every state s j ∈ 𝒫 s_{j}\in\mathcal{P} , π ⁡ ( s j ) = π ⁡ ( s 0 ) \pi(s_{j})=\pi(s_{0}) , and each adjacent pair of states in the path is connected by an edge in E d E_{d} . 
+This definition ensures that ℛ \mathcal{R} represents a locally connected "safe zone" of behavior, rather than disjoint pockets of identical actions. 
+4.2 Characterizing the States within Robustness Regions 
+Importantly, the states in the Robustness Region range over the entire state space S S of the Markov game, as represented by the user-defined factorization ℱ \mathcal{F} . They are not restricted to states that would naturally arise from s 0 s_{0} along a standard RL trajectory. 
+An RL trajectory is generated by the agent’s policy π \pi interacting with the environment, where each next state S t + 1 S_{t+1} is sampled from the transition function P ⁡ ( S t + 1 ∣ S t , A t ) P(S_{t+1}\mid S_{t},A_{t}) . In contrast, a robustness region is built from hypothetical variations of s 0 s_{0} that may not be reachable from s 0 s_{0} by any finite sequence of transitions under P P . These variations are selected based on their "closeness" to s 0 s_{0} , as measured by the hybrid distance d hybrid d_{\text{hybrid}} . 
+Because there is no inherent transition function linking an arbitrary perturbation s ′ s^{\prime} directly to s 0 s_{0} in this abstract space, we require an alternative notion of connectivity. This motivates concepts such as immediate neighbors to formally describe which states lie within the robustness region around s 0 s_{0} . 
+4.3 Minimal Counterfactual State 
+Definition 4.2 (Minimal Counterfactual State) . 
+A minimal counterfactual state s m ​ i ​ n ∗ s^{*}_{min} is a state such that π ⁡ ( s m ​ i ​ n ∗ ) ≠ π ⁡ ( s 0 ) \pi(s^{*}_{min})\neq\pi(s_{0}) that minimizes the distance to s 0 s_{0} : 
+s m ​ i ​ n ∗ ∈ argmin s ′ ∈ S : π ⁡ ( s ′ ) ≠ π ⁡ ( s 0 ) { d hybrid ( s ′ , s 0 ) } s^{*}_{min}\in\underset{s^{\prime}\in S:\pi(s^{\prime})\neq\pi(s_{0})}{\operatorname{argmin}}\{d_{\text{hybrid}}(s^{\prime},s_{0})\} 
+The set of all such states is denoted 𝒞 min ​ ( s 0 , π ) \mathcal{C}_{\text{min}}(s_{0},\pi) . These states represent the "tipping points" where the policy is most sensitive to feature perturbations. 
+(a) Robustness Region ℛ ⁡ ( s 0 , π ) \mathcal{R}(s_{0},\pi) . The uniform blue color across many subplots shows the action South is stable against changes in passenger (P) and destination (D) locations. 
+(b) Minimal Counterfactuals 𝒞 min ​ ( s 0 , π ) \mathcal{C}_{\text{min}}(s_{0},\pi) . In the relevant subplot (P=Y, D=G), the seed state ‘S’ is blue ( South ), while its neighbor is pink ( West ). 
+Figure 1 : Visualisation of a composite explanation for an optimal policy π optimal \pi_{\text{optimal}} in state s 0 = ( 0 , 1 , 2 , 1 ) s_{0}=(0,1,2,1) (Taxi at (0,1), Passenger at Y,
+Dest at G). (a) The large robustness region shows the stability of the South action. (b) The minimal counterfactuals show the sensitive
+decision boundaries. 
+4.4 Composite Explanations 
+A Composite Explanation for a policy specific decision π ⁡ ( s 0 ) = a 0 \pi(s_{0})=a_{0} consists of two parts: 
+1. 
+Robustness Region ( ℛ \mathcal{R} ): Addresses the question, "How stable is this decision?" by identifying the part of the induced graph around s 0 s_{0} where the action remains invariant. 
+2. 
+Minimal Counterfactuals ( 𝒞 min \mathcal{C}_{\text{min}} ): Addresses the question, "Why not another action?" by identifying the minimal perturbations required to flip the decision. 
+Together, these components clarify both the extent of the policy’s stability and the exact boundaries of its decision logic. An illustrative example of a composite explanation can be seen on Fig 1 . 
+4.5 Nature of Explanatory Robustness 
+The states comprising a robustness region ℛ ⁡ ( s 0 , π ) \mathcal{R}(s_{0},\pi) represent hypothetical variations of s 0 s_{0} generated by perturbing state factors, rather than states necessarily reachable via the environment’s transition dynamics P ⁡ ( s ′ ∣ s , a ) P(s^{\prime}\mid s,a) . While a standard RL trajectory follows probabilistic temporal transitions, our analysis traverses the state-similarity graph induced by the factorization. Consequently, connectivity within a robustness region relies on metric closeness—sequences of δ unit \delta_{\text{unit}} perturbations—rather than temporal reachability. This allows the framework to probe the policy’s logic in counterfactual scenarios that may typically be inaccessible during standard episodic interaction. 
+4.6 Algorithmic Computation 
+We propose STACHE-EXACT (Algorithm 1 ), a Breadth-First Search-based approach over the induced graph to compute these sets exactly. This approach leverages the layered exploration of BFS to guarantee both the connectedness of the robustness region and the minimality of the discovered counterfactuals. 
+Algorithm 1 STACHE-EXACT 
+Input: State s 0 s_{0} , Policy π \pi , Function GetNeighbors Output: Region ℛ \mathcal{R} , Boundary Counterfactuals C C Initialize Q ← [ s 0 ] Q\leftarrow[s_{0}] , V ← { s 0 } V\leftarrow\{s_{0}\} ℛ ← ∅ \mathcal{R}\leftarrow\emptyset , C ← ∅ C\leftarrow\emptyset while Q Q is not empty do s ′ ← Q . pop ​ ( ) s^{\prime}\leftarrow Q.\text{pop}() if π ⁡ ( s ′ ) = π ⁡ ( s 0 ) \pi(s^{\prime})=\pi(s_{0}) then ℛ . add ​ ( s ′ ) \mathcal{R}.\text{add}(s^{\prime}) for s ′′ ∈ GetNeighbors ​ ( s ′ ) s^{\prime\prime}\in\texttt{GetNeighbors}(s^{\prime}) do if s ′′ ∉ V s^{\prime\prime}\notin V then V . add ​ ( s ′′ ) V.\text{add}(s^{\prime\prime}) Q . push ​ ( s ′′ ) Q.\text{push}(s^{\prime\prime}) end if end for else C . add ​ ( s ′ ) C.\text{add}(s^{\prime}) end if end while return ℛ , C \mathcal{R},C 
+Correctness. BFS guarantees that states are visited in non-decreasing order of distance (number of unit steps). Thus, the algorithm finds the connected component of action-invariance ( ℛ \mathcal{R} ) and the set C C will contain all minimal counterfactuals reachable from ℛ \mathcal{R} . From C C , we simply filter for those with minimal distance to s 0 s_{0} . 
+Complexity. The time complexity is O ⁡ ( N ⋅ T π + M ) O(N\cdot T_{\pi}+M) , where N N is the number of visited states (size of ℛ \mathcal{R} + boundary), M M is the number of edges processed, and T π T_{\pi} is the cost of a policy query. For massive state spaces, we employ a truncated version ( STACHE-CUTOFF ) that terminates once the first layer of minimal counterfactuals is fully resolved (details in Appendix B.1 ). 
+5 Experiments 
+We validate our framework on two discrete domains: Taxi-v3 and MiniGrid . Through these experiments, we demonstrate how composite explanations can be used to diagnose policy maturity, quantify decision stability, and identify brittle logic in black-box agents. 
+5.1 Taxi-v3: Evolution of Policy Logic 
+Environment and Setup. We utilize the canonical Taxi-v3 environment, modeled as a deterministic Markov Decision Process with a factored state space S = ( x , y , P , D ) S=(x,y,P,D) . The state factors correspond to the taxi’s coordinates ( x , y ) (x,y) , the passenger location index P P , and the destination index D D . We analyze three Deep Q-Network (DQN) policies at distinct stages of training: π 0 % \pi_{0\%} (random/untrained), π 50 % \pi_{50\%} (intermediate), and π 100 % \pi_{100\%} (near-optimal). Our algorithm (STACHE-EXACT) uses the hybrid factored state distance to generate explanations. 
+Analysis of Seed State s 1 = ( 0 , 0 , 0 , 2 ) s_{1}=(0,0,0,2) . This state represents a critical decision point: the Taxi is at (0,0) (Landmark R), co-located with the passenger ( P = 0 P=0 ), while the destination is Y ( D = 2 D=2 ). The optimal action is Pickup . Table 1 summarizes the quantitative evolution of the explanation. 
+Table 1 : Evolution of explanations for Taxi state s 1 s_{1} (Optimal Action: Pickup ). Comparison of Action choice, Robustness Region (RR) size, and the nature of Minimal Counterfactuals (CF). 
+Metric π 0 % \pi_{0\%} π 50 % \pi_{50\%} π 100 % \pi_{100\%} 
+Action North (Invalid) Pickup Pickup 
+RR Size 9 states 3 states 3 states 
+CF Logic Random/Chaotic Specific Specific 
+(a) π 0 % \pi_{0\%} : RR Size 9. The policy selects North (Orange). 
+(b) π 50 % \pi_{50\%} : RR Size 3. The policy correctly selects Pickup (Brown). 
+(c) π 100 % \pi_{100\%} : RR Size 3. Action remains Pickup (Brown). 
+Figure 2 : Evolution of Robustness Regions for state s 1 = ( 0 , 0 , 0 , 2 ) s_{1}=(0,0,0,2) across training stages. Colored cells indicate stability (same action as seed). As the agent learns the highly specific Pickup logic, the robustness region shrinks from a random collection of states (a) to a precise configuration (b, c), demonstrating that for critical actions, high performance correlates with low robustness region size (high specificity). 
+As shown in Figure 2 , the nature of the explanation shifts dramatically: 
+• 
+π 0 % \pi_{0\%} (Untrained): The agent selects North , an invalid action driving into a wall. The RR size is 9, including intuitively unrelated states. Minimal CFs are chaotic; single-factor perturbations lead to arbitrary actions like West or East . 
+• 
+π 50 % \pi_{50\%} & π 100 % \pi_{100\%} (Trained): Both policies converge on Pickup . Crucially, the RR shrinks to just 3 states. This small region contains only variations in the destination factor ( D D ), which is irrelevant to the immediate legality of a pickup. This indicates high specificity : the explanation reveals that the agent has learned that Pickup is brittle and valid only under strict spatial conditions. The minimal CFs become logically coherent: shifting the taxi ( x : 0 → 1 x:0\to 1 ) or the passenger ( P : 0 → 1 P:0\to 1 ) immediately flips the action to a navigational move ( North or South ), confirming the policy’s sensitivity to task-critical features. 
+Analysis of Navigation State s 2 = ( 0 , 1 , 2 , 1 ) s_{2}=(0,1,2,1) . To contrast with the specificity of pickup actions, we analyze a navigational state where the Taxi is at (0,1) and must travel to the Passenger at Y ( P = 2 P=2 ). 
+• 
+π 50 % \pi_{50\%} (Partial): The agent incorrectly selects North (moving away from the target). The RR size is 1. This extreme instability indicates a "confused" policy region where any perturbation alters the decision. 
+• 
+π 100 % \pi_{100\%} (Optimal): The agent correctly selects South . The RR size expands to 125 states. Unlike the pickup case, here a larger RR indicates mastery. The explanation shows the agent maintains the South bearing across a vast range of passenger/destination configurations, provided the taxi remains in the upper grid zone. 
+Key Finding: We observe distinct evolutionary patterns depending on the action type. As training progresses, Robustness Regions for specific actions (Pickup/Dropoff) shrink (reflecting necessary precision), while RRs for navigational actions grow (reflecting generalization and stability). 
+5.2 MiniGrid: Diagnosing Policy Brittleness 
+Environment. We apply our framework to MiniGrid-Empty-Random-6x6 , a sparse-reward navigation task. The state is factored into the Agent’s pose (position and direction) and the Goal position. We analyze a PPO agent to identify regions of stability versus brittleness. 
+Corridors of Stability ( s 36 s_{36} ). In states where the agent is aligned with the goal (e.g., Agent at (1,2) facing Down, Goal at (4,4)), the PPO agent selects Move Forward . The computed RR size is 16. Visualizing the RR reveals a "corridor" of valid states: the agent persists in moving forward even if laterally displaced, provided the general heading remains viable. Minimal CFs in this scenario correspond to 1-step lateral shifts that logically force a Turn action to realign. 
+(a) 
+(b) 
+(c) 
+Figure 3 : Diagnosing policy brittleness in MiniGrid state s 38 s_{38} .
+(a) Robustness region map when the agent faces Down . Blue arrow indicates initial position.
+(b) Robustness region map for the same state when the agent faces Right .
+Robustness region is extremely small, indicating that the action Move Forward is highly unstable at this location.
+(c) A minimal counterfactual illustrating that simply moving the agent one cell up causes the action to flip to Right , revealing a brittle change in strategy. 
+Identifying Brittleness ( s 38 s_{38} ). Conversely, we identified states such as s 38 s_{38} (Agent at (2,1), Goal (4,4)) where the policy seemingly chooses Move Forward , but the explanation reveals deep fragility.
+As shown in Figure 3 , the RR size drops to 2. This signifies that almost any perturbation—changing the direction or shifting position by a single cell—causes the agent to abandon the Forward action.
+The minimal counterfactuals (Figure 3(c) ) highlight that the agent is on a "razor’s edge": minor environmental noise would cause it to switch to Turn Left or Turn Right . This characterizes a lack of confidence in the policy for that specific sector of the state space, a diagnostic insight unavailable through reward curves alone. 
+6 Discussion and Limitations 
+Utility. The framework successfully distinguishes between "robust" decisions (large RR) and "brittle" ones (small RR). It provides debugging value by exposing exactly which factors break a decision (Minimal CFs). For example, in MiniGrid, we identified cases where the agent would turn into a wall if its orientation changed, a flaw hidden by standard evaluation. 
+Limitations. 1. Scalability: The exact BFS scales with the size of the robustness region. For large regions in complex games, the truncated BFS (Appendix B.1 ) is necessary.
+2. Feature Granularity: The explanations are only as good as the user-defined factorization. If factors are not semantic (e.g., raw pixels), the resulting CFs may be less interpretable. 
+7 Conclusion 
+We presented a method for explaining discrete RL policies using Robustness Regions and Minimal Counterfactuals. By treating the policy as a black box and exploring the factored state space, we provide exact, verifiable insights into decision stability and sensitivity. Our experiments show that these metrics track the "crystallization" of agent logic during training. Our future work will focus on scaling these exact guarantees. Key directions include: (1) extending local regions to temporal "robustness tubes" for trajectory explanations; (2) deriving local safety certificates from region boundaries; and (3) updating the algorithm to leverage modern SMT solvers to accelerate computation without compromising the exactness of the results. 
+References 
+Amitai et al. (2024) Y. Amitai, Y. Septon, and O. Amir Explaining reinforcement learning agents through counterfactual action outcomes . AAAI’24/IAAI’24/EAAI’24 . External Links: ISBN 978-1-57735-887-9 , Link , Document Cited by: §2 . Atrey et al. (2020) A. Atrey, K. Clary, and D. Jensen Exploratory not explanatory: counterfactual analysis of saliency maps for deep reinforcement learning . In International Conference on Learning Representations , External Links: Link Cited by: §2 . Bastani et al. (2018) O. Bastani, Y. Pu, and A. Solar-Lezama Verifiable reinforcement learning via policy extraction . In Proceedings of the 32nd International Conference on Neural Information Processing Systems , NIPS’18 , Red Hook, NY, USA , pp. 2499–2509 . Cited by: §2 . Cheng et al. (2025) Z. Cheng, J. Yu, and X. Xing A survey on explainable deep reinforcement learning . arXiv preprint arXiv:2502.06869 . External Links: Document , 2502.06869 , Link Cited by: §1 . Greydanus et al. (2018) S. Greydanus, A. Koul, J. Dodge, and A. Fern Visualizing and understanding atari agents . External Links: 1711.00138 , Link Cited by: §2 . Lundberg and Lee (2017) S. M. Lundberg and S. Lee A unified approach to interpreting model predictions . In Proceedings of the 31st International Conference on Neural Information Processing Systems , NIPS’17 , Red Hook, NY, USA , pp. 4768–4777 . External Links: ISBN 9781510860964 Cited by: §2 . Madumal et al. (2019) P. Madumal, T. Miller, L. Sonenberg, and F. Vetere Explainable reinforcement learning through a causal lens . External Links: 1905.10958 , Link Cited by: §2 . Milani et al. (2022) S. Milani, N. Topin, M. Veloso, and F. Fang A survey of explainable reinforcement learning . arXiv preprint arXiv:2202.08434 . External Links: 2202.08434 , Document , Link Cited by: §1 . Miller (2019) T. Miller Explanation in artificial intelligence: insights from the social sciences . Artificial Intelligence 267 , pp. 1–38 . External Links: Document , Link Cited by: §2 . Olson et al. (2021) M. L. Olson, R. Khanna, L. Neal, F. Li, and W. Wong Counterfactual state explanations for reinforcement learning agents via generative deep learning . Artificial Intelligence 295 , pp. 103455 . External Links: ISSN 0004-3702 , Link , Document Cited by: §2 . Pinto et al. (2017) L. Pinto, J. Davidson, R. Sukthankar, and A. Gupta Robust adversarial reinforcement learning . In Proceedings of the 34th International Conference on Machine Learning , D. Precup and Y. W. Teh (Eds.) , Proceedings of Machine Learning Research , Vol. 70 , pp. 2817–2826 . External Links: Link Cited by: §2 . Qing et al. (2022) Y. Qing, S. Liu, J. Song, H. Wang, and M. Song A survey on explainable reinforcement learning: concepts, algorithms, challenges . arXiv preprint arXiv:2211.06665 . External Links: Document , 2211.06665 , Link Cited by: §1 . Ribeiro et al. (2016) M. T. Ribeiro, S. Singh, and C. Guestrin "Why should i trust you?": explaining the predictions of any classifier . External Links: 1602.04938 , Link Cited by: §2 . Verma et al. (2019) A. Verma, V. Murali, R. Singh, P. Kohli, and S. Chaudhuri Programmatically interpretable reinforcement learning . External Links: 1804.02477 , Link Cited by: §2 . Wachter et al. (2017) S. Wachter, B. Mittelstadt, and C. Russell Counterfactual explanations without opening the black box: automated decisions and the gdpr . Harvard Journal of Law & Technology 31 , pp. 841 . Cited by: §2 . Zhang et al. (2020) H. Zhang, H. Chen, C. Xiao, B. Li, M. Liu, D. Boning, and C. Hsieh Robust deep reinforcement learning against adversarial perturbations on state observations . In Proceedings of the 34th International Conference on Neural Information Processing Systems , NIPS ’20 , Red Hook, NY, USA . External Links: ISBN 9781713829546 Cited by: §2 . 
+Appendix A Additional Experimental Details 
+A.1 Environment Details 
+Taxi-v3. The state space consists of 500 discrete states (404 reachable).
+State factors: 
+• 
+Taxi Row x ∈ { 0..4 } x\in\{0..4\} (Numerical) 
+• 
+Taxi Col y ∈ { 0..4 } y\in\{0..4\} (Numerical) 
+• 
+Passenger Index P ∈ { 0..4 } P\in\{0..4\} (Categorical: 0=R, 1=G, 2=Y, 3=B, 4=In Taxi) 
+• 
+Destination Index D ∈ { 0..3 } D\in\{0..3\} (Categorical) 
+Distance Metric: d ⁡ ( ( x , y , P , D ) , ( x ′ , y ′ , P ′ , D ′ ) ) = | x − x ′ | + | y − y ′ | + 𝕀 ⁡ ( P ≠ P ′ ) + 𝕀 ⁡ ( D ≠ D ′ ) d((x,y,P,D),(x^{\prime},y^{\prime},P^{\prime},D^{\prime}))=|x-x^{\prime}|+|y-y^{\prime}|+\mathbb{I}(P\neq P^{\prime})+\mathbb{I}(D\neq D^{\prime}) . 
+MiniGrid. We used ‘MiniGrid-Empty-Random-6x6-v0‘.
+State factors used for explanation: 
+• 
+Agent Pos ( x , y ) (x,y) (Numerical) 
+• 
+Agent Dir (Categorical/Cyclic - treated as categorical for simple distance) 
+• 
+Goal Pos ( x , y ) (x,y) (Numerical) 
+Appendix B Extended Algorithmic Details 
+B.1 Truncated Search for Scalability (STACHE-CUTOFF) 
+For environments with large state spaces, exhaustively mapping the full robustness region ℛ ⁡ ( s 0 , π ) \mathcal{R}(s_{0},\pi) may be computationally prohibitive. However, finding the minimal counterfactuals often requires exploring only a small radius around s 0 s_{0} . We employ a cutoff-based version of STACHE (Algorithm 2 ) that prioritizes discovering the closest reasons for policy change. 
+Algorithm 2 STACHE-CUTOFF 
+1: Input: State s 0 s_{0} , Policy π \pi , Function GetNeighbors 2: Output: Partial Region ℛ ′ \mathcal{R}^{\prime} , Minimal Counterfactuals 𝒞 min \mathcal{C}_{\min} 3: Initialize Q ← [ ( s 0 , 0 ) ] Q\leftarrow[(s_{0},0)] , V ← { s 0 } V\leftarrow\{s_{0}\} 4: ℛ ′ ← ∅ \mathcal{R}^{\prime}\leftarrow\emptyset , 𝒞 min ← ∅ \mathcal{C}_{\min}\leftarrow\emptyset 5: min_dist ← ∞ \text{min\_dist}\leftarrow\infty 6: while Q Q is not empty do 7: ( s ′ , d ′ ) ← Q . pop ​ ( ) (s^{\prime},d^{\prime})\leftarrow Q.\text{pop}() 8: if d ′ > min_dist d^{\prime}>\text{min\_dist} then 9: continue 10: end if 11: if π ⁡ ( s ′ ) ≠ π ⁡ ( s 0 ) \pi(s^{\prime})\neq\pi(s_{0}) then 12: if d ′ < min_dist d^{\prime}<\text{min\_dist} then 13: min_dist ← d ′ \text{min\_dist}\leftarrow d^{\prime} 14: 𝒞 min ← { s ′ } \mathcal{C}_{\min}\leftarrow\{s^{\prime}\} 15: else if d ′ = min_dist d^{\prime}=\text{min\_dist} then 16: 𝒞 min . add ​ ( s ′ ) \mathcal{C}_{\min}.\text{add}(s^{\prime}) 17: end if 18: else 19: ℛ ′ . add ​ ( s ′ ) \mathcal{R}^{\prime}.\text{add}(s^{\prime}) 20: for s ′′ ∈ GetNeighbors ​ ( s ′ ) s^{\prime\prime}\in\texttt{GetNeighbors}(s^{\prime}) do 21: d next ← d ′ + 1 d_{\text{next}}\leftarrow d^{\prime}+1 22: if d next ≤ min_dist d_{\text{next}}\leq\text{min\_dist} and s ′′ ∉ V s^{\prime\prime}\notin V then 23: V . add ​ ( s ′′ ) V.\text{add}(s^{\prime\prime}) 24: Q . push ​ ( ( s ′′ , d next ) ) Q.\text{push}((s^{\prime\prime},d_{\text{next}})) 25: end if 26: end for 27: end if 28: end while 29: return ℛ ′ , 𝒞 min \mathcal{R}^{\prime},\mathcal{C}_{\min} 
+This algorithm ensures that we find all counterfactuals at the minimal distance ρ d ​ ( s 0 , π ) \rho_{d}(s_{0},\pi) but prevents unnecessary expansion into the deep interior of the robustness region beyond this distance. 
+B.2 Complexity Analysis 
+Let N ℛ = | ℛ ⁡ ( s 0 , π ) | N_{\mathcal{R}}=|\mathcal{R}(s_{0},\pi)| be the number of states in the robustness region, and N C N_{C} be the number of boundary counterfactuals. 
+• 
+Time Complexity: The algorithm visits each state in the region and its immediate boundary once. For each visited state, it performs one policy query T π T_{\pi} and one neighbor generation step T GetN T_{\text{GetN}} . The total time is O ⁡ ( ( N ℛ + N C ) ⋅ ( T π + T GetN ) ) O((N_{\mathcal{R}}+N_{C})\cdot(T_{\pi}+T_{\text{GetN}})) . 
+• 
+Space Complexity: We must store the visited set V V and the queue Q Q . The space requirement is O ⁡ ( N ℛ + N C ) O(N_{\mathcal{R}}+N_{C}) . 
+For the Cutoff variant, let ρ ∗ \rho^{*} be the minimal counterfactual distance. The complexity is reduced to the number of states N ′ N^{\prime} within distance ρ ∗ \rho^{*} of s 0 s_{0} , i.e., O ⁡ ( N ′ ⋅ T π ) O(N^{\prime}\cdot T_{\pi}) . 
+Appendix C Theoretical Guarantees 
+We provide formal justification for the correctness of the proposed methodology using the definitions provided in Section 4 . 
+Proposition 1 (Robustness Region Correctness). Any state s s added to the set ℛ \mathcal{R} by Algorithm 1 satisfies the definition of a Robustness Region (Definition 4.1 ). 
+Proof. The algorithm adds s s to ℛ \mathcal{R} only if π ⁡ ( s ) = π ⁡ ( s 0 ) \pi(s)=\pi(s_{0}) . Furthermore, because the search strategy is BFS starting from s 0 s_{0} , any state s s added to the queue implies the existence of a parent state s p ​ a ​ r ​ e ​ n ​ t s_{parent} which was already in ℛ \mathcal{R} . By induction, there exists a chain of immediate neighbors ( s 0 , s 1 , … , s ) (s_{0},s_{1},\dots,s) where each s i s_{i} is connected by a distance of δ unit \delta_{\text{unit}} and satisfies the policy invariance condition. This forms the simple continuous path required by Definition 4.1 . 
+Proposition 2 (Minimal Counterfactual Identification). The set 𝒞 min \mathcal{C}_{\min} returned by Algorithm 2 contains all minimal counterfactual states and no non-minimal counterfactuals. 
+Proof. BFS explores states in strictly non-decreasing order of distance d ⁡ ( s 0 , ⋅ ) d(s_{0},\cdot) .
+Let ρ ∗ \rho^{*} be the true minimal distance to any state s ′ s^{\prime} with π ⁡ ( s ′ ) ≠ π ⁡ ( s 0 ) \pi(s^{\prime})\neq\pi(s_{0}) . 
+1. 
+The algorithm will eventually deque states at distance ρ ∗ \rho^{*} . Since ρ ∗ \rho^{*} is minimal, no counterfactuals would have been found at distances d < ρ ∗ d<\rho^{*} , so ‘min_dist‘ remains ∞ \infty . 
+2. 
+Upon encountering the first counterfactual s ∗ s^{*} at d ⁡ ( s ∗ ) = ρ ∗ d(s^{*})=\rho^{*} , ‘min_dist‘ is updated to ρ ∗ \rho^{*} . 
+3. 
+The algorithm continues to process all other states at distance ρ ∗ \rho^{*} in the current queue layer, adding any valid counterfactuals to 𝒞 min \mathcal{C}_{\min} . 
+4. 
+Any states at distance d > ρ ∗ d>\rho^{*} are pruned by the condition ‘if d ′ > min_dist d^{\prime}>\text{min\_dist} ‘, ensuring no non-minimal counterfactuals are added. 
+Thus, 𝒞 min \mathcal{C}_{\min} exhaustively contains the "tipping points" of the policy. 
+Experimental support, please view the build logs for errors. Generated by L A T E xml . 
+Instructions for reporting errors 
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below: 
+Click the "Report Issue" ( ) button, located in the page header. 
+Tip: You can select the relevant text first, to include it in your report. 
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all. 
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions . 
+We gratefully acknowledge support from our major funders , member institutions , ,
+        and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab) 

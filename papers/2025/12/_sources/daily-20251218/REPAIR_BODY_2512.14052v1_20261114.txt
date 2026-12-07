@@ -1,0 +1,1497 @@
+HyperVL: An Efficient and Dynamic Multimodal Large Language Model for Edge Devices
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 HyperVL
+3.1 Model Architecture
+3.2 Dual Consistency Learning
+3.3 Visual Resolution Compressor
+3.4 Training Data
+3.4.1 Overview
+3.4.2 Data Pipeline
+3.5 Training Pipeline
+4 Evaluation
+4.1 Evaluation Setting
+4.2 Public Benchmarks
+4.2.1 Multimodal Reasoning and Mathematics
+4.2.2 OCR, Chart, and Document Understanding
+4.2.3 Comprehensive Multimodal tasks
+4.2.4 Hallucination Evaluation
+4.3 Internal Benchmarks
+4.3.1 Intent Recognition and Recommendation
+4.3.2 Image-Text Creation
+4.3.3 UI Understanding and Structured Parsing
+4.3.4 Image Relevance Ranking
+4.4 Experimental Results
+4.4.1 Public Benchmarks
+4.4.2 Internal Benchmarks
+4.4.3 Ablation Studies
+4.4.4 On-Device Evaluation
+5 Conclusion
+References
+A Contributor
+B Qualitative Examples
+License: CC BY-NC-ND 4.0
+arXiv:2512.14052v1 [cs.CV] 16 Dec 2025
+HyperVL: An Efficient and Dynamic Multimodal Large Language Model for Edge Devices
+HyperAI Team
+Xiaomi Corporation
+Abstract
+Current multimodal large lanauge models possess strong perceptual and reasoning capabilities, however high computational and memory requirements make them difficult to deploy directly on on-device environments.
+While small-parameter models are progressively endowed with strong general capabilities, standard Vision Transformer (ViT) encoders remain a critical bottleneck, suffering from excessive latency and memory consumption when processing high-resolution inputs.
+To address these challenges, we introduce HyperVL, an efficient multimodal large language model tailored for on-device inference. HyperVL adopts an image-tiling strategy to cap peak memory usage and incorporates two novel techniques: (1) a Visual Resolution Compressor (VRC) that adaptively predicts optimal encoding resolutions to eliminate redundant computation, and (2) Dual Consistency Learning (DCL), which aligns multi-scale ViT encoders within a unified framework, enabling dynamic switching between visual branches under a shared LLM. Extensive experiments demonstrate that HyperVL achieves state-of-the-art performance among models of comparable size across multiple benchmarks. Furthermore, it significantly significantly reduces latency and power consumption on real mobile devices, demonstrating its practicality for on-device multimodal inference.
+1 Introduction
+In recent years, multimodal large language models (MLLMs)—such as GPT-4o, Gemini (Gemini Team et al., 2023; Gemini Team et al., 2024; Google DeepMind, 2025a; Google DeepMind, 2025c; Google DeepMind, 2025b; Google DeepMind, 2025e; Google DeepMind, 2025d), Claude (Anthropic, 2024; Anthropic, 2025c; Anthropic, 2025a; Anthropic, 2025b), QwenVL (Bai et al., 2023; Wang et al., 2024b; Bai et al., 2025a), and InternVL (Zhu et al., 2025; Wang et al., 2025)—have achieved rapid progress, delivering impressive breakthroughs in cross-modal understanding, visual reasoning, optical character recognition (OCR), and open-world perception. At the same time, the demand for multimodal capabilities on on-device platforms is growing rapidly. However, these models are primarily designed for cloud-based inference; their complex architectures and extremely large parameter scales make it challenging to run them efficiently on on-device environments, such as smartphones and tablets, where compute and memory budgets are highly constrained. On-device models provide strong privacy protection for user data and significantly reduce cloud inference costs, making the performance–efficiency trade-off of on-device MLLMs a central concern for major device manufacturers.
+As data quality improves and model architecture design matures, the densing law of LLMs (Yao et al., 2024) continues to rise, enabling small-parameter models to achieve strong general capabilities. This trend provides a practical foundation for on-device deployment of large models.
+Recently, compact MLLMs such as Qwen3 VL 2B (Bai et al., 2025a) and InternVL 2B (Zhu et al., 2025; Wang et al., 2025) have demonstrated competitive performance. Nevertheless, a critical bottleneck remains: these models typically rely on standard Vision Transformer (ViT) encoders, which suffer from quadratic complexity. When processing high-resolution inputs, which is essential in typical on-device scenarios such as user interface (UI) understanding and grounding, they are prone to high memory consumption and noticeable inference latency during on-device deployment. Attempts to mitigate this, such as Apple’s FastVLM (Vasu et al., 2025), often resort to reducing visual tokens via aggressive convolutional downsampling, but this frequently comes at the cost of substantial performance degradation.
+Figure 1: OpenCompass Average Score vs. Model Parameters. We compare HyperVL with open-source models released after October 2024, based on OpenCompass benchmarks. HyperVL (marked by the star) achieves superior performance comparable to larger models while maintaining a compact parameter footprint.
+To this end, we introduce HyperVL, an efficient multimodal large language model tailored for on-device inference. Specifically, we adopt an image-tiling strategy that divides high-resolution inputs into smaller patches that can be encoded independently, thereby reducing peak memory consumption. Building on this foundation, we further reduce on-device inference costs through two key techniques. First, the Visual Resolution Compressor (VRC) adaptively predicts the optimal visual encoding resolution based on the image information density, avoiding unnecessary high-resolution computation and reducing visual encoding latency. Second, we apply Dual Consistency Learning (DCL) on ViT encoders of different capacities so that they can seamlessly connect to a shared LLM, enabling dynamic switching between lightweight and high-accuracy visual paths depending on task types, latency budget, or device compute capability.
+In summary, our contributions are as follows:
+•
+We propose HyperVL, a multimodal large language model designed for efficient on-device inference. As shown in Fig. 1, under comparable model sizes, HyperVL achieves state-of-the-art results across multiple authoritative multimodal benchmarks and outperforms existing general models on on-device scenarios, marking a meaningful capability breakthrough for real-world on-device applications.
+•
+We significantly improve visual encoding efficiency through dual consistency learning for ViTs and the Visual Resolution Compressor. The Compressor is plug-and-play and can be directly integrated into any pretrained MLLM, providing a general acceleration method for on-device multimodal inference.
+•
+We systematically validate on-device inference performance on real hardware. We quantify the reduction in latency and memory consumption on commercial mobile devices, providing a comprehensive system-level demonstration of an efficient multimodal inference pipeline optimized for on-device deployment.
+2 Related Work
+Small-scale Multimodal Models.
+In recent years, multimodal large language models (MLLMs) have achieved remarkable progress across understanding and generation tasks. However, much of this progress has been driven by scaling laws (Kaplan et al., 2020) where increasing parameter counts—from tens of billions to over a trillion—continues to push performance ceilings but also leads to prohibitive training and deployment costs, making such models challenging to run on-device. Consequently, both academia and industry have begun exploring smaller, more energy-efficient multimodal models. Representative work includes the Qwen-VL (Bai et al., 2023; Bai et al., 2025b; Bai et al., 2025a) and InternVL families (Chen et al., 2024c; Chen et al., 2025b; Zhu et al., 2025; Wang et al., 2025), which provide variants ranging from 1B to 4B parameters and significantly reduce computational complexity while maintaining strong multimodal reasoning capabilities. Nonetheless, their ViT backbones still exhibit high memory consumption and long inference latency during on-device execution, particularly under high-resolution visual inputs. FastVLM (Vasu et al., 2025) improves ViT inference efficiency by compressing visual tokens using CNNs, though this design introduces noticeable performance degradation.
+Several manufacturers have successfully deployed small-scale models on real devices via joint hardware–software optimization. AndesVL (Jin et al., 2025) proposes a system-level optimization pipeline and utilizes ARM-level kernel inference optimization to enable stable execution of a 3B model within 2 GB of memory. Although these works demonstrate substantial progress in small-model design and efficient inference, visual encoder remains the primary bottleneck for on-device deployment.
+Efficiency Improvements for On-device MLLMs.
+Improving the efficiency of multimodal large language models has attracted increasing attention, leading researchers to pursue optimization from model design to system-level deployment. To address the computational burden introduced by visual inputs, visual token compression has emerged as an important direction. For example, MiniCPM-V (Yu et al., 2025) employs a Perceiver Resampler, which uses a single layer of cross-attention to compress hundreds of visual tokens into a small, fixed number of feature vectors, significantly reducing the sequence length processed by the language model. Cui et al. (2025) introduces visual consistency learning, allowing the model to represent images with different numbers of visual tokens depending on their semantic complexity. Moreover, knowledge distillation (Xu et al., 2024; Yang et al., 2025b; Wang et al., 2023) has been further developed in multimodal settings, enabling a student model to absorb richer visual understanding and cross-modal alignment knowledge by mimicking the intermediate representations or outputs of a stronger teacher model. These algorithmic optimizations, combined with techniques such as model quantization (QAT/PTQ) (Liu et al., ; Xiao et al., 2023; Liu et al., 2024d), operator fusion in inference frameworks, collectively form a comprehensive technical stack supporting efficient on-device multimodal inference.
+3 HyperVL
+3.1 Model Architecture
+As illustrated in Figure 2, HyperVL comprises four core modules: a visual resolution compressor, two visual encoders of different sizes, a vision-language projector, and a shared large language model (LLM). Detailed descriptions of each module are provided below:
+Figure 2: The overall architecture of HyperVL mainly includes a visual resolution compressor, two visual encoders of different sizes, a vision-language projector, and a shared LLM.
+Visual Resolution Compressor. We observe that high-resolution images are not invariably required—larger images significantly increase the inference latency and memory footprint of on-device ViT, while in some scenarios, low-resolution images can already support high-quality responses. To address this, we design a visual resolution compressor that predicts the compression ratio based on the information density of the input image, scaling the image down to 10%–100% of its original size. The scaled image is then fed into the visual encoder.
+Visual Encoders. We adopt two ViT variants of different sizes—SigLIP2-Large and SigLIP2-Base (Tschannen et al., 2025) as visual encoders, which consist of 24 layers (300M parameters) and 18 layers (93M parameters), respectively. To handle images with arbitrary aspect ratios and resolutions, we integrate the AnyRes (Zhang et al., 2024b) approach: it preserves the original aspect ratio of the input image through minimal scaling and applies additional padding if necessary. The processed image is then tiled into non-overlapping patches. Both ViT encoders share the same LLM and can be flexibly switched between different downstream tasks.
+Vision-language Projector. To map visual representations to the input space of the LLM, we employ a two-layer MLP as the projector, aligning the output of the ViT with the embedding layer of the LLM. To reduce the length of visual tokens fed into the LLM, we use pixel shuffle to compress the token length to 1/4 of its original size.
+Large Language Model (LLM). Considering the balanced size and superior performance, we adopt the Qwen3 1.7B model (Yang et al., 2025a) as the backbone LLM.
+Table 1: Configuration of HyperVL Model.
+Model Name
+#Param (B)
+Vision Encoder
+Language Model
+HyperVL
+1.8
+SigLIP2-Base
+Qwen3-1.7B
+HyperVL ViTL
+2.0
+SigLIP2-Large
+Qwen3-1.7B
+3.2 Dual Consistency Learning
+To accommodate the computational constraints of diverse on-device platforms, we design a dual-branch vision-language model architecture. The model incorporates two visual encoders of different sizes while sharing an single LLM. During on-device execution, the system can dynamically switch between branches based on task types or device capabilities, thereby balancing performance and resource consumption.
+Specifically, input images can be processed by either visual encoder to extract visual features, which are then projected into a semantic space aligned with textual representations before being fed into the language model for text generation or multimodal reasoning. This design aims to ensure that, whether using the small branch or the larger branch, the model can produce semantically consistent outputs with comparable performance. To this end, we employ a semantic consistency training strategy. Through an alternating dual-branch training mechanism, both visual encoders learn robust semantic mappings. In addition, a teacher–student distillation approach is applied to align the output distribution of the lightweight branch with that of the high-precision branch.
+Dual-Branch Alternating Training.
+The model is optimized using a step-wise alternating training strategy, in which two branches are activated alternately throughout training. This alternating optimization allows the model to learn a stable and consistent semantic mapping space under different visual representations.
+Semantic Consistency Distillation.
+To further reduce the semantic distribution gap between the two branches, we introduce a Semantic Consistency Distillation mechanism. Specifically, the larger branch is treated as the teacher model, generating a teacher distribution pθl​(⋅)p_{\theta_{l}}(\cdot) for a given input. Simultaneously, the smaller branch serves as the student model, producing the prediction distribution pθb​(⋅)p_{\theta_{b}}(\cdot). By imposing a temperature-smoothed KL divergence constraint on the two distributions, the student branch gradually approximates the semantic representations of the teacher branch during training, achieving consistent cross-branch semantic alignment.
+The loss function for this process is defined as:
+ℒKD=KL(πθs(yi|y<i,I)∥πθl(yi|y<i,I))\mathcal{L}_{\text{KD}}=\mathrm{KL}\!\left(\pi_{\theta_{s}}\left(y_{i}|y_{<i},I\right)\Big\|\,\pi_{\theta_{l}}\left(y_{i}|y_{<i},I\right)\right)
+(1)
+Note that this loss is only computed on text tokens, skipping image tokens, to ensure the effectiveness and robustness of the distillation signal.
+3.3 Visual Resolution Compressor
+Figure 3: Architecture of the Visual Resolution Compressor. The top panel illustrates the data construction pipeline used for training the compressor, while the lower shows the inference process. The bottom panel depicts the inference workflow, where the lightweight compressor dynamically predicts the optimal resolution to accelerate processing.
+In multimodal large language models, input resolution governs not only the cost of visual encoding but also directly affects the computational complexity of LLM and the KV-cache memory footprint by determining the number of visual tokens. Higher resolutions capture more fine-grained visual information but incur substantially higher compute and memory costs during both training and inference. In contrast, tasks with low visual information density (e.g., object classification) can be accurately solved under lower input resolutions. Motivated by this, we propose a lightweight, plug-and-play Resolution Compressor designed to automatically predict the optimal compression ratio for input images. Its primary objective is to substantially reduce the number of visual tokens while preserving task performance, thereby lowering the overall computational overhead.
+The design of the component follows three key principles: (1) On-device deployability: A lightweight architecture with constrained computation and storage overhead, compatible with mobile or embedded devices; (2) Plug-and-play capability: The module is independent of specific MLLM architectures and can be directly integrated into any pre-trained MLLM without additional architectural modifications; (3) Fine-grained controllability: Providing multi-level compression ratios to better balance computational overhead and performance. Compared with ViCO (Cui et al., 2025), which only supports two fixed compression ratios (0.25 and 1), the proposed visual resolution compressor enables finer-grained compression ratio selection (0.1–1.0), allowing more precise control over visual encoding resolution and computational cost.
+Data Construction.
+To construct supervised data for training the compressor, we first calculate the ground-truth compression ratio for each image in the training samples. The design principle is to select the smallest compression ratio that does not introduce noticeable degradation. As illustrated in Figure 3, the specific procedure is as follows:
+For each training sample Di={I,Tp,Ta}iD_{i}=\{I,T_{p},T_{a}\}_{i} (where II denotes the image, TpT_{p} the prompt text, and TaT_{a} the ground-truth response), we compress the image II at multiple ratios to obtain a set of compressed variants {Iα}\{I_{\alpha}\}, where α∈{0.1,0.2,…,1.0}\alpha\in\{0.1,0.2,\dots,1.0\}. Each image-text pair {Iα,Tp,Ta}\{I_{\alpha},T_{p},T_{a}\} is then fed into a reference MLLM, from which we compute the cross-entropy loss. We measure the relative loss ratio by comparing each compressed loss against the loss of the uncompressed input. Specifically, using the baseline loss L⁡(Ta|I1.0,Tp)L(T_{a}|I_{1.0},T_{p}), we define
+Δ⁡(α)=L⁡(Ta|Iα,Tp)L⁡(Ta|I1.0,Tp)\Delta(\alpha)=\frac{L(T_{a}|I_{\alpha},T_{p})}{L(T_{a}|I_{1.0},T_{p})}
+(2)
+which quantifies the relative increase in loss caused by compression. We then identify the maximum acceptable compression ratio
+α⋆=max⁡{α∣Δ⁡(α)≤ϵ}\alpha^{\star}=\max\{\alpha\mid\Delta(\alpha)\leq\epsilon\}
+(3)
+where ϵ\epsilon is a predefined loss tolerance threshold. This α⋆\alpha^{\star} is used as the supervision signal for the compressor to predict the optimal compression ratio for each image.
+Compressor Training.
+To satisfy the computational and latency constraints of on-device deployment, the compressor is designed as a lightweight, low-parameter model. We adopt MobileNet (Qin et al., 2024) as the visual backbone to reduce computational complexity and memory footprint, while preserving task performance.
+As the model requires a fixed resolution of r×rr\times r, we adjust the original image and the corresponding maximum acceptable compression ratio accordingly:
+α′=w×h×α⋆r2\alpha^{\prime}=\frac{w\times h\times\alpha^{\star}}{r^{2}}
+(4)
+where ww and hh represent the width and height of the original image, respectively. The training data {Ir​e​s​i​z​e,α′}\{I_{resize},\alpha^{\prime}\} is then prepared, where Ir​e​s​i​z​eI_{resize} denotes the input image resized to r×rr\times r.
+The resized image is passed through the visual backbone to extract features, followed by a learnable weighted pooling layer and a multi-layer perceptron (MLP) that predicts the scaling factor α^′\hat{\alpha}^{\prime}.
+The compressor is trained to predict the optimal scaling ratio of the input image, using the Mean Squared Error (MSE) as the loss function.
+Module Integration.
+During inference, the compressor first predicts the normalized scaling factor α^′\hat{\alpha}^{\prime} from the resized input Ir​e​s​i​z​eI_{resize} and then restores it to the corresponding compression ratio for the original image, as illustrated in Figure 3.
+This ratio is subsequently applied to the original high-resolution image. This process enables adaptive balancing of computational load and task performance on on-device platforms: for complex scenarios, the compressor preserves the original high-resolution image to maintain visual fidelity; for semantically simple or low-information-density scenarios, it selects a higher compression ratio to substantially reduce computational and memory overhead.
+Importantly, the compressor is agnostic to the MLLM backbone and can be integrated as a standalone plug-in into any model.
+3.4 Training Data
+This section describes the construction of the multimodal training data used in this study. We first introduce the composition of the training corpus across different task categories, and then present the data pipeline used for data processing and organization.
+3.4.1 Overview
+To support the comprehensive capabilities of multimodal large models in visual understanding, cross-modal reasoning, and generation tasks, this study constructs a large-scale multimodal training corpus covering image caption, visual question answering (VQA), OCR, document understanding, grounding and counting, GUI interaction, STEM, and text-only tasks.
+The training corpus integrates a combination of open-source and synthetic data to balance task diversity and scenario generality. In particular, several large-scale open-source datasets—such as Infinity-MM (Gu et al., 2025), FineVision (Wiedmann et al., 2025), LLaVA-One-Vision-1.5 (An et al., 2025), LLaVAR (Zhang et al., 2024a), WIT (Srinivasan et al., 2021), MMInstruct (Liu et al., 2024a), ShareGPT4V (Chen et al., 2024a), and ShareGPT4o (Chen et al., 2025a)—are comprehensive multimodal resources that span multiple task categories, including image captioning, VQA, instruction-following, and dialogue. These datasets provide rich visual and textual annotations, enabling the model to learn cross-modal understanding and reasoning in a variety of contexts.
+Throughout training, we dynamically adjust the proportions of different data modalities and task types across stages to balance training efficiency, model stability, and multi-task generalization. The specific data sources described below focus on task-specific datasets that complement the comprehensive multi-task datasets introduced above.
+Image Caption.
+Image captioning data is used to train the model’s visual-to-linguistic generation ability, covering general scenarios and fine-grained descriptions. Task-specific datasets include Wukong (Gu et al., 2022), Laion (Webster et al., 2023), CoCo-Caption (Chen et al., 2015), TextCap (Sidorov et al., 2020), and OpenImages-Caption (Kuznetsova et al., 2020). Notably, we re-annotate original images using captioning models—especially for the WIT dataset, where we leverage its original rich text as contextual information to incorporate more comprehensive world knowledge.
+Visual Question Answering (VQA).
+VQA data is designed to improve the model’s capabilities in visual reasoning, knowledge-based QA, and multi-turn dialogue, encompassing open-domain, knowledge-driven, and complex reasoning tasks. These datasets exhibit significant diversity in question types, reasoning depth, and knowledge dependency, ensuring the model’s ability to transition from perception to cognition.
+Task-specific open-source datasets, such as GQA (Hudson and Manning, 2019), TallyQA (Acharya et al., 2019), A-OKVQA (Schwenk et al., 2022), Objects365 (Shao et al., 2019), IconQA (Lu et al., 2022b), and VisDial (Das et al., 2017), are used to provide examples of visual reasoning and dialogue scenarios.
+Optical Character Recognition (OCR).
+OCR capability is a core foundational skill for MLLMs. To enhance the model’s ability to recognize and understand text in images, our data covers multiple languages and scenarios (natural scenes, documents, invoices, and tables). The data is highly diverse in font styles, languages, and scene complexity, supporting generalization in cross-lingual text understanding. Additionally, data augmentation (e.g., cropping, rotation, background replacement, and blurring) is applied to improve the model’s generalization and robustness.Representative open-source datasets include Laion-COCO (Schuhmann et al., 2022), Wukong-OCR (Gu et al., 2022), SynthDoG-EN (NAVER Clova Information Extraction, 2023a), SynthDoG-ZH (NAVER Clova Information Extraction, 2023b), LSVT (Sun et al., 2019), EATEN (Guo et al., 2019), and Chinese-Text-Recognition (Yu et al., 2022), providing annotated samples across multiple scripts and domains.
+Document Understanding.
+Document understanding data is used to train the model’s ability to parse, interpret, and reason over structured and unstructured documents, including forms, receipts, tables, and handwritten notes. The datasets cover a range of scenarios such as text layout analysis, entity recognition, and document-level question answering, aiming to improve both visual and semantic comprehension of documents.
+Selected open-source datasets, such as DUDE (Van Landeghem et al., 2023), UniMER-1M (Wang et al., 2024a), and IAM-line (Teklia, 2023), provide representative examples of diverse document types and annotation styles, supporting the model’s generalization across structured and unstructured document understanding tasks.
+Grounding and Counting.
+Grounding data is annotated with single or multiple bounding boxes. Basic datasets are selected from public sources such as Visual Genome (Krishna et al., 2017), RefCOCOs (Yu et al., 2016), Flickr30k-Entities (Plummer et al., 2015), and Groma (Ma et al., 2024). These datasets are filtered and categorized into four types: object referencing, regional captioning, referred entity recognition, and grounded image captioning. We design multiple prompt templates for model instruction and unify all coordinates into a relative coordinate system of [0, 1000].
+Graphical User Interface (GUI) Understanding.
+To enhance models’ understanding and navigation capabilities in real-world GUI environments, we construct a large-scale, multi-scenario GUI dataset covering key tasks such as icon recognition, interface element analysis, region localization, interaction reasoning, and agent action execution. The data are sourced from open-source UI icon libraries, real-world multi-platform usage scenarios, and automated task collection, encompassing a variety of interface types, including mobile, web, and desktop applications. Representative open-source datasets include AITW (Rawles et al., 2023), AndroidControl (Li et al., 2024), AutoGUI (Li et al., 2025), RicoSCA (Li et al., 2020), and WaveUI (AgentSea, 2024), providing diverse examples of GUI layouts and interaction patterns. By aligning icons with their functional semantics, the dataset enables models to learn mappings between visual appearance features of controls and interaction intents, gradually extending from element recognition to comprehensive page structure understanding and interaction reasoning.
+STEM (Science, Technology, Engineering, Mathematics).
+STEM data is used for scientific reasoning, mathematical formula understanding, and professional knowledge QA, covering disciplines such as mathematics, physics, finance, medicine, and chemistry. It aims to strengthen the model’s logical reasoning and knowledge-based QA capabilities. In our corpus, we incorporate selected open-source STEM datasets, for example ART500K (HKUST DeepArt Group, 2023), BIOMEDICA (Lozano et al., 2025), and ScienceQA (Lu et al., 2022a), which offer a variety of domain-specific questions and reasoning tasks.
+Text-Only Instruction Data.
+To maintain the text capabilities of the multimodal model, we incorporate a certain proportion of text pre-training data and instruction-following data. Model performance changes are monitored through instruction-based evaluations.
+3.4.2 Data Pipeline
+Figure 4: Data pipeline. We adopt a three-stage data governance pipeline consisting of data preparation and categorization, data cleaning and normalization, and data quality filtering and mixed packaging, enabling large-scale construction of high-quality multimodal training samples with strong controllability and consistency.
+To facilitate the construction of large-scale, high-quality multimodal training samples, HyperVL designs and implements a systematic data governance pipeline that spans data collection, cleaning, filtering, categorization, and deduplication. As illustrated in Figure 4, the pipeline is organized into three stages: (i) data preparation and categorization, (ii) data cleaning and normalization, and (iii) data quality filtering and mixed packaging.
+Data Preparation and Categorization.
+The HyperVL multimodal corpus comprises both general task data and domain-specific task data, stored in standardized formats such as tar, parquet, json, and jsonl. General data typically contains heterogeneous task types and requires automatic task partitioning after decompression and structural unification. To enable fine-grained sampling control and improve data controllability, we develop a detailed task categorization system using a task decomposition–recombination strategy, in which categorization is decomposed into two parallel subtasks: (i) content-based visual recognition and (ii) query-driven intent inference from textual instructions, with the final task label obtained through logical recombination of the two predictions. This design achieves a stable categorization accuracy exceeding 96% on complex image–text samples, substantially improving sampling controllability and distribution balance in downstream training. In contrast, domain-specific data (e.g., OCR and GUI grounding) is inherently organized by task type and can be directly forwarded to subsequent processing stages.
+Data Cleaning and Normalization.
+This stage aims to transform raw multimodal corpora collected from diverse sources into unified samples. We first perform automated quality inspection and remove samples with corrupted or blurred images, missing or misaligned text, incomplete question–answer pairs, trailing duplication or gibberish, and abnormal or inconsistent fields, thereby ensuring structural integrity and semantic consistency.
+Next, all remaining samples are converted into a unified HyperVL JSONL format, retaining essential fields such as image paths, input text, output text, task labels, and metadata to ensure cross-dataset consistency. Dual-modal deduplication is conducted over the entire corpus, followed by explicit training–test decontamination to prevent evaluation data leakage.
+For image collections exceeding billions of samples and exhibiting high source heterogeneity, we further deploy an efficient image deduplication system based on Self-Supervised Copy Detection (SSCD) (Pizzi et al., 2022). Unlike traditional perceptual hashing methods such as pHash (Zauner, 2010), SSCD encodes each image into a 512-dimensional deep feature representation and supports large-scale similarity search via Elasticsearch-based vector retrieval. This feature-level matching enables robust detection of semantic duplicates under cross-dataset, cross-style, and cross-resolution variations, significantly improving deduplication accuracy and robustness.
+Data Quality Filtering and Mixed Packaging.
+On the cleaned and deduplicated corpus, HyperVL conducts a multi-dimensional data quality assessment followed by automated refinement. We design a unified quality evaluation framework spanning six primary dimensions—image–text alignment, linguistic quality, image quality, factual consistency, sample complexity, and compliance—resulting in twelve quantifiable sub-indicators. The evaluation procedure integrates metric normalization with type-adaptive weighting, assigning importance to indicators across data categories, and performs a joint assessment via rule-based heuristics and the Qwen3-VL model, ensuring both robustness and flexibility. Samples identified as severely low quality are automatically re-annotated in an iterative manner to improve overall data reliability. Finally, HyperVL applies hierarchical sampling and weighted mixing based on task categories and quality tiers, producing structured clean JSONL training sets and corresponding YAML configuration files for multi-stage training.
+3.5 Training Pipeline
+We divide the pre-training of the multimodal model into three phases: the vision-language alignment phase, the knowledge enhancement phase, and the multi-task training phase. The parameter configurations and data details for each phase are presented in Table 2.
+Table 2: Overview of HyperVL training stages.
+Stages
+Alignment
+Knowledge Enhancement
+Multi-Task Training
+Dataset
+Caption
+Caption
++ VQA
++ OCR
++ Interleaved image
++ Grounding
++ STEM
++ Text
+Multitask data
+Tokens
+82.8B
+214.6B
+55.1B
+Sequence Length
+4096
+8192
+8192
+Learning Rate
+5e-4
+5e-5
+2e-5
+Trainable Parameters
+Adapter
+ViT + Adapter + LLM
+ViT + Adapter + LLM
+Stage 1: Vision-Language Alignment.
+The visual encoders adopt parameters from two variants of SigLIP2 (Base and Large). Compared to larger alternatives such as Qwen2VL-ViT 675M and InternVL 300M, their structure and size are more suitable for mobile deployment. During this stage, the parameters of the ViT and LLM are frozen, while the adapter parameters are randomly initialized. We train the adapter using image-text captioning data with a learning rate of 5e-4. The primary goal of this stage is to align the visual encoder with the language model.
+Stage 2: Knowledge Enhancement.
+The second stage involves joint vision-language pre-training. We unfreeze the parameters of the ViT and LLM and perform full-parameter pre-training with a relatively low learning rate. In this stage, the training data includes multi-type, multi-task image-text data and text-only data, enabling the model to acquire extensive visual knowledge. During pre-training on this data, we only compute the loss for text tokens while excluding the loss for image tokens. The maximum sequence length used in this stage is 8192.
+Stage 3: Multi-Task Training.
+To further enhance the model’s general capabilities and reasoning ability, we select high-quality multi-task data, including STEM, mathematics, reasoning, and synthetic data. Existing studies have shown that high-quality reasoning-oriented pre-training datasets can moderately improve general reasoning performance, while synthetic data yields significant benefits across various downstream tasks. The synthetic data here includes short Chain-of-Thought (CoT) and long CoT sequences, covering both text and multimodal reasoning tasks. In this stage, the maximum sequence length is increased to 8192, and the model is trained on approximately 23M high-quality data. Ultimately, this stage enhances the model’s ability to handle complex, multi-step reasoning processes.
+4 Evaluation
+4.1 Evaluation Setting
+To comprehensively evaluate the model’s performance in multimodal understanding, reasoning, and generation, we conduct a systematic evaluation on both public and internal benchmarks. Our model is compared against state-of-the-art multimodal baselines with comparable parameter scales to ensure fair and meaningful comparisons. For public benchmarks, we adopt the OpenCompass open-source evaluation framework, VLMEvalKit, which provides a standardized and reproducible evaluation protocol. GPT-4o is employed as the judge model for automated answer evaluation and consistency checking, ensuring the objectivity and reliability of the reported results.
+4.2 Public Benchmarks
+The public benchmark evaluation framework encompasses four core leaderboards, spanning multimodal reasoning, OCR and document understanding, comprehensive multimodal capabilities, and hallucination detection. The evaluated benchmarks are detailed as follows:
+4.2.1 Multimodal Reasoning and Mathematics
+Models are evaluated for cross-modal reasoning and mathematical problem-solving capabilities under this leaderboard, including:
+MMMU_val (Yue et al., 2024) A multimodal expert-level reasoning benchmark covering over 30 disciplines such as science, engineering, medicine, and finance, emphasizing cross-modal knowledge integration and professional-level visual understanding.
+MMMU_Pro_V (Yue et al., 2025) A robust extension of MMMU featuring vision-only question embedding, enhanced option diversity, and strict filtering to eliminate text-only solvable items.
+MathVista (Lu et al., 2024) A small-scale benchmark for visual mathematics, focusing on formula understanding, geometric reasoning, and reasoning in mixed text-image mathematical scenarios.
+4.2.2 OCR, Chart, and Document Understanding
+In this leaderboard, models are evaluated on text recognition, chart parsing, and structured document understanding, including:
+AI2D (Kembhavi et al., 2016) A diagram reasoning dataset based on educational scenarios, testing models’ understanding of explanatory images and conceptual relationships through flowcharts and structure diagrams.
+ChartQA (Masry et al., 2022) Evaluates models’ understanding and reasoning over visual charts, including bar charts, line charts, and pie charts, with emphasis on structured information extraction and numerical reasoning.
+TextVQA (Singh et al., 2019) Focuses on recognition and question answering for text embedded in visual scenes, testing OCR and semantic understanding together.
+DocVQA (Mathew et al., 2021) A visual question answering benchmark on scanned documents and PDFs, assessing structured document understanding and information extraction.
+InfoVQA (Mathew et al., 2022) Evaluates document information extraction and QA in highly structured scenarios such as financial statements, invoices, and contracts.
+OCRBench (Liu et al., 2024c) A general OCR benchmark covering natural scenes, scanned documents, and receipts, focusing on robustness to complex fonts, multilingual text, and noisy environments.
+ChineseOCRBench (SWHL, 2024) A Chinese-focused high-difficulty OCR benchmark, covering multiple fonts, diverse scenarios, complex layouts, and handwritten text.
+SEEDBench (Li et al., 2023a) A large-scale multimodal benchmark featuring 19K multiple-choice questions across 12 spatial and temporal understanding dimensions, designed for rigorous evaluation of generative multimodal large language models.
+4.2.3 Comprehensive Multimodal tasks
+This evaluation setting measures model performance across integrated multimodal tasks, including:
+MME (Fu et al., 2025) A comprehensive benchmark comprising 14 perception and cognition subtasks—measuring vision-language understanding through manually crafted, concise instruction-answer pairs to enable fair and quantitative evaluation of multimodal large language models.
+MMBench_CN (Liu et al., 2024b) A comprehensive benchmark featuring diverse, quality-controlled questions, rigorous evaluation strategies, and standardized multiple-choice formats for robust assessment of multimodal large language models.
+MMBench v1.1 (EN/CN) (Liu et al., 2024b) A comprehensive multimodal benchmark assessing image understanding, description, reasoning, and multilingual question answering.
+MMVet (Yu et al., 2024) A visual reasoning benchmark emphasizing evidence consistency and factual accuracy, testing models’ ability to avoid hallucinations across cross-image facts and visual details.
+MMStar (Chen et al., 2024b) A multimodal instruction-following benchmark for complex visual scenarios, covering reasoning, localization, relationship understanding, and multi-step chain-of-task reasoning.
+MMMB_CN (Sun et al., 2025) A multilingual multimodal benchmark comprising 12,000 multiple-choice questions across 15 categories and 6 languages, designed to rigorously evaluate cross-lingual vision–language understanding in multimodal large language models. In this work, we utilize the MMMB_CN subset to specifically assess the Chinese language capability of our model.
+MME-RealWorld_CN (Zhang et al., 2025) A high-resolution multimodal benchmark designed to evaluate multimodal large language models in complex real-world scenarios, featuring diverse tasks that challenge fine-grained perception, reasoning, and robustness under visually demanding conditions.
+4.2.4 Hallucination Evaluation
+Model tendencies toward visual and factual hallucinations are examined through the following benchmarks:
+HallusionBench (Guan et al., 2024) Diagnoses factual hallucinations in visual scenes, focusing on unsupported inferences and incorrect visual details.
+POPE (Li et al., 2023b) Tests robustness in determining object existence through contrastive question-answering, measuring visual hallucination rates.
+CRPE (Wang et al., 2024c) Evaluates factual consistency and reasoning fidelity in complex visual-text scenarios, particularly for content fabrication in reasoning chains.
+4.3 Internal Benchmarks
+While public benchmarks provide a standardized assessment of general capabilities, they often fail to capture the complexities encountered in real-world deployments. To evaluate the practical utility of our model, we construct a specialized benchmark tailored to internal scenarios, encompassing four core tasks: user intent recognition and recommendation, image-text creation, UI understanding and structured parsing, and image relevance ranking.
+4.3.1 Intent Recognition and Recommendation
+The benchmark evaluates a multimodal model’s ability to parse diverse visual information from device screenshots—including UI structures, text, and interaction states—to generate concise search queries that reflect the user’s potential intent. Evaluation focuses on deep semantic understanding and latent intent extraction, which underpin downstream features such as proactive search recommendations. The assessment measures the model’s proficiency in interpreting UI visual structures, extracting search intent, and producing relevant, actionable queries under strict constraints.
+A rigorous evaluation protocol is employed: a generated query is considered successful only if it simultaneously satisfies six criteria—topic relevance, factual accuracy, logical soundness, linguistic fluency, recommendation value, and safety compliance. Failure in any single criterion results in overall rejection, ensuring high standards for deployment readiness.
+4.3.2 Image-Text Creation
+Model performance is assessed on the ability to generate high-quality text closely aligned with both the application context (e.g., social media editors, review interfaces) and user-uploaded images. The task covers common content-generation and review-related application pages, including posting interfaces on platforms such as Xiaohongshu, WeChat, Weibo, Douyin, Kuaishou, and Dianping, as well as product review pages on platforms such as Dianping and Taobao. Performance is evaluated using a four-dimensional framework comprising topic relevance, multimodal alignment, content quality, and style consistency, ensuring that the generated text is semantically accurate, visually grounded, and strictly adherent to user-defined stylistic constraints.
+4.3.3 UI Understanding and Structured Parsing
+The benchmark assesses the model’s capability to comprehend complex mobile interfaces and structurally extract key information, with a focus on order detail pages. Given a raw screenshot, the model performs joint analysis of textual content, visual layout, and semantic relationships to identify critical fields without reliance on predefined templates. Structured outputs are produced for downstream applications.
+Performance is evaluated using Field Accuracy, defined as the ratio of correctly extracted fields to the total number of valid fields across the dataset:
+FieldAccuracy=∑i=1NCi∑i=1NMi\text{FieldAccuracy}=\frac{\sum_{i=1}^{N}C_{i}}{\sum_{i=1}^{N}M_{i}}
+(5)
+where CiC_{i} represents the number of correctly extracted fields in sample ii, and MiM_{i} represents the total number of ground-truth valid fields in that sample.
+4.3.4 Image Relevance Ranking
+This task employs a multimodal large model to perform fine-grained relevance assessment on candidate images retrieved during the initial coarse-retrieval stage. The primary objective is to filter out irrelevant or low-quality results and prioritize the most semantically pertinent images, thereby maximizing the overall precision of the final search results.
+The model accepts a user query and a set of NN candidate images as input. For each (Query, Image) pair, the model performs deep cross-modal interaction modeling to compute a fine-grained relevance score. The candidate set is then re-ranked based on these scores to produce an optimized retrieval list.
+Evaluation relies on Precision@10, Precision, and the F1 Score. Precision@10 measures the proportion of relevant images within the top-10 results of the re-ranked list:
+Precision​@​10=|Relevant Results in Top-K|10\text{Precision}@10=\frac{|\text{Relevant Results in Top-K}|}{10}
+(6)
+Precision evaluates the overall accuracy of relevance predictions (treating the task as a binary classification of relevant vs. irrelevant), calculated as:
+Precision=True Positives (TP)True Positives (TP)+False Positives (FP)\text{Precision}=\frac{\text{True Positives (TP)}}{\text{True Positives (TP)}+\text{False Positives (FP)}}
+(7)
+F1 Score represents the harmonic mean of Precision and Recall, providing a balanced view of the model’s retrieval performance:
+F1=2×Precision×RecallPrecision+Recall\text{F1}=2\times\frac{\text{Precision}\times\text{Recall}}{\text{Precision}+\text{Recall}}
+(8)
+4.4 Experimental Results
+4.4.1 Public Benchmarks
+Benchmarks
+Qwen2-VL
+2.2B
+Qwen3-VL
+2.1B
+Ovis2
+2.5B
+InternVL3
+2.1B
+InternVL3.5
+2.3B
+SAIL-VL1.5
+2.5B
+SAIL-VL2
+2.7B
+AndesVL
+2.4B
+HyperVL
+1.8B
+HyperVL
+ViTL 2.0B
+Opencompass Scores
+Opencompassavg
+56.4
+63.5
+62.9
+63.9
+69.1
+66.9
+69.1
+64.6
+64.5
+66.1
+Multimodal Reasoning and Mathematics
+MMMU
+41.1
+53.4
+41.4*
+48.6
+59.0
+42.9
+47.7
+46.1
+43.4
+44.6
+MMMUProV
+19.9*
+28.1*
+18.5*
+17.5*
+23.6*
+16.4*
+22.2*
+22.0*
+23.9
+23.8
+MathVista
+43
+61.3
+64*
+57.0
+71.8
+67.3
+71.1
+64.9
+66.2
+65.9
+OCR, Chart, and Document Understanding
+AI2DTEST
+74.7
+76.9
+79.7*
+78.7
+78.8
+83.7
+83.0
+80.1
+81.8
+83.1
+ChartQATEST
+73.5
+77.6*
+79.5*
+80.2
+80.7
+84.8
+85.4*
+87.4
+83.8
+85.7
+TextVQAVAL
+79.7
+79.8*
+78.1*
+77.0
+76.5
+82.0
+82.1*
+79.9
+75.7
+78.8
+DocVQA
+90.1
+93.3
+89.6*
+88.3
+89.4
+91.6
+93.1
+94.2
+91.3
+92.2
+InfoVQA
+65.5
+72.4
+69.7*
+66.1
+70.8
+71.8
+73.5*
+74.2
+70.2
+74.6
+OCRBench
+809
+858
+868*
+835
+836
+885
+895
+846
+830
+859
+ChineseOCRBench
+77.5*
+78.0*
+81.8*
+76.7*
+66.2*
+63.0*
+76.2*
+88.3*
+80.4
+84.3
+SEEDBenchIMG
+71.6*
+74.8*
+73.3*
+74.6*
+63.8*
+74.2*
+77.3*
+73.5*
+74.1
+75.3
+Comprehensive Multimodal Tasks
+MME
+1872
+2004.2*
+1406.7*
+2221.2
+2123.0
+1837.9*
+2156.1*
+2081.0
+2070.7
+2114.7
+MMBench_DEVCN
+73.5
+76.28
+72.2*
+78.4
+45.5*
+71.7*
+81.1*
+77.8*
+79.2
+79.64
+MMBench_V1.1EN
+72.2
+77.8
+71.7*
+78.0
+76.6
+78.5
+77.0
+77.3
+76.5
+77.4
+MMBench_V1.1CN
+72.2
+75.5*
+72.1*
+78.6
+44.4*
+70.8*
+80.1*
+77.3
+76.0
+77.1
+MM-Vet
+49.5
+43.3
+44.4*
+62.2
+71.7
+61.4
+68.7
+52.0
+56.3
+59.0
+MMStar
+48
+58.3
+54.7*
+60.7
+62.7
+62.8
+64.1
+60.0
+59.2
+61.1
+MMMBcn
+74.2
+78.0*
+78.9*
+78.3
+77.7
+79.3*
+82.6*
+78.6*
+80.5
+79.3
+MME-RealWorldCN
+44.3*
+55.2*
+52.3*
+47.5*
+35.9*
+47.9*
+59.5*
+56.7*
+54.4
+52.9
+Hallucination Evaluation
+HallBench
+41.7
+51.4
+60.8*
+42.5
+48.6
+49.8
+51.7
+51.8
+49.2
+51.5
+CRPE
+68.3*
+73.7*
+64.9*
+71.5
+75.6
+61.1*
+75.2
+73.0
+64.5
+62.7
+POPE
+86.4*
+88.8*
+87.5*
+89.6
+87.2
+84.5*
+86.7*
+87.9
+87.7
+88.9
+Table 3: Comparison of HyperVL with other models with similar parameter scales on diverse benchmarks, which are grouped into 4 domains. Data marked with * are from our evaluation, while others are from their original papers or the OpenCompass leaderboard.
+Table 3 presents a comprehensive comparison between HyperVL and representative vision–language models with similar parameter scales. The two rightmost columns report the performance of HyperVL and HyperVL ViTL, both trained under the same architectural framework.
+Despite its compact scale, HyperVL achieves an OpenCompass average score of 64.5, which is competitive with several 2B–3B models. Notably, it demonstrates consistent strengths in OCR, chart, and document understanding tasks, achieving 83.8 on ChartQA, 81.8 on AI2D, and 91.3 on DocVQA. These benchmarks emphasize the model’s ability to capture fine-grained visual details and structured visual information, which are critical for real-world multimodal applications.
+Scaling the model to HyperVL ViTL leads to stable and consistent improvements across most benchmarks, raising the OpenCompass average score to 66.1. Performance gains are observed not only in OCR-related tasks but also in comprehensive multimodal benchmarks such as MME and MMBench, indicating that the proposed framework scales smoothly with increased capacity.
+In the multimodal reasoning and mathematics domain, HyperVL achieves a MathVista score of 66.2, outperforming some models of similar scale and remaining competitive with larger counterparts. On more challenging benchmarks such as MMMU, HyperVL maintains solid baseline performance, suggesting balanced reasoning capability despite the limited parameter budget.
+Furthermore, both HyperVL variants exhibit stable hallucination-related performance on HallBench, with scores comparable to models of larger scale. This indicates that reducing model size does not lead to a noticeable degradation in reliability or safety-related behavior.
+Overall, the results demonstrate that HyperVL offers a well-balanced trade-off between model capacity and performance. The base variant emphasizes parameter efficiency and strong visual understanding, while the large variant further improves general multimodal capability with minimal additional cost. These characteristics make HyperVL a practical and effective solution for lightweight yet general-purpose multimodal modeling.
+4.4.2 Internal Benchmarks
+Benchmarks
+Qwen2-VL
+Qwen3-VL
+Ovis2
+InternVL3
+InternVL3.5
+SAIL-VL2
+AndesVL
+HyperVL
+2.2B
+2.1B
+2.5B
+2.1B
+2.3B
+2.7B
+2.4B
+1.8B
+UI Understanding
+and Structure Parsing
+80.1
+91.7
+78.1
+83.5
+70.6
+92.7
+86.7
+84.2
+Image Relevance
+Ranking
+48.6
+48.6
+44.1
+46.2
+44.3
+50.5
+49.4
+51.5
+Intent Recognition
+and Recommendation
+92.7
+91.7
+91.7
+90.3
+80.3
+89.3
+95.0
+94.0
+Image-Text
+Creation
+21.2
+28.9
+37.7
+45.4
+43.9
+38.6
+46.1
+49.8
+Table 4: Comparison of HyperVL with other models on internal benchmarks. The highest scores are marked in bold and the second highest are underlined.
+To assess practical utility in real-world deployment, we evaluate several models on our internal benchmarks covering four critical business scenarios. As shown in Table 4, despite having the smallest parameter size (1.8B), HyperVL demonstrates superior capability in high-level semantic understanding and creative generation, significantly outperforming larger competitors.
+Our model maintains strong competitiveness in fundamental visual perception and structured processing tasks. In Intent Recognition and Recommendation, HyperVL achieves an impressive 94.0, outperforming Qwen3-VL and InternVL3, proving its reliability in capturing latent user intent. While optimizing for high-level reasoning, it maintains a solid baseline in UI Understanding and Structure Parsing. Although slightly lower than other models, its performance effectively balances structural perception with advanced cognitive capabilities, ensuring robust support for downstream interactive applications.
+HyperVL demonstrates exceptional performance in tasks requiring multimodal alignment and creativity. In the challenging Image-Text Creation task, our model ranks first with a score of 49.8, establishing a substantial lead over Qwen3-VL and outperforming the strong baseline AndesVL. This highlights its exceptional proficiency in generating context-aware, high-quality content. Additonally, in Image Relevance Ranking, HyperVL ranks first, surpassing specialized models like SAIL-VL2, which confirms its precision in fine-grained visual-semantic matching essential for search and recommendation systems.
+4.4.3 Ablation Studies
+Methods
+AI2DTEST
+ChartQATEST
+TextVQAVAL
+DocVQA
+OCRBench
+Ch_OCR
+MMStar
+HyperVL ViTL{}_{\text{L}}
+83.1
+85.7
+78.8
+92.2
+859
+84.3
+61.1
+HyperVL
+76.8
+81.2
+75.5
+90.8
+808
+79.8
+58.1
++ DCL
+81.8
+83.8
+75.7
+91.3
+830
+80.4
+59.2
+△\triangle
++5.0
++2.6
++0.2
++0.5
++22.0
++0.6
++1.1
+Table 5: Impact dual consistency learning. +DCL means that HyperVL model is trained with dual consistency learning. Ch_OCR refers to ChineseOCRBench.
+Effectiveness of Dual Consistency Learning. To validate the efficacy of the proposed Dual Consistency Learning (DCL) strategy, we compare the DCL-enhanced model against the baseline HyperVL and the large-scale teacher variant (HyperVL ViTL). As detailed in Table 5, the integration of DCL yields substantial performance gains across all benchmarks. Notably, the model achieves a significant improvement of +5.0 on AI2D and +2.6 on ChartQA, alongside a remarkable +22.0 point increase on OCRBench. These results strongly suggest that our strategy effectively facilitates the transfer of fine-grained visual knowledge, enabling the lightweight model to bridge the performance gap with larger vision encoders.
+Effectiveness of Visual Resolution Compressor.
+We evaluate the Visual Resolution Compressor (VRC) on its ability to balance computational cost with model performance under strict on-device constraints. With a marginal overhead of only 2 ms, the VRC is virtually cost-free compared to standard vision encoders yet delivers significant throughput improvements. Experimental results in Table 6 confirm its efficacy: HyperVL achieves a 20.2% reduction in visual tokens while maintaining 98.7% of the baseline performance. The benefits are even more pronounced on Qwen3-VL-2B, which sees a 29.3% token reduction with 98.4% performance retention.
+Furthermore, the VRC demonstrates content-adaptive capabilities. It intelligently adjusts compression levels based on image complexity: aggressively compressing high-redundancy inputs like DocVQA (49.5%–63.4% reduction), while preserving full resolution for detail-dense tasks like ChartQA ( 2%–3% reduction) to ensure readability. For mixed scenarios like OCRBench, it adopts a balanced strategy ( 30%). In summary, the VRC provides a stable and efficient trade-off, accelerating inference for large inputs without compromising accuracy in detail-sensitive applications.
+Model
+AI2DTEST
+ChartQATEST
+TextVQAVAL
+DocVQA
+OCRBench
+Ch_OCR
+MMStar
+Avg.
+HyperVL
+Baseline
+81.8
+83.8
+75.7
+91.3
+830
+80.4
+59.2
+100%
++ VRC
+81.1
+83.8
+75.4
+87.9
+820
+80.0
+57.9
+98.7%
+Compression Ratio
+14.9%
+3.2%
+4.0%
+49.5%
+30.9%
+27.5%
+11.3%
+20.2%
+HyperVL ViTL
+Baseline
+83.1
+85.7
+78.8
+92.2
+859
+84.3
+61.1
+100%
++ VRC
+83.1
+85.5
+78.7
+88.9
+846
+82.7
+61.7
+99.1%
+Compression Ratio
+14.9%
+3.2%
+4.0%
+49.5%
+30.9%
+27.5%
+11.3%
+20.2%
+Qwen3-VL-2B
+Baseline
+76.9
+77.6∗
+79.8∗
+93.3
+858
+78.0∗
+58.3
+100%
++ VRC
+76.9
+77.6
+77.82
+88.9
+831
+76.8
+58.8
+98.4%
+Compression Ratio
+14.4%
+2.2%
+36.0%
+63.4%
+35.0%
+46.5%
+7.9%
+29.3%
+Table 6: Performance and token compression ratio of the visual resolution compressor across different models and benchmarks. Ch_OCR refers to ChineseOCRBench.
+4.4.4 On-Device Evaluation
+Figure 5: Efficiency comparison of on-device ViTs cross different image resolutions on Qualcomm 8750 Platform. Left: memory consumption (MB) comparison of diffenet ViTs. Right: inference latency (ms) comparison of different ViTs.
+Efficiency Analysis.
+To evaluate the feasibility of running MLLMs on resource-constrained on-device platforms, we conducted a comparative analysis of inference latency and memory overhead between HyperVL, HyperVL ViTL, and the baseline Qwen3-VL-2B. The results demonstrate the significant advantages of our architecture in terms of scalability and resource efficiency.
+As illustrated in Figure 5, HyperVL demonstrates superior inference efficiency and linear scalability compared to the baseline. While Qwen3-VL-2B suffers from a dramatic increase in latency as the image resolution increases. HyperVL maintains a highly efficient processing rate. This represents an approximate 12.9×\times speedup, ensuring real-time responsiveness even for high-resolution inputs. Crucially, regarding resource consumption, unlike the dynamic memory growth of Qwen3-VL (peaking at 1354 MB) HyperVL overall maintains a constant memory usage regardless of input complexity, achieving a 6.8×\times reduction in peak memory overhead.
+The superior efficiency of HyperVL stems from its alignment with the hardware characteristics of Qualcomm NPUs. Standard ViTs using QNN deployment require static allocation of intermediate buffers; as resolution increases, large attention matrices exceed the limited on-chip VTCM, triggering frequent, costly data swaps with external DDR and causing exponential latency growth. In contrast, our serial processing strategy fundamentally alters this scaling law. By processing small, fixed-size chunks, we ensure that intermediate activations consistently fit within the high-speed VTCM. This minimizes memory bandwidth bottlenecks and maintains a constant memory footprint, ensuring that inference latency scales linearly rather than exponentially with image resolution.
+Quantization
+AI2DTEST
+ChartQATEST
+TextVQAVAL
+DocVQA
+InfoVQA
+OCRBench
+Ch_OCR
+floating point
+81.8
+83.8
+75.7
+91.3
+70.2
+830
+80.4
+w4a16
+80.6
+83.2
+73.5
+91.2
+68.1
+815
+79.8
+Table 7: Performance comparison of quantization.
+Quantization Accuracy Analysis. To validate the feasibility of on-device deployment, we evaluate the model’s performance under W4A16 quantization (4-bit weights, 16-bit activations). As shown in Table 7, our model demonstrates exceptional robustness to low-bit precision. Notably, on DocVQA, the quantized model retains virtually all of its FP16 performance (91.3 →\rightarrow 91.2), exhibiting a negligible drop of only 0.1 points. Similarly, in ChartQA, the performance remains highly stable (83.8 →\rightarrow 83.2). Even on aggregate benchmarks like OCRBench, the model maintains 98.2% of its original capability (830 →\rightarrow 815). This result confirms that the proposed quantization scheme achieves a highly favorable trade-off, significantly reducing memory bandwidth requirements while preserving accuracy.
+5 Conclusion
+We present HyperVL, an efficient multimodal large language model designed for on-device inference. By addressing the bottleneck of high-resolution visual encoders through image tiling, visual resolution compressor, and dual consistency learning, HyperVL achieves state-of-the-art performance on multiple multimodal benchmarks while significantly reducing latency and memory usage on mobile devices. The model demonstrates strong generalization for on-device tasks such as UI understanding and parsing, intent recommendation, and image-text creation.
+Future work includes exploring adaptive token sparsity and attention pruning to further improve efficiency, extending the model to video and interactive scenarios, and incorporating user-adaptive personalization to enhance relevance and resource-aware performance in real-world mobile applications.
+References
+Acharya et al. (2019)
+M. Acharya, K. Kafle, and C. Kanan
+Tallyqa: answering complex counting questions.
+In Proceedings of the AAAI conference on artificial intelligence,
+Vol. 33, pp. 8076–8084.
+Cited by: §3.4.1.
+AgentSea (2024)
+AgentSea
+WaveUI.
+Note: https://huggingface.co/datasets/agentsea/wave-ui
+Cited by: §3.4.1.
+An et al. (2025)
+X. An, Y. Xie, K. Yang, W. Zhang, X. Zhao, Z. Cheng, Y. Wang, S. Xu, C. Chen, C. Wu, H. Tan, C. Li, J. Yang, J. Yu, X. Wang, B. Qin, Y. Wang, Z. Yan, Z. Feng, Z. Liu, B. Li, and J. Deng
+LLaVA-onevision-1.5: fully open framework for democratized multimodal training.
+External Links: 2509.23661,
+Link
+Cited by: §3.4.1.
+Anthropic (2024)
+Anthropic
+Introducing the next generation of claude 3 model family.
+Note: https://www.anthropic.com/news/claude-3-familyAccessed: 2025-12-XX
+Cited by: §1.
+Anthropic (2025a)
+Anthropic
+Claude opus 4.1.
+Note: https://www.anthropic.com/news/claude-opus-4-1Accessed: 2025-12-XX
+Cited by: §1.
+Anthropic (2025b)
+Anthropic
+Claude sonnet 4.5.
+Note: https://www.anthropic.com/news/claude-sonnet-4-5Accessed: 2025-12-XX
+Cited by: §1.
+Anthropic (2025c)
+Anthropic
+Introducing claude 4: opus 4 and sonnet 4.
+Note: https://www.anthropic.com/news/claude-4Accessed: 2025-12-XX
+Cited by: §1.
+Bai et al. (2023)
+J. Bai, S. Bai, S. Yang, S. Wang, S. Tan, P. Wang, J. Lin, C. Zhou, and J. Zhou
+Qwen-vl: a versatile vision-language model for understanding, localization, text reading, and beyond.
+External Links: 2308.12966,
+Link
+Cited by: §1,
+§2.
+Bai et al. (2025a)
+S. Bai, Y. Cai, R. Chen, K. Chen, X. Chen, Z. Cheng, L. Deng, W. Ding, C. Gao, C. Ge, W. Ge, Z. Guo, Q. Huang, J. Huang, F. Huang, B. Hui, S. Jiang, Z. Li, M. Li, M. Li, K. Li, Z. Lin, J. Lin, X. Liu, J. Liu, C. Liu, Y. Liu, D. Liu, S. Liu, D. Lu, R. Luo, C. Lv, R. Men, L. Meng, X. Ren, X. Ren, S. Song, Y. Sun, J. Tang, J. Tu, J. Wan, P. Wang, P. Wang, Q. Wang, Y. Wang, T. Xie, Y. Xu, H. Xu, J. Xu, Z. Yang, M. Yang, J. Yang, A. Yang, B. Yu, F. Zhang, H. Zhang, X. Zhang, B. Zheng, H. Zhong, J. Zhou, F. Zhou, J. Zhou, Y. Zhu, and K. Zhu
+Qwen3-vl technical report.
+External Links: 2511.21631,
+Link
+Cited by: §1,
+§1,
+§2.
+Bai et al. (2025b)
+S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, H. Zhong, Y. Zhu, M. Yang, Z. Li, J. Wan, P. Wang, W. Ding, Z. Fu, Y. Xu, J. Ye, X. Zhang, T. Xie, Z. Cheng, H. Zhang, Z. Yang, H. Xu, and J. Lin
+Qwen2.5-vl technical report.
+External Links: 2502.13923,
+Link
+Cited by: §2.
+Chen et al. (2025a)
+J. Chen, Z. Cai, P. Chen, S. Chen, K. Ji, X. Wang, Y. Yang, and B. Wang
+ShareGPT-4o-image: aligning multimodal models with gpt-4o-level image generation.
+arXiv preprint arXiv:2506.18095.
+Cited by: §3.4.1.
+Chen et al. (2024a)
+L. Chen, J. Li, X. Dong, P. Zhang, C. He, J. Wang, F. Zhao, and D. Lin
+Sharegpt4v: improving large multi-modal models with better captions.
+In European Conference on Computer Vision,
+pp. 370–387.
+Cited by: §3.4.1.
+Chen et al. (2024b)
+L. Chen, J. Li, X. Dong, P. Zhang, Y. Zang, Z. Chen, H. Duan, J. Wang, Y. Qiao, D. Lin, et al.
+Are we on the right way for evaluating large vision-language models?.
+Advances in Neural Information Processing Systems 37, pp. 27056–27087.
+Cited by: §4.2.3.
+Chen et al. (2015)
+X. Chen, H. Fang, T. Lin, R. Vedantam, S. Gupta, P. Dollar, and C. L. Zitnick
+Microsoft coco captions: data collection and evaluation server.
+External Links: 1504.00325,
+Link
+Cited by: §3.4.1.
+Chen et al. (2025b)
+Z. Chen, W. Wang, Y. Cao, Y. Liu, Z. Gao, E. Cui, J. Zhu, S. Ye, H. Tian, Z. Liu, L. Gu, X. Wang, Q. Li, Y. Ren, Z. Chen, J. Luo, J. Wang, T. Jiang, B. Wang, C. He, B. Shi, X. Zhang, H. Lv, Y. Wang, W. Shao, P. Chu, Z. Tu, T. He, Z. Wu, H. Deng, J. Ge, K. Chen, K. Zhang, L. Wang, M. Dou, L. Lu, X. Zhu, T. Lu, D. Lin, Y. Qiao, J. Dai, and W. Wang
+Expanding performance boundaries of open-source multimodal models with model, data, and test-time scaling.
+External Links: 2412.05271,
+Link
+Cited by: §2.
+Chen et al. (2024c)
+Z. Chen, J. Wu, W. Wang, W. Su, G. Chen, S. Xing, M. Zhong, Q. Zhang, X. Zhu, L. Lu, et al.
+Internvl: scaling up vision foundation models and aligning for generic visual-linguistic tasks.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 24185–24198.
+Cited by: §2.
+Cui et al. (2025)
+L. Cui, W. Wang, J. Shao, Z. Wen, G. Luo, L. Zhang, Y. Zhang, Y. Qiao, and W. Wang
+ViCO: a training strategy towards semantic aware dynamic high-resolution.
+arXiv preprint arXiv:2510.12793.
+Cited by: §2,
+§3.3.
+Das et al. (2017)
+A. Das, S. Kottur, K. Gupta, A. Singh, D. Yadav, J. M. Moura, D. Parikh, and D. Batra
+Visual dialog.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 326–335.
+Cited by: §3.4.1.
+Fu et al. (2025)
+C. Fu, P. Chen, Y. Shen, Y. Qin, M. Zhang, X. Lin, J. Yang, X. Zheng, K. Li, X. Sun, et al.
+Mme: a comprehensive evaluation benchmark for multimodal large language models.
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems Datasets and Benchmarks Track,
+Cited by: §4.2.3.
+Gemini Team et al. (2023)
+Gemini Team, R. Anil, S. Borgeaud, J. Alayrac, J. Yu, R. Soricut, J. Schalkwyk, A. M. Dai, A. Hauth, K. Millican, et al.
+Gemini: a family of highly capable multimodal models.
+arXiv preprint arXiv:2312.11805.
+Cited by: §1.
+Gemini Team et al. (2024)
+Gemini Team, P. Georgiev, V. I. Lei, R. Burnell, L. Bai, A. Gulati, G. Tanzer, D. Vincent, Z. Pan, S. Wang, et al.
+Gemini 1.5: unlocking multimodal understanding across millions of tokens of context.
+arXiv preprint arXiv:2403.05530.
+Cited by: §1.
+Google DeepMind (2025a)
+Google DeepMind
+Gemini 2.0 is now available to everyone.
+Note: https://blog.google/technology/google-deepmind/gemini-model-updates-february-2025/Accessed: 2025-12-XX
+Cited by: §1.
+Google DeepMind (2025b)
+Google DeepMind
+Gemini 2.5 pro.
+Note: https://deepmind.google/models/gemini/pro/Accessed: 2025-12-XX
+Cited by: §1.
+Google DeepMind (2025c)
+Google DeepMind
+Gemini 2.5: our most intelligent ai model.
+Note: https://blog.google/technology/google-deepmind/gemini-model-thinking-updates-march-2025/Accessed: 2025-12-XX
+Cited by: §1.
+Google DeepMind (2025d)
+Google DeepMind
+Gemini 3 pro.
+Note: https://deepmind.google/en/models/gemini/pro/Accessed: 2025-12-XX
+Cited by: §1.
+Google DeepMind (2025e)
+Google DeepMind
+Introducing gemini 3: our most intelligent model yet.
+Note: https://blog.google/products/gemini/gemini-3/Accessed: 2025-12-XX
+Cited by: §1.
+Gu et al. (2022)
+J. Gu, X. Meng, G. Lu, L. Hou, N. Minzhe, X. Liang, L. Yao, R. Huang, W. Zhang, X. Jiang, et al.
+Wukong: a 100 million large-scale chinese cross-modal pre-training benchmark.
+Advances in Neural Information Processing Systems 35, pp. 26418–26431.
+Cited by: §3.4.1,
+§3.4.1.
+Gu et al. (2025)
+S. Gu, J. Zhang, S. Zhou, K. Yu, Z. Xing, L. Wang, Z. Cao, J. Jia, Z. Zhang, Y. Wang, Z. Hu, B. Zhang, J. Li, D. Liang, Y. Zhao, S. Wang, Y. Ao, Y. Ju, H. Ma, X. Li, H. Diao, Y. Cui, X. Wang, Y. Liu, F. Feng, and G. Liu
+Infinity-mm: scaling multimodal performance with large-scale and high-quality instruction data.
+External Links: 2410.18558,
+Link
+Cited by: §3.4.1.
+Guan et al. (2024)
+T. Guan, F. Liu, X. Wu, R. Xian, Z. Li, X. Liu, X. Wang, L. Chen, F. Huang, Y. Yacoob, et al.
+Hallusionbench: an advanced diagnostic suite for entangled language hallucination and visual illusion in large vision-language models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 14375–14385.
+Cited by: §4.2.4.
+Guo et al. (2019)
+H. Guo, X. Qin, J. Liu, J. Han, J. Liu, and E. Ding
+Eaten: entity-aware attention for single shot visual text extraction.
+In 2019 International Conference on Document Analysis and Recognition (ICDAR),
+pp. 254–259.
+Cited by: §3.4.1.
+HKUST DeepArt Group (2023)
+HKUST DeepArt Group
+ART500K: a large-scale dataset for artistic text recognition.
+Note: https://deepart.hkust.edu.hk/ART500K/art500k.htmlAccessed: 2025-12-15
+Cited by: §3.4.1.
+Hudson and Manning (2019)
+D. A. Hudson and C. D. Manning
+Gqa: a new dataset for real-world visual reasoning and compositional question answering.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 6700–6709.
+Cited by: §3.4.1.
+Jin et al. (2025)
+Z. Jin, X. Song, N. Wang, Y. Liu, C. Li, X. Li, R. Wang, Z. Li, Q. Qi, L. Cheng, D. Hao, Q. Zheng, Y. Zhang, H. Ji, J. Ma, Z. Zheng, Z. Lin, H. Deng, X. Zou, X. Yin, R. Wang, L. Cai, H. Liu, Y. Qiu, K. Chen, Z. Li, C. Xie, H. Li, C. Li, C. Wang, K. Tang, Z. Zhu, K. Tang, W. Gao, R. Wang, J. Wu, C. Liu, Q. Xie, C. Chen, and H. Lu
+AndesVL technical report: an efficient mobile-side multimodal large language model.
+External Links: 2510.11496,
+Link
+Cited by: §2.
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+Scaling laws for neural language models.
+arXiv preprint arXiv:2001.08361.
+Cited by: §2.
+Kembhavi et al. (2016)
+A. Kembhavi, M. Salvato, E. Kolve, M. Seo, H. Hajishirzi, and A. Farhadi
+A diagram is worth a dozen images.
+In European conference on computer vision,
+pp. 235–251.
+Cited by: §4.2.2.
+Krishna et al. (2017)
+R. Krishna, Y. Zhu, O. Groth, J. Johnson, K. Hata, J. Kravitz, S. Chen, Y. Kalantidis, L. Li, D. A. Shamma, et al.
+Visual genome: connecting language and vision using crowdsourced dense image annotations.
+International journal of computer vision 123 (1), pp. 32–73.
+Cited by: §3.4.1.
+Kuznetsova et al. (2020)
+A. Kuznetsova, H. Rom, N. Alldrin, J. Uijlings, I. Krasin, J. Pont-Tuset, S. Kamali, S. Popov, M. Malloci, A. Kolesnikov, T. Duerig, and V. Ferrari
+The open images dataset v4: unified image classification, object detection, and visual relationship detection at scale.
+International Journal of Computer Vision (IJCV).
+Cited by: §3.4.1.
+Li et al. (2023a)
+B. Li, R. Wang, G. Wang, Y. Ge, Y. Ge, and Y. Shan
+SEED-bench: benchmarking multimodal llms with generative comprehension.
+External Links: 2307.16125,
+Link
+Cited by: §4.2.2.
+Li et al. (2025)
+H. Li, J. Chen, J. Su, Y. Chen, L. Qing, and Z. Zhang
+Autogui: scaling gui grounding with automatic functionality annotations from llms.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 10323–10358.
+Cited by: §3.4.1.
+Li et al. (2024)
+W. Li, W. E. Bishop, A. Li, C. Rawles, F. Campbell-Ajala, D. Tyamagundlu, and O. Riva
+On the effects of data scale on ui control agents.
+Advances in Neural Information Processing Systems 37, pp. 92130–92154.
+Cited by: §3.4.1.
+Li et al. (2020)
+Y. Li, J. He, X. Zhou, Y. Zhang, and J. Baldridge
+Mapping natural language instructions to mobile ui action sequences.
+arXiv preprint arXiv:2005.03776.
+Cited by: §3.4.1.
+Li et al. (2023b)
+Y. Li, Y. Du, K. Zhou, J. Wang, W. X. Zhao, and J. Wen
+Evaluating object hallucination in large vision-language models.
+In Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing,
+pp. 292–305.
+Cited by: §4.2.4.
+Liu et al. (2024a)
+Y. Liu, Y. Cao, Z. Gao, W. Wang, Z. Chen, W. Wang, H. Tian, L. Lu, X. Zhu, T. Lu, Y. Qiao, and J. Dai
+MMInstruct: a high-quality multi-modal instruction tuning dataset with extensive diversity.
+Science China Information Sciences 67 (12).
+External Links: ISSN 1869-1919,
+Link,
+Document
+Cited by: §3.4.1.
+Liu et al. (2024b)
+Y. Liu, H. Duan, Y. Zhang, B. Li, S. Zhang, W. Zhao, Y. Yuan, J. Wang, C. He, Z. Liu, et al.
+Mmbench: is your multi-modal model an all-around player?.
+In European conference on computer vision,
+pp. 216–233.
+Cited by: §4.2.3,
+§4.2.3.
+Liu et al. (2024c)
+Y. Liu, Z. Li, M. Huang, B. Yang, W. Yu, C. Li, X. Yin, C. Liu, L. Jin, and X. Bai
+Ocrbench: on the hidden mystery of ocr in large multimodal models.
+Science China Information Sciences 67 (12), pp. 220102.
+Cited by: §4.2.2.
+Liu et al. (2024d)
+Z. Liu, B. Oguz, C. Zhao, E. Chang, P. Stock, Y. Mehdad, Y. Shi, R. Krishnamoorthi, and V. Chandra
+Llm-qat: data-free quantization aware training for large language models.
+In Findings of the Association for Computational Linguistics: ACL 2024,
+pp. 467–484.
+Cited by: §2.
+[47]
+Z. Liu, C. Zhao, I. Fedorov, B. Soran, D. Choudhary, R. Krishnamoorthi, V. Chandra, Y. Tian, and T. Blankevoort
+SpinQuant: llm quantization with learned rotations.
+In The Thirteenth International Conference on Learning Representations,
+Cited by: §2.
+Lozano et al. (2025)
+A. Lozano, M. W. Sun, J. Burgess, L. Chen, J. J. Nirschl, J. Gu, I. Lopez, J. Aklilu, A. Rau, A. W. Katzer, et al.
+Biomedica: an open biomedical image-caption archive, dataset, and vision-language models derived from scientific literature.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 19724–19735.
+Cited by: §3.4.1.
+Lu et al. (2024)
+P. Lu, H. Bansal, T. Xia, J. Liu, C. Li, H. Hajishirzi, H. Cheng, K. Chang, M. Galley, and J. Gao
+MathVista: evaluating mathematical reasoning of foundation models in visual contexts.
+External Links: 2310.02255,
+Link
+Cited by: §4.2.1.
+Lu et al. (2022a)
+P. Lu, S. Mishra, T. Xia, L. Qiu, K. Chang, S. Zhu, O. Tafjord, P. Clark, and A. Kalyan
+Learn to explain: multimodal reasoning via thought chains for science question answering.
+Advances in Neural Information Processing Systems 35, pp. 2507–2521.
+Cited by: §3.4.1.
+Lu et al. (2022b)
+P. Lu, L. Qiu, J. Chen, T. Xia, Y. Zhao, W. Zhang, Z. Yu, X. Liang, and S. Zhu
+IconQA: a new benchmark for abstract diagram understanding and visual language reasoning.
+External Links: 2110.13214,
+Link
+Cited by: §3.4.1.
+Ma et al. (2024)
+C. Ma, Y. Jiang, J. Wu, Z. Yuan, and X. Qi
+Groma: localized visual tokenization for grounding multimodal large language models.
+In European Conference on Computer Vision,
+pp. 417–435.
+Cited by: §3.4.1.
+Masry et al. (2022)
+A. Masry, X. L. Do, J. Q. Tan, S. Joty, and E. Hoque
+Chartqa: a benchmark for question answering about charts with visual and logical reasoning.
+In Findings of the association for computational linguistics: ACL 2022,
+pp. 2263–2279.
+Cited by: §4.2.2.
+Mathew et al. (2022)
+M. Mathew, V. Bagal, R. Tito, D. Karatzas, E. Valveny, and C. Jawahar
+Infographicvqa.
+In Proceedings of the IEEE/CVF Winter Conference on Applications of Computer Vision,
+pp. 1697–1706.
+Cited by: §4.2.2.
+Mathew et al. (2021)
+M. Mathew, D. Karatzas, and C. Jawahar
+Docvqa: a dataset for vqa on document images.
+In Proceedings of the IEEE/CVF winter conference on applications of computer vision,
+pp. 2200–2209.
+Cited by: §4.2.2.
+NAVER Clova Information Extraction (2023a)
+NAVER Clova Information Extraction
+SynthDoG-en dataset.
+Note: https://huggingface.co/datasets/naver-clova-ix/synthdog-en
+Cited by: §3.4.1.
+NAVER Clova Information Extraction (2023b)
+NAVER Clova Information Extraction
+SynthDoG-zh dataset.
+Note: https://huggingface.co/datasets/naver-clova-ix/synthdog-zh
+Cited by: §3.4.1.
+Pizzi et al. (2022)
+E. Pizzi, S. D. Roy, S. N. Ravindra, P. Goyal, and M. Douze
+A self-supervised descriptor for image copy detection.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 14532–14542.
+Cited by: §3.4.2.
+Plummer et al. (2015)
+B. A. Plummer, L. Wang, C. M. Cervantes, J. C. Caicedo, J. Hockenmaier, and S. Lazebnik
+Flickr30k entities: collecting region-to-phrase correspondences for richer image-to-sentence models.
+In Proceedings of the IEEE international conference on computer vision,
+pp. 2641–2649.
+Cited by: §3.4.1.
+Qin et al. (2024)
+D. Qin, C. Leichner, M. Delakis, M. Fornoni, S. Luo, F. Yang, W. Wang, C. Banbury, C. Ye, B. Akin, et al.
+MobileNetV4: universal models for the mobile ecosystem.
+In European Conference on Computer Vision,
+pp. 78–96.
+Cited by: §3.3.
+Rawles et al. (2023)
+C. Rawles, A. Li, D. Rodriguez, O. Riva, and T. Lillicrap
+Androidinthewild: a large-scale dataset for android device control.
+Advances in Neural Information Processing Systems 36, pp. 59708–59728.
+Cited by: §3.4.1.
+Schuhmann et al. (2022)
+C. Schuhmann, A. Köpf, R. Vencu, T. Coombes, B. Trom, and R. Beaumont
+LAION‑COCO: 600m synthetic captions from laion2b‑en.
+Note: https://laion.ai/blog/laion\mbox{-}coco/Accessed: YYYY-MM-DD
+Cited by: §3.4.1.
+Schwenk et al. (2022)
+D. Schwenk, A. Khandelwal, C. Clark, K. Marino, and R. Mottaghi
+A-okvqa: a benchmark for visual question answering using world knowledge.
+In European conference on computer vision,
+pp. 146–162.
+Cited by: §3.4.1.
+Shao et al. (2019)
+S. Shao, Z. Li, T. Zhang, C. Peng, G. Yu, X. Zhang, J. Li, and J. Sun
+Objects365: a large-scale, high-quality dataset for object detection.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 8430–8439.
+Cited by: §3.4.1.
+Sidorov et al. (2020)
+O. Sidorov, R. Hu, M. Rohrbach, and A. Singh
+Textcaps: a dataset for image captioning with reading comprehension.
+In European conference on computer vision,
+pp. 742–758.
+Cited by: §3.4.1.
+Singh et al. (2019)
+A. Singh, V. Natarajan, M. Shah, Y. Jiang, X. Chen, D. Batra, D. Parikh, and M. Rohrbach
+Towards vqa models that can read.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 8317–8326.
+Cited by: §4.2.2.
+Srinivasan et al. (2021)
+K. Srinivasan, K. Raman, J. Chen, M. Bendersky, and M. Najork
+Wit: wikipedia-based image text dataset for multimodal multilingual machine learning.
+In Proceedings of the 44th international ACM SIGIR conference on research and development in information retrieval,
+pp. 2443–2449.
+Cited by: §3.4.1.
+Sun et al. (2025)
+H. Sun, D. Zhou, Y. Li, S. Lu, C. Yi, Q. Chen, Z. Xu, W. Luo, K. Zhang, D. Zhan, and H. Ye
+Parrot: multilingual visual instruction tuning.
+External Links: 2406.02539,
+Link
+Cited by: §4.2.3.
+Sun et al. (2019)
+Y. Sun, Z. Ni, C. Chng, Y. Liu, C. Luo, C. C. Ng, J. Han, E. Ding, J. Liu, D. Karatzas, et al.
+ICDAR 2019 competition on large-scale street view text with partial labeling-rrc-lsvt.
+In 2019 International Conference on Document Analysis and Recognition (ICDAR),
+pp. 1557–1562.
+Cited by: §3.4.1.
+SWHL (2024)
+SWHL
+ChineseOCRBench: a benchmark dataset for chinese ocr evaluation.
+Note: https://huggingface.co/datasets/SWHL/ChineseOCRBenchAccessed: 2025-02-05
+Cited by: §4.2.2.
+Teklia (2023)
+Teklia
+IAM-line dataset.
+Hugging Face Datasets.
+Note: https://huggingface.co/datasets/Teklia/IAM-lineAccessed: 2025-12-15
+Cited by: §3.4.1.
+Tschannen et al. (2025)
+M. Tschannen, A. Gritsenko, X. Wang, M. F. Naeem, I. Alabdulmohsin, N. Parthasarathy, T. Evans, L. Beyer, Y. Xia, B. Mustafa, et al.
+SigLIP 2: multilingual vision-language encoders with improved semantic understanding.
+Localization, and Dense Features 6.
+Cited by: §3.1.
+Van Landeghem et al. (2023)
+J. Van Landeghem, R. Tito, Ł. Borchmann, M. Pietruszka, P. Joziak, R. Powalski, D. Jurkiewicz, M. Coustaty, B. Anckaert, E. Valveny, et al.
+Document understanding dataset and evaluation (dude).
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 19528–19540.
+Cited by: §3.4.1.
+Vasu et al. (2025)
+P. K. A. Vasu, F. Faghri, C. Li, C. Koc, N. True, A. Antony, G. Santhanam, J. Gabriel, P. Grasch, O. Tuzel, et al.
+Fastvlm: efficient vision encoding for vision language models.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 19769–19780.
+Cited by: §1,
+§2.
+Wang et al. (2024a)
+B. Wang, Z. Gu, G. Liang, C. Xu, B. Zhang, B. Shi, and C. He
+UniMERNet: a universal network for real-world mathematical expression recognition.
+External Links: 2404.15254,
+Link
+Cited by: §3.4.1.
+Wang et al. (2024b)
+P. Wang, S. Bai, S. Tan, S. Wang, Z. Fan, J. Bai, K. Chen, X. Liu, J. Wang, W. Ge, Y. Fan, K. Dang, M. Du, X. Ren, R. Men, D. Liu, C. Zhou, J. Zhou, and J. Lin
+Qwen2-vl: enhancing vision-language model’s perception of the world at any resolution.
+External Links: 2409.12191,
+Link
+Cited by: §1.
+Wang et al. (2023)
+T. Wang, W. Zhou, Y. Zeng, and X. Zhang
+Efficientvlm: fast and accurate vision-language models via knowledge distillation and modal-adaptive pruning.
+In Findings of the association for computational linguistics: ACL 2023,
+pp. 13899–13913.
+Cited by: §2.
+Wang et al. (2025)
+W. Wang, Z. Gao, L. Gu, H. Pu, L. Cui, X. Wei, Z. Liu, L. Jing, S. Ye, J. Shao, Z. Wang, Z. Chen, H. Zhang, G. Yang, H. Wang, Q. Wei, J. Yin, W. Li, E. Cui, G. Chen, Z. Ding, C. Tian, Z. Wu, J. Xie, Z. Li, B. Yang, Y. Duan, X. Wang, Z. Hou, H. Hao, T. Zhang, S. Li, X. Zhao, H. Duan, N. Deng, B. Fu, Y. He, Y. Wang, C. He, B. Shi, J. He, Y. Xiong, H. Lv, L. Wu, W. Shao, K. Zhang, H. Deng, B. Qi, J. Ge, Q. Guo, W. Zhang, S. Zhang, M. Cao, J. Lin, K. Tang, J. Gao, H. Huang, Y. Gu, C. Lyu, H. Tang, R. Wang, H. Lv, W. Ouyang, L. Wang, M. Dou, X. Zhu, T. Lu, D. Lin, J. Dai, W. Su, B. Zhou, K. Chen, Y. Qiao, W. Wang, and G. Luo
+InternVL3.5: advancing open-source multimodal models in versatility, reasoning, and efficiency.
+External Links: 2508.18265,
+Link
+Cited by: §1,
+§1,
+§2.
+Wang et al. (2024c)
+W. Wang, Y. Ren, H. Luo, T. Li, C. Yan, Z. Chen, W. Wang, Q. Li, L. Lu, X. Zhu, et al.
+The all-seeing project v2: towards general relation comprehension of the open world.
+In European Conference on Computer Vision,
+pp. 471–490.
+Cited by: §4.2.4.
+Webster et al. (2023)
+R. Webster, J. Rabin, L. Simon, and F. Jurie
+On the de-duplication of laion-2b.
+External Links: 2303.12733,
+Link
+Cited by: §3.4.1.
+Wiedmann et al. (2025)
+L. Wiedmann, O. Zohar, A. Mahla, X. Wang, R. Li, T. Frere, L. von Werra, A. R. Gosthipaty, and A. Marafioti
+FineVision: open data is all you need.
+External Links: 2510.17269,
+Link
+Cited by: §3.4.1.
+Xiao et al. (2023)
+G. Xiao, J. Lin, M. Seznec, H. Wu, J. Demouth, and S. Han
+Smoothquant: accurate and efficient post-training quantization for large language models.
+In International conference on machine learning,
+pp. 38087–38099.
+Cited by: §2.
+Xu et al. (2024)
+X. Xu, M. Li, C. Tao, T. Shen, R. Cheng, J. Li, C. Xu, D. Tao, and T. Zhou
+A survey on knowledge distillation of large language models.
+arXiv preprint arXiv:2402.13116.
+Cited by: §2.
+Yang et al. (2025a)
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, C. Zheng, D. Liu, F. Zhou, F. Huang, F. Hu, H. Ge, H. Wei, H. Lin, J. Tang, J. Yang, J. Tu, J. Zhang, J. Yang, J. Yang, J. Zhou, J. Zhou, J. Lin, K. Dang, K. Bao, K. Yang, L. Yu, L. Deng, M. Li, M. Xue, M. Li, P. Zhang, P. Wang, Q. Zhu, R. Men, R. Gao, S. Liu, S. Luo, T. Li, T. Tang, W. Yin, X. Ren, X. Wang, X. Zhang, X. Ren, Y. Fan, Y. Su, Y. Zhang, Y. Zhang, Y. Wan, Y. Liu, Z. Wang, Z. Cui, Z. Zhang, Z. Zhou, and Z. Qiu
+Qwen3 technical report.
+External Links: 2505.09388,
+Link
+Cited by: §3.1.
+Yang et al. (2025b)
+C. Yang, Y. Zhu, W. Lu, Y. Wang, Q. Chen, C. Gao, B. Yan, and Y. Chen
+Survey on knowledge distillation for large language models: methods, evaluation, and application.
+ACM Transactions on Intelligent Systems and Technology 16 (6), pp. 1–27.
+Cited by: §2.
+Yao et al. (2024)
+Y. Yao, T. Yu, A. Zhang, C. Wang, J. Cui, H. Zhu, T. Cai, H. Li, W. Zhao, Z. He, Q. Chen, H. Zhou, Z. Zou, H. Zhang, S. Hu, Z. Zheng, J. Zhou, J. Cai, X. Han, G. Zeng, D. Li, Z. Liu, and M. Sun
+MiniCPM-v: a gpt-4v level mllm on your phone.
+External Links: 2408.01800,
+Link
+Cited by: §1.
+Yu et al. (2022)
+H. Yu, J. Chen, B. Li, J. Ma, M. Guan, X. Xu, X. Wang, S. Qu, and X. Xue
+Benchmarking chinese text recognition: datasets, baselines, and an empirical study.
+External Links: 2112.15093,
+Link
+Cited by: §3.4.1.
+Yu et al. (2016)
+L. Yu, P. Poirson, S. Yang, A. C. Berg, and T. L. Berg
+Modeling context in referring expressions.
+In European conference on computer vision,
+pp. 69–85.
+Cited by: §3.4.1.
+Yu et al. (2025)
+T. Yu, Z. Wang, C. Wang, F. Huang, W. Ma, Z. He, T. Cai, W. Chen, Y. Huang, Y. Zhao, B. Xu, J. Cui, Y. Xu, L. Ruan, L. Zhang, H. Liu, J. Tang, H. Liu, Q. Guo, W. Hu, B. He, J. Zhou, J. Cai, J. Qi, Z. Guo, C. Chen, G. Zeng, Y. Li, G. Cui, N. Ding, X. Han, Y. Yao, Z. Liu, and M. Sun
+MiniCPM-v 4.5: cooking efficient mllms via architecture, data, and training recipe.
+External Links: 2509.18154,
+Link
+Cited by: §2.
+Yu et al. (2024)
+W. Yu, Z. Yang, L. Li, J. Wang, K. Lin, Z. Liu, X. Wang, and L. Wang
+MM-vet: evaluating large multimodal models for integrated capabilities.
+External Links: 2308.02490,
+Link
+Cited by: §4.2.3.
+Yue et al. (2024)
+X. Yue, Y. Ni, K. Zhang, T. Zheng, R. Liu, G. Zhang, S. Stevens, D. Jiang, W. Ren, Y. Sun, et al.
+Mmmu: a massive multi-discipline multimodal understanding and reasoning benchmark for expert agi.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 9556–9567.
+Cited by: §4.2.1.
+Yue et al. (2025)
+X. Yue, T. Zheng, Y. Ni, Y. Wang, K. Zhang, S. Tong, Y. Sun, B. Yu, G. Zhang, H. Sun, et al.
+Mmmu-pro: a more robust multi-discipline multimodal understanding benchmark.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers),
+pp. 15134–15186.
+Cited by: §4.2.1.
+Zauner (2010)
+C. Zauner
+Implementation and benchmarking of perceptual image hash functions.
+Master’s Thesis, Upper Austria University of Applied Sciences, Hagenberg Campus.
+Note: Master’s thesis, includes the pHash perceptual hashing library
+External Links: Link
+Cited by: §3.4.2.
+Zhang et al. (2024a)
+Y. Zhang, R. Zhang, J. Gu, Y. Zhou, N. Lipka, D. Yang, and T. Sun
+LLaVAR: enhanced visual instruction tuning for text-rich image understanding.
+External Links: 2306.17107,
+Link
+Cited by: §3.4.1.
+Zhang et al. (2025)
+Y. Zhang, H. Zhang, H. Tian, C. Fu, S. Zhang, J. Wu, F. Li, K. Wang, Q. Wen, Z. Zhang, L. Wang, R. Jin, and T. Tan
+MME-realworld: could your multimodal llm challenge high-resolution real-world scenarios that are difficult for humans?.
+External Links: 2408.13257,
+Link
+Cited by: §4.2.3.
+Zhang et al. (2024b)
+Y. Zhang, B. Li, h. Liu, Y. j. Lee, L. Gui, D. Fu, J. Feng, Z. Liu, and C. Li
+LLaVA-next: a strong zero-shot video understanding model.
+External Links: Link
+Cited by: §3.1.
+Zhu et al. (2025)
+J. Zhu, W. Wang, Z. Chen, Z. Liu, S. Ye, L. Gu, H. Tian, Y. Duan, W. Su, J. Shao, Z. Gao, E. Cui, X. Wang, Y. Cao, Y. Liu, X. Wei, H. Zhang, H. Wang, W. Xu, H. Li, J. Wang, N. Deng, S. Li, Y. He, T. Jiang, J. Luo, Y. Wang, C. He, B. Shi, X. Zhang, W. Shao, J. He, Y. Xiong, W. Qu, P. Sun, P. Jiao, H. Lv, L. Wu, K. Zhang, H. Deng, J. Ge, K. Chen, L. Wang, M. Dou, L. Lu, X. Zhu, T. Lu, D. Lin, Y. Qiao, J. Dai, and W. Wang
+InternVL3: exploring advanced training and test-time recipes for open-source multimodal models.
+External Links: 2504.10479,
+Link
+Cited by: §1,
+§1,
+§2.
+Appendix A Contributor
+Yuchen Liu*, Kaiyang Han*, Zhiqiang Xia*, Yuhang Dong*, Chen Song*, Kangyu Tang*00footnotetext: * Equal contribution., Jiaming Xu†00footnotetext: † Project leader,
+xujiaming1@xiaomi.com, Xiushi Feng, WenXuan Yu, Li Peng, Mingyang Wang, Kai Wang, Changpeng Yang, Yang Li, Haoyu Lu, Hao Wang, Bingna Xu, Guangyao Liu, Long Huang, Kaibin Guo, Jinyang Wu, Dan Wu, Hongzhen Wang, Peng Zhou, Shuai Nie, Shande Wang, Runyu Shi, Ying Huang
+Appendix B Qualitative Examples
+In this section, we present a collection of qualitative examples that illustrate the breadth of capabilities supported by HyperVL. These examples span a variety of multimodal reasoning and perception tasks, including mathematical computation, structured information extraction, geometric reasoning, interface-level planning, image description with character recognition, common-sense inference, and knowledge-based understanding.
+Table 8 provides an example of mathematical computation derived from visual input, demonstrating the model’s ability to perform systematic numerical reasoning based on images containing equations or quantitative information. Table 9 presents an example of chart content extraction, where the model effectively interprets structured visual representations such as plots and diagrams. Table 10 illustrates an example of geometric reasoning, showing the model’s capacity to integrate diagrammatic cues with symbolic reasoning.
+Table 11 offers an example of GUI understanding and planning, highlighting how the model interprets graphical user interface elements and generates coherent action plans. Table 12 demonstrates an example of image description combined with character extraction, reflecting the model’s ability to simultaneously comprehend visual scenes and transcribe embedded text.
+Table 13 provides an example of common-sense reasoning grounded in real-world scenarios. Finally, Table 14 showcases an example of knowledge-based reasoning in the artistic domain, where HyperVL interprets an artwork and exhibits both its grasp of art-specific knowledge and its capacity for extended contextual associations.
+Prompt:
+请解决这个问题。
+Model Response:
+好的，我们来一步步解决这个方程。
+**原方程：**
+x+34−1=2​x−16\frac{x+3}{4}-1=\frac{2x-1}{6}
+**步骤 1：消除分母**
+为了消去分母，我们可以找到 4 和 6 的最小公倍数（LCM）。4 和 6 的最小公倍数是 12。
+将方程两边同时乘以 12，以消除分母。
+12×(x+34−1)=12×2​x−1612\times\left(\frac{x+3}{4}-1\right)=12\times\frac{2x-1}{6}
+**步骤 2：简化方程**
+计算左边：
+12×x+34−12×1=3​(x+3)−1212\times\frac{x+3}{4}-12\times 1=3(x+3)-12
+3​x+9−12=3​x−33x+9-12=3x-3
+计算右边：
+12×2​x−16=2​(2​x−1)12\times\frac{2x-1}{6}=2(2x-1)
+4​x−24x-2
+现在方程变为：
+3​x−3=4​x−23x-3=4x-2
+**步骤 3：移项**
+将含有 x 的项移到一边，常数项移到另一边。
+从两边减去 3x：
+−3=x−2-3=x-2
+两边同时加上 2：
+−3+2=x-3+2=x
+x=−1x=-1
+**步骤 4：验证解**
+将 x = -1 代入原方程进行验证：
+左边：
+−1+34−1=24−1=12−1=−12\frac{-1+3}{4}-1=\frac{2}{4}-1=\frac{1}{2}-1=-\frac{1}{2}
+右边：
+2​(−1)−16=−2−16=−36=−12\frac{2(-1)-1}{6}=\frac{-2-1}{6}=\frac{-3}{6}=-\frac{1}{2}
+两边相等，验证正确。
+**最终答案：**
+x=−1x=-1
+Table 8: Mathematical reasoning results.
+Prompt:
+What’s the increase of the step therpy between 2005 to 2013? Please calculate it step by step.
+Model Response:
+To calculate the increase of step therapy between 2005 and 2013, we need to subtract the percentage of step therapy in 2005 from the percentage in 2013.
+Percentage of step therapy in 2005: 27%
+Percentage of step therapy in 2013: 67%
+Increase = (Percentage in 2013 - Percentage in 2005)
+Increase = (67% - 27%)
+Increase = 40%
+Therefore, the increase of step therapy between 2005 and 2013 is 40%.
+Table 9: Visual chart interpretation and data extraction.
+Prompt:
+If the ABCDE shape is a combination of a rectangle and an equilateral triangle, the perimeter of the ABCDE shape is 84, the BCFG shape is a combination of a rectangle and a semi-circle, the perimeter of the BCFG shape is 46 and the area of the CIJF square is 36, compute the length of the AB side of the ABCDE shape. Assume π=3.14\pi=3.14. Round computations to 2 decimal places.
+Model Response:
+The area of the CIJF square is 36, so the length of the CF side is 36=6\sqrt{36}=6. The perimeter of the BCFG shape is 46 and the length of the CF side is 6, so 2∗O​t​h​e​r​S​i​d​e+6+6∗3.142=462*OtherSide+6+\frac{6*3.14}{2}=46. So 2∗O​t​h​e​r​S​i​d​e=46−6−6∗3.142=46−6−18.842=46−6−9.42=30.582*OtherSide=46-6-\frac{6*3.14}{2}=46-6-\frac{18.84}{2}=46-6-9.42=30.58. Therefore, the length of the BC side is 30.582=15.29\frac{30.58}{2}=15.29. The side of the equilateral triangle in the ABCDE shape is equal to the side of the rectangle with length 15.29 so the shape has two rectangle sides with equal but unknown lengths, one rectangle side with length 15.29, and two triangle sides with length 15.29. The perimeter of the ABCDE shape is 84 so 2∗U​n​k​n​o​w​n​S​i​d​e+3∗15.29=842*UnknownSide+3*15.29=84. So 2∗U​n​k​n​o​w​n​S​i​d​e=84−45.87=38.132*UnknownSide=84-45.87=38.13, and the length of the AB side is 38.132=19.07\frac{38.13}{2}=19.07. Therefore the final answer is 19.07.
+Table 10: An example of geometric reasoning.
+Prompt:
+怎样购买手机最划算？
+Model Response:
+根据图片中的信息，购买手机可以享受“手机至高优惠200元”的活动，具体优惠金额和购买渠道可以在“年终盛典”部分查看。此外，还可以通过“手机选购指南”获取更多购买建议和优惠信息。
+Table 11: GUI understanding and task planning performed.
+Prompt:
+详细描述一下这张图片
+Model Response:
+这张图片展示了一张名为“浙江美食合集”的海报，背景为黄色。海报上展示了多种浙江特色菜肴的图片和名称，这些菜肴被排列成五行，每行有五道菜。
+第一行从左到右分别是：
+- 叫花鸡
+- 东坡肉
+- 干菜焖肉
+- 火瞳神仙鸡
+- 白鸟朝凤
+第二行从左到右分别是：
+- 油爆大虾
+- 干炸响铃
+- 南肉春笋
+- 金玉满堂
+- 咸菜大汤黄鱼
+第三行从左到右分别是：
+- 龙井虾仁
+- 蜜汁火方
+- 三丝敲鱼
+- 宋嫂鱼羹
+- 冰糖甲鱼
+第四行从左到右分别是：
+- 荷叶粉蒸肉
+- 拔丝蜜桔
+- 嘉兴粽子
+- 油焖春笋
+- 温州猪脏粉
+第五行从左到右分别是：
+- 砂锅鱼头豆腐
+- 宁波汤圆
+- 千张包子
+- 西湖莼菜汤
+- 西湖醋鱼
+每道菜的图片都清晰地展示了菜肴的外观，旁边配有相应的中文名称。整体设计简洁明了，突出了浙江美食的多样性和特色。
+Table 12: Image description and text extraction.
+Prompt:
+图中实际有几辆汽车
+Model Response:
+图中实际上只有一辆汽车。这辆车被设计成悬浮在空中，看起来像是有两辆车，但实际上只有一辆车。
+Table 13: Common-sense reasoning on real-world scenarios.
+Prompt:
+Please introduce the author of this painting
+Model Response:
+The painting you’ve shown is a modern interpretation of Frida Kahlo’s self-portraits, specifically drawing inspiration from her iconic style and themes. Frida Kahlo was a Mexican artist known for her self-portraits, which often depicted her physical and emotional pain, as well as her cultural heritage. Her works frequently included vibrant colors, symbolic imagery, and a blend of realism and surrealism.
+In this particular piece, the artist has incorporated elements such as butterflies, a monkey, a cat, and a hummingbird, which are common motifs in Kahlo’s work. The background features lush green leaves, adding to the organic and natural feel of the painting.
+Table 14: Knowledge-based visual reasoning.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

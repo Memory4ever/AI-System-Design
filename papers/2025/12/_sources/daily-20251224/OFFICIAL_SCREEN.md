@@ -45,3 +45,9 @@ Feynman实际取得[初始官方卡](https://huggingface.co/MiniMaxAI/MiniMax-M2
 历史主Research/publications、Qwen/Hunyuan/MiMo Blog切片及Seed Prover精确事件日期保留，不支持正面证据、Books、无遗漏或零事件保证。接受原始2025历史分页/快照或具名事件带时区feed与正文公开界限；恢复只重开对应源/事件。不重复已穷尽接口，不扩整月/Weekly。
 
 当前普通工作：arXiv sidecar初筛/必要局部、正式六部分与非作者复核。Prover核心已实际补齐；其日期限制仍为外部保留。尚可执行的工作不由外部隔离隐藏。
+
+## 2026-11-21 补查：MiniMax M2.1 首次官方发布与模型卡
+
+[中文发布原文](https://www.minimax.cn/news/minimax-m21)和[英文原文](https://www.minimax.io/news/minimax-m21)都标 2025.12.23；不是目录日期或午夜编码。中文正文介绍当次 VIBE 的执行评价，英文正文明确当次 API/权重释放且连到同作者 HF 仓库。实际 HF `/api/models/MiniMaxAI/MiniMax-M2.1/commits/main` 的初次 README `1aeff0e74785fbc01aa9b0e2e1ca03d40c1be9f2` 为 12-23 09:36:50 UTC，两个同日 README 更新分别 14:24:56、14:34:04 UTC；与中文公告自然日匹配。后台权重上传早于公告，不作为公开时刻。当天公告与实际固定初版已公开的评价内容应继续准入复核，不再仅因缺小时给 12 月 23 日发布事实隔离。
+
+实查固定卡 Benchmarks、Evaluation Methodology Notes：OctoCoding 的跨步骤复合约束和 VIBE 的容器化交互给出了更具体评价对象；不同 scaffold、system prompt 与去除超时规则不能混用分数。不授未披露训练方法、Agent-as-Verifier 泛化或发布日外的正式数据集快照。这是待审候选线索，是否有稳定 Books 差额须按同行任务/实际 owner 对比。

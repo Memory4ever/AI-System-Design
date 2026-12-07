@@ -1,0 +1,1672 @@
+SDAR-VL: Stable and Efficient Block-wise Diffusion for Vision-Language Understanding
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminary
+3 Method: The SDAR-VL Framework
+3.1 Asynchronous Block-wise Noise Schedule
+3.2 Effective Mask Ratio for Unbiased Loss Scaling
+3.3 Progressive Beta Distribution Noise Curriculum
+4 Experiment
+4.1 Training Setting
+Model Architecture
+Datasets and Training Stages
+Chain-of-Thought Template Masking
+Implementation Details
+4.2 Evaluation Setting
+Evaluation Benchmarks
+Baselines
+4.3 Main Results
+Single-image benchmarks.
+Multi-image and video benchmarks.
+Effect of long CoT distillation.
+4.4 Ablation Studies
+4.4.1 Mask Ratio-Loss Analysis
+4.4.2 Training Loss Dynamics
+4.4.3 Downstream Task Performance
+5 Conclusion
+6 Acknowledge
+References
+A Related Work
+A.1 Large Language Diffusion Models
+A.2 Multimodal Large Language Diffusion Models
+B Theoretical Analysis of SDAR-VL
+B.1 Theoretical Setup and Notation
+B.2 Variance reduction via asynchronous block-wise noise scheduling
+Lemma 1 (Unchanged expectation).
+Lemma 2 (Variance reduction).
+Remark 1 (Training stability).
+B.3 Bias of standard loss scaling and unbiasedness of the effective mask ratio
+Ideal objective based on realized corruption.
+Standard BD3 scaling as a biased estimator.
+Lemma 3 (Bias of standard BD3 scaling).
+A simple approximation illustrating the dependence on block size.
+Effective mask ratio as an unbiased estimator.
+Lemma 4 (Unbiasedness of effective mask ratio).
+Remark 2 (Interaction with asynchronous scheduling).
+C Experiments
+C.1 Training Setting
+Datasets and Training Stages
+C.2 Evaluation Setting
+Evaluation Protocol
+Evaluation Benchmarks
+D Example Appendix
+License: CC BY 4.0
+arXiv:2512.14068v1 [cs.CV] 16 Dec 2025
+rmTeXGyreTermesX
+[*devanagari]rmLohit Devanagari
+[*arabic]rmNoto Sans Arabic
+SDAR-VL: Stable and Efficient Block-wise Diffusion for Vision-Language Understanding
+Shuang Cheng
+Affiliation: Zhejiang University
+Email: chengshuang@pjlab.org.cn
+Yuhua Jiang
+Affiliation: Tsinghua University
+Email: qibiqing@pjlab.org.cn
+Zineng Zhou
+Affiliation: ByteDance
+Dawei Liu
+Affiliation: Shanghai AI Laboratory
+Affiliation: Shanghai Jiao Tong University
+Wang Tao
+Affiliation: ByteDance
+Linfeng Zhang
+Biqing Qi
+Bowen Zhou11footnotemark:
+1
+††thanks: ˜Corresponding Authors.
+Affiliation: Shanghai AI Laboratory
+Affiliation: Shanghai Jiao Tong University
+Abstract
+Block-wise discrete diffusion offers an attractive balance between parallel generation and causal dependency modeling, making it a promising backbone for vision-language modeling. However, its practical adoption has been limited by high training cost, slow convergence, and instability, which have so far kept it behind strong autoregressive (AR) baselines.
+We present SDAR-VL, the first systematic application of block-wise discrete diffusion to large-scale vision-language understanding (VLU), together with an integrated framework for efficient and stable training. This framework unifies three components: (1) Asynchronous Block-wise Noise Scheduling to diversify supervision within each batch; (2) Effective Mask Ratio Scaling for unbiased loss normalization under stochastic masking; and (3) a Progressive Beta Noise Curriculum that increases effective mask coverage while preserving corruption diversity.
+Experiments on 21 single-image, multi-image, and video benchmarks show that SDAR-VL consistently improves training efficiency, convergence stability, and task performance over conventional block diffusion. On this evaluation suite, SDAR-VL sets a new state of the art among diffusion-based vision-language models and, under matched settings, matches or surpasses strong AR baselines such as LLaVA-OneVision as well as the global diffusion baseline LLaDA-V, establishing block-wise diffusion as a practical backbone for VLU.
+††footnotetext: Code: https://github.com/JetAstra/SDAR-VL
+††footnotetext: Models: https://huggingface.co/collections/JetLM/sdar-vl
+1 Introduction
+Vision-Language Models (VLMs) are becoming the backbone of multimodal AI, and robust multimodal understanding is a necessary foundation for future unified systems that can both understand and generate visual–textual content Comanici et al. (2025); Hurst et al. (2024).
+Current state-of-the-art vision-language understanding models are dominated by autoregressive (AR) decoders such as Qwen-VL, InternVL, and the LLaVA family Bai et al. (2025); Wang et al. (2025a); Li et al. (2024a).
+Their left-to-right factorization is well aligned with text generation, but also enforces a strict causal order that limits parallelism and makes it difficult to support the flexible decoding patterns desired in multimodal generation Xin et al. (2025).
+Discrete diffusion models Austin et al. (2021); Gulrajani and Hashimoto (2023) offer an alternative sequence modeling paradigm: sequences are generated by iterative denoising from corrupted inputs, enabling parallel decoding and bidirectional context.
+They have already shown strong performance in multimodal generation tasks such as image synthesis and infilling Xin et al. (2025); Li et al. (2025a); Yang et al. (2025a), and are therefore promising as a unified backbone for both understanding and generation Zhu et al. (2025a); Ye et al. (2025).
+However, existing global discrete diffusion approaches face two key obstacles when scaled to vision-language understanding: (1) full-sequence bidirectional denoising leads to per-step quadratic complexity and low throughput, motivating KV-cache–style accelerations Peng et al. (2025); Wu et al. (2025b); Ma et al. (2025); and (2) the lack of causal inductive bias makes long-form text generation difficult, so practical systems often fall back to semi-autoregressive schemes Zhu et al. (2025a); Yang et al. (2025c).
+These adaptations implicitly approximate block-wise causal processing, suggesting that a more principled block-wise diffusion formulation could be better suited to large-scale multimodal understanding.
+Block-wise diffusion models Arriola et al. (2025); Cheng et al. (2025); Wang et al. (2025b) precisely follow this idea by partitioning sequences into autoregressive blocks, while performing masked diffusion in parallel within each block.
+This preserves inter-block causal dependencies, reduces the computational cost of global diffusion, and still benefits from local bidirectional context.
+Despite encouraging results in pure-language settings Cheng et al. (2025), it remains unclear whether block-wise discrete diffusion can serve as a competitive and scalable backbone for vision-language understanding.
+In this work, we introduce SDAR-VL, the first block-wise discrete diffusion framework for large-scale vision-language understanding.
+Built on the Block Discrete Denoising Diffusion (BD3) formulation Arriola et al. (2025); Cheng et al. (2025), SDAR-VL targets the understanding side and addresses three BD3 training bottlenecks—high gradient variance, biased loss scaling under stochastic masking, and suboptimal noise scheduling—via an integrated framework (Sec. 3):
+(1) Asynchronous Block-wise Noise Schedule to smooth optimization by sampling noise per block;
+(2) Effective Mask Ratio Scaling to normalize loss using the realized mask ratio; and
+(3) Progressive Beta Noise Curriculum to shift toward higher mask ratios while preserving corruption diversity.
+We instantiate SDAR-VL with 4B- and 8B-parameter models coupling a block-diffusion language backbone with a SigLIP-2 vision encoder and train them under a four-stage curriculum that progressively introduces alignment, capability expansion, reasoning, and long chain-of-thought (CoT) signals.
+Across 21 single-image, multi-image, and video benchmarks, SDAR-VL achieves state-of-the-art performance among diffusion-based multimodal models and, under matched vision towers, data, and training budgets, consistently outperforms the best global diffusion baseline LLaDA-V You et al. (2025).
+Moreover, under comparable settings, SDAR-VL matches or surpasses the autoregressive LLaVA-OneVision Li et al. (2024a), and long CoT distillation further strengthens performance on challenging multimodal reasoning benchmarks.
+In summary, our main contributions are:
+•
+We provide the first systematic study of blockwise discrete diffusion for vision-language understanding, showing it matches or surpasses strong autoregressive VLMs while retaining diffusion’s structural flexibility.
+•
+We propose an integrated training framework—asynchronous block-wise noise scheduling, effective mask ratio scaling, and a progressive Beta noise curriculum—that jointly improves stability and efficiency for large-scale block-wise diffusion.
+•
+Through extensive experiments on 21 benchmarks, we demonstrate that SDAR-VL sets a new state of the art among diffusion-based vision-language models and, under matched conditions, consistently outperforms both the global diffusion baseline LLaDA-V and the autoregressive LLaVA-OneVision. With long chain-of-thought distillation, the SDAR-VL-Think variants further reach parity with or surpass CoT-enhanced autoregressive baselines such as the Qwen2.5-VL–based R1-OneVision on math benchmarks.
+2 Preliminary
+We build our work on the Block Discrete Denoising Diffusion framework (BD3) Arriola et al. (2025); Cheng et al. (2025), which interpolates between autoregressive and diffusion paradigms. A token sequence 𝐱\mathbf{x} of length LL is partitioned into BB non-overlapping blocks {x1,…,xB}\{x^{1},\dots,x^{B}\}, each of length L′=L/BL^{\prime}=L/B. The model factorizes the likelihood autoregressively over blocks:
+log⁡pθ​(𝐱)=∑b=1Blog⁡pθ​(xb∣x<b),\log p_{\theta}(\mathbf{x})=\sum_{b=1}^{B}\log p_{\theta}(x^{b}\mid x^{<b}),
+(1)
+where x<bx^{<b} denotes all preceding clean blocks. Each conditional distribution pθ​(xb∣x<b)p_{\theta}(x^{b}\mid x^{<b}) is modeled via a discrete diffusion process: a forward process gradually masks tokens in xbx^{b}, and a reverse process, parameterized by Transformer with block-causal attention, reconstructs the original block.
+The standard BD3 training objective applies the Negative Evidence Lower Bound (NELBO) to each block-conditional distribution, scaling the per-block loss by the inverse of the noise ratio tt:
+ℒ⁡(θ)=𝔼x,b,t​[−1t​∑ℓ∈ℳtblog⁡pθ​(x0b,ℓ∣xtb,x<b)]\mathcal{L}(\theta)=\mathbb{E}_{x,b,t}\left[\frac{-1}{t}\sum_{\ell\in\mathcal{M}_{t}^{b}}\log p_{\theta}\big(x_{0}^{b,\ell}\mid x_{t}^{b},x^{<b}\big)\right]
+(2)
+where ℳtb\mathcal{M}_{t}^{b} is the set of masked positions in block bb at noise level tt.
+Here, 1/t1/t compensates for reduced contributing tokens, but—as we discuss in Sec. 3.2—this practice can introduce bias when tt and the realized mask proportion differ.
+3 Method: The SDAR-VL Framework
+SDAR-VL augments the BD3 training paradigm to reduce gradient variance and improve convergence under fluctuating corruption difficulty. It consists of three components: (1) Asynchronous Block-wise Noise Scheduling (ABNS) to diversify within-step training signals and stabilize optimization, (2) Effective Mask Ratio Scaling (EMRS) to provide unbiased loss normalization, and (3) Progressive Beta Distribution Noise Curriculum (PBNC) to balance noise coverage and diversity, yielding a more stable and efficient block-wise discrete diffusion training framework.
+3.1 Asynchronous Block-wise Noise Schedule
+The conventional BD3 framework uses a synchronous noise schedule: a single noise level tt is sampled and applied to all blocks in a training sample, so every block experiences the same masking ratio. As shown in Sec. 4.4 (Fig. 2), the average loss increases monotonically with tt, so sampling one tt per step introduces large step-to-step difficulty fluctuations and high gradient variance.
+We propose an asynchronous block-wise noise schedule, where each block bb independently samples its corruption level:
+tb∼𝒫(⋅∣τ),b=1,…,B.t_{b}\sim\mathcal{P}(\cdot\mid\tau),\quad b=1,\dots,B.
+(3)
+Let
+ℓb=∑ℓ∈ℳtbblog⁡pθ​(x0b,ℓ∣xtbb,x<b)\ell_{b}=\sum_{\ell\in\mathcal{M}_{t_{b}}^{b}}\log p_{\theta}\big(x_{0}^{b,\ell}\mid x_{t_{b}}^{b},x^{<b}\big)
+(4)
+denote the negative log-likelihood for block bb. The modified asynchronous training objective is:
+ℒasync​(θ)=𝔼x,b,tb​[−ℓbtb].\mathcal{L}_{\text{async}}(\theta)=\mathbb{E}_{x,\,b,\,t_{b}}\left[-\frac{\ell_{b}}{t_{b}}\right].
+(5)
+Block-specific corruption exposes the model to a richer distribution of reconstruction difficulties within each step, averaging losses over diverse tbt_{b} and smoothing fluctuations from extreme draws. Appendix B.2 shows that this asynchronous sampling leaves the expected objective unchanged while reducing the variance of the mini-batch estimator, explaining the improved training stability.
+3.2 Effective Mask Ratio for Unbiased Loss Scaling
+Under ABNS, the standard BD3 loss scaling multiplies each block’s loss by 1/tb1/t_{b}, implicitly assuming that the sampled ratio tbt_{b} matches the realized masked proportion in that block. However, discrete stochastic masking often causes deviations between tbt_{b} and the realized ratio, especially for small blocks or high-variance schedules.
+This mismatch yields biased NELBO estimates and noisier scaling; with independent tbt_{b} across blocks, it can further increase gradient variance and offset the stability gains of asynchronous scheduling.
+Appendix B.3 shows that the discrepancy grows with the variance of the discrete masking process.
+To resolve this issue, we introduce the effective mask ratio:
+tb′=‖𝐦b‖1L′,t^{\prime}_{b}=\frac{\|\mathbf{m}^{b}\|_{1}}{L^{\prime}},
+(6)
+where 𝐦b∈{0,1}L′\mathbf{m}^{b}\in\{0,1\}^{L^{\prime}} is the binary mask vector for block bb, and L′L^{\prime} is the block length.
+By replacing the sampled tbt_{b} with the realized tb′t^{\prime}_{b} in the normalization term, we obtain an unbiased scaling:
+ℒasync+unbiased​(θ)=𝔼x,b,tb​[−ℓbtb′],\mathcal{L}_{\text{async+unbiased}}(\theta)=\mathbb{E}_{x,\,b,\,t_{b}}\left[-\frac{\ell_{b}}{t^{\prime}_{b}}\right],
+(7)
+Intuitively, this simply weights each block by its realized corruption level rather than the nominal target. Appendix B.3 shows that the resulting 1/tb′1/t^{\prime}_{b} scaling is unbiased for the ideal objective (unlike the standard 1/tb1/t_{b} scaling), and empirically it removes systematic mis-scaling, lowers gradient variance, and stabilizes training.
+3.3 Progressive Beta Distribution Noise Curriculum
+A key lever to accelerate diffusion training is to increase the effective mask ratio so that more tokens contribute to the loss in each step, improving sample efficiency Arriola et al. (2025).
+However, naively shifting all sampled noise ratios toward high values risks collapsing noise diversity, reducing the model’s exposure to varied reconstruction difficulties and potentially harming generalization.
+We address this trade-off with a progressive Beta scheduler for 𝒫⁡(tb∣τ)\mathcal{P}(t_{b}\mid\tau), which preserves a wide support over tbt_{b} while smoothly increasing the mean μτ\mu_{\tau} and concentration CτC_{\tau}:
+tb∼Beta⁡(ατ,βτ)\displaystyle t_{b}\sim\mathrm{Beta}(\alpha_{\tau},\beta_{\tau})
+(8)
+μτ=ατατ+βτ,Cτ=ατ+βτ.\displaystyle\mu_{\tau}=\frac{\alpha_{\tau}}{\alpha_{\tau}+\beta_{\tau}},\qquad C_{\tau}=\alpha_{\tau}+\beta_{\tau}.
+(9)
+We start from a moderate mean μτ\mu_{\tau} and low concentration CτC_{\tau}, yielding a broad distribution over mid-range corruption levels for stable early training.
+Over a warmup horizon, both parameters increase: the mean raises the expected mask ratio (more supervised tokens per step), while the concentration tightens the distribution around this mean without collapsing its support.
+PBNC thus maintains noise diversity while gradually shifting toward higher-coverage, harder reconstructions.
+Figure 1 visualizes this curriculum from easier, varied tasks to harder, high-coverage ones.
+Figure 1: Evolution of the progressive Beta noise scheduler.
+Probability density functions of the block-level noise ratio tbt_{b} at different normalized training progress values uτu_{\tau} (color-coded).
+As training progresses, the distribution shifts and sharpens toward higher tbt_{b}, increasing masked tokens per sample while preserving corruption diversity.
+4 Experiment
+4.1 Training Setting
+Model Architecture
+Our experiments leverage the SDAR-Chat model Cheng et al. (2025), a novel block diffusion-based large language model, in its 4B- and 8B-parameter variants. For the vision encoder, we utilize SigLIP-2-So400m-patch14-384 Tschannen et al. (2025), renowned for its robust visual representation. The vision and language modalities are bridged by a projector, implemented as a randomly initialized two-layer MLP, to align the feature spaces.
+Datasets and Training Stages
+We adopt a four-stage curriculum for vision–language alignment, multimodal capability, and long chain-of-thought (CoT) reasoning.
+Stage 1 trains only the projector on LLaVA-Pretrain Liu et al. (2023) for vision–language alignment.
+Stage 2 improves general multimodal ability on the MAmmoTH-VL corpus Guo et al. (2024) using M-SI followed by M-OV.
+Stage 3 strengthens reasoning on VisualWebInstruct (VW) Jia et al. (2025) and a mixture of M-OV and VW.
+Stage 4 distills long CoT from R1-OneVision Yang et al. (2025b) to obtain SDAR-VL-Think.
+Full dataset statistics, stage-wise recipes, and hyperparameters are provided in Appendix C.1 (Table 5).
+Chain-of-Thought Template Masking
+To encourage chain-of-thought-style responses, we introduce two special tokens, <think> and </think>, as delimiters of reasoning steps in the output.
+During training on R1-OneVision, these tokens are always masked under the masked reconstruction objective, providing direct supervision over reasoning-boundary placement and enabling reliable long-CoT template generation.
+This design improves template adherence, interpretability, and performance on complex multimodal tasks.
+Implementation Details
+Our 4B and 8B models share the four-stage pipeline above.
+We apply sequence packing to reduce padding and increase GPU utilization, using boundary-aware attention and loss masks to ensure packed samples remain isolated.
+In the initial alignment stage (Stage 1), we exclusively train the projector while keeping both the vision and language towers frozen. In the subsequent fine-tuning stages, we unfreeze all components and perform full-parameter fine-tuning of the vision tower, language tower, and projector, using distinct learning rates to optimize overall performance, as specified in Table 5.
+Table 1: Performance on single-image benchmarks. Results marked with * are taken from prior work (see Appendix C); all others are from our evaluations. Light-gray rows indicate the controlled group, which shares the same vision tower, image processor, and closely matched training data as our models (external baselines additionally marked with †). Within this group, the best score for each benchmark is in bold.
+Model
+MMBench
+SEEDBench
+MME
+MMVet
+MMStar
+MMMU
+HallBench
+MathVista
+en-dev
+image
+test
+test
+test
+val
+avg
+mini
+Closed-source Models
+GPT-4V*
+75.0
+49.9
+517/1409
+49.9
+57.1
+56.8
+-
+49.9
+GPT-4o*
+-
+76.2
+-
+76.2
+-
+69.1
+-
+63.8
+Open-source Autoregressive Models
+InternVL2-4B
+77.4
+73.3
+1535/531
+55.7
+54.2
+46.1
+41.2
+58.6
+InternVL2-8B
+82.7
+75.4
+1642/577
+60.8
+61.2
+47.9
+45.3
+58.2
+InternVL2_5-4B
+82.6
+74.9
+1678/633
+63.3
+58.5
+50.2
+46.8
+61.6
+InternVL2_5-8B
+84.1
+77.1
+1688/643
+68.1
+62.6
+53.4
+49.5
+63.2
+Qwen2-VL-7B
+81.7
+76.4
+1673/641
+66.5
+61.1
+50.4
+49.4
+61.3
+Qwen2.5-VL-3B
+79.8
+73.9
+1564/589
+66.9
+56.1
+49.6
+44.6
+61.1
+Qwen2.5-VL-7B
+84.2
+77.1
+1683/624
+70.7
+65.4
+55.1
+52.3
+69.7
+LLaVA-OV-7B†
+82.1
+76.7
+1570/415
+58.1
+62.0
+46.4
+38.1
+62.0
+Discrete Diffusion Models
+Dimple-8B*
+74.6
+-
+1514/432
+-
+-
+45.2
+-
+42.3
+LaViDA-L-8B*
+70.5
+-
+1366/341
+-
+-
+43.3
+-
+44.8
+LaViDA-O-8B*
+76.4
+-
+1431/488
+-
+-
+45.1
+-
+56.9
+MMaDA-8B*
+68.5
+-
+1410/242
+-
+-
+30.2
+-
+33.7
+LLaDA-V-8B*†
+82.9
+74.8
+1507/491
+-
+60.1
+48.6
+-
+59.7
+Block-wise Discrete Diffusion Models
+SDAR-VL-4B-Inst
+78.7
+75.4
+1562/546
+59.8
+56.0
+49.4
+46.8
+57.6
+SDAR-VL-8B-Inst
+82.2
+75.5
+1632/569
+62.6
+59.9
+53.0
+44.4
+62.5
+Model
+MathVision
+MathVerse
+ScienceQA
+RealworldQA
+InfoVQA
+DocVQA
+ChartQA
+AI2D
+testmini
+mini-vo/vd
+test
+test
+val/test
+val/test
+test
+test
+Closed-source Models
+GPT-4V*
+-
+32.8/-
+75.7
+61.4
+-
+-/88.4
+78.5
+78.2
+GPT-4o*
+-
+50.2/-
+-
+58.6
+-
+-/92.8
+85.7
+94.2
+Open-source Autoregressive Models
+InternVL2-4B
+16.7
+24.7/28.8
+96.2
+61.2
+66.1/-
+88.1/-
+80.9
+78.9
+InternVL2-8B
+19.2
+24.2/32.2
+97.2
+64.7
+73.0/-
+91.0/-
+82.2
+83.7
+InternVL2_5-4B
+19.9
+25.2/35.0
+97.3
+64.2
+72.2/-
+91.1/-
+78.0
+81.4
+InternVL2_5-8B
+18.8
+27.2/39.9
+98.1
+69.4
+75.5/-
+92.0/-
+82.8
+84.5
+Qwen2-VL-7B
+18.7
+25.7/32.9
+86.1
+70.4
+76.3/-
+93.9/-
+83.1
+83.1
+Qwen2.5-VL-3B
+21.0
+35.6/38.6
+81.7
+65.2
+76.1/-
+92.9/-
+84.1
+81.2
+Qwen2.5-VL-7B
+25.2
+42.7/44.6
+89.3
+68.5
+82.2/-
+94.9/-
+86.2
+84.8
+LLaVA-OV-7B†
+17.2
+23.7/31.5
+95.3
+69.7
+66.3/-
+87.0/-
+80.2
+82.6
+Discrete Diffusion Models
+Dimple-8B*
+-
+-
+77.1
+-
+-
+-
+63.4
+74.4
+LaViDA-8B*
+20.4
+-/27.2
+80.2
+-
+-/34.2
+-/59.0
+64.6
+70.0
+LaViDA-O-8B*
+-
+-/36.9
+84.6
+-
+-/44.6
+-/73.7
+80.0
+76.7
+MMaDA-8B*
+-
+-/13.5
+55.8
+-
+-/14.9
+-/10.9
+9.8
+66.6
+LLaDA-V-8B*†
+-
+-/28.5
+-
+63.2
+66.3/-
+83.9/-
+78.3
+77.8
+Block-wise Discrete Diffusion Models
+SDAR-VL-4B-Inst
+21.3
+33.5/38.9
+89.8
+67.6
+70.5/-
+86.9/-
+81.8
+79.1
+SDAR-VL-8B-Inst
+24.2
+36.5/41.0
+92.2
+66.5
+73.2/-
+88.3/-
+82.7
+79.9
+For the ablation studies presented in Section 4.4, we employ a two-stage training protocol. First, we perform vision-language alignment by training only the projector on the LLaVA-Pretrain dataset, identical to Stage 1 of our main pipeline. Second, we conduct full-parameter fine-tuning using the LLaVA-NeXT dataset Liu et al. (2024a). The training hyperparameters are detailed in Table 5.
+4.2 Evaluation Setting
+Evaluation Benchmarks
+We evaluate SDAR-VL-4B/8B on 21 benchmarks spanning four multimodal ability categories.
+(1) General visual understanding and reliability: core perception, factuality, and robustness on MMBench Liu et al. (2024b), SEEDBench Li et al. (2023), MME Fu et al. (2025a), MM-Vet Yu et al. (2023), MMStar Chen et al. (2024a), MMMU Yue et al. (2024), and HallusionBench Guan et al. (2024).
+(2) Mathematical and scientific reasoning: visual math and science reasoning on MathVista Lu et al. (2023), MathVerse Zhang et al. (2024), MathVision Wang et al. (2024b), and ScienceQA Lu et al. (2022).
+(3) Document-centric VQA: text-rich understanding on DocVQA Mathew et al. (2021), ChartQA Masry et al. (2022), InfoVQA Mathew et al. (2022), and AI2D Kembhavi et al. (2016).
+(4) Multi-image and video understanding: cross-image and temporal reasoning on MuirBench Wang et al. (2024a), BLINK Fu et al. (2024), MVBench Li et al. (2024b), VideoMME Fu et al. (2025b), and MLVU Zhou et al. (2024).
+Details of the evaluation setup, metrics, and prompts are provided in Appendix C.
+Baselines
+We primarily compare to autoregressive vision–language models trained under settings closely aligned with ours. Our training uses the MAmmoTH Guo et al. (2024) dataset, which also underlies LLaVA-OneVision Li et al. (2024a), making model architecture, base language model, vision encoder, and training budget broadly comparable.
+Accordingly, our main baselines are models of similar scale and configuration, including InternVL-2 OpenGVLab Team (2024), Qwen2-VL Wang et al. (2024c), and LLaVA-OneVision-OV Li et al. (2024a), as well as newer iterations Qwen2.5-VL Bai et al. (2025) and InternVL-2.5 Chen et al. (2024b) to track progress across model generations.
+We also compare against diffusion-based language models to contrast learning paradigms, including Dimple Yu et al. (2025b), LLaDA-V You et al. (2025), LaViDA Li et al. (2025b), LaViDA-O Li et al. (2025a), and MMaDA Yang et al. (2025a).
+Among these, LLaDA-V uses the same vision tower and training data configuration as our models, enabling a controlled comparison that isolates model design and optimization strategies.
+Table 2: Performance on multi-image and video benchmarks. Same notations as in Table 1. Rows shaded in light gray indicate the controlled comparison group, and the best results within this group are bold.
+Model
+MuirB
+BLINK
+VideoMME
+LVBench
+MLVU
+multi-img
+multi-img
+wo-subs
+val
+m-avg
+GPT-4V*
+62.3
+51.1
+59.9
+61.3
+49.2
+GPT-4o*
+-
+-
+71.9
+66.7
+64.6
+InternVL-2-4B
+40.3
+47.4
+53.6
+51.0
+58.0
+InternVL-2-8B
+48.5
+50.3
+56.1
+53.6
+61.5
+InternVL-2.5-4B
+45.1
+50.7
+61.6
+54.2
+66.7
+InternVL-2.5-8B
+51.2
+54.8
+63.8
+59.5
+67.2
+Qwen2-VL-7B
+39.9
+52.9
+59.7
+55.1
+64.3
+Qwen2.5-VL-3B
+46.5
+48.8
+58.4
+52.7
+63.7
+Qwen2.5-VL-7B
+58.2
+55.6
+61.9
+59.7
+64.3
+LLaVA-OV-7B†
+40.5
+52.4
+58.3
+57.9
+66.8
+LLaDA-V-8B*†
+48.3
+-
+56.1
+-
+59.5
+SDAR-VL-4B-Inst
+44.8
+52.8
+57.3
+56.2
+61.7
+SDAR-VL-8B-Inst
+50.2
+52.9
+60.8
+59.8
+65.0
+4.3 Main Results
+We present the main evaluation results in Table 1 and Table 2.
+For fair comparisons, we highlight a controlled group (shaded in gray) that shares the same vision tower, image processor, and largely matched training data configuration with our models; the best results within this group are boldfaced.
+Across single-image, multi-image, and video settings, SDAR-VL delivers strong and stable performance, demonstrating the effectiveness of block-wise discrete diffusion for multimodal learning.
+Single-image benchmarks.
+As shown in Table 1, SDAR-VL achieves strong performance across general visual understanding, hallucination robustness, mathematical/scientific reasoning, and document-centric VQA.
+Under the controlled setting, our models consistently outperform the closely matched diffusion baseline LLaDA-V and lead the group on most benchmarks (14/21), indicating robust perception and reliable reasoning under matched architectures and data conditions.
+Notably, our advantages are more pronounced on reasoning- and text-rich tasks: the 8B model tops the controlled group on MathVista, MathVision, and MathVerse, while also achieving the best results on InfoVQA, DocVQA, and ChartQA.
+Beyond controlled comparisons, SDAR-VL surpasses all discrete diffusion multimodal models and remains competitive with strong autoregressive baselines.
+This competitiveness is notable given our smaller training scale (∼\sim57B tokens) versus reported scales of Qwen2-VL (∼\sim1.4T), Qwen2.5-VL (∼\sim4.1T), and InternVL2.5 (252B/142B for 4B/8B).
+We also observe consistent gains from 4B to 8B, highlighting the benefit of scaling under the block-wise discrete diffusion formulation.
+Table 3: Comparison of reasoning model performance before and after long Chain-of-Thought (CoT) distillation. ‘Inst’ denotes models prior to long CoT distillation, while models with long CoT are indicated accordingly.
+R1-OneVision is a long-CoT-distilled variant built upon a Qwen2.5-VL-7B model.
+Model
+MathVista
+MathVerse
+MathVision
+mini
+mini-vision
+testmini
+Qwen2.5-VL-7B*
+63.7
+38.2
+25.4
+R1-Onevision-7B*
+64.1 (↑\uparrow0.6%)
+40.0 (↑\uparrow4.7%)
+29.9 (↑\uparrow17.7%)
+Lavida-8B*
+44.8
+27.2
+20.4
+Lavida-8B-Reason*
+45.2 (↑\uparrow0.9%)
+29.3 (↑\uparrow7.7%)
+24.0 (↑\uparrow17.6%)
+SDAR-VL-4B-Inst
+57.6
+33.5
+21.3
+SDAR-VL-4B-Think
+60.4 (↑\uparrow4.9%)
+38.6 (↑\uparrow15.2%)
+25.7 (↑\uparrow20.7%)
+SDAR-VL-8B-Inst
+62.5
+36.5
+24.2
+SDAR-VL-8B-Think
+64.2 (↑\uparrow2.7%)
+41.8 (↑\uparrow14.5%)
+28.0 (↑\uparrow15.7%)
+Multi-image and video benchmarks.
+Table 2 further shows that SDAR-VL generalizes effectively to multi-image and video understanding.
+Within the controlled group, our 8B model achieves the best performance on BLINK, VideoMME, and LVBench, and remains competitive on MLVU, demonstrating strong cross-image and cross-frame aggregation ability.
+Compared with the matched diffusion baseline LLaDA-V, SDAR-VL shows consistent improvements across shared tasks, suggesting that block-wise diffusion provides a stronger foundation for multi-context visual reasoning.
+Against broader open-source baselines, our results are competitive overall, outperforming Qwen2.5-VL on LVBench and MLVU while remaining close on VideoMME.
+Effect of long CoT distillation.
+Table 3 shows that SDAR-VL consistently benefits from long CoT distillation, with clear gains on MathVista, MathVerse, and MathVision for both 4B and 8B variants.
+After distillation, SDAR-VL reaches strong competitiveness against CoT-enhanced autoregressive baselines, achieving near-parity on MathVision and surpassing R1-OneVision on MathVista/MathVerse.
+In contrast, the full discrete diffusion baseline (LaViDA) exhibits smaller improvements, suggesting long CoT signals are easier to exploit under the block-wise formulation.
+Overall, these results indicate that SDAR-VL offers a more effective interface to distill long-form reasoning into diffusion-based multimodal models.
+Figure 2: Correlation between mask ratio tt and average training loss at two stages. Each point is the mean loss over samples with a fixed tt; loss grows with tt, indicating that higher noise increases reconstruction difficulty and motivating asynchronous noise scheduling for more stable training.
+Figure 3: Training loss of ablation variants on the 4B model during LLaVA-NeXT fine-tuning. Top: training loss for synchronous noise scheduling (SNS), asynchronous scheduling (ABNS), and ABNS with effective mask ratio scaling (EMRS). Bottom: loss variance for SNS and ABNS, showing reduced fluctuation and improved stability with ABNS.
+4.4 Ablation Studies
+To isolate the individual and combined effects of the proposed SDAR-VL components (Sec. 3), we perform controlled ablations on the 4B variant.
+All models follow the same two-stage protocol (Sec. 4.1): projector-only alignment and subsequent full-parameter fine-tuning on LLaVA-NeXT.
+Table 4: Ablation study of SDAR-VL components on the 4B model. We progressively add each component and evaluate performance on nine benchmarks after fine-tuning on LLaVA-NeXT. Scores are reported as percentages. The best result in each column is bolded. All models in this table use the same training budget.
+Method
+SEEDBench
+MMStar
+MME
+DocVQA
+ChartQA
+AI2D
+MathVista
+ScienceQA
+HallBench
+image
+test
+perp/cog
+val
+test
+test
+mini
+test
+avg
+Baseline (SNS)
+71.6
+46.2
+1480/326
+68.2
+65.4
+71.9
+41.6
+75.4
+36.8
+ABNS
+71.8
+47.0
+1482/327
+68.1
+67.4
+72.0
+40.2
+74.9
+37.5
+ABNS + EMRS
+72.1
+47.5
+1489/344
+68.8
+68.9
+74.6
+42.2
+77.6
+37.8
+ABNS + EMRS + Clamp
+72.6
+48.2
+1490/344
+70.2
+68.1
+73.6
+41.9
+75.4
+36.5
+ABNS + EMRS + PBNC (c=25)
+73.5
+47.7
+1501/331
+69.4
+69.3
+74.5
+43.8
+77.8
+38.4
+ABNS + EMRS + PBNC (c=50)
+73.5
+48.5
+1515/336
+70.2
+68.2
+74.4
+42.7
+77.6
+40.1
+We start from a BD3 Arriola et al. (2025); Cheng et al. (2025) baseline with synchronous noise scheduling (SNS), where a single mask ratio tt is sampled per step for all blocks with 1/t1/t loss scaling.
+We then introduce a sequence of incremental variants.
+ABNS replaces SNS with Asynchronous Block-wise Noise Scheduling (Sec. 3.1), independently sampling a noise ratio tbt_{b} for each block to increase in-step supervision diversity.
+ABNS+EMRS further applies Effective Mask Ratio Scaling (Sec. 3.2), normalizing the loss by the realized mask ratio tb′t^{\prime}_{b} instead of the sampled tbt_{b} to reduce bias and gradient variance.
+ABNS+EMRS+Clamp serves as a strong static baseline that restricts the noise distribution to a high-noise uniform range tb∼𝒰⁡(0.45,0.95)t_{b}\sim\mathcal{U}(0.45,0.95), emphasizing challenging reconstructions but reducing exposure to low-noise cases.
+Finally, ABNS+EMRS+PBNC corresponds to the full SDAR-VL configuration and adopts the Progressive Beta Distribution Noise Curriculum (PBNC, Sec. 3.3), which gradually increases both the mean and concentration (μτ,Cτ)(\mu_{\tau},C_{\tau}) of the noise distribution to balance diversity and difficulty; we report results for two curriculum sharpness settings with Cfinal=25C_{\text{final}}{=}25 and Cfinal=50C_{\text{final}}{=}50.
+4.4.1 Mask Ratio-Loss Analysis
+To motivate asynchronous noise scheduling, we analyze how reconstruction difficulty varies with the mask ratio tt.
+Using checkpoints from two stages (the initial stage and LLaVA-NeXT fine-tuning), we evaluate a fixed 10k subset of LLaVA-NeXT and compute the mean loss for each discrete tt.
+As shown in Figure 2, the loss increases monotonically with tt, with strong positive Spearman correlations in both stages.
+This indicates that higher mask ratios correspond to harder reconstructions and thus larger losses.
+Consequently, under synchronous scheduling, sampling a single tt per step can translate directly into substantial step-to-step loss variance, potentially destabilizing optimization.
+In contrast, asynchronous block-wise noise scheduling (ABNS) assigns diverse mask ratios tbt_{b} across blocks within a step, effectively averaging over a richer tt distribution and smoothing loss fluctuations to improve training stability.
+4.4.2 Training Loss Dynamics
+We next analyze training loss curves of three configurations: synchronous scheduler (SNS), asynchronous block-wise scheduler (ABNS), and ABNS with mask ratio scaling (EMRS).
+Figure 3 (top) shows the average training loss during LLaVA-NeXT fine-tuning.
+ABNS and SNS exhibit similar mean loss trends, whereas EMRS consistently lowers the loss and improves convergence stability, indicating more effective optimization via unbiased loss scaling.
+The bottom subplot shows that ABNS markedly reduces loss variance despite comparable mean loss, underscoring its key role in stabilizing training.
+Due to the strong dependence of loss magnitude on tt, plotting loss curves across different noise schedulers with varying mask ratio scalings (e.g., clamp or progressive beta) is not meaningful. Hence, those are excluded from loss curve plots but evaluated in downstream benchmarks.
+4.4.3 Downstream Task Performance
+Table 4 presents ablations on the 4B model with identical training budget across nine benchmarks. Relative to SNS, ABNS yields modest gains on ChartQA, MMStar, and HallBench, indicating limited but positive effects from increased in-step noise diversity. EMRS brings broader improvements across most tasks, notably on MME cognition and ScienceQA, suggesting more stable optimization via unbiased scaling. Clamp improves select scores (e.g., DocVQA) but hurts robustness, revealing a non-trivial coverage–diversity trade-off. PBNC best resolves this trade-off and delivers the strongest overall performance; Cfinal=25C_{\text{final}}{=}25 tends to favor reasoning- and text-rich tasks, while Cfinal=50C_{\text{final}}{=}50 strengthens general understanding and hallucination robustness. Overall, ABNS, EMRS, and PBNC provide complementary benefits, and the full SDAR-VL setup achieves the best results.
+5 Conclusion
+We introduced SDAR-VL, a block-wise discrete diffusion framework for vision-language understanding that stabilizes BD3 training via asynchronous block-wise noise scheduling, effective mask ratio scaling, and a progressive Beta noise curriculum. Across 21 benchmarks, SDAR-VL sets a new state of the art among diffusion-based vision-language models and, under matched settings, outperforms the diffusion baseline LLaDA-V as well as autoregressive LLaVA-OneVision. With long CoT distillation, SDAR-VL-Think further reaches parity with or surpasses CoT-enhanced autoregressive baselines such as the Qwen2.5-VL–based R1-OneVision on math-centric benchmarks, highlighting block-wise discrete diffusion as a practical backbone for multimodal reasoning.
+6 Acknowledge
+Supported by Shanghai Artificial Intelligence Laboratory. In addition, this work was supported by the National Natural Science Foundation of China (Grant No. 6250076080) and the China Postdoctoral Science Foundation (Grant No. 2025M771537).
+References
+Arriola et al. (2025)
+M. Arriola, A. Gokaslan, J. T. Chiu, Z. Yang, Z. Qi, J. Han, S. S. Sahoo, and V. Kuleshov
+Block diffusion: interpolating between autoregressive and diffusion language models.
+arXiv preprint arXiv:2503.09573.
+Cited by: §A.1,
+§A.2,
+§1,
+§1,
+§2,
+§3.3,
+§4.4.
+Austin et al. (2021)
+J. Austin, D. D. Johnson, J. Ho, D. Tarlow, and R. Van Den Berg
+Structured denoising diffusion models in discrete state-spaces.
+Advances in neural information processing systems 34, pp. 17981–17993.
+Cited by: §A.1,
+§1.
+Bai et al. (2025)
+S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, et al.
+Qwen2. 5-vl technical report.
+arXiv preprint arXiv:2502.13923.
+Cited by: §1,
+§4.2.
+Chen et al. (2024a)
+L. Chen, J. Li, X. Dong, P. Zhang, Y. Zang, Z. Chen, H. Duan, J. Wang, Y. Qiao, D. Lin, et al.
+Are we on the right way for evaluating large vision-language models?.
+Advances in Neural Information Processing Systems 37, pp. 27056–27087.
+Cited by: 1st item,
+§4.2.
+Chen et al. (2024b)
+Z. Chen, W. Wang, Y. Cao, Y. Liu, Z. Gao, E. Cui, J. Zhu, S. Ye, H. Tian, Z. Liu, et al.
+Expanding performance boundaries of open-source multimodal models with model, data, and test-time scaling.
+arXiv preprint arXiv:2412.05271.
+Cited by: §4.2.
+Cheng et al. (2025)
+S. Cheng, Y. Bian, D. Liu, Y. Jiang, Y. Liu, L. Zhang, W. Wang, Q. Guo, K. Chen, B. Qi, et al.
+SDAR: a synergistic diffusion-autoregression paradigm for scalable sequence generation.
+arXiv preprint arXiv:2510.06303.
+Cited by: §A.1,
+§A.2,
+§C.2,
+Table 5,
+§1,
+§1,
+§2,
+§4.1,
+§4.4.
+Comanici et al. (2025)
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, N. Sachdeva, I. Dhillon, M. Blistein, O. Ram, D. Zhang, E. Rosen, et al.
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities.
+arXiv preprint arXiv:2507.06261.
+Cited by: §1.
+Duan et al. (2025)
+H. Duan, X. Fang, J. Yang, X. Zhao, Y. Qiao, M. Li, A. Agarwal, Z. Chen, L. Chen, Y. Liu, Y. Ma, H. Sun, Y. Zhang, S. Lu, T. H. Wong, W. Wang, P. Zhou, X. Li, C. Fu, J. Cui, J. Chen, E. Song, S. Mao, S. Ding, T. Liang, Z. Zhang, X. Dong, Y. Zang, P. Zhang, J. Wang, D. Lin, and K. Chen
+VLMEvalKit: an open-source toolkit for evaluating large multi-modality models.
+External Links: 2407.11691,
+Link
+Cited by: §C.2.
+Fu et al. (2025a)
+C. Fu, P. Chen, Y. Shen, Y. Qin, M. Zhang, X. Lin, J. Yang, X. Zheng, K. Li, X. Sun, Y. Wu, R. Ji, C. Shan, and R. He
+MME: a comprehensive evaluation benchmark for multimodal large language models.
+External Links: 2306.13394,
+Link
+Cited by: 1st item,
+§4.2.
+Fu et al. (2025b)
+C. Fu, Y. Dai, Y. Luo, L. Li, S. Ren, R. Zhang, Z. Wang, C. Zhou, Y. Shen, M. Zhang, et al.
+Video-mme: the first-ever comprehensive evaluation benchmark of multi-modal llms in video analysis.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 24108–24118.
+Cited by: 4th item,
+§4.2.
+Fu et al. (2024)
+X. Fu, Y. Hu, B. Li, Y. Feng, H. Wang, X. Lin, D. Roth, N. A. Smith, W. Ma, and R. Krishna
+Blink: multimodal large language models can see but not perceive.
+In European Conference on Computer Vision,
+pp. 148–166.
+Cited by: 4th item,
+§4.2.
+Gong et al. (2024)
+S. Gong, S. Agarwal, Y. Zhang, J. Ye, L. Zheng, M. Li, C. An, P. Zhao, W. Bi, J. Han, et al.
+Scaling diffusion language models via adaptation from autoregressive models.
+arXiv preprint arXiv:2410.17891.
+Cited by: §A.1.
+Guan et al. (2024)
+T. Guan, F. Liu, X. Wu, R. Xian, Z. Li, X. Liu, X. Wang, L. Chen, F. Huang, Y. Yacoob, et al.
+Hallusionbench: an advanced diagnostic suite for entangled language hallucination and visual illusion in large vision-language models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 14375–14385.
+Cited by: 1st item,
+§4.2.
+Gulrajani and Hashimoto (2023)
+I. Gulrajani and T. B. Hashimoto
+Likelihood-based diffusion language models.
+Advances in Neural Information Processing Systems 36, pp. 16693–16715.
+Cited by: §A.1,
+§1.
+Guo et al. (2024)
+J. Guo, T. Zheng, Y. Bai, B. Li, Y. Wang, K. Zhu, Y. Li, G. Neubig, W. Chen, and X. Yue
+Mammoth-vl: eliciting multimodal reasoning with instruction tuning at scale.
+arXiv preprint arXiv:2412.05237.
+Cited by: 2nd item,
+Table 5,
+§4.1,
+§4.2.
+Hurst et al. (2024)
+A. Hurst, A. Lerer, A. P. Goucher, A. Perelman, A. Ramesh, A. Clark, A. Ostrow, A. Welihinda, A. Hayes, A. Radford, et al.
+Gpt-4o system card.
+arXiv preprint arXiv:2410.21276.
+Cited by: §1.
+Ji et al. (2025)
+Y. Ji, T. Wang, Y. Ge, Z. Liu, S. Yang, Y. Shan, and P. Luo
+From denoising to refining: a corrective framework for vision-language diffusion model.
+arXiv preprint arXiv:2510.19871.
+Cited by: §A.1.
+Jia et al. (2025)
+Y. Jia, J. Li, X. Yue, B. Li, P. Nie, K. Zou, and W. Chen
+Visualwebinstruct: scaling up multimodal instruction data through web search.
+arXiv preprint arXiv:2503.10582.
+Cited by: 3rd item,
+Table 5,
+§4.1.
+Kembhavi et al. (2016)
+A. Kembhavi, M. Salvato, E. Kolve, M. Seo, H. Hajishirzi, and A. Farhadi
+A diagram is worth a dozen images.
+In European conference on computer vision,
+pp. 235–251.
+Cited by: 3rd item,
+§4.2.
+Li et al. (2024a)
+B. Li, Y. Zhang, D. Guo, R. Zhang, F. Li, H. Zhang, K. Zhang, P. Zhang, Y. Li, Z. Liu, et al.
+Llava-onevision: easy visual task transfer.
+arXiv preprint arXiv:2408.03326.
+Cited by: §C.2,
+§1,
+§1,
+§4.2.
+Li et al. (2023)
+B. Li, R. Wang, G. Wang, Y. Ge, Y. Ge, and Y. Shan
+Seed-bench: benchmarking multimodal llms with generative comprehension.
+arXiv preprint arXiv:2307.16125.
+Cited by: 1st item,
+§4.2.
+Li et al. (2024b)
+K. Li, Y. Wang, Y. He, Y. Li, Y. Wang, Y. Liu, Z. Wang, J. Xu, G. Chen, P. Luo, et al.
+Mvbench: a comprehensive multi-modal video understanding benchmark.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 22195–22206.
+Cited by: 4th item,
+§4.2.
+Li et al. (2025a)
+S. Li, J. Gu, K. Liu, Z. Lin, Z. Wei, A. Grover, and J. Kuen
+Lavida-o: elastic large masked diffusion models for unified multimodal understanding and generation.
+arXiv e-prints, pp. arXiv–2509.
+Cited by: §A.2,
+§C.2,
+§1,
+§4.2.
+Li et al. (2025b)
+S. Li, K. Kallidromitis, H. Bansal, A. Gokul, Y. Kato, K. Kozuka, J. Kuen, Z. Lin, K. Chang, and A. Grover
+Lavida: a large diffusion language model for multimodal understanding.
+arXiv preprint arXiv:2505.16839.
+Cited by: §A.2,
+§C.2,
+§4.2.
+Liu et al. (2024a)
+H. Liu, C. Li, Y. Li, B. Li, Y. Zhang, S. Shen, and Y. J. Lee
+Llavanext: improved reasoning, ocr, and world knowledge.
+Cited by: Table 5,
+§4.1.
+Liu et al. (2023)
+H. Liu, C. Li, Q. Wu, and Y. J. Lee
+Visual instruction tuning.
+Advances in neural information processing systems 36, pp. 34892–34916.
+Cited by: 1st item,
+§4.1.
+Liu et al. (2024b)
+Y. Liu, H. Duan, Y. Zhang, B. Li, S. Zhang, W. Zhao, Y. Yuan, J. Wang, C. He, Z. Liu, et al.
+Mmbench: is your multi-modal model an all-around player?.
+In European conference on computer vision,
+pp. 216–233.
+Cited by: 1st item,
+§4.2.
+Lou et al. (2024)
+A. Lou, C. Meng, and S. Ermon
+Discrete diffusion modeling by estimating the ratios of the data distribution.
+In Proceedings of the 41st International Conference on Machine Learning,
+pp. 32819–32848.
+Cited by: §A.1.
+Lu et al. (2023)
+P. Lu, H. Bansal, T. Xia, J. Liu, C. Li, H. Hajishirzi, H. Cheng, K. Chang, M. Galley, and J. Gao
+Mathvista: evaluating math reasoning in visual contexts with gpt-4v, bard, and other large multimodal models.
+CoRR.
+Cited by: 2nd item,
+§4.2.
+Lu et al. (2022)
+P. Lu, S. Mishra, T. Xia, L. Qiu, K. Chang, S. Zhu, O. Tafjord, P. Clark, and A. Kalyan
+Learn to explain: multimodal reasoning via thought chains for science question answering.
+Advances in Neural Information Processing Systems 35, pp. 2507–2521.
+Cited by: 2nd item,
+§4.2.
+Ma et al. (2025)
+X. Ma, R. Yu, G. Fang, and X. Wang
+Dkv-cache: the cache for diffusion language models.
+arXiv preprint arXiv:2505.15781.
+Cited by: §1.
+Masry et al. (2022)
+A. Masry, D. X. Long, J. Q. Tan, S. Joty, and E. Hoque
+Chartqa: a benchmark for question answering about charts with visual and logical reasoning.
+arXiv preprint arXiv:2203.10244.
+Cited by: 3rd item,
+§4.2.
+Mathew et al. (2022)
+M. Mathew, V. Bagal, R. Tito, D. Karatzas, E. Valveny, and C. Jawahar
+Infographicvqa.
+In Proceedings of the IEEE/CVF Winter Conference on Applications of Computer Vision,
+pp. 1697–1706.
+Cited by: 3rd item,
+§4.2.
+Mathew et al. (2021)
+M. Mathew, D. Karatzas, and C. Jawahar
+Docvqa: a dataset for vqa on document images.
+In Proceedings of the IEEE/CVF winter conference on applications of computer vision,
+pp. 2200–2209.
+Cited by: 3rd item,
+§4.2.
+Nie et al. (2025)
+S. Nie, F. Zhu, Z. You, X. Zhang, J. Ou, J. Hu, J. Zhou, Y. Lin, J. Wen, and C. Li
+Large language diffusion models.
+arXiv preprint arXiv:2502.09992.
+Cited by: §A.1.
+OpenGVLab Team (2024)
+OpenGVLab Team
+InternVL2: better than the best—expanding performance boundaries of open-source multimodal models with the progressive scaling strategy.
+Note: Accessed 2024-04-27https://internvl.github.io/blog/2024-07-02-InternVL-2.0/
+Cited by: §4.2.
+Peng et al. (2025)
+H. Peng, P. Liu, Z. Dong, D. Cheng, J. Li, Y. Tang, S. Wang, and W. X. Zhao
+How efficient are diffusion language models? a critical examination of efficiency evaluation practices.
+arXiv preprint arXiv:2510.18480.
+Cited by: §1.
+Sahoo et al. (2024)
+S. Sahoo, M. Arriola, Y. Schiff, A. Gokaslan, E. Marroquin, J. Chiu, A. Rush, and V. Kuleshov
+Simple and effective masked diffusion language models.
+Advances in Neural Information Processing Systems 37, pp. 130136–130184.
+Cited by: §A.1.
+Shi et al. (2025)
+Q. Shi, J. Bai, Z. Zhao, W. Chai, K. Yu, J. Wu, S. Song, Y. Tong, X. Li, X. Li, et al.
+Muddit: liberating generation beyond text-to-image with a unified discrete diffusion model.
+arXiv preprint arXiv:2505.23606.
+Cited by: §A.2.
+Tschannen et al. (2025)
+M. Tschannen, A. Gritsenko, X. Wang, M. F. Naeem, I. Alabdulmohsin, N. Parthasarathy, T. Evans, L. Beyer, Y. Xia, B. Mustafa, et al.
+Siglip 2: multilingual vision-language encoders with improved semantic understanding, localization, and dense features.
+arXiv preprint arXiv:2502.14786.
+Cited by: Table 5,
+§4.1.
+Wang et al. (2024a)
+F. Wang, X. Fu, J. Y. Huang, Z. Li, Q. Liu, X. Liu, M. D. Ma, N. Xu, W. Zhou, K. Zhang, et al.
+Muirbench: a comprehensive benchmark for robust multi-image understanding.
+arXiv preprint arXiv:2406.09411.
+Cited by: 4th item,
+§4.2.
+Wang et al. (2024b)
+K. Wang, J. Pan, W. Shi, Z. Lu, H. Ren, A. Zhou, M. Zhan, and H. Li
+Measuring multimodal mathematical reasoning with math-vision dataset.
+Advances in Neural Information Processing Systems 37, pp. 95095–95169.
+Cited by: 2nd item,
+§4.2.
+Wang et al. (2024c)
+P. Wang, S. Bai, S. Tan, S. Wang, Z. Fan, J. Bai, K. Chen, X. Liu, J. Wang, W. Ge, et al.
+Qwen2-vl: enhancing vision-language model’s perception of the world at any resolution.
+arXiv preprint arXiv:2409.12191.
+Cited by: §4.2.
+Wang et al. (2025a)
+W. Wang, Z. Gao, L. Gu, H. Pu, L. Cui, X. Wei, Z. Liu, L. Jing, S. Ye, J. Shao, et al.
+Internvl3. 5: advancing open-source multimodal models in versatility, reasoning, and efficiency.
+arXiv preprint arXiv:2508.18265.
+Cited by: §1.
+Wang et al. (2025b)
+X. Wang, C. Xu, Y. Jin, J. Jin, H. Zhang, and Z. Deng
+Diffusion llms can do faster-than-ar inference via discrete diffusion forcing.
+arXiv preprint arXiv:2508.09192.
+Cited by: §A.1,
+§1.
+Wu et al. (2025a)
+C. Wu, H. Zhang, S. Xue, S. Diao, Y. Fu, Z. Liu, P. Molchanov, P. Luo, S. Han, and E. Xie
+Fast-dllm v2: efficient block-diffusion llm.
+arXiv preprint arXiv:2509.26328.
+Cited by: §A.1.
+Wu et al. (2025b)
+C. Wu, H. Zhang, S. Xue, Z. Liu, S. Diao, L. Zhu, P. Luo, S. Han, and E. Xie
+Fast-dllm: training-free acceleration of diffusion llm by enabling kv cache and parallel decoding.
+arXiv preprint arXiv:2505.22618.
+Cited by: §1.
+Xin et al. (2025)
+Y. Xin, Q. Qin, S. Luo, K. Zhu, J. Yan, Y. Tai, J. Lei, Y. Cao, K. Wang, Y. Wang, et al.
+Lumina-dimoo: an omni diffusion large language model for multi-modal generation and understanding.
+arXiv preprint arXiv:2510.06308.
+Cited by: §A.2,
+§A.2,
+§1,
+§1.
+Yang et al. (2025a)
+L. Yang, Y. Tian, B. Li, X. Zhang, K. Shen, Y. Tong, and M. Wang
+Mmada: multimodal large diffusion language models.
+arXiv preprint arXiv:2505.15809.
+Cited by: §A.2,
+§1,
+§4.2.
+Yang et al. (2025b)
+Y. Yang, X. He, H. Pan, X. Jiang, Y. Deng, X. Yang, H. Lu, D. Yin, F. Rao, M. Zhu, et al.
+R1-onevision: advancing generalized multimodal reasoning through cross-modal formalization.
+arXiv preprint arXiv:2503.10615.
+Cited by: 4th item,
+§C.2,
+§4.1.
+Yang et al. (2025c)
+Y. Yang, C. Wang, S. Wang, Z. Wen, B. Qi, H. Xu, and L. Zhang
+Diffusion llm with native variable generation lengths: let [eos] lead the way.
+arXiv preprint arXiv:2510.24605.
+Cited by: §1.
+Ye et al. (2024a)
+J. Ye, J. Gao, S. Gong, L. Zheng, X. Jiang, Z. Li, and L. Kong
+Beyond autoregression: discrete diffusion for complex reasoning and planning.
+arXiv preprint arXiv:2410.14157.
+Cited by: §A.1.
+Ye et al. (2024b)
+J. Ye, S. Gong, L. Chen, L. Zheng, J. Gao, H. Shi, C. Wu, X. Jiang, Z. Li, W. Bi, et al.
+Diffusion of thought: chain-of-thought reasoning in diffusion language models.
+Advances in Neural Information Processing Systems 37, pp. 105345–105374.
+Cited by: §A.1.
+Ye et al. (2025)
+J. Ye, Z. Xie, L. Zheng, J. Gao, Z. Wu, X. Jiang, Z. Li, and L. Kong
+Dream 7b: diffusion large language models.
+arXiv preprint arXiv:2508.15487.
+Cited by: §A.1,
+§1.
+You et al. (2025)
+Z. You, S. Nie, X. Zhang, J. Hu, J. Zhou, Z. Lu, J. Wen, and C. Li
+Llada-v: large language diffusion models with visual instruction tuning.
+arXiv preprint arXiv:2505.16933.
+Cited by: §A.2,
+§C.2,
+§1,
+§4.2.
+Yu et al. (2025a)
+R. Yu, Q. Li, and X. Wang
+Discrete diffusion in large language and multimodal models: a survey.
+arXiv preprint arXiv:2506.13759.
+Cited by: §A.1.
+Yu et al. (2025b)
+R. Yu, X. Ma, and X. Wang
+Dimple: discrete diffusion multimodal large language model with parallel decoding.
+arXiv preprint arXiv:2505.16990.
+Cited by: §A.2,
+§4.2.
+Yu et al. (2023)
+W. Yu, Z. Yang, L. Li, J. Wang, K. Lin, Z. Liu, X. Wang, and L. Wang
+Mm-vet: evaluating large multimodal models for integrated capabilities.
+arXiv preprint arXiv:2308.02490.
+Cited by: 1st item,
+§4.2.
+Yue et al. (2024)
+X. Yue, Y. Ni, K. Zhang, T. Zheng, R. Liu, G. Zhang, S. Stevens, D. Jiang, W. Ren, Y. Sun, et al.
+Mmmu: a massive multi-discipline multimodal understanding and reasoning benchmark for expert agi.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 9556–9567.
+Cited by: 1st item,
+§4.2.
+Zhang et al. (2025)
+L. Zhang, L. Fang, C. Duan, M. He, L. Pan, P. Xiao, S. Huang, Y. Zhai, X. Hu, P. S. Yu, et al.
+A survey on parallel text generation: from parallel decoding to diffusion language models.
+arXiv preprint arXiv:2508.08712.
+Cited by: §A.1.
+Zhang et al. (2024)
+R. Zhang, D. Jiang, Y. Zhang, H. Lin, Z. Guo, P. Qiu, A. Zhou, P. Lu, K. Chang, Y. Qiao, et al.
+Mathverse: does your multi-modal llm truly see the diagrams in visual math problems?.
+In European Conference on Computer Vision,
+pp. 169–186.
+Cited by: 2nd item,
+§4.2.
+Zhou et al. (2024)
+J. Zhou, Y. Shu, B. Zhao, B. Wu, S. Xiao, X. Yang, Y. Xiong, B. Zhang, T. Huang, and Z. Liu
+Mlvu: a comprehensive benchmark for multi-task long video understanding.
+arXiv e-prints, pp. arXiv–2406.
+Cited by: 4th item,
+§4.2.
+Zhu et al. (2025a)
+F. Zhu, R. Wang, S. Nie, X. Zhang, C. Wu, J. Hu, J. Zhou, J. Chen, Y. Lin, J. Wen, et al.
+LLaDA 1.5: variance-reduced preference optimization for large language diffusion models.
+arXiv preprint arXiv:2505.19223.
+Cited by: §A.2,
+§1.
+Zhu et al. (2025b)
+F. Zhu, Z. You, Y. Xing, Z. Huang, L. Liu, Y. Zhuang, G. Lu, K. Wang, X. Wang, L. Wei, et al.
+LLaDA-moe: a sparse moe diffusion language model.
+arXiv preprint arXiv:2509.24389.
+Cited by: §A.1.
+Appendix A Related Work
+A.1 Large Language Diffusion Models
+The paradigm of sequence generation has recently seen the emergence of diffusion models as a compelling alternative to traditional autoregressive approaches (Nie et al., 2025; Gong et al., 2024; Zhu et al., 2025b; Cheng et al., 2025). Unlike AR models that predict sequences token-by-token, discrete diffusion models treat generation as a denoising process, learning to reverse a gradual corruption of data Austin et al. (2021); Gulrajani and Hashimoto (2023); Lou et al. (2024); Sahoo et al. (2024); Arriola et al. (2025). Among these, masked diffusion has become the de facto standard, where the model learns to restore original tokens from a sequence corrupted with ‘[MASK]’ tokens at various noise levels Austin et al. (2021); Sahoo et al. (2024).
+This architectural shift offers several fundamental advantages.
+First, it enables parallel decoding, directly addressing the high latency inherent in the sequential nature of AR inference Zhang et al. (2025). Second, by relaxing the strict left-to-right causal bias, diffusion models possess a bidirectional context, an inductive bias better suited for tasks requiring holistic reasoning and non-local dependency modeling Ye et al. (2024a); Ye et al. (2025). This flexibility also hints at broader capabilities, such as iterative self-correction, flexible generation orders (e.g., infilling) and a more generalized modeling framework Yu et al. (2025a); Ji et al. (2025); Ye et al. (2024b). This trend has recently culminated in hybrid architectures like block-wise diffusion, which fuse a global autoregressive structure with local parallel diffusion, preserving causal flow for variable-length generation while benefiting from intra-block parallelism (Arriola et al., 2025; Cheng et al., 2025; Wang et al., 2025b; Wu et al., 2025a).
+A.2 Multimodal Large Language Diffusion Models
+Inspired by successes in language, discrete diffusion has been extended to the multimodal domain, first targeting understanding tasks. Pioneering works like LLaDA Zhu et al. (2025a), LaViDA Li et al. (2025b), and Dimple Yu et al. (2025b) established the paradigm: image and text features are concatenated and denoised as a single sequence via a global masked diffusion process.
+This foundation was quickly built upon by more ambitious efforts toward a unified architecture for both understanding and generation, such as Lumina-DiMOO Xin et al. (2025), MMaDA Yang et al. (2025a), Lavida-O Li et al. (2025a) and Muddit Shi et al. (2025), which frame all tasks within a single, elegant denoising framework.
+However, this rapid pursuit of unification has exposed a foundational weakness. These models, whether for understanding or generation, predominantly rely on a global diffusion process. This approach suffers from crippling quadratic complexity and a notoriously difficult learning objective when applied to long, mixed-modality sequences, often resulting in “suboptimal performance” on complex reasoning tasks You et al. (2025); Xin et al. (2025). We argue that a robust and efficient understanding model is a prerequisite for any unified system. Consequently, we are the first to systematically apply the block-wise diffusion paradigm Arriola et al. (2025); Cheng et al. (2025) to this problem. Our approach circumvents the scalability issues of global diffusion by combining intra-block parallel denoising with an efficient inter-block autoregressive structure, creating a more powerful and practical foundation for multimodal understanding.
+Appendix B Theoretical Analysis of SDAR-VL
+In this section, we formalize the training dynamics of BD3 and SDAR-VL and show that:
+(i) asynchronous block-wise noise scheduling strictly reduces the variance of the stochastic gradient estimator (thus stabilizing training), and
+(ii) the standard BD3 loss scaling based on the sampled noise ratio tbt_{b} is a biased estimate of an ideal NELBO objective, while our effective mask ratio tb′t^{\prime}_{b} yields an unbiased estimator.
+Throughout, we focus on a single block bb within a sequence and treat the contribution of that block to the loss or to a particular gradient coordinate as a scalar random variable ZZ. All statements therefore apply coordinate-wise to the full gradient vector. For notational simplicity, we omit the explicit dependence on xx and θ\theta whenever it is clear from context.
+B.1 Theoretical Setup and Notation
+For a given training step, consider a sequence xx decomposed into BB blocks, and a noise level tt sampled from a scheduling distribution 𝒫(⋅∣τ)\mathcal{P}(\cdot\mid\tau). Given tt, a binary mask 𝒎∈{0,1}L′\bm{m}\in\{0,1\}^{L^{\prime}} of block length L′L^{\prime} is sampled (e.g., via independent Bernoulli or more structured masking), inducing the realized or effective mask ratio
+t′=‖𝒎‖1L′.t^{\prime}=\frac{\|\bm{m}\|_{1}}{L^{\prime}}.
+(10)
+For block bb, we denote the corresponding block-level loss by
+ℓb=∑ℓ∈ℳtbb−logpθ(x0b,ℓ∣xtbb,x<b),\ell_{b}=\sum_{\ell\in\mathcal{M}_{t_{b}}^{b}}-\log p_{\theta}\!\big(x_{0}^{b,\ell}\mid x_{t_{b}}^{b},x^{<b}\big),
+(11)
+where ℳtbb\mathcal{M}_{t_{b}}^{b} is the set of masked positions in block bb under the mask 𝒎b\bm{m}^{b}.
+To analyze variance and bias, we abstract the contribution of block bb at a given step into a scalar random variable
+Z=Z⁡(tb,𝒎b),Z=Z(t_{b},\bm{m}^{b}),
+(12)
+which can be either the block loss itself Z=ℓbZ=\ell_{b} or any fixed linear functional of the gradient, e.g. Z=u⊤​∇θℓbZ=u^{\top}\nabla_{\theta}\ell_{b} for some fixed vector uu. For a given noise level tt, define
+μ⁡(t):=𝔼⁡[Z∣t],σ2​(t):=Var⁡(Z∣t).\mu(t):=\mathbb{E}[Z\mid t],\qquad\sigma^{2}(t):=\mathrm{Var}(Z\mid t).
+(13)
+Expectations are taken over data, masks, and any other randomness conditioned on tt.
+B.2 Variance reduction via asynchronous block-wise noise scheduling
+We compare two ways of sampling the noise levels for a batch of BB blocks:
+•
+Synchronous schedule: A single noise level tt is sampled from 𝒫(⋅∣τ)\mathcal{P}(\cdot\mid\tau) and shared by all BB blocks in the sequence. Conditioned on tt, we obtain i.i.d. block contributions
+Z1,…,ZB∼i.i.d.Z|tZ_{1},\dots,Z_{B}\stackrel{{\scriptstyle\text{i.i.d.}}}{{\sim}}Z\mid t, and the batch-level estimator is
+Z¯sync=1B​∑b=1BZb.\bar{Z}_{\mathrm{sync}}=\frac{1}{B}\sum_{b=1}^{B}Z_{b}.
+(14)
+•
+Asynchronous block-wise schedule: Each block bb independently samples its own noise level tb∼𝒫(⋅∣τ)t_{b}\sim\mathcal{P}(\cdot\mid\tau) and mask 𝒎b\bm{m}^{b}. Thus, (tb,Zb)(t_{b},Z_{b}) are i.i.d. across blocks, and the batch-level estimator is
+Z¯async=1B​∑b=1BZb.\bar{Z}_{\mathrm{async}}=\frac{1}{B}\sum_{b=1}^{B}Z_{b}.
+(15)
+Note that the same notation ZbZ_{b} is used in both cases, but in the synchronous setting all ZbZ_{b} share the same tt, whereas in the asynchronous setting each ZbZ_{b} is associated with an independently drawn tbt_{b}.
+Lemma 1 (Unchanged expectation).
+Under the two sampling schemes above, the estimators Z¯sync\bar{Z}_{\mathrm{sync}} and Z¯async\bar{Z}_{\mathrm{async}} have the same expectation:
+𝔼⁡[Z¯sync]=𝔼⁡[Z¯async]=𝔼⁡[Z].\mathbb{E}[\bar{Z}_{\mathrm{sync}}]=\mathbb{E}[\bar{Z}_{\mathrm{async}}]=\mathbb{E}[Z].
+(16)
+Proof.
+By the law of total expectation,
+𝔼⁡[Z¯sync]=𝔼t​[𝔼⁡[Z¯sync∣t]]=𝔼t​[μ⁡(t)]=𝔼⁡[Z].\mathbb{E}[\bar{Z}_{\mathrm{sync}}]=\mathbb{E}_{t}\big[\mathbb{E}[\bar{Z}_{\mathrm{sync}}\mid t]\big]=\mathbb{E}_{t}[\mu(t)]=\mathbb{E}[Z].
+(17)
+In the asynchronous setting, (Zb)b=1B(Z_{b})_{b=1}^{B} are i.i.d. copies of ZZ, so
+𝔼⁡[Z¯async]=𝔼⁡[1B​∑b=1BZb]=𝔼⁡[Z].\mathbb{E}[\bar{Z}_{\mathrm{async}}]=\mathbb{E}\Big[\frac{1}{B}\sum_{b=1}^{B}Z_{b}\Big]=\mathbb{E}[Z].
+(18)
+Lemma 2 (Variance reduction).
+Assume B≥2B\geq 2 and that the conditional mean μ⁡(t)\mu(t) is not almost surely constant as a function of tt, i.e. Vart​(μ​(t))>0\mathrm{Var}_{t}(\mu(t))>0. Then
+Var⁡(Z¯async)\displaystyle\mathrm{Var}(\bar{Z}_{\mathrm{async}})
+=1B​(𝔼t​[σ2​(t)]+Vart​(μ⁡(t))),\displaystyle=\frac{1}{B}\Big(\mathbb{E}_{t}[\sigma^{2}(t)]+\mathrm{Var}_{t}(\mu(t))\Big),
+(19)
+Var⁡(Z¯sync)\displaystyle\mathrm{Var}(\bar{Z}_{\mathrm{sync}})
+=Vart​(μ⁡(t))+1B​𝔼t​[σ2​(t)].\displaystyle=\mathrm{Var}_{t}(\mu(t))+\frac{1}{B}\mathbb{E}_{t}[\sigma^{2}(t)].
+(20)
+Subtracting (19) from (20) gives
+Var⁡(Z¯sync)−Var⁡(Z¯async)=(1−1B)​Vart​(μ⁡(t)).\mathrm{Var}(\bar{Z}_{\mathrm{sync}})-\mathrm{Var}(\bar{Z}_{\mathrm{async}})=\Big(1-\tfrac{1}{B}\Big)\,\mathrm{Var}_{t}(\mu(t)).
+(21)
+This quantity is strictly positive whenever B>1B>1 and Vart​(μ​(t))>0\mathrm{Var}_{t}(\mu(t))>0.
+Proof.
+For the synchronous scheme, we apply the law of total variance:
+Var⁡(Z¯sync)=Var⁡(𝔼⁡[Z¯sync∣t])+𝔼⁡[Var⁡(Z¯sync∣t)].\mathrm{Var}(\bar{Z}_{\mathrm{sync}})=\mathrm{Var}\!\big(\mathbb{E}[\bar{Z}_{\mathrm{sync}}\mid t]\big)+\mathbb{E}\big[\mathrm{Var}(\bar{Z}_{\mathrm{sync}}\mid t)\big].
+(22)
+Conditioned on tt, the ZbZ_{b} are i.i.d. with conditional mean μ⁡(t)\mu(t) and variance σ2​(t)\sigma^{2}(t), whence
+𝔼⁡[Z¯sync∣t]=μ⁡(t),Var⁡(Z¯sync∣t)=1B​σ2​(t).\mathbb{E}[\bar{Z}_{\mathrm{sync}}\mid t]=\mu(t),\qquad\mathrm{Var}(\bar{Z}_{\mathrm{sync}}\mid t)=\frac{1}{B}\sigma^{2}(t).
+(23)
+Substituting gives (20). In the asynchronous scheme, (Zb)b=1B(Z_{b})_{b=1}^{B} are i.i.d. draws from the marginal distribution of ZZ, so
+Var⁡(Z¯async)=1B​Var​(Z).\mathrm{Var}(\bar{Z}_{\mathrm{async}})=\frac{1}{B}\mathrm{Var}(Z).
+(24)
+Again by the law of total variance,
+Var⁡(Z)=𝔼t​[σ2​(t)]+Vart​(μ⁡(t)),\mathrm{Var}(Z)=\mathbb{E}_{t}[\sigma^{2}(t)]+\mathrm{Var}_{t}(\mu(t)),
+(25)
+which yields (19). The difference (21) then follows directly.
+□\square
+Remark 1 (Training stability).
+Lemma 2 shows that for any fixed noise distribution 𝒫(⋅∣τ)\mathcal{P}(\cdot\mid\tau) and model parameters θ\theta, asynchronous block-wise noise scheduling leaves the expectation of the batch estimator unchanged (Lemma 1) while reducing its variance by (1−1/B)​Vart​(μ⁡(t))(1-1/B)\mathrm{Var}_{t}(\mu(t)). Empirically, we observe a strong dependence of the loss on the noise level tt, which implies that Vart​(μ​(t))\mathrm{Var}_{t}(\mu(t)) is non-negligible. In this regime, asynchronous scheduling stabilizes training by averaging over multiple noise levels within a single step, rather than concentrating the variability induced by different tt across different steps.
+B.3 Bias of standard loss scaling and unbiasedness of the effective mask ratio
+We now formalize the bias introduced by the standard BD3 loss scaling using the sampled ratio tbt_{b}, and show that replacing tbt_{b} with the realized mask ratio tb′t^{\prime}_{b} restores an unbiased estimate of a natural NELBO objective.
+Ideal objective based on realized corruption.
+Intuitively, the “strength” of supervision contributed by block bb should be proportional to the actual fraction of tokens that are masked, rather than the nominal target tbt_{b}. This motivates the following ideal objective:
+ℒ⋆​(θ):=𝔼⁡[−ℓbtb′],tb′=‖𝒎b‖1L′.\mathcal{L}^{\star}(\theta):=\mathbb{E}\Big[-\frac{\ell_{b}}{t^{\prime}_{b}}\Big],\qquad t^{\prime}_{b}=\frac{\|\bm{m}^{b}\|_{1}}{L^{\prime}}.
+(26)
+Here tbt_{b} is drawn from the scheduling distribution 𝒫(⋅∣τ)\mathcal{P}(\cdot\mid\tau), and 𝒎b\bm{m}^{b} is sampled conditioned on tbt_{b}.
+Standard BD3 scaling as a biased estimator.
+In the standard BD3 framework, the block-wise contribution is scaled by the sampled noise ratio tbt_{b}:
+V:=−ℓbtb,ℒ0​(θ):=𝔼⁡[V].V:=-\frac{\ell_{b}}{t_{b}},\qquad\mathcal{L}_{0}(\theta):=\mathbb{E}[V].
+(27)
+Comparing ℒ0​(θ)\mathcal{L}_{0}(\theta) with the ideal objective ℒ⋆​(θ)\mathcal{L}^{\star}(\theta) in (26) gives a precise expression for the bias.
+Lemma 3 (Bias of standard BD3 scaling).
+The standard BD3 objective ℒ0​(θ)\mathcal{L}_{0}(\theta) is in general a biased approximation of ℒ⋆​(θ)\mathcal{L}^{\star}(\theta):
+ℒ0​(θ)−ℒ⋆​(θ)=𝔼⁡[−ℓb​(1tb−1tb′)].\mathcal{L}_{0}(\theta)-\mathcal{L}^{\star}(\theta)=\mathbb{E}\Big[-\ell_{b}\Big(\frac{1}{t_{b}}-\frac{1}{t^{\prime}_{b}}\Big)\Big].
+(28)
+Unless tb=tb′t_{b}=t^{\prime}_{b} almost surely, the right-hand side is non-zero whenever ℓb\ell_{b} correlates with the realized corruption level.
+Proof.
+By definition,
+ℒ0​(θ)=𝔼⁡[−ℓbtb],ℒ⋆​(θ)=𝔼⁡[−ℓbtb′].\mathcal{L}_{0}(\theta)=\mathbb{E}\Big[-\frac{\ell_{b}}{t_{b}}\Big],\qquad\mathcal{L}^{\star}(\theta)=\mathbb{E}\Big[-\frac{\ell_{b}}{t^{\prime}_{b}}\Big].
+(29)
+Subtracting these gives (28). If tb≠tb′t_{b}\neq t^{\prime}_{b} with positive probability and the loss ℓb\ell_{b} depends monotonically on the realized corruption level tb′t^{\prime}_{b}, then ℓb\ell_{b} is non-trivially correlated with 1tb−1tb′\tfrac{1}{t_{b}}-\tfrac{1}{t^{\prime}_{b}}, and the expectation in (28) does not vanish.
+It is sometimes useful to decompose the bias in terms of mean and covariance:
+ℒ0​(θ)−ℒ⋆​(θ)\displaystyle\mathcal{L}_{0}(\theta)-\mathcal{L}^{\star}(\theta)
+=𝔼⁡[ℓb]​𝔼​[1tb′−1tb]\displaystyle=\mathbb{E}[\ell_{b}]\;\mathbb{E}\Big[\frac{1}{t^{\prime}_{b}}-\frac{1}{t_{b}}\Big]
++Cov⁡(ℓb,1tb−1tb′),\displaystyle\quad+\mathrm{Cov}\Big(\ell_{b},\frac{1}{t_{b}}-\frac{1}{t^{\prime}_{b}}\Big),
+(30)
+highlighting that the mismatch between tbt_{b} and tb′t^{\prime}_{b} distorts the relative weighting of easier and harder blocks.
+A simple approximation illustrating the dependence on block size.
+To obtain further intuition, consider the following stylized approximation. Suppose that, for a fixed block length L′L^{\prime}, the block loss can be expressed as
+ℓb≈L′​tb′​h​(tb′),\ell_{b}\approx L^{\prime}\,t^{\prime}_{b}\,h(t^{\prime}_{b}),
+(31)
+where h⁡(t′)h(t^{\prime}) denotes the average negative log-likelihood per masked token at realized mask ratio t′t^{\prime}. Empirically, hh is non-decreasing and often convex in t′t^{\prime}: higher corruption ratios lead to more difficult reconstructions. Assume that the mask is sampled via independent Bernoulli(tbt_{b}) trials, so that
+tb′=tb+ε,𝔼⁡[ε∣tb]=0,Var⁡(ε∣tb)=tb​(1−tb)L′.t^{\prime}_{b}=t_{b}+\varepsilon,\qquad\mathbb{E}[\varepsilon\mid t_{b}]=0,\qquad\mathrm{Var}(\varepsilon\mid t_{b})=\frac{t_{b}(1-t_{b})}{L^{\prime}}.
+(32)
+In this approximation, the difference between the two block contributions becomes
+V−U:=−ℓbtb+ℓbtb′≈−L′​h​(tb′)​(tb′tb−1),U:=−ℓbtb′.V-U:=-\frac{\ell_{b}}{t_{b}}+\frac{\ell_{b}}{t^{\prime}_{b}}\;\approx\;-L^{\prime}h(t^{\prime}_{b})\Big(\frac{t^{\prime}_{b}}{t_{b}}-1\Big),\quad U:=-\frac{\ell_{b}}{t^{\prime}_{b}}.
+(33)
+A second-order Taylor expansion of h⁡(tb′)h(t^{\prime}_{b}) around tbt_{b} and taking conditional expectations over ε\varepsilon yields a bias term that scales proportionally to Var⁡(ε∣tb)∝1/L′\mathrm{Var}(\varepsilon\mid t_{b})\propto 1/L^{\prime}. Thus, the discrepancy between tbt_{b} and tb′t^{\prime}_{b}—and hence the bias in (28)—is most pronounced for small blocks (small L′L^{\prime}) or high-variance masking schemes.
+Effective mask ratio as an unbiased estimator.
+Our proposed effective mask ratio replaces tbt_{b} with the realized ratio tb′t^{\prime}_{b} in the scaling factor:
+ℒAU​(θ):=𝔼⁡[−ℓbtb′].\mathcal{L}_{\mathrm{AU}}(\theta):=\mathbb{E}\Big[-\frac{\ell_{b}}{t^{\prime}_{b}}\Big].
+(34)
+Lemma 4 (Unbiasedness of effective mask ratio).
+For any parameter θ\theta,
+ℒAU​(θ)=ℒ⋆​(θ).\mathcal{L}_{\mathrm{AU}}(\theta)=\mathcal{L}^{\star}(\theta).
+(35)
+Under standard regularity assumptions (e.g., dominated convergence),
+∇θℒAU​(θ)=𝔼⁡[−∇θℓbtb′],∇θℒAU​(θ)=∇θℒ⋆​(θ).\nabla_{\theta}\mathcal{L}_{\mathrm{AU}}(\theta)=\mathbb{E}\Big[-\,\tfrac{\nabla_{\theta}\ell_{b}}{t^{\prime}_{b}}\Big],\qquad\nabla_{\theta}\mathcal{L}_{\mathrm{AU}}(\theta)=\nabla_{\theta}\mathcal{L}^{\star}(\theta).
+(36)
+In other words, using tb′t^{\prime}_{b} in the normalization yields an unbiased estimator of the ideal objective (26) and its gradient.
+Proof.
+By definition, ℒAU(θ)=𝔼[−ℓb/tb′]\mathcal{L}_{\mathrm{AU}}(\theta)=\mathbb{E}[-\ell_{b}/t^{\prime}_{b}], which coincides with ℒ⋆​(θ)\mathcal{L}^{\star}(\theta) in (26). Under the stated regularity conditions, differentiation and expectation can be interchanged, giving
+∇θℒAU​(θ)=𝔼⁡[−∇θℓbtb′]=∇θℒ⋆​(θ).\nabla_{\theta}\mathcal{L}_{\mathrm{AU}}(\theta)=\mathbb{E}\Big[-\frac{\nabla_{\theta}\ell_{b}}{t^{\prime}_{b}}\Big]=\nabla_{\theta}\mathcal{L}^{\star}(\theta).
+(37)
+Remark 2 (Interaction with asynchronous scheduling).
+Combining Lemma 2 and Lemma 4, SDAR-VL can be viewed as optimizing the ideal objective ℒ⋆​(θ)\mathcal{L}^{\star}(\theta) using:
+(i) an unbiased, variance-reduced gradient estimator achieved by asynchronous block-wise noise sampling, and
+(ii) an unbiased scaling of each block’s contribution based on its realized corruption level tb′t^{\prime}_{b}. Together, these modifications remove a systematic mis-scaling present in the standard BD3 objective and reduce gradient variance, leading to more stable training dynamics in practice.
+Appendix C Experiments
+C.1 Training Setting
+Datasets and Training Stages
+Table 5: Training Hyperparameters and Datasets. We detail the configurations for each sequential training stage. M-SI and M-OV denote the single-image and one-vision subsets of MAmmoTH Guo et al. (2024), while VW represents VisualWebInstruct Jia et al. (2025). Our model is trained on the first five datasets sequentially. The final dataset, LLaVA-NeXT Liu et al. (2024a), is used for full fine-tuning in our ablation studies (Sec. 4.4). The presented settings are applied consistently for training both the 4B and 8B versions of our model.
+Training Data
+LLaVA-Pretrain
+M-SI
+M-OV
+VW
+M-OV+VW
+R1-Onevision
+LLaVA-NeXT
+Vision Tower
+SigLIP-2-So400m-patch14-384 Tschannen et al. (2025)
+Language Tower
+SDAR-Chat (4B and 8B) Cheng et al. (2025)
+Attention Mechanism
+Blockwise Attention
+Batch Size
+32
+64
+64
+64
+64
+32
+32
+Packing Length
+8192
+16384
+16384
+16384
+16384
+16384
+8192
+# Samples
+558K
+10M
+2M
+900K
+3M
+155K
+738K
+Epochs
+2
+1
+1
+1
+1
+3
+1
+Training Tokens
+1.1B
+33.8B
+9.3B
+1.8B
+11.1B
+2.6B
+2.7B
+LR of Vision Tower
+—
+2×10−62\times 10^{-6}
+2×10−62\times 10^{-6}
+2×10−62\times 10^{-6}
+2×10−62\times 10^{-6}
+2×10−62\times 10^{-6}
+2×10−62\times 10^{-6}
+LR of Language Tower
+—
+1×10−51\times 10^{-5}
+1×10−51\times 10^{-5}
+1×10−51\times 10^{-5}
+1×10−51\times 10^{-5}
+1×10−51\times 10^{-5}
+1×10−51\times 10^{-5}
+LR of Projector
+1×10−31\times 10^{-3}
+1×10−51\times 10^{-5}
+1×10−51\times 10^{-5}
+1×10−51\times 10^{-5}
+1×10−51\times 10^{-5}
+1×10−51\times 10^{-5}
+1×10−51\times 10^{-5}
+Our training curriculum follows a sequential, multi-stage approach designed to progressively build the model’s capabilities.
+The main training pipeline consists of six steps, which are organized into four stages, as detailed below.
+The specific hyperparameters for each step are provided in Appendix C.1, Table 5.
+•
+Stage 1: Vision-Language Alignment. We begin by pre-training on the LLaVA-Pretrain dataset Liu et al. (2023). This initial stage is dedicated to aligning the projector, connecting the visual features from the vision tower to the language model’s embedding space.
+•
+Stage 2: Capability Expansion. In the second stage, we fine-tune the model on the comprehensive MAmmoTH-VL dataset Guo et al. (2024). This is done sequentially, first on M-SI (10M single-image samples) and then on M-OV (2M diverse-modality samples), to equip the model with a broad understanding of multimodal concepts.
+•
+Stage 3: Reasoning Enhancement. This stage focuses on enhancing complex reasoning. We first fine-tune on the reasoning-centric VisualWebInstruct (VW) dataset Jia et al. (2025). To further cultivate balanced reasoning skills, we conclude training with a mixture of M-OV and VW data.
+•
+Stage 4: Long CoT Distillation. We further distill long-form chain-of-thought reasoning by fine-tuning SDAR-VL-Instruct on R1-OneVision Yang et al. (2025b).
+This step injects multi-step reasoning patterns and yields SDAR-VL-Think, which improves performance on challenging math benchmarks.
+C.2 Evaluation Setting
+Evaluation Protocol
+For SDAR-VL, we adopt block-inference-based low-confidence greedy static decoding, with both the block length and the number of denoising steps fixed to 4. The decoding procedure follows SDAR Cheng et al. (2025). Unless otherwise specified, all reported results for SDAR-VL use this configuration.
+For the open-source baselines in Table 1, including the InternVL series, Qwen-VL series, and LLaVA-OneVision-OV models, we run local evaluations using the VLMEval-Kit framework Duan et al. (2025) with standard greedy decoding and the default evaluation configurations provided by the toolkit. The multi-image and video results in Table 2 follow the same evaluation setup and sources as Table 1.
+For closed-source models, the GPT-4V and GPT-4o results are directly taken from the LLaVA-OneVision paper Li et al. (2024a). For discrete diffusion baselines in Table 1, the LLaDA-V scores are from its original paper You et al. (2025), while the remaining diffusion-based results are taken from LaViDA-O Li et al. (2025a). For the reasoning-focused comparison in Table 3, we use the Qwen2.5-VL and R1-OneVision-7B results reported in R1-OneVision Yang et al. (2025b), and the LaViDA-8B results reported in LaViDA Li et al. (2025b).
+Evaluation Benchmarks
+To comprehensively assess the capabilities of our SDAR-VL models (4B and 8B), we conduct an extensive evaluation across a diverse suite of 21 established benchmarks. These benchmarks are carefully selected to probe a wide spectrum of multimodal abilities, from foundational visual perception to complex, high-level reasoning. The evaluation suite is organized into four key categories:
+•
+General Visual Understanding & Reliability: We assess core vision-language capabilities and factual correctness using established benchmarks, including MMBench Liu et al. (2024b), SeedBench Li et al. (2023), MME Fu et al. (2025a), MM-Vet Yu et al. (2023), and MMStar Chen et al. (2024a).
+To assess knowledge-intensive understanding, we evaluate on MMMU Yue et al. (2024).
+In addition, we evaluate robustness against object hallucination using HallusionBench Guan et al. (2024).
+•
+Mathematical and Scientific Reasoning: We test advanced reasoning skills on benchmarks requiring complex problem-solving. This includes MathVista Lu et al. (2023), MathVerse Zhang et al. (2024) (for which we use chain-of-thought (CoT) decoding; in Table 1, “vo” and “vd” denote the vision-only and vision-dominant settings, respectively), and MathVision Wang et al. (2024b) for mathematical reasoning in visual contexts, and ScienceQA Lu et al. (2022) for multimodal scientific question answering.
+•
+Document-centric VQA: We evaluate the model’s ability to understand and reason over text-rich images across diverse formats using DocVQA Mathew et al. (2021), ChartQA Masry et al. (2022), InfoVQA Mathew et al. (2022), and AI2D Kembhavi et al. (2016).
+•
+Multi-image and Video Understanding: We evaluate multi-image reasoning with MuirBench Wang et al. (2024a) and BLINK Fu et al. (2024). For video understanding, we use MVBench Li et al. (2024b), VideoMME Fu et al. (2025b), and MLVU Zhou et al. (2024) to assess temporal comprehension and cross-frame aggregation.
+Appendix D Example Appendix
+Case D.1: HallusionBench
+Question:
+Are the two yellow lines the same length?
+Ground-truth answer:
+Yes
+Model output (SDAR-VL-Instruct-8B):
+To determine if the two yellow lines are the same length, we need to analyze the image and compare the lengths of the yellow lines.
+1. Identify the Yellow Lines:
+The first yellow line is located near the top of the image.
+The second yellow line is located near the bottom of the image.
+2. Compare the Lengths:
+Visually inspect the lengths of both yellow lines.
+Note that both yellow lines appear to span the same horizontal distance across the image.
+3. Conclusion:
+Based on the visual comparison, it can be concluded that the two yellow lines are indeed the same length.
+Therefore, the answer is yes.
+Case D.2: MME: artwork
+Question:
+Is this artwork created by donatello? Please answer yes or no.
+Ground-truth answer:
+Yes
+Model output (SDAR-VL-Instruct-8B):
+To determine if the artwork in the image was created by Donatello, we need to analyze the style and characteristics of the artwork and compare them to Donatello’s known works.
+1. Identify the Artwork: The image shows a detailed relief sculpture with figures in dynamic poses, which is characteristic of Renaissance art.
+2. Donatello’s Style: Donatello was an Italian sculptor of the early Renaissance period, known for his detailed and expressive sculptures. His works often feature human figures with a high degree of realism and emotional expression.
+3. Comparison to Known Works: Donatello’s famous works include ”David,” ”St. George,” and ”The Feast of Herod.” These sculptures are known for their intricate details, dynamic compositions, and the use of perspective.
+4. Analysis of the Image: The relief sculpture in the image exhibits similar characteristics to Donatello’s works:
+The figures are depicted with a high level of detail and realism.
+The composition is dynamic, with figures arranged in a way that suggests movement and interaction.
+The use of perspective and the three-dimensional of the figures are indicative of Donatello’s style.
+5. Conclusion: Based on the stylistic similarities between the artwork in the image and Donatello’s known works, it is reasonable to conclude that this artwork was indeed created by Donatello.
+Therefore, the answer is: Yes.
+Case D.3: MMMU: Financial Accounting
+Question:
+Here are facts for the Hudson Roofing Company for December. ¡image 1¿ Assuming no investments or withdrawals, what is the ending balance in the owners’ capital account?
+A $171,900 B $170,000 C $172,500 D $181,900
+Ground-truth answer:
+Yes
+Model output (SDAR-VL-Instruct-8B):
+To determine the ending balance in the owners’ capital account, we need to consider the initial capital, the revenue, and the expenses for the month of December.
+1. Initial Capital: The starting capital is $175,300.
+2. Revenue: The revenue for December is $56,400.
+3. Expenses: The expenses for December are $59,800.
+To find the ending balance, we add the revenue to the initial capital and then subtract the expenses:
+Ending Balance=Initial Capital+Revenue−Expenses\text{Ending Balance}=\text{Initial Capital}+\text{Revenue}-\text{Expenses}
+Ending Balance=175,300+56,400−59,800\text{Ending Balance}=175,300+56,400-59,800
+Ending Balance=171,900\text{Ending Balance}=171,900
+Therefore, the ending balance in the owners’ capital account is $171,900. The correct answer is A.
+Case D.4: MMbench: finegrained_perception
+Question:
+What direction is Czechia in the Mediterranean Sea?
+A. east B. south C. west D. north
+Ground-truth answer:
+D
+Model output (SDAR-VL-Instruct-8B):
+To determine the direction of Czechia relative to the Mediterranean Sea, we need to analyze the geographical positions of both locations on the map.
+1. Identify the Mediterranean Sea: The Mediterranean Sea is located in the southern part of Europe, bordered by countries such as Spain, France, Italy, Greece, and others.
+2. Locate Czechia: Czechia is situated in Central Europe, bordered by countries such as Poland, Slovakia, Austria, Germany, and the Czech Republic.
+3. Determine the Direction:
+The Mediterranean Sea is to the south of Czechia.
+Therefore, Czechia is to the north of the Mediterranean Sea.
+Given these observations, the correct answer is:
+D. north
+Case D.5: SeedBench: instance reasoning
+Question:
+Which object is closest to the crowd in the image?
+A Airliner B TrainTrain C Jet D None of the above
+Ground-truth answer:
+A
+Model output (SDAR-VL-Instruct-8B):
+To solve the problem, I will analyze the image to identify the object closest to the crowd. I will describe the image, focusing on the relevant details, and then use logical reasoning to determine the correct answer from the given options.
+The image shows a large crowd of people gathered on a grassy area near a runway. A large airliner is visible on the runway, with its nose pointing towards the crowd. There is also a train track adjacent to the crowd, but a train is not visible in the image.
+The question asks which object is closest to the crowd. The airliner is positioned on the runway, close to the crowd. The train track is next to the crowd, but no train is present. Therefore, the airliner is the object closest to the crowd.
+A
+Case D.6: Mathverse: geometry (angle)
+Question:
+According to the question shown in the image, first provide your reasoning,
+then give the measure of angle 2 and the correct option letter (A–D).
+Ground-truth answer:
+65∘ (option C).
+Model output (SDAR-VL-Think-8B):
+<think>
+Okay, so I’m trying to solve this geometry problem. Let me analyze the image directly.
+The image shows two parallel lines, AB and CD, with a transversal EG intersecting them.
+Line EG bisects angle BEF, and there’s an angle marked as 50 degrees at point F.
+The question asks for the measure of angle 2, which is equal to angle EGF.
+First, let’s focus on the parallel lines AB and CD. Since EG is a transversal, it creates
+corresponding angles and alternate interior angles. The image shows that EG bisects angle
+BEF, meaning it splits angle BEF into two equal parts.
+Given that angle F is 50 degrees, and considering the properties of parallel lines,
+angle BEF must be supplementary to angle F. Therefore, angle BEF is 180 degrees minus
+50 degrees, which equals 130 degrees. Since EG bisects angle BEF, each of the two angles
+created by the bisector will be half of 130 degrees, i.e., 65 degrees.
+This means angles BEG and FEG are both 65 degrees. Now, consider angle EGF: since EG
+is a transversal and bisects angle BEF, angle EGF is one of the angles created by the
+bisector. Therefore, angle EGF is 65 degrees. Thus, angle 2, which is equal to angle
+EGF, is also 65 degrees.
+</think>
+The measure of angle 2 is 65 degrees, which corresponds to option C. Answer: C.
+Case D.7: Mathverse: analytic geometry
+Question:
+Find the equation of the hyperbola.
+Ground-truth answer:
+y29−(x+1)29=1.\displaystyle\frac{y^{2}}{9}-\frac{(x+1)^{2}}{9}=1.
+Model output (SDAR-VL-Think-8B):
+<think>
+Okay, so I need to figure out the equation of the hyperbola based on the image provided.
+Let me start by recalling what I know about hyperbolas. A hyperbola is a type of conic
+section that has two separate branches. The standard form of its equation depends on
+whether it’s oriented horizontally or vertically.
+As seen in the image, the center is at (−1,0)(-1,0), which means the hyperbola is shifted
+to the left by 1 unit. The center is also the midpoint between the vertices, which are
+at (−1,3)(-1,3) and (−1,−3)(-1,-3). Since both vertices have the same xx-coordinate, they lie
+vertically above and below the center. This indicates that the hyperbola is vertical,
+meaning its transverse axis is along the yy-axis.
+For a vertical hyperbola, the standard form of the equation is
+(y−k)2a2−(x−h)2b2=1\dfrac{(y-k)^{2}}{a^{2}}-\dfrac{(x-h)^{2}}{b^{2}}=1, where (h,k)(h,k) is the center.
+In this case, h=−1h=-1 and k=0k=0, so the equation becomes
+y2a2−(x+1)2b2=1\dfrac{y^{2}}{a^{2}}-\dfrac{(x+1)^{2}}{b^{2}}=1.
+Next, I need to determine the values of aa and bb. The distance from the center to
+each vertex is aa. Since the vertices are at (−1,3)(-1,3) and (−1,−3)(-1,-3), the distance
+from the center (−1,0)(-1,0) to each vertex is 3 units. Therefore, a=3a=3, so a2=9a^{2}=9.
+The foci of the hyperbola are at (−1,3​2)(-1,3\sqrt{2}) and (−1,−3​2)(-1,-3\sqrt{2}). The distance
+from the center to each focus is c=3​2c=3\sqrt{2}. For a hyperbola, the relationship
+between aa, bb, and cc is c2=a2+b2c^{2}=a^{2}+b^{2}. Plugging in the known values gives
+c2=18c^{2}=18 and a2=9a^{2}=9, so b2=18−9=9b^{2}=18-9=9.
+Putting everything together, the equation becomes
+y29−(x+1)29=1\dfrac{y^{2}}{9}-\dfrac{(x+1)^{2}}{9}=1.
+</think>
+Step-by-step summary.
+(1) Identify the center at (−1,0)(-1,0).
+(2) Use the vertical vertices (−1,±3)(-1,\pm 3) to get a2=9a^{2}=9.
+(3) Use the foci (−1,±3​2)(-1,\pm 3\sqrt{2}) to get c2=18c^{2}=18 and hence b2=9b^{2}=9.
+(4) Substitute into the standard form of a vertical hyperbola.
+Answer: y29−(x+1)29=1\displaystyle\frac{y^{2}}{9}-\frac{(x+1)^{2}}{9}=1.
+Case D.8: Mathvision: metric geometry
+Question:
+Question: A circle KK is inscribed in a quarter circle with radius 6 as shown in the figure. What is the radius of circle KK?
+(A) 6−22\frac{6-\sqrt{2}}{2}
+(B) 3​22\frac{3\sqrt{2}}{2}
+(C) 2.5
+(D) 3
+(E) 6​(2−1)6(\sqrt{2}-1)
+Ground-truth answer:
+E
+Model output (SDAR-VL-Think-8B):
+<think>
+Okay, so I have this geometry problem involving a circle inscribed in a quarter circle. The quarter circle has a radius of 6, and I need to find the radius of the smaller circle KK.
+First, let’s consider the image itself. The image shows a quarter circle with a radius of 6, and inside it, there’s a smaller circle KK that is tangent to both the arc and the two sides of the quarter circle. This means the smaller circle KK is touching the curved part of the quarter circle and the two straight sides.
+Next, let’s focus on the positioning of the smaller circle KK. As seen in the image, the center of the smaller circle KK is at a distance equal to its radius from both sides of the quarter circle. If we place the quarter circle in a coordinate system with its center at the origin (0,0), the two sides of the quarter circle would be along the x-axis and y-axis. The center of the smaller circle KK would then be at some point (r, r), where r is the radius of the smaller circle.
+Now, let’s consider the distance from the center of the smaller circle KK to the arc of the quarter circle. This distance is the radius of the quarter circle minus the radius of the smaller circle, which is 6 - r. However, this distance is also the hypotenuse of a right triangle with legs of length r each. Therefore, we can use the Pythagorean theorem to express this distance as r2+r2=2​r2=r​2\sqrt{r^{2}+r^{2}}=\sqrt{2r^{2}}=r\sqrt{2}.
+Setting these two expressions for the distance equal to each other, we get:
+6−r=r​26-r=r\sqrt{2}
+Solving for r, we rearrange the equation:
+6=r+r​26=r+r\sqrt{2}
+6=r⁡(1+2)6=r(1+\sqrt{2})
+r=61+2r=\frac{6}{1+\sqrt{2}}
+To rationalize the denominator, we multiply the numerator and the denominator by the conjugate of the denominator:
+r=6​(1−2)(1+2)​(1−2)r=\frac{6(1-\sqrt{2})}{(1+\sqrt{2})(1-\sqrt{2})}
+r=6​(1−2)1−2r=\frac{6(1-\sqrt{2})}{1-2}
+r=6​(1−2)−1r=\frac{6(1-\sqrt{2})}{-1}
+r=−6​(1−2)r=-6(1-\sqrt{2})
+r=6​(2−1)r=6(\sqrt{2}-1)
+Thus, the radius of the smaller circle KK is 6​(2−1)6(\sqrt{2}-1).
+Answer: E
+</think>
+The radius of the smaller circle inscribed in the quarter circle is calculated using geometric relationships and the Pythagorean theorem. By setting up an equation based on the distances from the center of the smaller circle to the sides and the arc, we determine that the radius is 6​(2−1)6(\sqrt{2}-1).
+Answer: E
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

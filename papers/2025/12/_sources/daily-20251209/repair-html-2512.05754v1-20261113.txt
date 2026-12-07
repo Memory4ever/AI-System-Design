@@ -1,0 +1,232 @@
+[None] USV: Unified Sparsification for Accelerating Video Diffusion Models
+[abstract1] Abstract
+[S1] 1 Introduction
+[S1.p1] The advent of video diffusion models (VDMs) [ 13 , 16 , 8 ] marks a major milestone in generative video synthesis, enabling high-fidelity, temporally coherent video generation from textual descriptions and unlocking applications in filmmaking, education, and virtual or augmented reality. However, scaling VDMs to practical, large-scale deployment remains challenging. The computational and memory costs of these models grow rapidly with video resolution and length, and two core bottlenecks dominate: transformer backbones rely on global spatio-temporal self-attention with quadratic complexity in the number of tokens, and diffusion-based sampling is inherently iterative, requiring dozens to hundreds of denoising steps. As a result, even modest resolutions and durations can require minutes of inference on high-end GPUs, severely limiting interactive or real-time use cases.
+[S1.F1] Figure 1 : (a) Speedup of USV over Wan2.1-1.3B at 480p. Log-scale ratios for end-to-end (E2E) generation
+and DiT denoising time, normalized to Wan as 1 × 1\times . USV achieves over 20 × 20\times end-to-end
+and 80 × 80\times denoising speedup.
+(b) VBench comparison showing that USV maintains or slightly improves total, quality,
+and semantic scores compared to the original model.
+[S1.p2] To address these challenges, the community has mainly pursued two distinct acceleration directions. One line of work focuses on architectural efficiency [ 25 , 26 , 24 , 17 , 20 ] , introducing sparse attention mechanisms—such as fixed patterns, low-rank approximations, or learned sparsity—to reduce the cost of the transformer backbone. Another line targets sampling efficiency [ 12 , 11 , 23 , 22 , 9 ] , primarily through knowledge distillation techniques that condense the multi-step denoising process into far fewer steps or re-parameterize the sampling trajectory. While each direction yields substantial gains, they are typically developed and applied in isolation, optimizing only a single dimension of the overall computation and becoming vulnerable to diminishing returns : once attention is aggressively sparsified, token redundancy often emerges as the next bottleneck, and distilling a model that still suffers from architectural inefficiencies leaves much acceleration potential untapped. In short, the limitation lies not in the absence of strong accelerators, but in the lack of a holistic strategy that coordinates multiple, orthogonal sources of redundancy.
+[S1.p3] Recent efforts such as FastVideo [ 15 ] and Blade [ 5 ] begin to bridge architectural and sampling efficiency, hinting at the benefits of joint optimization across components. These methods show that integrating acceleration techniques can yield significant gains in speed and stability. However, their designs remain limited in scope —typically coupling only two aspects (e.g., attention sparsity with step distillation) and applying them through fixed or decoupled heuristics . In particular, token-level redundancy and the interaction between internal architectural sparsity and external denoising dynamics are still largely underexplored. This motivates a more comprehensive and unified approach that systematically coordinates multiple dimensions of sparsification within a single, trainable framework.
+[S1.p4] In this work, we argue that breaking this performance ceiling requires the synergistic co-design of acceleration techniques and, crucially, a learned dynamic policy to coordinate them, rather than applying them in isolation. We present USV (Unified Sparsification for Video diffusion models), a unified sparsification framework that orchestrates optimization across both the model’s internal computational pathways and its external sampling trajectory. Unlike methods that apply sparsity post-hoc or in a fixed, heuristic manner, USV is end-to-end trainable and learns a dynamic, data- and timestep-dependent sparsification policy . Concretely, USV prunes redundant attention connections, adaptively merges semantically similar tokens, and leverages distillation to shorten the denoising chain—not as separate tricks, but as complementary actions within a single synergistic optimization objective. These dynamic sparsification decisions reinforce one another: compact token representations learned via merging further stabilize and enhance distillation, while the shortened sampling trajectory, in turn, reshapes the attention patterns the model needs to focus on.
+[S1.p5] As shown in Figure 1 , extensive experiments on large-scale video generation benchmarks validate the efficacy of this unified, dynamic approach. USV achieves a 83.3 × \times speedup in the denoising process and a 22.7 × \times end-to-end acceleration, while maintaining competitive visual fidelity compared to full-attention baselines. These results show that USV substantially advances the state of the art in efficiency without compromising quality.
+Our core contributions are summarized as follows: • We identify and analyze the key limitation of isolated acceleration strategies in VDMs, namely their diminishing returns caused by unaddressed, orthogonal sources of redundancy. • We propose USV , a unified framework that, for the first time, jointly sparsifies attention, tokens, and sampling steps in an end-to-end trainable manner for video diffusion models, governed by a learned dynamic sparsification policy. • We demonstrate through rigorous experimentation that USV achieves very high acceleration rates while preserving visual fidelity, establishing multi-dimensional co-design with dynamic sparsification as a practical and effective path toward efficient, high-quality video generation.
+[S1.I1.i1.p1] We identify and analyze the key limitation of isolated acceleration strategies in VDMs, namely their diminishing returns caused by unaddressed, orthogonal sources of redundancy.
+[S1.I1.i2.p1] We propose USV , a unified framework that, for the first time, jointly sparsifies attention, tokens, and sampling steps in an end-to-end trainable manner for video diffusion models, governed by a learned dynamic sparsification policy.
+[S1.I1.i3.p1] We demonstrate through rigorous experimentation that USV achieves very high acceleration rates while preserving visual fidelity, establishing multi-dimensional co-design with dynamic sparsification as a practical and effective path toward efficient, high-quality video generation.
+[S1.F2] Figure 2 : Overview of USV. Left: unified sparse distillation.
+A sparse-distilled generator is trained to match a full-attention teacher
+via a distribution-matching gradient from a frozen real score network,
+while a fake score network is fine-tuned with a diffusion loss. Right: per-block dynamic sparsification.
+Queries, keys, and values are partitioned into local 3D cubes and passed
+through a token merging module to aggregate redundant tokens.
+An entropy-aware dynamic sparsity scheduler then allocates sparsity between
+local cube attention and long-range sparse attention (via top- k k cube
+selection). The outputs are unmerged, broadcast back to the full token
+grid, and fused to produce the final block output.
+[S2] 2 Related Work
+[S2.SS1] 2.1 Video Diffusion Models
+[S2.SS1.p1] Diffusion-based video generation has rapidly advanced from early pixel-space models to large-scale text-to-video systems built on diffusion transformers (DiTs). Early works extend image diffusion models to the temporal domain by inflating 2D UNets or DiTs with temporal layers and finetuning on video data, enabling text-conditioned video synthesis with increasing resolution and duration [ 13 , 19 ] . Subsequent models adopt latent video diffusion, operating in a compressed spatio-temporal representation to reduce computation while preserving visual quality [ 1 , 2 ] . Recent large-scale text-to-video systems further push scale and capability by combining powerful vision-language encoders, high-capacity DiTs, and carefully curated video datasets [ 21 , 16 , 8 ] , achieving long, coherent, and high-fidelity videos but at substantial training and inference cost. Our work is complementary to these modeling advances: rather than proposing a new generative architecture, USV targets the scalability bottlenecks of existing VDMs by learning a unified sparsification policy that reduces attention, token, and sampling redundancy.
+[S2.SS2] 2.2 Video-specific Sparse Attention
+[S2.SS2.p1] Sparse attention has emerged as a key tool for scaling transformers to long spatio-temporal sequences. Classical sparse patterns (e.g., local or blockwise attention) reduce complexity via hand-crafted connectivity, but may underutilize hardware or degrade quality on long-range motion. Recent video-specific sparse attention methods instead learn or design patterns tailored to video DiTs. VSA [ 25 ] introduces a hierarchical coarse-to-fine scheme that first identifies critical spatio-temporal regions and then applies dense attention only within selected tiles, providing a single trainable kernel that replaces full attention during both training and inference. Complementary work explores bidirectional sparse attention and dynamic key–value pruning for faster video DiT training [ 24 ] , as well as sliding-tile or window-based attention layouts that align with GPU memory hierarchies [ 6 ] . These methods demonstrate that video-specific sparse attention can significantly reduce attention FLOPs and wall-clock latency. However, they primarily focus on architectural sparsity inside the transformer backbone: token redundancy and sampling inefficiency remain unaddressed, and sparsity decisions are often decoupled from the dynamics of the denoising process. In contrast, USV treats attention sparsification as one component of a broader, learned sparsification policy that also governs token merging and step reduction.
+[S2.SS3] 2.3 Acceleration via Step Distillation
+[S2.SS3.p1] Another line of work accelerates diffusion models by reducing the number of denoising steps via distillation or consistency training. Step distillation compresses a multi-step teacher sampler into a student that runs with far fewer steps, sometimes down to one or a handful, while attempting to preserve the teacher’s output distribution [ 12 , 11 , 23 , 22 ] . For video, recent methods extend these ideas to high-resolution text-to-video generation, combining diffusion distillation with adversarial or perceptual objectives to maintain temporal coherence [ 9 , 3 , 10 , 18 , 14 ] . These approaches substantially reduce sampling latency but keep the underlying architecture and attention computation largely intact, leaving significant redundancy in token representations and spatio-temporal attention patterns. Frameworks such as FastVideo further integrate post-training step distillation with system-level optimizations for video diffusion pipelines [ 15 ] . USV differs from prior work by coupling step reduction with architectural sparsity and token merging under a single, end-to-end trainable, dynamic policy, allowing the model to co-adapt its internal computation and external sampling trajectory rather than optimizing each component in isolation.
+[S3] 3 Method
+[S3.SS1] 3.1 Overview
+[S3.SS1.p1] As shown in Figure 2 , we aim to accelerate VDMs by sparsifying both what to compute and how long to compute in a unified framework. Concretely, we consider three structural dimensions of sparsity:
+(i) attention sparsity , i.e., which token pairs are allowed to attend to each other;
+(ii) token sparsity , i.e., how many spatio-temporal tokens are processed at each layer; and
+(iii) sampling sparsity , i.e., how many denoising steps are taken along the sampling trajectory.
+[S3.SS1.p2] Let 𝐱 t \mathbf{x}_{t} denote the noisy latent at diffusion step t t , and let 𝐙 t ∈ ℝ N × d \mathbf{Z}_{t}\in\mathbb{R}^{N\times d} be its spatio-temporal token representation inside the backbone, where N = T × H × W N=T\times H\times W depends on spatial resolution and video length. A dense VDM applies full self-attention over all N 2 N^{2} token pairs inside each transformer block and repeats this for T T steps, leading to a computational cost 𝒞 dense ≈ ∑ t = 1 T ∑ l = 1 L 𝒪 ⁡ ( N 2 ​ d ) , \mathcal{C}_{\text{dense}}\approx\sum_{t=1}^{T}\sum_{l=1}^{L}\mathcal{O}\big(N^{2}d\big), (1) where L L is the number of transformer layers.
+[S3.E1] 𝒞 dense ≈ ∑ t = 1 T ∑ l = 1 L 𝒪 ⁡ ( N 2 ​ d ) , \mathcal{C}_{\text{dense}}\approx\sum_{t=1}^{T}\sum_{l=1}^{L}\mathcal{O}\big(N^{2}d\big), (1)
+[S3.SS1.p3] USV starts from a strong post-training acceleration baseline in the spirit of FastVideo [ 15 ] , which already sparsifies VDMs along two structural dimensions by combining a video sparse attention kernel with a distilled short-step sampler. Building on this sparse-distilled generator, USV introduces two additional components: (i) a video token merging module that explicitly reduces token redundancy across space and time, and (ii) an entropy-aware dynamic sparsification policy that adapts sparsity per layer, per timestep, and per input by inspecting the current attention behavior.
+[S3.SS1.p4] Formally, we replace each dense denoising step of the teacher with a sparse student step 𝐱 ^ t − 1 = f θ ​ ( 𝐱 t , t , c , 𝐦 t attn , 𝐦 t token ) , \hat{\mathbf{x}}_{t-1}=f_{\theta}\bigl(\mathbf{x}_{t},t,c;\,\mathbf{m}^{\text{attn}}_{t},\mathbf{m}^{\text{token}}_{t}\bigr), (2) executed under a reduced step schedule 𝒯 ′ \mathcal{T}^{\prime} obtained via distillation. The control signals 𝐦 t attn \mathbf{m}^{\text{attn}}_{t} (for attention sparsity) and 𝐦 t token \mathbf{m}^{\text{token}}_{t} (for token sparsity), as well as the effective sampling schedule, are not fixed but are generated by a lightweight policy network ( 𝐦 t attn , 𝐦 t token , 𝐦 t step ) = π ϕ ​ ( 𝐱 t , 𝐙 t , t , c ) . \bigl(\mathbf{m}^{\text{attn}}_{t},\,\mathbf{m}^{\text{token}}_{t},\,\mathbf{m}^{\text{step}}_{t}\bigr)=\pi_{\phi}\bigl(\mathbf{x}_{t},\mathbf{Z}_{t},t,c\bigr). (3) At the core of π ϕ \pi_{\phi} is an entropy-based sparsity scheduler that measures the information entropy of layer-wise attention maps and uses it to decide how aggressively to sparsify each layer at each timestep. In other words, attention, token, and step sparsity span the structural dimensions of USV, while the dynamic policy acts as a learned controller that allocates sparsity across layers, timesteps, and inputs in a content- and budget-aware manner.
+[S3.E2] 𝐱 ^ t − 1 = f θ ​ ( 𝐱 t , t , c , 𝐦 t attn , 𝐦 t token ) , \hat{\mathbf{x}}_{t-1}=f_{\theta}\bigl(\mathbf{x}_{t},t,c;\,\mathbf{m}^{\text{attn}}_{t},\mathbf{m}^{\text{token}}_{t}\bigr), (2)
+[S3.E3] ( 𝐦 t attn , 𝐦 t token , 𝐦 t step ) = π ϕ ​ ( 𝐱 t , 𝐙 t , t , c ) . \bigl(\mathbf{m}^{\text{attn}}_{t},\,\mathbf{m}^{\text{token}}_{t},\,\mathbf{m}^{\text{step}}_{t}\bigr)=\pi_{\phi}\bigl(\mathbf{x}_{t},\mathbf{Z}_{t},t,c\bigr). (3)
+[S3.SS2] 3.2 Preliminaries: FastVideo framework
+[S3.SS2.p1] We build USV on top of FastVideo [ 15 ] , which provides
+(i) a trainable video sparse attention kernel (VSA) [ 25 ] and
+(ii) a few-step sparse-distilled generator based on DMD2 [ 22 ] .
+[S3.SS2.SSS0.Px1] Video Sparse Attention (VSA).
+[S3.SS2.SSS0.Px1.p1] For a transformer layer with input tokens 𝐙 t ∈ ℝ N × d \mathbf{Z}_{t}\in\mathbb{R}^{N\times d} at step t t and projections 𝐐 = 𝐙 t ​ W Q , 𝐊 = 𝐙 t ​ W K , 𝐕 = 𝐙 t ​ W V \mathbf{Q}=\mathbf{Z}_{t}W_{Q},\,\mathbf{K}=\mathbf{Z}_{t}W_{K},\,\mathbf{V}=\mathbf{Z}_{t}W_{V} ,
+dense self-attention computes Attn ⁡ ( 𝐙 t ) = softmax ⁡ ( 𝐐𝐊 ⊤ d k ) ​ 𝐕 , \mathrm{Attn}(\mathbf{Z}_{t})=\mathrm{softmax}\!\Big(\frac{\mathbf{Q}\mathbf{K}^{\top}}{\sqrt{d_{k}}}\Big)\mathbf{V}, (4) with complexity 𝒪 ⁡ ( N 2 ​ d ) \mathcal{O}(N^{2}d) .
+VSA introduces a learned binary mask 𝐌 ( l ) ∈ { 0 , 1 } N × N \mathbf{M}^{(l)}\in\{0,1\}^{N\times N} for layer l l and uses VSA ⁡ ( 𝐙 t ) = softmax ⁡ ( 𝐐𝐊 ⊤ + log ⁡ 𝐌 ( l ) d k ) ​ 𝐕 , \mathrm{VSA}(\mathbf{Z}_{t})=\mathrm{softmax}\!\Big(\frac{\mathbf{Q}\mathbf{K}^{\top}+\log\mathbf{M}^{(l)}}{\sqrt{d_{k}}}\Big)\mathbf{V}, (5) where 𝐌 i ​ j ( l ) = 0 \mathbf{M}^{(l)}_{ij}=0 masks disallowed query-key pairs.
+In the FastVideo student, all self-attention blocks are replaced by VSA with a fixed sparsity pattern 𝐌 ( l ) \mathbf{M}^{(l)} at inference time.
+[S3.E4] Attn ⁡ ( 𝐙 t ) = softmax ⁡ ( 𝐐𝐊 ⊤ d k ) ​ 𝐕 , \mathrm{Attn}(\mathbf{Z}_{t})=\mathrm{softmax}\!\Big(\frac{\mathbf{Q}\mathbf{K}^{\top}}{\sqrt{d_{k}}}\Big)\mathbf{V}, (4)
+[S3.E5] VSA ⁡ ( 𝐙 t ) = softmax ⁡ ( 𝐐𝐊 ⊤ + log ⁡ 𝐌 ( l ) d k ) ​ 𝐕 , \mathrm{VSA}(\mathbf{Z}_{t})=\mathrm{softmax}\!\Big(\frac{\mathbf{Q}\mathbf{K}^{\top}+\log\mathbf{M}^{(l)}}{\sqrt{d_{k}}}\Big)\mathbf{V}, (5)
+[S3.SS2.SSS0.Px2] Sparse distillation with DMD2.
+[S3.SS2.SSS0.Px2.p1] Let ϵ tea \epsilon_{\text{tea}} be a long-step teacher denoiser with full attention
+and T T diffusion steps, and ϵ θ \epsilon_{\theta} a few-step student denoiser
+that uses VSA and runs on a reduced step set 𝒯 ′ ⊂ { 1 , … , T } \mathcal{T}^{\prime}\subset\{1,\dots,T\} .
+FastVideo trains ϵ θ \epsilon_{\theta} using DMD2-style sparse distillation with
+a frozen real score network s real s_{\text{real}} and a trainable fake score network s fake s_{\text{fake}} , both with dense attention.
+Given a noisy sample 𝐱 t \mathbf{x}_{t} at t ∈ 𝒯 ′ t\in\mathcal{T}^{\prime} , the student produces
+a sparse update, which is re-noised and fed into s real s_{\text{real}} and s fake s_{\text{fake}} to obtain a distribution-matching gradient for ϵ θ \epsilon_{\theta} , while s fake s_{\text{fake}} is optimized with a diffusion
+loss [ 22 ] .
+We denote the resulting few-step, VSA-based student as a sparse-distilled
+generator f FV ​ ( 𝐱 t , t , c ) f_{\text{FV}}(\mathbf{x}_{t},t,c) with fixed step schedule 𝒯 ′ \mathcal{T}^{\prime} and fixed masks { 𝐌 ( l ) } l = 1 L \{\mathbf{M}^{(l)}\}_{l=1}^{L} .
+[S3.SS2.SSS0.Px2.p2] From the perspective of USV, FastVideo specifies a two-dimensional
+sparsification of VDMs:
+architectural sparsity via VSA (fixed 𝐌 ( l ) \mathbf{M}^{(l)} ) and sampling sparsity
+via the reduced step set 𝒯 ′ \mathcal{T}^{\prime} .
+In the following, we keep f FV f_{\text{FV}} backbone as our starting point and introduce
+token-level sparsification and a dynamic, entropy-aware policy π ϕ \pi_{\phi} that
+replaces these fixed choices with input-, layer-, and timestep-dependent
+sparsity controls.
+[S3.SS3] 3.3 Token merging for video
+[S3.SS3.p1] Even with sparse attention and a short-step sampler, the backbone still processes a fixed number of spatio-temporal tokens N = T × H × W N=T\times H\times W at every layer and timestep. Long videos, however, exhibit strong redundancy: neighboring patches within and across frames often carry very similar information. We therefore introduce a token merging module that reduces the number of tokens seen by attention, while preserving a dense output via an exact unmerge operator.
+[S3.SS3.SSS0.Px1] 3D bipartite partition.
+[S3.SS3.SSS0.Px1.p1] Let 𝐙 ∈ ℝ B × N × d \mathbf{Z}\in\mathbb{R}^{B\times N\times d} denote token features at a given layer and diffusion step, where index i ∈ { 1 , … , N } i\in\{1,\dots,N\} corresponds to ( τ i , x i , y i ) (\tau_{i},x_{i},y_{i}) in the video. We partition the ( T , H , W ) (T,H,W) grid into non-overlapping 3D blocks of size ( s t , s h , s w ) (s_{t},s_{h},s_{w}) and, in each block, designate one destination token and treat the remaining ones as source tokens. This induces { 1 , … , N } = 𝒜 ∪ ℬ , 𝒜 ∩ ℬ = ∅ , \{1,\dots,N\}=\mathcal{A}\cup\mathcal{B},\qquad\mathcal{A}\cap\mathcal{B}=\emptyset, (6) where ℬ \mathcal{B} contains exactly one destination index per block and 𝒜 \mathcal{A} all remaining source indices.
+[S3.E6] { 1 , … , N } = 𝒜 ∪ ℬ , 𝒜 ∩ ℬ = ∅ , \{1,\dots,N\}=\mathcal{A}\cup\mathcal{B},\qquad\mathcal{A}\cap\mathcal{B}=\emptyset, (6)
+[S3.SS3.SSS0.Px2] Similarity metric and greedy selection.
+[S3.SS3.SSS0.Px2.p1] We derive a merging score from attention keys. Let 𝐤 h , i ∈ ℝ d \mathbf{k}_{h,i}\in\mathbb{R}^{d} denote the key of head h ∈ { 1 , … , H } h\in\{1,\dots,H\} at token i i . We form head-averaged descriptors 𝐦 i = 1 H ∑ h = 1 H 𝐤 h , i , i = 1 , … , N , \mathbf{m}_{i}=\frac{1}{H}\sum_{h=1}^{H}\mathbf{k}_{h,i},\qquad i=1,\dots,N, (7) and define cosine similarities between sources and destinations as s i ​ j = ⟨ 𝐦 i ‖ 𝐦 i ‖ 2 , 𝐦 j ‖ 𝐦 j ‖ 2 ⟩ , i ∈ 𝒜 , j ∈ ℬ . s_{ij}=\Big\langle\frac{\mathbf{m}_{i}}{\|\mathbf{m}_{i}\|_{2}},\frac{\mathbf{m}_{j}}{\|\mathbf{m}_{j}\|_{2}}\Big\rangle,\qquad\quad i\in\mathcal{A},\ j\in\mathcal{B}. (8) For each source i ∈ 𝒜 i\in\mathcal{A} we find its best destination and score j ⋆ ​ ( i ) = arg ⁡ max j ∈ ℬ ⁡ s i ​ j , u i = max j ∈ ℬ ⁡ s i ​ j . j^{\star}(i)=\arg\max_{j\in\mathcal{B}}s_{ij},\qquad u_{i}=\max_{j\in\mathcal{B}}s_{ij}. (9) We sort 𝒜 \mathcal{A} by u i u_{i} and select the r r most confident sources for merging: ℳ = top- ​ r ​ { i ∈ 𝒜 ∣ u i } , 𝒰 = 𝒜 ∖ ℳ , \mathcal{M}=\text{top-}r\,\{i\in\mathcal{A}\mid u_{i}\},\qquad\mathcal{U}=\mathcal{A}\setminus\mathcal{M}, (10) where r r is controlled by a token sparsity ratio ρ token ∈ [ 0 , 1 ] \rho^{\text{token}}\in[0,1] , r = ⌊ ρ token ⋅ N ⌋ , r ≤ | 𝒜 | . r=\bigl\lfloor\rho^{\text{token}}\cdot N\bigr\rfloor,\qquad r\leq|\mathcal{A}|. (11)
+[S3.E7] 𝐦 i = 1 H ∑ h = 1 H 𝐤 h , i , i = 1 , … , N , \mathbf{m}_{i}=\frac{1}{H}\sum_{h=1}^{H}\mathbf{k}_{h,i},\qquad i=1,\dots,N, (7)
+[S3.E8] s i ​ j = ⟨ 𝐦 i ‖ 𝐦 i ‖ 2 , 𝐦 j ‖ 𝐦 j ‖ 2 ⟩ , i ∈ 𝒜 , j ∈ ℬ . s_{ij}=\Big\langle\frac{\mathbf{m}_{i}}{\|\mathbf{m}_{i}\|_{2}},\frac{\mathbf{m}_{j}}{\|\mathbf{m}_{j}\|_{2}}\Big\rangle,\qquad\quad i\in\mathcal{A},\ j\in\mathcal{B}. (8)
+[S3.E9] j ⋆ ​ ( i ) = arg ⁡ max j ∈ ℬ ⁡ s i ​ j , u i = max j ∈ ℬ ⁡ s i ​ j . j^{\star}(i)=\arg\max_{j\in\mathcal{B}}s_{ij},\qquad u_{i}=\max_{j\in\mathcal{B}}s_{ij}. (9)
+[S3.E10] ℳ = top- ​ r ​ { i ∈ 𝒜 ∣ u i } , 𝒰 = 𝒜 ∖ ℳ , \mathcal{M}=\text{top-}r\,\{i\in\mathcal{A}\mid u_{i}\},\qquad\mathcal{U}=\mathcal{A}\setminus\mathcal{M}, (10)
+[S3.E11] r = ⌊ ρ token ⋅ N ⌋ , r ≤ | 𝒜 | . r=\bigl\lfloor\rho^{\text{token}}\cdot N\bigr\rfloor,\qquad r\leq|\mathcal{A}|. (11)
+[S3.SS3.SSS0.Px3] Merge operator.
+[S3.SS3.SSS0.Px3.p1] For each destination token j ∈ ℬ j\in\mathcal{B} , let ℳ ⁡ ( j ) = { i ∈ ℳ ∣ j ⋆ ​ ( i ) = j } \mathcal{M}(j)=\{i\in\mathcal{M}\mid j^{\star}(i)=j\} (12) be its merged sources. We update destination features by mean aggregation, 𝐳 ~ j = 𝐳 j + ∑ i ∈ ℳ ⁡ ( j ) 𝐳 i 1 + | ℳ ⁡ ( j ) | , j ∈ ℬ , \tilde{\mathbf{z}}_{j}=\frac{\mathbf{z}_{j}+\sum_{i\in\mathcal{M}(j)}\mathbf{z}_{i}}{1+|\mathcal{M}(j)|},\qquad j\in\mathcal{B}, (13) while unmerged sources keep their original features, 𝐳 ~ i = 𝐳 i \tilde{\mathbf{z}}_{i}=\mathbf{z}_{i} for i ∈ 𝒰 i\in\mathcal{U} . The merged sequence fed into attention is 𝐙 ~ = [ 𝐳 ~ i ∣ i ∈ 𝒰 ] | [ 𝐳 ~ j ∣ j ∈ ℬ ] ∈ ℝ B × ( N − r ) × d , \tilde{\mathbf{Z}}=\bigl[\,\tilde{\mathbf{z}}_{i}\mid i\in\mathcal{U}\bigr]\,\|\,\bigl[\,\tilde{\mathbf{z}}_{j}\mid j\in\mathcal{B}\bigr]\in\mathbb{R}^{B\times(N-r)\times d}, (14) so the attention cost scales with N − r N-r instead of N N .
+[S3.E12] ℳ ⁡ ( j ) = { i ∈ ℳ ∣ j ⋆ ​ ( i ) = j } \mathcal{M}(j)=\{i\in\mathcal{M}\mid j^{\star}(i)=j\} (12)
+[S3.E13] 𝐳 ~ j = 𝐳 j + ∑ i ∈ ℳ ⁡ ( j ) 𝐳 i 1 + | ℳ ⁡ ( j ) | , j ∈ ℬ , \tilde{\mathbf{z}}_{j}=\frac{\mathbf{z}_{j}+\sum_{i\in\mathcal{M}(j)}\mathbf{z}_{i}}{1+|\mathcal{M}(j)|},\qquad j\in\mathcal{B}, (13)
+[S3.E14] 𝐙 ~ = [ 𝐳 ~ i ∣ i ∈ 𝒰 ] | [ 𝐳 ~ j ∣ j ∈ ℬ ] ∈ ℝ B × ( N − r ) × d , \tilde{\mathbf{Z}}=\bigl[\,\tilde{\mathbf{z}}_{i}\mid i\in\mathcal{U}\bigr]\,\|\,\bigl[\,\tilde{\mathbf{z}}_{j}\mid j\in\mathcal{B}\bigr]\in\mathbb{R}^{B\times(N-r)\times d}, (14)
+[S3.SS3.SSS0.Px4] Unmerge operator and video awareness.
+[S3.SS3.SSS0.Px4.p1] During merging we store 𝒰 \mathcal{U} , ℳ \mathcal{M} , ℬ \mathcal{B} and j ⋆ ​ ( ⋅ ) j^{\star}(\cdot) , which define an exact inverse that restores a dense grid after attention and MLP. Let 𝐙 ~ ′ \tilde{\mathbf{Z}}^{\prime} denote the updated merged tokens. The recovered tokens 𝐳 ^ k \hat{\mathbf{z}}_{k} at original positions are 𝐳 ^ k = { 𝐳 ~ k ′ , k ∈ 𝒰 , 𝐳 ~ k ′ , k ∈ ℬ , 𝐳 ~ j ⋆ ​ ( k ) ′ , k ∈ ℳ , \hat{\mathbf{z}}_{k}=\begin{cases}\tilde{\mathbf{z}}^{\prime}_{k},&k\in\mathcal{U},\\
+\tilde{\mathbf{z}}^{\prime}_{k},&k\in\mathcal{B},\\
+\tilde{\mathbf{z}}^{\prime}_{j^{\star}(k)},&k\in\mathcal{M},\end{cases} (15) yielding 𝐙 ^ ∈ ℝ B × N × d \hat{\mathbf{Z}}\in\mathbb{R}^{B\times N\times d} aligned with the original spatio-temporal grid. Because sources and destinations are restricted to local 3D blocks, merges naturally follow coherent spatio-temporal “tubelets” and avoid collapsing distant, unrelated regions, which helps preserve temporal consistency.
+[S3.E15] 𝐳 ^ k = { 𝐳 ~ k ′ , k ∈ 𝒰 , 𝐳 ~ k ′ , k ∈ ℬ , 𝐳 ~ j ⋆ ​ ( k ) ′ , k ∈ ℳ , \hat{\mathbf{z}}_{k}=\begin{cases}\tilde{\mathbf{z}}^{\prime}_{k},&k\in\mathcal{U},\\
+\tilde{\mathbf{z}}^{\prime}_{k},&k\in\mathcal{B},\\
+\tilde{\mathbf{z}}^{\prime}_{j^{\star}(k)},&k\in\mathcal{M},\end{cases} (15)
+[S3.SS3.SSS0.Px4.p2] In summary, the token merging module builds a local 3D bipartite graph, greedily merges the r r most redundant sources into block-wise anchors, and reduces attention cost while preserving dense per-token predictions. The merge ratio ρ token \rho^{\text{token}} is later governed by the dynamic sparsification policy (Sec. 3.4 ), allowing more aggressive merging at early diffusion steps or high-resolution layers and milder merging when fine details are needed.
+[S3.SS4] 3.4 Entropy-aware dynamic sparsification policy
+[S3.F3] Figure 3 : Layer-wise attention and entropy of the 3-step sparse-distilled student. Top: head-averaged self-attention maps of layers 0, 16, and 29 at a
+fixed diffusion step, showing increasingly concentrated near-diagonal
+patterns in deeper layers. Bottom: layer-wise attention entropy
+over 20 20 validation videos; solid curves denote the mean for each step and
+shaded bands the min–max range, highlighting consistently low-entropy,
+highly redundant layers.
+[S3.SS4.p1] We observe that different layers and timesteps exhibit highly non-uniform
+attention entropy (Figure 3 ): some layers are consistently
+low-entropy (highly concentrated attention, more redundant), while others
+remain diffuse. This makes a fixed, one-size-fits-all sparsity schedule
+sub-optimal. Instead of using a single global sparsity rate, we design an entropy-aware scheduler that redistributes a pre-defined sparsity
+budget across layers and timesteps according to their attention entropy.
+[S3.SS4.SSS0.Px1] Attention entropy.
+[S3.SS4.SSS0.Px1.p1] For transformer layer l l and diffusion step t t , let 𝐀 t ( l ) ∈ ℝ H × N × N \mathbf{A}_{t}^{(l)}\in\mathbb{R}^{H\times N\times N} denote the
+multi-head attention weights (after softmax), where H H is the number of
+heads. We average over heads and queries to obtain a marginal over keys: 𝐚 ¯ t ( l ) ​ ( j ) = 1 H ​ N ​ ∑ h = 1 H ∑ i = 1 N 𝐀 t ( l ) ​ ( h , i , j ) , \bar{\mathbf{a}}_{t}^{(l)}(j)=\frac{1}{HN}\sum_{h=1}^{H}\sum_{i=1}^{N}\mathbf{A}_{t}^{(l)}(h,i,j), (16) and define a normalized entropy h t , l = − 1 log ⁡ N ∑ j = 1 N 𝐚 ¯ t ( l ) ( j ) log 𝐚 ¯ t ( l ) ( j ) ∈ [ 0 , 1 ] . h_{t,l}=-\frac{1}{\log N}\sum_{j=1}^{N}\bar{\mathbf{a}}_{t}^{(l)}(j)\,\log\bar{\mathbf{a}}_{t}^{(l)}(j)\in[0,1]. (17) Low h t , l h_{t,l} means that most queries attend to a small subset of keys
+(high redundancy); high h t , l h_{t,l} indicates diffuse attention where aggressive
+sparsification is risky.
+[S3.E16] 𝐚 ¯ t ( l ) ​ ( j ) = 1 H ​ N ​ ∑ h = 1 H ∑ i = 1 N 𝐀 t ( l ) ​ ( h , i , j ) , \bar{\mathbf{a}}_{t}^{(l)}(j)=\frac{1}{HN}\sum_{h=1}^{H}\sum_{i=1}^{N}\mathbf{A}_{t}^{(l)}(h,i,j), (16)
+[S3.E17] h t , l = − 1 log ⁡ N ∑ j = 1 N 𝐚 ¯ t ( l ) ( j ) log 𝐚 ¯ t ( l ) ( j ) ∈ [ 0 , 1 ] . h_{t,l}=-\frac{1}{\log N}\sum_{j=1}^{N}\bar{\mathbf{a}}_{t}^{(l)}(j)\,\log\bar{\mathbf{a}}_{t}^{(l)}(j)\in[0,1]. (17)
+[S3.SS4.SSS0.Px2] Entropy-aware allocation of sparsity.
+[S3.SS4.SSS0.Px2.p1] We start from a hand-crafted per-step sparsity schedule { ρ ¯ t attn , ρ ¯ t token } t ∈ 𝒯 ′ \{\bar{\rho}^{\text{attn}}_{t},\bar{\rho}^{\text{token}}_{t}\}_{t\in\mathcal{T}^{\prime}} derived from the target compute budget (Sec. 4 ). The
+entropy-aware scheduler then redistributes this budget across layers. For each
+step t t , we convert entropy into a non-negative importance weight w t , l = ( 1 − h t , l ) γ , w_{t,l}=(1-h_{t,l})^{\gamma}, (18) where γ ≥ 1 \gamma\geq 1 controls how strongly low-entropy layers are favored.
+We normalize these weights over layers and obtain layer-wise sparsity ratios ρ t , l attn = clip ⁡ ( ρ min attn , ρ max attn , ρ ¯ t attn ⋅ w t , l 1 L ​ ∑ l ′ = 1 L w t , l ′ ) , \rho^{\text{attn}}_{t,l}=\mathrm{clip}\Big(\rho^{\text{attn}}_{\min},\rho^{\text{attn}}_{\max},\;\bar{\rho}^{\text{attn}}_{t}\cdot\frac{w_{t,l}}{\frac{1}{L}\sum_{l^{\prime}=1}^{L}w_{t,l^{\prime}}}\Big), (19) and analogously for token sparsity ρ t , l token \rho^{\text{token}}_{t,l} , which determines the token budget K t , l = ρ t , l token ​ N K_{t,l}=\rho^{\text{token}}_{t,l}N used by the merging module
+(Sec. 3.3 ). By design, the per-step average of ρ t , l attn \rho^{\text{attn}}_{t,l} (and of ρ t , l token \rho^{\text{token}}_{t,l} ) matches the
+base schedule ( ρ ¯ t attn , ρ ¯ t token ) (\bar{\rho}^{\text{attn}}_{t},\bar{\rho}^{\text{token}}_{t}) ,
+so the overall compute closely follows the prescribed budget while allocating
+stronger sparsity to low-entropy layers and preserving computation where
+entropy remains high.
+[S3.E18] w t , l = ( 1 − h t , l ) γ , w_{t,l}=(1-h_{t,l})^{\gamma}, (18)
+[S3.E19] ρ t , l attn = clip ⁡ ( ρ min attn , ρ max attn , ρ ¯ t attn ⋅ w t , l 1 L ​ ∑ l ′ = 1 L w t , l ′ ) , \rho^{\text{attn}}_{t,l}=\mathrm{clip}\Big(\rho^{\text{attn}}_{\min},\rho^{\text{attn}}_{\max},\;\bar{\rho}^{\text{attn}}_{t}\cdot\frac{w_{t,l}}{\frac{1}{L}\sum_{l^{\prime}=1}^{L}w_{t,l^{\prime}}}\Big), (19)
+[S3.SS4.SSS0.Px2.p2] In practice, this entropy-aware scheduler is parameter-free and introduces no
+additional learnable modules or loss terms: it simply replaces a fixed sparse
+pattern with a content- and timestep-adaptive sparsity allocation driven by
+attention entropy.
+[S3.SS5] 3.5 Training Objective and Optimization
+[S3.SS5.p1] USV trains a sparse student backbone f θ f_{\theta} and a dynamic policy π ϕ \pi_{\phi} within the FastVideo framework. The goal is to preserve the behavior of the teacher model under a target compute budget while allowing the policy to allocate sparsity across attention, tokens, and steps.
+[S3.SS5.SSS0.Px1] Distillation from the FastVideo Teacher.
+[S3.SS5.SSS0.Px1.p1] The sparse distillation pipeline from FastVideo is used, replacing the student generator with our sparsified model. We maintain a frozen teacher model f φ f_{\varphi} with full attention, and a trainable student G θ , ϕ G_{\theta,\phi} that incorporates VSA, token merging, and the entropy-aware policy. The student is updated by matching the trajectory distributions between the teacher and student, while the teacher’s frozen model is used to guide the student’s optimization.
+[S3.SS5.SSS0.Px2] Budget-Aware Sparsity and Regularization.
+[S3.SS5.SSS0.Px2.p1] The dynamic policy outputs sparsity ratios for each layer and timestep, which are used to compute a differentiable proxy for the total cost. A budget loss constrains this cost to a user-specified budget, encouraging the policy to adjust sparsity across attention, tokens, and steps. Regularization terms are applied to avoid early collapse and ensure stability across frames.
+[S3.SS5.SSS0.Px2.p2] The overall objective is a combination of distillation, budget loss, entropy regularization, and temporal consistency regularization.
+[S3.SS5.SSS0.Px2.p3] In practice, training proceeds in two stages: first, warming up the student with fixed sparsity, then enabling token sparsity and the policy to gradually optimize for the budget while maintaining the teacher’s behavior. During inference, only the sparse student and policy are used.
+[S4] 4 Experiments
+[S4.SS1] 4.1 Experimental setup
+[S4.T1] Method Sparsity Steps VBench Scores ↑ \uparrow Speedup ↑ \uparrow Total Quality Semantic E2E DiT Wan2.1 (dense) 0 50 78.8 83.5 60.2 1.0 × \times 1.0 × \times FastWan (baseline) 0.80 3 80.8 84.5 66.2 20.3 × \times 73.0 × \times USV (ours) 0.95 3 80.7 84.8 64.1 22.7 × \times 83.3 × \times Table 1: Comparison with baselines on Wan2.1-1.3B evaluated at 480p resolution with 81-frame sequences ( ≈ \approx 131K spatio-temporal tokens per sample). USV delivers over 20 × \times end-to-end and 80 × \times denoising acceleration while maintaining comparable or slightly better VBench Total and Quality scores. Notably, USV sustains strong Semantic alignment despite its significantly higher sparsity,demonstrating the effectiveness of unified sparsification under extreme efficiency.
+[S4.F4] Figure 4 : Qualitative comparison among Wan, FastWan, and our USV. Each row corresponds to a method and each column shows consecutive frames of the same prompt
+(480p, 81 frames; examples from two scenes).
+The dense Wan baseline produces stable but relatively softer textures.
+FastWan reduces runtime but exhibits mild temporal flicker and occasional blur due to static sparsity.
+In contrast, USV maintains sharper details and smoother motion across time by
+dynamically allocating computation along layers and timesteps.
+The visual trends align with the quantitative results in Table 1 ,
+showing that unified sparsification substantially accelerates video diffusion without compromising perceptual fidelity.
+[S4.SS1.SSS0.Px1] Dataset.
+[S4.SS1.SSS0.Px1.p1] We conduct all training and evaluation experiments on the Vchitect-T2V-Dataverse dataset [ 4 ] . This comprehensive benchmark contains a diverse collection of text-video pairs, encompassing a wide variety of scenes, camera motions, and dynamic interactions. For a fair and consistent evaluation, we use the validation split and evaluate all models on an identical set of prompts sampled from the dataset.
+[S4.SS1.SSS0.Px2] Baselines.
+[S4.SS1.SSS0.Px2.p1] We compare USV against two baselines: (i) the original dense Wan2.1 model with full global attention and the default long-step sampler, and (ii) the FastWan model [ 15 ] , which combines Video Sparse Attention (VSA) [ 25 ] with a few-step DMD2-based sampler [ 22 ] .
+[S4.SS1.SSS0.Px3] Metrics.
+[S4.SS1.SSS0.Px3.p1] We evaluate all methods mainly from two aspects: inference efficiency and visual quality.
+For efficiency, we mesure the wall-clock latency on a single NVIDIA H20 GPU. Specifically, we report (i) the end-to-end generation time per video and (ii) the total DiT denoising
+time. The speedup ratio over the dense Wan baseline is reported for both metrics.
+For visual quality, we adopt VBench-1.0 [ 7 ] and report
+its aggregated Total , Quality , and Semantic scores,
+which provide comprehensive metrics across temporal consistency, image quality,
+and text–video alignment.
+[S4.SS1.SSS0.Px4] Implementation details.
+[S4.SS1.SSS0.Px4.p1] Our implementation is built upon the FastVideo codebase and follows its training recipe unless otherwise specified. We employ the Wan2.1-1.3B backbone and initialize USV from the pre-trained Wan2.1 model. We use AdamW optimizer with cosine learning-rate decay and warm-up, and maintain the same global batch size, number of optimization steps, and total inference FLOPs budget as the FastWan baseline to ensure fair comparison. All experiments are conducted on NVIDIA H20 GPUs.
+[S4.SS2] 4.2 Comparison with baselines
+[S4.SS2.SSS0.Px1] Quantitative Results.
+[S4.SS2.SSS0.Px1.p1] Table 1 compares our USV with the dense Wan2.1 model and the accelerated FastWan baseline on 480p, 81-frame videos ( ∼ 131 \sim 131 K tokens per sample).
+USV achieves a remarkable 22.7 × \times end-to-end and 83.3 × \times denoising acceleration over the full-attention Wan model,
+while maintaining nearly identical VBench quality.
+Compared to FastWan—which already combines sparse attention (VSA) and step distillation (DMD2)—USV further improves efficiency and fidelity through unified sparsification.
+The additional token merging and dynamic sparsity policy yield an extra 12–15% speedup without quality degradation.
+These results confirm that jointly coordinating sparsity across attention, tokens, and sampling steps enables super-additive efficiency gains beyond isolated acceleration strategies.
+[S4.SS2.SSS0.Px2] Qualitative Results.
+[S4.SS2.SSS0.Px2.p1] Figure 4 compares Wan, FastWan, and the proposed USV on two prompts, with four consecutive frames shown per method.
+The dense Wan baseline is visually stable but produces softer textures.
+FastWan, which adopts static sparsity, accelerates inference but introduces mild temporal flicker and occasional blurring.
+Benefiting from entropy-aware dynamic allocation, USV preserves sharp details and temporal coherence across frames,
+consistent with the speed-quality trade-off in Table 1 .
+These results indicate that unified and dynamic sparsification is crucial for maintaining perceptual fidelity under extreme efficiency.
+[S4.SS3] 4.3 Ablation studies
+[S4.T2] Method Sparsification Dimensions VBench Scores ↑ \uparrow Speedup ↑ \uparrow Attn Steps Tokens Total Quality Semantic E2E DiT Wan2.1 (dense) ✗ ✗ ✗ 78.8 83.5 60.2 1.0 × \times 1.0 × \times + VSA only ✓ ✗ ✗ 79.0 83.2 60.8 1.7 × \times 4.3 × \times + DMD only ✗ ✓ ✗ 79.9 84.8 60.3 18.2 × \times 36.1 × \times FastWan (VSA + DMD) ✓ ✓ ✗ 80.8 84.5 66.2 20.3 × \times 73.0 × \times + merge + DMD ✗ ✓ ✓ 77.1 80.8 62.2 20.2 × \times 42.7 × \times USV (ours) ✓ ✓ ✓ 80.7 84.8 64.1 22.7 × \times 83.3 × \times Table 2: Ablation on sparsification dimensions for Wan2.1-1.3B at 480p.
+We progressively enable sparsity along attention, sampling, and token dimensions.
+Starting from the dense Wan baseline, individual sparsification strategies
+(VSA for attention, DMD for sampling, and token merging for spatio-temporal redundancy reduction)
+each bring partial acceleration and quality variations.
+When jointly applied, our unified USV model (✓ in all columns) achieves the best trade-off,
+achieving a 22.7 × \times end-to-end and 83.3 × \times denoising speedup
+while maintaining high VBench Total , Quality , and Semantic scores.
+[S4.SS3.SSS0.Px1] Effect of multi-dimensional sparsification.
+[S4.SS3.SSS0.Px1.p1] Table 2 analyzes how different sparsification dimensions contribute to efficiency and generation quality.
+Starting from the dense Wan2.1 baseline (✗ in all dimensions), applying sparse attention (VSA) alone moderately improves speed ( 1.7 × 1.7\times E2E) and slightly stabilizes visual quality, showing that redundancy in attention maps can be reduced without degradation.
+Step distillation (DMD) alone provides the dominant acceleration ( 18.2 × 18.2\times E2E, 36.1 × 36.1\times DiT), confirming that shortening the denoising trajectory is highly effective.
+When both are enabled, FastWan (✓ in Attn and Steps) achieves a balanced performance with the best Total and Semantic scores.
+Introducing token merging without attention sparsity ( +merge+DMD ) yields faster inference but suffers noticeable quality loss, suggesting that uncoordinated sparsity may disrupt information flow.
+Finally, our full USV model (✓ in all three) combines all dimensions synergistically, delivering the highest overall efficiency ( 22.7 × \times E2E, 83.3 × \times DiT) while maintaining strong perceptual and semantic consistency.
+[S4.F5] Figure 5 : Effect of dynamic sparsification policy. We compare our learned dynamic sparsification schedule (top) with a reversed static variant (bottom),
+under the same sparsity and compute budget.
+The reversed policy, which allocates high sparsity to later timesteps, collapses into severe temporal flickering
+and texture corruption, while our dynamic policy maintains stable structure and fine details across frames.
+This highlights that adaptively allocating sparsity over timesteps is crucial for robust video diffusion.
+[S4.SS3.SSS0.Px2] Dynamic sparsification policy.
+[S4.SS3.SSS0.Px2.p1] To investigate the role of dynamic sparsity allocation, we visualize in Figure 5 the outputs generated by our learned dynamic policy and a reversed static counterpart,
+both trained with identical sparsity ratios and budgets.
+The reversed schedule, which assigns higher sparsity to late denoising steps,
+causes catastrophic degradation and temporal instability, producing inconsistent or fragmented structures.
+In contrast, our entropy-aware dynamic policy adaptively adjusts sparsity per step and per layer,
+preserving texture fidelity and motion continuity throughout the denoising process.
+These results demonstrate that static or inverted sparsity fails to generalize across time,
+and that the learned dynamic scheduling is essential for maintaining stability under extreme acceleration.
+[S4.SS3.SSS0.Px3] Scaling with sequence length.
+[S4.SS3.SSS0.Px3.p1] Figure 6 reports speedups against the dense Wan baseline across
+increasing token sequence lengths (99k, 131k, 193k; log-scale y y -axis).
+Our USV improves both end-to-end time ( 20 × \times → \rightarrow 23 × \times → \rightarrow 32 × \times )
+and DiT denoising time ( 65 × \times → \rightarrow 83 × \times → \rightarrow 96 × \times )
+as the sequence grows, indicating that unified sparsification benefits more from larger spatio-temporal contexts.
+By contrast, the dense baseline remains at 1 × \times .
+These results corroborate our design: attention and token sparsity reduce the dominant quadratic/linear
+costs in long sequences, while step sparsity further amplifies the end-to-end gains.
+[S4.F6] Figure 6 : Speedup vs. sequence length on a log-scale axis. For each sequence length ( 99k , 131k , 193k tokens), we plot three bars:
+the dense Wan baseline (normalized to 1 × \times ), and our USV speedups for end-to-end generation (E2E) and DiT denoising (DiT). USV delivers consistent and substantial acceleration, with E2E speedups of 20 × \times , 23 × \times , and 32 × \times . Even more significant gains are observed in the denoising stage, reaching 65 × \times , 83 × \times , and 96 × \times as the sequence length increases.
+The monotonic increase in speedup with longer sequences highlights the scalability of our sparsification,
+whereas the dense baseline remains fixed at 1 × \times .
+[S5] 5 Conclusion
+[S5.p1] In this paper, we presented USV, a unified framework for multi-dimensional sparsification in video diffusion models. By addressing the key dimensions of attention, token, and sampling sparsity, USV effectively accelerates the denoising process while maintaining high-quality outputs. Our extensive experiments demonstrate the effectiveness of USV in achieving a favorable trade-off between computational efficiency and visual fidelity. Future work will explore further optimizations and potential applications of USV in other generative tasks.
+[bib] References

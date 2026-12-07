@@ -1,0 +1,413 @@
+1: CTkvr: Efficient KV Cache Retrieval for Long-Context LLMs via Centroid-then-Token Indexing Skip to main content
+2: Report GitHub Issue
+3: × Title:
+4: Content selection saved. Describe the issue below:
+5: Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+6: Abstract.
+7: 1 Introduction
+8: 2 Observations and Insights
+9: 3 Centroid-then-Token KV Retrieval
+10: 3.1 qcIVF and KV Retrieval Algorithm
+11: 3.1.1 qcIVF Construction
+12: 3.1.2 KV Retrieval
+13: 3.1.3 Dynamic Centroid Update
+14: 3.2 System-wide Optimization
+15: 4 Experiments
+16: 4.1 Accuracy Evaluation
+17: 4.1.1 Setup
+18: 4.1.2 Baseline
+19: 4.1.3 Analysis on RULER
+20: 4.1.4 Analysis on LongBench
+21: 4.1.5 Analysis on Needle-in-a-Haystack
+22: 4.1.6 Scaling up to Extremely Long-Context Inference
+23: 4.1.7 Integration with Efficient Prefilling Methods
+24: 4.2 System Efficiency Evaluation
+25: 4.2.1 Setup
+26: 4.2.2 Baseline
+27: 4.2.3 End to End Efficiency Analysis
+28: 4.2.4 Index Construction Efficiency Analysis
+29: 4.3 Parameter and Component Study
+30: 4.3.1 Parameter Study
+31: 4.3.2 Component Study
+32: 5 Related Work
+33: 6 Conclusion
+34: References
+35: A Formal Proof of Obs.
+36: B Additional Comparative analysis with CTkvr and other methods
+37: B.1 Comparison of MagicPIG and CTkvr within same sparsity ratio
+38: B.2 Comprehensive Throughput and Accuracy comparison of CTkvr and MagicPIG under varying parameter settings
+39: B.3 Comparison of CTkvr and RetrievalAttention
+40: B.4 Comparison of CTkvr and SqueezedAttention
+41: B.4.1 Inaccuracy for not considering key magnitudes
+42: B.4.2 Prefilling inefficiency for slow KMeans
+43: C Additional Parameter and Component Experiments on CTkvr
+44: C.1 Model Architecture
+45: C.2 Deduplication Coefficient α\alpha under Different ρ\rho, CC and C′C^{\prime} Values
+46: C.3 Additional Result on Needle-in-a-haystack
+47: C.4 Full Score Results on LongBench
+48: C.5 Computational Cost and Accuracy Tradeoff in CTkvr
+49: License: arXiv.org perpetual non-exclusive license arXiv:2512.15550v1 [cs.CL] 17 Dec 2025
+50: CTkvr: Efficient KV Cache Retrieval for Long-Context LLMs via Centroid-then-Token Indexing
+51: DOI: XXXXXXX.XXXXXXXConference: Make sure to enter the correct conference title from your rights confirmation email; June 03–05, 2018; Woodstock, NYISBN: 978-1-4503-XXXX-X/2018/06CCS: Computing methodologies Natural language processing Kuan Lu Affiliation: Zhejiang University, China , Shuhang Lin Affiliation: Rutgers University, USA , Sai Wu Affiliation: Zhejiang University, China , Yichen Yao Affiliation: INFLY Tech, China , Junhan Yang Affiliation: INFLY Tech, China , Huan Li Affiliation: Zhejiang University, China , Wei Chu Affiliation: INFLY Tech, China , Xu Yinghui Affiliation: INFLY Tech, China , Yuan Qi Affiliation: INFLY Tech, China and Gang Chen Affiliation: Zhejiang University, China Received 5 June 2009
+52: Abstract.
+53: Large language models (LLMs) are increasingly applied in long-context scenarios such as multi-turn conversations. However, long contexts pose significant challenges for inference efficiency, including high memory overhead from Key-Value (KV) cache and increased latency due to excessive memory accesses. Recent methods for dynamic KV selection struggle with trade-offs: block-level indexing degrades accuracy by retrieving irrelevant KV entries, while token-level indexing incurs high latency from inefficient retrieval mechanisms. In this paper, we propose CTkvr, a novel centroid-then-token KV retrieval scheme that addresses these limitations. CTkvr leverages a key observation: query vectors adjacent in position exhibit high similarity after Rotary Position Embedding (RoPE) and share most of their top-kk KV cache entries. Based on this insight, CTkvr employs a two-stage retrieval strategy: lightweight centroids are precomputed during prefilling for centroid-grained indexing, followed by token-level refinement for precise KV retrieval. This approach balances retrieval efficiency and accuracy. To further enhance performance, we implement an optimized system for indexing construction and search using CPU-GPU co-execution. Experimentally, CTkvr achieves superior performance across multiple benchmarks with less than 1% accuracy degradation. Meanwhile, CTkvr delivers 3×3\times and 4×4\times throughput speedups on Llama-3-8B and Yi-9B at 96K context length across diverse GPU hardware.
+54: Keywords:
+55: Inference Acceleration, Sparse Attention
+56: 1. Introduction
+57: Large language models (LLMs) with long context windows, such as GPT (OpenAI et al., 2024), Llama (Grattafiori et al., 2024), and Gemini (Team et al., 2024), have showcased remarkable scalability of handling contexts of up to 1M tokens. This capability empowers LLMs to tackle complex tasks like multi-document question answering (QA) and information retrieval (Bai et al., 2024a), advancing applications such as chatbots (Dam et al., 2024) and search engines (Xiong et al., 2024). Despite their potential, efficiently serving long-context LLMs poses significant challenges, particularly with the management of the Key-Value (KV) cache — which stores intermediate Keys and Values activations to avoid re-computation. Since generating each token requires accessing each KV pair, most methods store full KV cache on the GPU to minimize latency. However, this storage budget scales linearly with the sequence length. Consequently, in long-context scenarios, as the batch size grows, the GPU’s VRAM is rapidly consumed, creating a bottleneck that restricts throughput.
+58: Figure 1. Illustration of KV cache compression methods and their comparison based on accuracy drop and throughput.
+59: To tackle this issue, recent methods such as KV cache eviction and sparse attention with block- or token-level indexing have been extensively studied (see Figure 1(b)-(d)). However, these methods face several limitations to varying degrees: (i) reduced accuracy compared to using the full KV cache (Figure 1(a)), (ii) significant latency overhead in decoding and prefilling. KV cache eviction methods (Zhang et al., 2024; Li et al., 2024b) reduce memory usage by discarding KV pairs based on specific policies demonstrated in Figure 1(b). While effective in reducing memory use, this method results in information loss, leading to accuracy decline, particularly in tasks requiring long outputs (Bai et al., 2024b) or multi-turn conversations (Munkhdalai et al., 2024). Sparse attention methods (Hooper et al., 2024; Xiao et al., 2024) reduce GPU memory footprint by offloading most KV caches to CPU and dynamically loading to the GPU the KV entries related to the current token for attention computation. They can be further divided according to their indexing granularity: Block-level indexing (Sun et al., 2024; Tang et al., 2024) summarizes cached Keys into block-level vectors during prefilling and retrieves blocks11 1 Each Key block, which typically consists of 8 or 16 Key vectors (Sun et al., 2024), is stored contiguously in memory. based on similarity during decoding shown in Figure 1(c). While efficient, this can introduce irrelevant KV entries within blocks, reducing accuracy. Token-level indexing (Liu et al., 2024; Wu et al., 2024) dynamically retrieves top-kk similar KV entries using methods like Approximate Nearest Neighbor (ANN) in Figure 1(d). Although this achieves higher accuracy, it imposes significant computational overhead, with latency increasing by up to 3×3\times during prefilling and 5×5\times during decoding (Liu et al., 2024). Pre-built ANN indexes also struggle in scenarios with long outputs or multi-turn conversations, further impairing performance.
+60: In summary, existing KV compression methods continue to face trade-offs in accuracy, efficiency, and scalability for long-context scenarios. To address these limitations, an effective LLM serving system should: (1) maintain accuracy close to that of the full KV cache, (2) minimize prefilling and decoding latency, and (3) reduce GPU memory usage. Achieving these goals is crucial, as emphasized in prior research (Sun et al., 2024; Chen et al., 2024b).
+61: Fortunately, we observe that, after applying Rotary Position Embedding (RoPE (Su et al., 2023)) in attention computations, query vectors adjacent in positions tend to exhibit high similarity and frequently share most of their top-kk KV entries (see Section 2). Given this, we propose Centroid-then-Token KV Retrieval (CTkvr), a novel method that constructs a lightweight query-centroid Inverted File (qcIVF) during prefilling for efficient LLM decoding. qcIVF is computationally efficient to build and search, supporting massive centroids for higher accuracy (Douze et al., 2024). Furthermore, inspired by He and Zhai (2024), we offload partial KV cache computation and retrieval to the CPU, allowing for larger batch sizes by utilizing DRAM. To further maximize throughput, our optimization incorporates custom CUDA kernels and utilizes CUDA multi-streaming techniques. Our contributions are summarized as follows.
+62: •
+63: Efficient and Effective Query-Centric Retrieval Algorithm (Section 3.1): We propose CTkvr, a method designed for efficiently retrieving top-kk Keys from the full Key cache based on a centroid-then-token indexing. CTkvr performs a two-stage indexing process: (1) Query-centroid Indexing that groups query vectors into centroids and gathers corresponding Keys for a coarse-grained search; and (2) Fine-grained Token-Level Indexing that refines the search by retrieving the concrete top-kk results with high accuracy. This hierarchical indexing ensures both computational efficiency and retrieval effectiveness.
+64: •
+65: System Designs for Scalability and Efficiency (Section 3.2): We optimize system performance by (1) offloading partial KV cache attention computation to the CPU, enabling larger batch sizes and longer contexts by leveraging DRAM and (2) accelerating the overall process via custom CUDA kernels and CUDA multi-streaming techniques, enabling overlap between GPU and CPU computations to maximize throughput.
+66: •
+67: Empirical Validation of Accuracy and Efficiency (Section 4): CTkvr achieves superior accuracy across multiple well-recognized benchmarks, with less than 1% accuracy degradation. More importantly, CTkvr delivers 3×\times and 4×\times throughput speedups on LLMs like Llama-3-8B and Yi-9B across various GPU specifications with 96K context lengths.
+68: 2. Observations and Insights
+69: We present insights into long-context LLM behavior that form the foundation of CTkvr’s design.
+70: Figure 2. Analysis of query vector similarity: (a) Query distance proximity correlates positively with cosine similarity, with consistent trends across datasets. (b) The overlap of top-kk retrieved Keys is approximately positively correlated with query cosine similarity.
+71: Obs. 1 (Positionally Adjacent Queries are Highly Similar after RoPE).
+72: As shown in Figure 2(a), we tested the cosine similarity of query vectors at varying position distances across datasets in Ruler (Hsieh et al., 2024), a long-context benchmark with 13 datasets spanning retrieval, QA, multi-hop tracking, and aggregation tasks. The results reveal a striking pattern: positionally close query vectors exhibit high similarity. For instance, even at a position distance within 1K, the cosine similarity consistently exceeds 0.8 in most datasets.
+73: Obs. 2 (Similar Vectors Retrieve Overlapping Top-kk Keys).
+74: Formally, for two vectors Q,Q′∈ℝdQ,Q^{\prime}\in\mathbb{R}^{d} and a search space {Ki}i=1N\{K_{i}\}_{i=1}^{N}, if their cosine similarity satisfies cos⁡(Q,Q′)>ε\operatorname{cos}(Q,Q^{\prime})>\varepsilon, their top-kk retrieval sets SS and S′S^{\prime} exhibit significant overlap, i.e., |S∩S′|/|S|>p{|S\cap S^{\prime}|}/{|S|}>p22 2 A formal proof has been provided in Appendix A. Wu et al. (2024) reach a similar conclusion, which is a specialized case of the lemma here, using a different proof methodology.. Experimentally, we randomly sampled query vector pairs from different positions in two representative RULER datasets. For each pair, we compute their cosine similarity and the overlap ratio of the top-5K Keys recalled by the Q​KTQK^{T} score. These results are then used to create a scatter plot, with a fitted trend line to indicate the relationship. As shown in Figure 2(b), there is a clear positive correlation between query similarity and the overlap of their retrieved Keys. This indicates that queries with similar embeddings tend to access highly similar Key sets, reducing the need to search the entire Key space for each query.
+75: Insight 1.
+76: The inefficiency of current ANN-based methods (Liu et al., 2024) in index construction and vector retrieval stems from their need to model the full query-Key mapping across long contexts, much of which is redundant for decoding. Obs. 2 reveals that accurately retrieving the top-kk Keys for a query can be achieved by limiting the search to Keys associated with queries similar to the current query. Obs. 1 provides a lightweight mechanism to identify similar queries efficiently, as positional proximity correlates strongly with query similarity.
+77: Figure 3. The main components of CTkvr, the pseudocode of (a) and (b)(c)(d) are separately provided in Algorithm 1 and Algorithm 2.
+78: 3. Centroid-then-Token KV Retrieval
+79: Section 2 highlights the potential of modeling partial query-Key mappings to accelerate ANN search. Building on this, Section 3.1 outlines the query-centroid Inverted File (qcIVF) construction and the top-kk retrieval algorithm, while Section 3.2 introduces a CPU-GPU co-design with CUDA optimizations for efficient LLM decoding.
+80: 3.1. qcIVF and KV Retrieval Algorithm
+81: 3.1.1. qcIVF Construction
+82: During the prefilling procedure as shown in Figure 3(a) and Algorithm 1, we extract the last CC query vectors from the long context as the query centroids (Algorithm 1), leveraging Obs. 1 showing that positionally adjacent queries have similar top-kk Keys. For each centroid, we compute attention scores on the full Key cache to find the top-ρ\rho most similar Keys (Algorithm 1–Algorithm 1) for each KV head instead of query head33 3 Most LLMs support Grouped-Query Attention (GQA) that reduces computation and memory by grouping hh query heads into gg groups that share Key-Value heads (Ainslie et al., 2023) (called KV head in this paper). CTkvr leverages this by modeling gg for qcIVF (Algorithm 1–Algorithm 2 in Algorithm 1), further reducing its storage overhead. Formally, given input X∈ℝb×h×s×dX\in\mathbb{R}^{b\times h\times s\times d}, the output Y∈ℝb×g×s×dY\in\mathbb{R}^{b\times g\times s\times d} is computed as: 𝐘[:,i,:,:]=max(𝐗[:,,hi:hi+1,,:,:]),i=0,1,…,g−1,hi=i⋅hg\mathbf{Y}[:,i,:,:]=\max\left(\mathbf{X}[:,,h_{i}:h_{i+1},,:,:]\right),\quad i=0,1,\dots,g{-}1,\quad h_{i}=i\cdot\frac{h}{g}, storing the results as the query-centroid Inverted File index qcIVF (Algorithm 1). Using this index, most of the KV cache44 4 Following prior works, we define the batch size, sequence length, and head dimension of Key and Value as bb, ss, and dd. can be offloaded to the CPU, retaining only the initial and local KV cache on the GPU, as in StreamingLLM (Xiao et al., 2023) (Algorithm 1–Algorithm 1). For a 128K-length text, this approach reduces GPU storage to just 5% of the original KV cache size. Meanwhile, this approach offers a significant speed advantage over ANN-based indexing with the negligible memory overhead in qcIVF55 5 For b,g,C,ρ=1,4,512,2560b,g,C,\rho=1,4,512,2560, the memory overhead of qcIVF is 1×g×C×ρ×4​(s​i​z​e​o​f​(i​n​t​32))=20​M​B1\times g\times C\times\rho\times 4(sizeof(int32))=20MB..
+83: Algorithm 1 qcIVF Construction at Prefilling
+84: Input: K,V∈ℝb×g×s×dK,V\in\mathbb{R}^{b\times g\times s\times d}, Q∈ℝb×h×s×dQ\in\mathbb{R}^{b\times h\times s\times d}, number of query centroids CC, number of recall per query ρ\rho, reserved initial and local KV cache lengths LinitL^{\text{init}} and LlocalL^{\text{local}}, respectively. ∙\bullet (a) Query-centroid IVF Construction ⊳\triangleright Select the last CC query vectors as the centroids 1 Q(c)←Q[:,:,−C:,:]Q^{(c)}\leftarrow Q[:,:,-C:,:] ⊳\triangleright Attention score between query centroids and Keys 2 𝒜q∈ℝb×(h/g×g)×C×s←Softmax⁡(Q(c)⋅K)\mathcal{A}_{q}\in\mathbb{R}^{b\times(h/g\times g)\times C\times s}\leftarrow\operatorname{Softmax}(Q^{(c)}\cdot K) ⊳\triangleright Compute maximum score within each GQA group 3 𝒜k​v∈ℝb×g×C×s←maxkv−group⁡(𝒜q)\mathcal{A}_{kv}\in\mathbb{R}^{b\times g\times C\times s}\leftarrow\operatorname{max_{kv-group}}(\mathcal{A}_{q}) ⊳\triangleright Select top-ρ\rho Key vectors for each query centroid’s each KV head 4 qcIVF∈ℝb×g×C×ρ←𝒜k​v.top⁡(ρ)\textsc{qcIVF}{}\in\mathbb{R}^{b\times g\times C\times\rho}\leftarrow\mathcal{A}_{kv}.\operatorname{top}(\rho) ⊳\triangleright Offload initial and local portions of KV cache to CPU 5 KCPU,VCPU←TruncLocalInit⁡(K,V,Linit,Llocal)K^{\text{CPU}},V^{\text{CPU}}\leftarrow\operatorname{TruncLocalInit}(K,V,L^{\text{init}},L^{\text{local}}) 6 KGPU,VGPU←GetLocalInit⁡(K,V,Linit,Llocal)K^{\text{GPU}},V^{\text{GPU}}\leftarrow\operatorname{GetLocalInit}(K,V,L^{\text{init}},L^{\text{local}})
+85: 3.1.2. KV Retrieval
+86: The retrieval incurred at decoding has two stages (see Algorithm 2): Recall and Rerank. In the Recall stage (Figure 3(b)), we compute the cosine similarity between the query QQ and all query centroids in Q(c)Q^{(c)} (Algorithm 2–Algorithm 2), selecting the top-C′C^{\prime} centroids per KV head (Algorithm 2). The corresponding Key indices are deduplicated and gathered to produce recall Keys KRecallK^{\text{Recall}} (Algorithm 2). In the Rerank stage (Figure 3(c)), attention scores are computed for the recalled Keys, and the top-ρ′\rho^{\prime} Key IDs with the highest scores are selected as IRerankI^{\text{Rerank}} (Algorithm 2–Algorithm 2). This avoids full attention computation over all recalled Keys.
+87: Attention computation involves three parts: QK, Softmax and WV. For Recall and Rerank, with Key lengths LRecall=ρ⋅C′⋅αL^{\text{Recall}}=\rho\cdot C^{\prime}\cdot\alpha 66 6 Here, α\alpha refers the deduplication coefficient and typically equals 0.5 or less in practice. For detailed results, see Appendix C.2 for α\alpha ranges under different ρ\rho, CC and C′C^{\prime}. and LRerank=ρ′L^{\text{Rerank}}=\rho^{\prime}, full attention on recalled KV cache has a complexity of 𝒪⁡(LRecall⋅1⋅d)+𝒪⁡(LRecall⋅1)+𝒪⁡(LRecall⋅1⋅d)=𝒪⁡(2⋅LRecall⋅d)\mathcal{O}(L^{\text{Recall}}\cdot 1\cdot d)+\mathcal{O}(L^{\text{Recall}}\cdot 1)+\mathcal{O}(L^{\text{Recall}}\cdot 1\cdot d)=\mathcal{O}(2\cdot L^{\text{Recall}}\cdot d). In contrast, CTkvr reduces this to 𝒪⁡(LRecall⋅d)\mathcal{O}(L^{\text{Recall}}\cdot d) for rerank QK computation and 𝒪⁡(2⋅LRerank⋅d)\mathcal{O}(2\cdot L^{\text{Rerank}}\cdot d) for final attention, achieving an acceleration factor of LRecall+2⋅LRerank2⋅LRecall\frac{L^{\text{Recall}}+2\cdot L^{\text{Rerank}}}{2\cdot L^{\text{Recall}}}. For example, for LRecall=10​KL^{\text{Recall}}=10\text{K} and LRerank=1​KL^{\text{Rerank}}=1\text{K} typically, rerank reduces end-to-end token generation time by approximately 40%.
+88: Algorithm 2 KV Retrieval at Decoding
+89: Input: qcIVF∈ℝb×g×C×ρ\textsc{qcIVF}{}\in\mathbb{R}^{b\times g\times C\times\rho}, Q∈ℝb×h×1×dQ\in\mathbb{R}^{b\times h\times 1\times d}, number of retrieved centroids C′C^{\prime}, number of retrieved Keys per query (sparsity budget) ρ′\rho^{\prime}. ∙\bullet (b) Q​2​Q(c)Q2Q^{(c)} Recall Procedure ⊳\triangleright Compute cosine similarity to each query centroid 1 𝐶𝑜𝑠q∈ℝb×(h/g×g)×C×1←cos⁡(Q(c),Q)\mathit{Cos}_{q}\in\mathbb{R}^{b\times(h/g\times g)\times C\times 1}\leftarrow\operatorname{cos}(Q^{(c)},Q) 2 𝐶𝑜𝑠k​v∈ℝb×g×C←maxkv-group⁡(𝐶𝑜𝑠q)\mathit{Cos}_{kv}\in\mathbb{R}^{b\times g\times C}\leftarrow\operatorname{max_{\text{kv-group}}}(\mathit{Cos}_{q}) ⊳\triangleright Select top-C′C^{\prime} query centroid IDs for each KV head 3 IQ∈ℝb×g×C′←𝐶𝑜𝑠k​v.top⁡(C′)I^{Q}\in\mathbb{R}^{b\times g\times C^{\prime}}\leftarrow\mathit{Cos}_{kv}.\operatorname{top}(C^{\prime}) ⊳\triangleright Gather and dedup Keys of chosen query centroid 4 KRecall←Gather⁡(KCPU,DedupIdx⁡(qcIVF,IQ))K^{\text{Recall}}\leftarrow\operatorname{Gather}(K^{\text{CPU}},\operatorname{DedupIdx}(\textsc{qcIVF}{},I^{Q})) ∙\bullet (c) Q​2​KQ2K Rerank Procedure ⊳\triangleright Use attention score to rerank the Keys to get top-ρ′\rho^{\prime} Key IDs for each KV head 5 𝒜k​v′←maxkv-group⁡(Softmax⁡(Q⋅KRecall))\mathcal{A}^{\prime}_{kv}\leftarrow\operatorname{max}_{\text{kv-group}}(\operatorname{Softmax}(Q\cdot K^{\text{Recall}})) 6 IRerank∈ℝb×g×ρ′←𝒜k​v′.top⁡(ρ′)I^{\text{Rerank}}\in\mathbb{R}^{b\times g\times\rho^{\prime}}\leftarrow\mathcal{A}^{\prime}_{kv}.\operatorname{top}(\rho^{\prime}) 7 Ksparse←Gather⁡(KCPU,IRerank)K^{\text{sparse}}\leftarrow\operatorname{Gather}(K^{\text{CPU}},I^{\text{Rerank}}) 8 Vsparse←Gather⁡(VCPU,IRerank)V^{\text{sparse}}\leftarrow\operatorname{Gather}(V^{\text{CPU}},I^{\text{Rerank}}) ∙\bullet Attention Computation 9 OCPU←Attn⁡(Q,Ksparse,Vsparse)O^{\text{CPU}}\leftarrow\operatorname{Attn}(Q,K^{\text{sparse}},V^{\text{sparse}}) 10 OGPU←Attn⁡(Q,KGPU,VGPU)O^{\text{GPU}}\leftarrow\operatorname{Attn}(Q,K^{\text{GPU}},V^{\text{GPU}}) 11 O←Merge⁡(OCPU,OGPU)O\leftarrow\operatorname{Merge}(O^{\text{CPU}},O^{\text{GPU}}) ∙\bullet (d) Dynamic Centroid Update ⊳\triangleright Asynchronous computed after (c) and could be fully overlapped with attention computation 12 qcIVF.FIFO(𝒜k​v′.top(ρ))\textsc{qcIVF}{}.\operatorname{FIFO}(\mathcal{A}^{\prime}_{kv}.\operatorname{top}(\rho))
+90: 3.1.3. Dynamic Centroid Update
+91: In tasks involving multi-turn conversations or generating long outputs, the similarity between the current query and the queries in qcIVF gradually decreases as the positional distance grows, leading to less accurate retrieval of KRecallK^{\text{Recall}} (Algorithm 2). To address this, CTkvr introduces an asynchronous procedure (Algorithm 2), starting after Q​2​KQ2K Rerank step, to dynamically update qcIVF. This is achieved by adding the most relevant query-Key mappings identified through Recall and Rerank in each iteration (Algorithm 2). Notably, the time required for centroid update is fully overlapped with the attention computation, ensuring no additional latency. qcIVF is managed using a first-in-first-out (FIFO) queue, which removes the oldest query-Key mappings to accommodate new ones, ensuring relevance to the current query.
+92: 3.2. System-wide Optimization
+93: Figure 4. CTkvr optimizes long-context decoding throughput by offloading most of the KV cache to the CPU during prefilling and enabling GPU-CPU co-execution for efficient attention computation.
+94: The KV cache size remains a critical bottleneck in long-context LLM decoding, especially when GPU VRAM is limited. However, advances in CPU FLOPs, bandwidth, and sparse attention mechanisms have made CPU-GPU co-execution for attention computation both feasible and efficient.
+95: As illustrated in Figure 4, CTkvr introduces a novel system-wide optimization strategy. During prefilling, the KV cache is split into two disjoint sets: a static GPU-resident cache containing initial and local tokens, and a larger portion offloaded to the CPU. The GPU-resident cache adopts a static storage pattern (Xiao et al., 2023), while leaving room for integration with more complex patterns (Li et al., 2024b) and (Jiang et al., 2024).
+96: During decoding, CTkvr performs Q​2​Q(c)Q2Q^{(c)} recall (Figure 3(b)) on GPU and Q​2​KQ2K Rerank (Figure 3(c)) on CPU to identify the relevant tokens residing on CPU. Static and sparse portions of attention are computed on GPU and CPU, respectively, and results are merged to produce the final output. To further accelerate decoding, CTkvr includes a carefully optimized custom CUDA kernel (∼\sim200 LoC C++) designed specifically for efficient index deduplication and token retrieval (Algorithm 2 in Algorithm 2) and utilizes CUDA multistreaming to overlap GPU and CPU attention computations, fully utilizing hardware resources to maximize throughput.
+97: 4. Experiments
+98: In this section, we showcase the effectiveness and efficiency of CTkvr, specifically,
+99: •
+100: CTkvr maintains nearly full KV accuracy with less than 1% degradation across moderate to long context tasks (Section 4.1).
+101: •
+102: CTkvr provides exceptional system performance, supporting up to 20×\times larger batch sizes and achieving up to 4×\times higher inference throughput (Section 4.2).
+103: •
+104: Extensive ablation studies validate the effectiveness of CTkvr’s components and the impact of critical design parameters (Section 4.3).
+105: Table 1. Accuracy comparison of different methods across varying context lengths on Ruler.
+106: Context Len. 8K 16K 32K 64K 128K AVG.
+107: Llama-3-8B-262K
+108: FullKV 90.97 90.10 86.17 83.06 79.65 85.99
+109: Snap 21.17 16.11 5.90 2.58 1.00 -76.64
+110: Quest 88.81 86.01 81.16 75.63 70.48 -5.58
+111: MagicPIG 85.04 85.00 80.34 75.27 67.51 -7.36
+112: ShadowKV 90.06 88.81 85.74 80.40 74.39 -2.11
+113: Flat 90.10 89.89 86.00 83.37 77.34 -0.65
+114: CTkvr512 89.90 89.65 86.42 82.71 74.82 -1.29
+115: CTkvr1024 90.14 89.93 86.20 83.38 76.60 -0.74
+116: Yi-9B-200K
+117: FullKV 89.60 81.94 71.5 66.09 60.91 74.01
+118: Snap 7.77 9.03 7.10 7.05 2.83 -67.25
+119: Quest 84.85 75.77 63.23 58.17 52.22 -7.16
+120: MagicPIG 86.53 78.66 67.56 62.89 58.54 -3.17
+121: ShadowKV 86.96 79.25 68.19 65.12 57.69 -2.57
+122: Flat 90.30 81.72 71.67 65.02 58.82 -0.51
+123: CTkvr512 90.16 81.45 72.57 64.09 57.03 -0.92
+124: CTkvr1024 90.16 81.45 72.50 64.54 58.55 -0.56
+125: 4.1. Accuracy Evaluation
+126: 4.1.1. Setup
+127: We employ two widely adopted long-context LLMs: Llama-3-8B-262K (Pekelis et al., 2024) and Yi-9B-200K (AI et al., 2024) to ensure a fair and direct comparison with previous works. CTkvr is configured with C=min⁡(2048,d​a​t​a​s​e​t​l​e​n​g​t​h16)C=\min(2048,\frac{dataset\ length}{16}), C′=4C^{\prime}=4, ρ=2.5∗ρ′\rho=2.5*\rho^{\prime} and ρ′={1024,512}\rho^{\prime}=\{1024,512\} to balance accuracy and efficiency. Our evaluation spans three challenging long-context benchmarks: (1) RULER (Hsieh et al., 2024), a benchmark allowing users to customize the dataset length to generate 13 tasks across four categories (retrieval, multi-hop tracing, aggregation, and QA). We evaluate performance on context lengths ranging from 8K to 128K. (2) LongBench (Bai et al., 2024a), a benchmark with 21 datasets in both English and Chinese. We focus on 13 English datasets across five task categories: single-doc QA (S-Doc), multi-doc QA (M-Doc), summarization (Summ), few-shot learning (Few-Shot), and code completion (Code). (3) Needle-in-a-haystack (Kamradt, 2023), a benchmark designed to test models’ ability to retrieve critical information (the ‘needle’) from lengthy documents (the ‘haystack’).
+128: 4.1.2. Baseline
+129: We include five training-free baselines (No. 1–5) and one exact KNN retrieval method (No. 6): (1) FullKV based attentions without cache manipulation; (2) SnapKV (Li et al., 2024b), an eviction-based method that evaluates attention scores to discard KV cache entries; (3) Quest (Tang et al., 2024), a block-level sparse attention method that estimates block importance using query vectors while tracking minimal and maximal Key-Value entries within each block; (4) ShadowKV (Sun et al., 2024): a block-level sparse attention method that uses mean pooling of Key cache blocks as landmarks to compute block scores; (5) MagicPIG (Chen et al., 2024b), a token-level sparse attention method using Locality-Sensitive Hashing (LSH) to efficiently locate crucial tokens. The LSH in MagicPIG is configured with 9 random hash functions and 120 hash tables77 7 Since MagicPIG adopts an LSH-based sampling method, it enforces a fixed sparsity ratio of 4% relative to the context length, rather than a fixed sparsity budget. To ensure a fairer comparison, we also evaluated CTKVR under the same 4% sparsity ratio on the Ruler benchmark with LLaMA-3-8B shown in Appendix B.1.; and (6) Flat: an exact KNN method performing linear scans of all Key-Value vectors to identify Keys with the highest attention scores. All methods are evaluated with a sparsity budget ρ′=1024\rho^{\prime}=1024 (i.e., size of KV caches retrieved for sparse attention, as in Algorithm 2–Algorithm 2 in Algorithm 2), whereas CTkvr is tested with both ρ′\rho^{\prime} sizes of 512512 and 10241024.88 8 We provide additional experiments comparing CTkvr to RetrievalAttention and SqueezeAttention separately in Appendix B.3 and Appendix B.4.
+130: Table 2. Accuracy comparison of different methods across multiple task categories on LongBench.
+131: Task S-Doc M-Doc Summ Few-Shot Code AVG.
+132: Llama-3-8B-262K
+133: FullKV 29.13 21.82 29.33 79.04 49.50 41.76
+134: Snap 5.42 6.25 12.35 40.12 27.06 -23.52
+135: Quest 30.76 19.97 27.04 78.84 50.26 -0.39
+136: MagicPIG 18.17 9.59 26.79 78.08 48.82 -5.47
+137: ShadowKV 30.73 17.88 30.71 78.95 49.15 -0.27
+138: Flat 29.94 24.01 28.92 78.35 50.26 +0.54
+139: CTkvr512 29.55 21.25 29.32 78.12 50.41 -0.03
+140: CTkvr1024 29.68 21.20 28.98 78.12 50.29 -0.11
+141: Yi-9B-200K
+142: FullKV 28.04 38.54 25.86 83.50 69.81 49.15
+143: Snap 8.83 10.13 11.29 52.38 25.16 -27.59
+144: Quest 28.19 37.39 25.97 83.34 68.46 -0.48
+145: MagicPIG 26.67 38.21 24.74 83.66 69.14 -0.66
+146: ShadowKV 29.90 30.32 27.71 83.61 69.31 -0.98
+147: Flat 29.02 37.99 26.29 83.61 69.12 +0.05
+148: CTkvr512 28.72 38.16 26.15 83.61 69.72 +0.12
+149: CTkvr1024 28.77 38.08 26.24 83.61 69.35 +0.06
+150: 4.1.3. Analysis on RULER
+151: As shown in Table 1, CTkvr achieves accuracy comparable to FullKV attention (within ±1%\pm 1\%) across varying context lengths on Ruler and different LLMs, owing to its ability to accurately retrieve crucial tokens. In contrast, eviction-based methods (SnapKV) and block-level approaches (ShadowKV and Quest) struggle to maintain stable performance under limited sparsity budgets as context lengths grow. Methods capable of token-level retrieval like Flat and CTkvr demonstrate superior robustness, with only about 2.5% performance degradation even at context lengths of 128K.
+152: 4.1.4. Analysis on LongBench
+153: As shown in Table 2, CTkvr achieves nearly the same accuracy as FullKV (±1%\pm 1\%) and even surpasses it in certain tasks. Other eviction-based and block-indexing methods, however, experience varying levels of performance degradation. Additionally, CTkvr delivers more consistent performance across categories, with a maximum performance drop of only 1%.
+154: 4.1.5. Analysis on Needle-in-a-Haystack
+155: On Needle-in-a-Haystack (Figure 5), CTkvr effectively retrieves information from various positions across context windows ranging from 16K to 200K tokens. Detailed comparisons involving other baselines are provided in Appendix C.3.
+156: Figure 5. Performance comparison of FullKV and CTkvr using heatmaps, following methodology originated from the Needle-in-a-haystack paper.
+157: 4.1.6. Scaling up to Extremely Long-Context Inference
+158: We evaluate CTkvr on the Needle-in-a-haystack dataset with extremely long contexts ranging from 200K to 1 million (1M) tokens, using Llama-3-8B-1M (Pekelis et al., 2024). As shown in Figure 6, CTkvr successfully retrieves all needles, demonstrating the robustness and effectiveness of our indexing methods in handling ultra-long contexts.
+159: Figure 6. Performance of CTkvr on Needle-in-a-haystack with context lengths ranging from 200K to 1M tokens, evaluated on Llama-3-8B-1M.
+160: 4.1.7. Integration with Efficient Prefilling Methods
+161: We further evaluate the performance of CTkvr when integrated with the state-of-the-art efficient prefilling method, mInference (Jiang et al., 2024). Following the experimental setup of mInference, we test both methods on the RULER dataset with context lengths ranging from 8K to 128K.
+162: As shown in Table 3, the results demonstrate that CTkvr is fully compatible with the prefilling acceleration techniques, exhibiting less than 1% performance degradation across tested context lengths. Notably, CTkvr even improves performance at certain lengths, such as 32K and 64K, further validating its adaptability and efficiency in long-context scenarios.
+163: Prefilling+Decoding Method 8K 16K 32K 64K 128K AVG.
+164: mInference+FullKV 90.79 89.78 85.54 82.25 78.1 85.29
+165: mInference+CTkvr512 89.98 89.51 85.93 82.42 75.32 -0.65
+166: Table 3. Accuracy comparison of different decoding methods combined with efficient prefilling methods mInference on Llama-3-8B-262K.
+167: 4.2. System Efficiency Evaluation
+168: 4.2.1. Setup
+169: We evaluate our system across six configurations, combining two LLM setups and three GPU settings. Two LLMs, Yi with 9B parameters and Llama-3 with 8B parameters are tested, both on a 96K context. GPUs with different memory capacities include A6000 (48GB), V100 (32GB), and A6000 (24GB)99 9 The performance of the 24GB GPU is simulated by imposing a memory limit on the A6000 due to a hardware lack. Tests indicate that this closely approximates the performance of standard 24GB GPUs, such as the RTX 4090.. CTkvr uses an Intel Xeon w9-3495X CPU with 56 cores and 250GB DRAM.
+170: 4.2.2. Baseline
+171: Following prior works (Chen et al., 2024b; Sun et al., 2024; Tang et al., 2024), we compare CTkvr against FullKV that preserves all KV caches in GPU for full attentions. For further illustrate the system efficiency of CTkvr, we include two high-throughput implementations: (1) Vllm (Kwon et al., 2023), a Full-KV alternative that accelerates inference by sharing KV caches across requests; (2) MagicPIG, which utilizes token-level indexing to offload KV caches and hash tables to the CPU and performs co-execution for the final attentions. For MagicPIG, we use the same hyperparameter settings as in Section 4.1. Additionally, to evaluate the effect of Rerank Module in an end-to-end scenario, we test the performance of CTkvr with and without Rerank Module.
+172: Figure 7. On Llama-3-8B and Yi-9B, CTkvr with ρ′=512\rho^{\prime}=512 support batch sizes up to 10×\times and 20×\times, achieving throughput boost of 3×\times and 4×\times, respectively.
+173: 4.2.3. End to End Efficiency Analysis
+174: As shown in Figure 7, our analysis highlights the following observations: (1) CTkvr significantly improves decoding throughput, achieving up to 3×\times and 4×\times speedups on Llama-3-8B and Yi-9B, respectively. Also, CTkvr enables decoding of 96K contexts even on a GPU with only 24GB VRAM. (2) By offloading the KV cache to CPU DRAM, CTkvr supports substantially larger batch sizes, 10×\times for Llama-3-8B and 20×\times for Yi-9B, compared to FullKV. (3) Compared to MagicPIG, which also employs CPU-GPU co-execution, CTkvr avoids storing resource-intensive hash tables on the CPU, thereby supporting up to 2×\times larger batch sizes. Additionally, due to its more efficient token-locating algorithm, CTkvr achieves up to 2×\times higher throughput. (4) By employing the Rerank module, CTkvr further boosts throughput by up to 2×\times on both LLMs.
+175: 4.2.4. Index Construction Efficiency Analysis
+176: We compare the index construction time of CTkvr with three approximate nearest neighbor (ANN) methods, IVF, HNSW and KMeans, implemented in the Faiss library. The evaluation is conducted across varying lengths of Key vectors, ranging from 4K to 128K.
+177: As shown in Figure 8, CTkvr separately achieves up to a 50×50\times, 1000×1000\times and 10000×10000\times reduction in index construction time compared to HNSW, IVF and KMeans methods. Meanwhile, CTkvr demonstrates significantly greater stability, with smaller fluctuations in construction time as the context length increases, further showcasing its scalability and efficiency for long-context scenarios.
+178: Figure 8. Index construction time of CTkvr compared to ANN methods HNSW and IVF across varying Key vector lengths.
+179: 4.3. Parameter and Component Study
+180: 4.3.1. Parameter Study
+181: 1010 10 Appendix C.5 provides additional results on the trade-off between computation and accuracy under varying parameters.
+182: We analyze the impact of four key parameters on CTkvr using RULER:
+183: •
+184: Sparsity Budget ρ′\rho^{\prime}. As shown in Figure 9, we evaluate CTkvr under different ρ′\rho^{\prime} values. CTkvr consistently surpasses ShadowKV across all tasks, exhibiting smaller accuracy fluctuations across budget variations. Notably, CTkvr achieves near-FullKV accuracy with only budget ρ′=0.39%\rho^{\prime}=0.39\%, even slightly improving measures on the task Question Answer 2.
+185: •
+186: Number of Maintained Centroids CC. We analyze the impact of varying CC on CTkvr’s accuracy. As shown in Figure 10(a), accuracy improves as CC increases, stabilizing near full KNN performance at around 320 centroids for most datasets, while for the dataset niah_single_3, performance continues to improve as CC grows. Meanwhile, throughput drops slightly with larger maintained CC for increasing time for Q​2​Q(c)Q2Q^{(c)} Recall time only accounts for a minor component of the end-to-end time.
+187: •
+188: Number of Retrieved Centroids C′C^{\prime}. As shown in Figure 10(b), accuracy improves with increasing C′C^{\prime}, stabilizing near full KNN result at around 5 centroids, showing CTkvr’s robustness even with a limited number of retrieved centroids. However, throughput drops more sharply with larger retrieved centroids C′C^{\prime} for increasing time for Q​2​KQ2K Rerank time constitutes the predominant portion of end-to-end latency.
+189: •
+190: Position of CC maintained centroids. To illustrate the necessity of selecting the last CC centroids as indicated by O​b​s​.2Obs.2, we added experiments comparing four query centroid selection strategies. (1) Final (CTkvr) uses last query vector in the sequence; (2) Random selects query from random position; (3) Init selects from the beginning; (4) Equi selects query with evenly spaced positions. We evaluate CTkvr with each strategy on the Ruler benchmark using a 64k context and the Llama-3-8B model. As shown Table 4, our Final strategy significantly outperforms other strategies.
+191: Method S-Doc M-Doc Summ Few-Shot Code AVG.
+192: NQA Multi_en Qasper HQA Musique 2wiki Multinews Qmsum Gov Trec TQA Lcc Repobench
+193: CTkvrI​n​i​t1024{}_{1024}^{Init} 91.67 100.00 39.58 95.83 96.88 94.27 95.83 77.08 48.96 80.56 80.83 1.04 80.21 75.60
+194: CTkvrR​a​n​d​o​m1024{}_{1024}^{Random} 84.38 100.00 88.54 100.00 97.92 99.74 92.71 76.04 52.08 76.74 82.92 2.60 85.42 79.93
+195: CTkvrE​q​u​i1024{}_{1024}^{Equi} 96.88 100.00 95.83 100.00 97.92 99.48 94.53 78.13 51.04 74.31 86.25 4.90 86.46 81.98
+196: CTkvrF​i​n​a​l1024{}_{1024}^{Final} 100.00 100.00 98.96 100.00 97.92 99.48 96.09 77.08 53.13 80.90 90.42 1.04 88.54 83.35
+197: Table 4. Accuracy comparison of four query centroid selection strategies across each tasks in LongBench.
+198: Figure 9. Accuracy vs sparsity budget (ρ\rho) on FullKV, ShadowKV, and CTkvr.
+199: Figure 10. Impact of maintained centroid number CC and retrieved centroid number C′C^{\prime} on accuracy.
+200: 4.3.2. Component Study
+201: We conduct ablation studies to verify the efficacy of two CTkvr modules:
+202: •
+203: Acceleration from the Rerank Module. We analyze the CPU speedup achieved by the Rerank module under different batch sizes and varying ratios of LRecallLRerank\frac{L^{\text{Recall}}}{L^{\text{Rerank}}}. As shown in Figure 11, the speedup grows with a higher Rerank ratio, reaching up to 2×\times acceleration, consistent across all batch sizes. This demonstrates the effectiveness of the Rerank module in optimizing computational efficiency.
+204: •
+205: Enhancing Multi-turn Conversations with Dynamic Centroid Update (DCU). We evaluate the impact of DCU in multi-turn conversation scenarios. To simulate this, we challenged CTkvr with a multi-turn needle retrieval task (Multi-turn NIAH)1111 11 We create the dataset by modifying the dataset generation script from RULER, generating multiple question-answer pairs for each context for multi-turn conversations.. As shown in Table 5, incorporating DCA leads to noticeable performance improvements across different rounds of conversation (ranging from 2 to 8 turns). This highlights the module’s ability to dynamically adapt to evolving conversational contexts.
+206: Figure 11. Rerank ratio LRecallLRerank\frac{L^{\text{Recall}}}{L^{\text{Rerank}}} vs CPU speedups.
+207: Table 5. Ablation of DCU in multi-turn conversation.
+208: Round 11 22 44 66 88
+209: CTkvr w/o DCU 100 90.02 88.45 86.27 85.67
+210: CTkvr 100 95.78 94.38 94.18 94.02
+211: 5. Related Work
+212: KV Cache Eviction These methods reduce memory footprints by retaining critical portions of the KV cache while discarding less relevant entries. Xiao et al. (2023) evict tokens farthest from the current focus based on positional locality. H2O (Zhang et al., 2023) and SnapKV (Li et al., 2024b) prioritize eviction using cumulative attention scores to remove irrelevant tokens. Huang et al. (2024) employ an MLP to predict tokens for eviction, while Cai et al. (2024) and Feng et al. (2024) allocate storage budgets dynamically across layers or heads based on informativeness. Unlike token eviction methods, CTkvr avoids significant information loss by leveraging sparse attention to selectively retrieve key-value pairs, ensuring both efficiency and high accuracy.
+213: Block-Level Sparse Attention These methods summarize the Key cache into compact representations (e.g., mean-pooling) and retrieve blocks based on their similarity to query vectors. Quest (Tang et al., 2024) and Inf-LLM (Xiao et al., 2024) focus on mean-pooling crucial keys, while QuickLlama (Li et al., 2024a) utilizes local attention scores for retrieval. Sun et al. (2024) simplifies this further by mean-pooling all tokens in each block. CTkvr overcomes block-level limitations by using fine-grained token-level indexing, ensuring precise retrieval of relevant tokens without introducing noise from irrelevant blocks.
+214: Token-Level Sparse Attention These methods use ANN search or clustering to retrieve top-kk similar KV pairs during decoding. Liu et al. (2024) leverage RoarGraph (Chen et al., 2024a) for ANN, while Hooper et al. (2024) incorporates hierarchical clustering for gradual token retrieval. MagicPIG (Chen et al., 2024b) applies LSH to sample and retrieve significant tokens efficiently. CTkvr achieves superior scalability by adopting a lightweight query-centric indexing mechanism, avoiding the computational overhead in LSH or hierarchical clustering while maintaining high retrieval accuracy and throughput. Meanwhile, the lightweight index in CTkvr avoids creating large HashMaps in CPU DRAM for LSH, enabling a larger batch size for long-context inference.
+215: 6. Conclusion
+216: We present CTkvr, a novel framework for efficient and accurate sparse attention in long-context LLMs. By leveraging the high similarity between adjacent query vectors, CTkvr introduces a two-stage retrieval mechanism: query-centroid indexing followed by token-level indexing. This ensures both fast retrieval and high-quality KV cache entries. Extensive experiments show that CTkvr achieves superior accuracy with less than 1% degradation compared to full KV cache methods across various benchmarks while delivering up to 3×\times and 4×\times throughput gains on Llama-3-8B and Yi-9B, respectively, at a 96K context length on various standard GPUs.
+217: References
+218: AI et al. (2024) 01. AI, :, A. Young, B. Chen, C. Li, C. Huang, G. Zhang, G. Zhang, H. Li, J. Zhu, J. Chen, J. Chang, K. Yu, P. Liu, Q. Liu, S. Yue, S. Yang, S. Yang, T. Yu, W. Xie, W. Huang, X. Hu, X. Ren, X. Niu, P. Nie, Y. Xu, Y. Liu, Y. Wang, Y. Cai, Z. Gu, Z. Liu, and Z. Dai Yi: open foundation models by 01.ai. External Links: 2403.04652 Cited by: §4.1.1.
+219: Ainslie et al. (2023) J. Ainslie, J. Lee-Thorp, M. de Jong, Y. Zemlyanskiy, F. Lebrón, and S. Sanghai GQA: training generalized multi-query transformer models from multi-head checkpoints. External Links: 2305.13245, Link Cited by: footnote 3.
+220: Bai et al. (2024a) Y. Bai, X. Lv, J. Zhang, H. Lyu, J. Tang, Z. Huang, Z. Du, X. Liu, A. Zeng, L. Hou, Y. Dong, J. Tang, and J. Li LongBench: a bilingual, multitask benchmark for long context understanding. In Proceedings of the 62nd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), Bangkok, Thailand, pp. 3119–3137. External Links: Link, Document Cited by: §1, §4.1.1.
+221: Bai et al. (2024b) Y. Bai, J. Zhang, X. Lv, L. Zheng, S. Zhu, L. Hou, Y. Dong, J. Tang, and J. Li LongWriter: unleashing 10,000+ word generation from long context llms. arXiv preprint arXiv:2408.07055. Cited by: §1.
+222: Cai et al. (2024) Z. Cai, Y. Zhang, B. Gao, Y. Liu, T. Liu, K. Lu, W. Xiong, Y. Dong, B. Chang, J. Hu, and W. Xiao PyramidKV: dynamic kv cache compression based on pyramidal information funneling. External Links: 2406.02069, Link Cited by: §5.
+223: Chen et al. (2024a) M. Chen, K. Zhang, Z. He, Y. Jing, and X. S. Wang RoarGraph: a projected bipartite graph for efficient cross-modal approximate nearest neighbor search. Proc. VLDB Endow. 17 (11), pp. 2735–2749. External Links: ISSN 2150-8097, Link, Document Cited by: §5.
+224: Chen et al. (2024b) Z. Chen, R. Sadhukhan, Z. Ye, Y. Zhou, J. Zhang, N. Nolte, Y. Tian, M. Douze, L. Bottou, Z. Jia, and B. Chen MagicPIG: lsh sampling for efficient llm generation. External Links: 2410.16179, Link Cited by: §1, §4.1.2, §4.2.2, §5.
+225: Dam et al. (2024) S. K. Dam, C. S. Hong, Y. Qiao, and C. Zhang A complete survey on llm-based ai chatbots. External Links: 2406.16937, Link Cited by: §1.
+226: Douze et al. (2024) M. Douze, A. Guzhva, C. Deng, J. Johnson, G. Szilvasy, P. Mazaré, M. Lomeli, L. Hosseini, and H. Jégou The faiss library. External Links: 2401.08281, Link Cited by: §1.
+227: Feng et al. (2024) Y. Feng, J. Lv, Y. Cao, X. Xie, and S. K. Zhou Ada-kv: optimizing kv cache eviction by adaptive budget allocation for efficient llm inference. External Links: 2407.11550, Link Cited by: §5.
+228: Grattafiori et al. (2024) A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, and A. Letman The llama 3 herd of models. External Links: 2407.21783, Link Cited by: §1.
+229: He and Zhai (2024) J. He and J. Zhai FastDecode: high-throughput gpu-efficient llm serving using heterogeneous pipelines. External Links: 2403.11421, Link Cited by: §1.
+230: Hooper et al. (2024) C. Hooper, S. Kim, H. Mohammadzadeh, M. Maheswaran, J. Paik, M. W. Mahoney, K. Keutzer, and A. Gholami Squeezed attention: accelerating long context length llm inference. arXiv preprint arXiv:2411.09688. Cited by: §1, §5.
+231: Hsieh et al. (2024) C. Hsieh, S. Sun, S. Kriman, S. Acharya, D. Rekesh, F. Jia, Y. Zhang, and B. Ginsburg RULER: what’s the real context size of your long-context language models?. arXiv preprint arXiv:2404.06654. Cited by: §4.1.1, Obs. 1.
+232: Huang et al. (2024) Y. Huang, B. Yuan, X. Han, C. Xiao, and Z. Liu Locret: enhancing eviction in long-context llm inference with trained retaining heads. External Links: 2410.01805, Link Cited by: §5.
+233: Jiang et al. (2024) H. Jiang, Y. Li, C. Zhang, Q. Wu, X. Luo, S. Ahn, Z. Han, A. H. Abdi, D. Li, C. Lin, Y. Yang, and L. Qiu MInference 1.0: accelerating pre-filling for long-context llms via dynamic sparse attention. arXiv preprint arXiv:2407.02490. Cited by: §3.2, §4.1.7.
+234: Kamradt (2023) G. KamradtNeedle in a haystack - pressure testing llms(Website) External Links: Link Cited by: §4.1.1.
+235: Kwon et al. (2023) W. Kwon, Z. Li, S. Zhuang, Y. Sheng, L. Zheng, C. H. Yu, J. E. Gonzalez, H. Zhang, and I. Stoica Efficient memory management for large language model serving with pagedattention. External Links: 2309.06180, Link Cited by: §4.2.2.
+236: Li et al. (2024a) J. Li, H. Shi, X. Jiang, Z. Li, H. Xu, and J. Jia QuickLLaMA: query-aware inference acceleration for large language models. External Links: 2406.07528, Link Cited by: §5.
+237: Li et al. (2024b) Y. Li, Y. Huang, B. Yang, B. Venkitesh, A. Locatelli, H. Ye, T. Cai, P. Lewis, and D. Chen SnapKV: LLM knows what you are looking for before generation. In The Thirty-eighth Annual Conference on Neural Information Processing Systems, External Links: Link Cited by: §1, §3.2, §4.1.2, §5.
+238: Liu et al. (2024) D. Liu, M. Chen, B. Lu, H. Jiang, Z. Han, Q. Zhang, Q. Chen, C. Zhang, B. Ding, K. Zhang, C. Chen, F. Yang, Y. Yang, and L. Qiu RetrievalAttention: accelerating long-context llm inference via vector retrieval. External Links: 2409.10516, Link Cited by: §1, §5, Insight 1.
+239: Munkhdalai et al. (2024) T. Munkhdalai, M. Faruqui, and S. Gopal Leave no context behind: efficient infinite context transformers with infini-attention. External Links: 2404.07143, Link Cited by: §1.
+240: OpenAI et al. (2024) OpenAI, J. Achiam, S. Adler, S. Agarwal, and L. Ahmad GPT-4 technical report. External Links: 2303.08774, Link Cited by: §1.
+241: Pekelis et al. (2024) L. Pekelis, M. Feil, F. Moret, M. Huang, and T. Peng Llama 3 gradient: a series of long context models. External Links: Link, Document Cited by: §4.1.1, §4.1.6.
+242: Su et al. (2023) J. Su, Y. Lu, S. Pan, A. Murtadha, B. Wen, and Y. Liu RoFormer: enhanced transformer with rotary position embedding. External Links: 2104.09864, Link Cited by: §1.
+243: Sun et al. (2024) H. Sun, L. Chang, W. Bao, S. Zheng, N. Zheng, X. Liu, H. Dong, Y. Chi, and B. Chen ShadowKV: kv cache in shadows for high-throughput long-context llm inference. arXiv preprint arXiv:2410.21465. Cited by: §1, §1, §4.1.2, §4.2.2, §5, footnote 1.
+244: Tang et al. (2024) J. Tang, Y. Zhao, K. Zhu, G. Xiao, B. Kasikci, and S. Han Quest: query-aware sparsity for efficient long-context llm inference. External Links: 2406.10774 Cited by: §1, §4.1.2, §4.2.2, §5.
+245: Team et al. (2024) G. Team, R. Anil, S. Borgeaud, J. Alayrac, J. Yu, and R. Soricut Gemini: a family of highly capable multimodal models. External Links: 2312.11805, Link Cited by: §1.
+246: Wu et al. (2024) W. Wu, Z. Pan, C. Wang, L. Chen, Y. Bai, K. Fu, Z. Wang, and H. Xiong TokenSelect: efficient long-context inference and length extrapolation for llms via dynamic token-level kv cache selection. External Links: 2411.02886, Link Cited by: §1, footnote 2.
+247: Xiao et al. (2024) C. Xiao, P. Zhang, X. Han, G. Xiao, Y. Lin, Z. Zhang, Z. Liu, S. Han, and M. Sun InfLLM: unveiling the intrinsic capacity of llms for understanding extremely long sequences with training-free memory. arXiv. Cited by: §1, §5.
+248: Xiao et al. (2023) G. Xiao, Y. Tian, B. Chen, S. Han, and M. Lewis Efficient streaming language models with attention sinks. arXiv. Cited by: §3.1.1, §3.2, §5.
+249: Xiong et al. (2024) H. Xiong, J. Bian, Y. Li, X. Li, M. Du, S. Wang, D. Yin, and S. Helal When search engine services meet large language models: visions and challenges. External Links: 2407.00128, Link Cited by: §1.
+250: Zhang et al. (2023) Z. Zhang, Y. Sheng, T. Zhou, T. Chen, L. Zheng, R. Cai, Z. Song, Y. Tian, C. Re, C. Barrett, Z. Wang, and B. Chen H2O: heavy-hitter oracle for efficient generative inference of large language models. In Thirty-seventh Conference on Neural Information Processing Systems, External Links: Link Cited by: §5.
+251: Zhang et al. (2024) Z. Zhang, Y. Sheng, T. Zhou, T. Chen, L. Zheng, R. Cai, Z. Song, Y. Tian, C. Ré, C. Barrett, Z. Wang, and B. Chen H2O: heavy-hitter oracle for efficient generative inference of large language models. In Proceedings of the 37th International Conference on Neural Information Processing Systems, NIPS ’23. Cited by: §1.
+252: Appendix A Formal Proof of Obs. 1
+253: Before proceeding with the formal proof, we first prove two auxiliary Lemmas 1 and 2.
+254: Lemma 0.
+255: Let A=[a1,a2,…,an]A=[a_{1},a_{2},\ldots,a_{n}] be an array of length nn, and let B=[b1,b2,…,bn]B=[b_{1},b_{2},\ldots,b_{n}] be a rearrangement of AA such that the number of inversions t=|{(i,j)∣i<j​ and ​ai>aj​ and ​bi<bj}|t=\left|\{(i,j)\mid i<j\text{ and }a_{i}>a_{j}\text{ and }b_{i}<b_{j}\}\right|; then, for any 1≤m≤n1\leq m\leq n, the set Sm={ai∣1≤i≤m​ and ​ai∉{b1,b2,…,bm}}S_{m}=\{a_{i}\mid 1\leq i\leq m\text{ and }a_{i}\notin\{b_{1},b_{2},\ldots,b_{m}\}\} satisfies |Sm|≤⌊t⌋|S_{m}|\leq\lfloor\sqrt{t}\rfloor.
+256: Proof.
+257: Let SmS_{m} be the set of elements that are among the first mm elements in AA but are not among the first mm elements in BB, and let s=|Sm|s=|S_{m}|. Similarly, there are ss elements from the last n−mn-m positions of AA that are moved into the first mm positions of BB. Denote these elements as the set TmT_{m}.
+258: For each x∈Smx\in S_{m} and y∈Tmy\in T_{m}, if x>yx>y in AA, then in BB, yy is in the first mm positions while xx is in the last (n−m)(n-m) positions, forming an inversion. Therefore, the total number of inversions tt satisfies:
+259: t≥∑x∈Sm∑y∈Tm𝟏{x>y}≜d,t\geq\sum_{x\in S_{m}}\sum_{y\in T_{m}}\mathbf{1}_{\{x>y\}}\triangleq d,
+260: where 𝟏{x>y}\mathbf{1}_{\{x>y\}} is the indicator function (1 if x>yx>y, 0 otherwise).
+261: Since |Sm|=|Tm|=s|S_{m}|=|T_{m}|=s, there are s2s^{2} pairs (x,y)(x,y). To estimate dd, we observe that in the worst case, each x∈Smx\in S_{m} must form at least one inversion with some y∈Tmy\in T_{m}. This is because xx and yy are swapped between the first mm and last (n−m)(n-m) positions, and x>yx>y must hold for at least one such pair to ensure xx is not in the first mm positions of BB. Thus, we have:
+262: d≥s.d\geq s.
+263: However, a tighter bound can be derived by considering the total number of possible inversions. Since there are s2s^{2} pairs (x,y)(x,y), and each pair contributes at most one inversion, the maximum number of inversions is s2s^{2}. Therefore:
+264: t≥d≥s2.t\geq d\geq s^{2}.
+265: Rearranging this inequality, we obtain:
+266: s≤t.s\leq\sqrt{t}.
+267: Since ss is an integer, it follows that:
+268: s≤⌊t⌋.s\leq\lfloor\sqrt{t}\rfloor.
+269: Combining the above results, we conclude that |Sm|=s≤⌊t⌋|S_{m}|=s\leq\lfloor\sqrt{t}\rfloor, completing the proof. ∎
+270: Lemma 0.
+271: Let K1,K2,Q1,Q2∈ℝnK_{1},K_{2},Q_{1},Q_{2}\in\mathbb{R}^{n} be unit vectors, and assume Q1⋅K1−Q1⋅K2≜δ≥0Q_{1}\cdot K_{1}-Q_{1}\cdot K_{2}\triangleq\delta\geq 0 denote the difference in projections of Q1Q_{1} onto K1K_{1} and K2K_{2}. Suppose the cosine similarity between Q1Q_{1} and Q2Q_{2} satisfies cos⁡(Q1,Q2)=θ\cos(Q_{1},Q_{2})=\theta, where θ∈[0,π]\theta\in[0,\pi] is the angle between them. If δ>4⋅sin⁡(θ2)\delta>4\cdot\sin\left(\frac{\theta}{2}\right), then it must satisfy
+272: Q2⋅K1−Q2⋅K2≥0.Q_{2}\cdot K_{1}-Q_{2}\cdot K_{2}\geq 0.
+273: Proof.
+274: We begin by noting that since Q1Q_{1} and Q2Q_{2} are unit vectors, the distance between them can be expressed as:
+275: ‖Q2−Q1‖=2​sin⁡(θ2).\|Q_{2}-Q_{1}\|=2\sin\left(\frac{\theta}{2}\right).
+276: Using the Cauchy-Schwarz inequality, we have:
+277: |Q2⋅K1−Q1⋅K1|≤‖Q2−Q1‖⋅‖K1‖=2​sin⁡(θ2),|Q_{2}\cdot K_{1}-Q_{1}\cdot K_{1}|\leq\|Q_{2}-Q_{1}\|\cdot\|K_{1}\|=2\sin\left(\frac{\theta}{2}\right),
+278: and similarly,
+279: |Q2⋅K2−Q1⋅K2|≤‖Q2−Q1‖⋅‖K2‖=2​sin⁡(θ2).|Q_{2}\cdot K_{2}-Q_{1}\cdot K_{2}|\leq\|Q_{2}-Q_{1}\|\cdot\|K_{2}\|=2\sin\left(\frac{\theta}{2}\right).
+280: From these inequalities, we deduce:
+281: Q2⋅K1≥Q1⋅K1−2​sin⁡(θ2),Q_{2}\cdot K_{1}\geq Q_{1}\cdot K_{1}-2\sin\left(\frac{\theta}{2}\right),
+282: and
+283: Q2⋅K2≤Q1⋅K2+2​sin⁡(θ2).Q_{2}\cdot K_{2}\leq Q_{1}\cdot K_{2}+2\sin\left(\frac{\theta}{2}\right).
+284: Combining these results with the given condition Q1⋅K1−Q1⋅K2=δQ_{1}\cdot K_{1}-Q_{1}\cdot K_{2}=\delta, we obtain:
+285: Q2⋅K1−Q2⋅K2≥δ−4​sin⁡(θ2).Q_{2}\cdot K_{1}-Q_{2}\cdot K_{2}\geq\delta-4\sin\left(\frac{\theta}{2}\right).
+286: Since δ>4​sin⁡(θ2)\delta>4\sin\left(\frac{\theta}{2}\right), it follows that:
+287: Q2⋅K1−Q2⋅K2≥0.Q_{2}\cdot K_{1}-Q_{2}\cdot K_{2}\geq 0.
+288: ∎
+289: Theorem 3.
+290: Considering two vectors Q,Q′∈ℝdQ,Q^{\prime}\in\mathbb{R}^{d}, with a search space of vector set {Ki}i=1N\{K_{i}\}_{i=1}^{N}, a top-kk retrieval vector number KK and top-KK overlap percentage p∈[0,1]p\in[0,1], there exist a threshold ε\varepsilon such that when the cosine similarity of two vectors c​o​s​(Q,Q′)>εcos(Q,Q^{\prime})>\varepsilon, the top-KK vector sets SS and S′S^{\prime} retrieved by V and V’ would satisfy |S∩S′||S|>p\frac{|S\cap S^{\prime}|}{|S|}>p.
+291: Proof.
+292: Let the search space {Ki}i=1N\{K_{i}\}_{i=1}^{N} be sorted in descending order of similarity to QQ as array A=[a1,a2,…,aN]A=[a_{1},a_{2},\ldots,a_{N}], where ai=cos⁡(Q,Ki)a_{i}=\cos(Q,K_{i}). Similarly, sort the vectors by similarity to Q′Q^{\prime} as array B=[b1,b2,…,bN]B=[b_{1},b_{2},\ldots,b_{N}], where bi=cos⁡(Q′,Ki)b_{i}=\cos(Q^{\prime},K_{i}). Define the number of inversions tt as:
+293: t=|{(i,j)∣i<j​ and ​ai>aj​ and ​bi<bj}|,t=\left|\{(i,j)\mid i<j\text{ and }a_{i}>a_{j}\text{ and }b_{i}<b_{j}\}\right|,
+294: which measures the difference between the two sorted arrays AA and BB. By Lemma 1, for any 1≤m≤N1\leq m\leq N, the set Sm={ai∣1≤i≤m​ and ​ai∉{b1,b2,…,bm}}S_{m}=\{a_{i}\mid 1\leq i\leq m\text{ and }a_{i}\notin\{b_{1},b_{2},\ldots,b_{m}\}\} satisfies:
+295: |Sm|≤⌊t⌋.|S_{m}|\leq\lfloor\sqrt{t}\rfloor.
+296: Let m=Km=K. Then SKS_{K} represents the set of elements in the top-KK of AA that are not in the top-KK of BB, and its size satisfies |SK|≤t|S_{K}|\leq\sqrt{t}. Therefore, the size of the intersection S∩S′S\cap S^{\prime} is:
+297: |S∩S′|=K−|SK|≥K−t,|S\cap S^{\prime}|=K-|S_{K}|\geq K-\sqrt{t},
+298: and the overlap ratio is:
+299: |S∩S′|K≥1−tK.\frac{|S\cap S^{\prime}|}{K}\geq 1-\frac{\sqrt{t}}{K}.
+300: To ensure |S∩S′|K>p\frac{|S\cap S^{\prime}|}{K}>p, we require:
+301: 1−tK\displaystyle 1-\frac{\sqrt{t}}{K} >p\displaystyle>p
+302: ⟹t\displaystyle\implies\sqrt{t} <K⁡(1−p)\displaystyle<K(1-p)
+303: ⟹t\displaystyle\implies t <K2​(1−p)2.\displaystyle<K^{2}(1-p)^{2}.
+304: Next, we use Lemma 2 to control the number of inversions tt. Define the set of pairwise similarity differences in AA as:
+305: ΔA={d∣d=ai−aj for ai,aj∈A and i<j}.\Delta_{A}=\{d\mid d=a_{i}-a_{j}\text{ for }a_{i},a_{j}\in A\text{ and }i<j\}.
+306: Denoting the tt-th smallest element in ΔA\Delta_{A} as d(t)d_{(t)}, we set θ=2​arcsin⁡d(t)4\theta=2\arcsin\frac{d_{(t)}}{4}, which means 4​sin⁡θ2=d(t)4\sin\frac{\theta}{2}=d_{(t)}. According to Lemma 2, there would be at most tt inversions.
+307: Therefore, we could set θ=2​arcsin⁡d(K2​(1−p)2)4\theta=2\arcsin\frac{d_{(K^{2}(1-p)^{2})}}{4} for guarantee that |S∩S′||S|>p\frac{|S\cap S^{\prime}|}{|S|}>p. ∎
+308: Appendix B Additional Comparative analysis with CTkvr and other methods
+309: B.1. Comparison of MagicPIG and CTkvr within same sparsity ratio
+310: MagicPIG uses an LSH-based sampling approach, and unlike top-kk methods, its sparsity budget cannot be precisely fixed. Experimentally, we adopted the recommended setting from the paper of MagicPIG: 9 hash functions and 120 hash tables. As shown in Table 8 in the MagicPIG paper, this yields a sparsity budget of around 4%, which exceeds 512 tokens in the vast majority of benchmarks we evaluate. As expected, reducing the budget to 512 would further degrade performance of MagicPIG. Moreover, to enable a fairer comparison, we also evaluated CTkvr under the same 4% sparsity ratio in Ruler benchmark on Llama-3-8B. As shown in Table 6, CTkvr with dynamic 4% sparsity budget achieves higher accuracy than both MagicPIG with 4% sparsity ratio and CTkvr with a fixed budget of 512.
+311: Context Len. 8K 16K 32K 64K 128K AVG.
+312: FullKV 90.97 90.10 86.17 83.06 79.65 85.99
+313: MagicPIG (dyn.4%) 85.04 85.00 80.34 75.27 67.51 78.63
+314: CTkvr512 (fixed) 89.90 89.65 86.42 82.71 74.82 84.70
+315: CTkvr (dyn.4%) 89.84 89.80 86.21 83.12 78.93 85.58
+316: Table 6. Accuracy comparison of CTkvr and MagicPIG with 4% sparsity ratio on Llama-3-8B-262K.
+317: B.2. Comprehensive Throughput and Accuracy comparison of CTkvr and MagicPIG under varying parameter settings
+318: To provide a comprehensive comparison between MagicPIG and CTkvr in terms of both accuracy and throughput, we selected three configurations in hyperparameters of MagicPIG, which was all tested and recommended in the paper of MagicPIG: (8 hash functions, 75 hash tables), (9 hash functions, 120 hash tables), and (10 hash functions, 150 hash tables). These configurations represent a trade-off spectrum, ranging from higher accuracy with lower throughput to lower accuracy with higher throughput. For CTkvr, we used the same hyperparameter settings as reported in Figure 10.
+319: We evaluated accuracy of these methods on the Ruler benchmark with LLaMA-3-8B and throughput across different batch sizes under a 96k context length setting. As shown in Table 7 and Figure 12, CTkvr outperforms the most accurate configuration (8, 75) of MagicPIG in terms of accuracy, while also achieving higher throughput than the most efficient (10, 150) MagicPIG configuration. These results demonstrate the superiority of CTkvr in balancing both accuracy and efficiency.
+320: Method 8K 16K 32K 64K 128K Mean
+321: FullKV 90.97 90.10 86.17 83.06 79.65 85.99
+322: MagicPIG(10, 150) 73.34 79.31 79.21 75.10 70.37 62.69
+323: MagicPIG(9, 120) 81.55 87.97 87.18 82.75 78.91 70.93
+324: MagicPIG(8, 75) 85.04 85.00 80.34 75.27 67.51 78.63
+325: CTkvr512 89.90 89.65 86.42 82.71 74.82 84.70
+326: Table 7. On Llama-3-8B in RULER benchmark, CTkvr achieves higher accuracy comparing to the most accurate configuration of MagicPIG.
+327: Figure 12. On Llama-3-8B CTkvr with ρ′=512\rho^{\prime}=512 achieves throughtput boost of 1.5×1.5\times comparing to most efficient configuration of MagicPIG.
+328: B.3. Comparison of CTkvr and RetrievalAttention
+329: While both CTkvr and RetrievalAttention leverage query similarity for attention computation, CTkvr more effectively exploits adjacent-query similarity through attention-specific optimizations. Built on a fundamentally different clustering algorithm, CTkvr addresses the inefficiencies of RetrievalAttention in both the prefilling and decoding stages, while maintaining comparable accuracy.
+330: Notably, RetrievalAttention depends on the RoarGraph algorithm for index construction and search, which is computationally intensive. As shown in Table 9, RetrievalAttention incurs up to 10000×10000\times index construction time than CTkvr across a range of context lengths, making it less practical for real-time inference. Moreover, as demonstrated in Table 8, CTkvr achieves similar accuracy to RetrievalAttention on the RULER benchmark using LLaMA-3-8B, under the same sparsity budget (1024).
+331: Method 8K 16K 32K 64K 128K Mean
+332: FullKV 90.97 90.10 86.17 83.06 79.65 85.99
+333: RetrievalAttn1024 90.10 89.92 86.42 82.96 77.01 85.28
+334: CTkvr1024 90.14 89.93 86.20 83.38 76.60 85.25
+335: Table 8. Accuracy comparison of CTkvr, RetrievalAttention on RULER across varying context lengths on Llama-3-8B.
+336: Method 4K 8K 16K 32K 64K 128K
+337: RetrievalAttn1024 140 289 587 1225 2463 4247
+338: CTkvr1024 0.21 0.22 0.23 0.25 0.29 0.43
+339: Table 9. Index construction time(ms) of CTkvr compared to RetrievalAttention across varing Key vector lengths.
+340: B.4. Comparison of CTkvr and SqueezedAttention
+341: Though CTkvr and concurrent work SqueezedAttention share similar insight of two-stage retrieval, CTkvr makes better use of adjacent-query similarity features in attention-specific optimization. With a completely different clustering algorithm, CTkvr addresses limitations in accuracy and prefilling efficiency of SqueezedAttention:
+342: B.4.1. Inaccuracy for not considering key magnitudes
+343: The goal of top-kk retrieval is to find keys with the highest Q​KTQK^{T} scores for a given query. Thus, an effective clustering strategy should group keys with similar Q​KTQK^{T} scores, allowing irrelevant keys to be filtered out while preserving important keys.
+344: SqueezedAttention clusters keys using cosine similarity, which overlooks magnitude information of the key crucial to Q​KTQK^{T} scores. This may group dissimilar keys together and lead to the loss of important context during retrieval. In contrast, CTkvr clusters keys based on their relevance to a representative query, preserving high Q​KTQK^{T} scores within each cluster. As shown in Obs 2 and Theorem 1, queries similar to a cluster’s representative query tend to retrieve keys with high Q​KTQK^{T} scores, enhancing the retention of relevant information.
+345: Experimentally, we evaluate SqueezedAttention on the RULER benchmarks with a 32K context length. To create a more challenging retrieval setting than the paper of SqueezedAttention with sparse budget of 3k, we reduce the budget to 512. As shown in Table 10, CTkvr outperforms SqueezedAttention across all datasets, demonstrating stronger retrieval capability.
+346: Method single1 single2 single3 Mkey1 Mkey2 Mquery Mvalue qa1 qa2 fwe vt cwe Mkey3 Mean
+347: FullKV 100.00 100.00 100.00 100.00 100.00 100.00 93.48 80.20 60.41 90.62 95.41 3.22 96.87 86.17
+348: SqueezedAttention 100.00 57.29 41.20 40.63 32.29 38.92 10.68 79.17 56.25 30.56 13.95 20.45 28.90 42.33
+349: CTkvr512 100.00 100.00 100.00 100.00 100.00 100.00 90.88 80.20 58.33 80.90 95.20 21.04 96.88 86.42
+350: Table 10. Accuracy comparison of CTkvr and SqueezedAttention under RULER benchmark on Llama-3-8B.
+351: B.4.2. Prefilling inefficiency for slow KMeans
+352: An analysis of the SqueezedAttention codebase reveals that its clustering is performed online for each input context, rather than generating reusable offline clusters for downstream tasks. Moreover, it relies on the KMeans algorithm for cluster construction, an expensive iterative process (up to 300 iterations in practice). In contrast, CTkvr uses a single-pass Q​KTQK^{T}-based assignment, optimized for GPU execution, resulting in a much faster and more efficient clustering process. As shown in Figure 8, CTkvr achieves up to 10000×10000\times speedup across various context lengths compared to KMeans in SqueezedAttention.
+353: Appendix C Additional Parameter and Component Experiments on CTkvr
+354: C.1. Model Architecture
+355: Table 11 compares the architectural parameters differences of two models Llama-3-8B-262K and Yi-9B-200K used in our experiments. All models implement the Grouped-Query Attention (GQA), where multiple query heads share one single Key and Value head for reducing storage overhead of the KV Cache.
+356: Table 11. Architectural parameters of used LLMs.
+357: Layers Query Head KV Head
+358: Llama-3-8B-262K 32 32 8
+359: Yi-9B-200K 48 32 4
+360: C.2. Deduplication Coefficient α\alpha under Different ρ\rho, CC and C′C^{\prime} Values
+361: We evaluate the stability of the deduplication coefficient α\alpha by analyzing its behavior under varying values of ρ\rho, CC, and C′C^{\prime}. For this experiment, only ρ\rho, CC, and C′C^{\prime} are varied, with all other variables fixed at their default values, namely ρ=2560\rho=2560, C=1024C=1024, and C′=4C^{\prime}=4.
+362: As shown in Figure 13, α\alpha remains consistently below 0.50.5 across the majority of tested configurations, further reinforcing the importance of the deduplication mechanism.
+363: Figure 13. Impact of ρ\rho, CC, C′C^{\prime} on deduplication coefficient α\alpha.
+364: C.3. Additional Result on Needle-in-a-haystack
+365: Figure 14presents the results of all methods on the Needle-in-a-haystack dataset.
+366: Notably, Snap encounters retrieval failures as the document length increases. While methods such as ShadowKV, Flat, MagicPIG, and Quest demonstrate strong performance on this dataset, their degradation in both accuracy and speed has already been analyzed in the context of more complex datasets, such as RULER, in previous evaluations.
+367: Figure 14. Performance of different methods on Needle-in-a-haystack.
+368: C.4. Full Score Results on LongBench
+369: In Section 4.1, we reported category-level scores for LongBench, which were computed as the average performance across all tasks within each category. In this section, we provide a detailed breakdown of CTkvr’s performance on individual tasks in LongBench.
+370: As shown in Table 12, CTkvr demonstrates consistently strong performance across all tasks, maintaining stable accuracy within 1% of FullKV attention or even surpassing it in specific tasks such as Qasper and LCC. These results further highlight the robustness and effectiveness of CTkvr in handling diverse long-context scenarios.
+371: Method S-Doc M-Doc Summ Few-Shot Code AVG.
+372: NQA Multi_en Qasper HQA Musique 2wiki Multinews Qmsum Gov Trec TQA Lcc Repobench
+373: Llama-3-8B-262K
+374: FullKV 16.46 43.41 27.53 28.08 14.94 22.44 27.97 25.51 34.50 70.50 87.57 52.00 46.99 38.30
+375: Snap 1.51 11.00 3.75 7.49 3.64 7.62 18.28 7.23 11.55 47.25 32.98 34.71 19.40 15.88
+376: MagicPIG 9.89 28.87 15.74 11.16 6.08 11.53 27.19 20.08 33.10 69.50 86.66 52.03 45.60 32.11
+377: Quest 15.97 47.31 29.00 27.28 14.11 18.51 22.10 24.96 34.06 68.67 89.00 53.25 47.26 37.81
+378: ShadowKV 15.81 49.34 27.04 26.45 13.63 13.57 32.56 25.64 33.94 70.50 87.40 52.10 46.20 38.01
+379: Flat 16.07 44.88 28.88 35.09 14.20 22.74 27.14 25.48 34.15 70.50 86.20 53.01 47.50 38.91
+380: CTkvr512 15.74 44.21 28.70 25.32 14.23 24.21 28.02 25.58 34.35 70.00 86.24 53.55 47.27 38.26
+381: CTkvr1024 16.06 44.71 28.27 25.94 14.16 23.49 27.68 25.20 34.05 70.00 86.24 53.09 47.48 38.18
+382: Llama-3-8B-262K
+383: FullKV 12.12 33.76 38.23 51.84 27.99 35.80 26.71 20.27 30.59 77.00 90.00 72.26 67.35 44.92
+384: Snap 4.53 11.51 10.44 11.38 6.51 12.50 20.31 6.43 7.14 62.25 42.51 29.59 20.73 18.91
+385: MagicPIG 10.68 32.67 36.67 51.33 27.35 35.96 23.57 20.55 30.11 77.00 90.32 71.97 66.31 44.19
+386: Quest 13.01 33.04 38.52 50.76 26.98 34.42 28.56 20.80 28.55 77.00 89.67 71.43 65.49 44.48
+387: ShadowKV 12.00 39.11 38.58 51.60 27.24 12.13 30.95 21.22 30.97 77.00 90.22 72.70 65.91 43.82
+388: Flat 14.04 34.58 38.44 50.62 27.16 36.18 26.43 21.67 30.76 77.00 90.22 70.93 67.31 45.03
+389: CTkvr512 13.40 33.88 38.89 51.12 26.92 36.43 26.76 21.50 30.20 77.00 90.22 72.31 67.13 45.06
+390: CTkvr1024 13.91 33.67 38.74 51.37 27.19 35.68 27.04 21.47 30.21 77.00 90.22 71.43 67.27 45.02
+391: Table 12. Accuracy comparison of different methods across each tasks in LongBench.
+392: C.5. Computational Cost and Accuracy Tradeoff in CTkvr
+393: As shown in Table 13, we benchmark the runtime of LLaMA-3-8B on context length of 96k and test computation overhead for each component . We find that CTkvr spends most time on CPU operations, especially in Q​2​KQ2K Rerank and attention computation. This indicates that the main bottleneck lies in CPU components rather than clustering locating.
+394: Operation Q​2​Q(c)Q2Q^{(c)} Recall Q​2​KQ2K Rerank CPU Attention GPU Attention
+395: Time (ms) 5.57 35.68 15.80 2.84
+396: Table 13. Runtime of different module in CTkvr.
+397: To further explore the trade-off between computation and accuracy under different indexing settings, we evaluate CTkvr on the rulermulti_key_3 dataset with sparse budget of 512 and 96k context length, varying the number of maintained centroids CC and retrieved centroid C′C^{\prime}. As shown in Table 14 and Table 15, increasing either CC or C′C^{\prime} reduces throughput, as CC affects Q​2​Q(c)Q2Q^{(c)} Recall time and C′C^{\prime} impacts Q​2​KQ2K Rerank time. Throughput drops more sharply with higher C′C^{\prime}, since the CPU is the system bottleneck. Meanwhile, accuracy increases with higher values of CC and C′C^{\prime}, stabilizing near the full KNN result at C=320C=320 and C′=5C^{\prime}=5.
+398: Centroid Num CC 20 40 80 160 320 640 1280 1920
+399: Throughput (Tokens/s) 16.76 16.71 16.67 16.51 16.47 16.43 16.40 16.35
+400: Accuracy (Acc) 0.4167 0.3020 0.4791 0.6250 0.8020 0.8645 0.8645 0.8645
+401: Table 14. Impact of the number of selected centroids CC on throughput and accuracy.
+402: Retrieved Centroid Num C′C^{\prime} 2 4 6 8 10 12 14
+403: Throughput (Tokens/s) 17.47 16.41 15.46 14.25 12.89 11.47 10.14
+404: Accuracy (Acc) 0.8854 0.8958 0.8988 0.8990 0.8990 0.8990 0.8990
+405: Table 15. Effect of the number of retrieved centroids C′C^{\prime} on throughput and accuracy.
+406: Experimental support, please view the build logs for errors. Generated by L A T E xml .
+407: Instructions for reporting errors
+408: We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+409: Click the "Report Issue" ( ) button, located in the page header.
+410: Tip: You can select the relevant text first, to include it in your report.
+411: Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+412: Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+413: We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

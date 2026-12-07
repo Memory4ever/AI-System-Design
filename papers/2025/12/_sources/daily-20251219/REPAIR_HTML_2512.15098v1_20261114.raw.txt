@@ -1,0 +1,307 @@
+1: Uni-Parser Technical Report Skip to main content
+2: Report GitHub Issue
+3: × Title:
+4: Content selection saved. Describe the issue below:
+5: Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme
+6: Abstract
+7: 1 Introduction
+8: 2 Algorithm Framework
+9: 2.1 Overall Framework
+10: 2.2 Group-based Layout Analysis
+11: 2.3 OCR
+12: 2.4 Table Structure Recognition
+13: 2.5 Formula Recognition
+14: 2.6 Chemical Expression Recognition
+15: 2.7 Chart and Scientific Figure Understanding
+16: 2.8 Reading Order Recovery
+17: 2.9 Cross-column and Cross-page Consolidation
+18: 3 Infrastructure
+19: 3.1 Distributed Multi-Expert Architecture
+20: 3.2 Deployment Scaling
+21: 4 Data Engineering
+22: 4.1 Uni-Parser Data Engine
+23: 4.2 Uni-Miner Annotation Platform
+24: 5 Performance
+25: 5.1 Construction of Uni-Parser Benchmark
+26: 5.2 Chemical Structure Parsing
+27: 6 Applications
+28: 7 Failed Approaches
+29: 8 Future Work
+30: References
+31: A Authorship and Acknowledgments
+32: B Examples and Comparisons
+33: B.1 MolParser-1.5 Case Study
+34: B.2 Uni-Parser Qualitative Examples
+35: License: CC BY-NC-SA 4.0 arXiv:2512.15098v1 [cs.CV] 17 Dec 2025
+36: Uni-Parser Technical Report
+37: DP Technology * Affiliation: December 16, 2025
+38: Abstract
+39: This technical report introduces Uni-Parser, an industrial-grade document parsing engine tailored for scientific literature and patents, delivering high throughput, robust accuracy, and cost efficiency. Unlike pipeline-based document parsing methods, Uni-Parser employs a modular, loosely coupled multi-expert architecture that preserves fine-grained cross-modal alignments across text, equations, tables, figures, and chemical structures, while remaining easily extensible to emerging modalities. The system incorporates adaptive GPU load balancing, distributed inference, dynamic module orchestration, and configurable modes that support either holistic or modality-specific parsing. Optimized for large-scale cloud deployment, Uni-Parser achieves a processing rate of up to 20 PDF pages per second on 8 × NVIDIA RTX 4090D GPUs, enabling cost-efficient inference across billions of pages. This level of scalability facilitates a broad spectrum of downstream applications, ranging from literature retrieval and summarization to the extraction of chemical structures, reaction schemes, and bioactivity data, as well as the curation of large-scale corpora for training next-generation large language models and AI4Science models.
+40: https://uni-parser.github.io
+41: https://huggingface.co/UniParser
+42: 1 Introduction
+43: The rapid advancement of large language models (LLMs) has significantly expanded the scope of document-centric applications, ranging from intelligent assistants and domain-specific agents to automated knowledge base construction. Central to these developments is the ability to reliably parse and structure information from PDF documents, which remain the dominant medium for disseminating scientific knowledge. High-quality structured data extracted from scientific literature is particularly critical for downstream LLM applications, enabling accurate reasoning, retrieval-augmented generation, and decision-making across a wide spectrum of scientific and industrial tasks.
+44: Among scientific domains, chemical and biomedical literature holds exceptional importance and immense commercial value. Parsing such documents enables the creation of comprehensive molecular and reaction databases, bioactivity repositories, material structure archives, and experimental characterization datasets. These resources not only accelerate drug discovery and materials design but also serve as the foundation for emerging AI4Science research. However, despite decades of progress in OCR, table recognition, and layout analysis, the majority of the hundreds of millions of scientific and patent PDFs remain underexploited. This is largely because the PDF format, while optimized for human readability, poses extraordinary challenges for computational processing: extraction is prohibitively costly.
+45: Current approaches, both pipeline-based [1, 2, 3, 4] and VLM-based [5, 6, 7, 8, 9, 10, 11], face three major challenges. First, they are computationally inefficient, making it prohibitively costly to parse tens of millions of documents at scale. Second, their performance on non-textual modalities such as formulas, tables, charts, and chemical structures remains limited, with low accuracy and poor robustness. Third, the complex and heterogeneous layouts of scientific and patent documents often lead to unreliable segmentation and structural analysis, further degrading downstream usability. Pipeline methods offer higher throughput but poor generalization, while VLM methods generalize better but suffer from low efficiency and limited extensibility. Collectively, these limitations hinder the construction of large-scale, high-quality knowledge bases required for both academic research and industrial innovation.
+46: To address these challenges, we present Uni-Parser, an industrial-grade, multi-modal PDF parsing engine purpose-built for scientific literature and patents. Uni-Parser follows the pipeline-based methods, and combines high throughput with state-of-the-art accuracy through a modular, loosely coupled architecture composed of specialized expert models for different modalities. The system introduces a set of key innovations:
+47: •
+48: High-efficiency large-scale inference: A distributed microservice design with dynamic GPU load balancing enables real-time parsing throughput, supporting fast and cost-effective inference over billions of document pages.
+49: •
+50: Accurate multi-modal parsing: A suite of domain-specialized, lightweight expert models achieves state-of-the-art accuracy across text, equations, tables, figures, and chemical structures.
+51: •
+52: Robust layout recognition for scientific and patent documents: A newly designed layout analysis and reading order algorithm tailored to complex publishing formats greatly improves reliability in handling dense, irregular, and domain-specific page structures.
+53: Together, these contributions establish Uni-Parser as a scalable and extensible foundation for structured document understanding. By transforming unstructured PDFs into clean, machine-actionable representations, Uni-Parser not only supports immediate applications such as literature retrieval, summarization, and knowledge extraction, but also enables the construction of domain-specific repositories in chemistry, materials science, and biomedicine—paving the way for data-driven AI4Science innovation.
+54: 2 Algorithm Framework
+55: 2.1 Overall Framework
+56: Figure 1: Sketch of the Uni-Parser pipeline. Uni-Parser converts unstructured PDFs into clean, hierarchical, multimodal outputs (text, formulas, tables, figures, and chemical structures). These enriched representations are designed to be readily consumed by large language models, enabling more accurate understanding, reasoning, and document-level operations.
+57: Uni-Parser adopts a modular design with a strong emphasis on extensibility. As shown in the figure, it first conducts validation and pre-processing on PDF file inputs. It then converts these unstructured documents into machine-readable formats (e.g., JSON) or LLM-compatible representations (e.g., Markdown and HTML) through a sequence of models and processing stages. These stages are organized into five principal components:
+58: Document Pre-Processing: During pre-processing, the system ingests PDFs from user uploads or URLs, verifies file integrity and encryption, and extracts metadata such as page count, dimensions, and text accessibility. Documents with corrupted or garbled text are marked as non-extractable. If embedded text layers exist, they are directly extracted; otherwise, a lightweight OCR method provides partial text for language identification. Uni-Parser supports over 80 languages for OCR mode. This stage typically takes around one hundred milliseconds and supports parallel processing of multiple PDFs.
+59: Group-based Layout Detection: The layout detection model locates each semantic block in the PDF pages and identifies its semantic category. Unlike conventional approaches [2, 3], our group-based layout detection model recognizes naturally paired semantic components—such as image–caption, table–title, and molecule–identifier—preserving visual–semantic associations that are critical for structured information extraction and accurate reading-order construction. Finally, different semantic blocks are rendered at dynamic resolutions and forwarded to designated models for image-to-text processing. We employ a greedy batch-stacking strategy for rendering page images, performing layout recognition, and dispatching semantic groups to downstream microservices. As soon as a batch accumulates in the queue, it is immediately processed by subsequent modules, allowing the latency of this stage to be almost entirely masked by other processing steps.
+60: Semantic Contents Parsing: Semantic contents are parsed by routing each block to the appropriate specialized model. General text blocks are processed with OCR, tables with table recognition models, mathematical formulas with formula recognition models, molecular structures with optical chemical structure recognition (OCSR), chemical reactions with dedicated reaction extraction models, and charts with chart parsing models. In total, over ten sub-models and specialized procedures handle diverse content types, including text, tables, molecular structures, chemical reactions, formulas, and charts. All models operate in parallel to maximize efficiency. For image blocks, the system can retain either visual descriptions or raw image data, depending on downstream application requirements. This stage is the most time-consuming stage.
+61: Semantic Contents Gathering: Building on the parsed results from the previous stage, this phase filters out non-essential elements such as headers and footers while preserving key combinations like figure–caption or table–caption pairs and horizontal separators. Content blocks within each page are reordered to reflect the logical structure of the document. Multimodal elements embedded in text lines or table cells—such as inline equations, chemical structures, or charts—are reintegrated into their corresponding text or table. Cross-page and multi-column content, including tables, paragraphs, and reaction schemes, is merged to maintain coherence. The system also incorporates the original PDF’s section hierarchy to guide the final organization. The output of this stage provides a fully structured, semantically enriched representation of the document, suitable for downstream analysis and reading-order reconstruction.
+62: Output Formatting and Semantic Chunking: To support diverse downstream tasks, the fully parsed document can be exported in task-specific formats, or as a complete plain text, interleaved image–text, Markdown, or HTML. Thanks to group-based layout detection and the merging of semantic content across columns and pages, reconstructed paragraphs or semantic groups are output as properly chunked data, which improves semantic coherence. This approach streamlines chunking and facilitates more efficient downstream processing, such as retrieval-augmented generation (RAG). Furthermore, PDF section headings are integrated into the document structure when available. These metadata elements enrich the final representation with hierarchical navigation cues, improving both user-facing applications and LLM-driven analysis.
+63: 2.2 Group-based Layout Analysis
+64: Layout detection is a foundational prerequisite for all subsequent document analysis tasks and represents a pivotal component within document parsing systems. Its efficacy ultimately establishes the performance ceiling for the entire system. Acknowledging the profound diversity and complexity of scientific document layouts, along with the critical importance of grouping relationships among heterogeneous semantic elements, we introduce a layout understanding paradigm that diverges significantly from conventional approaches [2, 12, 13, 1]: a group-based tree-structured layout representation.
+65: Operationally, we conceptualize the layout of a document page as a hierarchical organization, enabling the aggregation of semantically related elements into coherent and logical groups. For instance, figures are paired with their captions, tables with their titles, equations with their reference numbers, and molecular structures with their identifiers, among other relational pairings. Figure 2 shows an example of the layout tree structure. Although document layouts inherently involve multiple levels of hierarchy, in our annotation we restrict the structure to only two layers: the bottom layer and the top layer. The bottom layer covers all fundamental semantic components, serving as the parent nodes of the layout structure tree, whereas the top layer comprises content nested within the bottom layer or other top level semantic elements, functioning as child nodes. The corresponding semantic categories are summarized in Table 1. Importantly, this design still allows downstream post-processing to recover the nested semantic content across multiple hierarchical levels. Based on these concepts, we constructed a group-based layout detection model named Uni-Parser-LD.
+66: Table 1: Layout type used in Uni-Parser-LD
+67: Layout Type Layout Layer Role Semantic Parsing Category
+68: Document Title Bottom Layer Main Text & Structure Role OCR
+69: Section Title Main Text & Structure Role OCR
+70: Paragraph Main Text OCR
+71: References Supplementary Text OCR
+72: Table of Contents Supplementary Text OCR
+73: Key-value Item Main Text OCR
+74: Code Block Figure / Multi-modal Text OCR / Code Parsing
+75: Header Bottom Layer Functional Role –
+76: Footer Functional Role –
+77: Footnote Supplementary Text OCR
+78: Sidebar Functional Role –
+79: Page Number Functional Role OCR
+80: Watermark Functional Role –
+81: Divider Line Functional Role –
+82: Formula1 Bottom Layer Multi-modal Text Formula Recognition
+83: Table2 Multi-modal Text Table Structure Recognition
+84: Image3 Figure / Multi-modal Text Image Caption
+85: Formula (Inline) Top Layer Multi-modal Text Formula Recognition
+86: Molecule4 Multi-modal Text OCSR
+87: Chemical Reaction5 Figure / Multi-modal Text Reaction Parsing
+88: Chart5 Figure / Multi-modal Text Chart to Table
+89: Figure5 Figure / Multi-modal Text Image Caption
+90: 1
+91: Grouped with formula ID.
+92: 2
+93: Grouped with table caption and table footnote.
+94: 3
+95: Grouped with image caption.
+96: 4
+97: Grouped with molecule identifier and Markush description.
+98: 5
+99: Grouped with figure legend and figure caption.
+100: Figure 2: An inference example of group-based layout detection used Uni-Parser-LD. The final output is a hierarchical layout tree structure.
+101: Considering the wide variety of authoring and rendering styles across layouts and modalities, we employ a large-scale dataset of PDF pages for training. We built an in-house layout detection dataset containing 500k pages. Of these, 220k pages are carefully human annotated with group-based layout labels from a diverse corpus. The database primarily consists of scientific journal data and patent data from various patent offices. It also includes preprints, books, and other types of data across different fields, spanning a total of 85 languages. For more details, refer to Section 4. The remaining pages are synthetic data used for pretraining. Our experiments show that when high-quality, large-scale real data is available, pretraining with existing synthetic datasets, such as DocSynth300K [12], can be counterproductive. This is due to their low-fidelity rendering, stylistic deviations from authentic documents, and limited diversity imposed by manually defined generation rules, which fail to capture the complexity of real-world layouts. To address this, we generate synthetic samples from real layouts using controlled modifications—including element merging, spatial perturbations, and semantic content substitutions—allowing the model to effectively leverage synthetic data for pretraining.
+102: To meet real-time processing requirements, our selection of a backbone architecture for layout detection prioritizes high efficiency. A survey of contemporary object detection methods reveals that models such as RT-DETRv2 [14], YOLOv12 [15], and D-FINE [16] can exhibit training instability in our layout detection task. Meanwhile, the extensive modifications made to YOLOv8 [17] in DocLayout-YOLO [12] yield only marginal performance improvements in our setting. Consequently, after balancing performance with inference speed, we select a modified DETR-based architecture as the backbone for our group-based layout detection model.
+103: The choice of input resolution presents another critical trade-off between processing speed and detection accuracy. While prior research [18] suggests that a resolution of 896×896896\times 896 suffices for most documents, our empirical evaluations demonstrate its insufficiency for achieving consistently high performance. Therefore, to accommodate diverse document aspect ratios and strike a superior balance between speed and accuracy, we adopt an input resolution of 1024×7681024\times 768.
+104: 2.3 OCR
+105: Uni-Parser operates in two complementary OCR modes: extraction and recognition. When textual content can be directly extracted from the PDF in the first stage, the system bypasses OCR and utilizes the extracted text directly. Otherwise, or when explicitly requested by the user, Uni-Parser performs recognition using OCR model, such as the PP-OCRv5 [2] series. The default OCR backbone supports a broad character set encompassing Simplified and Traditional Chinese, English, Japanese, and a wide range of special symbols. For other languages, the system automatically invokes the corresponding language-specific PP-OCRv5 model. For more complex cases—such as multilingual mixtures or the presence of numerous out-of-vocabulary OCR symbols—we additionally support switching to PaddleOCR-VL [19] in high-accuracy mode, trading speed for improved robustness in challenging scenarios. In practice, additional preprocessing is applied in certain scenarios. For example, when text is embedded within tables, Uni-Parser employs a text orientation detector to ensure accurate recognition.
+106: After OCR, the system reconstructs the document by aligning recognized text with the spatial layout returned by the layout detection module. Inline non-textual elements—such as chemical structures and mathematical expressions embedded within text lines—are explicitly identified and preserved. Shown in Figure 3, during OCR, these elements are temporarily replaced with modality-specific placeholders, which are subsequently parsed by dedicated modules (e.g., OCSR or formula recognition) and reintegrated into the final semantic representation of the document.
+107: Figure 3: An example of the OCR model inference workflow in Uni-Parser. When a top-layer layout element overlaps a bottom-layer layout block, the system substitutes it with a placeholder before performing OCR. The placeholder is then resolved during post-processing, enabling fast and accurate multimodal parsing.
+108: 2.4 Table Structure Recognition
+109: Tables represent compact yet structurally complex layouts, as each cell may contain heterogeneous semantic blocks, including plain text, mathematical formulas, molecular structures, reaction schemes, images, or even nested sub-tables. The presence of such multi-level nesting makes it challenging for a single end-to-end model to perform generalized OCR on tables. To address this, we adopt a modular strategy that decouples table structure recognition from multimodal content parsing. This approach not only improves interpretability but also enhances robustness and overall performance.
+110: Before structure recognition, Uni-Parser recovers the orientation of tables, since rotated layouts frequently occur in patents and supplementary materials of scientific articles, particularly when tables are extended across pages. Instead of employing a dedicated orientation model, we leverage layout predictions and auxiliary metadata to perform lightweight orientation recovery, achieving accuracy comparable to that of specialized models while significantly improving efficiency.
+111: We adopt an efficient table structure recognition model, SLANet [20], trained on a corpus of one million tables that integrates a cleaned version of PubTabNet [21], SynthTabNet [22], and our in-house synthetic dataset of line-based tables enriched with multimodal content. The synthetic dataset covers both bordered and borderless formats and incorporates diverse elements, including molecule structures, charts, images, formulas, and text. This comprehensive training strategy allows SLANet to achieve strong generalization and superior performance on complex real-world table layouts.
+112: Figure 4: An example of table structure recognition results produced by Uni-Parser. By decoupling table structure recognition from table content recognition, the system achieves improved robustness, supports multimodal nesting within tables.
+113: Figure 5: Examples of multi-modal recognition results produced by Uni-Parser. (a) Molecular structures are correctly associated with their corresponding identifiers. (b) Mathematical formulas are accurately linked to their formula IDs. (c) An organic chemical reaction is parsed into a structured reactant–condition–product triplet.
+114: 2.5 Formula Recognition
+115: The system integrates a mathematical formula recognition module fine-tuned from PP-Formula [2]. The module converts mathematical expressions and chemical equations into LaTeX sequences in an end-to-end manner. It handles both standalone formulas and inline formulas or equations within paragraph text. For standalone formulas, the layout stage groups the expression with its reference number to form a structured representation.
+116: 2.6 Chemical Expression Recognition
+117: Chemical structures are a fundamental modality in scientific literature and patents, particularly in chemistry, pharmaceuticals, biology, and materials. Uni-Parser adopts the end-to-end OCSR architecture MolParser [23] for molecular recognition, which translates molecular images into an Extended SMILES (E-SMILES) representation. We further introduce MolParser 1.5, which extends MolParser with an expanded pretraining corpus. In addition to the synthetic MolParser-7M dataset, we add a real-world dataset of 10 million images pseudo-labeled via cross-validation using multiple MolParser models and a fine-tuned MolScribe [24]. With a larger proportion of in-the-wild chiral molecules and Markush structures, MolParser 1.5 yields a more balanced and comprehensive pretraining dataset, and after fine-tuning on the MolParser-SFT dataset, it produces a more robust end-to-end OCSR model.
+118: For chemical reaction image recognition, we adopt a pipeline approach. First, we detect the texts and molecular structures within the reaction in layout stage. Then, we identify the associations among blocks to construct a reactant–condition–product graph. Finally, we aggregate the results to obtain the parsed reaction equation.
+119: 2.7 Chart and Scientific Figure Understanding
+120: Uni-Parser incorporates an optional module for chart and scientific figure understanding. When activated, the system converts charts into their underlying data tables. For figures that are not amenable to accurate tabular representation—such as spectra or complex scientific diagrams—the system generates detailed image captions that convey essential information, including key numerical values.
+121: For chart understanding, we fine-tuned a Qwen-2.5-VL-3B [25] model on a dataset consisting of 500k generated samples, 300k open-source samples, and 170k real-world charts. This training significantly enhances the model’s ability to convert charts into tables, with a particular focus on multi-subplot charts, which frequently appear in scientific literature.
+122: To support accurate scientific figure captioning, we curated a large-scale, high-quality dataset of 4 million samples. The core of this dataset consists of 3 million scientific images meticulously collected from high-impact publications. To enhance caption quality, we leveraged multiple multi-modal large language models (MLLMs), including but not limited to GPT-5 [26] and Gemini 2.5 [27], to rewrite the original captions by integrating visual content with raw captions and relevant contextual information from the associated papers. The dataset is further augmented with additional sources, including ChemPile [28], molecular descriptions from PubChem, Electron Microscopy image captions [29], and other experimental characterization datasets. Leveraging this comprehensive dataset, we fine-tuned a Qwen-2.5-VL-3B model, which named as SciParser, enabling it to generate precise, context-aware captions for a diverse range of scientific figures.
+123: Figure 6: Examples of chart recognition results produced by Uni-Parser. Chart images are first parsed into underlying data tables, which are then re-rendered in a style consistent with the original figures for visualization and presentation.
+124: Figure 7: Examples of scientific figure captioning results produced by Uni-Parser. SciParser, a dedicated scientific image captioning submodule within Uni-Parser, converts scientific figures into high-information-density textual descriptions that capture key semantic and structural attributes, facilitating downstream understanding, retrieval, and database construction.
+125: 2.8 Reading Order Recovery
+126: To accurately reconstruct the reading order of content blocks on each page, our system integrates a set of spatial and semantic heuristics tailored for complex, real-world documents.
+127: XY-cut. This method recursively partitions the page along dominant whitespace regions, yielding a hierarchical binary reading tree that captures coarse layout structure.
+128: Gap-tree analysis. It leverages inter-block whitespace, geometric proximity, and alignment cues to infer plausible reading flows, particularly in dense or irregular layouts.
+129: Group-based strategies. These strategies cluster semantically related elements—even when spatially distant—such as linking figures with captions or molecules with identifiers, thereby preserving logical semantics prior to global ordering.
+130: By combining these complementary techniques, the system produces a natural and coherent reading sequence across multi-column, multi-lingual, and multi-modal layouts.
+131: 2.9 Cross-column and Cross-page Consolidation
+132: After establishing the per-page reading order, the system further consolidates items that are visually separated but semantically continuous:
+133: •
+134: Cross-column merging: reconnecting paragraph fragments split by column boundaries using text-flow continuity and linguistic coherence.
+135: •
+136: Cross-page merging: linking entities that span pages—such as long tables, multi-step reaction schemes, or running paragraphs—based on layout carry-over cues and semantic consistency.
+137: •
+138: Multi-modal linkage: associating diagrams with their identifiers or descriptions even when they appear on adjacent pages.
+139: This second-stage consolidation restores logically unified content into coherent units, improving the fidelity of the reconstructed document structure.
+140: 3 Infrastructure
+141: 3.1 Distributed Multi-Expert Architecture
+142: Microservice architecture: Uni-Parser adopts a microservice-based multi-expert architecture that enables large-scale distributed inference. Each modality-specific expert (e.g., text, molecules, formulas, tables, reactions, and charts) is deployed as an independent microservice, with multiple nodes running in parallel to process inference requests. Layout analysis first partitions documents into batches, which are distributed across nodes for concurrent processing. Detected regions are then enqueued into modality-specific task queues, where batched requests are asynchronously dispatched to the corresponding expert services. Finally, outputs from all modules are aggregated into a unified generalized OCR representation, followed by post-processing and structured result generation.
+143: Dynamic load balancing: A fine-grained scheduling layer dynamically allocates computational resources both within and across modules. This design supports adaptive scaling under varying workloads, prevents bottlenecks in individual experts, and ensures stable throughput in heterogeneous multi-modal parsing.
+144: Pipeline Parallel: The inference runtime is optimized for efficient GPU parallelism and scheduling, employing multi-process server execution, micro-batching, and asynchronous task management to minimize idle time and sustain high GPU occupancy, while simultaneously ensuring effective utilization of CPU and memory resources across heterogeneous workloads. In particular, CPU pre-processing and post-processing, GPU model inference, and inter-service data transfer are orchestrated in a pipelined manner, enabling time-overlapping execution across stages and thereby further reducing latency in each instance. An analysis of bubble time is presented in Figure 8.
+145: Figure 8: Comparison of document parsing infrastructures. (a) Sequential pipeline: Most existing document parsing frameworks adopt a strictly serial workflow, in which layout analysis is completed first, followed by generalized OCR tasks and subsequent post-processing. (b) Microservice-based parallelism: The tasks are dispatched to multiple microservices that operate in parallel, and the final results are aggregated through a gather stage. (c) Our Uni-Parser pipeline-parallel design: By enabling more frequent lightweight communication and non-blocking execution across modules, Uni-Parser fully exploits parallelism across heterogeneous microservices. Computation and communication are effectively overlapped across GPU and CPU resources, substantially improving throughput and reducing end-to-end latency.
+146: Decoupled module updates: Independent component upgrades that support rapid iteration and performance tuning without full system redeployment, with zero service interruption during updates. This enables a self-reinforcing data flywheel loop, allowing models to be updated on an hourly basis and continuously enhanced with newly acquired active learning samples.
+147: 3.2 Deployment Scaling
+148: Uni-Parser is designed for elastic scaling in distributed inference environments. System throughput can be increased almost linearly by expanding the number of nodes assigned to each load-balanced microservice. Benchmark experiments demonstrate that the average parsing speed per PDF page scales almost linearly with the number of backend GPUs.
+149: The Uni-Parser system has been scaled to a cluster of 240 NVIDIA L40 (48GB) GPUs, with each GPU allocated 22 CPU cores and 90GB of memory. Using this configuration, the system parses more than 16 million documents in less than 6 days (in Uni-Parser fast mode). These results demonstrate that the Uni-Parser infrastructure is highly efficient, economically scalable, and robustly stable under large-scale processing workloads.
+150: 4 Data Engineering
+151: 4.1 Uni-Parser Data Engine
+152: The Uni-Parser Data Engine is designed to efficiently generate and curate high-quality training data for PDF parsing models, combining synthetic generation, active learning on real documents, and self-training on unlabeled data to minimize human annotation effort while maintaining high accuracy.
+153: Step 1: Synthetic Data for Model Bootstrapping. Since all PDFs are human-generated rather than naturally structured, we employ large-scale synthetic data to bootstrap various models, including layout detection and several generalized OCR models. Diverse synthetic documents are generated and augmented extensively to pretrain models, providing a strong initialization that accelerates downstream learning and improves generalization.
+154: Step 2: Active Learning on Real Documents. After the model is equipped with basic capabilities using synthetic data, we leverage a large corpus of real-world documents to iteratively enhance its performance through active learning. Our in-house training datasets are curated from:
+155: •
+156: 170 million pages of scientific literature spanning multiple disciplines;
+157: •
+158: 140 million pages of patent documents from patent offices worldwide;
+159: •
+160: 20 million pages of books, reports, and other documents sourced from Fine-PDFs [30].
+161: An active learning data flywheel, similar to the one used in MolParser [23], is employed to select the most informative samples for annotation. This is combined with a curriculum learning strategy that progressively trains the models on increasingly complex examples.
+162: Step 3: Self-Training on Unlabeled Data. To further scale training without additional manual labeling, we apply self-training on large collections of unlabeled documents. Predictions from multiple ensembled models are aggregated to estimate confidence scores, and only high-confidence predictions are treated as pseudo-labels. This approach effectively expands the training set at minimal cost while maintaining label quality.
+163: By combining synthetic pretraining, active learning, and self-training, we construct a data flywheel that substantially reduces the amount of human annotations required, accelerates model convergence, and enables high-throughput, low-cost data preparation. Using this three-step approach, we reduce the total annotation volume by 95% and cut per-page or per-block annotation time by 90%, with 90% of annotations for our various models completed in just two months, ensuring rapid, scalable, and efficient model development for large-scale PDF parsing tasks.
+164: 4.2 Uni-Miner Annotation Platform
+165: To better establish a data flywheel for Uni-Parser with an effective human-in-the-loop pipeline, we designed the Uni-Miner Annotation Platform to ensure that samples selected through active learning can be corrected and refined by human annotators with high quality and low cost. The platform integrates a molecular drawing interface and supports annotation across multiple modalities, including molecular structures, text, and layout elements. In addition, we incorporate a recommendation module that assigns the most suitable samples to domain experts based on their specialization and past performance. Each annotator and reviewer is dynamically scored according to accuracy metrics, enabling the system to route the most critical or ambiguous cases to the most experienced and reliable individuals. This design significantly reduces annotation cost, improves throughput, and ensures consistent data quality through mechanisms such as inter-annotator agreement monitoring. In practice, each sample is reviewed by at least two annotators, providing further quality assurance for the downstream learning process.
+166: 5 Performance
+167: 5.1 Construction of Uni-Parser Benchmark
+168: Uni-Parser benchmark dataset targets layout detection and semantic contents recognition in scientific documents, comprising 150 PDFs spanning international patents and research articles. The selection emphasizes diversity in structure, subject, domain, and language. The distribution of this benchmark is shown in Table 2.
+169: Table 2: Distribution of document sources in Uni-Parser benchmark.
+170: Source Type Sub-Source #PDFs Total Pages
+171: Patent Documents From 20 Patent Offices (5 langs) 50 1455
+172: Scientific Articles xRxiv (bioRxiv, medRxiv, ChemRxiv, etc.) 35 696
+173: arxiv 20 231
+174: ChinaXiv 15 168
+175: Nature Communications 15 164
+176: Scientific Reports 15 173
+177: Total (All Documents) 150 2887
+178: 5.2 Chemical Structure Parsing
+179: Chemical structures play a pivotal role in conveying molecular information, making their accurate recognition crucial for applications ranging from drug discovery and materials design to knowledge extraction from patents and scientific literature. However, most existing document parsing systems provide limited or no support for chemical structure recognition. To address this gap, Uni-Parser integrates two specialized submodels: Uni-Parser-LD, which tackles molecular localization within layout detection, and MolParser 1.5, which handles chemical structure recognition.
+180: We evaluate Uni-Parser on both the Uni-Parser Benchmark and the recent third-party BioVista benchmark [31]. As shown in Table 3(a), our group-based layout detection model, Uni-Parser-LD, outperforms our previous state-of-the-art molecular detection model, MolDet [23], while also establishing correspondences between molecules and their identifiers—a capability absent in MolDet. Table 3(b) shows that MolParser 1.5 consistently surpasses its predecessor across all benchmark subsets, delivering notable improvements in both accuracy and inference speed over mainstream open-source OCSR methods. Moreover, our approach remains highly competitive against costly commercial models [32, 33]. Representative case studies are provided in Appendix B.1.
+181: Table 3: Comparison of chemical structure detection and recognition performance.
+182: (a) Molecule location performance
+183: Model mAP@50 mAP@50-95
+184: Uni-Parser Benchmark
+185: Uni-Parser-LD 0.994 0.968
+186: MolDet-Doc-L[23] 0.983 0.919
+187: MolDet-General-L[23] 0.974 0.815
+188: BioVista Benchmark
+189: Uni-Parser-LD 0.981 0.844
+190: MolDet-Doc-L[23] 0.961 0.871
+191: MolDet-General-L[23] 0.945 0.815
+192: BioMiner[31] 0.929 -
+193: MolMiner[34] 0.899 -
+194: (b) OCSR accuracy for different types of molecules
+195: Model Full Chiral Markush All
+196: Uni-Parser Benchmark
+197: MolParser 1.5 0.979 0.809 0.805 0.886
+198: MolParser 1.0[23] 0.953 0.676 0.664 0.800
+199: MolScribe[24] 0.617 0.274 0.168 0.417
+200: BioVista Benchmark
+201: MolParser 1.5 0.795 0.604 0.761 0.780
+202: MolParser 1.0[23] 0.669 0.352 0.733 0.703
+203: MolMiner[34] 0.774 0.497 0.185 0.507
+204: MolScribe[24] 0.703 0.481 0.156 0.455
+205: MolNexTR[35] 0.695 0.419 0.045 0.401
+206: DECIMER[36] 0.545 0.326 0.000 0.298
+207: To further evaluate the capability of existing PDF parsing frameworks in handling chemical structures, we conduct a controlled comparison on a small test set of 141 simple molecules (excluding Markush structures). Since batch access to competing systems is not feasible, we restrict the evaluation to this limited set. We compare four key metrics: (i) molecule localization recall, (ii) the proportion of successfully parsed molecules (OCSR success rate), (iii) the final recognition accuracy, and (iv) molecule-identifier matching rate. As shown in Table 4, Uni-Parser achieves consistently strong performance across all metrics, whereas existing PDF parsing frameworks that claim to support chemical structure recognition perform significantly worse on this task.
+208: Table 4: Comparison of PDF parsing frameworks with OCSR support on a tiny test set, provided purely as a qualitative analysis rather than a quantitative evaluation.
+209: Method Test Date Recall ↑\uparrow OCSR Success ↑\uparrow OCSR Acc ↑\uparrow Id Match ↑\uparrow Time ↓\downarrow
+210: Uni-Parser 2025-08-27 100% 100% 96.5% 100% 1.8 s
+211: MathPix [4] 2025-08-27 100% 75.9% 59.6% - 66.1 s
+212: MinerU.Chem [37] 2025-09-17 66.7% 63.1% 22.7% - ∼\sim7 min
+213: 6 Applications
+214: Uni-Parser opens up a wide range of downstream applications, spanning literature understanding, structured knowledge extraction, patent analysis, and large-scale data generation. Together, these applications demonstrate the framework’s versatility in advancing both scientific research and industrial practice.
+215: Document Understanding. Uni-Parser significantly enhances scientific literature workflows by supporting automatic document summarization, document-level question answering [38], paper-to-poster [39] and paper-to-PPT [40] generation, as well as intelligent retrieval and deep research [41]. Collectively, these capabilities streamline both knowledge consumption and dissemination for researchers across diverse disciplines.
+216: Structured Data Extraction. By converting unstructured documents into structured representations, Uni-Parser supports the large-scale construction of domain-specific databases, such as paper citation database, scholar database, molecular libraries, reaction repositories, bioactivity database [31], experimental characterization database [29, 42], and comprehensive entity knowledge bases. Such resources are critical for accelerating data-driven scientific discovery.
+217: Patent Retrieval and Protection. The framework further facilitates patent retrieval and prior-art verification, providing robust support for innovation discovery and intellectual property protection [43, 44]. This enables more efficient navigation of complex patent landscapes in scientific and industrial settings.
+218: Foundation Model Training. Finally, Uni-Parser can serve as a powerful engine for large-scale training data generation, supplying high-quality structured inputs that reduce the cost and effort of manual curation. This capability is particularly valuable for advancing foundation models in scientific domains, where large, reliable datasets are indispensable [45, 46, 47].
+219: 7 Failed Approaches
+220: We summarize things that didn’t work during the development of Uni-Parser.
+221: In most scenarios of document intelligence, large-scale pretraining on synthetic data is a simple and effective strategy, because natural documents are largely computer-rendered and therefore exhibit strong domain consistency. However, as discussed in Section 2.2, this intuition breaks down for layout recognition in scientific literature. The layouts of scientific articles are shaped extensively by human editorial practices and creative design choices, making them difficult for heuristic layout engines to reproduce. As a result, synthetic data not only fails to cover the diversity of real-world layouts but can even distort the true data distribution.
+222: For the OCSR task, atom–bond (graph-based) methods are intuitively appealing and have a long history of successful applications; they were also the first direction we explored. While these methods offer clear advantages for handling chirality, they struggle with the wide variety of challenging cases present in real scientific literature. Their strong reliance on rigid, hand-crafted rules fundamentally limits scalability—simply increasing training data provides little benefit. In addition, these methods require substantially more manual annotation effort, typically over 20× that of end-to-end approaches, further constraining their practicality. As a result, compared with end-to-end models, graph-based methods suffer from lower performance ceilings, slower inference, and prohibitively high annotation costs.
+223: 8 Future Work
+224: Enhancing Core Components. Uni-Parser’s distributed and modular pipeline architecture allows individual components to be easily upgraded or replaced, facilitating continuous improvement across different document types. We plan to iteratively update the core components to further improve extraction quality across diverse document types:
+225: •
+226: Layout detection: Our current models are primarily tailored to scientific and patent documents. However, the diversity of document types and layouts is virtually limitless. We will continue to enhance our layout recognition models to support an increasingly broader range of scenarios, including newspapers and magazines, PPT slides, various book formats, and financial statements.
+227: •
+228: OCSR model: Although our MolParser 1.5 already outperforms previous state-of-the-art methods, the recognition of chiral molecules still presents significant challenges. We will focus on exploring how to address the challenge of chirality recognition within end-to-end OCSR models.
+229: •
+230: Chemical reaction understanding: Parsing chemical reactions in real-world literature remains highly challenging, with substantial room for improving generalization performance.
+231: •
+232: Chart understanding: Currently, all existing Chart2Table models and general-purpose MLLMs fall far short of meeting industrial-level requirements for parsing charts in scientific literature, which exhibit a wide variety of types and styles. Chart parsing therefore still holds substantial room for further exploration.
+233: •
+234: Reading order: We plan to incorporate machine learning–based reading order predictors, to enhance the generalization ability of reading order prediction under complex layouts.
+235: •
+236: Deployment optimization: Techniques such as quantization (PTQ and QAT), distillation, pruning, and other inference acceleration methods will be explored, along with support for diverse hardware platforms, including Ascend NPUs.
+237: Uni-Parser-Tools for Easy Access. We will release a fully packaged, open-source toolkit, Uni-Parser-Tools, which enables remote access to Uni-Parser without requiring local computational resources. This toolkit will include example pipelines for downstream applications, allowing users to quickly leverage Uni-Parser to construct structured scientific databases and unlock generative AI applications for scientific discovery.
+238: Benchmark Construction. Existing benchmarks, such as OmniDocBench and our Uni-Parser benchmark, are constrained by inconsistencies in layout recognition and the heterogeneous output formats of generalized OCR modules. Moreover, they struggle to adequately represent complex layouts and cross-page content. We aim to investigate more robust approaches to benchmark construction, particularly task-driven benchmarks tailored to downstream applications, including document understanding and structured data extraction. Such efforts will enable more fair, comprehensive, and informative evaluations of parsing performance.
+239: References
+240: [1] N. Livathinos, C. Auer, M. Lysak, A. Nassar, M. Dolfi, P. Vagenas, C. B. Ramis, M. Omenetti, K. Dinkla, Y. Kim, et al. (2025) Docling: an efficient open-source toolkit for ai-driven document conversion. arXiv preprint arXiv:2501.17887. Cited by: §1, §2.2.
+241: [2] C. Cui, T. Sun, M. Lin, T. Gao, Y. Zhang, J. Liu, X. Wang, Z. Zhang, C. Zhou, H. Liu, et al. (2025) PaddleOCR 3.0 technical report. arXiv preprint arXiv:2507.05595. Cited by: §1, §2.1, §2.2, §2.3, §2.5.
+242: [3] B. Wang, C. Xu, X. Zhao, L. Ouyang, F. Wu, Z. Zhao, R. Xu, K. Liu, Y. Qu, F. Shang, et al. (2024) Mineru: an open-source solution for precise document content extraction. arXiv preprint arXiv:2409.18839. Cited by: §1, §2.1.
+243: [4] MathPix Team (2025) MathPix. Note: https://mathpix.com/ Cited by: §1, Table 4.
+244: [5] L. Blecher, G. Cucurull, T. Scialom, and R. Stojnic (2023) Nougat: neural optical understanding for academic documents. arXiv preprint arXiv:2308.13418. Cited by: §1.
+245: [6] H. Wei, C. Liu, J. Chen, J. Wang, L. Kong, Y. Xu, Z. Ge, L. Zhao, J. Sun, Y. Peng, et al. (2024) General ocr theory: towards ocr-2.0 via a unified end-to-end model. arXiv preprint arXiv:2409.01704. Cited by: §1.
+246: [7] A. Nassar, A. Marafioti, M. Omenetti, M. Lysak, N. Livathinos, C. Auer, L. Morin, R. T. de Lima, Y. Kim, A. S. Gurbuz, et al. (2025) SmolDocling: an ultra-compact vision-language model for end-to-end multi-modal document conversion. arXiv preprint arXiv:2503.11576. Cited by: §1.
+247: [8] Z. Li, Y. Liu, Q. Liu, Z. Ma, Z. Zhang, S. Zhang, Z. Guo, J. Zhang, X. Wang, and X. Bai (2025) MonkeyOCR: document parsing with a structure-recognition-relation triplet paradigm. arXiv preprint arXiv:2506.05218. Cited by: §1.
+248: [9] OCRFlux Team (2025) OCRFlux: mastering complex layouts and seamless page merging. Note: https://ocrflux.pdfparser.io/ Cited by: §1.
+249: [10] rednote-hilab (2025) dots.ocr: multilingual document layout parsing in a single vision-language model. Note: https://huggingface.co/rednote-hilab/dots.ocr Cited by: §1.
+250: [11] Mistral Team (2025) MistralOCR. Note: https://mistral.ai/news/ Cited by: §1.
+251: [12] Z. Zhao, H. Kang, B. Wang, and C. He (2024) Doclayout-yolo: enhancing document layout analysis through diverse synthetic data and global-to-local adaptive perception. arXiv preprint arXiv:2410.12628. Cited by: §2.2, §2.2, §2.2.
+252: [13] B. Pfitzmann, C. Auer, M. Dolfi, A. S. Nassar, and P. Staar (2022) Doclaynet: a large human-annotated dataset for document-layout segmentation. In Proceedings of the 28th ACM SIGKDD conference on knowledge discovery and data mining, pp. 3743–3751. Cited by: §2.2.
+253: [14] Y. Zhao, W. Lv, S. Xu, J. Wei, G. Wang, Q. Dang, Y. Liu, and J. Chen (2024) Detrs beat yolos on real-time object detection. In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition, pp. 16965–16974. Cited by: §2.2.
+254: [15] Y. Tian, Q. Ye, and D. Doermann (2025) Yolov12: attention-centric real-time object detectors. arXiv preprint arXiv:2502.12524. Cited by: §2.2.
+255: [16] Y. Peng, H. Li, P. Wu, Y. Zhang, X. Sun, and F. Wu (2024) D-fine: redefine regression task in detrs as fine-grained distribution refinement. arXiv preprint arXiv:2410.13842. Cited by: §2.2.
+256: [17] G. Jocher, J. Qiu, and A. Chaurasia (2025) Ultralytics yolo. Ultralytics. External Links: Link Cited by: §2.2.
+257: [18] A. Steiner, A. S. Pinto, M. Tschannen, D. Keysers, X. Wang, Y. Bitton, A. Gritsenko, M. Minderer, A. Sherbondy, S. Long, et al. (2024) Paligemma 2: a family of versatile vlms for transfer. arXiv preprint arXiv:2412.03555. Cited by: §2.2.
+258: [19] C. Cui, T. Sun, S. Liang, T. Gao, Z. Zhang, J. Liu, X. Wang, C. Zhou, H. Liu, M. Lin, Y. Zhang, Y. Zhang, H. Zheng, J. Zhang, J. Zhang, Y. Liu, D. Yu, and Y. Ma (2025) PaddleOCR-vl: boosting multilingual document parsing via a 0.9b ultra-compact vision-language model. External Links: 2510.14528, Link Cited by: §2.3.
+259: [20] C. Li, R. Guo, J. Zhou, M. An, Y. Du, L. Zhu, Y. Liu, X. Hu, and D. Yu (2022) Pp-structurev2: a stronger document analysis system. arXiv preprint arXiv:2210.05391. Cited by: §2.4.
+260: [21] X. Zhong, E. ShafieiBavani, and A. J. Yepes (2019) Image-based table recognition: data, model, and evaluation. arXiv preprint arXiv:1911.10683. Cited by: §2.4.
+261: [22] A. Nassar, N. Livathinos, M. Lysak, and P. Staar (2022) TableFormer: table structure understanding with transformers. arXiv preprint arXiv:2203.01017. Cited by: §2.4.
+262: [23] X. Fang, J. Wang, X. Cai, S. Chen, S. Yang, H. Tao, N. Wang, L. Yao, L. Zhang, and G. Ke (2024) Molparser: end-to-end visual recognition of molecule structures in the wild. arXiv preprint arXiv:2411.11098. Cited by: §2.6, §4.1, §5.2, 3(a), 3(a), 3(a), 3(a), 3(b), 3(b).
+263: [24] Y. Qian, J. Guo, Z. Tu, Z. Li, C. W. Coley, and R. Barzilay (2023) MolScribe: robust molecular structure recognition with image-to-graph generation. Journal of Chemical Information and Modeling 63 (7), pp. 1925–1934. Cited by: §2.6, 3(b), 3(b).
+264: [25] S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, et al. (2025) Qwen2. 5-vl technical report. arXiv preprint arXiv:2502.13923. Cited by: §2.7.
+265: [26] OpenAI (2025) Introducing gpt-5. External Links: Link Cited by: §2.7.
+266: [27] DeepMind (2025) Gemini 2.5 pro. External Links: Link Cited by: §2.7.
+267: [28] A. Mirza, N. Alampara, M. Ríos-García, M. Abdelalim, J. Butler, B. Connolly, T. Dogan, M. Nezhurina, B. Şen, S. Tirunagari, et al. (2025) ChemPile: a 250gb diverse and curated dataset for chemical foundation models. arXiv preprint arXiv:2505.12534. Cited by: §2.7.
+268: [29] Z. Xia, Y. Li, S. Tang, Z. Fan, X. Fang, H. Tao, X. Cai, G. Ke, L. Zhang, Y. Hong, et al. (2025) UniEM-3m: a universal electron micrograph dataset for microstructural segmentation and generation. arXiv preprint arXiv:2508.16239. Cited by: §2.7, §6.
+269: [30] H. Kydlíček, G. Penedo, and L. von Werra (2025) FinePDFs. Hugging Face. Note: https://huggingface.co/datasets/HuggingFaceFW/finepdfs Cited by: 3rd item.
+270: [31] J. Yan, J. Zhu, Y. Yang, Q. Liu, K. Zhang, Z. Zhang, X. Liu, B. Zhang, K. Gao, J. Xiao, et al. (2025) BioMiner: a multi-modal system for automated mining of protein-ligand bioactivity data from literature. bioRxiv. Cited by: §5.2, 3(a), §6.
+271: [32] XtalPi (2025) MolVision. External Links: Link Cited by: §5.2.
+272: [33] J. Xiong, X. Liu, Z. Li, H. Xiao, G. Wang, Z. Niu, C. Fei, F. Zhong, G. Wang, W. Zhang, et al. (2023) α\alphaextractor: A system for automatic extraction of chemical information from biomedical literature. Sci. China: Life Sci. 67, pp. 618–621. Cited by: §5.2.
+273: [34] Y. Xu, J. Xiao, C. Chou, J. Zhang, J. Zhu, Q. Hu, H. Li, N. Han, B. Liu, S. Zhang, J. Han, Z. Zhang, S. Zhang, W. Zhang, L. Lai, and J. Pei (2022) MolMiner: you only look once for chemical structure recognition. Journal of Chemical Information and Modeling 62 (22), pp. 5321–5328. External Links: Document Cited by: 3(a), 3(b).
+274: [35] Y. Chen, C. T. Leung, Y. Huang, J. Sun, H. Chen, and H. Gao (2024) MolNexTR: a generalized deep learning model for molecular image recognition. arXiv preprint arXiv:2403.03691. Cited by: 3(b).
+275: [36] K. Rajan, H. O. Brinkhaus, M. I. Agea, A. Zielesny, and C. Steinbeck (2023) DECIMER. ai: an open platform for automated optical chemical structure identification, segmentation and recognition in scientific publications. Nature communications 14 (1), pp. 5045. Cited by: 3(b).
+276: [37] MinerU Team (2025) MinerU.chem. External Links: Link Cited by: Table 4.
+277: [38] H. Cai, X. Cai, S. Yang, J. Wang, L. Yao, Z. Gao, J. Chang, S. Li, M. Xu, C. Wang, et al. (2024) Uni-smart: universal science multimodal analysis and research transformer. arXiv preprint arXiv:2403.10301. Cited by: §6.
+278: [39] W. Pang, K. Q. Lin, X. Jian, X. He, and P. Torr (2025) Paper2Poster: towards multimodal poster automation from scientific papers. arXiv preprint arXiv:2505.21497. Cited by: §6.
+279: [40] D. D. Team (2025) DataFlow-agent: ai-powered data & paper workflow orchestration platform. Note: https://github.com/OpenDCAI/DataFlow-Agent Cited by: §6.
+280: [41] OpenAI (2025) Deep research. Note: https://openai.com/deep-research[AI research tool] Cited by: §6.
+281: [42] F. Xu, W. Guo, F. Wang, L. Yao, H. Wang, F. Tang, Z. Gao, L. Zhang, W. E, Z. Tian, et al. (2025) Toward a unified benchmark and framework for deep learning-based prediction of nuclear magnetic resonance chemical shifts. Nature Computational Science, pp. 1–9. Cited by: §6.
+282: [43] Y. Shi, S. Li, T. Zhang, X. Fang, J. Wang, Z. Liu, G. Zhao, Z. Zhu, Z. Gao, R. Zhong, et al. (2024) Intelligent system for automated molecular patent infringement assessment. arXiv preprint arXiv:2412.07819. Cited by: §6.
+283: [44] J. Zhuang, K. Li, J. Hou, M. Xu, Z. Gao, and H. Cai (2025) Doc2SAR: a synergistic framework for high-fidelity extraction of structure-activity relationships from scientific documents. arXiv preprint arXiv:2506.21625. Cited by: §6.
+284: [45] S. Li, J. Huang, J. Zhuang, Y. Shi, X. Cai, M. Xu, X. Wang, L. Zhang, G. Ke, and H. Cai (2024) Scilitllm: how to adapt llms for scientific literature understanding. arXiv preprint arXiv:2408.15545. Cited by: §6.
+285: [46] N. Liao, X. Wang, Z. Lin, W. Guo, F. Hong, S. Song, G. Yu, Z. Zhao, S. Xie, L. Wei, et al. (2025) Innovator: scientific continued pretraining with fine-grained moe upcycling. arXiv preprint arXiv:2507.18671. Cited by: §6.
+286: [47] D. D. Team (2025) DataFlow: a unified framework for data-centric ai. Note: https://github.com/OpenDCAI/DataFlowAccessed: 2025-07-08 Cited by: §6.
+287: Appendix A Authorship and Acknowledgments
+288: Please cite this work as “DP Technology (2025)”.
+289: Correspondence regarding this technical report can be sent to fangxi@dp.tech
+290: Principal Contributor Haoyi Tao
+291: Core Contributors11 1 Contributors listed in alphabetized order. Chaozheng Huang Han Lyu Haocheng Lu Shuwen Yang Suyang Zhong Xi Fang
+292: Contributors & Acknowledgments11 1 Contributors listed in alphabetized order. Changhong Chen Chenkai Wu Daoqin Cui Fanjie Xu Hang Zheng Hanzheng Li Hengxin Cai Jiale Ren Jialu Shen Jiankun Wang Jiaxi Zhuang Jindi Guo Jingwen Deng Lin Yao Mingjun Xu Nan Wang Ning Wang Qingguo Zhou Shangqian Chen Shaojie Chen Shengyu Li Sian Chen Xiaochen Cai Xiaohong Ji Xinyu Xiong Xuan Xie Yanhui Hong Yaorui Shi Yaqi Li Yixuan Li Yuan Gao Zhenhao Wong Zhifeng Gao Zhiyue Wang
+293: Project Lead Xi Fang
+294: Program Leads11 1 Contributors listed in alphabetized order. Guolin Ke Linfeng Zhang Xinyu Li
+295: Appendix B Examples and Comparisons
+296: B.1 MolParser-1.5 Case Study
+297: 11footnotetext: The evaluation was conducted on August 27, 2025.
+298: B.2 Uni-Parser Qualitative Examples
+299: Examples here.
+300: Experimental support, please view the build logs for errors. Generated by L A T E xml .
+301: Instructions for reporting errors
+302: We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the methods listed below:
+303: Click the "Report Issue" ( ) button, located in the page header.
+304: Tip: You can select the relevant text first, to include it in your report.
+305: Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability should not be a barrier to accessing research. Thank you for your continued support in championing open access for all.
+306: Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+307: We gratefully acknowledge support from our major funders, member institutions, , and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab)

@@ -1,0 +1,1133 @@
+Efficient-DLM: From Autoregressive to Diffusion Language Models, and Beyond in Speed
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Efficient-DLM: A Study of Attention Patterns
+2.1 Analyzing Different Attention Patterns
+2.2 Comparison of Attention Patterns
+2.3 Analysis of the Optimal Block Sizes
+3 Efficient-DLM: Position-dependent Token Masking
+3.1 The Training-Test Gap in Token Masking
+3.2 Our Token Masking Strategy
+3.3 Comparison of Token Masking Schemes
+4 Analysis of Training Dynamics
+5 Efficient-DLM: A New Family of Efficient dLMs
+5.1 Benchmark with SOTA AR and dLMs
+5.2 One-for-All Flexibility: Adaptive Accuracy–Efficiency Trade-offs
+5.3 Advantages of dLMs in Text Embedding
+5.4 Ablation Study of Different Components
+6 Related Work
+7 Conclusion
+References
+A Detailed Experimental Settings
+B More Benchmarks with SOTA AR LMs and dLMs
+C The Impact of Initial LR
+D Loss Distributions across Tokens
+E AR-to-dLM Conversion via Parameter-Efficient Tuning
+License: CC BY 4.0
+arXiv:2512.14067v1 [cs.CL] 16 Dec 2025
+Efficient-DLM: From Autoregressive to Diffusion Language Models, and Beyond in Speed
+Yonggan Fu*
+Lexington Whalen*
+Zhifan Ye
+Xin Dong
+Shizhe Diao
+Jingyu Liu
+Chengyue Wu
+Hao Zhang
+Enze Xie
+Song Han
+Maksim Khadkevich
+Jan Kautz
+Yingyan (Celine) Lin
+Pavlo Molchanov
+Corresponding author: X
+Abstract
+Diffusion language models (dLMs) have emerged as a promising paradigm that enables parallel, non-autoregressive generation for higher throughput, but their learning efficiency lags behind that of autoregressive (AR) language models when trained from scratch.
+To this end, we study AR-to-dLM conversion to transform pretrained AR models into efficient dLMs that excel in speed while preserving AR models’ task accuracy.
+We achieve this by identifying limitations in the attention patterns and objectives of existing AR-to-dLM methods and then proposing principles and methodologies for more effective AR-to-dLM conversion. Specifically, we first systematically compare different attention patterns and find that maintaining pretrained AR weight distributions is critical for effective AR-to-dLM conversion. As such, we introduce a continuous pretraining scheme with a block-wise attention pattern, which remains causal across blocks and conditions each block on clean context while enabling bidirectional modeling within each block. We find that this approach can better preserve pretrained AR models’ weight distributions than the fully bidirectional modeling used in prior work such as Dream, in addition to its known benefit of enabling KV caching, and leads to a win–win in accuracy and efficiency.
+Second, to mitigate the training–test gap in mask token distributions (uniform vs. highly left-to-right), we propose a position-dependent token masking strategy that assigns higher masking probabilities to later tokens during training to better mimic test-time behavior. Leveraging this framework, we conduct extensive studies of dLMs’ attention patterns, training dynamics, and other design choices, providing actionable insights into scalable AR-to-dLM conversion. These studies lead to the Efficient-DLM model family, which outperforms state-of-the-art AR models and dLMs in accuracy–throughput trade-offs. For example, our Efficient-DLM 8B maintains comparable (slightly better) accuracy than Qwen3 8B and achieves +5.4%/+2.7% higher accuracy with 4.5×\times/2.7×\times higher throughput compared to Dream 7B and Qwen3 4B, respectively.
+1 Introduction
+The success of large language models (LLMs) has been largely driven by autoregressive (AR) modeling, where tokens are generated sequentially left to right. Despite strong benchmark performance, AR models are constrained by token-by-token decoding, which limits generation throughput, especially in memory-bounded scenarios (e.g., small batch sizes) where hardware utilization is low.
+To overcome the sequential bottleneck of AR decoding, diffusion language models (dLMs) [1, 2, 3, 4] have recently emerged as an alternative paradigm. By leveraging iterative denoising steps, dLMs enable parallel, non-autoregressive generation and hold promise for higher throughput. However, despite their conceptual appeal, most existing dLMs have not delivered faster speed than AR models in practice [3, 4], due to the limited compatibility with key-value (KV) caching and the limited parallelism during decoding. Although pioneering works [5, 6, 7] demonstrate potential speed-up on small-scale models (e.g., 110M [5]) with limited downstream accuracy, successful scaling of dLMs to larger model sizes has been restricted by prohibitive training costs [8]. This is because AR models learn only left-to-right modeling, while dLMs learn all possible permutations [9], which is more difficult and requires longer training.
+This work leverages pretrained AR models for initialization and systematically explores how to continuously pretrain them into dLMs that achieve high generation speed while preserving task accuracy. The key insight is that, with an appropriate training scheme in terms of attention patterns and objectives, pretrained AR models can be converted into faster dLMs that support parallel decoding with KV cache at low training cost (on the order of 10B tokens), and extended continuous training (on the order of 100B tokens) enables more aggressive parallel generation.
+We achieve this by identifying limitations in the attention patterns and objectives of existing AR-to-dLM methods and proposing a continuous pretraining scheme that features a block-wise attention pattern [5] and position-dependent token masking.
+Specifically, our extensive study of attention patterns shows that a block-wise attention pattern, beyond its known benefit of enabling KV caching, better preserves the weight distributions of pretrained AR models than the fully bidirectional training adopted in prior work [3, 4]. This preservation is crucial for effective AR-to-dLM conversion while maintaining task accuracy. These findings provide a practical guideline for the community: block-wise attention (with each block conditioned on clean context during training) is a preferred choice for AR-to-dLM conversion, achieving a win–win in accuracy and efficiency.
+Second, we identify a mismatch between training-time uniform token masking and test-time confidence-based token sampling. To bridge this gap and improve downstream accuracy, we propose a position-dependent token masking strategy. This approach builds on the observation that dLMs retain a left-to-right generation tendency due to the autoregressive nature of language, and thus incorporates the prior that, as the input becomes less corrupted (i.e., closer to complete denoising), more tokens should be masked toward the end of each block.
+Third, under this training framework, we analyze attention patterns, training dynamics, and other design choices for scalable AR-to-dLM conversion, and introduce the Efficient-DLM model family, which outperforms both AR and dLM baselines with improved accuracy–throughput trade-offs. For example, as shown in Fig. 1, our Efficient-DLM 8B maintains comparable (slightly better) accuracy than Qwen3 8B and achieves +5.4%/+2.7% higher accuracy with 4.5×\times/2.7×\times higher throughput compared to Dream 7B and Qwen3 4B, respectively.
+We expect these findings to provide practical guidelines for realizing dLMs’ promise of faster, more efficient generation, and to inspire new dLM paradigms. The key takeaways and insights from this work are summarized here.
+Figure 1: Benchmarking the accuracy–throughput trade-offs between Efficient-DLM 8B and SOTA AR/dLMs, with accuracy averaged over 12 tasks across math, coding, and commonsense reasoning.
+Takeaways for converting pretrained AR models into faster dLMs
+•
+Attention pattern is key to AR-to-dLM conversion: Continuous training with block attention better preserves pretrained AR models’ abilities than fully bidirectional modeling; Conditioning each corrupted block on clean context is essential for model accuracy.
+•
+Training block size matters: Too-small block sizes lack sufficient context for denoising, while too-large block sizes induce excessive corruption and weight changes.
+•
+Evaluation block size matters: Training with proper block sizes can generalize well to other evaluation block sizes; Larger evaluation block sizes generally provide more opportunities for parallel decoding.
+•
+Whether to preserve the token shift of AR models: We find it unnecessary and potentially harmful.
+•
+Left-to-right generation tendency: dLLMs still exhibit this tendency during parallel generation, and mimicking it in training can boost generation quality.
+•
+Training dynamics: Likelihood estimation improves steadily with training, allowing for more aggressive parallel decoding.
+Figure 2: Visualizing continuous pretraining of dLMs with different attention patterns from pretrained AR models. (b) and (c) show bidirectional attention and block-wise attention without clean context, respectively, using a block size of 2 as an example. (d) illustrates the block-wise attention with clean context (using a block size of 2 as an example), where denotes attention among noisy tokens, denotes attention from noisy tokens to clean-context tokens, and denotes attention within the clean context. (e) shows weight changes in the attention and feed-forward network (FFN) layers after training under these three attention patterns.
+2 Efficient-DLM: A Study of Attention Patterns
+2.1 Analyzing Different Attention Patterns
+Fully bidirectional attention in existing works.
+Existing works that transform AR models into dLMs [10, 4] adopt fully bidirectional modeling, i.e., the entire sequence is randomly corrupted and all tokens are visible to each other, as shown in Fig. 2 (a) and (b).
+This training scheme suffers from the following drawbacks: (1) fully bidirectional attention increases the difficulty of applying KV caching; (2) the context is overly corrupted, particularly for later tokens, which increases training difficulty; (3) the fully bidirectional attention pattern diverges from the causality of the AR initialization, resulting in larger weight drifts from pretrained AR models.
+Block-wise attention.
+In light of these limitations, an enhanced attention pattern is the block-wise attention shown in Fig. 2 (c), which remains causal across blocks and adopts bidirectional modeling within each block. This design enables the use of KV caching at test time, and its block-wise causality is closer to the token-wise causality of pretrained AR models, potentially better preserving their abilities.
+Block-wise attention with each block conditioned on clean context.
+The drawback of the block-wise attention in Fig. 2 (c) is that it may cause a training–test gap: when performing block-wise decoding at test time, the context preceding a noisy block has already been decoded without mask tokens; however, the attention pattern in Fig. 2 (c) cannot ensure this during training, as the context of each block still contains mask tokens. To resolve this training–test gap, our work employs block-wise attention with each block conditioned on clean context, as shown in Fig. 2 (d), following [5].
+This ensures that each block is conditioned only on clean context during training, mimicking the block-wise decoding process at test time, where all previous blocks are fully completed without mask tokens. This is achieved by concatenating the noisy tokens and the clean tokens as dLM inputs and applying the special attention mask shown in Fig. 2 (d).
+Such an attention pattern allows for seamless use of the KV cache for improved efficiency, constrains corruption within each block to maintain a cleaner context, and preserves block-wise causality, thereby mitigating weight drift and better inheriting the capabilities of the original AR model.
+More formally, let 𝐱=(x1,…,xL)\mathbf{x}=(x_{1},\ldots,x_{L}) be a sequence partitioned into BB contiguous blocks 𝐱b\mathbf{x}^{b} of length L′=L/BL^{\prime}=L/B, and let q⁡(𝐱~tb∣𝐱b)q(\tilde{\mathbf{x}}^{b}_{t}\mid\mathbf{x}^{b}) denote the corruption process that produces the noisy input 𝐱~tb\tilde{\mathbf{x}}^{b}_{t} at noise level t∈(0,1]t\in(0,1]. Our training objective is as follows:
+ℒ(θ)=𝔼t∼𝒰⁡[0,1]𝔼𝐱~bt∼q(⋅∣𝐱b)[−1t∑b=1Blogpθ(𝐱b∣𝐱~tb,𝐱<b)],\mathcal{L}(\theta)=\mathbb{E}_{t\sim\mathcal{U}[0,1]}\;\mathbb{E}_{\tilde{\mathbf{x}}^{b}_{t}\sim q(\cdot\mid\mathbf{x}^{b})}\Bigg[-\tfrac{1}{t}\sum_{b=1}^{B}\log p_{\theta}(\mathbf{x}^{b}\mid\tilde{\mathbf{x}}^{b}_{t},\mathbf{x}^{<b})\Bigg],
+(1)
+where pθ​(𝐱b∣𝐱~tb,𝐱<b)p_{\theta}(\mathbf{x}^{b}\mid\tilde{\mathbf{x}}^{b}_{t},\mathbf{x}^{<b}) denotes the denoising of the bb-th block based on the corrupted input 𝐱~tb\tilde{\mathbf{x}}^{b}_{t} and the clean context 𝐱<b\mathbf{x}^{<b}.
+As a side note, the block-wise attention variant in Fig. 2 (c) without using clean context can be formulated by replacing the clean context 𝐱<b\mathbf{x}^{<b} in Eq. 1 with the corrupted context 𝐱~<b\tilde{\mathbf{x}}^{<b}.
+Unlike prior block diffusion methods trained from scratch [5], we initialize θ\theta from a pretrained AR model that is trained with the autoregressive loss
+ℒAR(θ)=−∑ℓ=1Llogpθ(xℓ∣x<ℓ),\mathcal{L}_{\text{AR}}(\theta)=-\sum_{\ell=1}^{L}\log p_{\theta}(x_{\ell}\mid x_{<\ell}),
+and then adapt it through continuous pretraining using the loss in Eq. 1. This initialization allows for rapid AR-to-dLM conversion, which requires (1) adapting weights to new attention patterns and (2) avoiding large weight drifts to better preserve the original model’s ability.
+Table 1:
+Comparing different dLM training schemes on Qwen2.5 1.5B. Row (a) shows the accuracy of the original Qwen2.5 1.5B. Row (b) presents the training scheme of Dream [4]. Row (g) shows the identified best scheme with block-wise attention, clean context, and no token shift.
+Row
+ID
+Attn
+Pattern
+Clean
+Context
+Token
+Shift
+KV
+Cache
+Human
+-Eval
+Human
+-Eval Plus
+MBPP
+MBPP
+Plus
+GSM8K
+Minerva
+Math
+Avg
+a
+AR
+-
+✔
+✔
+36.59
+29.88
+43.6
+59.52
+54.74
+26.40
+41.79
+b
+Bidirectional
+-
+✔
+✘
+15.85
+12.20
+16.2
+24.34
+28.96
+11.08
+18.10
+c
+Bidirectional
+-
+✘
+✘
+19.51
+15.24
+17.2
+24.34
+28.20
+11.22
+19.29
+d
+Block-wise
+✘
+✔
+✔
+31.10
+25.61
+23.6
+36.77
+38.44
+13.88
+28.23
+e
+Block-wise (2×\times)
+✘
+✔
+✔
+26.22
+22.56
+26.0
+42.33
+36.69
+12.56
+27.73
+f
+Block-wise
+✔
+✔
+✔
+38.41
+33.54
+33.0
+48.68
+51.48
+21.04
+37.69
+g
+Block-wise
+✔
+✘
+✔
+39.02
+34.76
+34.0
+48.15
+52.99
+21.56
+38.41
+2.2 Comparison of Attention Patterns
+We study the impact of three key design factors on attention patterns in AR-to-dLM conversion: (1) fully bidirectional vs. block-wise; (2) whether to keep clean context: using clean context 𝐱<b\mathbf{x}^{<b} or corrupted context 𝐱~<b\tilde{\mathbf{x}}^{<b} in Eq. 1; and (3) whether to perform token shift, i.e., predicting the next token as in AR models or directly predicting the mask tokens themselves. Previous works [10, 4] find that preserving token shift when initializing from AR models is beneficial, and we revisit this design choice under more advanced training schemes.
+Settings. We adopt Qwen2.5 1.5B [11] as the AR initialization and perform continuous pretraining for 50B tokens on a mixed dataset comprising [12, 13, 14]. For block-wise training, we adopt a block size of 16, and provide further analysis on block sizes in Sec. 2.3. The initial learning rate is set to 1e-5 and decayed to 3e-6 using a cosine schedule with the AdamW optimizer. An analysis of the learning rate is provided in Appendix C. We evaluate downstream task accuracy on six generation tasks, including HumanEval, HumanEval Plus, MBPP, MBPP Plus, GSM8K, and Minerva Math, using lm-evaluation-harness [15].
+Importance of block-wise attention. As shown in Tab. 1, compared to bidirectional attention in Row (c), block-wise attention (even without clean context) in Row (d) can boost average accuracy by 8.94%. When combined with other best practices, i.e., conditioning on clean context and removing token shift in Row (g), block-wise attention improves the average accuracy over bidirectional attention by 19.12%.
+This implies that block-wise attention better preserves block-wise causality and thus maintains the pretrained AR model’s abilities more effectively than bidirectional attention, in addition to the benefit of native KV caching. Furthermore, visualizations of weight changes after continuous pretraining in Fig. 2 (e) show that bidirectional attention leads to larger weight drifts from pretrained weights in both the attention and FFN layers, ultimately causing larger accuracy drops.
+The impact of clean context. Based on the comparison between Rows (d) and (f) in Tab. 1, conditioning each block on clean context during training is critical, yielding a 9.46% accuracy improvement over using noisy context, where both adopt block-wise attention.
+We further train the noisy-context case with a doubled token budget, i.e., extend Row (d) to Row (e), to account for the increased sequence length caused by concatenating noisy and clean tokens in the setting of Row (f).
+However, comparing Rows (e) and (f) in Tab. 1 shows that doubling training tokens on corrupted context cannot effectively recover the accuracy, whereas training on fewer tokens with clean context yields substantially higher accuracy.
+In addition, Fig. 2 (e) shows that training with block-wise attention without clean context leads to larger weight drifts in FFN layers compared to training with clean context.
+Whether to perform token shift. We find that token shift is unnecessary, and its removal consistently improves accuracy across settings, as evidenced by the comparison between Rows (b) & (c) and Rows (f) & (g) in Tab. 1. This indicates that (1) the token shift inherent to AR models can be easily adapted into the no-token-shift setting, and (2) predicting the mask token itself (without token shift) is easier than predicting the next token of a masked position. We hypothesize that the latter is harder because the model must handle two tasks simultaneously: inferring the mask token and predicting the following token.
+Takeaways: When continuously pretraining from an AR model, a block-wise attention pattern with clean context and without token shift emerges as a promising training scheme to deliver dLMs.
+Based on this takeaway, we adopt this scheme by default in the following study.
+2.3 Analysis of the Optimal Block Sizes
+Building on the best training scheme in Sec. 2.2, the next question is the optimal block size for training and evaluation. Intuitively, larger context sizes provide richer context with more visible future tokens, but at the same time introduce more corruption, i.e., the last tokens in a block encounter noisier past context. This makes it critical to select a proper block size that balances both aspects. We study the impact of training and evaluation block sizes in this subsection.
+Figure 3: The average accuracy achieved by different training–evaluation block size pairs.
+Settings. We perform continuous pretraining on top of Qwen2.5 1.5B [11] and Qwen3 4B [16] for 50B and 25B tokens, respectively, using different training block sizes [4, 8, 16, 32, 64, 128]. Other configurations are the same as in Sec. 2.2. We then evaluate each trained model with different evaluation block sizes and report the average accuracy across six generation tasks (HumanEval, HumanEval Plus, MBPP, MBPP Plus, GSM8K, and Minerva Math) for each training–evaluation block size pair in Fig. 3.
+Figure 4: The weight changes in attention and FFN layers after training with different block sizes.
+Figure 5: The average accuracy on six tasks of different evaluation block sizes under varying NFEs.
+Observations on training block sizes.
+As shown in Fig. 3, we observe that
+(1) For both model scales, too-small training block sizes generally lead to suboptimal accuracy, potentially because the context is not sufficiently rich to predict the corruptions.
+(2) Larger-scale models are more tolerant of larger training block sizes, which introduce more corruptions but also provide richer context. In contrast, small-scale models have a more notable sweet-spot training block size (e.g., 16 for Qwen2.5 1.5B), beyond which the more corrupted context leads to degraded accuracy.
+(3) Training with an appropriate block size can transfer well to other evaluation block sizes. This can be inferred from the attention map in Fig. 2 (d), where the model trained with a single block size can see varying numbers of tokens participating in the attention mechanism. This differs from the fully bidirectional attention in Fig. 2 (b), where the model always sees the same number of tokens participating in attention, necessitating additional techniques such as random sequence length truncation [3] to generalize to other sequence lengths.
+We also visualize the weight changes before and after continuous pretraining with different block sizes on top of Qwen2.5 1.5B in Fig. 4. In general, larger training block sizes lead to larger weight changes, and there exists a sweet-spot block size that yields the best downstream task accuracy. This indicates a trade-off between maintaining original abilities and adapting to new attention patterns, and the sweet-spot block size balances both aspects.
+Takeaways: There exists a sweet-spot training block size: too-small block sizes lack sufficient context, while too-large block sizes induce excessive corruption and weight changes.
+Observations on evaluation block sizes. To understand the impact of evaluation block sizes for a trained model, we adopt confidence-based sampling [17] with different confidence thresholds to control the number of function evaluations (NFEs) [18]. The lower the NFE, the more tokens are generated in parallel. We adopt diffusion Qwen2.5 1.5B and Qwen3 4B, trained with the best block sizes from Fig. 3 (16 and 64, respectively), and evaluate them with different block sizes.
+As shown in Fig. 5, we observe that (1) larger evaluation block sizes generally lead to higher accuracy when performing more aggressive token generation with lower NFEs. We assume this is because, under the same number of denoised tokens per step, larger block sizes provide more flexible positions and greater opportunities for parallel token generation; and (2) with larger NFEs, there is no clearly optimal evaluation block size, and moderate block sizes generally yield comparable results.
+Takeaways: Although a proper training block size can generalize to other evaluation block sizes, larger evaluation block sizes favor more aggressive parallel token generation.
+Figure 6: (a) The average number of denoising steps required at each token position on GSM8K using diffusion Qwen2.5 1.5B with two different confidence thresholds, where "None" denotes one token per step. (b) The confidence distribution within a block across different denoising steps for an example from GSM8K, with red boxes marking tokens that are decoded. (c) The average loss at each token position within a block of size 16.
+3 Efficient-DLM: Position-dependent Token Masking
+3.1 The Training-Test Gap in Token Masking
+Existing dLMs [3, 4, 5] typically adopt uniform token masking, where mask tokens are randomly sampled from a uniform distribution based only on the noise level tt, independent of token positions. However, we find that at inference time, when performing confidence-based sampling [3, 4], the denoised tokens are not uniformly distributed; instead, they show a clear left-to-right tendency.
+To demonstrate this, we visualize the average number of denoising steps required at each token position in a block on the GSM8K dataset using the trained diffusion Qwen2.5 1.5B model from Sec. 2.2 in Fig. 6 (a). Specifically, we visualize two cases, with and without parallel token generation, using a confidence threshold [17], where tokens with confidence surpassing this threshold are decoded. We observe that the average number of denoising steps increases with the positions in a block, exhibiting a notable left-to-right tendency due to the autoregressive nature of language.
+As a concrete example, we also show the confidence distribution within a block across different denoising steps for one example from GSM8K in Fig. 6 (b), with red boxes marking tokens that are decoded and finalized. We can see that tokens tend to have higher confidence scores once their neighboring tokens have been decoded and are generally decoded from left to right. In other words, as the denoising process approaches completion, mask tokens are more likely to appear near the block end.
+As such, uniform token masking during training and confidence-based sampling during inference create a training–test gap.
+In addition, we visualize the average loss at each token position within a block in Fig. 6 (c), averaged over all blocks for 200 samples. We observe that the later mask tokens in a block are generally harder cases with larger losses due to more corrupted context, potentially requiring more learning.
+This also indicates that a more strategic token masking scheme that also considers token position is desirable.
+Setting
+TPF=1
+TPF=2.8
+TPF=4
+TPF=5.6
+Avg Diff
+uniform
+60.27
+57.12
+51.11
+33.99
+-
+right-to-left
+38.21
+27.55
+18.60
+14.13
+-
+λ\lambda=0.25
+60.41 (+0.14)
+58.56 (+1.44)
+50.97 (-0.14)
+34.55 (+0.56)
++0.50
+λ\lambda=0.1
+62.02 (+1.75)
+58.79 (+1.67)
+53.75 (+2.64)
+38.37 (+4.38)
++2.61
+λ\lambda=0.05
+60.51 (+0.24)
+57.68 (+0.56)
+53.06 (+1.95)
+37.38 (+3.39)
++1.54
+Table 2: Comparing token masking schemes based on the average accuracy across six generation tasks under varying parallel decoding settings, measured in tokens per forward (TPF).
+Figure 7: The average masking probability of each token position within a block.
+3.2 Our Token Masking Strategy
+To demonstrate that the identified training–test gap and token masking scheme are important design factors, we propose the concept of position-dependent token masking. Specifically, for a sequence 𝐱=(x1,…,xL)\mathbf{x}=(x_{1},\ldots,x_{L}) and a given noise level tt, conditioned on tt and the relative token position i∈[L′]i\in[L^{\prime}] within one block, the masking probability of each token position is set as
+wi​(t)=exp⁡[β⁡(1−t)​i],w_{i}(t)\;=\;\exp\!\big[\beta\,(1-t)\,i\big],
+(2)
+where β≥0\beta\geq 0 is a hyperparameter controlling the strength of the positional bias. Specifically, β=0\beta=0 leads to uniform sampling, and larger β\beta indicates a stronger positional bias.
+The set of mask tokens is drawn from this distribution by normalizing the weights and then performing Gumbel-top-kk sampling [19], where k=⌊t​L′⌉k=\lfloor tL^{\prime}\rceil is the per-block mask token count.
+When t→0t\to 0, corresponding to the end of denoising, wi​(t)w_{i}(t) assigns larger weights to later tokens, i.e., mask tokens are more likely to appear near the block end, echoing the test-time pattern in Sec. 3.1. When t→1t\to 1, corresponding to noisier inputs, wi​(t)w_{i}(t) becomes more uniform, i.e., mask tokens are sampled more uniformly. Such a position-dependent token masking narrows the training–test gap and increases the masking probability of later tokens, i.e., the harder cases with larger losses.
+We also note that related work [20] leverages the AR nature of language and designs a left-to-right noise schedule for continuous dLMs, whereas our work focuses on discrete dLMs.
+Figure 8: (a) The accuracy evolution on likelihood tasks during training. (b–d) The accuracy–NFE trade-offs across different generation tasks for models trained with varying token budgets.
+3.3 Comparison of Token Masking Schemes
+Settings.
+We apply position-dependent token masking with different β\beta to the training of diffusion Qwen3 4B with block size 64 on 25B tokens. In practice, instead of directly setting β\beta, we parameterize the positional prior using a half-life ratio λ=ln⁡2/(β​L′)∈(0,1]\lambda=\ln 2/(\beta L^{\prime})\in(0,1]. The half-life ratio λ\lambda is the fraction of a block length over which, under maximal tilt t→0t\to 0, the positional weight changes by a factor of two. Thus, the lower the value of λ\lambda, the stronger the positional prior.
+We compare position-dependent token masking with different λ\lambda values against uniform token masking (i.e., λ→∞\lambda\to\infty) and right-to-left masking (i.e., λ→0\lambda\to 0), which always masks the rightmost kk tokens. The average masking probability of each position within a block throughout training is shown in Fig. 7. The average accuracy on the six generation tasks in Sec. 2.3, under different parallel decoding settings in terms of tokens per forward (TPF), i.e., the number of decoded tokens per denoising step using confidence-based sampling [17], is presented in Tab. 2.
+Observations.
+As shown in Tab. 2, we observe that (1) progressively increasing positional priors with lower λ\lambda leads to improved average accuracy; (2) positional priors are particularly beneficial under more aggressive parallel decoding settings, with up to a 4.38% average accuracy improvement; and (3) positional priors should not be blindly increased, as the extreme case of fully right-to-left masking leads to poor results, likely because the model is forced to train only on the hard cases at the block end without learning to exploit the bidirectional context.
+These experiments indicate that positional priors are helpful but must be introduced properly. The key contribution of our work is to highlight this design factor, and we hope it can inspire more advanced and automated schemes in the future.
+Takeaways: dLMs exhibit a left-to-right tendency during parallel generation due to the autoregressive nature of language, and mimicking this tendency in training can boost generation quality.
+Table 3:
+Benchmarking against SOTA AR models and dLMs on 12 tasks spanning coding, math, factual knowledge, and commonsense reasoning (CR), reporting average accuracy per category. TPF denotes tokens per forward, and TPS refers to throughput measured on an NVIDIA H100 GPU with a batch size of 1.
+Type
+Model
+TPF
+TPS (tok/sec)
+Coding
+Math
+MMLU
+CR
+Avg.
+AR
+Llama3.2 1B
+1.00
+143.91
+24.45
+4.98
+30.98
+60.62
+34.24
+SmolLM2 1.7B
+1.00
+112.84
+21.06
+30.97
+49.99
+68.44
+40.14
+Qwen2.5 0.5B
+1.00
+99.93
+31.90
+25.97
+47.65
+55.31
+41.98
+Qwen2.5 1.5B
+1.00
+73.03
+42.17
+46.98
+60.96
+66.00
+54.47
+1.00
+68.52
+42.33
+42.60
+57.63
+62.58
+52.09
+dLM
+Efficient-DLM 1.5B
+2.33
+158.89
+42.33
+42.28
+57.63
+62.58
+52.04
+2.69
+184.48
+41.79
+41.80
+57.63
+62.58
+51.77
+AR
+Qwen3 1.7B
+1.00
+71.59
+54.22
+54.15
+62.53
+64.99
+59.39
+Qwen3 4B
+1.00
+47.13
+63.85
+66.27
+73.19
+70.91
+67.97
+Qwen3 8B
+1.00
+42.51
+68.45
+69.87
+76.93
+73.71
+71.58
+dLM
+LLaDA 8B
+1.00
+25.04
+38.10
+49.13
+65.86
+68.50
+54.92
+Dream 7B
+1.00
+28.11
+58.92
+58.39
+67.00
+72.83
+65.30
+1.00
+44.13
+62.08
+67.98
+71.80
+70.87
+67.54
+dLM
+Efficient-DLM 4B
+2.52
+119.33
+61.37
+68.56
+71.80
+70.87
+67.39
+3.01
+130.24
+60.96
+68.10
+71.80
+70.87
+67.18
+1.00
+39.99
+67.36
+69.22
+77.22
+74.88
+71.62
+dLM
+Efficient-DLM 8B
+2.57
+103.89
+65.64
+68.52
+77.22
+74.88
+70.93
+3.10
+126.43
+64.95
+68.21
+77.22
+74.88
+70.65
+4 Analysis of Training Dynamics
+dLM training with the objective in Eq. 1 improves the masked denoising likelihood under noisy conditions, but how this improved likelihood estimation translates into downstream task accuracy and parallel token generation ability remains unclear. In this section, we study the training dynamics of dLMs by visualizing their task performance evolution during training.
+Setting.
+We train Qwen2.5 1.5B for 200B tokens with the same setting as in Sec. 2.3, and evaluate on both generation and likelihood-based tasks, where accuracy is computed by estimating and selecting the largest likelihood among multiple choices. We visualize the accuracy evolution on likelihood tasks and the accuracy–efficiency (NFE) trade-off across different training token budgets in Fig. 8.
+Observations and analysis.
+We observe that (1) with relatively low training cost (on the order of 10B tokens), dLMs converted from pretrained AR models can largely recover task accuracy. (2) Longer training with more iterations consistently improves likelihood estimation and yields higher accuracy on likelihood-based tasks. The average accuracy on generation tasks, without considering parallel token generation (i.e., the rightmost points of each curve in Fig. 8 (b–d)), also improves, though with fluctuations on certain tasks. (3) Improved likelihood estimation allows for more aggressive parallel token generation, as reflected in the enhanced accuracy–NFE trade-off with longer training. This indicates that stronger likelihood estimation produces more accurate and reliable confidence scores, thereby improving generation quality under confidence-based sampling.
+This also indicates that parallel token generation ability is another dimension for evaluating a dLM’s performance: dLMs with comparable accuracy when denoising one token per step can exhibit notable accuracy gaps when performing aggressive parallel token generation.
+Takeaways: dLMs’ ability to perform more aggressive parallel generation improves with better likelihood estimation, which can be induced by longer training on more tokens.
+Figure 9: Visualizing the accuracy-throughput trade-off of different models across different generation tasks.
+5 Efficient-DLM: A New Family of Efficient dLMs
+Combining previous insights, we develop the Efficient-DLM family with three sizes (1.5B/4B/8B), continuously pretrained from Qwen2.5-1.5B (block size 16) and Qwen3 4B/Qwen3 8B (block size 64), respectively. Our Efficient-DLM family integrates (1) the identified best attention pattern, i.e., block-wise attention with clean context and without token shift, as analyzed in Sec. 2, and (2) the position-dependent token masking with λ=0.1\lambda=0.1 proposed in Sec. 3. Motivated by the training dynamics discussed in Sec. 4, we train for longer (300B tokens for Efficient-DLM 1.5B/4B and 500B tokens for Efficient-DLM 8B) using a mixed dataset comprising [12, 13, 14], adopting an initial learning rate of 1e-5 with cosine decay and the AdamW optimizer.
+All models are trained on 128 NVIDIA H100 GPUs.
+5.1 Benchmark with SOTA AR and dLMs
+We benchmark our Efficient-DLM against SOTA AR LMs (Qwen3 [16], Qwen2.5 [11], Llama3.2 [21], SmolLM2 [22]) and SOTA dLMs (LLaDA [3] and Dream [4]) in Tab. 3. The benchmark covers 12 tasks, including math (GSM8k, Minerva Math), coding (HumanEval, HumanEval Plus, MBPP, MBPP Plus), factual knowledge (MMLU), and commonsense reasoning (ARCC, ARCE, Hellaswag, PIQA, Winogrande), as well as throughput measured on an NVIDIA H100 GPU with a batch size of 1. For each instance of Efficient-DLM, we report results under different parallel decoding settings with different tokens per forward, controlled by the confidence thresholds during confidence-based sampling [17]. More detailed settings are provided in Appendix A.
+Observations. As shown in Tab. 3, we observe that (1) compared to SOTA dLMs, our Efficient-DLM achieves both higher accuracy and efficiency.
+For example, Efficient-DLM 8B delivers 5.35% higher average accuracy with 4.50×\times throughput over Dream 7B, benefiting from the block-wise attention design over fully bidirectional modeling in continuous pretraining (see Sec. 2.2).
+(2) Compared to SOTA AR LMs, our Efficient-DLM attains better accuracy–throughput trade-offs.
+For instance, Efficient-DLM 8B/4B achieves 2.68×\times/1.82×\times throughput with +2.68%/+7.79% accuracy over Qwen3 4B/1.7B, respectively.
+More benchmarks with SOTA dLMs plus Fast-dLLM [17] are in Appendix B.
+5.2 One-for-All Flexibility: Adaptive Accuracy–Efficiency Trade-offs
+Beyond efficiency, another advantage of dLMs is their one-for-all flexibility: a single dLM can balance accuracy and throughput to suit different deployment scenarios. This is achieved by controlling parallel token generation via a confidence threshold [17]. Fig. 9 shows the one-for-all flexibility of our Efficient-DLM 8B across four math and coding tasks. We observe that a single Efficient-DLM 8B achieves better accuracy–throughput frontiers than the AR Qwen3 family from 1.7B to 8B, demonstrating its promise for one-for-all deployment. Throughput results under large batch sizes are provided in Appendix B.
+5.3 Advantages of dLMs in Text Embedding
+We further highlight that, thanks to their ability for bidirectional modeling, dLMs are more promising than AR models for tasks requiring high-quality text embeddings. To demonstrate this, we evaluate our Efficient-DLM against AR Qwen models on text embedding tasks, benchmarking 15 datasets from the MTEB benchmark [23] across six categories, following the ablation setup from LLM2Vec [24]. As shown in Tab. 4, we observe a clear advantage of dLMs: at the 1.5B and 4B scales, Efficient-DLM outperforms AR Qwen models of the same sizes by 7.71% and 9.91% on average, respectively. These results also highlight the broader promise of dLMs for other sequence modeling tasks that require bidirectional information.
+Table 4:
+Comparing our Efficient-DLM and AR Qwen models on text embedding tasks [23].
+Model
+Retr.
+Ranking
+Clust.
+Pair
+Class.
+STS
+Avg.
+Class.
+Qwen2.5 1.5B
+20.69
+40.01
+21.42
+24.59
+31.22
+39.33
+29.54
+Efficient-DLM 1.5B
+18.67
+43.67
+23.58
+56.76
+31.70
+49.14
+37.25
+Qwen3 4B
+19.46
+39.90
+21.77
+33.94
+29.13
+40.56
+30.79
+Efficient-DLM 4B
+20.17
+45.05
+23.91
+65.59
+42.22
+47.27
+40.70
+5.4 Ablation Study of Different Components
+We have analyzed and demonstrated the impact of each component of Efficient-DLM in Sec. 2–4. We also summarize their impact in Tab. 5, which performs AR-to-dLM conversion on top of Qwen3 4B. We start from the baseline setting (Dream’s bidirectional modeling with 25B training tokens) and progressively add each component, reporting accuracy across six math and coding tasks. As observed in Tab. 5, proper attention patterns (with appropriate block-size selection), removing token shift, adding position-dependent token masking, and longer training all contribute to successful AR-to-dLM conversion.
+Table 5:
+Ablation study of different AR-to-dLM components on Qwen3 4B by progressively adding each component on top of the baseline setting (Dream’s bidirectional modeling with 25B training tokens).
+Setting
+HumanEval
+HumanEval Plus
+MBPP
+MBPP Plus
+GSM8K
+Minerva Math
+Avg
+Bidirectional (Dream’s setting)
+39.02
+32.32
+39.60
+50.00
+67.40
+39.17
+44.59
++ Block-wise w/ clean context
+53.66
+50.36
+55.60
+69.70
+78.39
+46.33
+59.01
++ Remove token shift
+56.10
+51.22
+54.60
+69.84
+82.87
+47.02
+60.27
++ Position-dependent masking
+60.37
+54.27
+59.00
+71.43
+81.12
+45.92
+62.02
++ Scale to 300B tokens
+60.98
+56.71
+60.00
+70.63
+86.43
+49.54
+64.05
+6 Related Work
+Diffusion language models.
+To overcome the token-by-token decoding nature of AR LMs, diffusion LMs, both continuous [25, 26, 27] and discrete [28, 1, 2, 29, 18], have been proposed to perform non-AR decoding and thus enable parallel token generation. Among them, masked dLMs [1, 2, 3, 4] have been successfully scaled up (e.g., LLaDA [3] and Dream [4]). Follow-up work has further explored alternative dLM paradigms [6, 7, 9], and scaled them to larger generalists [30] or domain-specific specialists such as coding agents [31, 32, 33, 34], explored dedicated reinforcement learning schemes [35, 36], and extended them to more modalities [37, 38].
+Compared to AR LMs, diffusion LMs have been demonstrated to be better learners under data-constrained settings [39] and show improved performance in planning [4] and text embedding [40].
+Diffusion language model acceleration.
+Despite the acceleration potential of large dLMs [3, 4], the gap between bidirectional attention and KV caching, along with the one-token-per-step denoising process, limits their achievable speed-up. To address these challenges, dedicated caching strategies for dLMs [41, 42, 17] have been developed to reuse computations and approximate bidirectional attention. In addition, to realize the potential of parallel token generation, confidence-based sampling [17], guidance from AR models [43], and adaptive decoding with certainty and positional priors [44] have been proposed.
+Beyond these training-free methods, [10, 4] propose initializing dLMs from AR models with token shifts to accelerate dLM training. Block Diffusion [5] combines AR and diffusion by performing block-wise AR and in-block diffusion to support native KV caching, and concurrent works [17, 45, 46] also convert pretrained AR models or dLMs into block-wise dLMs.
+7 Conclusion
+This work systematically explores how to convert pretrained AR models into dLMs that achieve faster generation while retaining strong accuracy. By introducing a continuous pretraining scheme with a block-wise attention pattern, along with a position-dependent token masking strategy that narrows the training–test gap, we provide a principled framework for delivering dLMs with both strong accuracy and speed, resulting in the Efficient-DLM model family. Through comprehensive analyses of attention patterns, training dynamics, and other design choices, our findings offer actionable insights that we hope will guide the community toward building efficient and scalable dLMs.
+Beyond serving as a practical recipe for AR-to-dLM conversion, our results highlight the broader opportunity to rethink pretraining, masking, and decoding strategies for dLMs in order to realize their promise as alternatives to AR models.
+References
+[1]
+Z. He, T. Sun, K. Wang, X. Huang, and X. Qiu (2022)
+Diffusionbert: improving generative masked language models with diffusion models.
+arXiv preprint arXiv:2211.15029.
+Cited by: §1,
+§6.
+[2]
+S. Sahoo, M. Arriola, Y. Schiff, A. Gokaslan, E. Marroquin, J. Chiu, A. Rush, and V. Kuleshov (2024)
+Simple and effective masked diffusion language models.
+Advances in Neural Information Processing Systems 37, pp. 130136–130184.
+Cited by: §1,
+§6.
+[3]
+S. Nie, F. Zhu, Z. You, X. Zhang, J. Ou, J. Hu, J. Zhou, Y. Lin, J. Wen, and C. Li (2025)
+Large language diffusion models.
+arXiv preprint arXiv:2502.09992.
+Cited by: Appendix A,
+Appendix B,
+§1,
+§1,
+§2.3,
+§3.1,
+§5.1,
+§6,
+§6.
+[4]
+J. Ye, Z. Xie, L. Zheng, J. Gao, Z. Wu, X. Jiang, Z. Li, and L. Kong (2025)
+Dream 7b: diffusion large language models.
+arXiv preprint arXiv:2508.15487.
+Cited by: Appendix A,
+Appendix B,
+§1,
+§1,
+§2.1,
+§2.2,
+Table 1,
+§3.1,
+§5.1,
+§6,
+§6.
+[5]
+M. Arriola, A. Gokaslan, J. T. Chiu, Z. Yang, Z. Qi, J. Han, S. S. Sahoo, and V. Kuleshov (2025)
+Block diffusion: interpolating between autoregressive and diffusion language models.
+arXiv preprint arXiv:2503.09573.
+Cited by: §1,
+§1,
+§2.1,
+§2.1,
+§3.1,
+§6.
+[6]
+S. S. Sahoo, Z. Yang, Y. Akhauri, J. Liu, D. Singh, Z. Cheng, Z. Liu, E. Xing, J. Thickstun, and A. Vahdat (2025)
+Esoteric language models.
+arXiv preprint arXiv:2506.01928.
+Cited by: §1,
+§6.
+[7]
+S. S. Sahoo, J. Deschenaux, A. Gokaslan, G. Wang, J. Chiu, and V. Kuleshov (2025)
+The diffusion duality.
+arXiv preprint arXiv:2506.10892.
+Cited by: §1,
+§6.
+[8]
+S. Nie, F. Zhu, C. Du, T. Pang, Q. Liu, G. Zeng, M. Lin, and C. Li (2024)
+Scaling up masked diffusion models on text.
+arXiv preprint arXiv:2410.18514.
+Cited by: §1.
+[9]
+S. Xue, T. Xie, T. Hu, Z. Feng, J. Sun, K. Kawaguchi, Z. Li, and Z. Ma (2025)
+Any-order gpt as masked diffusion model: decoupling formulation and architecture.
+arXiv preprint arXiv:2506.19935.
+Cited by: §1,
+§6.
+[10]
+S. Gong, S. Agarwal, Y. Zhang, J. Ye, L. Zheng, M. Li, C. An, P. Zhao, W. Bi, J. Han, H. Peng, and L. Kong (2025)
+Scaling diffusion language models via adaptation from autoregressive models.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §2.1,
+§2.2,
+§6.
+[11]
+Q. Team (2024)
+Qwen2.5: a party of foundation models.
+External Links: Link
+Cited by: Appendix A,
+§2.2,
+§2.3,
+§5.1.
+[12]
+N. N. Nano (2025)
+Efficient hybrid mamba-transformer reasoning model.
+arXiv preprint arXiv:2508.14444.
+Cited by: §2.2,
+§5.
+[13]
+F. Zhou, Z. Wang, N. Ranjan, Z. Cheng, L. Tang, G. He, Z. Liu, and E. P. Xing (2025)
+MegaMath: pushing the limits of open math corpora.
+arXiv preprint arXiv:2504.02807.
+Note: Preprint
+Cited by: §2.2,
+§5.
+[14]
+K. Fujii, Y. Tajima, S. Mizuki, H. Shimada, T. Shiotani, K. Saito, M. Ohi, M. Kawamura, T. Nakamura, T. Okamoto, S. Ishida, K. Hattori, Y. Ma, H. Takamura, R. Yokota, and N. Okazaki (2025)
+Rewriting pre-training data boosts llm performance in math and code.
+External Links: 2505.02881,
+Link
+Cited by: §2.2,
+§5.
+[15]
+L. Gao, J. Tow, B. Abbasi, S. Biderman, S. Black, A. DiPofi, C. Foster, L. Golding, J. Hsu, A. Le Noac’h, H. Li, K. McDonell, N. Muennighoff, C. Ociepa, J. Phang, L. Reynolds, H. Schoelkopf, A. Skowron, L. Sutawika, E. Tang, A. Thite, B. Wang, K. Wang, and A. Zou (2024)
+The language model evaluation harness.
+Zenodo.
+External Links: Document,
+Link
+Cited by: Appendix A,
+§2.2.
+[16]
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al. (2025)
+Qwen3 technical report.
+arXiv preprint arXiv:2505.09388.
+Cited by: Appendix A,
+§2.3,
+§5.1.
+[17]
+C. Wu, H. Zhang, S. Xue, Z. Liu, S. Diao, L. Zhu, P. Luo, S. Han, and E. Xie (2025)
+Fast-dllm: training-free acceleration of diffusion llm by enabling kv cache and parallel decoding.
+arXiv preprint arXiv:2505.22618.
+Cited by: Appendix A,
+Appendix B,
+§2.3,
+§3.1,
+§3.3,
+§5.1,
+§5.1,
+§5.2,
+§6.
+[18]
+J. Ou, S. Nie, K. Xue, F. Zhu, J. Sun, Z. Li, and C. Li (2024)
+Your absorbing discrete diffusion secretly models the conditional distributions of clean data.
+arXiv preprint arXiv:2406.03736.
+Cited by: §2.3,
+§6.
+[19]
+I. A. Huijben, W. Kool, M. B. Paulus, and R. J. Van Sloun (2022)
+A review of the gumbel-max trick and its extensions for discrete stochasticity in machine learning.
+IEEE transactions on pattern analysis and machine intelligence 45 (2), pp. 1353–1371.
+Cited by: §3.2.
+[20]
+T. Wu, Z. Fan, X. Liu, H. Zheng, Y. Gong, J. Jiao, J. Li, J. Guo, N. Duan, W. Chen, et al. (2023)
+Ar-diffusion: auto-regressive diffusion model for text generation.
+Advances in Neural Information Processing Systems 36, pp. 39957–39974.
+Cited by: §3.2.
+[21]
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, et al. (2024)
+The llama 3 herd of models.
+arXiv preprint arXiv:2407.21783.
+Cited by: Appendix A,
+§5.1.
+[22]
+L. B. Allal, A. Lozhkov, E. Bakouch, G. M. Blázquez, G. Penedo, L. Tunstall, A. Marafioti, H. Kydlíček, A. P. Lajarín, V. Srivastav, J. Lochner, C. Fahlgren, X. Nguyen, C. Fourrier, B. Burtenshaw, H. Larcher, H. Zhao, C. Zakka, M. Morlon, C. Raffel, L. von Werra, and T. Wolf (2025)
+SmolLM2: when smol goes big – data-centric training of a small language model.
+External Links: 2502.02737,
+Link
+Cited by: Appendix A,
+§5.1.
+[23]
+N. Muennighoff, N. Tazi, L. Magne, and N. Reimers (2022)
+MTEB: massive text embedding benchmark.
+arXiv preprint arXiv:2210.07316.
+Cited by: Appendix A,
+§5.3,
+Table 4.
+[24]
+P. BehnamGhader, V. Adlakha, M. Mosbach, D. Bahdanau, N. Chapados, and S. Reddy (2024)
+LLM2Vec: large language models are secretly powerful text encoders.
+In First Conference on Language Modeling,
+External Links: Link
+Cited by: Appendix A,
+§5.3.
+[25]
+X. Li, J. Thickstun, I. Gulrajani, P. S. Liang, and T. B. Hashimoto (2022)
+Diffusion-lm improves controllable text generation.
+Advances in neural information processing systems 35, pp. 4328–4343.
+Cited by: §6.
+[26]
+S. Gong, M. Li, J. Feng, Z. Wu, and L. Kong (2022)
+Diffuseq: sequence to sequence text generation with diffusion models.
+arXiv preprint arXiv:2210.08933.
+Cited by: §6.
+[27]
+X. Han, S. Kumar, and Y. Tsvetkov (2022)
+Ssd-lm: semi-autoregressive simplex-based diffusion language model for text generation and modular control.
+arXiv preprint arXiv:2210.17432.
+Cited by: §6.
+[28]
+J. Austin, D. D. Johnson, J. Ho, D. Tarlow, and R. Van Den Berg (2021)
+Structured denoising diffusion models in discrete state-spaces.
+Advances in neural information processing systems 34, pp. 17981–17993.
+Cited by: §6.
+[29]
+A. Lou, C. Meng, and S. Ermon (2023)
+Discrete diffusion modeling by estimating the ratios of the data distribution.
+arXiv preprint arXiv:2310.16834.
+Cited by: §6.
+[30]
+Google DeepMind (2025)Gemini diffusion(Website)
+Note: Model page: state-of-the-art, experimental text diffusion model
+External Links: Link
+Cited by: §6.
+[31]
+S. Khanna, S. Kharbanda, S. Li, H. Varma, E. Wang, S. Birnbaum, Z. Luo, Y. Miraoui, A. Palrecha, S. Ermon, et al. (2025)
+Mercury: ultra-fast language models based on diffusion..
+arXiv preprint arXiv:2506.17298.
+Cited by: §6.
+[32]
+Y. Song, Z. Zhang, C. Luo, P. Gao, F. Xia, H. Luo, Z. Li, Y. Yang, H. Yu, X. Qu, et al. (2025)
+Seed diffusion: a large-scale diffusion language model with high-speed inference.
+arXiv preprint arXiv:2508.02193.
+Cited by: §6.
+[33]
+S. Gong, R. Zhang, H. Zheng, J. Gu, N. Jaitly, L. Kong, and Y. Zhang (2025)
+DiffuCoder: understanding and improving masked diffusion models for code generation.
+arXiv preprint arXiv:2506.20639.
+Cited by: §6.
+[34]
+Z. Xie, J. Ye, L. Zheng, J. Gao, J. Dong, Z. Wu, X. Zhao, S. Gong, X. Jiang, Z. Li, et al. (2025)
+Dream-coder 7b: an open diffusion language model for code.
+arXiv preprint arXiv:2509.01142.
+Cited by: §6.
+[35]
+S. Zhao, D. Gupta, Q. Zheng, and A. Grover (2025)
+D1: scaling reasoning in diffusion large language models via reinforcement learning.
+arXiv preprint arXiv:2504.12216.
+Cited by: §6.
+[36]
+F. Zhu, R. Wang, S. Nie, X. Zhang, C. Wu, J. Hu, J. Zhou, J. Chen, Y. Lin, J. Wen, et al. (2025)
+LLaDA 1.5: variance-reduced preference optimization for large language diffusion models.
+arXiv preprint arXiv:2505.19223.
+Cited by: §6.
+[37]
+Z. You, S. Nie, X. Zhang, J. Hu, J. Zhou, Z. Lu, J. Wen, and C. Li (2025)
+Llada-v: large language diffusion models with visual instruction tuning.
+arXiv preprint arXiv:2505.16933.
+Cited by: §6.
+[38]
+L. Yang, Y. Tian, B. Li, X. Zhang, K. Shen, Y. Tong, and M. Wang (2025)
+Mmada: multimodal large diffusion language models.
+arXiv preprint arXiv:2505.15809.
+Cited by: §6.
+[39]
+M. Prabhudesai, M. Wu, A. Zadeh, K. Fragkiadaki, and D. Pathak (2025)
+Diffusion beats autoregressive in data-constrained settings.
+arXiv preprint arXiv:2507.15857.
+Cited by: §6.
+[40]
+S. Zhang, Y. Zhao, L. Geng, A. Cohan, A. T. Luu, and C. Zhao (2025)
+Diffusion vs. autoregressive language models: a text embedding perspective.
+arXiv preprint arXiv:2505.15045.
+Cited by: §6.
+[41]
+Z. Liu, Y. Yang, Y. Zhang, J. Chen, C. Zou, Q. Wei, S. Wang, and L. Zhang (2025)
+Dllm-cache: accelerating diffusion large language models with adaptive caching.
+arXiv preprint arXiv:2506.06295.
+Cited by: §6.
+[42]
+X. Ma, R. Yu, G. Fang, and X. Wang (2025)
+Dkv-cache: the cache for diffusion language models.
+arXiv preprint arXiv:2505.15781.
+Cited by: §6.
+[43]
+D. Israel, G. V. d. Broeck, and A. Grover (2025)
+Accelerating diffusion llms via adaptive parallel decoding.
+arXiv preprint arXiv:2506.00413.
+Cited by: §6.
+[44]
+Q. Wei, Y. Zhang, Z. Liu, D. Liu, and L. Zhang (2025)
+Accelerating diffusion large language models with slowfast: the three golden principles.
+arXiv preprint arXiv:2506.10848.
+Cited by: §6.
+[45]
+S. Cheng, Y. Bian, D. Liu, L. Zhang, Q. Yao, Z. Tian, W. Wang, Q. Guo, K. Chen, B. Qi, et al. (2025)
+Sdar: a synergistic diffusion-autoregression paradigm for scalable sequence generation.
+arXiv preprint arXiv:2510.06303.
+Cited by: §6.
+[46]
+X. Wang, C. Xu, Y. Jin, J. Jin, H. Zhang, and Z. Deng (2025)
+Diffusion llms can do faster-than-ar inference via discrete diffusion forcing.
+arXiv preprint arXiv:2508.09192.
+Cited by: §6.
+[47]
+E. J. Hu, Y. Shen, P. Wallis, Z. Allen-Zhu, Y. Li, S. Wang, L. Wang, W. Chen, et al. (2022)
+Lora: low-rank adaptation of large language models..
+ICLR 1 (2), pp. 3.
+Cited by: Appendix E.
+Appendix A Detailed Experimental Settings
+Evaluation settings. For all evaluations of our Efficient-DLM in Sec. 5.1, we follow the best practice from Sec. 2.3 and use evaluation block sizes of 16 for Efficient-DLM 1.5B and 32 for Efficient-DLM 4B/8B, respectively.
+We use lm-evaluation-harness [15] to evaluate AR baselines (Qwen3 [16], Qwen2.5 [11], Llama3.2 [21], SmolLM2 [22]); for dLMs (LLaDA [3] and Dream [4]), we adopt their official evaluation code. We benchmark 12 tasks covering math (GSM8k, Minerva Math), coding (HumanEval, HumanEval Plus, MBPP, MBPP Plus), factual knowledge (MMLU), and commonsense reasoning (ARCC, ARCE, Hellaswag, PIQA, Winogrande). Following Dream [4], we use 8-shot, 4-shot, 0-shot, 0-shot, 3-shot, and 3-shot settings for GSM8k, Minerva Math, HumanEval, HumanEval Plus, MBPP, and MBPP Plus, respectively. The maximum number of generated tokens is set to 512 for all tasks, except GSM8k, which uses 256 as in [4].
+Parallel decoding settings. Following [17], we set a confidence threshold and decode all tokens that exceed the threshold at each denoising step to enable parallel decoding. Tokens per forward (TPF) and generation throughput (tok/sec), reported in Tab. 3, are averaged over all six generation tasks.
+Text embedding evaluation settings. Following the ablation setting of LLM2Vec [24], we evaluate the models on six categories of tasks from MTEB [23], including retrieval (SciFact, ArguAna, NFCorpus), reranking (StackOverflowDupQuestions, SciDocsRR), clustering (BiorxivClusteringS2S, MedrxivClusteringS2S, TwentyNewsgroupsClustering), pair classification (SprintDuplicateQuestions), classification (Banking77Classification, EmotionClassification, MassiveIntentClassification), and semantic textual similarity (STS17, SICK-R, STSBenchmark). In total, the evaluation covers 15 datasets.
+To obtain sequence embeddings, we apply mean pooling over the last layer’s hidden states across all tokens. For Qwen models, we use a causal attention mask, as switching to a bidirectional mask consistently degraded performance. For our Efficient-DLM models, we instead employ a bidirectional attention mask. All experiments are conducted in a zero-shot setting, directly using the pretrained weights of Qwen and Efficient-DLM without any fine-tuning.
+Figure 10: Comparing the accuracy-throughput trade-off with Dream/LLaDA plus Fast-dLLM.
+Figure 11: Visualizing the accuracy-throughput trade-off under different batch sizes on the GSM8K dataset.
+Table 6:
+Results of continuous pretraining with different initial learning rates on Qwen3 4B for 25B tokens.
+Init LR
+HumanEval
+HumanEval Plus
+MBPP
+MBPP Plus
+GSM8K
+Minerva Math
+Avg
+1.00E-04
+49.39
+43.90
+44.20
+56.08
+72.56
+39.54
+50.95
+3.00E-05
+54.27
+49.39
+52.40
+67.46
+77.48
+38.56
+56.59
+1.00E-05
+57.93
+51.22
+54.40
+71.96
+81.73
+46.54
+60.63
+3.00E-06
+56.10
+50.61
+54.60
+67.99
+83.93
+47.44
+60.11
+1.00E-06
+45.73
+42.68
+47.20
+66.67
+81.12
+43.94
+54.56
+Appendix B More Benchmarks with SOTA AR LMs and dLMs
+Benchmark with SOTA dLMs plus Fast-dLLM acceleration. Existing public dLMs, LLaDA [3] and Dream [4], both equipped with fully bidirectional attention, can be accelerated by Fast-dLLM [17] through partial KV caching and parallel decoding. We benchmark our Efficient-DLM 8B against Dream and LLaDA enhanced with Fast-dLLM’s dual cache and parallel decoding, using different confidence thresholds to control the accuracy–throughput trade-off.
+As shown in Fig. 10, our Efficient-DLM 8B consistently achieves a better accuracy–throughput trade-off than Dream and LLaDA on GSM8K, demonstrating that Efficient-DLM constitutes a stronger dLM family.
+The accuracy–throughput trade-off with larger inference batch sizes. As a complement to Sec. 5.2, we further visualize the trade-off between accuracy and throughput under different batch sizes for multiple models on the GSM8K dataset. As shown in Fig. 11, we observe that (1) our Efficient-DLM 8B consistently improves the accuracy–efficiency trade-off compared to both AR models (Qwen3 1.7B–8B) and dLMs, up to a batch size of 16; and (2) the efficiency benefits of dLMs over AR models are more pronounced at small batch sizes, which correspond to more memory-bounded scenarios, and these benefits begin to diminish at larger batch sizes, e.g., Efficient-DLM 8B falls behind Qwen3 1.7B in throughput at a batch size of 32.
+This set of experiments highlights the current limitations of dLMs in large-batch serving scenarios. Potential workarounds include adaptive block sizes, improved parallel sampling schemes, and combining dLMs with linear attention to enhance large-batch efficiency, which we leave for future work.
+Appendix C The Impact of Initial LR
+When initializing from pretrained AR models, the learning rate for continuous pretraining is a key hyperparameter, as it controls the speed of weight changes that affect both the preservation of the pretrained models’ abilities and the adaptation to dLMs’ new attention patterns. We perform an ablation study on Qwen3 4B trained for 25B tokens with different initial learning rates using a cosine learning rate schedule.
+Observations and analysis. As shown in Tab. 6, we find that there exists a sweet-spot learning rate setting, e.g., 1e-5 in our case, that balances both aspects mentioned above. Intuitively, overly large learning rates cause greater weight drifts and degrade the pretrained models’ original abilities, while overly small learning rates cannot effectively adapt to the new attention pattern. We also note that for any design factors in continuously training a pretrained model into dLMs, these two aspects should be carefully balanced to achieve decent final accuracy.
+Based on this set of experiments, we adopt 1e-5 as the default initial learning rate throughout the main manuscript.
+Appendix D Loss Distributions across Tokens
+To study the difference in loss distributions across token positions between AR models and dLMs, we visualize the training loss defined in Eq. 1 for diffusion Qwen2.5 1.5B trained with a block size of 16, alongside the AR Qwen2.5 1.5B trained with an AR loss.
+As shown in Fig. 12, which shows the average loss of the first 256 tokens in training sequences, we observe that (1) in AR models, the initial tokens incur higher loss due to the lack of context, while the loss of later tokens becomes more uniform; and (2) in dLMs, the loss follows a periodic pattern aligned with block boundaries, where later tokens within each block show higher loss due to limited clean context, consistent with Fig. 6 (c). In addition, similar to AR models, the initial tokens of the entire sequence also experience higher loss from insufficient context.
+Figure 12: Visualizing the loss distributions over token positions of AR models and dLMs.
+Table 7:
+Comparison of different dLM training schemes on Qwen2.5 1.5B. This table extends Tab. 1, with Rows (h) and (i) added to present the LoRA tuning results.
+Row
+ID
+Attn
+Pattern
+Clean
+Context
+Token
+Shift
+KV
+Cache
+LoRA
+Rank
+Human
+-Eval
+Human
+-Eval Plus
+MBPP
+MBPP
+Plus
+GSM8K
+Minerva
+Math
+Avg
+a
+AR
+-
+✔
+✔
+-
+36.59
+29.88
+43.6
+59.52
+54.74
+26.40
+41.79
+b
+Bidirectional
+-
+✔
+✘
+-
+15.85
+12.20
+16.2
+24.34
+28.96
+11.08
+18.10
+c
+Bidirectional
+-
+✘
+✘
+-
+19.51
+15.24
+17.2
+24.34
+28.20
+11.22
+19.29
+d
+Block-wise
+✘
+✔
+✔
+-
+31.10
+25.61
+23.6
+36.77
+38.44
+13.88
+28.23
+e
+Block-wise (2×\times)
+✘
+✔
+✔
+-
+26.22
+22.56
+26.0
+42.33
+36.69
+12.56
+27.73
+f
+Block-wise
+✔
+✔
+✔
+-
+38.41
+33.54
+33.0
+48.68
+51.48
+21.04
+37.69
+g
+Block-wise
+✔
+✘
+✔
+-
+39.02
+34.76
+34.0
+48.15
+52.99
+21.56
+38.41
+h
+Block-wise (LoRA)
+✔
+✘
+✔
+16
+30.49
+25.61
+20.60
+30.95
+43.82
+16.08
+27.93
+i
+Block-wise (LoRA)
+✔
+✘
+✔
+64
+28.66
+25.61
+24.40
+40.21
+48.14
+17.64
+30.78
+Appendix E AR-to-dLM Conversion via Parameter-Efficient Tuning
+Motivated by the relatively small weight changes observed in Sec. 2.2, we investigate whether parameter-efficient tuning can effectively convert pretrained AR models into dLMs. To this end, we apply Low-Rank Adaptation (LoRA) [47] to all linear layers in attention/FFN modules, combined with the best attention pattern identified in Sec. 2.2, i.e., block-wise attention conditioning on clean context without token shift. All other parameters are frozen, except for the embedding layer, normalization operators, and the final model head, which we find must remain trainable for effective adaptation.
+Observations and analysis.
+We extend Tab. 1 into Tab. 7 by including LoRA tuning results with two different ranks in Rows (h) and (i). We observe that LoRA tuning achieves reasonably good performance for AR-to-dLM conversion. Specifically, LoRA with rank 64 (Row i) surpasses the full-model training results of fully bidirectional attention and block-wise attention without clean context, while remaining 7.63% behind the full-model training results of the best scheme, i.e., block-wise attention with clean context. These results indicate that (1) with proper training schemes, even parameter-efficient tuning can yield competitive dLMs, and (2) full-model training remains necessary to obtain strong dLMs.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

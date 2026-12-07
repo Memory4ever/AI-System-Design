@@ -3,21 +3,20 @@
 **规范：** V3
 **窗口：** 2025-12-12T09:00:00+08:00 ～ 2025-12-13T09:00:00+08:00
 **补充窗口：** 2025-12-12 ～ 2025-12-12
+**启动原稿：** [2026-11-14精确原档案](../_sources/daily-20251213/baseline-before-supplement-20261114.md)；SHA256 `b028097e4ae7d059e379d6a41da013b61b354856cfb5ec6e59f112f5e6739573`。
 **冻结候选日期：** [补查前原档案](../_sources/daily-20251213/baseline-before-supplement-20261014.md)
 **窗口说明：** 用户授权2025已有Daily遗漏补查；保原窗口、候选/date/score及连续原§4，新增只前一完整BJT自然日。原完成声明仅档案时点，不代本次DAY/FINAL。
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-10-14T13:59:58+08:00
+**检查时间：** 2026-11-14T14:52:36+08:00
 
 ## 1. 结论
 
-本次补充仅2025-12-12完整BJT自然日；原window、空表档案/日期评分及连续原§4冻结。新增正式2家族：Replication原Dec12研究披露2+1+2=5，安全反侧必要深入完成、Ch66具体已有覆盖；Codex/Sora原Dec12工程披露1+1+1=3，已关闭进一步采用、仅报告具名版本经验。已有覆盖1/仅报告1/Books新写0，Feynman§3–4/6/9实际单篇通过；两案例BNY/BBVA具体贡献关闭已6/8核，不以金融主题或规模直接关。旧小时hold不再限制官方date-only原事件。
+本轮只补2025-12-12 BJT自然日，旧hour窗口与两完整候选行/date/5与3分不改。启动整个§4含10-14补充连续保留为历史快照；其中旧计数、日期hold与完成语句不代表当前验收。
 
-旧154唯一精确v1题摘=149潜在/5关闭，含DAPO撤销误关1与3共享身份，未变身份/必要反侧按合同§7复用。新六December有限月片350出现/350unique，只标题/主题/说明，与旧154交153（148P/5C）；不继承前日池、不把350设全文队列。本次另19精确v1完整AB为18P1C，Feynman§13–14实际准入通过，两个原abs真实W12288/11791及一般distributed题名R12409另责；该22新身份不等新当窗家族。旧149+新18=167必要公开日有限安全终态已Feynman§15实际通过，不评分、不采用，未知不当C。
+原173个完整题摘身份（167P/6C）不等当窗事件池，宽月片350只查漏线索。本轮167具名精确DOI逐件恢复/独立复算：15落Dec12、126 arxiv公告不在窗、26跨日；不使用Submitted单字段、created、周末或空响应判公开。15项已按具体贡献先评分并独立校准，再必要审阅：10882/10958受影响反证深入，10443中心蒸馏接口有争议；其余先完成标准六要素，仅实际Books差额再定点深入采用接口与直接反侧，不扩全文。
 
-12066当前v3更正数据归属、统计/CI与judge-noise解释已Feynman§11实际必要核：原非数值随机refusal测量潜力保，旧数据归属/统计/纯noise估计不正面采用，后版不反投v1或移日期。MNL/Joy/GMD精确版本层已§5核，GMD不是LEGO改名同义；元片交集缺项是11270（不是11437），缺片不撤其旧P；具名11437本日原abs仍v1，无具体current说明，不认证全史。
-
-机构source有限层已§10核，新RSS1288/Research176slug/Qwen40/Seed各18只各自元/显示历史段，未显示历史限制保留。TIE同November原稿目录O；音频明确UTC落Dec13BJT、补窗后且原具体C；两Google原API/DeepResearch同事件已审只定点去重，不移旧归属。作者研究/有限替代和准入/日期变化已实际核；Feynman§16完整六节与§18真实变化恢复DAY均已通过，实际触发行/两家族导语/11270身份行政残差已闭。普通研究/书写0，本次完成态与真实检查时间已保存；Feynman§19保存完成态actualFINAL已通过，root§20已实际完整读回接纳，State83/132、49待已发生，不由作者计数。
+当前16家族（旧2+新增14）；12项Books已按R18完整PRE真实SAVE并局部自读，actualPOST已通过；WorldLens与旧Replication具体已有覆盖2，Sora仅报告1，CFLHKD中心争议暂缓1。RLTune仅arxiv公告日明确、具名早出版first未闭，已从候选表移到§5（原P/5分及已读证据保留），不计第17家族。same sole R22完整DAY已通过，普通研究/必要审阅/Books写后待办0；完成态保存与最终核验只以[本日canonical](../_sources/daily-20251213/REPAIR_20261114.md)及[同sole实际记录](../_sources/daily-20251213/REPAIR_REVIEW_20261114.md)后到事实为准，不沿用旧FINAL。26日期与机构未显示历史子段的有限保留不授正面Evidence/Books或无遗漏。
 
 ## 2. 来源覆盖
 
@@ -38,20 +37,39 @@
 | SRC-BAIDU-ERNIE | 本日Blog12/09→12/23与原repo有限说明 | 已检查 | 型号不日期，所示邻接无Dec12不推全源零/采用Arena数字 |
 | SRC-XIAOMI-MIMO | 本日Paper八项10/21→2026/01/08；Blog十五当前标题/More无目标日期、官方具名query无返回，原组织有限层 | 受阻 | 2025 Blog目标历史日字段缺，标题非公众日，不读2026全部核心或把未读作负侧 |
 | SRC-MINIMAX | 两语Blog真实EN/CN redirect所示12/23→10/27/01/15；Agent现仅三个2026标题09/19/22/10/08，具名Dec12 query无返回 | 受阻 | Agent目标2025缺段保留，不能当前标题推历史同机制/不适用；不扩全组织/2026研究 |
-| SRC-ARXIV | 原四主线有界日期主题检索不变层；新CL375/50、LG875/100、DC75/25、AI350/50、CV1225/100、AR50/25，350unique metadata/原154交153；新19精确v1完整AB与current强信号 | 受阻 | 旧149+新18=167必要公開日经§15有限安全终态核、仍未获公告；月/Submitted/ID不日期、legacy未请求/无owner，不把错误/未知作零。350非全文队列；标题/Comments外域未读不冒贡献C |
+| SRC-ARXIV | 原四主题查询与六有限月片350元身份/相关标题补检、173完整AB身份（167P/6C）沿未变实际层复用；本轮只167具名DOI，逐件原JSON同DOI/arxiv.content/findable/唯一v1与registered，历史排期联合界实算 | 已检查 | 15界定Dec12、126只排本窗arxiv事件、26跨日保留；不以月片/Submitted/空响应判公开或零，不设350 Methods队列。原件见[DATE_RESULTS](../_sources/daily-20251213/DATE_RESULTS_20261114.json)，有限出口见§5 |
 | 表外：[ComplexFuncBench](https://github.com/zai-org/ComplexFuncBench?tab=readme-ov-file) | 原音频实际触发，原完整README五轴/数据/ComplexEval/2501.10132身份与拟命题未变复用 | 已检查 | 当前文本/function协议缺Audioadapter，不采音频排行/跨模型归因；不取消实际触发或扩Weekly |
 | SRC-OPENREVIEW | 本日日期恢复具名11087 NeurIPS2025/11855 TAGDS2025先稿线索触发；精确title API2 GET及dXxkFdEu4o forum/PDF入口 | 受阻 | API403/396B ChallengeRequiredError、网页challenge非notes/原稿日期；NeurIPS出版AB仅year/DOI，11855搜索缓存/存在PDF不授原公开日。必要日期安全保留§15已核，不扫全会议或retry |
+| 表外：[DataCite](https://api.datacite.org/) | 精确167个既有潜在线索DOI，167请求均成功，各原JSON保本目录；无发现分页/不扩DOI库 | 已检查 | 26跨日不支持当窗资格；registered不是实际公告时刻，详§5 |
+| 表外：[ACM / RLTune](https://doi.org/10.1145/3772052.3772257) | SoCC具名DOI，sole原页403；另恢复publisher登记Crossref精确原记录 | 受阻 | print2025-11-19与online2026-01-13角色不同，不能直接证明November公众正文；不反复请求同失败入口、不扩会议 |
 
-本次Meta/Zai失败、Qwen动态0行及Hunyuan0行各有原精确层/具名有限替代，未显示历史按§5保留而非全部不可得；普通未读不外部化。新有界具名搜索Qwen/Hunyuan/MiMo/AgentMiniMax官方Dec12四query无返回仅定位限制。没有新legacy API/RSS/OAI在途/owner或同失败重试，没有catchup。
+原10-14层的Meta/Zai失败、Qwen动态0行及Hunyuan0行各有原精确层/具名有限替代，未显示历史按§5保留而非全部不可得；普通未读不外部化。新有界具名搜索Qwen/Hunyuan/MiMo/AgentMiniMax官方Dec12四query无返回仅定位限制。没有新legacy API/RSS/OAI在途/owner或同失败重试，没有catchup。
+
+
+本轮2026-11-14：上述机构邻接/分页停止、准入与有效版本命题沿same sole R3逐层复用，不重试11-13平台限制；实际新增仅167具名日期联合界与其恢复的15项必要正文。新日期层不是14机构历史全量覆盖。RLTune具体出版DOI线索另触发表外出版恢复（见表内ACM行），没有扫描Weekly或会议全站。
 
 ## 3. 候选与判断
 
-原档案候选表为空；本次按新增Dec12完整自然日恢复2家族。日期未明的潜在材料仍放第五节与原始表，不评分，不把未知当排除贡献；不以旧小时/TZhold否定官方仅日期原发布。
+旧两完整行保留。15个arxiv身份的公告联合界限定Dec12，其中RLTune具名早出版事件权限未闭，仅在§5保留、不列确定候选；新增14项加旧2项列下。日期不是提交日或全球first。新准入评分见[canonical §2](../_sources/daily-20251213/REPAIR_20261114.md#2-首批日期原件与事前准入评分未正式审阅)，sole R6–7、R16–17核证据，不能把暂缓变贡献关闭。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
 | [Open Source Replication of the Auditing Game Model Organism](https://alignment.anthropic.com/2025/auditing-mo-replication/) | 2025-12-12 | 特定persona/内部探针换model与adversarial训练后出现具体失效及评价混杂，要求重新校准测量迁移资格；2+1+2=5 | 深入完成 | 已有覆盖：`PLATFORM-EVALUATION-SYSTEM`，[Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)246–256/324–335/997–1004的elicitation、adapter制造法/SAE权限与完整测量仪器；新写0 |
 | [How we used Codex to build Sora for Android in 28 days](https://openai.com/index/shipping-sora-for-android-with-codex/) | 2025-12-12 | one-shot可编译仍产品/架构不可靠，多session把瓶颈转人review/integration，限制自治范围；1+1+1=3 | 已关闭 | 仅报告：early GPT5.1-Codex单团队版本经验，不形成新长期机制；新写0 |
+| [Design Space Exploration of DMA based Finer-Grain Compute Communication Overlap](https://arxiv.org/abs/2512.10236v1) | 2025-12-12 | 通信细分与GEMM粒度分开，DMA仍有分解/竞争损失；2+2+2=6 | 深入完成 | 整合：`TRAIN-DISTRIBUTED-TRAINING`，[owner](../../../../books/part-04-training-system/36-distributed-training.md) |
+| [Clustered Federated Learning with Hierarchical Knowledge Distillation](https://arxiv.org/abs/2512.10443v1) | 2025-12-12 | 层级聚合与个性化协调有潜力，但MTKD中心接口与参数正则公式未闭；2+1+2=5 | 争议 | 暂缓：MTKD中心依赖，见§5 |
+| [ESS: An Offload-Centric Latent-Cache Management Architecture for DeepSeek-V3.2-Exp](https://arxiv.org/abs/2512.10576v1) | 2025-12-12 | Indexer/latent分层驻留，按miss和context重叠回补，模拟不冒生产；2+2+2=6 | 深入完成 | 整合：`INFER-KV-CACHE`，[owner](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md) |
+| [Computational emotion analysis with multimodal LLMs: Current evidence on an emerging methodological opportunity](https://arxiv.org/abs/2512.10882v1) | 2025-12-12 | lab可靠量表不保证field测量，低RMSE不等排序可靠；2+1+2=5 | 深入完成 | 整合：`PLATFORM-EVALUATION-SYSTEM`，[owner](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) |
+| [Towards Efficient and Effective Multi-Camera Encoding for End-to-End Driving](https://arxiv.org/abs/2512.10947v1) | 2025-12-12 | 跨camera/time共同scene-token瓶颈，而非逐图独立压缩；2+2+2=6 | 深入完成 | 整合：`MULTIMODAL-REPRESENTATION`，[owner](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md) |
+| [ClusIR: Towards Cluster-Guided All-in-One Image Restoration](https://arxiv.org/abs/2512.10948v1) | 2025-12-12 | cluster后验与条件expert选择分开；不采用flat必单峰定理；2+1+2=5 | 深入完成 | 整合：`MODEL-MOE`，[owner](../../../../books/part-02-model/21-moe.md) |
+| [Are We Ready for RL in Text-to-3D Generation? A Progressive Investigation](https://arxiv.org/abs/2512.10949v1) | 2025-12-12 | 粗几何/细部阶段各算组优势，末阶段reward有限回流；2+2+2=6 | 深入完成 | 整合：`TRAIN-GRPO`，[owner](../../../../books/part-04-training-system/33-grpo.md) |
+| [E-RayZer: Self-supervised 3D Reconstruction as Spatial Visual Pre-training](https://arxiv.org/abs/2512.10950v1) | 2025-12-12 | 显式3D renderer约束自监督表示，overlap课程限制插值shortcut；2+2+2=6 | 深入完成 | 整合：`MULTIMODAL-REPRESENTATION`，[owner](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md) |
+| [Group Diffusion: Enhancing Image Generation by Unlocking Cross-Sample Collaboration](https://arxiv.org/abs/2512.10954v1) | 2025-12-12 | 相关组训练/跨sample去噪改变独立采样合同并增加成本；2+2+2=6 | 深入完成 | 整合：`MULTIMODAL-GENERATIVE-PARADIGMS`，[owner](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md) |
+| [Omni-Attribute: Open-vocabulary Attribute Encoder for Visual Concept Personalization](https://arxiv.org/abs/2512.10955v1) | 2025-12-12 | 正负属性pair与生成/对比双目标，以保真换分离仍有泄漏；2+1+2=5 | 深入完成 | 整合：`MULTIMODAL-REPRESENTATION`，[owner](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md) |
+| [Empowering Dynamic Urban Navigation with Stereo and Mid-Level Vision](https://arxiv.org/abs/2512.10956v1) | 2025-12-12 | 密集patch/depth/tracks中层先验与目标导航读口共存；2+2+2=6 | 深入完成 | 整合：`MULTIMODAL-EMBODIED-VLA`，[owner](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) |
+| [SceneMaker: Open-set 3D Scene Generation with Decoupled De-occlusion and Pose Estimation Model](https://arxiv.org/abs/2512.10957v1) | 2025-12-12 | 遮挡补全/对象几何/scene pose分责，局部rotation与全局T/S条件；2+1+2=5 | 深入完成 | 整合：`MULTIMODAL-GENERATIVE-PARADIGMS`，[owner](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md) |
+| [WorldLens: Full-Spectrum Evaluations of Driving World Models in Real World](https://arxiv.org/abs/2512.10958v1) | 2025-12-12 | 外观、几何、action/downstream及人偏好不可互代的五方面评价反证；2+2+2=6 | 深入完成 | 已有覆盖：`MULTIMODAL-WORLD-MODELS`，[Ch25](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#视觉逼真与三维一致性是两份不同证据) |
+| [StereoSpace: Depth-Free Synthesis of Stereo Geometry via End-to-End Diffusion in a Canonical Space](https://arxiv.org/abs/2512.10959v1) | 2025-12-12 | canonical ray条件替代运行时depth warp；训练GT/目标辅助scale不可抹掉；2+1+2=5 | 深入完成 | 整合：`MULTIMODAL-GENERATIVE-PARADIGMS`，[owner](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md) |
 
 ## 4. 证据与知识整合
 
@@ -91,23 +109,93 @@ Feynman§6/9实际通过窄P、1+1+1=3、已关闭进一步采用/仅报告。�
 
 MNL后v3未授稳定改善；JoyStreamer后1.3B/16FPS不倒填JoyAvatar；GMD新manifold gate/source-anchor trajectory与LEGO v1恢复→frozen oracle→mixed ID/OOD监督不同，不静默同义。两个新具名原abs12288/11791明确官方W（错误作者/实验重构），正式/评分/Books0，不作access hold或first请求，原149未包含它们。普通12409 typo一般distributed题名仅范围R，不由标签授重要修订或宣全350不存在其它问题。旧五C和DAPO恢复反侧不因本包改写。
 
+### 2026-11-14 新增窗补充（当前判断）
+
+以上完整连续启动§4保留，其旧小时门、旧167终态、旧版本时点与root完成计数仅历史权限。本轮原件/逐项联合界见[DATE_RESULTS](../_sources/daily-20251213/DATE_RESULTS_20261114.json)及167份DATACITE原JSON，唯一v1、DOI、arxiv.content、findable、registered与2025官方发号规则组合，whole interval均在同一BJT自然日才恢复。sole R7独立逻辑复算167一致，R14只允许26在有限原件/具名替代未变层下保留，不继承整批旧终态。
+
+15项全部必要证据、精确版本、机制、对照、收益/代价及未证明范围见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)，same sole R8–17独核。5–6先标准六要素，实际Books长期差额只深入拟采用机制/接口与直接反侧（canonical§7/R18–19），不默认全附件；10882具体版本/迁移反侧和WorldLens测量失配只深入受影响域。W12288/11791、12066纠错、MNL/Joy/GMD角色与旧反证保持。书稿完整窄拟稿及具体owner差额见[canonical §5](../_sources/daily-20251213/REPAIR_20261114.md#5-books完整窄拟稿-pre-请求未写books)；12段已按R18真实SAVE并全局部自读，same sole R19实际磁盘POST通过，12段已落实。
+
+WorldLens的中心不是“29个指标已覆盖”，而是外观好不授几何/行动/下游可用性。Ch25“视觉逼真与三维一致性是两份不同证据”已具体分perceptual/geometry/action-conditioned policy；“转移准确率不等于规划可用性”再分transition/访问分布/最终策略结果，2231三种结论分状态真实性、影响与克制。其新五方面局部benchmark验证这些论点，不改变现有机制，已有覆盖，无新写；不是用NC吞掉未闭的MTKD或RLTune日期。
+
+### [Design Space Exploration of DMA based Finer-Grain Compute Communication Overlap](https://arxiv.org/abs/2512.10236v1)
+
+采用精确2512.10236v1；通信细分与GEMM粒度分开，DMA仍有分解/竞争损失。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `TRAIN-DISTRIBUTED-TRAINING`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [Hybrid Learning and Optimization-Based Dynamic Scheduling for DL Workloads on Heterogeneous GPU Clusters](https://arxiv.org/abs/2512.10271v1)
+
+采用精确2512.10271v1；RL队列优先级与MILP可行placement分责；具名早出版角色未闭。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。标准六要素完成；Dec12 arxiv公告已核，具名SoCC出版public-original角色仍有限隔离，保5分不搬日期；暂缓Books，见§5。
+
+### [Clustered Federated Learning with Hierarchical Knowledge Distillation](https://arxiv.org/abs/2512.10443v1)
+
+采用精确2512.10443v1；层级聚合与个性化协调有潜力，但MTKD中心接口与参数正则公式未闭。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。中心MTKD接口争议，参数正则化不是teacher输出蒸馏；保5分，暂缓，不写Books。
+
+### [ESS: An Offload-Centric Latent-Cache Management Architecture for DeepSeek-V3.2-Exp](https://arxiv.org/abs/2512.10576v1)
+
+采用精确2512.10576v1；Indexer/latent分层驻留，按miss和context重叠回补，模拟不冒生产。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `INFER-KV-CACHE`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [Computational emotion analysis with multimodal LLMs: Current evidence on an emerging methodological opportunity](https://arxiv.org/abs/2512.10882v1)
+
+采用精确2512.10882v1；lab可靠量表不保证field测量，低RMSE不等排序可靠。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `PLATFORM-EVALUATION-SYSTEM`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [Towards Efficient and Effective Multi-Camera Encoding for End-to-End Driving](https://arxiv.org/abs/2512.10947v1)
+
+采用精确2512.10947v1；跨camera/time共同scene-token瓶颈，而非逐图独立压缩。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `MULTIMODAL-REPRESENTATION`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [ClusIR: Towards Cluster-Guided All-in-One Image Restoration](https://arxiv.org/abs/2512.10948v1)
+
+采用精确2512.10948v1；cluster后验与条件expert选择分开；不采用flat必单峰定理。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `MODEL-MOE`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [Are We Ready for RL in Text-to-3D Generation? A Progressive Investigation](https://arxiv.org/abs/2512.10949v1)
+
+采用精确2512.10949v1；粗几何/细部阶段各算组优势，末阶段reward有限回流。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `TRAIN-GRPO`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [E-RayZer: Self-supervised 3D Reconstruction as Spatial Visual Pre-training](https://arxiv.org/abs/2512.10950v1)
+
+采用精确2512.10950v1；显式3D renderer约束自监督表示，overlap课程限制插值shortcut。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `MULTIMODAL-REPRESENTATION`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [Group Diffusion: Enhancing Image Generation by Unlocking Cross-Sample Collaboration](https://arxiv.org/abs/2512.10954v1)
+
+采用精确2512.10954v1；相关组训练/跨sample去噪改变独立采样合同并增加成本。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `MULTIMODAL-GENERATIVE-PARADIGMS`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [Omni-Attribute: Open-vocabulary Attribute Encoder for Visual Concept Personalization](https://arxiv.org/abs/2512.10955v1)
+
+采用精确2512.10955v1；正负属性pair与生成/对比双目标，以保真换分离仍有泄漏。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `MULTIMODAL-REPRESENTATION`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [Empowering Dynamic Urban Navigation with Stereo and Mid-Level Vision](https://arxiv.org/abs/2512.10956v1)
+
+采用精确2512.10956v1；密集patch/depth/tracks中层先验与目标导航读口共存。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `MULTIMODAL-EMBODIED-VLA`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [SceneMaker: Open-set 3D Scene Generation with Decoupled De-occlusion and Pose Estimation Model](https://arxiv.org/abs/2512.10957v1)
+
+采用精确2512.10957v1；遮挡补全/对象几何/scene pose分责，局部rotation与全局T/S条件。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `MULTIMODAL-GENERATIVE-PARADIGMS`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
+### [WorldLens: Full-Spectrum Evaluations of Driving World Models in Real World](https://arxiv.org/abs/2512.10958v1)
+
+采用精确2512.10958v1；外观、几何、action/downstream及人偏好不可互代的五方面评价反证。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。具体已有覆盖：Ch25的视觉/几何、action-conditioned policy与规划可用性论证承载中心；不认证全部29维或所有模型因果，不写Books。
+
+### [StereoSpace: Depth-Free Synthesis of Stereo Geometry via End-to-End Diffusion in a Canonical Space](https://arxiv.org/abs/2512.10959v1)
+
+采用精确2512.10959v1；canonical ray条件替代运行时depth warp；训练GT/目标辅助scale不可抹掉。问题、机制、关键对照/评价条件、收益、代价及边界的实际位置与原证均见[逐项证据](../_sources/daily-20251213/EVIDENCE_20261114.md)中本ID，sole R8–17按必要原文独核；不把完整摘要当Evidence。整合唯一owner `MULTIMODAL-GENERATIVE-PARADIGMS`，对应完整新增段落见canonical§5，已按R18完整PRE真实SAVE并局部自读；此时same sole R19实际磁盘POST通过，12段已落实；具体位置见canonical§6与R19。
+
 ## 5. 缺口与下一步
 
-**普通研究/书写/可执行日期：0。** 作者本日有限原证/替代、正式两家族及具体Books判断、新准入19/两W/167日期出口均已Feynman§10–15实际核；§16完整六节与§18真实变化恢复DAY通过，§3两家族/11270及已发生SRC-OPENREVIEW行行政残差已闭。作者实际完成态已保存且Feynman§19 actualFINAL通过，root§20实际读回日级接纳已发生，State83/132、49待，不第三次研究/Source审批，立即fresh已有Dec14。已核Replication日门/必要Source/5分/Ch66已有覆盖与Sora3分仅报告不重，也无Books PRE/POST/锁义务。未知公开日不先评分/扩全文，未读普通不写外部hold。
+**普通研究、必要审阅与Books写后待办：无。** R19十二实际POST、R22完整六部分DAY均通过。下列只有有限原证后的安全保留项；不自行下一日，不写State/index或root计数。完成态SAVE/全稿磁盘QA与same sole actualFINAL以本日两文件的实际后到记录为准，不预签。
 
-**终态保留项：167必要公开日**，Feynman§15有限安全终态实际通过。旧149精确v1ID为`10882`、`10947`、`10948`、`10949`、`10950`、`10954`、`10955`、`10956`、`10957`、`10958`、`10959`、`10967`、`10968`、`10977`、`10980`、`10990`、`10999`、`11013`、`11015`、`11060`、`11061`、`11074`、`11099`、`11104`、`11108`、`11109`、`11110`、`11114`、`11121`、`11130`、`11141`、`11167`、`11179`、`11183`、`11189`、`11194`、`11199`、`11200`、`11203`、`11221`、`11225`、`11226`、`11229`、`11234`、`11239`、`11243`、`11253`、`11255`、`11258`、`11260`、`11261`、`11263`、`11270`、`11274`、`11277`、`11280`、`11282`、`11284`、`11293`、`11296`、`11297`、`11301`、`11303`、`11306`、`11315`、`11321`、`11325`、`11335`、`11336`、`11340`、`11342`、`11345`、`11356`、`11366`、`11373`、`11388`、`11391`、`11393`、`11395`、`11399`、`11401`、`11411`、`11423`、`11437`、`11438`、`11458`、`11463`、`11464`、`11465`、`11470`、`11480`、`11485`、`11503`、`11508`、`11509`、`11510`、`11529`、`11532`、`11534`、`11541`、`11542`、`11550`、`11573`、`11574`、`11584`、`11587`、`11611`、`11612`、`11614`、`11645`、`11654`、`11668`、`11715`、`11718`、`11720`、`11727`、`11749`、`11755`、`11771`、`11782`、`11784`、`11792`、`11798`、`11799`、`11816`、`11831`、`11838`、`11839`、`11847`、`11851`、`11858`、`11859`、`11866`、`11867`、`11907`、`11909`、`11920`、`11949`、`11986`、`11998`、`12004`、`12008`、`12036`、`12042`、`12066`、`12072`、`12086`、`12087`、`12088`；DAPO11342恢复计入，三共享10977/10980/10990只身份不新日事件。新18为`11087`、`11855`、`11856`、`10236`、`10271`、`10443`、`10576`、`07312`、`09304`、`09427`、`11826`、`12022`、`12131`、`12167`、`12168`、`12175`、`12046`、`11840`。统一前缀2512、精确v1；原增量见SOURCE_SCREEN、新有限AB见[FIRST](../_sources/daily-20251213/SUP_FIRST_20261014.md)。均不支持正面证据、Books或无遗漏断言，不等Evidence/Coverage通过或性能/安全保证；两个W12288/11791与具体C10987/旧五C不索first。
+**本窗终态保留项，不支持正面证据、Books或无遗漏断言：**
 
-唯一必要请求是对应ID/原事件的官方new公告、原作者dated公共研究正文或可界定公开日期的出版原证；**只日期，不要求秒/TZ/同bytes/全网无更早史**。一般排期/Submitted/API published/OAI修改/月份/未来假日不能代个体公告。原有界失败/接口语义按§7复用不重；新正确YYYY-MM月片只有月标题/条目。11087实际NeurIPS2025精确出版AB无原公众日、OpenReview API2精确title请求403/396B；11855具体TAGDS2025先稿线索/forum及PDF challenge/current作者April2026不授旧日期，不将搜索或存在文件当原证。具体更早正文仍另责，不因若干Dec13BJT提交就断言全家族窗后。[DATE](../_sources/daily-20251213/SUP_DATE_20261014.md)保存有限出口与定点重开：日期足证Dec12才本项评分/最低证据/唯一owner；实际窗前/窗后则仅该事件O，不顺带重另一日/整月。
+- 26个跨日日期身份：10967/10968/10977/10980/10990/10999/11013/11015/11463/11816/11826/11831/11838/11839/11840/11847/11851/11855/11856/11858/11859/11866/11867/11907/11909/11920（均2512前缀）。每ID精确原字段/上下界在DATE_RESULTS；原有限公告/标题查询/具名早稿替代失败沿R14复用。不评分、不采用、不当C；各唯一重开条件是匹配该事件的官方公告、dated原作者公共正文或能把完整区间限到单一BJT日的原件。不是26个Methods待办。
+- 11087具名NeurIPS正文的更早公开、11855 TAGDS早稿仍沿原OpenReview/出版替代缺层保留（11855已在26中，不重复请求）。126只说明arxiv事件窗外，不证明全球无早稿，不授其它Daily已审；原件到达只重开对应身份/真实归属日，不扩本次。
+- RLTune10271：arxiv公告Dec12已核，但SoCC出版DOI具名早稿权限需分责。ACM原入口403，Crossref同DOIprint2025-11-19/online2026-01-13/createdJan13角色不同，不证明November公众正文；精确原记录已保存。保P/5分与已读六要素，不作新机制first或Books采用；恢复该DOI明确public-original日期/正文与本事件delta才定点重开，不重复同403或扫全会议。
+- CFLHKD10443：原文称MTKD，而Alg1/Eq12–16只明确参数加权/正则，无teacher目标/数据/蒸馏loss接口。有限方法/实验与词项核已读，中心争议不是普通未读；保P/5分/反侧，不进Books、不采宣传收益。作者匹配的具体MTKD定义/实现或更正是重开条件，不以泛泛NC替中心依赖。
+- Qwen/Hunyuan/Zai/MiMo/MiniMax及其他机构表内未显示目标历史子段：只恢复各自Dec12具名原研究/可复查历史目录切片；首页/0行/搜索无结果不证明零，已有可见段与有效证据不失效。此前实际失败有限替代沿未变source层复用，不重试11-13平台限制。
 
-机构未显示历史限制是Qwen旧配置未收录2025段、Hunyuan2025原Research缺段、Zai未显示2025研究段、MiMo历史Blog日期、MiniMaxAgent2025及各滚动源未显示目录。已作原字段邻接/原源与具名有限替代，不以首页/空响应推零；可接受各具名原Dec12研究页/官方历史元字段切片，只恢复受影响Source/家族，不恢复全年库存。TIE November同core目录、Google音频Dec13BJT补窗后与两API同事件去重不在167重复索日；Replication原Dec12已实际解决旧小时hold。
+窗外版本（12066后修订等）只保具体反侧，不反投v1/搬日期、不启动其它Daily。所有保留均不支持正面Coverage/Evidence/Books通过、生产收益或安全保证。
 
 ## 6. 复核
 
-复核者：Feynman（本日非报告作者，only独核文件；作者Carson，root共享协调）
+复核者：`01a1d72d-9e25-7f72-bc33-79aa543fb8c6`（same sole，非writer）
 结论：通过
 
-Feynman§16完整六节实际读、§18真实变化层恢复DAY通过；SRC-OPENREVIEW/两家族/11270行政残差已经真实闭合，普通研究/书写0，作者仅completion字段/真实检查时间与既成DAY18指向已保存。Feynman§19实际完成态FINAL已通过，root§20已实际完整读回接纳，State83/132、49待已发生，不由作者计数。已实际通过[独核](../_sources/daily-20251213/SUP_INDEPENDENT_20261014.md)§3–4 Replication原Dec12日门、必要安全反侧深入/5分及现Ch66具体已有覆盖；§5三current版本权限；§6/8/9 RSS三原core、Sora窄P/3分仅报告、BNY/BBVA两C；§7 Research结构化元字段；§10机构Source有限段；§11新六December月片/current12066必要纠错及只读依赖定位；§12两W/titleR和缺片11270身份校准；§13–14十九精确v1准入18P1C；§15 167必要日有限安全终态均实际通过。两formal均有真实非writer必要层，noBooks新写0，不需额外PRE/POST或再审批未变Source。
+R22完整DAY通过；完成态最终核验见同一sole后到actualFINAL原记录。
 
-未变历史Popper层按合同§7复用：原110AB（DAPO撤销误关106P4C）、同段41新AB40P1C＋3共享，154唯一/149P5C；DAPO bnnkernel/pass-pragma/无pragma退步/LightHLS estimator、11258 prompt规模/合成intent依赖、11296 schema/状态与slot反向、SkeletonCachezero-shot、MonadAAS实际toy/future LLM/trace等具体反侧保持，11909尾缺不补造。原精确轨迹在ROOT_ADMISSION_REVIEW/ADMISSION_CALIBRATION/EVIDENCE_BOOKS，不要求第三次原证；原完成标签/旧§6不代本次DAY。原机构/名单/角色与本日current受影响对象分责。
-
-审阅范围不是350全部AB或方法：新19精确v1 AB 18P1C与两W强信号已全部非writer实际核，ordinaryC依来源/主题/理由分层、元标题R与未选其它域不称题摘C；未全核所有月份、附件/权重/代码/实验/运行trace/安全或未知公众日。12066需要的纠错层实际核到相关HTML，不称全v3/全统计复算。新日期167未知安全保留/历史未显示来源有限出口已§15实际通过，未授正面证据；本次行政变化已§18真实读回恢复DAY，不第三次研究审阅；完成态机器V3/冻结/ref/diff实际跑，不代非writer实际FINAL。
+实际记录仅[REPAIR_REVIEW_20261114](../_sources/daily-20251213/REPAIR_REVIEW_20261114.md)：R3未变来源/准入/旧两项与具体Ch66 NC复用；R6全15项具体准入/评分及代表性排除校准；R7独立逐件复算167原字段；R8–17覆盖新15全部必要证据与关键反侧，R14有限26日期出口。普通明确排除沿旧分层抽检/具名五C、10987及两W，不宣称350全量题摘验证。R18已完整PRE通过12窄段/WorldLens具体NC/CFLHKD中心H及RLTune日期保留；writer已真实SAVE/局部自读12段，R19实际POST已通过；R20–22完整六部分独核发现的10956精确v1题名已修并实际读回，RLTune移出候选表/16分母、所有有限保留与保护原块均通过，R22真实DAY成立。进行稿来源表/证据头/Books深度呈现问题已修；本次V3实际exit0，限定diffcheck通过，45本地路径引用缺0。完成态的真实保存、自读及实际FINAL依canonical与同sole原记录核验，不借旧完成标签或预写收据。

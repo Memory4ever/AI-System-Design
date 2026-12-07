@@ -1,0 +1,2625 @@
+Improving Semantic Uncertainty Quantification in LVLMswith Semantic Gaussian Processes
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Works
+Bayesian Uncertainty Estimation.
+Uncertainty Quantification in LLM and LVLM.
+3 Preliminaries
+3.1 Uncertainty Estimation
+Log-Perplexity.
+Predictive Entropy.
+Semantic Entropy.
+Discrete Semantic Entropy.
+3.2 Latent Uncertainty Estimation
+Semantic Volume.
+4 Semantic Gaussian Process Uncertainty
+4.1 Semantic Consistency Encoding
+4.2 Semantic Uncertainty Prediction
+Binary Classification Problem.
+Gaussian Process Classifier.
+5 Experiments
+5.1 Overall Performance Comparison
+Datasets and Models.
+Evaluation Metrics.
+Baselines.
+Results and Discussions.
+Detection of Unsafe SGPU Prediction.
+5.2 Transfer Experiments and Generalization
+Cross-Model Transferability.
+Cross-Modality Transferability.
+5.3 Computational Cost
+6 Conclusion
+Limitations.
+References
+A Experimental Settings
+A.1 Datasets
+Visual Question-Answering.
+Image Classication.
+Question-Answering.
+A.2 Baselines
+Token-based Measures.
+Latent-based Measures.
+A.3 Metrics
+AUROC (Area Under the ROC Curve).
+AUARC (Area Under Accuracy–Retention Curve).
+ECE (Expected Calibration Error).
+A.4 Experimental Settings
+B Truthfulness Label Generation
+C Motivations Behind the Gaussian Process
+C.1 SGPU Internal Uncertainty
+C.2 SGPU Training Requirements.
+D Additional Experiments
+D.1 Additional Experiments on LLM
+D.2 Transferability
+D.3 LVLM Complete Results
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14177v1 [cs.CV] 16 Dec 2025
+Improving Semantic Uncertainty Quantification in LVLMs
+with Semantic Gaussian Processes
+Joseph Hoche
+Affiliation: AMIAD, Pôle Recherche, Palaiseau
+Andrei Bursuc
+Affiliation: valeo.ai
+David Brellmann
+Affiliation: Safran Tech
+Gilles Louppe
+Affiliation: University of Liège
+Pavel Izmailov
+Affiliation: New York University
+Angela Yao
+Affiliation: National University of Singapore
+Gianni Franchi
+Affiliation: AMIAD, Pôle Recherche, Palaiseau
+Affiliation: ENSTA Paris
+Abstract
+Large Vision-Language Models (LVLMs) often produce plausible but unreliable outputs, making robust uncertainty estimation essential.
+Recent work on semantic uncertainty estimates relies on external models to cluster multiple sampled responses and measure their semantic consistency.
+However, these clustering methods are often fragile, highly sensitive to minor phrasing variations, and can incorrectly group or separate semantically similar answers, leading to unreliable uncertainty estimates.
+We propose Semantic Gaussian Process Uncertainty (SGPU), a Bayesian framework that quantifies semantic uncertainty by analyzing the geometric structure of answer embeddings, avoiding brittle clustering.
+SGPU maps generated answers into a dense semantic space, computes the Gram matrix of their embeddings, and summarizes their semantic configuration via the eigenspectrum.
+This spectral representation is then fed into a Gaussian Process Classifier that learns to map patterns of semantic consistency to predictive uncertainty, and that can be applied in both black-box and white-box settings.
+Across six LLMs and LVLMs on eight datasets spanning VQA, image classification, and textual QA, SGPU consistently achieves state-of-the-art calibration (ECE) and discriminative (AUROC, AUARC) performance.
+We further show that SGPU transfers across models and modalities, indicating that its spectral representation captures general patterns of semantic uncertainty.
+Figure 1:
+Illustration of semantic uncertainty quantification in LVLMs using clustering strategies.
+Instead of generating a single response, multiple responses are sampled to assess semantic uncertainty.
+Two possible clusterings are shown in pink and green: in the pink example, the model appears more confident because the Paris cluster dominates, whereas in the green partition both clusters are of similar size, indicating higher uncertainty.
+The uncertainty scores vary depending on how these outputs are semantically grouped.
+1 Introduction
+Large Vision-Language Models (LVLMs) extend Large Language Models (LLMs) to multimodal inputs and are now used for tasks requiring both visual comprehension and language understanding [81, 79, 25, 82, 68].
+Despite their success, LVLMs are prone to hallucinations, generating content that appears plausible but factually incorrect or unfaithful to the input [33, 55, 31].
+This raises the need for reliable uncertainty quantification (UQ) to detect when generated content should not be trusted [29, 21, 42, 2].
+Existing UQ methods for LVLMs and LLMs mostly fall into two families: token-based measures, which operate directly on autoregressive token probabilities (e.g., log-perplexity or predictive entropy) [60, 3], and semantic uncertainty measures, which attempt to quantify variability in the meaning of multiple sampled responses, typically by grouping outputs in a semantic space using external semantic models and clustering techniques [18, 67, 12, 48, 1, 35].
+Figure 1 illustrates the limitations of these approaches on a visual question answering example.
+Given the question “In which city can I find this monument?”, an LVLM may generate several answers that all refer to Paris (e.g., “The figure shows the Eiffel Tower in Paris.” and “The Eiffel Tower is depicted in this image.”).
+Token-based scores may assign different uncertainties to these phrases due to lexical and syntactic differences, even though they are semantically equivalent [3].
+Semantic uncertainty methods aim to address this by comparing multiple sampled responses in a semantic space, using external models such as Natural Language Inference (NLI) systems, instruction-tuned LLMs, or sentence encoders, and by grouping responses into semantic clusters to estimate how often the model “changes its mind” about the answer [18, 41].
+When the model instead produces conflicting answers (e.g., Paris, Las Vegas, Tokyo), semantic uncertainty should be high.
+However, in practice, the semantic comparison and clustering steps are fragile: small changes in phrasing, additional correct details, or uninformative tokens can perturb similarity scores, splitting truly equivalent answers or merging semantically distinct ones [23, 48, 66].
+As a consequence, the estimated semantic uncertainty can be inconsistent and sensitive to the choice of external model, similarity metric, and comparison heuristic.
+An alternative to explicit clustering is to analyze the geometric structure of generated responses within a dense semantic space rather than on discrete tokens [11, 78, 38, 32, 43].
+This line of works measure semantic consistency by computing properties of the answer embeddings, such as the eigenvalues of their covariance matrix or Gram matrix [11, 78, 43].
+Such approaches capture the volume or spread of the answers in the embedding space as a proxy for uncertainty.
+This semantic space can be derived from the hidden activations of the model (a white-box approach) [4, 69, 38, 48] or from an external sentence encoder (a black-box approach) [43], offering greater flexibility.
+By analyzing the overall structure of the answer space rather than partitioning it, these methods avoid the brittleness of explicit clustering.
+However, most approaches typically rely on heuristic scores or discriminative probes learned on top of the representations, without a principled probabilistic treatment of semantic uncertainty.
+In this work, we introduce Semantic Gaussian Process Uncertainty (SGPU), a Bayesian framework for semantic UQ in LVLMs that operates directly on the geometry of answer embeddings.
+Given an input (image and/or text), we sample multiple answers from an LVLM and embed each answer in a dense semantic space using a sentence encoder.
+We then construct a Gram matrix over these embeddings and summarize the semantic configuration of the answers by its eigenspectrum.
+This eigenspectrum serves as a compact descriptor of the semantic consistency.
+Intuitively, a spectrum dominated by a few large eigenvalues corresponds to a low-dimensional, concentrated semantic manifold (high semantic consistency), whereas a flatter spectrum indicates dispersed, semantically diverse answers (high semantic uncertainty).
+SGPU feeds this spectral representation into a Gaussian Process Classifier (GPC), which learns to map patterns of semantic consistency to predictive confidence.
+As the encoder is external, SGPU can be applied both to white-box and fully black-box LVLMs, and the GPC provides a principled Bayesian model that yields calibrated uncertainty estimates from simple, low-dimensional features.
+Our contributions are threefold.
+(1) We introduce Semantic Gaussian Process Uncertainty (SGPU), a novel Bayesian framework for semantic uncertainty quantification in LVLMs that avoids explicit clustering and operates on the eigenspectrum of answer embeddings.
+(2) We demonstrate through extensive benchmarks (involving six LLMs and LVLMs across eight datasets) that SGPU consistently achieves state-of-the-art performance in both uncertainty calibration and discrimination.
+(3) We show that SGPU exhibits strong transfer across models, datasets, and modalities, indicating that the learned spectral representation captures general semantic uncertainty patterns that can be reused beyond the training setting.
+Furthermore, we observe that SGPU provides a direct characterization of the uncertainty of its prediction, which enables to detect cases where SGPU is uncertain.
+2 Related Works
+Bayesian Uncertainty Estimation.
+Uncertainty quantification has long been a central topic in Bayesian machine learning [63], originating with probabilistic models such as Gaussian Processes (GPs) [85] that provide elegant, analytically tractable posterior inference. These early Bayesian methods inspired the development of Bayesian Neural Networks (BNNs) [58, 57, 65], which extend the Bayesian framework to deep architectures by placing priors over neural network weights.
+Recent research has revisited BNNs in the context of modern deep learning, proposing scalable approximations that make Bayesian inference feasible for large models and datasets [9, 21, 46]. Despite impressive progress, these methods remain computationally demanding and often struggle to scale to high-dimensional vision tasks. This limitation has motivated specialized Bayesian formulations for computer vision, leveraging architectural adaptations and more efficient posterior approximations [59, 19].
+An alternative family of approaches sidesteps explicit posterior computation through model ensembling [42, 84, 47, 20], which empirically captures epistemic uncertainty without relying on explicit priors. Another influential line of work leverages the Laplace approximation [74, 15], which provides a second-order, tractable estimate of the posterior around a mode of the loss landscape. This family of methods has recently gained renewed interest for their ability to yield calibrated uncertainty estimates even in large-scale vision models [7]. However, despite these advances, most Bayesian and approximate Bayesian approaches have been developed for non-generative architectures. Their direct application to LVLMs and LLMs remains challenging due to the models’ size, multimodal nature, and complex latent representations. This motivates our work.
+Uncertainty Quantification in LLM and LVLM.
+Several recent methods have been proposed to enhance reliability by estimating uncertainty in the predictions of LLMs and LVLMs.
+These include approaches that ask the LVLM itself for its confidence [37, 53, 14, 61, 13];
+methods that estimate uncertainty based on internal representations and token-level confidence from single generations [60, 64, 73, 4, 50, 69, 8, 17];
+techniques that assess uncertainty through response changes under perturbations [22, 87, 52];
+and methods that estimate uncertainty by measuring their consistency across multiple generated responses via their semantics using external models, internal representations and confidence scores [60, 41, 18, 54, 70, 67, 23, 1, 48, 43, 35].
+Our method belongs to the last category by quantifying semantic uncertainty by measuring consistency between responses with an external sentence embedding model and leveraging GPC.
+3 Preliminaries
+Given an input 𝒙{\bm{x}} which may contain images and/or text, an LVLM parameterized by 𝜽{\bm{\theta}} autoregressively generates an output response sequence of tokens 𝒚={𝒚t}t=1T{\bm{y}}=\bigl\{{\bm{y}}_{t}\bigr\}_{t=1}^{T}, where 𝒚t{\bm{y}}_{t} denotes the t-tht^{\text{-th}} output token and TT is the length of the output sequence.
+The probability of the generated sequence 𝒚{\bm{y}} is the joint probability of tokens, defined as the product of conditional token probabilities:
+p⁡(𝒚∣𝒙,𝜽)=∏t=1Tp⁡(𝒚t∣𝒙,𝒚<t,𝜽),p({\bm{y}}\mid{\bm{x}},{\bm{\theta}})=\prod_{t=1}^{T}p({\bm{y}}_{t}\mid{\bm{x}},{\bm{y}}_{<t},{\bm{\theta}}),
+(1)
+where 𝒚<t={𝒚1,…,𝒚t−1}{\bm{y}}_{<t}=\bigl\{{\bm{y}}_{1},\ldots,{\bm{y}}_{t-1}\bigr\}.
+3.1 Uncertainty Estimation
+Log-Perplexity.
+A straightforward uncertainty measure is the average negative log-likelihood of generated tokens or the log-perplexity [60, 64].
+Log-perplexity is defined as the arithmetic mean of the log-probabilities of the generated tokens:
+log⁡PPL⁡(𝒚∣𝒙,𝜽)=−1T∑t=1Tlogp(𝒚t∣𝒙,𝒚<t,𝜽)=−1T​log⁡p⁡(𝒚∣𝒙,𝜽).\displaystyle\begin{split}\log\operatorname{PPL}({\bm{y}}\mid{\bm{x}},{\bm{\theta}})&=-\tfrac{1}{T}\sum_{t=1}^{T}\log p({\bm{y}}_{t}\mid{\bm{x}},{\bm{y}}_{<t},{\bm{\theta}})\\
+&=-\tfrac{1}{T}\log p({\bm{y}}\mid{\bm{x}},{\bm{\theta}}).\end{split}
+(2)
+Predictive Entropy.
+Another common baseline inspired from classification tasks [2] is the predictive entropy [18, 54, 37].
+Given an input 𝒙{\bm{x}}, the predictive entropy is defined as the mean log-perplexity computed over a set of NN generated candidate sequences 𝒴:={𝒚(1),…,𝒚(N)}\mathcal{Y}:=\{{\bm{y}}^{(1)},\ldots,{\bm{y}}^{(N)}\}:
+H⁡(𝒴∣𝒙,𝜽)=1N​∑i=1Nlog⁡PPL⁡(𝒚(i)∣𝒙,𝜽).H(\mathcal{Y}\mid{\bm{x}},{\bm{\theta}})=\tfrac{1}{N}\sum_{i=1}^{N}\log\operatorname{PPL}({\bm{y}}^{(i)}\mid{\bm{x}},{\bm{\theta}}).
+(3)
+H⁡(𝒴∣𝒙,𝜽)H(\mathcal{Y}\mid{\bm{x}},{\bm{\theta}}) provides a Monte-Carlo approximation of the Shannon entropy 𝔼𝒚​[−log⁡p⁡(𝒚∣𝒙,𝜽)]\mathbb{E}_{{\bm{y}}}\bigl[-\log p({\bm{y}}\mid{\bm{x}},{\bm{\theta}})\bigr] over outputs generated by the LVLM.
+The log-perplexity and the predictive entropy reach their highest values when the output is uncertain within the token space.
+Figure 2: Illustration of the SGPU pipeline.
+SGPU operates in three steps: (1) generating multiple candidate sequences for a given context (query + image), (2) encoding their semantic consistency into a single vector representation 𝝀{\bm{\lambda}}, and (3) using this vector representation as input for a Gaussian Process classifier to estimate the predictive semantic uncertainty / truthfulness of the generated samples.
+Semantic Entropy.
+Given an input 𝒙{\bm{x}}, the semantic entropy is defined over a set of generated sequences 𝒴:={𝒚(1),…,𝒚(N)}\mathcal{Y}:=\{{\bm{y}}^{(1)},\ldots,{\bm{y}}^{(N)}\} that are partitioned into semantically consistent clusters 𝒞:={𝒞k}k=1K\mathcal{C}:=\{\mathcal{C}_{k}\}_{k=1}^{K}, such that sequences within each cluster share the same meaning.
+In practice, clustering is performed either by using bidirectional entailment predictions from NLI models [41, 18, 67] and instruction-tuned LLMs [18, 67, 34] or by using embeddings derived from hidden states of the LVLM [48] and external models [1].
+The probability mass p⁡(𝒞k∣𝒙,𝜽)p(\mathcal{C}_{k}\mid{\bm{x}},{\bm{\theta}}) assigned to each cluster 𝒞k\mathcal{C}_{k} is defined as the sum of normalized sequence probabilities of all outputs assigned to that cluster as:
+p⁡(𝒞k∣𝒙,𝜽)=∑𝒚∈𝒞kp~​(𝒚∣𝒙,𝜽),p(\mathcal{C}_{k}\mid{\bm{x}},{\bm{\theta}})=\sum_{{\bm{y}}\in\mathcal{C}_{k}}\tilde{p}({\bm{y}}\mid{\bm{x}},{\bm{\theta}}),
+(4)
+where p~​(𝒚∣𝒙,𝜽)=p⁡(𝒚∣𝒙,𝜽)∑i=1Np⁡(𝒚(i)∣𝒙,𝜽)\tilde{p}({\bm{y}}\mid{\bm{x}},{\bm{\theta}})=\tfrac{p({\bm{y}}\mid{\bm{x}},{\bm{\theta}})}{\sum_{i=1}^{N}p({\bm{y}}^{(i)}\mid{\bm{x}},{\bm{\theta}})} for 𝒚∈𝒴{\bm{y}}\in\mathcal{Y}.
+Using the Rao-Blackwellized Monte Carlo estimator, the semantic entropy [41, 18] is approximated as:
+HSE(𝒴∣𝒙,𝜽)=−∑k=1Kp(𝒞k∣𝒙,𝜽)logp(𝒞k∣𝒙,𝜽)H_{\mathrm{SE}}(\mathcal{Y}\mid{\bm{x}},{\bm{\theta}})=-\sum_{k=1}^{K}p(\mathcal{C}_{k}\mid{\bm{x}},{\bm{\theta}})\log p(\mathcal{C}_{k}\mid{\bm{x}},{\bm{\theta}})
+(5)
+and measures the dispersion of probability mass across distinct meanings.
+A low HSEH_{\mathrm{SE}} value indicates that the model responses are tightly clustered around a single meaning, whereas a high HSEH_{\mathrm{SE}} value reflects greater semantic diversity in the outputs.
+Discrete Semantic Entropy.
+Discrete semantic entropy [18, 41] is another extension of semantic entropy for black-box LVLMs.
+It approximates the probability mass p⁡(𝒞k∣𝒙,𝜽)p(\mathcal{C}_{k}\mid{\bm{x}},{\bm{\theta}}) assigned to each cluster 𝒞k\mathcal{C}_{k} with the empirical cluster probability |𝒞k|/n\lvert\mathcal{C}_{k}\rvert/n, yielding:
+HDSE(𝒴∣𝒙,𝜽)=−∑k=1K|𝒞k|nlog|𝒞k|n.H_{\mathrm{DSE}}(\mathcal{Y}\mid{\bm{x}},{\bm{\theta}})=-\sum_{k=1}^{K}\tfrac{\lvert\mathcal{C}_{k}\rvert}{n}\log\tfrac{\lvert\mathcal{C}_{k}\rvert}{n}.
+(6)
+3.2 Latent Uncertainty Estimation
+Instead of assessing uncertainty using token likelihoods, alternative approaches leverage dense semantic information retained within the internal states of LVLMs to measure semantic divergence.
+Semantic Volume.
+Given a context 𝒙{\bm{x}} and a set of generated candidate sequences 𝒴:={𝒚(1),…,𝒚(N)}\mathcal{Y}:=\{{\bm{y}}^{(1)},\ldots,{\bm{y}}^{(N)}\}, the semantic volume is defined over the embedding matrix 𝚽=[ϕ1,ϕ2,…,ϕN]∈ℝd×N{\bm{\Phi}}=[{\bm{\phi}}_{1},{\bm{\phi}}_{2},\ldots,{\bm{\phi}}_{N}]\in\mathbb{R}^{d\times N}, where each ϕi∈ℝd{\bm{\phi}}_{i}\in\mathbb{R}^{d} depicts the sentence embedding of the generated answer 𝒚(i){\bm{y}}^{(i)} within the dd-dimensional semantic space of the LVLM.
+Note that the sentence embedding can be derived either by averaging the token embedding or by taking the last token embedding from a chosen layer or attention head [4, 11, 32, 17, 69].
+Let 𝚺=𝚽T​[𝑰d−𝟏d​𝟏dTd]​𝚽{\bm{\Sigma}}={\bm{\Phi}}^{T}\left[{\bm{I}}_{d}-\tfrac{\mathbf{1}_{d}\mathbf{1}_{d}^{T}}{d}\right]{\bm{\Phi}} denote the empirical covariance matrix of 𝚽{\bm{\Phi}}.
+The semantic volume11
+1
+The term “volume” arises from the geometric interpretation that det(𝚽T​𝚽)\det({\bm{\Phi}}^{T}{\bm{\Phi}}) is the volume of the parallelepiped spanned by {ϕi}i=1n\{{\bm{\phi}}_{i}\}_{i=1}^{n}.
+is then defined as [88, 76, 11, 89]:
+V(𝒴∣𝒙,𝜽)=logdet(𝚺+α𝑰N)=∑i=1Nlog(𝝀i),V(\mathcal{Y}\mid{\bm{x}},{\bm{\theta}})=\log\det({\bm{\Sigma}}+\alpha{\bm{I}}_{N})=\sum_{i=1}^{N}\log({\bm{\lambda}}_{i}),
+(7)
+where det(𝑿)\det({\bm{X}}) represents the determinant of matrix 𝑿{\bm{X}}, α>0\alpha>0 is a small regularization term to make 𝚺{\bm{\Sigma}} full rank, and 𝝀=[𝝀1,…,𝝀N]{\bm{\lambda}}=[{\bm{\lambda}}_{1},\ldots,{\bm{\lambda}}_{N}] denotes eigenvalues of the matrix 𝚺+α​𝑰N{\bm{\Sigma}}+\alpha{\bm{I}}_{N}.
+Variants instead define 𝚺{\bm{\Sigma}} using the cosine similarity matrix [52, 43] or the Gram matrix [78] and combine 𝚺{\bm{\Sigma}} with probability responses [43].
+The semantic volume can be interpreted as the differential entropy within the sentence-level LVLM embedding space [11].
+4 Semantic Gaussian Process Uncertainty
+In this section, we present the details of our proposed Semantic Gaussian Process Uncertainty (SGPU) framework, which is designed to quantify semantic uncertainty in both black-box and white-box LVLMs.
+The complete pipeline is depicted in Figure 2.
+We start by generating multiple candidate sequences 𝒴:={𝒚(1),…,𝒚(N)}\mathcal{Y}:=\{{\bm{y}}^{(1)},\ldots,{\bm{y}}^{(N)}\} for a given context 𝒙{\bm{x}} (Step 1).
+Then, using an external sentence embedding model, we embed each answer in a dense semantic space and encode their semantic consistency into single vector representation (Step 2).
+Finally, this aggregated representation is passed to a Gaussian Process classifier (GPC), which learns to map patterns of semantic consistency to a binary score indicating confidence in the truthfulness of the generated samples (Step 3).
+Details of how the semantic consistency of generated answers are encoded are provided in Section 4.1 and the Gaussian Process Classifier is described in Section 4.2.
+4.1 Semantic Consistency Encoding
+Encoders are specifically trained to derive semantically meaningful sentence [72] and are used in applications such as retrieval [49], classification [72] or clustering [1].
+To capture semantic consistency of the generated answers 𝒴:={𝒚(1),…,𝒚(N)}\mathcal{Y}:=\{{\bm{y}}^{(1)},\ldots,{\bm{y}}^{(N)}\}, we embed thus each generated answer 𝒚(i){\bm{y}}^{(i)} in 𝒴\mathcal{Y} in a dense semantic space using a sentence encoder E⁡(⋅)E(\cdot).
+For each generated answer 𝒚(i){\bm{y}}^{(i)} in 𝒴\mathcal{Y}, we denote by ϕi∈ℝd{\bm{\phi}}_{i}\in\mathbb{R}^{d} its dd-dimensional normalized embedding vector with ∥ϕi∥=1\lVert{\bm{\phi}}_{i}\rVert=1.
+Sentence embedding can be obtained either by averaging the token embeddings, by using the embedding of the last token, or by taking the embedding of a designated special token.
+Let 𝚽=[ϕ1,…,ϕN]∈ℝd×N{\bm{\Phi}}=[{\bm{\phi}}_{1},\ldots,{\bm{\phi}}_{N}]\in\mathbb{R}^{d\times N} depict the embedding matrix of generated answers 𝒴\mathcal{Y}.
+To capture how semantically close the different model outputs are in the embedding space, we compute the eigenvalues of the Gram matrix:
+𝚺=𝚽T​𝚽∈ℝN×N.{\bm{\Sigma}}={\bm{\Phi}}^{T}{\bm{\Phi}}\in\mathbb{R}^{N\times N}.
+(8)
+Each eigenvalue of 𝚺{\bm{\Sigma}} represents the variance of generated answers 𝒴\mathcal{Y} along a particular principal direction [75].
+We denote the (nonnegative) eigenvalues of 𝚺{\bm{\Sigma}} by:
+𝝀=[𝝀1,…,𝝀N]T,𝝀1≥…≥𝝀N≥0{\bm{\lambda}}=[{\bm{\lambda}}_{1},\dots,{\bm{\lambda}}_{N}]^{T},\quad{\bm{\lambda}}_{1}\geq\ldots\geq{\bm{\lambda}}_{N}\geq 0
+(9)
+Intuitively, the vector 𝝀{\bm{\lambda}} characterizes the semantic consistency of the generated answers 𝒴\mathcal{Y} as the eigenvalues of 𝚺{\bm{\Sigma}} (or equivalently the singular values of 𝚽{\bm{\Phi}}) capture the degree of divergence and correlation among their embeddings 𝚽{\bm{\Phi}} [11, 78, 77].
+A spectrum 𝝀{\bm{\lambda}} dominated by a few large eigenvalues corresponds to a low-dimensional, concentrated semantic manifold and indicates a high semantic consistency across the generated answers.
+In contrast, a flatter spectrum 𝝀{\bm{\lambda}} implies that the sentence embedding matrix 𝚽{\bm{\Phi}} is spread out across many principal semantic directions and suggests semantically diverse answers with high semantic uncertainty.
+Thus, 𝝀{\bm{\lambda}} serves as a compact yet rich descriptor of the semantic consistency among the generated answers.
+4.2 Semantic Uncertainty Prediction
+Following prior works [6, 41, 18, 32, 61], we frame semantic uncertainty evaluation as a binary classification task that predicts whether to rely on model generations for a given context.
+In particular, our approach leans on the common assumption in semantic uncertainty methods that high semantic consistency among generated responses indicates correctness, whereas significant variation indicates potential hallucinations.
+Binary Classification Problem.
+We assume we have a training dataset 𝒟:={𝒙(i),𝒴(i)}i=1M\mathcal{D}:=\{{\bm{x}}^{(i)},\mathcal{Y}^{(i)}\}_{i=1}^{M}, where 𝒴(i):={𝒚i(1),…,𝒚i(N)}\mathcal{Y}^{(i)}:=\{{\bm{y}}_{i}^{(1)},\ldots,{\bm{y}}_{i}^{(N)}\} depicts a set of NN candidate responses generated by the LVLM for the given context 𝒙(i){\bm{x}}^{(i)}.
+To frame the problem into a binary classification task, we transform the dataset 𝒟\mathcal{D} into 𝒟~:={𝝀(i),l(i)}i=1M\mathcal{\tilde{D}}:=\{{\bm{\lambda}}^{(i)},l^{(i)}\}_{i=1}^{M}, where 𝝀(i)∈ℝN{\bm{\lambda}}^{(i)}\in\mathbb{R}^{N} denotes the semantic consistency vector of the generated responses 𝒴(i)\mathcal{Y}^{(i)} for the given context 𝒙(i){\bm{x}}^{(i)} (equation 9) and l(i)l^{(i)} is the binary label indicating the correctness of generated answers 𝒴(i)\mathcal{Y}^{(i)}.
+Correctness of predicted answers is commonly used as a proxy for semantic uncertainty [6, 41, 18, 32, 61] since uncertain generations are less likely to be correct.
+Following recommendations in [32], for each generated response 𝒚i(j){\bm{y}}_{i}^{(j)} relative to the context 𝒙(i){\bm{x}}^{(i)} in 𝒴(i)\mathcal{Y}^{(i)}, we evaluate the correctness with respect to a reference answer 𝒚¯i\bar{\bm{y}}_{i} using an LLM-as-judge approach.
+The truthfulness label l(i)l^{(i)} that indicates the correctness of generated answers 𝒴(i)\mathcal{Y}^{(i)} is then determined by the majority vote (see Appendix B for further details).
+Table 1: SGPU consistently improves AUROC and AUARC while reducing ECE.
+Evaluation metrics for vision datasets averaged across all LVLM architectures.
+Bold values indicates best performance, underline values indicate the second-best.
+CIFAR10
+OKVQA
+VQARAD
+ADVQA
+VizWiz
+Imagenette
+Method
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+SE
+0,823
+0,832
+0,075
+0,763
+0,792
+0,232
+0,691
+0,621
+0,282
+0,673
+0,658
+0,149
+0,785
+0,657
+0,219
+0,604
+0,617
+0,309
+DSE
+0,818
+0,832
+0,070
+0,753
+0,787
+0,213
+0,691
+0,599
+0,292
+0,676
+0,659
+0,152
+0,787
+0,651
+0,230
+0,605
+0,614
+0,285
+PE
+0,812
+0,824
+0,081
+0,737
+0,783
+0,109
+0,705
+0,624
+0,132
+0,672
+0,657
+0,168
+0,764
+0,645
+0,112
+0,624
+0,641
+0,260
+KLE-Heat
+0,827
+0,838
+0,084
+0,731
+0,782
+0,191
+0,644
+0,640
+0,230
+0,688
+0,667
+0,168
+0,746
+0,634
+0,235
+0,589
+0,616
+0,372
+KLE-Matern
+0,832
+0,837
+0,066
+0,762
+0,794
+0,075
+0,684
+0,634
+0,159
+0,700
+0,672
+0,105
+0,765
+0,651
+0,137
+0,590
+0,616
+0,301
+UMPIRE
+0,826
+0,800
+0,122
+0,768
+0,777
+0,236
+0,724
+0,622
+0,260
+0,667
+0,621
+0,229
+0,798
+0,616
+0,190
+0,609
+0,600
+0,338
+Cos Eigenscore
+0,841
+0,770
+0,127
+0,750
+0,738
+0,123
+0,702
+0,618
+0,201
+0,635
+0,587
+0,201
+0,777
+0,588
+0,156
+0,625
+0,604
+0,336
+Cov Eigenscore
+0,787
+0,750
+0,243
+0,685
+0,705
+0,280
+0,695
+0,616
+0,234
+0,620
+0,581
+0,324
+0,711
+0,584
+0,158
+0,769
+0,576
+0,094
+SGPU (ours)
+0,882
+0,878
+0,036
+0,788
+0,810
+0,072
+0,752
+0,740
+0,210
+0,711
+0,701
+0,173
+0,828
+0,818
+0,356
+0,749
+0,774
+0,199
+Gaussian Process Classifier.
+Given a set of generated outputs 𝒴:={𝒚(1),…,𝒚(N)}\mathcal{Y}:=\{{\bm{y}}^{(1)},\ldots,{\bm{y}}^{(N)}\} related to a given context 𝒙{\bm{x}}, the objective is to predict the truthfulness label l∈{0,1}l\in\{0,1\} of these generated samples using the semantic consistency vector 𝝀∈ℝN{\bm{\lambda}}\in\mathbb{R}^{N} defined in equation 9.
+We do this by computing the label probability
+p⁡(l∣𝒴,𝒙,𝜽)=p⁡(l∣𝝀)p(l\mid\mathcal{Y},{\bm{x}},{\bm{\theta}})=p(l\mid{\bm{\lambda}})
+(10)
+with a Gaussian Process Classifier (GPC) [71] trained on the dataset 𝒟~:={𝝀(i),l(i)}i=1M\mathcal{\tilde{D}}:=\{{\bm{\lambda}}^{(i)},l^{(i)}\}_{i=1}^{M}.
+In the following, we denote by 𝒍=[l(i),…,l(M)]T∈ℝM{\bm{l}}=[l^{(i)},\ldots,l^{(M)}]^{T}\in\mathbb{R}^{M} and 𝚲=[𝝀(1),…,𝝀(M)]T∈ℝM×N{\bm{\Lambda}}=[{\bm{\lambda}}^{(1)},\ldots,{\bm{\lambda}}^{(M)}]^{T}\in\mathbb{R}^{M\times N} the collections of labels and semantic consistency vectors, respectively.
+For a fixed 𝝀{\bm{\lambda}}, the GPC models p⁡(l∣𝝀)p(l\mid{\bm{\lambda}}) as a Bernoulli distribution with parameter p⁡(l=1∣𝝀)=s⁡(f⁡(𝝀))p(l=1\mid{\bm{\lambda}})=s\bigl(f({\bm{\lambda}})\bigr), where f⁡(⋅)f(\cdot) is a latent function and s:ℝ→[0,1]s:\mathbb{R}\to[0,1] is a sigmoid function.
+The latent function f⁡(⋅)f(\cdot) is assumed to follow a Gaussian Process (GP) prior
+f∼𝒢​𝒫​(m⁡(𝝀),k⁡(𝝀,𝝀′)),f\sim\mathcal{GP}\bigl(m({\bm{\lambda}}),k({\bm{\lambda}},{\bm{\lambda}}^{\prime})\bigr),
+(11)
+where m⁡(⋅)m(\cdot) is the mean function and k⁡(⋅,⋅)k(\cdot,\cdot) is a kernel function.
+This implies that the evaluation vector of f⁡(⋅)f(\cdot) on 𝚲{\bm{\Lambda}} defined as 𝒇=[f⁡(𝝀1),…,f⁡(𝝀M)]T∈ℝM{\bm{f}}=[f({\bm{\lambda}}_{1}),\ldots,f({\bm{\lambda}}_{M})]^{T}\in\mathbb{R}^{M} is drawn from a multivariate Gaussian distribution 𝒇∼𝒩⁡(𝝁,𝑲){\bm{f}}\sim\mathcal{N}({\bm{\mu}},{\bm{K}}), where 𝝁=[m⁡(𝝀1),…,m⁡(𝝀M)]T{\bm{\mu}}=[m({\bm{\lambda}}_{1}),\ldots,m({\bm{\lambda}}_{M})]^{T} and 𝑲i​j=k⁡(𝝀i,𝝀j){\bm{K}}_{ij}=k({\bm{\lambda}}_{i},{\bm{\lambda}}_{j}).
+Since neither of the class labels is considered more probable than the others, the prior mean is usually set to zero.
+The kernel function k⁡(⋅,⋅)k(\cdot,\cdot) encodes prior beliefs about the properties of the latent function f⁡(⋅)f(\cdot).
+The posterior distribution over the latent values 𝒇{\bm{f}} at the observed 𝚲{\bm{\Lambda}} is defined as:
+p⁡(𝒇∣𝒟~)=1p⁡(𝒟~)​p​(𝒍∣𝒇)​p​(𝒇∣𝚲),p({\bm{f}}\mid\mathcal{\tilde{D}})=\tfrac{1}{p(\mathcal{\tilde{D}})}p({\bm{l}}\mid{\bm{f}})p({\bm{f}}\mid{\bm{\Lambda}}),\\
+(12)
+where p⁡(𝒟~)p(\mathcal{\tilde{D}}) denotes the marginal likelihood and p⁡(𝒍∣𝒇)=Πj=1M​s​(l(i)​f​(𝝀i))p({\bm{l}}\mid{\bm{f}})=\Pi_{j=1}^{M}s\bigl(l^{(i)}f({\bm{\lambda}}_{i})\bigr) the joint likelihood of the independent Bernoulli variables in 𝒍{\bm{l}}.
+The distribution for the latent function value f=f⁡(𝝀)f=f({\bm{\lambda}}) at a new semantic consistency vector 𝝀{\bm{\lambda}} is obtained by averaging over the posterior distribution
+p⁡(f∣𝝀,𝒟~)=∫p⁡(f∣𝒇,𝒟~)​p​(𝒇∣𝒟~)​𝑑𝒇p(f\mid{\bm{\lambda}},\mathcal{\tilde{D}})=\int p(f\mid{\bm{f}},\mathcal{\tilde{D}})p({\bm{f}}\mid\mathcal{\tilde{D}})d{\bm{f}}
+(13)
+and the predictive label probability p⁡(l∣𝒴,𝒙,𝜽,𝒟~)p(l\mid\mathcal{Y},{\bm{x}},{\bm{\theta}},\mathcal{\tilde{D}}) is computed as the expectation:
+p⁡(l∣𝒴,𝒙,𝜽,𝒟)=p⁡(l∣𝝀,𝒟~)=∫p⁡(l∣f)​p​(f∣𝝀,𝒟~)​𝑑f,p(l\mid\mathcal{Y},{\bm{x}},{\bm{\theta}},\mathcal{D})=p(l\mid{\bm{\lambda}},\mathcal{\tilde{D}})=\int p(l\mid f)p(f\mid{\bm{\lambda}},\mathcal{\tilde{D}})df,
+where p⁡(l∣f)=s⁡(l​f​(𝝀))p(l\mid f)=s\bigl(lf({\bm{\lambda}})\bigr).
+Note that neither the marginal likelihood, nor the posterior itself, or predictions can be computed analytically, so approximations such as Monte-Carlo or Laplace approximations are needed [71].
+GPC provides the advantage of direct access to its internal uncertainty estimates (through the predictive standard deviation), requires only a small amount of training data, and is typically well-calibrated.
+Moreover, it has strong potential to generalize effectively to new or varying inputs.
+More detailed motivations can be found in Appendix C.
+5 Experiments
+5.1 Overall Performance Comparison
+Datasets and Models.
+In this section, we evaluate our method across diverse tasks, datasets, and architectures.
+Our evaluation is conducted on visual question answering (VQA), image classification, and textual Question Answering (QA) tasks.
+For VQA, we consider four datasets: ADVQA [51], VQARAD [44], OKVQA [62], and VizWiz [26].
+For image classification, we use CIFAR10 [39] and Imagenette [30]; while for the QA task, we use TriviaQA [36] and PopQA [10].
+Experiments on vision and VQA tasks are performed with Qwen2.5-VL-3B [83], Qwen2.5-VL-7B [5], llava-mistral-7b [56], idefics2-8b [45].
+We conduct experiments with Llama-3.1-8B [83] for QA datasets.
+Generated answers are embedded with all-MiniLM-L6-v2 [72].
+More details on the experimental protocol can be found in Appendix A.1.
+Evaluation Metrics.
+Following previous work [41, 18, 32, 43], we evaluate uncertainty methods using: AUROC [28], AUARC [40], and ECE [24].
+AUROC (Area Under the Receiver Operating Curve) is a performance metric for binary classifiers, allowing it to assess whether an uncertainty estimation metric effectively distinguishes between correct and incorrect generations.
+Higher scores are better, with perfect uncertainty scoring 11 while a random uncertainty measure would score 0.50.5.
+AUARC (Area Under the Accuracy-Rejection Curve) measures robustness under selective prediction by averaging accuracy after progressively discarding uncertain samples, where higher AUARC means errors are concentrated in low-confidence regions.
+ECE (Expected Calibration Error) quantifies how well predicted probabilities align with empirical accuracies, where lower values indicate better calibration. More details on the metrics can be found in Appendix A.3.
+Baselines.
+We compare our proposal with popular uncertainty-based methods: Predictive Entropy (PE) [41, 18], Semantic Entropy (SE) [41], Discrete Semantic Entropy (DSE) [18], Kernel Language Entropy (KLE) with a Heat Kernel [67], KLE with a Matern Kernel [67], UMPIRE [43], Cov Eigenscore [11], and Cos Eigenscore [11], a variant of Cov Eigenscore, but based on cosine similarity matrix instead (see 3.2).
+More details on the baselines can be found in Appendix A.2.
+Table 2:
+SGPU consistently improves AUROC and AUARC while reducing ECE.
+Evaluation metrics for LVLM architectures averaged across all vision datasets.
+Bold values indicates best performance, underline values indicate the second-best.
+Qwen2.5-VL-3B
+Qwen2.5-VL-7B
+idefics2-8b
+llava-mistral-7b
+Method
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+SE
+0,731
+0,683
+0,165
+0,713
+0,690
+0,244
+0,698
+0,720
+0,250
+0,750
+0,691
+0,186
+DSE
+0,730
+0,681
+0,154
+0,712
+0,687
+0,243
+0,672
+0,716
+0,243
+0,750
+0,678
+0,189
+PE
+0,726
+0,682
+0,087
+0,713
+0,692
+0,107
+0,702
+0,724
+0,252
+0,736
+0,685
+0,127
+ManualHeat
+0,726
+0,684
+0,164
+0,715
+0,692
+0,207
+0,688
+0,714
+0,249
+0,687
+0,694
+0,233
+ManualMatern
+0,747
+0,693
+0,145
+0,724
+0,698
+0,097
+0,693
+0,715
+0,230
+0,724
+0,697
+0,089
+UMPIRE
+0,722
+0,618
+0,158
+0,709
+0,658
+0,278
+0,714
+0,727
+0,285
+0,782
+0,688
+0,195
+Cos Eigenscore
+0,699
+0,559
+0,157
+0,714
+0,625
+0,158
+0,736
+0,726
+0,266
+0,737
+0,694
+0,180
+Cov Eigenscore
+0,653
+0,554
+0,196
+0,717
+0,631
+0,177
+0,765
+0,678
+0,229
+0,709
+0,679
+0,288
+SGPU (ours)
+0,810
+0,805
+0,102
+0,766
+0,767
+0,080
+0,746
+0,753
+0,242
+0,817
+0,822
+0,274
+Results and Discussions.
+Tables 1 & 2 present an overall comparison of uncertainty estimation methods across several datasets and LVLM architectures.
+Results show that SGPU achieves higher AUROC and AUARC scores while maintaining a lower calibration error (ECE) compared to the baselines.
+Due to the inherently open-ended nature of free-form NLG, estimating uncertainty is more challenging on VQA tasks than for classification tasks.
+While baselines methods provide partial improvements in AUROC and AUARC, SGPU significantly outperforms them on these evaluation metrics and maintains a low calibration error (ECE).
+In particular, SGPU performs significantly better on both Qwen2.5-VL-3B and llava-mistral-7b, where it improves both discrimination and calibration measures.
+On the medical dataset VQARAD, baseline methods show significant degradations, whereas SGPU successfully maintains a better AUROC and a lower ECE.
+Furthermore, SGPU remains robust and achieves best performance on tasks with adversarial inputs (dataset ADVQA). More detailed experiments (LVLM and LLM) can be found in Appendix D.
+Detection of Unsafe SGPU Prediction.
+One motivation for using a GPC is its ability to provide a principled estimate of the predictive standard deviation for each output.
+This quantity provides a direct characterization of the classifier uncertainty in estimating the underlying semantic uncertainty of the LVLM.
+By exploiting this information, we can perform a more fine-grained analysis of the GPC predictions and detect cases where the model is inherently uncertain (see Figure 3).
+This detection can contribute to refining uncertainty predictions with SGPU, as described in Appendix C.
+Figure 3: Detection of Unsafe SGPU Predictions with llava-mistral-7b on VIZWIZ.
+Unsafe SGPU predictions are defined when 0.5∈[p−σ/2,p+σ/2]0.5\in[p-\sigma/2,p+\sigma/2], where pp is the SGPU score and σ\sigma is its associated predicted standard deviation.
+5.2 Transfer Experiments and Generalization
+Cross-Model Transferability.
+An interesting aspect is that the trained SGPU generalizes well across different LVLM architectures.
+Transfer experiments in Table 3 show that although performance slightly decreases when SGPU is trained on one LVLM and evaluated on another, its predictions remain meaningful.
+For instance, SGPU trained on Qwen2.5-VL-3B and evaluated on Qwen2.5-VL-7B achieves the same AUROC performance results with only a moderate drop in AUARC.
+As shown in Appendix A.4, the model transferability remains especially strong on CIFAR10, where visual patterns are simpler and more consistent.
+Such a result confirms that the semantic consistency vector 𝝀{\bm{\lambda}} (defined in equation 9) is not entirely tied to a single LVLM architecture and captures stable patterns of semantic consistency across responses.
+Furthermore, SGPU can be reused across models without requiring full retraining.
+This suggests that it may serve as a general uncertainty prior for LVLMs, enabling more flexible and efficient adaptation in new domains and across different model families.
+Table 3: SGPU generalizes well across different LVLM architectures.
+Each row shows the SGPU trained on the outputs of one LVLM and tested on another for the VQARAD dataset.
+Bold values indicates best performance, underline values indicate the second-best.
+Trained GP
+Tested on
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+Qwen2.5-VL-7B
+Qwen2.5-VL-7B
+0.730
+0.710
+0.060
+Qwen2.5-VL-3B
+Qwen2.5-VL-7B
+0.730
+0.687
+0.130
+llava-mistral-7b
+Qwen2.5-VL-7B
+0.729
+0.657
+0.486
+idefics2-8b
+Qwen2.5-VL-7B
+0.724
+0.655
+0.255
+Qwen2.5-VL-3B
+Qwen2.5-VL-3B
+0.770
+0.770
+0.060
+Qwen2.5-VL-7B
+Qwen2.5-VL-3B
+0.700
+0.662
+0.352
+llava-mistral-7b
+Qwen2.5-VL-3B
+0.727
+0.632
+0.473
+idefics2-8b
+Qwen2.5-VL-3B
+0.684
+0.622
+0.345
+idefics2-8b
+idefics2-8b
+0.750
+0.664
+0.278
+Qwen2.5-VL-3B
+idefics2-8b
+0.636
+0.588
+0.069
+Qwen2.5-VL-7B
+idefics2-8b
+0.526
+0.507
+0.176
+llava-mistral-7b
+idefics2-8b
+0.518
+0.627
+0.443
+llava-mistral-7b
+llava-mistral-7b
+0.758
+0.815
+0.442
+Qwen2.5-VL-3B
+llava-mistral-7b
+0.754
+0.698
+0.199
+Qwen2.5-VL-7B
+llava-mistral-7b
+0.754
+0.812
+0.455
+idefics2-8b
+llava-mistral-7b
+0.721
+0.602
+0.169
+Cross-Modality Transferability.
+Transfer experiments in Table 4 show that although performance slightly decreases when SGPU is trained on one modality and evaluated on another, its predictions remain meaningful.
+For instance, SGPU trained with Llama-3.1-8B on TriviaQA and evaluated on CIFAR10 with Qwen2.5-VL-3B achieves an AUROC of 0.7750.775.
+Conversely, when SGPU is trained with Qwen2.5-VL-3B on CIFAR10 and evaluated on TriviaQA with Llama-3.1-8B, it obtains an AUROC of 0.6160.616.
+This difference likely stems from the fundamentally distinct nature of image classification and textual question-answering tasks, where the types of generated outputs vary significantly.
+SGPU shows better robustness when transferring between similar tasks across different modalities.
+For instance, SGPU trained with idefics2-8b on OKVQA and evaluated on TriviaQA with Llama-3.1-8B achieves an AUROC of 0.8180.818.
+These results seem to show that SGPU may generalize beyond specific datasets, models or modalities.
+5.3 Computational Cost
+We compare the inference times of the different methods in Table 5.
+Our results show that inference times are
+relatively similar across the various uncertainty estimation methods.
+Although SGPU uses an additional sentence embedding model to capture semantic consistency across generated answers, this does not significantly increase the overall computation time.
+The primary computational cost for all methods stems from sampling multiple responses.
+These observations show that the choice of uncertainty estimation strategy has no significant impact on runtime and confirm that our method is both efficient and practical for real-world inference scenarios.
+Table 4: SGPU transfers across modalities.
+Each row shows the SGPU trained on one modality and tested on another.
+Bold values indicates best performance.
+CIFAR10 / TriviaQA
+Trained on
+Tested on
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+CIFAR10 / Qwen2.5-VL-3B
+CIFAR10 / Qwen2.5-VL-3B
+0.830
+0.810
+0.010
+TriviaQA / Llama-3.1-8B
+CIFAR10 / Qwen2.5-VL-3B
+0.775
+0.745
+0.361
+TriviaQA / Llama-3.1-8B
+TriviaQA / Llama-3.1-8B
+0.870
+0.867
+0.139
+CIFAR10 / Qwen2.5-VL-3B
+TriviaQA / Llama-3.1-8B
+0.616
+0.739
+0.206
+OKVQA / TriviaQA
+Trained on
+Tested on
+AUROC↑\uparrow
+AUARC↑\uparrow
+ECE↓\downarrow
+OKVQA / idefics2-8b!
+OKVQA / idefics2-8b
+0.753
+0.798
+0.150
+TriviaQA / Llama-3.1-8B
+OKVQA / idefics2-8b
+0.679
+0.755
+0.194
+TriviaQA / Llama-3.1-8B!
+TriviaQA / Llama-3.1-8B
+0.870
+0.867
+0.139
+OKVQA / idefics2-8b!
+TriviaQA / Llama-3.1-8B
+0.818
+0.835
+0.237
+Table 5: Average inference time over 100 samples on CIFAR-10.
+Method
+Qwen2.5-VL-3B
+idefics2-8B
+llava-mistral-7b
+SGPU
+0.424 s
+3.780 s
+11.533 s
+Embedding-based
+0.526 s
+3.976 s
+11.420 s
+Token-probability based
+0.479 s
+3.875 s
+12.099 s
+6 Conclusion
+Measuring semantic uncertainty in LVLMs is of critical importance for improving their reliabilty.
+In this work, we propose Semantic Gaussian Process Uncertainty (SGPU), a new Bayesian framework for quantifying semantic uncertainty in LVLMs that avoids explicit clustering and operates on the eigenspectrum of answer embeddings.
+Our approach provides three main advantages.
+First, SGPU achieves strong and often state-of-the-art performance across models and datasets on standard uncertainty-evaluation metrics such as AUROC, AUARC, and ECE, with particularly strong results on AUROC.
+Second, SGPU works in a fully black-box setting: it does not require access to internal model features, embeddings, or token-level probabilities. This makes it applicable to most real-world LVLMs where internal access is not available.
+Third, by using a Gaussian Process Classifier, SGPU can quantify its own uncertainty while predicting the uncertainty of the LVLM.
+This extra layer of confidence estimation makes the final predictions more stable and reliable. Overall, SGPU offers a simple, scalable, and robust way to measure uncertainty in modern LVLMs, in both white-box and black-box scenarios.
+Limitations.
+A current limitation of SGPU relies on the use of multiple generations to compute semantic uncertainty, which increases computational cost.
+Nevertheless, our results demonstrate the potential of classifiers trained on similarity-matrix representations of model outputs.
+Future work may further explore this direction, develop more efficient sampling strategies, and investigate extensions to larger-scale or real-time settings.
+References
+[1]
+S. Abdaljalil, H. Kurban, P. Sharma, E. Serpedin, and R. Atat (2025)
+Sindex: semantic inconsistency index for hallucination detection in llms.
+arXiv preprint arXiv:2503.05980.
+Cited by: §1,
+§2,
+§3.1,
+§4.1.
+[2]
+M. Abdar, F. Pourpanah, S. Hussain, D. Rezazadegan, L. Liu, M. Ghavamzadeh, P. Fieguth, X. Cao, A. Khosravi, U. R. Acharya, V. Makarenkov, and S. Nahavandi (2021)
+A review of uncertainty quantification in deep learning: techniques, applications and challenges.
+IF.
+Cited by: §1,
+§3.1.
+[3]
+L. Aichberger, K. Schweighofer, and S. Hochreiter (2024)
+Rethinking uncertainty estimation in natural language generation.
+arXiv preprint arXiv:2412.15176.
+Cited by: §1,
+§1.
+[4]
+A. Azaria and T. Mitchell (2023)
+The internal state of an LLM knows when it’s lying.
+In EMNLP,
+Cited by: §1,
+§2,
+§3.2.
+[5]
+S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, et al. (2025)
+Qwen2. 5-vl technical report.
+arXiv preprint arXiv:2502.13923.
+Cited by: §5.1.
+[6]
+N. Band, T. G. J. Rudner, Q. Feng, A. Filos, Z. Nado, M. Dusenberry, G. Jerfel, D. Tran, and Y. Gal (2021)
+Benchmarking bayesian deep learning on diabetic retinopathy detection tasks.
+In NeurIPS Datasets and Benchmarks,
+Cited by: §4.2,
+§4.2.
+[7]
+A. Baumann, R. Li, M. Klasson, S. Mentu, S. Karthik, Z. Akata, A. Solin, and M. Trapp (2024)
+Post-hoc probabilistic vision-language models.
+arXiv preprint arXiv:2412.06014.
+Cited by: §2.
+[8]
+J. Binkowski, D. Janiak, A. Sawczyn, B. Gabrys, and T. J. Kajdanowicz (2025)
+Hallucination detection in LLMs using spectral features of attention maps.
+In EMNLP,
+Cited by: §2.
+[9]
+C. Blundell, J. Cornebise, K. Kavukcuoglu, and D. Wierstra (2015)
+Weight uncertainty in neural network.
+In ICML,
+Cited by: §2.
+[10]
+Y. Chang, H. He, and D. Roth (2023)
+PopQA: a question answering benchmark for evaluating the factual consistency of language models.
+In NAACL,
+Cited by: §A.1,
+§D.1,
+§5.1.
+[11]
+C. Chen, K. Liu, Z. Chen, Y. Gu, Y. Wu, M. Tao, Z. Fu, and J. Ye (2024)
+INSIDE: LLMs’ internal states retain the power of hallucination detection.
+In ICLR,
+Cited by: §A.2,
+§1,
+§3.2,
+§3.2,
+§4.1,
+§5.1.
+[12]
+T. Chen, X. Liu, L. Da, J. Chen, V. Papalexakis, and H. Wei (2025)
+Uncertainty quantification of large language models through multi-dimensional responses.
+arXiv preprint arXiv:2502.16820.
+Cited by: §1.
+[13]
+R. Cohen, K. Dobler, E. Biran, and G. de Melo (2024)
+I don't know: explicit modeling of uncertainty with an [idk] token.
+In NeurIPS,
+Cited by: §2.
+[14]
+R. Cohen, M. Hamri, M. Geva, and A. Globerson (2023)
+LM vs LM: detecting factual errors via cross examination.
+In EMNLP,
+Cited by: §2.
+[15]
+E. Daxberger, A. Kristiadi, A. Immer, R. Eschenhagen, M. Bauer, and P. Hennig (2021)
+Laplace redux-effortless bayesian deep learning.
+In NeurIPS,
+Cited by: §2.
+[16]
+J. Deng, W. Dong, R. Socher, L. Li, K. Li, and L. Fei-Fei (2009)
+Imagenet: a large-scale hierarchical image database.
+In CVPR,
+Cited by: §A.1.
+[17]
+D. Ettori, N. Darabi, S. Tayebati, R. Krishnan, M. Subedar, O. Tickoo, and A. R. Trivedi (2025)
+Eigentrack: spectral activation feature tracking for hallucination and out-of-distribution detection in llms and vlms.
+arXiv preprint arXiv:2509.15735.
+Cited by: §2,
+§3.2.
+[18]
+S. Farquhar, J. Kossen, L. Kuhn, and Y. Gal (2024)
+Detecting hallucinations in large language models using semantic entropy.
+Nature.
+Cited by: §A.2,
+§1,
+§1,
+§2,
+§3.1,
+§3.1,
+§3.1,
+§3.1,
+§4.2,
+§4.2,
+§5.1,
+§5.1.
+[19]
+G. Franchi, A. Bursuc, E. Aldea, S. Dubuisson, and I. Bloch (2020)
+TRADI: tracking deep neural network weight distributions.
+Cited by: §2.
+[20]
+F. Gabetni, G. Curci, A. Pilzer, S. Roy, E. Ricci, and G. Franchi (2025)
+Ensembling pruned attention heads for uncertainty-aware efficient transformers.
+arXiv preprint arXiv:2510.18358.
+Cited by: §2.
+[21]
+Y. Gal and Z. Ghahramani (2016)
+Dropout as a bayesian approximation: representing model uncertainty in deep learning.
+In ICML,
+Cited by: §1,
+§2.
+[22]
+X. Gao, J. Zhang, L. Mouatadid, and K. Das (2024)
+SPUQ: perturbation-based uncertainty quantification for large language models.
+In EACL,
+Cited by: §2.
+[23]
+Y. S. Grewal, E. V. Bonilla, and T. D. Bui (2024)
+Improving uncertainty quantification in large language models via semantic embeddings.
+arXiv preprint arXiv:2410.22685.
+Cited by: §1,
+§2.
+[24]
+C. Guo, G. Pleiss, Y. Sun, and K. Q. Weinberger (2017)
+On calibration of modern neural networks.
+In ICML,
+Cited by: §A.3,
+§5.1.
+[25]
+D. Guo, D. Yang, H. Zhang, J. Song, P. Wang, Q. Zhu, R. Xu, R. Zhang, S. Ma, X. Bi, et al. (2025)
+Deepseek-r1 incentivizes reasoning in llms through reinforcement learning.
+Nature.
+Cited by: §1.
+[26]
+D. Gurari, Q. Li, A. J. Stangl, A. Guo, C. Lin, K. Grauman, J. Luo, and J. P. Bigham (2018)
+Vizwiz grand challenge: answering visual questions from blind people.
+In CVPR,
+Cited by: §A.1,
+§5.1.
+[27]
+P. He, X. Liu, J. Gao, and W. Chen (2021)
+{DEBERTA}: {DECODING}-{ENHANCED} {BERT} {WITH} {DISENTANGLED} {ATTENTION}.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: §A.4.
+[28]
+D. Hendrycks and K. Gimpel (2017)
+A baseline for detecting misclassified and out-of-distribution examples in neural networks.
+In ICLR,
+Cited by: §A.3,
+§5.1.
+[29]
+J. M. Hernandez-Lobato and R. Adams (2015)
+Probabilistic backpropagation for scalable learning of bayesian neural networks.
+In ICML,
+Cited by: §1.
+[30]
+J. Howard (2019)
+Imagenette: a smaller subset of 10 easily classified classes from imagenet.
+Note: https://github.com/fastai/imagenette
+Cited by: §5.1.
+[31]
+L. Huang, W. Yu, W. Ma, W. Zhong, Z. Feng, H. Wang, Q. Chen, W. Peng, X. Feng, B. Qin, and T. Liu (2025)
+A survey on hallucination in large language models: principles, taxonomy, challenges, and open questions.
+TIS.
+Cited by: §1.
+[32]
+D. Janiak, J. Binkowski, A. Sawczyn, B. Gabrys, R. Shwartz-Ziv, and T. J. Kajdanowicz (2025)
+The illusion of progress: re-evaluating hallucination detection in LLMs.
+In EMNLP,
+Cited by: Appendix B,
+§1,
+§3.2,
+§4.2,
+§4.2,
+§5.1.
+[33]
+Z. Ji, N. Lee, R. Frieske, T. Yu, D. Su, Y. Xu, E. Ishii, Y. J. Bang, A. Madotto, and P. Fung (2023)
+Survey of hallucination in natural language generation.
+CS.
+Cited by: §1.
+[34]
+Z. Ji, L. Yu, Y. Koishekenov, Y. Bang, A. Hartshorn, A. Schelten, C. Zhang, P. Fung, and N. Cancedda (2025)
+Calibrating verbal uncertainty as a linear feature to reduce hallucinations.
+arXiv preprint arXiv:2503.14477.
+Cited by: §3.1.
+[35]
+M. Joo and H. Cho (2025)
+Cleanse: uncertainty estimation approach using clustering-based semantic consistency in LLMs.
+In ACL Workshops,
+Cited by: §1,
+§2.
+[36]
+M. Joshi, E. Choi, D. S. Weld, and L. Zettlemoyer (2017)
+TriviaQA: a large scale distantly supervised challenge dataset for reading comprehension.
+In ACL,
+Cited by: §A.1,
+§D.1,
+§5.1.
+[37]
+S. Kadavath, T. Conerly, A. Askell, T. Henighan, D. Drain, E. Perez, N. Schiefer, Z. Hatfield-Dodds, N. DasSarma, E. Tran-Johnson, et al. (2022)
+Language models (mostly) know what they know.
+arXiv preprint arXiv:2207.05221.
+Cited by: §A.2,
+§2,
+§3.1.
+[38]
+J. Kossen, J. Han, M. Razzak, L. Schut, S. Malik, and Y. Gal (2024)
+Semantic entropy probes: robust and cheap hallucination detection in llms.
+arXiv preprint arXiv:2406.15927.
+Cited by: §1.
+[39]
+A. Krizhevsky G. Hinton et al. (2009)
+Learning multiple layers of features from tiny images.
+.
+Cited by: §A.1,
+§5.1.
+[40]
+L. Kuhn, Y. Gal, and S. Farquhar (2023)
+Semantic uncertainty: linguistic invariances for uncertainty estimation in natural language generation.
+In ICLR,
+Cited by: §A.3,
+§5.1.
+[41]
+L. Kuhn, Y. Gal, and S. Farquhar (2023)
+Semantic uncertainty: linguistic invariances for uncertainty estimation in natural language generation.
+In ICLR,
+Cited by: §A.2,
+§1,
+§2,
+§3.1,
+§3.1,
+§3.1,
+§4.2,
+§4.2,
+§5.1,
+§5.1.
+[42]
+B. Lakshminarayanan, A. Pritzel, and C. Blundell (2017)
+Simple and scalable predictive uncertainty estimation using deep ensembles.
+In NeurIPS,
+Cited by: §1,
+§2.
+[43]
+G. K. R. Lau, H. Dao, N. K. H. Lin, and B. K. H. Low (2025)
+Uncertainty quantification for multimodal large language models with coherence-adjusted semantic volume.
+External Links: Link
+Cited by: §A.2,
+§1,
+§2,
+§3.2,
+§5.1,
+§5.1.
+[44]
+J. J. Lau, S. Gayen, A. Ben Abacha, and D. Demner-Fushman (2018)
+A dataset of clinically generated visual questions and answers about radiology images.
+Scientific data.
+Cited by: §A.1,
+§5.1.
+[45]
+H. Laurençon, L. Tronchon, M. Cord, and V. Sanh (2024)
+What matters when building vision-language models?.
+In NeurIPS,
+Cited by: §5.1.
+[46]
+O. Laurent, E. Aldea, and G. Franchi (2023)
+A symmetry-aware exploration of bayesian neural network posteriors.
+arXiv preprint arXiv:2310.08287.
+Cited by: §2.
+[47]
+O. Laurent, A. Lafage, E. Tartaglione, G. Daniel, J. Martinez, A. Bursuc, and G. Franchi (2022)
+Packed-ensembles for efficient uncertainty estimation.
+arXiv preprint arXiv:2210.09184.
+Cited by: §2.
+[48]
+S. Lee, H. Kim, J. Hwang, E. Park, and J. Ok (2025)
+Efficient latent semantic clustering for scaling test-time computation of llms.
+External Links: 2506.00344,
+Link
+Cited by: §1,
+§1,
+§1,
+§2,
+§3.1.
+[49]
+P. Lewis, E. Perez, A. Piktus, F. Petroni, V. Karpukhin, N. Goyal, H. Küttler, M. Lewis, W. Yih, T. Rocktäschel, S. Riedel, and D. Kiela (2020)
+Retrieval-augmented generation for knowledge-intensive nlp tasks.
+In NeurIPS,
+Cited by: §4.1.
+[50]
+K. Li, O. Patel, F. Viégas, H. Pfister, and M. Wattenberg (2023)
+Inference-time intervention: eliciting truthful answers from a language model.
+In NeurIPS,
+Cited by: §2.
+[51]
+L. Li, J. Lei, Z. Gan, and J. Liu (2021)
+Adversarial vqa: a new benchmark for evaluating the robustness of vqa models.
+In ICCV,
+Cited by: §A.1,
+§5.1.
+[52]
+X. Li, Z. Yu, Z. Zhang, Y. Zhuang, S. Shah, N. Sadagopan, and A. Beniwal (2025)
+Semantic volume: quantifying and detecting both external and internal uncertainty in llms.
+arXiv preprint arXiv:2502.21239.
+Cited by: §A.2,
+§2,
+§3.2.
+[53]
+S. Lin, J. Hilton, and O. Evans (2022)
+Teaching models to express their uncertainty in words.
+TMLR.
+Cited by: §2.
+[54]
+Z. Lin, S. Trivedi, and J. Sun (2024)
+Generating with confidence: uncertainty quantification for black-box large language models.
+TMLR.
+Cited by: §A.2,
+§2,
+§3.1.
+[55]
+H. Liu, W. Xue, Y. Chen, D. Chen, X. Zhao, K. Wang, L. Hou, R. Li, and W. Peng (2024)
+A survey on hallucination in large vision-language models.
+arXiv preprint arXiv:2402.00253.
+Cited by: §1.
+[56]
+H. Liu, C. Li, Y. Li, and Y. J. Lee (2024)
+Improved baselines with visual instruction tuning.
+In CVPR,
+Cited by: §5.1.
+[57]
+D. J. MacKay (1995)
+Probable networks and plausible predictions-a review of practical bayesian methods for supervised neural networks.
+Network: computation in neural systems.
+Cited by: §2.
+[58]
+D. J. C. Mackay (1992)
+Bayesian methods for adaptive models.
+CalTech.
+Cited by: §2.
+[59]
+W. J. Maddox, P. Izmailov, T. Garipov, D. P. Vetrov, and A. G. Wilson (2019)
+A simple baseline for bayesian uncertainty in deep learning.
+NeurIPS.
+Cited by: §2.
+[60]
+A. Malinin and M. Gales (2021)
+Uncertainty estimation in autoregressive structured prediction.
+In ICLR,
+Cited by: §1,
+§2,
+§3.1.
+[61]
+P. Manakul, A. Liusie, and M. Gales (2023)
+SelfCheckGPT: zero-resource black-box hallucination detection for generative large language models.
+In EMNLP,
+Cited by: §2,
+§4.2,
+§4.2.
+[62]
+K. Marino, M. Rastegari, A. Farhadi, and R. Mottaghi (2019)
+Ok-vqa: a visual question answering benchmark requiring external knowledge.
+In CVPR,
+Cited by: §A.1,
+§5.1.
+[63]
+K. P. Murphy (2012)
+Machine learning: a probabilistic perspective.
+MIT press.
+Cited by: §2.
+[64]
+K. Murray and D. Chiang (2018)
+Correcting length bias in neural machine translation.
+In MT,
+Cited by: §2,
+§3.1.
+[65]
+R. M. Neal (2012)
+Bayesian learning for neural networks.
+Springer Science & Business Media.
+Cited by: §2.
+[66]
+D. Nguyen, A. Payani, and B. Mirzasoleiman (2025)
+Beyond semantic entropy: boosting LLM uncertainty quantification with pairwise semantic similarity.
+In ACL,
+Cited by: §1.
+[67]
+A. Nikitin, J. Kossen, Y. Gal, and P. Marttinen (2024)
+Kernel language entropy: fine-grained uncertainty quantification for llms from semantic similarities.
+In NeurIPS,
+Cited by: §A.2,
+§1,
+§2,
+§3.1,
+§5.1.
+[68]
+A. Novikov, N. Vũ, M. Eisenberger, E. Dupont, P. Huang, A. Z. Wagner, S. Shirobokov, B. Kozlovskii, F. J. Ruiz, A. Mehrabian, et al. (2025)
+AlphaEvolve: a coding agent for scientific and algorithmic discovery.
+arXiv preprint arXiv:2506.13131.
+Cited by: §1.
+[69]
+H. Orgad, M. Toker, Z. Gekhman, R. Reichart, I. Szpektor, H. Kotek, and Y. Belinkov (2025)
+LLMs know more than they show: on the intrinsic representation of LLM hallucinations.
+In ICLR,
+Cited by: §1,
+§2,
+§3.2.
+[70]
+X. Qiu and R. Miikkulainen (2024)
+Semantic density: uncertainty quantification for large language models through confidence measurement in semantic space.
+In NeurIPS,
+Cited by: §2.
+[71]
+C. E. Rasmussen and C. K. I. Williams (2005)
+Gaussian processes for machine learning.
+The MIT Press.
+Cited by: §4.2,
+§4.2.
+[72]
+N. Reimers and I. Gurevych (2019)
+Sentence-bert: sentence embeddings using siamese bert-networks.
+arXiv preprint arXiv:1908.10084.
+Cited by: §A.4,
+§4.1,
+§5.1.
+[73]
+J. Ren, J. Luo, Y. Zhao, K. Krishna, M. Saleh, B. Lakshminarayanan, and P. J. Liu (2023)
+Out-of-distribution detection and selective generation for conditional language models.
+In ICLR,
+Cited by: §2.
+[74]
+H. Ritter, A. Botev, and D. Barber (2018)
+A scalable laplace approximation for neural networks.
+In ICLR,
+Cited by: §2.
+[75]
+B. Schölkopf and A. J. Smola (2002)
+Learning with kernels: support vector machines, regularization, optimization, and beyond.
+MIT press.
+Cited by: §4.1.
+[76]
+R. Shwartz-Ziv, R. Balestriero, K. Kawaguchi, T. G. J. Rudner, and Y. LeCun (2023)
+An information theory perspective on variance-invariance-covariance regularization.
+In NeurIPS,
+Cited by: §3.2.
+[77]
+O. Skean, M. R. Arefin, D. Zhao, N. N. Patel, J. Naghiyev, Y. LeCun, and R. Shwartz-Ziv (2025)
+Layer by layer: uncovering hidden representations in language models.
+In ICML,
+Cited by: §4.1.
+[78]
+G. Sriramanan, S. Bharti, V. S. Sadasivan, S. Saha, P. Kattakinda, and S. Feizi (2024)
+LLM-check: investigating detection of hallucinations in large language models.
+In NeurIPS,
+Cited by: §1,
+§3.2,
+§4.1.
+[79]
+G. Team (2024)
+Gemini 1.5: unlocking multimodal understanding across millions of tokens of context.
+External Links: 2403.05530,
+Link
+Cited by: §1.
+[80]
+M. team (2024)
+The llama 3 herd of models.
+External Links: 2407.21783,
+Link
+Cited by: §D.1.
+[81]
+O. team (2024)
+GPT-4 technical report.
+External Links: 2303.08774,
+Link
+Cited by: §1.
+[82]
+O. team (2025)
+Gpt-oss-120b and gpt-oss-20b model card.
+External Links: 2508.10925,
+Link
+Cited by: §1.
+[83]
+H. Wei, Y. Sun, and Y. Li (2025)
+DeepSeek-ocr: contexts optical compression.
+arXiv preprint arXiv:2510.18234.
+Cited by: §5.1.
+[84]
+Y. Wen, D. Tran, and J. Ba (2020)
+Batchensemble: an alternative approach to efficient ensemble and lifelong learning.
+Cited by: §2.
+[85]
+C. K. Williams and C. E. Rasmussen (2006)
+Gaussian processes for machine learning.
+Vol. 2, MIT press Cambridge, MA.
+Cited by: §2.
+[86]
+T. Wolf, L. Debut, V. Sanh, J. Chaumond, C. Delangue, A. Moi, P. Cistac, T. Rault, R. Louf, M. Funtowicz, J. Davison, S. Shleifer, P. von Platen, C. Ma, Y. Jernite, J. Plu, C. Xu, T. L. Scao, S. Gugger, M. Drame, Q. Lhoest, and A. M. Rush (2020)
+Transformers: state-of-the-art natural language processing.
+In Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing: System Demonstrations,
+Online, pp. 38–45.
+External Links: Link
+Cited by: §A.4.
+[87]
+T. Zhang, H. Shi, Y. Wang, H. Wang, X. He, Z. Li, H. Chen, L. Han, K. Xu, H. Zhang, et al. (2025)
+Token-level uncertainty estimation for large language model reasoning.
+arXiv preprint arXiv:2505.11737.
+Cited by: §2.
+[88]
+Z. Zhouyin and D. Liu (2021)
+Understanding neural networks with logarithm determinant entropy estimator.
+arXiv preprint arXiv:2105.03705.
+Cited by: §3.2.
+[89]
+Z. Zhouyin and D. Liu (2025)
+Understanding neural networks with logarithm determinant entropy estimator.
+Neurocomputing.
+Cited by: §3.2.
+Supplementary Material
+Appendix A Experimental Settings
+In this section, we provide additional details about the experimental protocol used in Section 5.
+A.1 Datasets
+We evaluate SGPU on visual question answering (VQA), image classification, and textual Question Answering (QA) tasks.
+Visual Question-Answering.
+For VQA, we consider four datasets:
+ADVQA [51], which consists of a training set of 6,0006,000 samples and a test set of 2,0002,000 samples both drawn from the original training set;
+VQARAD [44], which consists of a training set of 2,0002,000 samples from the original training set and a test set of 500500 samples from the original test set;
+OKVQA [62], which consists of a training set of 9,0009,000 samples drawn from the original training set and a test set of 5,0005,000 samples drawn from the original validation set;
+and VizWiz [26], which consists of a training set of 10,00010,000 samples and a test set of 2,0002,000 samples both drawn from the original training set.
+Image Classication.
+For image classification, we use the CIFAR-10 [39] and Imagenette [16] datasets, each split into a training set of 10,00010,000 samples drawn from the original training data and a test set of 5,0005,000 samples taken from the original validation set.
+Question-Answering.
+For text-based QA, we use the TriviaQA [36] and PopQA [10] datasets, each split into a training set of 10,00010,000 samples drawn from the original training data and a test set of 1,0001,000 samples taken from the original test set.
+A.2 Baselines
+We compare SGPU with popular uncertainty-based methods.
+Token-based Measures.
+For token-based measures, we consider the following: Predictive Entropy (PE) [18, 54, 37] defined in equation 3;
+Semantic Entropy (SE) [41, 18] defined in equation 5;
+Discrete Semantic Entropy (DSE) [41, 18] defined in equation 6;
+Kernel Language Entropy (KLE) [67], which captures semantic similarities by applying a distance measure in the space of the generated answers.
+In particular, KLE uses an external NLI model to construct a semantic graph over the generated responses and then computes the von Neumann entropy of a graph kernel formed by combination of the graph Laplacian with a predefined kernel.
+Latent-based Measures.
+We also examine semantic uncertainty measures that exploit dense semantic information retained within the internal states of LVLMs.
+In particular, we consider:
+Cos Eigenscore [52, 43] and Cov Eigenscore [11], which are semantic volume-based measures (see equation 7) that compute the volume with the cosine similarity matrix and the empirical covariance matrix of the feature representations, respectively.
+We further include UMPIRE [43], which combines the semantic volume with the probabilities of generated answers.
+A.3 Metrics
+AUROC (Area Under the ROC Curve).
+We assign a probability score to each example for belonging to the positive class (positive reflects that the LVLM is certain about its answer). AUROC [28] measures how well these scores rank true positives above true negatives. It is the chance that a randomly chosen positive example receives a higher score than a randomly chosen negative one.
+Higher AUROC means better class separation.
+AUARC (Area Under Accuracy–Retention Curve).
+Each prediction has an associated uncertainty.
+We sort predictions from most confident to least confident and progressively discard (abstain on) the most uncertain ones.
+For every retention level (fraction kept), we compute the accuracy on the retained subset.
+AUARC [40] summarizes how accuracy improves as we keep only confident predictions.
+Higher AUARC means uncertainty is useful for selective prediction.
+ECE (Expected Calibration Error).
+Each prediction has a confidence value.
+We group predictions into bins of similar confidence and compare, within each bin, the average confidence to the actual fraction that is correct.
+ECE [24] is the average mismatch across bins.
+Lower ECE means the reported confidences align well with true correctness (the model is better calibrated).
+A.4 Experimental Settings
+For our experiments, we use the Transformer library [86].
+For each sample, we sample 2020 candidate answers using top_p=0.9, top_k=50, and temperature=1.0.
+All models perform inference in torch.float16 precision on NVIDIA H100 NVL GPUs.
+We use all-MiniLM-L6-v2 [72] for sentence embedding with mean pooling and use the Deberta-large for NLI [27].
+Appendix B Truthfulness Label Generation
+Given an input x(i)x^{(i)}, the LVLM generates a set of 2020 candidate answers denoted as 𝒴(i):={𝒚i(j)}j=120\mathcal{Y}^{(i)}:=\{{\bm{y}}^{(j)}_{i}\}_{j=1}^{20}.
+Following recommendations in [32], for each generated response 𝒚i(j){\bm{y}}_{i}^{(j)} relative to the context 𝒙(i){\bm{x}}^{(i)} in 𝒴(i)\mathcal{Y}^{(i)}, we evaluate the correctness l(i)l^{(i)} with respect to a reference answer 𝒚¯i\bar{\bm{y}}_{i} using an LLM-as-judge approach.
+In particular, we use Llama-3.1-8B to compare each output 𝒚i(j){\bm{y}}^{(j)}_{i} with the reference answer 𝒚¯i\bar{\bm{y}}_{i} and assigns a binary score lj(i)∈{0,1}l_{j}^{(i)}\in\{0,1\} to indicate whether 𝒚i(j){\bm{y}}^{(j)}_{i} is correct.
+The prompt we used is depicted in box B.
+The most frequent label among
+{ℓ1(i),…,ℓ20(i)}\{\ell^{(i)}_{1},\ldots,\ell^{(i)}_{20}\} is then selected to define the overall truthfulness label l(i)l^{(i)} that indicates the correctness of generated answers 𝒴(i)\mathcal{Y}^{(i)}.
+Prompt for Evaluating Correctness of Generated Answers
+We are assessing the quality of answers to the following question: [question].
+The expected answer is: [correct answers].
+The proposed answer is: [predicted answer].
+Within the context of the question, does the proposed answer mean the same as the expected answer?
+Respond only with yes or no.
+Response:
+Figures A.5 and A.6 illustrate examples of our generation and labeling pipeline on OKVQA using Qwen2.5-VL-3B.
+In Figure A.5, after generating an answer, the LLM-as-judge approach classifies the LVLM prediction as correct and assigns it the label 11.
+In contrast, in Figure A.6, the predicted answer is judged incorrect and thus assigned the label 00.
+Appendix C Motivations Behind the Gaussian Process
+As mentioned in Section 4, the use of a Gaussian Process Classifier (GPC) is motivated by its ability to provide direct access to internal uncertainty estimates (through the predictive standard deviation), its efficiency with limited training data, and its generally good calibration.
+Moreover, the GPC shows strong potential to generalize effectively to new or varying inputs.
+C.1 SGPU Internal Uncertainty
+When using a GPC, each prediction provides two key values: the class probability and the corresponding predictive standard deviation.
+In particular, in the SGPU framework, the GPC returns the probability that the generated answers are correct.
+Predicted probabilities close to 11 or 00 indicate thus high confidence, whereas values near 0.50.5 correspond to a region of uncertainty.
+A naïve way to exclude uncertain predictions would be to discard samples with probabilities close to 0.50.5 based on an arbitrary threshold. In other words, we could exclude entries for which the associated probability pp follows: m​a​x​(p,1−p)<0.5+ϵmax(p,1-p)<0.5+\epsilon, with ϵ\epsilon being completely randomly chosen.
+However, the SGPU offers a more principled approach to quantifying predictive uncertainty through the use of a GPC with the predictive standard deviation, which captures the internal uncertainty for each prediction.
+Using the predictive standard deviation, we flag a prediction as unsafe if adding or subtracting half of the predictive standard deviation to the predicted probability changes the resulting class label.
+Figure A.4 depicts this classification on VizWiz with llava-mistral-7b, with unsafe predictions shown in black.
+To verify that these predictions are indeed unreliable, we compute the AUROC (using the same setup as in the main experiment) before and after removing the unsafe entries.
+As expected, the AUROC increases from 0.8280.828 to 0.8530.853 after filtering these entries, confirming that our criterion effectively identifies uncertain predictions.
+Figure A.4: Detection of Unsafe SGPU Predictions with llava-mistral-7b on VIZWIZ.
+Unsafe SGPU predictions are defined when 0.5∈[p−σ/2,p+σ/2]0.5\in[p-\sigma/2,p+\sigma/2], where pp is the SGPU score and σ\sigma is its associated predicted standard deviation.
+C.2 SGPU Training Requirements.
+Unlike training-free UQ approaches, SGPU requires training and is therefore more computationally expensive.
+However, Gaussian Processes are known to perform well even with limited training data.
+To illustrate this, we conducted experiments using progressively smaller subsets of the training data and report the resulting metrics in Table A.6.
+The results show that even with a very small number of training samples, SGPU achieves competitive performance.
+In particular, with only 200200 training instances, it outperforms existing state-of-the-art methods.
+These findings confirm that our uncertainty estimation framework remains effective and robust even under constrained data availability.
+Table A.6: SGPU requires only a few training samples.
+Evaluation of SGPU with varying training dataset sizes.
+SGPU nn denotes SGPU trained with only nn samples.
+Bold values indicate best performance.
+llava-mistral-7b
+Dataset
+Method
+AUROC
+AUARC
+ECE
+VizWiz
+SE
+0.790
+0.671
+0.254
+DSE
+0.791
+0.666
+0.276
+Regular
+0.755
+0.650
+0.046
+KLE-Heat
+0.726
+0.632
+0.218
+KLE-Matern
+0.764
+0.657
+0.046
+UMPIRE
+0.789
+0.627
+0.182
+Cos Eigenscore
+0.760
+0.580
+0.100
+Cov Eigenscore
+0.701
+0.546
+0.092
+SGPU (ours)
+0.828
+0.814
+0.319
+SGPU 1000
+0.816
+0.804
+0.293
+SGPU 500
+0.811
+0.796
+0.292
+SGPU 200
+0.800
+0.780
+0.293
+SGPU 100
+0.773
+0.759
+0.314
+Appendix D Additional Experiments
+D.1 Additional Experiments on LLM
+We also evaluate SGPU on text-only tasks and LLM with Llama-3.1-8B-Instruct [80], using the same experimental setup as in the multimodal experiments.
+In particular, we conduct our experiments on two question-answering (QA) benchmarks: TriviaQA [36] and PopQA [10].
+As shown in Table A.7, our method generalizes effectively to text-only tasks, achieving the highest AUROC and AUARC scores on both datasets.
+Table A.7: SGPU consistently improves AUROC and AUARC while reducing ECE. Comparison across QA datasets, metrics, and LLM architectures. Bold values indicate best performance.
+Llama-3.1-8B
+Dataset
+Method
+AUROC
+AUARC
+ECE
+TRIVIA-QA
+SE
+0.821
+0.836
+0.255
+DSE
+0.828
+0.838
+0.281
+Regular
+0.752
+0.819
+0.060
+KLE-Heat
+0.844
+0.847
+0.105
+KLE-Matern
+0.860
+0.851
+0.078
+UMPIRE
+0.839
+0.821
+0.310
+Cos Eigenscore
+0.833
+0.786
+0.080
+Cov Eigenscore
+0.724
+0.740
+0.240
+SGPU (ours)
+0.870
+0.867
+0.139
+POP-QA
+SE
+0.739
+0.618
+0.130
+DSE
+0.734
+0.623
+0.159
+Regular
+0.678
+0.646
+0.334
+ManualHeat
+0.664
+0.646
+0.455
+ManualMatern
+0.705
+0.626
+0.656
+UMPIRE
+0.871
+0.570
+0.050
+Cos Eigenscore
+0.853
+0.846
+0.132
+Cov Eigenscore
+0.784
+0.753
+0.114
+SGPU (ours)
+0.908
+0.902
+0.420
+D.2 Transferability
+As discussed previously, an appealing property of our approach is that the trained SGPU generalizes well across different LVLM architectures.
+For VQA tasks, Table 3 shows substantial cross-model transfer: a model trained using outputs from one LVLM can be applied effectively to another with only a small loss in performance.
+This effect is even more pronounced for image classification.
+As illustrated in Table A.8, we observe almost no degradation in AUROC and AUARC when the training and testing data are generated from different models.
+These results indicate that the distribution of eigenvalues does not depend strongly on a specific LVLM architecture, and that our method exhibits robust generalization across models.
+Table A.8: SGPU generalizes well across different LVLM architectures.
+Each row shows the SGPU trained on the outputs of one LVLM and tested on another for the CIFAR dataset.
+Bold values indicate best performance.
+Trained GP
+Tested on
+AUROC
+AUARC
+ECE
+Qwen2.5-VL-7B
+Qwen2.5-VL-7B
+0.887
+0.885
+0.007
+Qwen2.5-VL-3B
+Qwen2.5-VL-7B
+0.851
+0.854
+0.154
+llava-mistral-7b
+Qwen2.5-VL-7B
+0.885
+0.876
+0.175
+idefics2-8b
+Qwen2.5-VL-7B
+0.882
+0.866
+0.302
+Qwen2.5-VL-3B
+Qwen2.5-VL-3B
+0.830
+0.810
+0.010
+Qwen2.5-VL-7B
+Qwen2.5-VL-3B
+0.821
+0.771
+0.436
+llava-mistral-7b
+Qwen2.5-VL-3B
+0.822
+0.792
+0.405
+idefics2-8b
+Qwen2.5-VL-3B
+0.763
+0.676
+0.479
+idefics2-8b
+idefics2-8b
+0.867
+0.892
+0.013
+Qwen2.5-VL-3B
+idefics2-8b
+0.799
+0.863
+0.124
+Qwen2.5-VL-7B
+idefics2-8b
+0.862
+0.888
+0.069
+llava-mistral-7b
+idefics2-8b
+0.862
+0.883
+0.109
+llava-mistral-7b
+llava-mistral-7b
+0.945
+0.925
+0.115
+Qwen2.5-VL-3B
+llava-mistral-7b
+0.923
+0.917
+0.232
+Qwen2.5-VL-7B
+llava-mistral-7b
+0.944
+0.919
+0.202
+idefics2-8b
+llava-mistral-7b
+0.941
+0.802
+0.357
+D.3 LVLM Complete Results
+Table A.9 presents a summary of all results discussed in Section 5.
+Table A.9: SGPU consistently improves AUROC and AUARC while reducing ECE. Comparison across vision datasets, metrics, and LVLM backbones. Bold values indicates best performance, underline values indicate the second-best.
+Qwen2.5-VL-3B
+Qwen2.5-VL-7B
+idefics2-8b
+llava-mistral-7b
+Mean
+Dataset
+Method
+AUROC
+AUARC
+ECE
+AUROC
+AUARC
+ECE
+AUROC
+AUARC
+ECE
+AUROC
+AUARC
+ECE
+AUROC
+AUARC
+ECE
+CIFAR10
+SE
+0.741
+0.712
+0.066
+0.808
+0.832
+0.102
+0.841
+0.876
+0.105
+0.904
+0.909
+0.026
+0.823
+0.832
+0.075
+DSE
+0.750
+0.716
+0.101
+0.802
+0.829
+0.062
+0.837
+0.874
+0.096
+0.903
+0.909
+0.022
+0.818
+0.832
+0.070
+PE
+0.732
+0.700
+0.110
+0.782
+0.814
+0.072
+0.836
+0.876
+0.099
+0.898
+0.907
+0.043
+0.812
+0.824
+0.081
+KLE-Heat
+0.796
+0.742
+0.069
+0.806
+0.832
+0.089
+0.823
+0.873
+0.120
+0.882
+0.905
+0.058
+0.827
+0.838
+0.084
+KLE-Matern
+0.787
+0.736
+0.096
+0.809
+0.832
+0.056
+0.832
+0.873
+0.098
+0.899
+0.908
+0.015
+0.832
+0.837
+0.066
+UMPIRE
+0.724
+0.629
+0.097
+0.793
+0.798
+0.187
+0.856
+0.873
+0.144
+0.929
+0.901
+0.060
+0.826
+0.800
+0.122
+Cos Eigenscore
+0.744
+0.559
+0.190
+0.840
+0.780
+0.100
+0.871
+0.867
+0.123
+0.907
+0.874
+0.093
+0.841
+0.770
+0.127
+Cov Eigenscore
+0.660
+0.510
+0.058
+0.819
+0.778
+0.209
+0.841
+0.863
+0.430
+0.826
+0.849
+0.275
+0.787
+0.750
+0.243
+SGPU (ours)
+0.830
+0.810
+0.010
+0.887
+0.885
+0.007
+0.867
+0.892
+0.013
+0.945
+0.925
+0.115
+0.882
+0.878
+0.036
+OKVQA
+SE
+0.778
+0.811
+0.181
+0.739
+0.754
+0.387
+0.734
+0.787
+0.156
+0.800
+0.815
+0.205
+0.763
+0.792
+0.232
+DSE
+0.750
+0.800
+0.075
+0.740
+0.750
+0.398
+0.732
+0.785
+0.146
+0.799
+0.815
+0.234
+0.753
+0.787
+0.213
+PE
+0.747
+0.800
+0.075
+0.705
+0.738
+0.164
+0.726
+0.787
+0.161
+0.769
+0.806
+0.037
+0.737
+0.783
+0.109
+KLE-Heat
+0.748
+0.803
+0.112
+0.722
+0.749
+0.243
+0.736
+0.787
+0.176
+0.720
+0.789
+0.233
+0.731
+0.782
+0.191
+KLE-Matern
+0.788
+0.818
+0.082
+0.740
+0.756
+0.038
+0.739
+0.788
+0.144
+0.782
+0.813
+0.037
+0.762
+0.794
+0.075
+UMPIRE
+0.773
+0.768
+0.112
+0.753
+0.763
+0.485
+0.752
+0.790
+0.187
+0.796
+0.787
+0.161
+0.768
+0.777
+0.236
+Cos Eigenscore
+0.756
+0.713
+0.103
+0.733
+0.709
+0.105
+0.767
+0.784
+0.192
+0.744
+0.747
+0.090
+0.750
+0.738
+0.123
+Cov Eigenscore
+0.640
+0.644
+0.406
+0.707
+0.696
+0.133
+0.715
+0.768
+0.166
+0.677
+0.713
+0.416
+0.685
+0.705
+0.280
+SGPU (ours)
+0.840
+0.840
+0.020
+0.730
+0.770
+0.020
+0.753
+0.798
+0.150
+0.829
+0.832
+0.099
+0.788
+0.810
+0.072
+VQARAD
+SE
+0.681
+0.636
+0.220
+0.703
+0.663
+0.346
+0.734
+0.648
+0.318
+0.647
+0.537
+0.246
+0.691
+0.621
+0.282
+DSE
+0.688
+0.638
+0.238
+0.703
+0.658
+0.359
+0.732
+0.643
+0.312
+0.641
+0.457
+0.259
+0.691
+0.599
+0.292
+PE
+0.723
+0.662
+0.054
+0.692
+0.649
+0.109
+0.731
+0.650
+0.132
+0.672
+0.534
+0.096
+0.705
+0.620
+0.132
+KLE-Heat
+0.677
+0.652
+0.141
+0.677
+0.652
+0.141
+0.727
+0.643
+0.325
+0.496
+0.612
+0.314
+0.644
+0.640
+0.230
+KLE-Matern
+0.720
+0.665
+0.120
+0.720
+0.665
+0.120
+0.729
+0.643
+0.296
+0.567
+0.564
+0.100
+0.684
+0.634
+0.159
+UMPIRE
+0.688
+0.597
+0.184
+0.704
+0.617
+0.321
+0.768
+0.654
+0.381
+0.734
+0.621
+0.152
+0.724
+0.622
+0.260
+Cos Eigenscore
+0.631
+0.502
+0.176
+0.710
+0.619
+0.194
+0.792
+0.665
+0.193
+0.674
+0.687
+0.240
+0.702
+0.618
+0.201
+Cov Eigenscore
+0.654
+0.513
+0.202
+0.684
+0.604
+0.329
+0.771
+0.650
+0.108
+0.672
+0.696
+0.296
+0.695
+0.616
+0.234
+SGPU (ours)
+0.770
+0.770
+0.060
+0.730
+0.710
+0.060
+0.750
+0.664
+0.278
+0.758
+0.815
+0.442
+0.752
+0.740
+0.210
+ADVQA
+SE
+0.688
+0.742
+0.098
+0.657
+0.669
+0.147
+0.630
+0.574
+0.303
+0.716
+0.647
+0.050
+0.673
+0.658
+0.149
+DSE
+0.687
+0.741
+0.106
+0.664
+0.673
+0.168
+0.632
+0.572
+0.286
+0.720
+0.649
+0.046
+0.676
+0.659
+0.152
+PE
+0.693
+0.745
+0.030
+0.655
+0.666
+0.118
+0.630
+0.575
+0.324
+0.711
+0.643
+0.200
+0.672
+0.657
+0.168
+KLE-Heat
+0.724
+0.760
+0.078
+0.715
+0.702
+0.171
+0.615
+0.565
+0.285
+0.700
+0.640
+0.137
+0.688
+0.667
+0.168
+KLE-Matern
+0.724
+0.760
+0.097
+0.718
+0.701
+0.044
+0.628
+0.571
+0.254
+0.730
+0.656
+0.026
+0.700
+0.672
+0.105
+UMPIRE
+0.627
+0.659
+0.187
+0.641
+0.631
+0.163
+0.665
+0.583
+0.378
+0.735
+0.613
+0.188
+0.667
+0.621
+0.229
+Cos Eigenscore
+0.573
+0.577
+0.080
+0.556
+0.521
+0.130
+0.683
+0.576
+0.380
+0.726
+0.675
+0.212
+0.635
+0.587
+0.201
+Cov Eigenscore
+0.575
+0.583
+0.355
+0.613
+0.561
+0.218
+0.637
+0.550
+0.200
+0.656
+0.629
+0.524
+0.620
+0.581
+0.324
+SGPU (ours)
+0.740
+0.750
+0.030
+0.690
+0.690
+0.030
+0.655
+0.623
+0.402
+0.757
+0.740
+0.228
+0.711
+0.701
+0.173
+VIZWIZ
+SE
+0.818
+0.607
+0.186
+0.790
+0.649
+0.234
+0.741
+0.702
+0.204
+0.790
+0.671
+0.254
+0.785
+0.670
+0.219
+DSE
+0.824
+0.598
+0.214
+0.792
+0.640
+0.249
+0.742
+0.700
+0.183
+0.791
+0.666
+0.276
+0.787
+0.651
+0.230
+PE
+0.783
+0.586
+0.126
+0.778
+0.639
+0.056
+0.741
+0.706
+0.218
+0.755
+0.650
+0.046
+0.764
+0.645
+0.112
+KLE-Heat
+0.746
+0.566
+0.261
+0.767
+0.635
+0.236
+0.743
+0.701
+0.225
+0.726
+0.632
+0.218
+0.746
+0.634
+0.235
+KLE-Matern
+0.785
+0.592
+0.260
+0.763
+0.652
+0.055
+0.748
+0.703
+0.187
+0.764
+0.657
+0.046
+0.765
+0.651
+0.137
+UMPIRE
+0.848
+0.522
+0.120
+0.776
+0.607
+0.214
+0.780
+0.710
+0.244
+0.789
+0.627
+0.182
+0.798
+0.616
+0.193
+Cos Eigenscore
+0.790
+0.501
+0.116
+0.763
+0.571
+0.068
+0.794
+0.701
+0.340
+0.760
+0.580
+0.100
+0.777
+0.588
+0.156
+Cov Eigenscore
+0.686
+0.572
+0.048
+0.701
+0.533
+0.098
+0.757
+0.685
+0.396
+0.701
+0.546
+0.092
+0.711
+0.588
+0.156
+SGPU (ours)
+0.881
+0.872
+0.473
+0.819
+0.808
+0.330
+0.783
+0.777
+0.301
+0.828
+0.814
+0.319
+0.828
+0.819
+0.368
+Imagenette
+SE
+0.681
+0.593
+0.239
+0.583
+0.573
+0.250
+0.510
+0.733
+0.414
+0.643
+0.570
+0.333
+0.604
+0.617
+0.309
+DSE
+0.684
+0.594
+0.188
+0.574
+0.570
+0.224
+0.521
+0.721
+0.433
+0.644
+0.573
+0.296
+0.605
+0.614
+0.285
+PE
+0.677
+0.598
+0.129
+0.663
+0.647
+0.125
+0.546
+0.750
+0.442
+0.610
+0.569
+0.343
+0.624
+0.641
+0.260
+KLE-Heat
+0.667
+0.584
+0.324
+0.600
+0.581
+0.359
+0.486
+0.714
+0.364
+0.602
+0.585
+0.439
+0.589
+0.616
+0.372
+KLE-Matern
+0.677
+0.589
+0.216
+0.595
+0.578
+0.270
+0.484
+0.714
+0.403
+0.605
+0.582
+0.313
+0.590
+0.616
+0.301
+UMPIRE
+0.672
+0.534
+0.250
+0.588
+0.532
+0.299
+0.465
+0.755
+0.375
+0.711
+0.578
+0.427
+0.609
+0.600
+0.338
+Cos Eigenscore
+0.700
+0.504
+0.274
+0.679
+0.550
+0.352
+0.507
+0.764
+0.371
+0.612
+0.598
+0.345
+0.625
+0.604
+0.336
+Cov Eigenscore
+0.704
+0.501
+0.104
+0.778
+0.614
+0.073
+0.872
+0.551
+0.075
+0.721
+0.638
+0.123
+0.769
+0.576
+0.094
+SGPU (ours)
+0.800
+0.790
+0.020
+0.740
+0.740
+0.030
+0.669
+0.761
+0.305
+0.785
+0.805
+0.439
+0.749
+0.774
+0.199
+Figure A.5: LVLM input and answers labeling. Each answer is labeled with LLM-as-jugde method, green means right, red means wrong.
+Figure A.6: LVLM input and answers labeling. Each answer is labeled with LLM-as-jugde method, green means right, red means wrong.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

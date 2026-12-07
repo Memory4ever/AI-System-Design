@@ -7,19 +7,17 @@
 **冻结候选日期：** [补查前原报告](../_sources/daily-20251222/baseline-before-supplement-20261015.md)
 **状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-10-15T20:12:54+08:00
+**检查时间：** 2026-11-21T17:25:48+08:00
 
 ## 1. 结论
 
-本轮Boyle/Newton fresh仅补2025-12-21完整BJT自然日，原Atlas完整Dec22 08BJT/6分候选行、旧window与连续§4冻结。原Atlas1/既有Ch72整合1及原非writer POST有效，本轮不搬旧日期、不重Books链；新增确定候选、评分与Books新写均0。官方已知GLM-4.7 release为Dec22，晚于新增日，不追旧09点/offset；不同早稿/独立修订首公开仍分责，未据此删除方法潜力。
+本轮仅补 2025-12-21 北京时间自然日。原 Atlas 候选的 12-22 08:00、URL、6 分、Ch72 整合和已复核证据不变。新增两个候选家族，均已完成必要证据审阅：Word to World 的作者技术正文，以及 Diffusion Attention 的公开 1.0 产物。前者让 Ch25 分别验收模拟内成功、参考环境回放与直接运行；后者让 Ch14 的温标设计明确限制统计可见域，不能靠最终遮罩消除前缀对未来的依赖。两处均只整合局部结论，不采用通用模拟可靠性、热核替换、校准或净加速声明。
 
-本日原宽40与四主题107位置→95身份、合并120导航的实际层有效，不是120本日公开论文。首50修正29P21C、新70修正38P32C，原67 arXiv潜力＋GLM/MiMo两机构潜力共69保留；两原title本轮完整v1题摘校准仍C，新70阅读角色由53AB17title变55AB15title，不加身份/P。其余首50按具名真实层，不虚构全作者AB总量。新辅助导航只按实际范围留线索，不自动并成新候选或全池队列。
-
-Newton1–9已实际恢复原41唯一v1题摘/必要安全反证层，新增五个v1负侧为46独核身份；两个必要后版安全域及三current题摘按版本另责，不与v1机械相加。DPSR的校准/密度比/组合证明异议、20677v6伪造个人信息非真实外泄/隐意图、18809v3的sample-level近似accounting与模拟SA限制均保留，不将2026修订倒填2025。Newton10已实际保存六节DAY通过，普通研究与日级独核待办0；完成态随后经Newton11实际FINAL及root实际接纳（见§5），不用旧Nash通过或外部缺段宣Coverage/Evidence通过、零研究或无遗漏。
+本日确定候选共 3 家族（原 1、新 2）。原 120 个导航身份及已审证据作历史复用，不是本日公开论文池。原 67 个 arXiv 潜力项，精确登记合界将 59 个公告限定在 12-23，另 8 个不能限定精确日，但共同下界已在补窗外。Word to World 仍因独立早于 arXiv 的作者正文落窗；Diffusion Attention 由独立 artifact 落窗，而非 SSRN 的写成日期。MiMo Flash 官方首发为 12-16，GLM-4.7 已知 release 为 12-22。已隔离无法恢复的历史目录和具名版本；不宣称全源无遗漏。
 
 ## 2. 来源覆盖
 
-本日原始入口/有限邻接/页尾见[WINDOW_REVIEW](../_sources/daily-20251222/WINDOW_REVIEW.md)，本轮实际差额见[SUP_SOURCES](../_sources/daily-20251222/SUP_SOURCES_20261015.md)。原有限层只按本日实际范围复用，新增自然日不继承前日响应；辅助导航不自动成为逐项队列。
+原始入口、有限邻接与页尾见[原来源记录](../_sources/daily-20251222/WINDOW_REVIEW.md)与[Newton 批次来源差额](../_sources/daily-20251222/SUP_SOURCES_20261015.md)。本轮只重开未消费的组合日期界与具名线索，查询、原件字段和停止点见[本轮作者记录](../_sources/daily-20251222/REPAIR_20261121.md#2-日期恢复与有界发现)；不继承前日响应或把辅助标题逐项投入方法审阅。
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
@@ -34,18 +32,22 @@ Newton1–9已实际恢复原41唯一v1题摘/必要安全反证层，新增五�
 | SRC-ZAI | 本日原Research page2 RSC18对象及143完整core有效；本轮实际release notes GLM4.7段明确Dec22，createAt Dec21 16Z也是BJTDec22午夜 | 受阻 | 已知release窗后不追小时；迁移字段/HF artifact不代不同更早研究first-public |
 | SRC-BYTEDANCE-SEED | 原Paper publish_year2025 page1 20/94，Dec15→Dec2；Blog实际type2 20/49，Dec24→Dec18→Dec16，止Dec2 | 已检查 | 有限主线邻接，旧create/update时间不自动授首公开；不扫全年 |
 | SRC-BAIDU-ERNIE | 本日原中文Blog两页，Dec23→Dec9→Nov21，page2止Jun30，无下一页 | 已检查 | 指定目录未见新增日项，不展开窗外榜单或宣绝无事件 |
-| SRC-XIAOMI-MIMO | 本日原首页8Paper/15Blog，chunk HSS Dec19/Safety Dec18、Flash原core/README有效；More仍返回Flash非列表 | 受阻 | Flash初始/独立重要修订与More历史未恢复；Jan8报告不能倒归新增日 |
+| SRC-XIAOMI-MIMO | 原首页、HSS Dec19/Safety Dec18 及 Flash 核心复用；[官方 Flash 首发](https://mimo.xiaomi.com/mimo-v2-flash)与[联合技术公告](https://www.lmsys.org/blog/2025-12-16-mimo-v2-flash/)同列 12-16，已知首发窗外 | 受阻 | More 历史列表仍不可得；当前首发正文及 Jan8 技报不代本窗独立实质修订原件 |
 | SRC-MINIMAX | 本日原模型英文12/中文13条Dec23→Oct27；本轮实际独立Agent techblog66行/llms54行，仅2026三路径无Next | 受阻 | Agent2025历史缺段，模型Blog不代Agent，未读2026文章正文 |
-| SRC-ARXIV | 原四窄15/29/25/38实际页尾及120具名判断有效；新增70现55AB15title；Newton8四组日期词辅助搜索失配停止，作者现代search三组34/68/53元数据到页尾只作导航 | 受阻 | 个体公开日与新增早段完整主线覆盖未证；辅助导航未逐项准入/版本核，非新公开池；不展开原宽253/legacy |
-| SRC-OPENREVIEW | 原Reflection21354同名PDF定位/note API403，精确用途为首公开恢复；本日原必要v1机制与安全限制另有有效层 | 受阻 | 公开资格未恢复，不重失败或用相对Published替代日期，不取消已触发来源 |
+| SRC-ARXIV | 用 2025 官方日程、前后两侧 exact DOI 正控和 67 个精确旧身份合界；59 个公告限 12-23，8 个跨日但全部已晚于补窗；补查多模态/世界模型/生成相关标题 1–120 of 120 一页，对选出的 10 个额外身份取登记界，均不落窗 | 受阻 | 官方目标历史公告列表未取回，日期范围检索未召回正控；本轮只支持实际组合界和定向标题追查，不宣称公告全量覆盖，不从周末、月目录首页或宽列表推零 |
+| SRC-OPENREVIEW | Reflection 21354 复用原同名 PDF 身份和 note API403；LessIsMore GitHub 固定旧摘要已恢复，所指论坛遇验证门，停止该链 | 受阻 | 两处均缺正式公开资格/正文日期，GitHub 提交时间及相对 Published 都不替代 |
+| SRC-MIND-LAB | 只定点恢复 `2512.18832` 的[作者技术正文](https://www.mindlab.im/zh/updates/how-world-models-unlock-scalable-agentic-rl)与作者 News，确认 12-21 独立早稿；不是每周来源扫描 | 已检查 | 只核这个家族的日精度和科学内容，不主张整站或历史逐字覆盖 |
+| 表外：[Diffusion-Based-Attention](https://github.com/JDCurry/Diffusion-Based-Attention/releases/tag/1.0) | 从 SSRN 具名论文恢复精确 tag 1.0：公开于 UTC 12-20 23:23:53，非 draft；核固定提交、README、必要实现与日志，SSRN 正文 12-23 分责 | 已检查 | 目录 API403 停止；不宣称全树、复现或日志与源码构建完全对应 |
 
 ## 3. 候选与判断
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
 | [Hardening Atlas against prompt injection](https://openai.com/index/hardening-atlas-against-prompt-injection/) | 2025-12-22T08:00:00+08:00 | 静态单次测试难覆盖长程恶意工作流→RL attacker用完整defender trace反事实续跑反馈继续搜索→需区别特权feedback与生产能力、训练与部署修补；2 + 2 + 2 = 6，Feynman独立准入/必要安全深入通过 | 深入完成 | 整合：`PLATFORM-SECURITY`，[Ch72 Safety Control](../../../../books/part-06-ai-infrastructure/72-security.md#safety-control-从生成后过滤前移到候选与失败轨迹)，root实际写在on-policy repair后/CDI前两段及末注；Feynman非写入者POST通过 |
+| [From Words to Worlds: How World Models Unlock Scalable Agentic RL](https://www.mindlab.im/zh/updates/how-world-models-unlock-scalable-agentic-rl) | 2025-12-21 | 真前缀上的单步预测不能代理长程可用性；在参考环境回放模型选择的动作，与模型内判断、直接运行分账，决定何时须付费取真实锚；2 + 2 + 2 = 6 | 深入完成 | 整合：`MULTIMODAL-WORLD-MODELS`，[Ch25 评测区分三种结论](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#world-model-评测要分离三种结论) |
+| [Diffusion-Based Attention 1.0](https://github.com/JDCurry/Diffusion-Based-Attention/releases/tag/1.0) | 2025-12-21 | 固定 score 尺度可改为依输入自适应，但公开实现的共享温标能跨遮罩汲取未来信息；因果注意力必须限制温标的输入；2 + 1 + 2 = 5 | 深入完成 | 整合：`MODEL-SELF-ATTENTION`，[Ch14 Attention Temperature](../../../../books/part-02-model/14-self-attention.md#attention-temperature-必须随-score-gap-结构校准) |
 
-仅此项已取得落窗证据且准入校准通过；69个日期/版本及具名争议potential在§5，不列确定当窗候选或评分。四组窄查询新增题摘已处理；当前确定候选集合为Atlas 1家族，保留项日期/必要证明恢复后只重开受影响家族。
+原 Atlas 不重新计入补充窗口。两条新增分别以作者早期技术正文与精确 release 为事件，后到的 arXiv 公告、SSRN 正文或 artifact 不重复计家族。其余日期和证据边界见 §5。
 
 ## 4. 证据与知识整合
 
@@ -67,27 +69,40 @@ Feynman实际exact-v1必要局部后重开CAN18750（时空分支/通道分组�
 
 DPSR18932保留潜力但不采用ε-DP正证：Feynman实际§3.3.1/3.5/3.9式9–18指出全局均值校准使其他entries分布不变的前提不足，不同Laplace scale密度比缺归一化因子、2ε直接转ε组合界等具体异议；post-processing不能修补不合法Stage1，base-budget rescale不单独证明数据依赖scale的likelihood ratio。需要合法邻接/校准权限和完整概率证明后才可采用隐私命题，不能只补日期就授安全。
 
+以上冻结证据的“仍缺日期”和“本作者没有修改Books”分别对应旧轮停点和原角色，不否定本轮的日期恢复与 Ch25、Ch14 整合。日期更新见 §2 和 §5，未采纳的原反证不因日期恢复而移除。
+
+### [From Words to Worlds: How World Models Unlock Scalable Agentic RL](https://www.mindlab.im/zh/updates/how-world-models-unlock-scalable-agentic-rl)
+
+家族 `SF-2025-ARXIV-2512-18832`。本窗用作者正文的 `发布 12.21.2025` 及[作者仓库 News](https://github.com/X1AOX1A/Word2World/blob/main/README.md)，后者分列 12-21 paper/blog、12-22 code/models/data 与 12-23 arXiv；不补造发布时间。采用同家族 [arXiv exact-v1](https://arxiv.org/html/2512.18832v1) §3–5/T1–2、§6.5/T3、§7.1/T4 与附录 A.1 的协议和限制。arXiv 合界 `[2025-12-23T01:00:00Z, 2025-12-23T03:50:16Z]` 只限定 12-23 公告，不倒当早稿日期。
+
+文本交互成本高，作者以动作与历史预测状态和奖励；真实前缀上的单步 EM 只测局部。以同一任务设定与 agent 配置对读三种成功率：agent 直接在参考环境运行（Real）、模型内交互（WM）、把模型内选出的动作拿回参考环境重放（W2R）。T2 的 Qwen2.5-7B WM + GPT-4o：WebShop 分别 29.36% / 17.43% / 16.51%，ALFWorld 58.00% / 55.90% / 57.44%。比值 W2R/Real 对低基线敏感，并非单轨迹的安全概率；StableToolBench 单轮不进该表。只针对这处迁移反侧加深：真实搜索锚改善 WebShop 的实验属于另加观测后的混合条件；按真实查询成本计费，不外推到任意开放域。
+
+附录 A.1 使用 GPT-4o 采集，三个环境各 40K 轨迹、WebShop 70K；SFT 为 4×H100-80GB、BF16、global batch 128。T3 等量 4K 的多行为来源对部分换用的 agent 有利、对原训练分布内 agent 的平均 CR 不升；T4 增加验证预算也不是单调获益。采集、训练、预测、真实查询和回放都付费；端到端成本、服务 SLO、置信区间未披露于所采用证据。不授模拟可替代实环境或正向预测取得执行授权。Ch25 已分离预测与控制；本轮只在[三种评测结论](../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#world-model-评测要分离三种结论)加入三路回放对照和低分母/观测锚边界，实际书稿已写后复核。
+
+### [Diffusion-Based Attention 1.0](https://github.com/JDCurry/Diffusion-Based-Attention/releases/tag/1.0)
+
+家族 `SF-2025-GITHUB-JDCURRY-DIFFUSION-BASED-ATTENTION`。[原 release 字段](https://api.github.com/repos/JDCurry/Diffusion-Based-Attention/releases/tags/1.0)的 `published_at=2025-12-20T23:23:53Z` 对应北京时间 12-21；用 tag 指向的 `35a29501d2b55f0c2e056d0c4b7f9418638d696b` 固定 README、代码与必要日志。SSRN 12-21 写成与 12-23 上线分别记，不作为当日本文。公开产物的自适应温标带来具体设计反证，故在 5 分标准要求外，只深入该实现和指标目标。
+
+[attention 源码](https://github.com/JDCurry/Diffusion-Based-Attention/blob/35a29501d2b55f0c2e056d0c4b7f9418638d696b/diffusion_attention_torch.py#L54-L87)在实际 dot-product 配置用 `softmax(QKᵀ/(2t))`，相对常见基线只是内层 logit scale，不是独立扩散求解。[自适应分支](https://github.com/JDCurry/Diffusion-Based-Attention/blob/35a29501d2b55f0c2e056d0c4b7f9418638d696b/diffusion_attention_torch.py#L209-L233)从未经遮罩的 query/key 两轴汇总一份每 head 温标，之后才遮边。于是合法权重仍可能受未来后缀影响；逐行 mask 后若共享统计依然读未来 query，也不保证前缀不变。推断限这个 tag 的静态依赖，不声称实测量化影响。
+
+独核实际读取的 4 层同配置固定温标与标准分支用 seq256 / batch32 / seed42 / 1 epoch，500K 是输入 token stream 配置上限不是累计训练 token；README 报 RTX A4000，dtype、重复 seed 与等算力未能确认。step500 的 logged ECE .12045→.10631 而 logged PPL 1045.96→1066.17；不能解释成正常 next-token 质量取舍：tag 的[训练/评价 runner](https://github.com/JDCurry/Diffusion-Based-Attention/blob/35a29501d2b55f0c2e056d0c4b7f9418638d696b/train_diffusion_attention.py) L369–376 先将数据标签错开一位，L226–234 的 CE 又移位，L535–540 的 ECE 则用未再移位的标签，日志与源码的构建同一性也未验证。另算统计、训练/校准和真实部署回归均付费；不采用热核替换、深度缩放律或整体校准收益。Ch17 既有前缀不变量，Ch18 既有单次标签对齐；只在[Ch14 温标小节](../../../../books/part-02-model/14-self-attention.md#attention-temperature-必须随-score-gap-结构校准)补温标可见域与固定温标退路，实际书稿已写后复核。
+
 ## 5. 缺口与下一步
 
-普通研究与日级独核待办：0。Newton10于2026-10-15T19:55:34+08:00已实际保存六节DAY通过，作者据此保存完成态；Newton11随后实际FINAL通过，root已实际完整读回接纳，见[本日独核§11](../_sources/daily-20251222/SUP_INDEPENDENT_20261015.md)及[ROOT_REVIEW](../_sources/daily-20251222/ROOT_REVIEW_20261015.md)。本日已纳入root实际107/132停点。原Atlas1/既有整合1已闭合，无本轮Books锁/待POST；本轮新增确定候选/Books新写0。按本日有界发现与既成校准范围，未将额外导航自动扩成逐项队列。
+无可执行的来源、候选审阅或 Books 待办。两处 Books 已实际写后复核，本轮六部分独立语义复核通过。旧轮 [Newton DAY/FINAL](../_sources/daily-20251222/SUP_INDEPENDENT_20261015.md) 和 [root 接纳](../_sources/daily-20251222/ROOT_REVIEW_20261015.md) 只对应旧稿。
 
 本窗终态保留项不支持正面证据、Books或无遗漏断言，亦不授Coverage/Evidence或安全/性能保证。恢复时只重开具名依赖，不补整月/全分类：
 
-- **原67 arXiv潜力及两机构潜力**：具体身份/v1/机制与已读位置见[原始记录](../_sources/daily-20251222/WINDOW_REVIEW.md)，原69不删/降分、不假称69正式候选。需同事件官方公告或完全落在Dec21BJT的历史首公开上下界；Submitted/API published/ID月份、一般排期和本轮clock都不代个体public。GLM已知Dec22 release窗后与未知不同早稿分责，旧“Dec22 01Z前/09点/缺offset”不再是新增日规则；MiMo初始/重要修订原件与More历史仍缺，不由Jan8稿/当前README推Dec21事件。
-- **DPSR18932**：除公开日，还须合法邻接、全局数据依赖校准权限与包含scale归一化/组合的完整概率证明；post-processing不能补救Stage1，不能只恢复日期就授ε-DP。原67潜力里保此具名争议，不删除反证凑零。
-- **历史源/早段**：Qwen有限列表以外、Hunyuan2025、Google pubs历史过滤与个体日期、MiniMax独立Agent2025、MiMo More及Reflection OpenReview note403。需要对应精确原始历史列表/事件日期字段，不能用当前future-only切片、模型Blog或相对搜索日期替代；旧失败不重试。Newton8的四组辅助搜索未遵守日期/主题，不能授新早段完整覆盖或零研究。
-- **额外辅助导航**：作者现代search仅三组155查询位置，保留[实际来源/停止](../_sources/daily-20251222/SUP_SOURCES_20261015.md)及raw元字段，不冒155唯一论文、全题摘/版本校准或全四组早段覆盖。它们含current标题/提交缓冲，不自动进入原120判断池；未逐项采用的线索不宣已关闭，也不支撑无遗漏。按本日有界发现与既成校准范围，未将额外导航自动扩成逐项队列；未发第四组、无后台请求。具体原始公开事件/实质漏项到达后再定点恢复，不为导航库存重读全池。
+- **公告与早稿**：旧 67 的公告日期差额见[组合界记录](../_sources/daily-20251222/REPAIR_20261121.md#2-日期恢复与有界发现)，八个跨日界不指定某一天；这些界仅适用于 arXiv 公告。历史官方列表未取回，后续如有可审计本窗列表或确切落窗的一次性发布/实质修订线索，只重开相应家族。LessIsMore 的 [固定 README](https://github.com/Festyve/LessIsMore/blob/fb6851a5416b950a45981dcee8f0bfae19ddecb6/README.md)能核旧摘要，不能核论坛正文公开日；[论坛验证门](https://openreview.net/forum?id=kgfTFgPxQ9)与 [Reflection](https://openreview.net/forum?id=vUtz66IHD1) 的旧 note 403 停点保留，不换入口绕行。可接受作者或出版方公开的对应精确正文与日期。GLM-4.7 已知 release 与 MiMo Flash 已知首发窗外；未知不同早稿或独立实质修订只凭原件重开。
+- **历史目录**：Google Research [pubs](https://research.google/pubs/) 的 2025 过滤/个体首公开、[Qwen](https://qwen.ai/research) 有限列表之外的旧索引、[混元历史目录](https://hunyuan.tencent.com/research)、[MiniMax Agent 2025](https://agent.minimax.io/docs/techblog)、[MiMo More](https://mimo.xiaomi.com/) 未恢复。须有当时的官方历史切片或带公开日期的具名原文；当前列表、迁移日期、模型 Blog 和二次索引不替代各自缺段，不从无可执行恢复推出零命中。
+- **旧反证保留**：[DPSR 18932v1](https://arxiv.org/abs/2512.18932v1) 的公告合界落 12-23；另须合法邻接、校准权限与含 scale 归一化/组合的完整概率证明方能重开其隐私采用，不因日期恢复授 ε-DP。旧 20677v6、18809v3 与其他具名后版继续仅作各自版本的证据限制。
+
+窗外不在本日报接续。合界、补检结果不移动原候选日期，也不把未采用的导航题目批量登记为完成审阅。
 
 ## 6. 复核
 
-复核者：Newton（本轮非作者，作者Boyle）；原作者Mill、原独核Nash/Feynman与root Books writer角色按实际历史保留。
+复核者：01a1fd5b-94c3-7303-b951-73e7ecf9cce7（本轮唯一非作者）。
 
 结论：通过
 
-本轮实际DAY依据为本日`SUP_INDEPENDENT_20261015.md`§10：Newton实际完整读保存六节、Source5及两处行政归因改正，核回1–9有效研究层、来源/日期/准入/安全反侧/Books处置与隔离后通过；完成态随后实际FINAL11/root接纳均已发生，指向见§5。1–2 fresh上下文与原有效层/冻结通过；3/5新RSS1293、Qwen60/40与MiniMax独立Agent和GLM具体日门通过，8有限早段辅助搜索失配停止分责；9列明的行政差额已归并，10已实际读回，不用旧Nash通过移签本轮。
-
-原41唯一exact-v1独核题摘及CAN/EEG/Viz、五项误排修正、DPSR与具名安全/设计反证必要域复用。4的SDL/HARBOR/Pix2PixECT三项加7的18620/18648两原title实际完整v1题摘，新增五个均保持具体C，旧41＋五为46唯一v1独核身份；新70为55AB15title，其余首50不估完整AB总数。非因领域、小规模或理论标签关闭，未发现需扩全53C/17title/所有附件的新共同错误。
-
-6已实际核两个必要后版安全域：20677v6的mutation/多样性/覆盖与检测/专家audit，不授隐藏意图、fabricated个人信息的真实外泄或等总成本/跨模型安全；18809v3的联邦无标签重建与集中head评价分责，sample-level近似RDP不授client/global联合保证，SA为full-participation模拟，不授utility-neutral/生产协议。另三current AB按2026精确版本限制旧v1，不增加v1池/正式候选，详见[当前差额](../_sources/daily-20251222/SUP_CURRENT_20261015.md)及[准入包](../_sources/daily-20251222/SUP_ADMISSION_20261015.md)。未全120二读/双版全文、未运行代码/模型/攻击或复现。
-
-原Atlas官方RSS日期、6分、安全必要深入、唯一PLATFORM-SECURITY/Ch72两段及原Feynman非writer POST、Nash邻接实际读回按本日同事件/命题有效复用，不作第三次POST。新增Dec21不搬Atlas、不重写Books；§3完整row/日期/score/window及连续§4原文不变，冻结原文的历史完成叙述由本轮§1/5限定。Newton10实际DAY、11实际FINAL及root接纳均已发生；无本日后续待办，不把隔离当Evidence/Coverage通过。
+[本轮独立记录](../_sources/daily-20251222/REPAIR_REVIEW_20261121.md)实际核完整六部分。核得精确 DOI 组合界的 59 同日／8 跨日、额外标题 10 个踪迹、前后正控与来源停止边界；独立校准两项新增及分层负侧，未逐项二读宽目录。核对两个新增家族各自首公开事件、原分与证据限制，Ch25 和 Ch14 两处实际书稿写后复核通过。原 Atlas 与 2026-10-15 有效题摘和反侧按原身份、版本及采用命题复用，未重 Methods 或移签旧结果。核回原窗口、原行及冻结 §4；当前 V3、本地引用与限定差异检查另行复跑。外部保留项不计为覆盖通过。

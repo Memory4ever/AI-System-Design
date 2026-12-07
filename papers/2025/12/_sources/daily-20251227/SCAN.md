@@ -33,3 +33,26 @@ DeepMind page4最新December原文年度回顾12/23，仅既有事件汇总；Ge
 DeepMind正确/blog/page/4/二十四条Feb2026至Nov2025，December模型/研究切片原始字段Gemma Scope2 Dec19T12Z、Genesis Dec18T19Z、Flash Dec17T16Z、audio Dec12T17Z、AISI Dec11、UK Dec10、FACTS Dec9；GoogleResearch2025 Blog Dec18/Dec15至Nov12。AnthropicAlignment Blog Dec19 Bloom/Activation Oracles→Dec16 alignment-faking→Dec12 replication→Dec8 masking→November。仅撤销这三个实际恢复Blog部分的过宽隔离；Google publications个体首公开与AnthropicResearch主目录失败不被Blog升格为通过。
 
 ZaiResearch page2实际累计18且没有更多，补漏Dec21 GLM4.7/Dec8 AutoGLM/Dec7 GLM4.6V；release Dec22/Jan14另比。报告覆盖表已纠正。原SCAN相应Blog隔离/严格排序旧表述由本段覆盖，不重复失效接口或复制别日报结论。
+
+## 2026-11-21 补查：把旧日期缺口缩小到真实范围
+
+只核 12 月 26 日北京自然日；上面的旧小时窗和原判断保留。适用[当期 arXiv 官方日程](https://raw.githubusercontent.com/arXiv/arxiv-docs/95c71658adbaa987dc2ba1105ef9c5201ecde4ce/source/help/availability.md)：12 月 25 日美东为延期日，影响北京时间 12 月 26 日的常规公告。另实查 DataCite `client-id=arxiv.content`、`query=registered:[2025-12-25T16:00:00Z TO 2025-12-26T15:59:59.999Z]`、`page[size]=5`，返回 `total=0`、`totalPages=0`。这个空结果仅为日期负控，不证明没有个别延期登记、独立作者首发或历史覆盖缺口。
+
+对原 [ADMISSION](ADMISSION.md) 中 16 个已有身份定点查询 `https://api.datacite.org/dois/10.48550/arxiv.2512.<ID>`，用当前 `arxiv_publication_date.py` 复算保守限界。以下为 arXiv 公告范围，不是作品全球首公开，不能搬动其他日既有候选。
+
+- 同日限界为 12 月 29 日北京：`21871`、`21884`、`21887`、`21933`、`22036`、`22088`。下界均为 12-29 01:00 UTC，登记上界在 02:30:48～02:35:52 UTC。
+- 同日限界为 12 月 30 日北京：`22378`、`22387`、`22402`、`22420`、`22442`。下界均为 12-30 01:00 UTC，登记上界在 03:09:25～03:10:58 UTC；不覆盖旧 Pick and Spin 的排除依据。
+- `22306`、`22309`、`22323`、`22336`、`22337` 仍跨 12 月 29～30 日；保守下界全为 12-29 01:00 UTC，登记上界在 12-30 03:07:42～03:08:27 UTC。不能选定其中一天，但整个范围不含 12 月 26 日。仅日期归属核验，不使用操作性攻击内容。
+- [Meta 原始目录详情](https://ai.meta.com/research/publications/safety-alignment-of-lms-via-non-cooperative-games/)标 12 月 26 日，注明出版方 arXiv；[论文 DOI 登记](https://api.datacite.org/dois/10.48550/arxiv.2512.20806)的唯一 v1 提交为 12-23 22:13:14 UTC，公告下界 12-25 01:00 UTC，登记上界 12-25 02:15:41 UTC。故论文的 arXiv 公告在 12 月 25 日北京，26 日官网目录条目不等同首次；已见的是同身份摘要，未见足以另立实质修订或新正式发布的变化。只保留日期与防御性评价边界。
+
+补检公开搜索用 `after:2025-12-25 before:2025-12-27` 和 OpenAI/Anthropic/Google、Qwen/Hunyuan/MiMo/Kimi、Seed/ERNIE/MiniMax/Z.ai/DeepSeek 官方域三个限定组合；结果有泛目录和窗外命中，无新增可采用一手线索，不能替代旧稿列出的未恢复历史目录及超时主题入口。报告仍待同日作者和独立复核实际处理，不以本段宣布完成。
+
+## 独立复核发现后的 UltraShape 推理制品补查
+
+[2025 专项延期公告](https://blog.arxiv.org/2025/11/21/temporary-changes-to-announcement-schedule-due-to-end-of-year-holidays-2025/)明示美东 12 月 25 日无 arXiv 公告，合格稿按指定窗口延期至 12 月 28 日晚，与前面的负控相符；这不排斥作者仓库公开。独立复核据此查到一个不同事件，而非把登记空结果当零。原公开内容不换归属。
+
+- **身份与版本。** [作者发布说明](https://github.com/PKU-YuanGroup/UltraShape-1.0#-news)区分 12 月 25 日论文、26 日推理代码及预训练权重、31 日训练代码。[固定 release commit](https://github.com/PKU-YuanGroup/UltraShape-1.0/commit/30f07b222e23377c47fbfd10d2d090e5bf5dbfe7)实际新增推理脚本、配置及样例，author patch 时间 12 月 26 日 15:51:10 +08:00；[固定 HF 制品](https://huggingface.co/infinith/UltraShape/tree/20469c7b1af7d560494bfcb1147142b9068dce44)在同一作者公告所指仓库，可获取的树有 `ultrashape_v1.pt`，当天 README 版本时间 08:21:45 UTC，早前上传时间不当公开时刻。论文 [v1](https://arxiv.org/abs/2512.21185v1)的唯一提交为 12-24 14:08:38 UTC，[精确登记](https://api.datacite.org/dois/10.48550/arxiv.2512.21185)给上界 12-25 02:24:33 UTC、历史排期给下界 01:00:00 UTC，整段是北京时间 25 日。未把提交时刻称为精确公开，也未把 31 日训练代码或后来的其他权重算作 26 日。
+- **可复核的新接口。** [固定推理脚本](https://github.com/PKU-YuanGroup/UltraShape-1.0/blob/30f07b222e23377c47fbfd10d2d090e5bf5dbfe7/scripts/infer_dit_refine.py)实际把 image 和 mesh 作为分开的输入，采样、归一粗表面后将坐标转换为 voxel 查询，再给细化执行器；权重和输入都可固定，故可单独替换粗网格以检验上游结构约束，不必从论文图像倒推接口。读了固定脚本及权重目录，未下载大权重、未运行，也不证明任意粗网格兼容。
+- **结果与限度。** [论文 v1 §2.2、§3.1/3.3](https://arxiv.org/html/2512.21185v1#S2.SS2)说明使用 Hunyuan3D-2.1 粗阶段/初始化，以及固定体素位置如何减少细化阶段自由度。Fig. 3、6～10主要是可视化和预算变化，不隔离粗几何质量或等资源效果。训练配置为 8 张 H20、batch 32 与约 12 万筛选数据；论文常用推理 32,768 形状 token、1022 图像分辨率，未披露本制品独立端到端费用。归一/采样、粗阶段、细化、环境和前景错误都有成本；不采一般质量提升、兼容性或加速结论。
+
+本轮拟按 `2 + 1 + 2 = 5` 审 26 日新增的可检验阶段接口，保留“仅报告”的理由：新交付把既知论文机制变成可检查的固定实现与权重，并未披露足以重写书稿的另外算法或质量边界。实际独立准入与日级结论继续以同日复核档为准。

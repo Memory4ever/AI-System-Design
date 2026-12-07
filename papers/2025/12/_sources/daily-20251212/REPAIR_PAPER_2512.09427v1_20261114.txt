@@ -1,0 +1,318 @@
+ODMA: On-Demand Memory Allocation Framework for LLM Serving on LPDDR-Class Accelerators Skip to main content Report GitHub Issue × Title: 
+Content selection saved. Describe the issue below: 
+Description: Submit without GitHub Submit in GitHub Why HTML? Report Issue Back to Abstract Download PDF Contents Reading mode Colour theme Abstract 1 Introduction Problem. Limitations of prior work. This paper: ODMA. Contributions. 2 Background and Motivation 2.1 LLM Inference and KV-Cache Memory 2.2 Random-Access-Constrained Device Memory (RACM) Definition (RACM). 3 Problem Formulation 4 ODMA Design 4.1 High-Level Architecture 4.2 Generation-Length Predictor 4.3 Dynamic Bucket Manager 4.4 Large-Bucket Safety Strategy High-uncertainty routing. Mid-decode overflow handling. 4.5 Allocator and Runtime Integration 5 Implementation 5.1 Hardware and Software Stack 5.2 Predictor Instantiation 5.3 Allocator Integration 6 Evaluation 6.1 Prediction Accuracy 6.2 Throughput and Utilization 7 Discussion and Limitations Workload dependence. Applicability. 8 Related Work 9 Conclusion References License: arXiv.org perpetual non-exclusive license arXiv:2512.09427v1 [cs.AR] 10 Dec 2025 
+ODMA: On-Demand Memory Allocation Framework for LLM Serving on LPDDR-Class Accelerators 
+Guoqiang Zou † Wanyu Wang † Hao Zheng † Longxiang Yin † Yinhe Han † Affiliation: *Hangzhou Institute for Advanced Study, UCAS Affiliation: † Institute of Computing Technology, Chinese Academy of Sciences, Beijing, China Affiliation: Emails: {zouguoqiang23,wangwanyu23}@mails.ucas.ac.cn, zhenghao127@bistu.edu.cn, {yinlongxiang, yinhes}@ict.ac.cn Affiliation: Corresponding author: Longxiang Yin { yinlongxiang@ict.ac.cn } Abstract 
+Serving large language models (LLMs) on accelerators whose device memory exhibits poor small-granularity random-access bandwidth (e.g., LPDDR5-class [ 2 ] ) is fundamentally limited by today’s memory managers.
+Static pre-allocation reserves per-request worst-case KV-cache and wastes substantial device memory, while fine-granularity paging (e.g., PagedAttention [ 14 ] ) assumes high tolerance to random access and is ill-suited to LPDDR-style systems.
+Prior work shows that KV-cache can occupy a large fraction of accelerator memory and that length-aware allocation or KV-cache paging substantially expands the latency–throughput frontier on HBM-equipped GPUs [ 4 , 5 , 14 ] .
+However, allocators and schedulers such as S3 [ 5 ] , PagedAttention [ 14 ] , and attention engines (e.g., FlashInfer) [ 7 ] are primarily designed and tuned for HBM-like settings and do not exploit the characteristics of LPDDR-based accelerators that remain prevalent in practice (e.g., Cambricon MLU370 with LPDDR5 [ 6 ] ). 
+We present ODMA, an on-demand memory allocation framework for LLM serving on accelerators with random-access-constrained device memory (RACM), such as LPDDR5-based Cambricon MLUs [ 6 ] .
+ODMA builds on generation-length prediction [ 5 ] but addresses two limitations on real workloads: (i) static bucket boundaries that ignore distribution drift, and (ii) fragility under heavy-tailed request lengths.
+ODMA couples a lightweight length predictor with dynamic bucket partitioning and a large-bucket safeguard: requests are mapped to buckets learned from live traces; high-uncertainty or overflowed requests fall back to a reserved large bucket.
+Boundaries are periodically re-learned from online histograms, improving utilization while maintaining robustness, aligning with insights from recent surveys on efficient LLM inference and serving [ 12 , 17 ] . 
+On Alpaca [ 10 ] and Google-NQ [ 18 ] , ODMA improves S3’s predictor accuracy from 98.60% to 99.55% and from 82.68% to 93.36%, respectively (baseline numbers from [ 5 ] ).
+Serving DeepSeek-R1-Distill-Qwen-7B on a node with four Cambricon MLU370-X4 accelerators (LPDDR5), ODMA raises device-memory utilization on Alpaca from 55.05% to 72.45%, and improves requests-per-second (RPS) and tokens-per-second (TPS) by 29% and 27% over a Cambricon-vLLM static pre-allocation baseline.
+These results demonstrate that predictor-driven, hardware-aware allocation unlocks efficient LLM serving on RACM platforms without hardware changes, complementary to paging-style designs such as PagedAttention on HBM systems [ 14 ] . 
+1 Introduction 
+Large-scale Transformer-based models [ 1 , 13 , 15 , 24 , 25 ] now power assistants, code tools, and knowledge-intensive applications [ 3 , 8 , 9 ] .
+Autoregressive decoding maintains a KV-cache whose footprint scales roughly linearly with sequence length and model width; empirical studies show it can consume a substantial fraction of device memory [ 4 , 5 , 14 ] .
+End-to-end stacks therefore emphasize KV-cache management via static reservation or paging, as demonstrated in recent systems and surveys [ 5 , 12 , 14 , 17 ] . 
+On HBM-equipped GPUs, paging-based designs such as PagedAttention [ 14 ] reduce KV-cache waste and improve throughput, while attention engines such as FlashInfer [ 7 ] further accelerate attention computation.
+By contrast, many accelerators—including production Cambricon MLU370-class devices—use LPDDR5-class memory [ 6 ] , where small-granularity random access suffers pronounced bandwidth loss relative to streaming [ 2 ] .
+On such platforms, page-level indirections can introduce random traffic that degrades end-to-end throughput, while static pre-allocation wastes capacity by reserving worst-case footprints. 
+Problem. 
+Generation length varies widely across requests and workloads.
+Traces from Alpaca, Google-NQ, and conversational services exhibit heavy-tailed, drifting length distributions [ 5 , 14 ] .
+Worst-case provisioning depresses concurrency; aggressive over-commitment risks failures or thrashing.
+Recent length-aware and workload-adaptive serving systems [ 5 , 19 , 20 , 28 , 29 ] and surveys on efficient LLM inference and serving [ 17 ] highlight the value of workload adaptivity and length-aware scheduling, yet few designs explicitly target LPDDR-based RACM accelerators. 
+Limitations of prior work. 
+S3 [ 5 ] pioneered length prediction plus bucketed scheduling, but assumes static bucket boundaries and targets HBM GPUs.
+Under S3’s static bucket boundaries, distribution drift and heavy-tailed workloads can induce internal fragmentation and increase mispredictions.
+PagedAttention [ 14 ] avoids static buckets via fine-grained blocks but hinges on high tolerance to random access; FlashInfer and related engines [ 7 ] optimize attention kernels and memory layout for GPU/HBM settings,not LPDDR. 
+This paper: ODMA. 
+ODMA brings predictor-driven, hardware-conscious allocation to RACM accelerators by combining:
+(i) dynamic buckets learned from live traces to track distribution shift and reduce internal fragmentation, and
+(ii) a large-bucket reserve that trades modest memory for robustness to mispredictions.
+Before decoding, ODMA predicts a request’s generation length, allocates from the matched bucket in a pre-reserved contiguous pool, and falls back to the large bucket when uncertainty is high or overflow occurs.
+Boundaries are re-estimated periodically from online histograms. 
+Contributions. 
+• 
+A predictor-driven allocator tailored to RACM (e.g., LPDDR5-based MLUs [ 6 ] ) that allocates just-in-time, just-enough KV-cache memory, building on length-aware scheduling [ 5 , 17 ] . 
+• 
+A dynamic bucket manager that re-derives bucket boundaries from live traces, improving utilization and adaptivity beyond S3’s static buckets [ 5 ] , consistent with recent serving observations [ 14 , 28 , 30 , 31 , 32 , 34 ] . 
+• 
+A large-bucket strategy that absorbs outliers and high-uncertainty requests, enabling more aggressive regular-bucket sizing without allocation failures. 
+• 
+A Cambricon-vLLM-compatible prototype on LPDDR5-based MLU370 accelerators. On Alpaca and Google-NQ workloads, ODMA improves length-prediction accuracy over S3 [ 5 ] , and increases device-memory utilization and end-to-end throughput relative to a static worst-case pre-allocation baseline. 
+2 Background and Motivation 
+2.1 LLM Inference and KV-Cache Memory 
+Transformer LLMs [ 1 , 13 , 15 , 24 ] maintain per-request KV-caches that scale with sequence length.
+On-device KV-cache often occupies a substantial share of memory [ 4 , 5 , 14 ] , motivating either:
+(i) static pre-allocation with worst-case reservation [ 26 , 39 ] , or
+(ii) paged KV-cache designs such as PagedAttention [ 14 ] and high-performance attention engines such as FlashInfer [ 7 ] .
+On HBM GPUs, PagedAttention and related designs have shown near-zero KV waste and 2–4 × \times throughput gains [ 14 ] . 
+2.2 Random-Access-Constrained Device Memory (RACM) 
+Many production accelerators (e.g., Cambricon MLU370-X4) employ LPDDR5 device memory [ 6 ] .
+LPDDR5 characterization shows that streaming (sequential) traffic attains bandwidth close to peak, while small-granularity random traffic is substantially lower; for example, simulation-based measurements report that with burst length 16, LPDDR4 random traffic at high data-rates reaches only ∼ \sim 33–35.5% of maximum, and LPDDR5’s command-bus occupancy caps random traffic near ∼ \sim 66% even under favorable modes [ 2 ] .
+These findings imply that fine-grained paging—which induces irregular access—can be throughput-limiting on LPDDR-class systems, unlike HBM-equipped GPUs where vLLM/PagedAttention thrive [ 14 ] . 
+Definition (RACM). 
+Let B seq B_{\text{seq}} denote sustained bandwidth under large streaming (sequential) accesses and B rand B_{\text{rand}} the sustained bandwidth under cache-line-scale, low-locality (random-like) accesses.
+We call a device-memory system random-access-constrained if, for the access granularities typical of KV-cache paging (e.g., tens to hundreds of bytes), the sustained random-access bandwidth is significantly below its streaming bandwidth, i.e., 
+B rand B seq ≲ α < 1 \frac{B_{\text{rand}}}{B_{\text{seq}}}\lesssim\alpha<1 
+for some constant α \alpha that is substantially smaller than unity.
+Simulation-based and experimental studies of LPDDR4/5 show that, for many practically relevant configurations—especially LPDDR4 and LPDDR5 with smaller burst lengths or mixed read/write traffic— B rand / B seq B_{\text{rand}}/B_{\text{seq}} typically lies in the range ≈ 0.3 \approx 0.3 – 0.7 0.7 for cache-line-scale, low-locality traffic [ 2 ] , although carefully tuned LPDDR5 configurations with long bursts and pure reads can approach streaming bandwidth.
+These measurements make contiguous allocation preferable to page-level indirections for LLM KV-caches on such hardware. 
+In this RACM regime, static pre-allocation remains common due to contiguous access patterns but wastes memory; the wasted space directly reduces concurrency and throughput [ 5 , 14 ] .
+ODMA targets this inefficiency by tailoring contiguous allocations to predicted request lengths while avoiding fine-grained random access. 
+3 Problem Formulation 
+Let L L be the random generation length with (time-varying) distribution F ⁡ ( ℓ ) F(\ell) .
+Static allocators fix a worst-case L max L_{\max} [ 5 , 26 ] , while paged allocators [ 14 ] amortize fragmentation via small blocks but rely on high random-access tolerance.
+We seek an LPDDR-aware on-device allocator with: (i) high utilization (low internal fragmentation), (ii) robustness to heavy tails and drift, (iii) preservation of sequential access, and (iv) minimal integration burden for vLLM-like stacks. 
+4 ODMA Design 
+ODMA is designed as a hardware-conscious, predictor-driven memory allocation
+framework tailored for RACM accelerators. Its goal is to preserve the
+streaming-friendly contiguous memory layout required by LPDDR-class devices,
+while avoiding the gross inefficiency of static worst-case pre-allocation.
+ODMA couples three tightly integrated components: a generation-length
+predictor, a dynamic bucket manager, and a large-bucket safety mechanism. The
+end-to-end workflow is shown in Figure 1 . 
+4.1 High-Level Architecture 
+Figure 1 illustrates the overall serving pipeline. At a high level,
+ODMA inserts a memory-aware control path alongside an otherwise standard
+LLM serving stack: 
+1. 
+Request arrival. User prompts arrive at the front-end and are forwarded to the Predictor . 
+2. 
+Prediction and tagging. The Predictor estimates the generation length L ^ \hat{L} for each request and
+attaches a bucket tag encoding the expected KV-cache size (and, when
+available, an uncertainty score). 
+3. 
+Task Pool. Tagged requests are stored in a centralized Task Pool . The pool
+buffers outstanding requests and exposes their bucket tags to the Scheduler. 
+4. 
+Scheduler. The Scheduler selects tasks from the Task Pool and forms inference batches.
+It prefers grouping tasks with compatible bucket tags, which simplifies
+allocation and reduces fragmentation. 
+5. 
+Runtime. Once a batch is formed, the Runtime initiates decoding. Before the first
+token is generated, it requests KV-cache memory for each task from the
+Allocator according to its bucket tag. 
+6. 
+Allocator and Memory Pool. The Allocator manages a global Memory Pool of device-memory blocks.
+For each request, it chooses a block with the appropriate bucket size from
+the pool on a target accelerator, ensuring a contiguous layout in physical
+memory. During decoding, the Runtime performs attention over these contiguous
+KV blocks, which translates into streaming-friendly accesses on LPDDR. 
+7. 
+Completion and feedback. After the response is produced, the Runtime returns the KV block to the pool.
+The realized generation length is logged and fed back into an online
+histogram, which is used by the dynamic bucket manager to periodically
+refresh bucket boundaries. 
+Across multiple devices, a Cluster Manager inside the Allocator
+assigns batches to accelerator instances (e.g., multiple MLU/NPU cards) and
+coordinates their per-device Memory Pools. Each device maintains its own pool
+of blocks organized by bucket size (e.g., min/mid/max blocks), while
+the Cluster Manager ensures that load and memory pressure stay balanced. 
+This architecture cleanly separates concerns:
+the Predictor estimates per-request demand, the Task Pool and Scheduler shape
+workload mix and batch composition, and the Allocator enforces
+RACM-aware contiguous memory allocation across devices. 
+Figure 1: ODMA overview. User prompts are annotated by the Predictor and
+inserted into a Task Pool. The Scheduler groups tagged tasks into batches and
+sends them to the Runtime, which interacts with the Allocator. The Allocator
+(with Cluster Manager and per-device Memory Pools) allocates bucket-tagged
+contiguous blocks on LPDDR-class accelerators. 
+4.2 Generation-Length Predictor 
+The ODMA Predictor follows the spirit of S3 [ 5 ] but is integrated more
+tightly with the underlying memory system. For each request, the Predictor
+ingests: 
+• 
+tokenized prompt features (length, positional statistics, etc.), 
+• 
+lightweight metadata (request type, temperature, system prompt ID), 
+• 
+optional contextual signals (e.g., conversation depth). 
+These features are encoded by a compact Transformer or similar encoder, and the
+head network produces: 
+1. 
+a point estimate L ^ \hat{L} of the generation length, and 
+2. 
+an uncertainty score u u (e.g., derived from a softmax over coarse
+length buckets or from the variance of an ensemble). 
+The value L ^ \hat{L} is used to select a bucket, while u u determines whether
+the request should be treated as “risky” and routed directly to the large
+bucket (see Section 4.4 ). Because predictor computation is
+performed once per request and amortized over potentially hundreds of decode
+steps, even a moderately sized model adds negligible overhead compared with
+LLM inference. 
+Predictor training uses offline traces (e.g., Alpaca [ 10 ] , Google-NQ [ 18 ] , and internal
+service logs). During deployment, fine-grained logging of realized lengths
+enables periodic re-training or lightweight online adaptation, which helps
+track distribution shifts common in production services. 
+Figure 2: Predictor pipeline. Prompt features and metadata are fed into a
+lightweight encoder to produce a length estimate L ^ \hat{L} and uncertainty u u . These outputs determine the bucket tag attached to each request. 
+4.3 Dynamic Bucket Manager 
+Static bucket boundaries, as used in S3 [ 5 ] , implicitly assume a fixed generation-length
+distribution. Real-world traffic, however, is non-stationary: peaks in prompt
+length, changes in application mix, and new product features all shift the
+distribution of generation lengths. If bucket boundaries remain static under
+such drift, two problems arise: 
+• 
+Fragmentation. Many requests fall far below the upper bound of
+their bucket, wasting KV-cache memory. 
+• 
+Misprediction amplification. Buckets that no longer match the
+current distribution exacerbate the impact of prediction errors, increasing
+both under- and over-provisioning. 
+ODMA addresses this by maintaining an online histogram of realized lengths
+and periodically recomputing bucket boundaries. Let { L j } \{L_{j}\} be the sequence
+of realized generation lengths over a sliding window. The system maintains
+empirical quantiles Q p 1 , … , Q p B Q_{p_{1}},\dots,Q_{p_{B}} and defines bucket upper bounds: 
+ℬ = { b 1 , … , b B } , b i = Q p i ​ ( L ) . \mathcal{B}=\{b_{1},\dots,b_{B}\},\quad b_{i}=Q_{p_{i}}(L). 
+The quantiles p i p_{i} are chosen to roughly equalize bucket occupancy while
+respecting hardware constraints (e.g., maximum number of buckets, alignment
+requirements). When the window is refreshed, the bucket manager updates ℬ \mathcal{B} ; subsequent allocations use the new boundaries, while existing
+allocations remain unchanged. 
+Given a prediction L ^ \hat{L} and uncertainty-adjusted value L ^ ′ = L ^ ⋅ ( 1 + α ​ u ) \hat{L}^{\prime}=\hat{L}\cdot(1+\alpha u) (with a small inflation factor α \alpha ), the allocator chooses the smallest bucket whose bound b i b_{i} exceeds L ^ ′ \hat{L}^{\prime} . This scheme: 
+• 
+keeps bucket sizes aligned with the live workload, 
+• 
+reduces internal fragmentation compared with static buckets, 
+• 
+preserves contiguous KV-cache layout (only a small number of coarse
+buckets are used, not fine-grained pages), 
+• 
+naturally co-adapts with the Predictor and Scheduler. 
+Because only bucket boundaries are updated, not the physical layout of
+existing blocks, boundary refresh is cheap and does not disrupt in-flight
+requests. 
+4.4 Large-Bucket Safety Strategy 
+Even with accurate prediction and adaptive buckets, heavy-tailed distributions
+produce occasional large generations. On HBM GPUs, paged designs can absorb
+such outliers using many small blocks with low penalty. On RACM accelerators,
+however, frequent random accesses to sparse blocks are expensive. 
+ODMA therefore introduces a large bucket that acts as an insurance
+pool for atypical or high-uncertainty requests. It serves two complementary
+roles: 
+High-uncertainty routing. 
+If the uncertainty score u u exceeds a configurable threshold τ \tau ,
+ODMA directly assigns the request to the large bucket. This avoids repeated
+resizing for requests whose true length is difficult to anticipate. 
+Mid-decode overflow handling. 
+If a request allocated from a regular bucket grows beyond the bucket upper
+bound b i b_{i} during decoding, the Runtime triggers an overflow procedure: 
+1. 
+allocate a larger KV block from the large bucket, 
+2. 
+perform a sequential copy of the existing KV-cache into the new block, 
+3. 
+update internal pointers to reference the new block, 
+4. 
+return the old block to the regular bucket pool. 
+Because KV-cache accesses are sequential, the copy itself is bandwidth-efficient
+on LPDDR. Moreover, overflows are rare in practice due to the combination of
+prediction, inflation by u u , and quantile-based bucket design. The large
+bucket thus enables narrower regular buckets (and higher memory utilization)
+without sacrificing robustness. 
+4.5 Allocator and Runtime Integration 
+The Allocator is implemented as a thin layer between the Runtime and the
+underlying device memory. It exposes two main APIs: 
+• 
+reserve(request_id, batch_id) :
+called when a request is admitted into a batch. It runs the Predictor (if
+not already run), consults the current bucket boundaries, and returns a
+pointer to a contiguous KV-cache region of the appropriate size. 
+• 
+release(request_id) :
+called when the request finishes decoding. It returns the block to the free
+list of its bucket and records the realized generation length for histogram
+updates. 
+The global Memory Pool on each accelerator is partitioned into
+bucket-specific free lists. To match typical RACM hardware, block sizes are
+aligned to a small number of granularities (e.g., min , mid , max blocks), similar to the illustrative layout in Figure 1 .
+This keeps allocator metadata compact and lookups fast. 
+In multi-accelerator deployments, the Cluster Manager: 
+• 
+tracks free capacity and bucket occupancy on each device, 
+• 
+assigns incoming batches to devices to balance both compute and memory, 
+• 
+keeps the logical bucket partitioning synchronized across devices so
+that scheduling decisions remain stable. 
+A background maintenance thread periodically: 
+• 
+aggregates recent length samples into histograms, 
+• 
+recomputes bucket boundaries, 
+• 
+updates allocator configuration for future allocations. 
+All of these operations are off the critical path of token generation.
+Attention kernels and model implementations remain unchanged; ODMA interposes only at allocation sites, making it straightforward to integrate
+into vLLM-like frameworks and other production inference stacks. 
+5 Implementation 
+5.1 Hardware and Software Stack 
+We deploy ODMA on a node with four Cambricon MLU370-X4 accelerators; each card uses LPDDR5 with 24 GB device memory and 307.2 GB/s bandwidth [ 6 ] .
+All experiments serve DeepSeek-R1-Distill-Qwen-7B (a modern 7B-class model).
+The runtime extends Cambricon-vLLM in the spirit of GPU-oriented engines (vLLM, DistServe) [ 14 , 32 ] : we integrate the predictor, dynamic buckets, and large-bucket allocator behind a vLLM-compatible API. 
+5.2 Predictor Instantiation 
+We instantiate a DistilBERT-scale encoder (66M parameters) with a regression head for L ^ \hat{L} and a classification head for coarse buckets (to gauge uncertainty), following S3’s predictor sizes [ 5 ] .
+Inputs include tokenized prompts and lightweight request metadata.
+Inference latency is on the order of milliseconds and memory footprint ∼ \sim 300 MB, modest relative to LLM decoding. 
+5.3 Allocator Integration 
+The allocator wraps KV/activation allocation calls: reserve(request_id) runs the predictor, picks a bucket from current boundaries, and returns a block from that bucket’s pool; release returns it upon completion.
+A background thread consumes instrumentation logs to update histograms and periodically re-derive boundaries (affecting only future allocations).
+Large-bucket migration is allocate-and-copy; in practice the large bucket’s occupancy is low, trading small overhead for robustness. 
+6 Evaluation 
+We evaluate ODMA on Alpaca and Google-NQ [ 10 , 18 ] using the hardware and software stack described in Section 5 . We report (i) length-prediction accuracy, comparing ODMA against the S3 predictor [ 5 ] , and (ii) end-to-end throughput and device-memory utilization, comparing ODMA against a static worst-case pre-allocation baseline implemented in Cambricon-vLLM 0.6.2. Unless otherwise stated, all methods serve DeepSeek-R1-Distill-Qwen-7B with identical model weights and decoding parameters. 
+6.1 Prediction Accuracy 
+Figure 3 shows that ODMA improves length-prediction accuracy over S3 by re-learning boundaries and tracking distribution drift.
+On Alpaca, accuracy rises from 98.60% (S3, DistilBERT baseline in [ 5 ] ) to 99.55%; on Google-NQ, from 82.68% to 93.36%.
+These gains enable tighter bucket sizing in our deployment without incurring frequent overflows. 
+Figure 3: Prediction accuracy: ODMA vs. S3 [ 5 ] .
+Left: Alpaca [ 10 ] ; Right: Google-NQ [ 18 ] . 
+6.2 Throughput and Utilization 
+Figure 4 reports end-to-end throughput relative to the static pre-allocation baseline.
+On the MLU370 node, ODMA improves RPS by 29% and TPS by 27% by reducing internal fragmentation and admitting more concurrent requests under the same device-memory budget. 
+Figure 4: Throughput improvement of ODMA over a static pre-allocation baseline (Cambricon-vLLM). Left: RPS; Right: TPS. 
+Figure 5 shows device-memory utilization under the same workload configuration.
+On Alpaca, utilization rises from 55.05% to 72.45%; on Google-NQ, from 42.54% to 61.79%.
+These improvements reflect tighter, contiguous reservations plus large-bucket robustness, and are consistent with prior observations that better KV-cache utilization tends to correlate with higher throughput in LLM serving systems [ 5 , 14 ] . 
+Figure 5: Device-memory utilization with ODMA. Left: Alpaca; Right: Google-NQ. 
+7 Discussion and Limitations 
+Workload dependence. 
+ODMA adapts boundaries from observed lengths; cold starts or domain shifts may temporarily reduce utilization.
+Seeding with offline traces and conservative initial buckets mitigates this, similar to adaptive scheduling strategies discussed in recent surveys [ 12 , 17 ] . 
+Applicability. 
+ODMA targets RACM memory where random access is materially slower than streaming (e.g., LPDDR5-based accelerators such as Cambricon MLU370 [ 6 , 2 ] ).
+On HBM systems, paged designs [ 14 ] or hybrid approaches (e.g., decoupling prefill/decode [ 30 , 31 , 32 ] ) may be preferable; integrating ODMA with such engines is future work. 
+8 Related Work 
+LLMs and foundation models. We build on large-scale pretraining and Transformer-based foundation models [ 1 , 13 , 15 , 24 , 25 ] , spanning assistants [ 3 ] , code understanding [ 8 ] , and instruction-following models [ 10 ] . 
+LLM inference/serving. S3 introduces length-aware scheduling with prediction and supervision [ 5 ] .
+Sarathi/Sarathi-Serve, FastServe, fairness-aware scheduling (VTC), and distributed/disaggregated engines (Splitwise, TetriInfer, DistServe, ExeGPT, Llumnix, SpotServe, Infinite-LLM, LoongServe) explore batching, chunked prefill, disaggregation, live migration, and long-context support [ 19 , 30 , 32 , 35 , 36 , 37 ] .
+PagedAttention/vLLM reduce KV waste via block-level allocation [ 14 ] ; FlashInfer provides high-performance attention kernels [ 7 ] .
+Surveys synthesize efficient LLM inference trends [ 12 , 17 ] . 
+Scheduling/batching/MLaaS. Paella and microsecond-scale preemption consider low-latency multi-tenant GPU scheduling [ 43 , 44 ] ; adaptive batching and cost-aware serving are explored in Batch/MArk [ 45 , 46 ] ; cluster-scale MLaaS studies inform instrumentation and goodput optimization [ 47 ] . 
+Hardware and compilers. Ampere A100 and TPU v4 describe modern accelerator memory systems (HBM) and scaling [ 38 , 41 ] ; TVM Relax targets dynamic-shape compilation [ 42 ] ; CPU inference/quantization offers orthogonal savings [ 39 , 40 ] . 
+9 Conclusion 
+ODMA allocates contiguous KV-cache memory on demand using accurate length prediction, dynamic bucket partitioning, and a large-bucket safety net.
+On LPDDR-based RACM accelerators, this hardware-aware design improves utilization and throughput without kernel changes.
+Our Cambricon-vLLM-compatible prototype on MLU370 demonstrates that simple, predictor-driven allocation is an effective complement to length-aware schedulers [ 5 , 19 ] and paged KV managers on HBM hardware [ 14 , 27 ] . 
+Acknowledgments 
+We thank the Cambricon inference team for access to traces and feedback.
+We also thank the authors of S3, PagedAttention, and related systems for public artifacts and analyses that informed our design [ 5 , 14 , 19 , 32 ] . 
+References 
+[1] T. B. Brown, B. Mann, N. Ryder, et al. Language Models are Few-Shot Learners. In Advances in Neural Information Processing Systems , 2020, pp. 1877–1901. [2] L. Steiner, M. Jung, M. Huonker, and N. Wehn. Unveiling the Real Performance of LPDDR5 Memories. arXiv:2209.14756 , 2022. [3] X. L. Dong, S. Moon, Y. E. Xu, et al. Towards Next-Generation Intelligent Assistants Leveraging LLM Techniques. In KDD , 2023. [4] R. Pope, S. Douglas, A. Chowdhery, et al. Efficiently Scaling Transformer Inference. In MLSys , 2023. [5] Y. Jin, C.-F. Wu, D. Brooks, et al. S 3 S^{3} : Increasing GPU Utilization During Generative Inference for Higher Throughput. In NeurIPS , 2023. [6] Cambricon. MLU370-X4 Smart Accelerator Card (official product page). https://www.cambricon.com/ , accessed 2025. [7] Z. Ye. FlashInfer. GitHub repository, 2024. [8] Z. Feng, D. Guo, D. Tang, et al. CodeBERT: A Pre-trained Model for Programming and Natural Languages. arXiv:2002.08155 , 2020. [9] P. Liu, W. Yuan, J. Fu, et al. Pre-train, Prompt, and Predict: A Systematic Survey of Prompting Methods in NLP. ACM Computing Surveys , 55(9):1–35, 2023. [10] R. Taori, I. Gulrajani, T. Zhang, et al. Stanford Alpaca: An Instruction-Following LLaMA Model. GitHub repository, 2023. [11] J. Lafferty, A. McCallum, and F. Pereira. Conditional Random Fields: Probabilistic Models for Segmenting and Labeling Sequence Data. In ICML , 2001. [12] Z. Zhou, X. Ning, K. Hong, et al. A Survey on Efficient Inference for Large Language Models. arXiv:2404.14294 , 2024. [13] A. Vaswani et al. Attention is All You Need. In NeurIPS , 2017. [14] W. Kwon, Z. Li, S. Zhuang, et al. Efficient Memory Management for Large Language Model Serving with PagedAttention. In SOSP , 2023. [15] J. Devlin, M.-W. Chang, K. Lee, and K. Toutanova. BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding. arXiv:1810.04805 , 2018. [16] Y. Bengio, A. Courville, and P. Vincent. Representation Learning: A Review and New Perspectives. IEEE TPAMI , 35(8):1798–1828, 2013. [17] X. Miao, G. Oliaro, Z. Zhang, et al. Towards Efficient Generative LLM Serving: A Survey from Algorithms to Systems. arXiv:2312.15234 , 2023. [18] T. Kwiatkowski, J. Palomaki, O. Redfield, et al. Natural Questions: A Benchmark for QA Research. TACL , 2019. [19] A. Agrawal, A. Panwar, J. Mohan, et al. Sarathi: Efficient LLM Inference by Piggybacking Decodes with Chunked Prefills. arXiv:2308.16369 , 2023. [20] A. Agrawal, N. Kedia, A. Panwar, et al. Taming Throughput-Latency Tradeoff in LLM Inference with Sarathi-Serve. arXiv:2403.02310 , 2024. [21] Y. Kim. Convolutional Neural Networks for Sentence Classification. arXiv:1408.5882 , 2014. [22] X. Ma and E. Hovy. End-to-End Sequence Labeling via Bi-directional LSTM-CNNs-CRF. arXiv:1603.01354 , 2016. [23] I. Sutskever, O. Vinyals, and Q. V. Le. Sequence to Sequence Learning with Neural Networks. arXiv:1409.3215 , 2014. [24] A. Radford et al. Improving Language Understanding by Generative Pre-Training. OpenAI technical report, 2018. [25] R. Bommasani, D. A. Hudson, E. Adeli, et al. On the Opportunities and Risks of Foundation Models. arXiv:2108.07258 , 2021. [26] NVIDIA. FasterTransformer: Transformer Related Optimizations. GitHub repository. [27] ModelTC. LightLLM. GitHub repository, 2024. [28] B. Wu, Y. Zhong, Z. Zhang, et al. Fast Distributed Inference Serving for Large Language Models. arXiv:2305.05920 , 2023. [29] Y. Sheng, S. Cao, D. Li, et al. Fairness in Serving Large Language Models. In OSDI , 2024. [30] P. Patel, E. Choukse, C. Zhang, et al. Splitwise: Efficient Generative LLM Inference Using Phase Splitting. In ISCA , 2024. [31] C. Hu, H. Huang, L. Xu, et al. Inference Without Interference: Disaggregate LLM Inference for Mixed Downstream Workloads. arXiv:2401.11181 , 2024. [32] Y. Zhong, S. Liu, J. Chen, et al. DistServe: Disaggregating Prefill and Decoding for Goodput-Optimized LLM Serving. arXiv:2401.09670 , 2024. [33] H. Oh, K. Kim, J. Kim, et al. ExeGPT: Constraint-Aware Resource Scheduling for LLM Inference. In ASPLOS , 2024. [34] B. Sun, Z. Huang, H. Zhao, et al. Llumnix: Dynamic Scheduling for Large Language Model Serving. In OSDI , 2024. [35] X. Miao, C. Shi, J. Duan, et al. SpotServe: Serving Generative LLMs on Preemptible Instances. In ASPLOS , 2024. [36] B. Lin, C. Zhang, T. Peng, et al. Infinite-LLM: Efficient LLM Service for Long Context with DistAttention and Distributed KVCache. arXiv:2401.02669 , 2024. [37] B. Wu, S. Liu, Y. Zhong, et al. LoongServe: Efficiently Serving Long-Context LLMs with Elastic Sequence Parallelism. arXiv:2404.09526 , 2024. [38] NVIDIA. NVIDIA Ampere Architecture In-Depth. Technical Blog, 2020. [39] H. Shen, H. Chang, B. Dong, et al. Efficient LLM Inference on CPUs. arXiv:2311.00502 , 2023. [40] T. Dettmers, R. Svirschevski, V. Egiazarian, et al. SpQR: A Sparse-Quantized Representation for Near-Lossless LLM Weight Compression. In ICLR , 2024. [41] N. Jouppi, G. Kurian, S. Li, et al. TPU v4: An Optically Reconfigurable Supercomputer for ML with Hardware Support for Embeddings. In ISCA , 2023. [42] R. Lai, J. Shao, S. Feng, et al. Relax: Composable Abstractions for End-to-End Dynamic Machine Learning. arXiv:2311.02103 , 2023. [43] K. K. W. Ng, H. M. Demoulin, and V. Liu. Paella: Low-Latency Model Serving with Software-Defined GPU Scheduling. In SOSP , 2023. [44] M. Han, H. Zhang, R. Chen, et al. Microsecond-Scale Preemption for Concurrent GPU-Accelerated DNN Inferences. In OSDI , 2022. [45] A. Ali, R. Pinciroli, F. Yan, et al. Batch: ML Inference Serving on Serverless Platforms with Adaptive Batching. In SC , 2020. [46] C. Zhang, M. Yu, W. Wang, et al. MArk: Cost-Effective, SLO-Aware ML Inference Serving. In USENIX ATC , 2019. [47] Q. Weng, W. Xiao, Y. Yu, et al. MLaaS in the Wild: Workload Analysis and Scheduling in Large Heterogeneous GPU Clusters. In NSDI , 2022. Experimental support, please view the build logs for errors. Generated by L A T E xml . 
+Instructions for reporting errors 
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+      support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+      methods listed below: 
+Click the "Report Issue" ( ) button, located in the page header. 
+Tip: You can select the relevant text first, to include it in your report. 
+Our team has already identified the following issues . We appreciate your time reviewing and reporting rendering errors we
+      may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+      should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+      all. 
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion , and welcome developer contributions . 
+We gratefully acknowledge support from our major funders , member institutions , ,
+        and all contributors. About · Help · Contact · Subscribe · Copyright · Privacy · Accessibility · Operational Status (opens in new tab) 

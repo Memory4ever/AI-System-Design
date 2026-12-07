@@ -1,0 +1,3022 @@
+OPTIMA: Optimal One-Shot Pruning for LLMs via Quadratic Programming Reconstruction
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Preliminaries
+3 OPTIMA: Optimal weight updates via quadratic programming
+3.1 Reformulation as a quadratic program with linear constraints
+3.2 Reformulation as an unconstrained quadratic program
+3.3 Solving the quadratic programs
+3.4 Efficient implementation
+4 Experiments
+Model quality.
+5 Conclusion
+References
+A Extended Evaluation on the Qwen-2.5 Model Family
+A.1 Unstructured Sparsity (50% and 60%)
+A.2 Semi-Structured Sparsity (2:4)
+B Comparison with alternative optimizers
+C Related work
+D Implementation details and hyperparameters
+E Calibration dataset size sensitivity
+F Language model usage in paper
+G Reproducibility statement
+License: CC BY 4.0
+arXiv:2512.13886v1 [cs.LG] 15 Dec 2025
+OPTIMA: Optimal One-Shot Pruning for LLMs via Quadratic Programming ReconstructionThanks: Amir Yazdanbakhsh contributed to this paper in an advisory capacity.
+Mohammad Mozaffari*
+Affiliation: , Maryam Mehri Dehnavi, Amir Yazdanbakhsh
+Affiliation: University of Toronto
+Email: mmozaffari@cs.toronto.edu
+Samuel Kushnir
+††thanks: Equal contribution
+Email: mmehride@cs.toronto.edu
+Affiliation:
+Affiliation: Google DeepMind
+Email: samuelkushnir@google.com
+Email: ayazdan@google.com
+Abstract
+Post-training model pruning is a promising solution, yet it faces a trade-off: simple heuristics that zero weights are fast but degrade accuracy, while principled joint optimization methods recover accuracy but are computationally infeasible at modern scale.
+One-shot methods such as SparseGPT offer a practical trade-off in optimality by applying efficient, approximate heuristic weight updates.
+To close this gap, we introduce OPTIMA, a practical one-shot post-training pruning method that balances accuracy and scalability.
+OPTIMA casts layer-wise weight reconstruction after mask selection as independent, row-wise Quadratic Programs (QPs) that share a common layer Hessian.
+Solving these QPs yields the per-row globally optimal update with respect to the reconstruction objective given the estimated Hessian.
+The shared-Hessian structure makes the problem highly amenable to batching on accelerators.
+We implement an accelerator-friendly QP solver that accumulates one Hessian per layer and solves many small QPs in parallel, enabling one-shot post-training pruning at scale on a single accelerator without fine-tuning.
+OPTIMA integrates with existing mask selectors and consistently improves zero-shot performance across multiple LLM families and sparsity regimes, yielding up to 3.97% absolute accuracy improvement.
+On an NVIDIA H100, OPTIMA prunes a 8B-parameter transformer end-to-end in 40 hours with 60 GB peak memory.
+Together, these results set a new state-of-the-art accuracy-efficiency trade-offs for one-shot post-training pruning.11
+1
+The code and data for OPTIMA is available at https://github.com/paramathic/optima
+1 Introduction
+Large language models (LLMs) deliver unprecedented capabilities across a wide array of natural language tasks (Team et al., 2024a; Comanici et al., 2025; Touvron et al., 2023; Guo et al., 2025).
+However, their rapidly growing parameter counts create severe compute and memory burdens that complicate deployment and inference.
+Post-training one-shot pruning (Hoefler et al., 2021), which removes parameters from a pretrained model with only a small calibration dataset, promises to reduce these costs, yet it faces a fundamental trade-off: very fast, heuristic schemes that simply zero weights (e.g., Wanda (Sun et al., 2023) and ProxSparse (Liu et al., 2025)) are cheap but often incur noticeable accuracy losses, while principled second-order approaches (e.g., Optimal Brain Surgeon (Hassibi et al., 1993)) recover accuracy but are computationally infeasible at modern LLM scales.
+One-shot approximations such as SparseGPT (Frantar and Alistarh, 2023) and related heuristics (Ilin and Richtarik, 2025) try to navigate this middle ground, but they sacrifice reconstruction optimality and therefore leave headroom in accuracy.22
+2
+For a more detailed discussion of the related work, see Appendix C
+In this paper we introduce OPTIMA, a practical one-shot post-training pruning framework that closes much of this gap by combining principled optimality with accelerator-grade efficiency.
+The core idea is a precise reformulation of the layer-wise reconstruction step that follows mask selection.
+That is, after fixing a binary mask for a weight matrix, the reconstruction (least-squares) objective decomposes across rows and each row’s update can be written as a small quadratic program (QP).
+Crucially, every row in the same layer shares the same Hessian matrix H=X⊤​XH=X^{\top}X, while the linear constraints differ only according to which entries the mask removes.
+This shared-Hessian, row-wise QP structure yields two immediate benefits: (1) per-row global optimality for the reconstruction objective (given the estimated Hessian), and (2) uniform problem structure that enables massive batching and parallelism on off-the-shelf ML accelerators (GPUs/TPUs).
+Realizing this formulation in practice requires careful numerical and systems engineering. We adopt a first-order primal–dual QP solver (rAPDHG (Lu and Yang, 2023)) that is well-suited to our constrained problems and whose critical operations reduce to matrix–vector products with the shared Hessian.
+This makes the inner loops extremely efficient on accelerators.
+We further avoid explicit dense equality matrices by enforcing fixed entries via tight bounds, accumulate layer Hessians incrementally from calibration sequences to save memory, and solve rows in batches so thousands of small QPs are processed in parallel.
+These implementation choices make OPTIMA not only theoretically principled but also practical to run on a single accelerator.
+We evaluate OPTIMA across multiple model families (LLaMA, Gemma, and others) and sparsity regimes (unstructured and 2:4 semi-structured sparsity).
+OPTIMA is modular and plugs into existing mask selectors (e.g., Wanda, SparseGPT, Thanos), consistently improving zero-shot performance.
+Across eight zero-shot downstream benchmarks in Language Model Evaluation Harness, we observe up to 2.53 percentage-point absolute gains on downstream tasks without any post-pruning fine-tuning. In summary, our contributions are:
+•
+We present a row-wise QP reformulation of the post-training reconstruction problem that yields per-row global optimality under a shared-Hessian model and is provably equivalent to the least-squares objective after mask selection (section 3).
+•
+We design and implement an accelerator-friendly QP solver pipeline that accumulates a single Hessian per layer, enforces mask constraints via bounds, batches thousands of row QPs, and leverages rAPDHG/MPAX for efficient execution on GPUs/TPUs (detailed in Algorithm 1).
+•
+We show the modularity of OPTIMA, which can be used as a drop-in weight-update step with common mask selection algorithms (Wanda, SparseGPT, Thanos), consistently improving their accuracy without fine-tuning (section 4).
+•
+We provide extensive empirical evidence and practical measurements. OPTIMA yields substantial average accuracy gains across tasks and model sizes (up to 3.97%), demonstrates robustness at high sparsity (up to 60%), and can prune billion-parameter models on a single H100 in less than 40 hours.
+Figure 1: OPTIMA generates a shared Hessian among the different rows of the pruned weight using a small calibration dataset. Then, the weights in different rows will be updated in parallel using a QP solver and the shared Hessian.
+2 Preliminaries
+Post-training pruning (PTP) compresses pre-trained models without retraining, using a small calibration dataset to produce a sparse model that preserves performance.
+To make PTP tractable, the problem is decomposed into independent layer-wise subproblems. For layer ll, the goal is to find a binary sparsity mask 𝐌l\mathbf{M}_{l} and updated weights 𝐖^l\hat{\mathbf{W}}_{l} that minimize the output reconstruction error given original weights 𝐖l\mathbf{W}_{l} and input activations 𝐗l\mathbf{X}_{l}. This task can be formulated as in Equation 1, where ⊙\odot denotes the Hadamard product, and 𝐌l\mathbf{M}_{l} is a binary tensor of the same shape as 𝐖l\mathbf{W}_{l} with 0s for pruned weights and 1s for retained ones. Equation 1 is solved sequentially across layers, with 𝐗l\mathbf{X}_{l} as the pruned output from layer l−1l-1. Finding the optimal 𝐌l\mathbf{M}_{l} is NP-hard, motivating heuristics.
+argmin𝐌l,𝐖^l​‖𝐗l​𝐖l−𝐗l​(𝐌l⊙𝐖^l)‖F2\underset{\mathbf{M}_{l},\hat{\mathbf{W}}_{l}}{\text{argmin}}\|\mathbf{X}_{l}\mathbf{W}_{l}-\mathbf{X}_{l}(\mathbf{M}_{l}\odot\hat{\mathbf{W}}_{l})\|_{F}^{2}
+(1)
+A common heuristic decouples mask selection from weight updates. After selecting 𝐌l\mathbf{M}_{l} (e.g., by magnitude), the problem simplifies to Equation 2, which is a convex least-squares problem, but solving it directly is computationally expensive for large LLM weights.
+min𝐖^l⁡‖𝐗l​𝐖l−𝐗l​(𝐌l⊙𝐖^l)‖F2\min_{\hat{\mathbf{W}}_{l}}\|\mathbf{X}_{l}\mathbf{W}_{l}-\mathbf{X}_{l}(\mathbf{M}_{l}\odot\hat{\mathbf{W}}_{l})\|_{F}^{2}
+(2)
+Consequently, many methods employ strategies to circumvent the expensive weight update step. For example, Wanda Sun et al. (2023)
+avoids weight updates altogether, simply setting the selected weights to zero. However, other methods such as SparseGPT Frantar and Alistarh (2023) and Thanos (Ilin and Richtarik, 2025) adopt a compromise, performing a more complex update but only on a small subset of the weights. These heuristics trade off optimality for computational feasibility.
+3 OPTIMA: Optimal weight updates via quadratic programming
+To overcome the challenges of weight update in LLM pruning, we propose OPTIMA, a novel approach that enables the efficient and optimal update of all remaining weights once the pruning mask 𝐌l\mathbf{M}_{l} has been chosen.
+We achieve this by reformulating the least-squares problem as a set of independent Quadratic Programs (QPs) that can be solved in parallel on hardware accelerators like GPUs or TPUs using iterative methods. Specifically, we derive both a linearly constrained QP formulation and an equivalent unconstrained formulation. While the unconstrained form can be useful for optimizers restricted to such problems or in cases where it can be solved more efficiently, our implementation focuses on the constrained QP formulation, which is more amenable to GPU/TPU acceleration.
+3.1 Reformulation as a quadratic program with linear constraints
+As discussed in section 2, our goal is to minimize the problem defined in Equation 2. The Frobenius norm objective function in Equation 2 is separable by the columns of the weight matrix.33
+3
+Once the mask has been chosen, the weight reconstruction is separable for each column. We can therefore solve the optimization problem for each column independently.
+Let 𝐰j\mathbf{w}_{j} be the jj-th column of the original weight matrix 𝐖l\mathbf{W}_{l}, and let 𝐰^j\hat{\mathbf{w}}_{j} be the corresponding column in the updated matrix 𝐖^l\hat{\mathbf{W}}_{l}. The mask for this column is 𝐦j\mathbf{m}_{j}. The optimization for this single column can be formulated as in Equation 3.
+min𝐰^j⁡‖𝐗l​𝐰j−𝐗l​(𝐦j⊙𝐰^j)‖22\min_{\hat{\mathbf{w}}_{j}}\|\mathbf{X}_{l}\mathbf{w}_{j}-\mathbf{X}_{l}(\mathbf{m}_{j}\odot\hat{\mathbf{w}}_{j})\|_{2}^{2}
+(3)
+By defining the change in the weight column as Δ​𝐰j=(𝐦j⊙𝐰^j)−𝐰j\Delta\mathbf{w}_{j}=(\mathbf{m}_{j}\odot\hat{\mathbf{w}}_{j})-\mathbf{w}_{j}, the objective can then be rewritten in terms of this change as in Equation 4 in standard quadratic form.
+minΔ​𝐰j⁡‖−𝐗l​Δ​𝐰j‖22=minΔ​𝐰j⁡Δ​𝐰jT​(𝐗lT​𝐗l)​Δ​𝐰j\min_{\Delta\mathbf{w}_{j}}\|-\mathbf{X}_{l}\Delta\mathbf{w}_{j}\|_{2}^{2}=\min_{\Delta\mathbf{w}_{j}}\Delta\mathbf{w}_{j}^{T}(\mathbf{X}_{l}^{T}\mathbf{X}_{l})\Delta\mathbf{w}_{j}
+(4)
+The constraints on Δ​𝐰j\Delta\mathbf{w}_{j} in Equation 4 are determined by the mask 𝐦j\mathbf{m}_{j}. Let 𝒮j\mathcal{S}_{j} be the set of indices where the mask is zero (i.e., weights to be pruned). For each index i∈𝒮ji\in\mathcal{S}_{j}, the corresponding entry in the updated weight vector, (𝐰^j)i(\hat{\mathbf{w}}_{j})_{i}, must be zero. This imposes a linear constraint on the change vector, as shown in Equation 5.
+(𝐦j⊙𝐰^j)i=0⟹(Δ​𝐰j)i=−(𝐰j)i∀i∈𝒮j(\mathbf{m}_{j}\odot\hat{\mathbf{w}}_{j})_{i}=0\implies(\Delta\mathbf{w}_{j})_{i}=-(\mathbf{w}_{j})_{i}\quad\forall i\in\mathcal{S}_{j}
+(5)
+The entries of Δ​𝐰j\Delta\mathbf{w}_{j} for the unpruned weights (where mi​j=1m_{ij}=1) remain as free variables to be optimized.
+For each column jj of the weight matrix, we have a QP of the form represented in Equation 6, where 𝐇=𝐗lT​𝐗l\mathbf{H}=\mathbf{X}_{l}^{T}\mathbf{X}_{l} is the Hessian matrix, which is positive semi-definite and shared across all column-wise problems. The fact that the Hessian is shared among all columns, and only the constraints change, makes it very easy to parallelize on accelerators such as GPUs and TPUs.
+minimizeΔ​𝐰j\displaystyle\underset{\Delta\mathbf{w}_{j}}{\text{minimize}}
+Δ​𝐰jT​𝐇​Δ​𝐰j\displaystyle\Delta\mathbf{w}_{j}^{T}\mathbf{H}\Delta\mathbf{w}_{j}
+(6)
+subject to\displaystyle\text{subject to}
+(Δ​𝐰j)i=−(𝐰j)i,∀i∈𝒮j\displaystyle(\Delta\mathbf{w}_{j})_{i}=-(\mathbf{w}_{j})_{i},\;\forall i\in\mathcal{S}_{j}
+3.2 Reformulation as an unconstrained quadratic program
+As an alternative to the constrained formulation in Equation 6, we can reformulate each column-wise problem as an unconstrained quadratic program. This can be useful in settings where solvers are optimized for unconstrained problems or when eliminating constraints enables more efficient optimization. Although our implementation adopts the constrained approach for reasons discussed below, we include the unconstrained version for completeness.
+The key idea is to eliminate the equality constraints in Equation 5 by substituting them directly into the objective. For a given column jj, define ℐj\mathcal{I}_{j} as the set of indices where the mask is one (i.e., unpruned weights), and let 𝒮j\mathcal{S}_{j} denote the complement set (i.e., pruned weights, where the mask is zero).
+We reorder the entries of the change vector Δ​𝐰j\Delta\mathbf{w}_{j} and the shared Hessian matrix 𝐇=𝐗lT​𝐗l\mathbf{H}=\mathbf{X}_{l}^{T}\mathbf{X}_{l} based on this partitioning, as shown in Equation 7.
+Δ​𝐰j=[Δ​𝐰ℐjΔ​𝐰𝒮j],𝐇=[𝐇ℐj​ℐj𝐇ℐj​𝒮j𝐇𝒮j​ℐj𝐇𝒮j​𝒮j]\Delta\mathbf{w}_{j}=\begin{bmatrix}\Delta\mathbf{w}_{\mathcal{I}_{j}}\\
+\Delta\mathbf{w}_{\mathcal{S}_{j}}\end{bmatrix},\quad\mathbf{H}=\begin{bmatrix}\mathbf{H}_{\mathcal{I}_{j}\mathcal{I}_{j}}&\mathbf{H}_{\mathcal{I}_{j}\mathcal{S}_{j}}\\
+\mathbf{H}_{\mathcal{S}_{j}\mathcal{I}_{j}}&\mathbf{H}_{\mathcal{S}_{j}\mathcal{S}_{j}}\end{bmatrix}
+(7)
+As established in Equation 5, the entries of Δ​𝐰j\Delta\mathbf{w}_{j} corresponding to 𝒮j\mathcal{S}_{j} are fixed: (Δ​𝐰j)i=−(𝐰j)i(\Delta\mathbf{w}_{j})_{i}=-(\mathbf{w}_{j})_{i} for all i∈𝒮ji\in\mathcal{S}_{j}. Substituting these fixed values into the quadratic objective yields the expanded form in Equation 8.
+Δ​𝐰jT​𝐇​Δ​𝐰j\displaystyle\Delta\mathbf{w}_{j}^{T}\mathbf{H}\Delta\mathbf{w}_{j}
+=Δ​𝐰ℐjT​𝐇ℐj​ℐj​Δ​𝐰ℐj+2​Δ​𝐰ℐjT​𝐇ℐj​𝒮j​Δ​𝐰𝒮j+Δ​𝐰𝒮jT​𝐇𝒮j​𝒮j​Δ​𝐰𝒮j\displaystyle=\Delta\mathbf{w}_{\mathcal{I}_{j}}^{T}\mathbf{H}_{\mathcal{I}_{j}\mathcal{I}_{j}}\Delta\mathbf{w}_{\mathcal{I}_{j}}+2\Delta\mathbf{w}_{\mathcal{I}_{j}}^{T}\mathbf{H}_{\mathcal{I}_{j}\mathcal{S}_{j}}\Delta\mathbf{w}_{\mathcal{S}_{j}}+\Delta\mathbf{w}_{\mathcal{S}_{j}}^{T}\mathbf{H}_{\mathcal{S}_{j}\mathcal{S}_{j}}\Delta\mathbf{w}_{\mathcal{S}_{j}}
+(8)
+Since Δ​𝐰𝒮j=−𝐰𝒮j\Delta\mathbf{w}_{\mathcal{S}_{j}}=-\mathbf{w}_{\mathcal{S}_{j}}, we substitute this to obtain the unconstrained objective in Equation 9.
+minΔ​𝐰ℐj⁡(Δ​𝐰ℐjT​𝐇ℐj​ℐj​Δ​𝐰ℐj−2​Δ​𝐰ℐjT​𝐇ℐj​𝒮j​𝐰𝒮j+𝐰𝒮jT​𝐇𝒮j​𝒮j​𝐰𝒮j)\min_{\Delta\mathbf{w}_{\mathcal{I}_{j}}}\left(\Delta\mathbf{w}_{\mathcal{I}_{j}}^{T}\mathbf{H}_{\mathcal{I}_{j}\mathcal{I}_{j}}\Delta\mathbf{w}_{\mathcal{I}_{j}}-2\Delta\mathbf{w}_{\mathcal{I}_{j}}^{T}\mathbf{H}_{\mathcal{I}_{j}\mathcal{S}_{j}}\mathbf{w}_{\mathcal{S}_{j}}+\mathbf{w}_{\mathcal{S}_{j}}^{T}\mathbf{H}_{\mathcal{S}_{j}\mathcal{S}_{j}}\mathbf{w}_{\mathcal{S}_{j}}\right)
+(9)
+The final term in Equation 9 is constant with respect to the optimization variable Δ​𝐰ℐj\Delta\mathbf{w}_{\mathcal{I}_{j}} and can therefore be omitted. This results in the unconstrained quadratic program in Equation 10.
+minimizeΔ​𝐰ℐjΔ​𝐰ℐjT​𝐐j​Δ​𝐰ℐj+𝐜jT​Δ​𝐰ℐj\underset{\Delta\mathbf{w}_{\mathcal{I}_{j}}}{\text{minimize}}\quad\Delta\mathbf{w}_{\mathcal{I}_{j}}^{T}\mathbf{Q}_{j}\Delta\mathbf{w}_{\mathcal{I}_{j}}+\mathbf{c}_{j}^{T}\Delta\mathbf{w}_{\mathcal{I}_{j}}
+(10)
+where the problem-specific matrix and vector are defined as:
+𝐐j=𝐇ℐj​ℐj,𝐜j=−2​𝐇ℐj​𝒮j​𝐰𝒮j\mathbf{Q}_{j}=\mathbf{H}_{\mathcal{I}_{j}\mathcal{I}_{j}},\quad\mathbf{c}_{j}=-2\mathbf{H}_{\mathcal{I}_{j}\mathcal{S}_{j}}\mathbf{w}_{\mathcal{S}_{j}}
+(11)
+This formulation eliminates the need for explicit constraints, but introduces column-dependent variation in problem dimensions. Specifically, the size of 𝐐j\mathbf{Q}_{j} and 𝐜j\mathbf{c}_{j} varies with the number of unpruned weights in each column. Consequently, the unconstrained QPs have heterogeneous shapes and objectives across columns, making them more difficult to batch and parallelize efficiently on accelerators like GPUs or TPUs. This motivates our choice to adopt the constrained formulation in Equation 6, where the problem structure is uniform and well-suited for high-throughput parallel execution.
+3.3 Solving the quadratic programs
+With the constrained QP formulation established, we now select a solver, whose efficiency is crucial for runtime and scalability on parallel hardware like GPUs and TPUs. Our QP, with its shared Hessian 𝐇\mathbf{H} and simple bounds, suits specialized modern solvers. We adopt the state-of-the-art Restarted Accelerated Primal-Dual Hybrid Gradient (rAPDHG) algorithm (Lu and Yang, 2023), a first-order method effective here for three reasons: (1) its bottleneck—matrix-vector multiplications with 𝐇\mathbf{H} and its transpose—runs efficiently on GPUs/TPUs; (2) it achieves provably optimal linear convergence; and (3) a high-performance, open-source JAX-based implementation is available in MPAX (Lu et al., 2024), designed for GPU/TPU execution. This enables parallel solving of thousands of column-wise QPs, leveraging the shared structure.
+3.4 Efficient implementation
+Naively implementing the optimization problem in Equation 6 is computationally expensive and incurs substantial memory overhead. These costs, however, can be greatly reduced through a series of optimization techniques. In the following, we describe the strategies we employ to solve the QPs efficiently on a single GPU, even for very large LLMs. Additionally, a detailed algorithm of our implementation is provided in Algorithm 1.
+Algorithm 1 Layer-wise Pruning with Batched Row-wise Quadratic Programming
+1
+Input: Pre-trained LLM ℳ\color[rgb]{0.5,0,0.5}\mathcal{M}, calibration data 𝐗\color[rgb]{0.5,0,0.5}\mathbf{X}, pruning masks ℳask\color[rgb]{0.5,0,0.5}\mathcal{M}_{\text{ask}}, QP solver 𝒮\color[rgb]{0.5,0,0.5}\mathcal{S}, batch size B\color[rgb]{0.5,0,0.5}B.
+2
+Output: Pruned and updated LLM ℳ^\color[rgb]{0.5,0,0.5}\hat{\mathcal{M}}, updated masks ℳ^ask\color[rgb]{0.5,0,0.5}\hat{\mathcal{M}}_{\text{ask}}.
+3
+for each layer L\color[rgb]{0.5,0,0.5}L in the LLM ℳ\color[rgb]{0.5,0,0.5}\mathcal{M} do
+4
+Initialize Hessian estimate 𝐇←0\color[rgb]{0.5,0,0.5}\mathbf{H}\leftarrow 0. ⊳\triangleright Initialize covariance matrix
+5
+for each calibration sample x∈𝐗\color[rgb]{0.5,0,0.5}x\in\color[rgb]{0.5,0,0.5}\mathbf{X} do
+6
+y←L⁡(x)\color[rgb]{0.5,0,0.5}y\leftarrow L(\color[rgb]{0.5,0,0.5}x) ⊳\triangleright Forward pass for one sequence
+7
+𝐇←𝐇+yT​y\color[rgb]{0.5,0,0.5}\mathbf{H}\leftarrow\color[rgb]{0.5,0,0.5}\mathbf{H}+\color[rgb]{0.5,0,0.5}y^{T}\color[rgb]{0.5,0,0.5}y ⊳\triangleright Accumulate covariance
+8
+end for
+9
+Store intermediate inputs {𝐗𝐖∣𝐖∈L}\{\color[rgb]{0.5,0,0.5}\mathbf{X}_{\mathbf{W}}\mid\color[rgb]{0.5,0,0.5}\mathbf{W}\in\color[rgb]{0.5,0,0.5}L\} from a forward pass of L⁡(𝐗)\color[rgb]{0.5,0,0.5}L(\color[rgb]{0.5,0,0.5}\mathbf{X}).
+10
+for each weight matrix 𝐖\color[rgb]{0.5,0,0.5}\mathbf{W} in layer L\color[rgb]{0.5,0,0.5}L do
+11
+Retrieve corresponding mask 𝐌∈ℳask\color[rgb]{0.5,0,0.5}\mathbf{M}\in\color[rgb]{0.5,0,0.5}\mathcal{M}_{\text{ask}}.
+12
+Partition the rows of 𝐖\color[rgb]{0.5,0,0.5}\mathbf{W} into batches of size B\color[rgb]{0.5,0,0.5}B.
+13
+for each batch of rows {𝐰j}j=1B\{\color[rgb]{0.5,0,0.5}\mathbf{w}_{j}\}_{j=1}^{B} in parallel do
+14
+for each row 𝐰j\color[rgb]{0.5,0,0.5}\mathbf{w}_{j} in the batch do
+15
+𝒮j←{i∣𝐌j,i=0}\color[rgb]{0.5,0,0.5}\mathcal{S}_{j}\leftarrow\{i\mid\color[rgb]{0.5,0,0.5}\mathbf{M}_{j,i}=0\} ⊳\triangleright Indices of pruned entries
+16
+Define QP:
+minΔ​𝐰j⁡Δ​𝐰jT​𝐇​Δ​𝐰j\displaystyle\min_{\color[rgb]{0.5,0,0.5}\Delta\mathbf{w}_{j}}\color[rgb]{0.5,0,0.5}\Delta\mathbf{w}_{j}^{T}\color[rgb]{0.5,0,0.5}\mathbf{H}\color[rgb]{0.5,0,0.5}\Delta\mathbf{w}_{j}
+(12)
+s.t. ​(Δ​𝐰j)i=−(𝐰j)i,∀i∈𝒮j\displaystyle\text{s.t. }(\color[rgb]{0.5,0,0.5}\Delta\mathbf{w}_{j})_{i}=-(\color[rgb]{0.5,0,0.5}\mathbf{w}_{j})_{i},\;\forall i\in\color[rgb]{0.5,0,0.5}\mathcal{S}_{j}
+17
+end for
+18
+{Δ​𝐰j}j=1B←𝒮⁡(𝐇,{𝐰j}j=1B,{𝒮j}j=1B)\color[rgb]{0.5,0,0.5}\{\Delta\mathbf{w}_{j}\}_{j=1}^{B}\leftarrow\color[rgb]{0.5,0,0.5}\mathcal{S}(\color[rgb]{0.5,0,0.5}\mathbf{H},\{\color[rgb]{0.5,0,0.5}\mathbf{w}_{j}\}_{j=1}^{B},\{\color[rgb]{0.5,0,0.5}\mathcal{S}_{j}\}_{j=1}^{B})
+19
+Update weights: 𝐰j←𝐰j+Δ​𝐰j,∀j\color[rgb]{0.5,0,0.5}\mathbf{w}_{j}\leftarrow\color[rgb]{0.5,0,0.5}\mathbf{w}_{j}+\color[rgb]{0.5,0,0.5}\Delta\mathbf{w}_{j},\quad\forall j
+20
+end for
+21
+end for
+22
+𝐗←L⁡(𝐗)\color[rgb]{0.5,0,0.5}\mathbf{X}\leftarrow\color[rgb]{0.5,0,0.5}L(\color[rgb]{0.5,0,0.5}\mathbf{X}) ⊳\triangleright Update activations for next layer
+23
+end for
+24
+Return: Updated model ℳ^\color[rgb]{0.5,0,0.5}\hat{\mathcal{M}}, updated masks ℳ^ask\color[rgb]{0.5,0,0.5}\hat{\mathcal{M}}_{\text{ask}}.
+Equality constraints. Directly encoding the constraints from Equation 5 into the standard quadratic objective leads to a prohibitively large matrix of equalities, even though these constraints merely fix individual variables to constant values. To avoid constructing such large matrices, we instead enforce the constraints by setting upper and lower bounds on the corresponding variables. In particular, fixing the bounds of (Δ​wj)i(\Delta w_{j})_{i} to −(wj)i-(w_{j})_{i} effectively locks the variable to the desired value, without incurring the overhead of explicit equality matrices.
+Batching QP problems. In memory-limited scenarios, the optimization problems for all columns of the weight matrices may not fit on a single GPU. To address this, we employ a batching strategy that solves a subset of QP problems at a time. This approach reduces memory overhead while still leveraging the efficiency of solving multiple QPs in parallel. As a result, our method enables pruning of large LLMs even on a single GPU.
+Hessian calculation. For each layer, the Hessian matrix can be estimated as the covariance of the dense model’s inputs across multiple sequences. Suppose the output tensor is Y∈ℝb×s×dY\in\mathbb{R}^{b\times s\times d}, where bb is the number of sequences, ss is the sequence length, and dd is the output dimension of the layer. To compute the covariance directly, we would first reshape YY into Y^∈ℝb​s×d\hat{Y}\in\mathbb{R}^{bs\times d}, effectively stacking all tokens from all sequences into a single matrix, and then evaluate Y^T​Y^\hat{Y}^{T}\hat{Y}.
+While this formulation is straightforward, it requires storing the full YY in accelerator memory, which becomes prohibitively expensive for large bb and ss, often causing out-of-memory errors. To make the computation feasible, we observe that the covariance can be accumulated incrementally. Specifically, YY can be decomposed into bb smaller matrices, yi∈ℝs×dy_{i}\in\mathbb{R}^{s\times d}, each corresponding to the output of a single sequence. Instead of materializing Y^\hat{Y}, we compute yiT​yiy_{i}^{T}y_{i} for each sequence separately and sum the results as in H≈∑i=1byiT​yiH\approx\sum_{i=1}^{b}{y_{i}^{T}y_{i}}. This decomposition yields the same result as computing Y^T​Y^\hat{Y}^{T}\hat{Y} directly, but avoids the need to store the entire YY at once, making the approach scalable to very large LLMs.
+4 Experiments
+Model, datasets, and evaluation. We evaluate OPTIMA on LLaMA 3.1, LLaMA 3.2 (Dubey et al., 2024), Gemma 2 (Team et al., 2024b), and Gemma 3 (Team et al., 2025) family of models. Model accuracy is assessed on a range of zero-shot downstream tasks, including MMLU (Hendrycks et al., 2020), Piqa (Bisk et al., 2020), Arc-Easy, Arc-Challenge (Clark et al., 2018), WinoGrande (Sakaguchi et al., 2021), and OpenBookQA (Mihaylov et al., 2018), all of which are commonly used to evaluate LLM compression (Mozaffari et al., 2025a; Sun et al., 2023). For zero-shot evaluations, we utilize the Language Model Evaluation Harness (Gao et al., 2024) framework. In line with prior work (Sun et al., 2023; Frantar and Alistarh, 2023; Mozaffari et al., 2025a), we also report the perplexity of the models on a language modeling task on the WikiText2 (Merity et al., 2016) dataset.
+Figure 2: Relative error reduction on OPTIMA in comparison to Wanda, SparseGPT, and Thanos for LLaMA-3.2 1B.
+Baselines. We compare OPTIMA against state-of-the-art one-shot pruning methods, including Wanda (Sun et al., 2023), SparseGPT (Frantar and Alistarh, 2023), Thanos (Ilin and Richtarik, 2025), and ProxSparse (Liu et al., 2025) and show how OPTIMA can improve the performance of all these pruning methods across different models and datasets.
+Additional details about the hyperparameters used in OPTIMA is provided in Appendix D, and the sensitivity of OPTIMA to the calibration dataset size can be found in Appendix E. In terms of memory reductions and speedup, our method is guaranteed to achieve the same performance as other pruning methods such as Wanda and SparseGPT, since the sparsity pattern in these methods stays intact.
+Model quality.
+We evaluate the accuracy of OPTIMA and other state-of-the-art pruning methods across 2:4 and unstructured sparsity benchmarks. Wanda is a mask selection algorithm, that does not provide any weight update mechanism for the weights. SparseGPT and Thanos, on the other hand, update the weight values in addition to searching for the best mask. We couple OPTIMA weight update with the masks generated using each of these methods and compare the resulting performance of the models.
+Table 1summarizes the the performance metrics for Wanda, SparseGPT, and Thanos with and without the OPTIMA update mechanism for 50% unstructured sparsity. It can be seen that models pruned with OPTIMA weight update scheme consistently outperform the methods using weight update methods, providing up to 1.80% average accuracy improvement across six downstream tasks (Gemma-3-1B).
+Model
+Mask
+Selection
+Weight
+Update
+Perplexity
+Metrics (%)
+MMLU
+PIQA
+Arc-E
+Arc-C
+Wino
+OpenQA
+Average
+LLaMA
+3.1 8B
+Dense
+-
+5.84
+63.57
+80.09
+81.44
+51.37
+73.48
+33.40
+63.89
+Wanda
+–
+9.64
+47.79
+75.68
+72.56
+40.70
+70.09
+27.40
+55.70
+Wanda
+OPTIMA
+9.37
+48.85
+76.71
+73.82
+42.32
+70.32
+28.20
+56.70
+SparseGPT
+SparseGPT
+9.30
+51.32
+76.19
+73.02
+41.27
+70.88
+29.40
+57.01
+SparseGPT
+OPTIMA
+9.33
+49.31
+76.61
+74.28
+42.83
+70.88
+28.20
+57.02
+Thanos
+Thanos
+9.27
+50.36
+77.04
+74.92
+42.58
+70.96
+30.00
+57.64
+Thanos
+OPTIMA
+9.35
+50.17
+76.50
+74.16
+41.89
+70.24
+28.40
+56.89
+LLaMA
+3.2 1B
+Dense
+–
+9.75
+36.92
+74.27
+65.53
+31.31
+60.30
+26.20
+49.09
+Wanda
+–
+23.51
+26.35
+65.18
+52.10
+23.81
+54.62
+18.00
+40.01
+Wanda
+OPTIMA
+18.84
+27.69
+67.08
+52.61
+24.74
+55.64
+20.20
+41.33
+SparseGPT
+SparseGPT
+18.84
+25.71
+67.85
+54.29
+26.54
+57.70
+22.00
+42.35
+SparseGPT
+OPTIMA
+18.09
+26.95
+68.01
+54.59
+25.85
+56.91
+24.00
+42.72
+Thanos
+Thanos
+19.70
+25.37
+67.63
+52.99
+27.13
+54.38
+22.20
+41.62
+Thanos
+OPTIMA
+18.77
+25.99
+68.23
+53.49
+26.45
+55.88
+21.60
+41.94
+LLaMA
+3.2 3B
+Dense
+–
+7.81
+54.13
+76.55
+74.28
+42.75
+69.38
+30.60
+57.95
+Wanda
+–
+12.92
+40.79
+72.03
+65.45
+32.34
+63.69
+25.40
+49.95
+Wanda
+OPTIMA
+12.24
+43.11
+72.47
+66.50
+33.53
+66.38
+26.20
+51.37
+SparseGPT
+SparseGPT
+12.32
+37.96
+73.45
+65.19
+33.02
+66.38
+25.20
+50.20
+SparseGPT
+OPTIMA
+12.43
+40.54
+73.45
+66.37
+35.07
+66.69
+26.20
+51.39
+Thanos
+Thanos
+12.26
+40.11
+72.80
+64.77
+32.85
+67.72
+26.60
+50.81
+Thanos
+OPTIMA
+12.40
+41.51
+73.23
+65.07
+34.39
+67.25
+27.00
+51.41
+Gemma
+3 1B
+Dense
+–
+14.17
+24.95
+74.81
+71.93
+35.41
+58.72
+28.80
+49.10
+Wanda
+–
+32.96
+22.97
+67.19
+61.03
+26.37
+55.72
+20.00
+42.21
+Wanda
+OPTIMA
+28.90
+23.96
+69.48
+62.84
+28.58
+56.83
+22.40
+44.01
+SparseGPT
+SparseGPT
+28.34
+24.85
+68.88
+60.94
+26.62
+55.49
+21.40
+43.03
+SparseGPT
+OPTIMA
+27.35
+25.73
+69.75
+60.90
+27.82
+56.35
+22.00
+43.76
+Thanos
+Thanos
+28.65
+23.09
+69.75
+62.16
+27.99
+56.51
+23.80
+43.88
+Thanos
+OPTIMA
+28.14
+24.70
+69.64
+63.43
+27.39
+55.96
+23.20
+44.05
+Gemma
+2 2B
+Dense
+–
+68.69
+49.33
+78.24
+80.22
+46.93
+68.82
+31.40
+59.16
+Wanda
+–
+327.45
+34.17
+74.16
+69.78
+34.30
+62.83
+26.40
+50.27
+Wanda
+OPTIMA
+215.63
+34.86
+73.99
+71.38
+32.59
+61.96
+25.80
+50.10
+SparseGPT
+SparseGPT
+234.68
+35.59
+73.61
+69.99
+34.22
+65.82
+28.20
+51.24
+SparseGPT
+OPTIMA
+241.09
+37.59
+73.83
+70.62
+35.07
+64.72
+27.80
+51.60
+Thanos
+Thanos
+276.97
+30.62
+73.18
+67.72
+33.62
+63.22
+26.80
+49.19
+Thanos
+OPTIMA
+250.15
+32.72
+73.72
+68.81
+34.13
+63.85
+26.40
+49.94
+Table 1: Model perplexity on WikiText2 and accuracy on zero-shot downstream tasks for 50% unstructured sparsity. OPTIMA consistently improves the accuracy of the models across different tasks.
+Table 2presents the results of pruning transformer models using 2:4 semi-structured sparsity. In these experiments, we applied pruning exclusively to the weight matrices in the multilayer perceptron (MLP) components, leaving the self-attention layers dense. This approach yielded sparse models with an overall sparsity of 38% to 41%. We adopted this selective pruning strategy to maintain model accuracy above a practical threshold, as 2:4 sparsity significantly impacts performance, potentially rendering fully sparse models ineffective. Our results demonstrate that our proposed OPTIMA update mechanism consistently outperforms other methods under 2:4 sparsity, achieving superior accuracy.
+Model
+Mask
+Selection
+Weight
+Update
+Perplexity
+Metrics (%)
+MMLU
+PIQA
+Arc-E
+Arc-C
+Wino
+OpenQA
+Average
+LLaMA
+3.1 8B
+Dense
+–
+5.84
+63.57
+80.09
+81.44
+51.37
+73.48
+33.40
+63.89
+Wanda
+–
+13.54
+43.42
+73.18
+69.23
+35.32
+67.32
+25.80
+52.38
+Wanda
+OPTIMA
+12.58
+45.45
+73.39
+69.57
+36.18
+68.90
+25.20
+53.12
+SparseGPT
+SparseGPT
+12.37
+45.62
+73.83
+69.15
+35.84
+69.22
+25.60
+53.21
+SparseGPT
+OPTIMA
+12.54
+46.04
+73.72
+69.95
+36.77
+69.61
+27.00
+53.85
+Thanos
+Thanos
+12.66
+44.39
+73.94
+69.57
+36.18
+68.90
+25.20
+53.03
+Thanos
+OPTIMA
+12.80
+44.41
+74.05
+69.95
+36.43
+68.59
+25.60
+53.17
+LLaMA
+3.2 1B
+Dense
+–
+9.75
+36.92
+74.27
+65.53
+31.31
+60.30
+26.20
+49.09
+Wanda
+–
+30.43
+23.32
+63.55
+47.56
+23.63
+55.25
+15.00
+38.05
+Wanda
+OPTIMA
+48.23
+24.80
+66.10
+58.04
+23.55
+55.25
+19.80
+41.26
+SparseGPT
+SparseGPT
+21.98
+23.05
+65.45
+52.15
+25.17
+57.62
+17.60
+40.17
+SparseGPT
+OPTIMA
+21.40
+23.40
+65.72
+52.78
+25.51
+57.06
+18.60
+40.51
+Thanos
+Thanos
+22.80
+24.09
+65.67
+51.68
+25.00
+52.96
+17.60
+39.50
+Thanos
+OPTIMA
+22.26
+23.41
+65.34
+52.22
+23.72
+55.96
+16.80
+39.58
+ProxSparse
+–
+41.95
+23.64
+61.21
+42.38
+22.53
+53.67
+16.00
+36.57
+ProxSparse
+OPTIMA
+28.53
+23.07
+63.38
+47.90
+22.53
+54.78
+16.40
+38.01
+LLaMA
+3.2 3B
+Dense
+–
+7.81
+54.13
+76.55
+74.28
+42.75
+69.38
+30.60
+57.95
+Wanda
+–
+18.51
+34.30
+70.73
+60.69
+30.72
+61.17
+24.80
+47.07
+Wanda
+OPTIMA
+16.64
+37.15
+70.78
+61.95
+31.14
+62.51
+24.60
+48.02
+SparseGPT
+SparseGPT
+16.19
+36.13
+70.29
+63.01
+30.46
+64.72
+25.00
+48.27
+SparseGPT
+OPTIMA
+16.36
+38.03
+70.84
+63.17
+32.17
+63.69
+25.60
+48.92
+Thanos
+Thanos
+16.24
+35.55
+70.35
+61.28
+29.78
+63.30
+24.20
+47.41
+Thanos
+OPTIMA
+16.49
+35.72
+70.62
+62.04
+30.97
+63.22
+25.60
+48.03
+ProxSparse
+–
+19.50
+24.66
+68.12
+56.31
+27.82
+58.56
+20.00
+42.58
+ProxSparse
+OPTIMA
+18.28
+31.76
+69.53
+60.27
+28.84
+60.30
+20.60
+45.22
+Gemma
+3 1B
+Dense
+–
+14.17
+24.95
+74.81
+71.93
+35.41
+58.72
+28.80
+49.10
+Wanda
+–
+60.74
+23.74
+65.51
+56.78
+22.35
+52.72
+19.80
+40.15
+Wanda
+OPTIMA
+23.25
+23.25
+63.38
+51.14
+24.06
+54.30
+18.20
+39.06
+SparseGPT
+SparseGPT
+44.87
+24.83
+66.76
+57.70
+23.29
+55.96
+19.40
+41.32
+SparseGPT
+OPTIMA
+42.66
+25.11
+66.27
+58.96
+23.89
+55.80
+20.60
+41.77
+Thanos
+Thanos
+48.50
+25.23
+65.89
+59.30
+23.12
+53.59
+20.80
+41.32
+Thanos
+OPTIMA
+44.91
+25.83
+66.00
+58.63
+23.29
+54.70
+20.00
+41.41
+ProxSparse
+–
+41.02
+23.01
+66.00
+54.34
+22.44
+55.88
+20.20
+40.31
+ProxSparse
+OPTIMA
+52.99
+24.13
+64.74
+53.70
+22.61
+52.25
+17.00
+39.07
+Gemma
+2 2B
+Dense
+–
+68.69
+49.33
+78.24
+80.22
+46.93
+68.82
+31.40
+59.16
+Wanda
+–
+421.01
+34.34
+71.33
+68.10
+30.97
+61.40
+26.40
+48.76
+Wanda
+OPTIMA
+229.69
+34.44
+71.87
+68.90
+33.87
+62.27
+25.00
+49.39
+SparseGPT
+SparseGPT
+251.71
+32.84
+71.76
+68.73
+32.42
+61.88
+23.40
+48.51
+SparseGPT
+OPTIMA
+227.99
+32.77
+71.76
+67.47
+32.17
+63.38
+24.40
+48.66
+Thanos
+Thanos
+256.58
+31.02
+70.73
+67.72
+32.08
+62.51
+24.80
+48.14
+Thanos
+OPTIMA
+239.20
+32.58
+71.16
+67.47
+32.25
+60.85
+25.20
+48.25
+ProxSparse
+–
+176.03
+37.19
+71.98
+67.55
+34.47
+61.48
+25.00
+49.61
+ProxSparse
+OPTIMA
+254.03
+38.27
+71.27
+68.60
+33.53
+61.88
+24.60
+49.69
+Table 2: Model perplexity on WikiText2 and accuracy on zero-shot downstream tasks for 2:4 sparsity. In this experiment, only the layers in the MLP part of the transformer are pruned, and the self-attention layers are dense, resulting in an end-to-end sparsity ratio of 38% to 41%. OPTIMA consistently improves the accuracy of the models across different tasks. Please note that ProxSparse pruning is limited to 2:4 sparsity, and hence our unstructured sparsity experiments do not include it.
+Higher sparsity ratios. To assess the robustness of OPTIMA at more aggressive compression levels, we extend our evaluation to 60% unstructured sparsity. Table 3 presents the perplexity and zero-shot accuracy metrics across the same models and tasks. OPTIMA continues to deliver consistent improvements over the baseline pruning methods, with average accuracy gains of up to 2.53% across the downstream tasks (LLaMA-3.2-1B).
+Model
+Mask
+Selection
+Weight
+Update
+Perplexity
+Metrics (%)
+MMLU
+PIQA
+Arc-E
+Arc-C
+Wino
+OpenQA
+Average
+LLaMA
+3.1 8B
+Dense
+–
+5.84
+63.57
+80.09
+81.44
+51.37
+73.48
+33.40
+63.89
+Wanda
+–
+21.65
+31.98
+69.53
+61.11
+27.30
+61.09
+21.40
+45.40
+Wanda
+OPTIMA
+17.56
+33.96
+71.60
+63.76
+29.35
+66.06
+22.60
+47.89
+SparseGPT
+SparseGPT
+15.44
+35.32
+71.55
+62.88
+31.66
+68.19
+24.20
+48.96
+SparseGPT
+OPTIMA
+15.64
+32.44
+71.87
+63.97
+33.11
+67.56
+24.60
+48.93
+Thanos
+Thanos
+15.91
+35.22
+72.09
+65.28
+33.19
+67.40
+23.40
+49.43
+Thanos
+OPTIMA
+16.09
+34.48
+72.03
+64.69
+33.02
+68.51
+22.80
+49.25
+LLaMA
+3.2 1B
+Dense
+–
+9.75
+36.92
+74.27
+65.53
+31.31
+60.30
+26.20
+49.09
+Wanda
+–
+71.53
+22.95
+59.68
+39.48
+18.77
+50.43
+12.20
+33.92
+Wanda
+OPTIMA
+41.50
+23.52
+62.62
+44.53
+20.65
+52.57
+14.80
+36.45
+SparseGPT
+SparseGPT
+48.00
+23.02
+62.08
+43.48
+21.76
+52.09
+17.40
+36.64
+SparseGPT
+OPTIMA
+38.05
+22.95
+63.38
+43.52
+20.48
+53.28
+19.60
+37.20
+Thanos
+Thanos
+46.78
+23.25
+62.57
+44.49
+21.59
+53.20
+16.60
+36.95
+Thanos
+OPTIMA
+40.54
+23.02
+62.95
+44.53
+21.67
+53.91
+17.40
+37.25
+LLaMA
+3.2 3B
+Dense
+–
+7.81
+54.13
+76.55
+74.28
+42.75
+69.38
+30.60
+57.95
+Wanda
+–
+31.13
+25.53
+65.23
+47.90
+22.70
+55.25
+16.00
+38.77
+Wanda
+OPTIMA
+23.56
+31.20
+67.41
+53.96
+24.57
+59.51
+19.80
+42.74
+SparseGPT
+SparseGPT
+22.00
+31.27
+69.37
+53.66
+26.02
+61.33
+21.00
+43.78
+SparseGPT
+OPTIMA
+22.67
+29.58
+68.77
+54.80
+24.74
+62.35
+20.60
+43.47
+Thanos
+Thanos
+22.48
+29.23
+67.63
+55.01
+26.02
+57.85
+19.20
+42.49
+Thanos
+OPTIMA
+22.28
+31.43
+67.90
+55.26
+24.91
+59.67
+20.60
+43.30
+Gemma
+3 1B
+Dense
+–
+14.17
+24.95
+74.81
+71.93
+35.41
+58.72
+28.80
+49.10
+Wanda
+–
+90.48
+23.04
+62.19
+49.75
+18.60
+50.99
+15.20
+36.63
+Wanda
+OPTIMA
+64.79
+23.34
+64.09
+52.86
+20.48
+51.93
+16.40
+38.18
+SparseGPT
+SparseGPT
+60.91
+24.58
+65.34
+51.98
+21.93
+51.14
+16.60
+38.60
+SparseGPT
+OPTIMA
+56.27
+23.72
+66.21
+52.44
+22.53
+52.96
+17.60
+39.24
+Thanos
+Thanos
+62.22
+24.62
+64.53
+52.86
+20.65
+52.17
+18.80
+38.94
+Thanos
+OPTIMA
+56.78
+24.44
+64.85
+55.18
+22.01
+54.85
+19.80
+40.19
+Gemma
+2 2B
+Dense
+–
+68.69
+49.33
+78.24
+80.22
+46.93
+68.82
+31.40
+59.16
+Wanda
+–
+757.47
+23.36
+65.78
+56.10
+21.59
+52.64
+19.80
+39.88
+Wanda
+OPTIMA
+435.10
+24.37
+66.59
+58.50
+21.93
+57.38
+20.00
+41.46
+SparseGPT
+SparseGPT
+488.25
+24.49
+68.50
+57.45
+25.00
+58.96
+25.00
+43.23
+SparseGPT
+OPTIMA
+451.46
+25.89
+68.88
+58.50
+26.28
+58.01
+24.20
+43.63
+Thanos
+Thanos
+523.61
+23.69
+68.23
+58.12
+23.89
+58.33
+21.20
+42.24
+Thanos
+OPTIMA
+497.75
+23.12
+67.74
+57.07
+23.38
+59.27
+20.60
+41.86
+Table 3: Model perplexity on WikiText2 and accuracy on zero-shot downstream tasks for 60% unstructured sparsity. OPTIMA consistently improves the accuracy of the models across different tasks.
+These enhancements are particularly notable at higher sparsity ratios, where pruning a larger portion of weights introduces greater reconstruction error.By optimally readjusting the remaining weights through our QP formulation, OPTIMA effectively mitigates this error, leading to lower perplexity and higher downstream performance compared to Wanda, SparseGPT, or Thanos individually. For example, on LLaMA-3.2-3B, OPTIMA increases Wanda’s average accuracy from 38.77% to 42.74%, highlighting its ability to preserve model utility under extreme sparsity conditions.
+Comparison with alternative optimizers. To test whether general-purpose optimizers could serve as substitutes for our constrained QP solver, we compared it against ADAM (Kingma and Ba, 2014), a widely used first-order method. While ADAM occasionally achieves competitive results on larger models, it often converges to suboptimal solutions and can even diverge on smaller models, underscoring its lack of reliability. By contrast, our method guarantees convergence and consistently produces stable, high-quality updates, making it a more robust choice for column-wise QPs. Further details are provided in Appendix B.
+Layer-wise error improvement. To provide a deeper insight into how OPTIMA improves the accuracy of the models, we compare the layer-wise error of different layers in LLaMA-3.2 1B during pruning with and without OPTIMA. Figure 2 shows the relative output error improvement of all the pruned layers in the model, defined as M​S​E​(YOPTIMA,Ydense)M​S​E​(Yother,Ydense)\frac{MSE(Y_{\text{{{OPTIMA}}}},Y_{\text{dense}})}{MSE(Y_{\text{other}},Y_{\text{dense}})}, where M​S​EMSE denotes the mean squared error across the calibration dataset. Figure 2 shows that OPTIMA consistently improves the layer-wise error of other methods, resulting in superior accuracy on the downstream tasks.
+Pruning time analysis. To evaluate the computational efficiency of OPTIMA, we measured the time required to prune various language models. The pruning process was conducted on a single NVIDIA H100 GPU with 80GB of memory. Our measurements show that pruning times vary with model size: smaller models like LLaMA 3.2 1B and Gemma 3 1B each required approximately 2.5 h2.5\text{\,}\mathrm{h}, Gemma 2 2B took 5.5 h5.5\text{\,}\mathrm{h}, LLaMA 3.2 3B needed 7.0 h7.0\text{\,}\mathrm{h}, and the larger LLaMA 3.1 8B model required up to 40.0 h40.0\text{\,}\mathrm{h}.
+The results indicate that pruning time scales with model size, reflecting the computational complexity of OPTIMA’s pruning algorithm, which adapts to the architectural differences across models. The consistency in pruning times for models of similar size (e.g., LLaMA 3.2 1B and Gemma 3 1B) highlights the robustness of OPTIMA in handling diverse model architectures efficiently.
+To further demonstrate the robustness of our approach across different architectures, we present additional results on the Qwen-2.5 (Bai et al., 2024) model family in Appendix A.
+5 Conclusion
+OPTIMA reformulates post-training weight reconstruction as batched, row-wise Quadratic Programs (QPs) that share a layer Hessian.
+This yields per-row optimal updates for the reconstruction (least-squares) objective given the estimated Hessian, and the shared-Hessian structure enables massive GPU/TPU parallelism.
+We implement OPTIMA using an accelerator-friendly primal–dual solver and batched solves of many small per-row QPs (i.e., parallel per-row optimization).
+OPTIMA functions as a practical, drop-in weight-update step for common mask selectors (Wanda, SparseGPT, Thanos).
+In our experiments on a single NVIDIA H100, OPTIMA improves zero-shot accuracy across LLM families by up to 3.97% points.
+These gains hold at high sparsity levels (≥60%\geq 60\%) and require no post-pruning fine-tuning.
+Together, these results deliver a principled and scalable approach to accurate one-shot post-training pruning.
+Acknowledgments
+We extend our gratitude towards James Laudon and Karolina Dziugaite for reviewing the paper and providing insightful feedback. We also thank the extended team at Google DeepMind who enabled and supported this research direction.
+This work was also supported in part by NSERC Discovery Grants (RGPIN-06516, DGECR00303), the Canada Research Chairs program, the Ontario Early Researcher Award, the Digital Research Alliance of Canada (www.alliancecan.ca), and a Google unrestricted gift (JAX AI Stack Research Award).
+References
+Bai et al. (2024)
+J. Bai, S. Bai, Y. Chu, Z. Cui, et al.
+Qwen2.5 technical report.
+External Links: Link,
+2409.11586
+Cited by: §4.
+Bisk et al. (2020)
+Y. Bisk, R. Zellers, J. Gao, Y. Choi, et al.
+Piqa: reasoning about physical commonsense in natural language.
+In Aaai,
+Cited by: §4.
+Clark et al. (2018)
+P. Clark, I. Cowhey, O. Etzioni, T. Khot, et al.
+Think you have solved question answering? try arc, the ai2 reasoning challenge.
+arXiv preprint arXiv:1803.05457.
+Cited by: §4.
+Comanici et al. (2025)
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, et al.
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities.
+arXiv preprint arXiv:2507.06261.
+Cited by: §1.
+Dubey et al. (2024)
+A. Dubey, A. Jauhri, A. Pandey, A. Kadian, et al.
+The llama 3 herd of models.
+arXiv preprint arXiv:2407.21783.
+Cited by: §4.
+Fang et al. (2024)
+G. Fang, H. Yin, S. Muralidharan, G. Heinrich, et al.
+Maskllm: learnable semi-structured sparsity for large language models.
+arXiv preprint arXiv:2409.17481.
+Cited by: Appendix C.
+Frantar and Alistarh (2022)
+E. Frantar and D. Alistarh
+Optimal brain compression: a framework for accurate post-training quantization and pruning.
+NeurIPS.
+Cited by: Appendix C,
+Appendix C.
+Frantar and Alistarh (2023)
+E. Frantar and D. Alistarh
+Sparsegpt: massive language models can be accurately pruned in one-shot.
+In Icml,
+Cited by: Appendix C,
+Appendix D,
+§1,
+§2,
+§4,
+§4.
+Gao et al. (2024)
+L. Gao, J. Tow, B. Abbasi, S. Biderman, et al.
+A framework for few-shot language model evaluation.
+Zenodo.
+External Links: Document,
+Link
+Cited by: §4.
+Gholami et al. (2022)
+A. Gholami, S. Kim, Z. Dong, Z. Yao, et al.
+A survey of quantization methods for efficient neural network inference.
+In Low-Power Computer Vision,
+Cited by: Appendix C.
+Gou et al. (2021)
+J. Gou, B. Yu, S. J. Maybank, and D. Tao
+Knowledge distillation: a survey.
+International journal of computer vision 129 (6), pp. 1789–1819.
+Cited by: Appendix C.
+Guo et al. (2025)
+D. Guo, D. Yang, H. Zhang, J. Song, et al.
+Deepseek-r1: incentivizing reasoning capability in llms via reinforcement learning.
+arXiv preprint arXiv:2501.12948.
+Cited by: §1.
+Guo et al. (2023)
+H. Guo, P. Greengard, E. P. Xing, and Y. Kim
+LQ-LoRA: Low-rank Plus Quantized Matrix Decomposition for Efficient Language Model Finetuning.
+arXiv preprint arXiv:2311.12023.
+Cited by: Appendix C.
+Hassibi et al. (1993)
+B. Hassibi, D. Stork, and G. Wolff
+Optimal brain surgeon: extensions and performance comparisons.
+NeurIPS.
+Cited by: Appendix C,
+§1.
+Hendrycks et al. (2020)
+D. Hendrycks, C. Burns, S. Basart, A. Zou, et al.
+Measuring massive multitask language understanding.
+arXiv preprint arXiv:2009.03300.
+Cited by: §4.
+Hoefler et al. (2021)
+T. Hoefler, D. Alistarh, T. Ben-Nun, N. Dryden, et al.
+Sparsity in deep learning: pruning and growth for efficient inference and training in neural networks.
+Journal of Machine Learning Research 22 (241), pp. 1–124.
+Cited by: §1.
+Ilin and Richtarik (2025)
+I. Ilin and P. Richtarik
+Thanos: a block-wise pruning algorithm for efficient large language model compression.
+arXiv preprint arXiv:2504.05346.
+Cited by: Appendix C,
+Appendix D,
+§1,
+§2,
+§4.
+Kingma and Ba (2014)
+D. P. Kingma and J. Ba
+Adam: a method for stochastic optimization.
+arXiv preprint arXiv:1412.6980.
+Cited by: Appendix B,
+§4.
+LeCun et al. (1989)
+Y. LeCun, J. Denker, and S. Solla
+Optimal brain damage.
+NeurIPS.
+Cited by: Appendix C,
+Appendix C.
+Liu et al. (2025)
+H. Liu, R. Saha, Z. Jia, Y. Park, et al.
+ProxSparse: regularized learning of semi-structured sparsity masks for pretrained llms.
+arXiv preprint arXiv:2502.00258.
+Cited by: Appendix C,
+§1,
+§4.
+Loshchilov (2017)
+I. Loshchilov
+Decoupled weight decay regularization.
+arXiv preprint arXiv:1711.05101.
+Cited by: Appendix C.
+Lu et al. (2024)
+H. Lu, Z. Peng, and J. Yang
+MPAX: mathematical programming in jax.
+arXiv preprint arXiv:2412.09734.
+Cited by: §3.3.
+Lu and Yang (2023)
+H. Lu and J. Yang
+A practical and optimal first-order method for large-scale convex quadratic programming.
+arXiv preprint arXiv:2311.07710.
+Cited by: §1,
+§3.3.
+Merity et al. (2016)
+S. Merity, C. Xiong, J. Bradbury, and R. Socher
+Pointer sentinel mixture models.
+External Links: 1609.07843
+Cited by: §4.
+Mihaylov et al. (2018)
+T. Mihaylov, P. Clark, T. Khot, and A. Sabharwal
+Can a suit of armor conduct electricity? a new dataset for open book question answering.
+arXiv preprint arXiv:1809.02789.
+Cited by: §4.
+Mozaffari et al. (2023)
+M. Mozaffari, S. Li, Z. Zhang, and M. M. Dehnavi
+MKOR: Momentum-Enabled Kronecker-Factor-Based Optimizer Using Rank-1 Updates.
+In NeurIPS,
+Cited by: Appendix C.
+Mozaffari et al. (2025a)
+M. Mozaffari, A. Yazdanbakhsh, and M. Mehri Dehnavi
+SLiM: One-shot Quantized Sparse Plus Low-rank Approximation of LLMs.
+External Links: Link
+Cited by: Appendix C,
+Appendix D,
+§4.
+Mozaffari et al. (2025b)
+M. Mozaffari, A. Yazdanbakhsh, Z. Zhang, and M. M. Dehnavi
+SLoPe: double-pruned sparse plus lazy low-rank adapter pretraining of llms.
+Cited by: Appendix C.
+Raffel et al. (2019)
+C. Raffel, N. Shazeer, A. Roberts, K. Lee, et al.
+Exploring the limits of transfer learning with a unified text-to-text transformer.
+arXiv e-prints.
+External Links: 1910.10683
+Cited by: Appendix D.
+Rokh et al. (2023)
+B. Rokh, A. Azarpeyvand, and A. Khanteymoori
+A comprehensive survey on model quantization for deep neural networks in image classification.
+ACM Transactions on Intelligent Systems and Technology 14 (6), pp. 1–50.
+Cited by: Appendix C.
+Sakaguchi et al. (2021)
+K. Sakaguchi, R. L. Bras, C. Bhagavatula, and Y. Choi
+Winogrande: an adversarial winograd schema challenge at scale.
+Communications of the ACM 64 (9), pp. 99–106.
+Cited by: §4.
+Singh and Alistarh (2020)
+S. P. Singh and D. Alistarh
+Woodfisher: efficient second-order approximation for neural network compression.
+NeurIPS.
+Cited by: Appendix C.
+Sun et al. (2023)
+M. Sun, Z. Liu, A. Bair, and J. Z. Kolter
+A simple and effective pruning approach for large language models.
+arXiv preprint arXiv:2306.11695.
+Cited by: Appendix C,
+Appendix D,
+§1,
+§2,
+§4,
+§4.
+Team et al. (2024a)
+G. Team, P. Georgiev, V. I. Lei, R. Burnell, et al.
+Gemini 1.5: unlocking multimodal understanding across millions of tokens of context.
+arXiv preprint arXiv:2403.05530.
+Cited by: §1.
+Team et al. (2025)
+G. Team, A. Kamath, J. Ferret, S. Pathak, et al.
+Gemma 3 technical report.
+arXiv preprint arXiv:2503.19786.
+Cited by: §4.
+Team et al. (2024b)
+G. Team, M. Riviere, S. Pathak, P. G. Sessa, et al.
+Gemma 2: improving open language models at a practical size.
+arXiv preprint arXiv:2408.00118.
+Cited by: §4.
+Touvron et al. (2023)
+H. Touvron, L. Martin, K. Stone, P. Albert, et al.
+Llama 2: open foundation and fine-tuned chat models.
+arXiv preprint arXiv:2307.09288.
+Cited by: §1.
+Zhang et al. (2022)
+S. Zhang, S. Roller, N. Goyal, M. Artetxe, et al.
+Opt: open pre-trained transformer language models.
+arXiv preprint arXiv:2205.01068.
+Cited by: Appendix B.
+Appendix A Extended Evaluation on the Qwen-2.5 Model Family
+To further validate the robustness and generalizability of OPTIMA, we conduct additional experiments on the Qwen-2.5 family of models, with sizes ranging from 0.5B to 14B parameters. These models were not included in the main paper’s analysis, and this evaluation serves to confirm that OPTIMA’s benefits apply across different model architectures.
+We evaluate performance across three distinct settings, mirroring the main experiments: 50% unstructured sparsity (Table 4), 60% unstructured sparsity (Table 5), and 2:4 semi-structured sparsity (Table 6).
+A.1 Unstructured Sparsity (50% and 60%)
+At 50% unstructured sparsity (Table 4), OPTIMA consistently improves zero-shot performance across all Qwen-2.5 model sizes and for all mask selection methods (Wanda, SparseGPT, and Thanos). For example, on the Qwen-2.5 3B model, OPTIMA boosts the average accuracy of Wanda from 54.02% to 55.33% and SparseGPT from 54.70% to 55.69%. These gains demonstrate that our OPTIMA reconstruction successfully recovers accuracy lost during the pruning step.
+The advantages of OPTIMA are even more pronounced at the more aggressive 60% sparsity ratio, as shown in Table 5. At this level, pruning introduces a more significant reconstruction error, providing a greater opportunity for OPTIMA to recover performance. This is especially clear on the Qwen-2.5 3B model, where OPTIMA improves Wanda’s average accuracy from 43.67% to 47.86% (a 4.19% absolute gain) and Thanos’s from 48.45% to 49.98% (a 1.53% gain).
+A.2 Semi-Structured Sparsity (2:4)
+In the 2:4 semi-structured sparsity setting (Table 6), where pruning is applied only to the MLP layers, OPTIMA provides clear improvements for most models, particularly in the 1.5B and 3B range. For instance, it improves the average accuracy of the 3B model pruned with Wanda from 49.48% to 50.63% and the 1.5B model from 46.01% to 47.26%.
+On the larger 7B and 14B models, the results are more varied, with performance differing based on the underlying mask selector. This suggests a complex interaction between mask selection heuristics and OPTIMA reconstruction for structured sparsity at this scale, which could be a valuable avenue for future investigation.
+Overall, these experiments on the Qwen-2.5 family reinforce the findings from the main paper. They confirm that OPTIMA is a broadly applicable and effective method for enhancing model accuracy post-pruning, delivering its most significant and consistent gains in high-sparsity unstructured regimes.
+Model
+Mask
+Selection
+Weight
+Update
+Perplexity
+Metrics (%)
+MMLU
+PIQA
+Arc-E
+Arc-C
+Wino
+OpenQA
+Average
+Qwen 2.5
+0.5B
+Dense
+–
+13.08
+47.36
+69.97
+64.18
+29.18
+55.80
+24.40
+48.48
+Wanda
+–
+24.00
+30.52
+64.09
+57.41
+24.06
+54.38
+19.80
+41.71
+Wanda
+OPTIMA
+22.70
+26.14
+64.58
+57.79
+25.26
+56.04
+22.00
+41.97
+SparseGPT
+SparseGPT
+20.33
+29.38
+64.74
+56.52
+24.15
+56.20
+20.60
+41.93
+SparseGPT
+OPTIMA
+19.54
+27.68
+65.13
+56.99
+24.66
+55.33
+20.60
+41.73
+Thanos
+Thanos
+20.85
+28.94
+65.40
+55.93
+24.40
+56.35
+21.60
+42.10
+Thanos
+OPTIMA
+20.41
+30.00
+64.69
+56.10
+24.40
+55.41
+22.20
+42.13
+Qwen 2.5
+1.5B
+Dense
+–
+9.28
+59.70
+75.73
+75.34
+40.96
+63.14
+32.20
+57.84
+Wanda
+–
+14.45
+44.76
+71.22
+66.62
+31.74
+59.91
+24.80
+49.84
+Wanda
+OPTIMA
+12.85
+45.61
+72.36
+66.62
+32.34
+61.80
+24.60
+50.55
+SparseGPT
+SparseGPT
+13.09
+46.80
+71.65
+66.75
+33.62
+62.27
+25.60
+51.12
+SparseGPT
+OPTIMA
+12.76
+46.96
+71.82
+65.45
+33.02
+61.80
+26.20
+50.87
+Thanos
+Thanos
+13.17
+48.40
+71.76
+66.84
+33.70
+62.83
+27.20
+51.79
+Thanos
+OPTIMA
+12.89
+48.21
+72.03
+67.26
+33.53
+62.04
+26.20
+51.55
+Qwen 2.5
+3B
+Dense
+–
+8.03
+65.00
+78.35
+77.31
+44.88
+68.43
+29.20
+60.53
+Wanda
+–
+11.39
+49.09
+73.23
+71.46
+38.48
+65.43
+26.40
+54.02
+Wanda
+OPTIMA
+10.59
+52.00
+74.37
+72.18
+38.05
+66.77
+28.60
+55.33
+SparseGPT
+SparseGPT
+10.74
+52.49
+74.65
+71.34
+36.86
+64.64
+28.20
+54.70
+SparseGPT
+OPTIMA
+10.57
+53.92
+75.35
+70.83
+38.31
+66.14
+29.60
+55.69
+Thanos
+Thanos
+10.64
+52.61
+75.52
+70.54
+36.69
+66.61
+28.40
+55.06
+Thanos
+OPTIMA
+10.52
+52.11
+75.46
+70.12
+37.29
+66.69
+28.20
+54.98
+Qwen 2.5
+7B
+Dense
+–
+6.85
+71.76
+78.73
+80.51
+48.38
+72.61
+33.40
+64.23
+Wanda
+–
+8.62
+65.89
+77.31
+75.08
+40.53
+70.17
+30.80
+59.96
+Wanda
+OPTIMA
+8.33
+66.17
+77.69
+76.43
+42.66
+71.27
+30.60
+60.80
+SparseGPT
+SparseGPT
+8.42
+66.09
+78.07
+75.34
+42.75
+71.11
+31.00
+60.73
+SparseGPT
+OPTIMA
+8.36
+65.78
+77.64
+75.63
+42.92
+71.51
+31.60
+60.85
+Thanos
+Thanos
+8.49
+66.21
+77.86
+74.71
+42.32
+70.17
+30.40
+60.28
+Thanos
+OPTIMA
+8.46
+66.23
+77.58
+76.22
+44.45
+71.19
+31.20
+61.15
+Qwen 2.5
+14B
+Dense
+–
+5.30
+77.62
+81.28
+82.24
+55.80
+75.14
+34.40
+67.75
+Wanda
+–
+7.30
+69.84
+79.16
+81.02
+51.28
+73.72
+34.60
+64.94
+Wanda
+OPTIMA
+7.18
+69.29
+79.43
+81.19
+52.30
+73.80
+33.80
+64.97
+SparseGPT
+SparseGPT
+7.24
+69.83
+79.60
+80.98
+51.02
+72.93
+32.80
+64.53
+SparseGPT
+OPTIMA
+7.14
+69.71
+79.54
+81.19
+51.79
+73.80
+33.60
+64.94
+Thanos
+Thanos
+7.25
+70.57
+79.87
+80.18
+49.15
+73.09
+32.20
+64.17
+Thanos
+OPTIMA
+7.19
+70.16
+79.60
+81.57
+51.37
+73.48
+33.00
+64.86
+Table 4: Qwen-2.5 family perplexity on WikiText2 and accuracy on zero-shot downstream tasks for 50% unstructured sparsity. OPTIMA consistently improves the accuracy of the models across different tasks.
+Model
+Mask
+Selection
+Weight
+Update
+Perplexity
+Metrics (%)
+MMLU
+PIQA
+Arc-E
+Arc-C
+Wino
+OpenQA
+Average
+Qwen 2.5
+0.5B
+Dense
+–
+13.08
+47.36
+69.97
+64.18
+29.18
+55.80
+24.40
+48.48
+Wanda
+–
+83.42
+23.02
+59.96
+43.81
+18.09
+50.28
+12.80
+34.66
+Wanda
+OPTIMA
+51.97
+23.16
+60.72
+46.25
+20.14
+51.78
+16.40
+36.41
+SparseGPT
+SparseGPT
+40.56
+22.90
+61.59
+48.40
+21.25
+52.80
+16.80
+37.29
+SparseGPT
+OPTIMA
+36.77
+23.06
+62.13
+48.74
+21.33
+53.99
+17.40
+37.77
+Thanos
+Thanos
+44.29
+23.78
+62.02
+48.65
+21.33
+52.25
+17.80
+37.64
+Thanos
+OPTIMA
+41.92
+23.59
+61.86
+46.80
+22.35
+53.75
+19.60
+37.99
+Qwen 2.5
+1.5B
+Dense
+–
+9.28
+59.70
+75.73
+75.34
+40.96
+63.14
+32.20
+57.84
+Wanda
+–
+58.38
+27.25
+65.18
+54.50
+24.74
+53.04
+17.20
+40.32
+Wanda
+OPTIMA
+23.81
+30.99
+66.87
+56.44
+24.91
+56.83
+18.40
+42.41
+SparseGPT
+SparseGPT
+21.92
+33.56
+67.36
+58.08
+27.47
+57.14
+21.60
+44.20
+SparseGPT
+OPTIMA
+19.35
+31.44
+67.79
+56.27
+27.22
+59.27
+22.40
+44.07
+Thanos
+Thanos
+27.07
+33.66
+67.63
+57.49
+27.73
+56.67
+20.60
+43.96
+Thanos
+OPTIMA
+23.64
+35.97
+67.14
+57.66
+26.19
+58.09
+20.80
+44.31
+Qwen 2.5
+3B
+Dense
+–
+8.03
+65.00
+78.35
+77.31
+44.88
+68.43
+29.20
+60.53
+Wanda
+–
+22.06
+28.07
+67.14
+60.86
+27.39
+58.17
+20.40
+43.67
+Wanda
+OPTIMA
+15.67
+37.22
+70.24
+63.55
+30.89
+61.64
+23.60
+47.86
+SparseGPT
+SparseGPT
+14.82
+43.16
+71.60
+64.35
+32.59
+63.30
+23.20
+49.70
+SparseGPT
+OPTIMA
+14.50
+40.25
+72.20
+64.90
+33.62
+63.69
+24.00
+49.78
+Thanos
+Thanos
+14.90
+40.76
+71.38
+63.26
+30.63
+61.25
+23.40
+48.45
+Thanos
+OPTIMA
+14.42
+42.58
+71.27
+64.73
+32.68
+63.61
+25.00
+49.98
+Qwen 2.5
+7B
+Dense
+–
+6.85
+71.76
+78.73
+80.51
+48.38
+72.61
+33.40
+64.23
+Wanda
+–
+14.09
+54.58
+72.03
+71.68
+37.03
+66.46
+25.40
+54.53
+Wanda
+OPTIMA
+11.15
+55.49
+73.99
+73.86
+37.88
+67.96
+26.20
+55.90
+SparseGPT
+SparseGPT
+10.86
+56.63
+74.92
+73.36
+40.61
+67.25
+25.80
+56.43
+SparseGPT
+OPTIMA
+10.53
+55.55
+75.46
+73.78
+40.70
+66.93
+26.60
+56.50
+Thanos
+Thanos
+11.07
+59.54
+74.70
+73.44
+40.44
+69.22
+26.40
+57.29
+Thanos
+OPTIMA
+10.74
+58.90
+75.35
+72.69
+40.10
+69.46
+27.00
+57.25
+Qwen 2.5
+14B
+Dense
+–
+5.30
+77.62
+81.28
+82.24
+55.80
+75.14
+34.40
+67.75
+Wanda
+–
+11.16
+61.38
+75.41
+74.12
+42.15
+71.51
+29.20
+58.96
+Wanda
+OPTIMA
+9.69
+61.74
+75.57
+75.34
+41.98
+73.09
+29.40
+59.52
+SparseGPT
+SparseGPT
+9.22
+62.83
+76.66
+76.18
+44.45
+72.14
+29.60
+60.31
+SparseGPT
+OPTIMA
+8.97
+62.22
+76.93
+76.47
+44.54
+71.67
+29.00
+60.14
+Thanos
+Thanos
+9.14
+63.03
+77.20
+76.05
+43.77
+71.98
+29.80
+60.31
+Thanos
+OPTIMA
+8.99
+60.30
+76.39
+76.30
+43.77
+72.14
+30.60
+59.92
+Table 5: Qwen-2.5 perplexity on WikiText2 and accuracy on zero-shot downstream tasks for 60% unstructured sparsity. OPTIMA consistently improves the accuracy of the models across different tasks. (New Data)
+Model
+Mask
+Selection
+Weight
+Update
+Perplexity
+Metrics (%)
+MMLU
+PIQA
+Arc-E
+Arc-C
+Wino
+OpenQA
+Average
+Qwen 2.5
+0.5B
+Dense
+–
+13.08
+47.36
+69.97
+64.18
+29.18
+55.80
+24.40
+48.48
+Wanda
+–
+41.30
+27.88
+61.75
+48.99
+23.38
+52.72
+14.00
+38.12
+Wanda
+OPTIMA
+27.61
+25.57
+63.76
+51.18
+22.18
+53.28
+15.80
+38.63
+SparseGPT
+SparseGPT
+27.15
+24.83
+62.79
+49.41
+22.35
+52.33
+17.20
+38.15
+SparseGPT
+OPTIMA
+25.77
+23.38
+62.95
+51.30
+22.95
+54.70
+17.00
+38.71
+Thanos
+Thanos
+27.58
+24.31
+62.68
+49.92
+21.42
+51.78
+16.60
+37.78
+Thanos
+OPTIMA
+26.26
+23.60
+62.79
+51.22
+22.18
+54.30
+16.60
+38.45
+Qwen 2.5
+1.5B
+Dense
+–
+9.28
+59.70
+75.73
+75.34
+40.96
+63.14
+32.20
+57.84
+Wanda
+–
+21.92
+39.95
+67.25
+61.11
+28.84
+58.09
+20.80
+46.01
+Wanda
+OPTIMA
+17.14
+39.96
+69.26
+62.33
+30.29
+58.72
+23.00
+47.26
+SparseGPT
+SparseGPT
+17.24
+41.05
+69.64
+63.09
+30.63
+61.17
+23.00
+48.10
+SparseGPT
+OPTIMA
+16.52
+35.64
+69.91
+62.75
+29.35
+60.93
+23.00
+46.93
+Thanos
+Thanos
+17.56
+42.83
+68.55
+61.53
+29.10
+58.96
+21.40
+47.06
+Thanos
+OPTIMA
+16.83
+40.31
+69.75
+62.67
+30.38
+58.56
+25.00
+47.78
+Qwen 2.5
+3B
+Dense
+–
+8.03
+65.00
+78.35
+77.31
+44.88
+68.43
+29.20
+60.53
+Wanda
+–
+17.14
+46.68
+70.08
+64.77
+31.66
+61.48
+22.20
+49.48
+Wanda
+OPTIMA
+14.08
+46.55
+71.44
+64.90
+31.31
+64.17
+25.40
+50.63
+SparseGPT
+SparseGPT
+14.06
+43.79
+72.03
+66.16
+31.31
+64.96
+25.20
+50.58
+SparseGPT
+OPTIMA
+13.57
+43.36
+71.44
+66.62
+31.91
+65.27
+27.00
+50.93
+Thanos
+Thanos
+14.35
+41.41
+71.49
+61.70
+29.27
+64.01
+25.20
+48.85
+Thanos
+OPTIMA
+13.75
+43.56
+70.73
+64.06
+30.97
+64.09
+25.40
+49.80
+Qwen 2.5
+7B
+Dense
+–
+6.85
+71.76
+78.73
+80.51
+48.38
+72.61
+33.40
+64.23
+Wanda
+–
+11.47
+61.03
+74.48
+75.34
+42.15
+68.82
+27.80
+58.27
+Wanda
+OPTIMA
+11.80
+53.90
+74.10
+71.97
+38.05
+67.96
+26.40
+55.40
+SparseGPT
+SparseGPT
+10.21
+60.30
+75.57
+75.59
+41.38
+71.51
+28.20
+58.76
+SparseGPT
+OPTIMA
+10.92
+53.90
+74.32
+72.43
+37.46
+69.61
+27.80
+55.92
+Thanos
+Thanos
+10.45
+60.12
+74.54
+75.08
+41.13
+69.93
+28.80
+58.27
+Thanos
+OPTIMA
+11.13
+54.90
+73.94
+70.83
+35.15
+69.06
+26.00
+54.98
+Qwen 2.5
+14B
+Dense
+–
+5.30
+77.62
+81.28
+82.24
+55.80
+75.14
+34.40
+67.75
+Wanda
+–
+9.70
+65.82
+76.99
+76.89
+45.39
+73.56
+31.80
+61.74
+Wanda
+OPTIMA
+8.90
+67.03
+77.31
+77.82
+46.76
+74.27
+32.60
+62.63
+SparseGPT
+SparseGPT
+9.02
+67.45
+77.58
+77.61
+44.62
+73.88
+32.60
+62.29
+SparseGPT
+OPTIMA
+8.82
+67.33
+77.58
+77.82
+44.28
+73.88
+32.00
+62.15
+Thanos
+Thanos
+9.06
+66.31
+77.64
+77.90
+46.25
+72.77
+31.20
+62.01
+Thanos
+OPTIMA
+8.92
+66.07
+77.97
+77.44
+45.65
+72.93
+31.80
+61.98
+Table 6: Qwen-2.5 perplexity on WikiText2 and accuracy on zero-shot downstream tasks for 2:4 sparsity. In this experiment, only the layers in the MLP part of the transformer are pruned, and the self-attention layers are dense, resulting in an end-to-end sparsity ratio of 38% to 41%. OPTIMA consistently improves the accuracy of the models across different tasks. Please note that ProxSparse pruning is limited to 2:4 sparsity, and hence our unstructured sparsity experiments do not include it.
+Appendix B Comparison with alternative optimizers
+While our constrained QP solver leverages theoretical guarantees for convergence and optimality, we also compare it against ADAM (Kingma and Ba, 2014), a popular first-order optimizer without such assurances for quadratic problems. We reformulate the weight update as a mean squared error (MSE) minimization problem and use ADAM for solving it. Optimizers such as ADAM do not guarantee convergence, and are sensitive to their hyperparameters. For each layer, we do an exhaustive search with 4 different learning rates ranging from 10−210^{-2} to 10−510^{-5}, each with a linear learning rate scheduler and choose the best configuration for final weight update.
+Model
+Mask
+Selection
+Weight
+Update
+Perplexity
+Metrics (%)
+MMLU
+PIQA
+Arc-E
+Arc-C
+Wino
+OpenQA
+Average
+Gemma
+3 1B
+Dense
+–
+14.17
+24.95
+74.81
+71.93
+35.41
+58.72
+28.80
+49.10
+Wanda
+–
+32.96
+22.97
+67.19
+61.03
+26.37
+55.72
+20.00
+42.21
+Wanda
+ADAM
+29.25
+23.16
+69.04
+62.71
+27.73
+57.46
+22.20
+43.72
+Wanda
+OPTIMA
+28.90
+23.96
+69.48
+62.84
+28.58
+56.83
+22.40
+44.01
+SparseGPT
+SparseGPT
+28.34
+24.85
+68.88
+60.94
+26.62
+55.49
+21.40
+43.03
+SparseGPT
+ADAM
+27.12
+24.74
+69.53
+61.36
+27.05
+54.78
+22.20
+43.28
+SparseGPT
+OPTIMA
+27.35
+25.73
+69.75
+60.90
+27.82
+56.35
+22.00
+43.76
+OPT
+125M
+Dense
+–
+27.67
+22.85
+62.84
+43.56
+19.45
+49.88
+16.40
+35.83
+Wanda
+–
+39.50
+22.92
+61.15
+39.94
+19.88
+52.17
+14.00
+35.01
+Wanda
+ADAM
+205.82
+25.63
+57.02
+34.13
+17.66
+50.51
+13.00
+32.99
+Wanda
+OPTIMA
+35.44
+23.02
+61.66
+42.93
+19.11
+50.12
+14.60
+35.24
+SparseGPT
+SparseGPT
+36.88
+23.00
+61.97
+40.99
+19.71
+53.59
+14.60
+35.64
+SparseGPT
+ADAM
+224.34
+23.15
+56.75
+35.65
+17.49
+47.36
+12.20
+32.10
+SparseGPT
+OPTIMA
+35.61
+23.85
+62.37
+42.28
+19.97
+52.25
+15.40
+36.02
+Table 7: Comparison of OPTIMA with other optimizers without convergence guarantees (ADAM). ADAM can lead to suboptimal solutions (Gemma 3 1B) or divergence of the model (OPT 125M).
+Table 7illustrates this on Gemma 3 1B and OPT 125M (Zhang et al., 2022) under 50% unstructured sparsity. We show two examples in Table 7, showing that ADAM results to suboptimal solutions. To further test the limitations of optimizers without convergence guarantees, we test ADAM on OPT-125M, and observe that it leads to divergence of the model. On Gemma 3 1B, ADAM yields competitive results in some cases (e.g., slightly lower perplexity for SparseGPT+ADAM at 27.12 versus OPTIMA’s 27.35), but OPTIMA achieves higher overall accuracy (e.g., 44.01% for Wanda+OPTIMA versus 43.72% for Wanda+ADAM). However, on smaller models like OPT 125M, ADAM exhibits instability, leading to divergence and dramatically higher perplexity (e.g., 205.82 for Wanda+ADAM versus 35.44 for Wanda+OPTIMA). This underscores the risks of using non-specialized optimizers for our row-wise QPs, where suboptimal or unstable solutions can degrade model quality. OPTIMA’s use of provably convergent methods like rAPDHG ensures reliable and superior weight updates, making it a more robust choice for post-training pruning.
+Appendix C Related work
+Model pruning compresses trained neural networks by eliminating redundant weights, thereby lowering computational and memory requirements during deployment. The field primarily divides into two categories: layer-wise pruning, exemplified by Optimal Brain Surgeon (OBS) (Frantar and Alistarh, 2022), and end-to-end pruning, represented by Optimal Brain Damage (OBD) (LeCun et al., 1989). We review these approaches in the following subsections, beginning with layer-wise methods.
+Layer-wise model pruning. Layer-wise pruning optimizes models by targeting redundancies within individual layers, assuming that local error reductions aggregate to minimize overall model degradation. Optimal Brain Surgeon (OBS) (Hassibi et al., 1993) formalizes this by identifying the least salient weight per layer and adjusting remaining weights to offset its removal (Frantar and Alistarh, 2022). However, OBS’s computational intensity hinders its application to billion-parameter LLMs, necessitating approximations. SparseGPT (Frantar and Alistarh, 2023) pioneered scaling OBS to LLMs by framing pruning as sparse regression problems solved approximately, trading some accuracy for efficiency. Thanos (Ilin and Richtarik, 2025) refines this with multi-column pruning to cut approximation errors. In contrast, Wanda (Sun et al., 2023) employs a saliency metric combining weight magnitudes and activation data from calibration sets, yielding strong results with minimal pruning time. Nonetheless, Wanda lacks mechanisms to update weights post-pruning, opening avenues for enhancements—particularly in end-to-end methods that consider global interactions.
+End-to-end model pruning. Unlike layer-wise methods, end-to-end pruning—exemplified by Optimal Brain Damage (OBD) (LeCun et al., 1989)—identifies least-important weights globally by leveraging second-order derivatives of the loss function, yielding higher accuracy than OBS. However, computing these derivatives is resource-intensive, demanding approximations (Mozaffari et al., 2023). WoodFisher (Singh and Alistarh, 2020) employs Kronecker factorization to approximate the Hessian, easing computation but still faltering at LLM scales. More recently, MaskLLM (Fang et al., 2024) sidesteps second-order information by recasting pruning as a classification problem solved via standard optimizers like AdamW (Loshchilov, 2017), achieving top performance at 2:4 sparsity. ProxSparse (Liu et al., 2025) reduces the costs of MaskLLM by using regularizers instead of training the model on a classification task, trading accuracy with speed. Yet, its optimization demands far exceed those of one-shot pruning, constraining real-world use and highlighting the value of integrating with other compression strategies.
+Other model compression methods. In addition to pruning, several orthogonal techniques enable model compression and can be integrated with pruning for compounded benefits. Quantization reduces parameter precision to lower-bit representations, as surveyed in (Gholami et al., 2022; Rokh et al., 2023), minimizing memory footprint without severe accuracy loss.
+Low-rank adapters, such as those in (Mozaffari et al., 2025a; Guo et al., 2023; Mozaffari et al., 2025b), decompose weight matrices into lower-dimensional factors, while knowledge distillation (Gou et al., 2021) transfers knowledge from larger teacher models to compact students. These methods complement pruning by addressing different aspects of redundancy, paving the way for hybrid frameworks in advanced compression research.
+Appendix D Implementation details and hyperparameters
+In this section, we discuss additional details and hyperparameters used in OPTIMA. Instructions to reproduce the results of our experiments are available in our publicly available repository.
+Following previous work (Frantar and Alistarh, 2023; Sun et al., 2023; Mozaffari et al., 2025a; Ilin and Richtarik, 2025), we use 128 samples, each with 2048 tokens from the C4 dataset (Raffel et al., 2019) for calibration.
+We set the relative and absolute tolerance of the rAPDHG QP solver in MPAX to 0.01 and the maximum number of iterations is set to 100,000. If the optimizer does not converge within these number of steps for most of the problems, or the final error of the layer is larger than the initial error, OPTIMA skips updating that layer. Table 8 summarizes the key hyperparameters employed in our method.
+For all other baselines used in our work, we either use their publicly available checkpoint or use their repositories to reproduce their results with their default hyperparameters.
+Table 8: Key hyperparameters used in OPTIMA.
+Hyperparameter
+Value
+Calibration Samples
+128
+Tokens per Sample
+2048
+Dataset for Calibration
+C4
+Relative Tolerance (rAPDHG)
+0.01
+Absolute Tolerance (rAPDHG)
+0.01
+Maximum Iterations (rAPDHG)
+100,000
+ADAM Learning Rate
+{10−2,10−3,10−4,10−510^{-2},10^{-3},10^{-4},10^{-5}}
+ADAM Weight Decay
+0
+Appendix E Calibration dataset size sensitivity
+Similar to previous work (SparseGPT, Wanda, Thanos), OPTIMA leverages a set of calibration data from the C4 dataset to prune the models. Figure 3 shows the perplexity of LLaMA-3.2-1B on WikiText2 dataset when pruning the models with various number of calibration samples.Our results indicate that unlike the other methods (Wanda and SparseGPT) that have stochastic behavior as the number of samples increases, OPTIMA shows consistent improvement in model quality. But the improvements are not significant, suggesting robustness to dataset size.
+Figure 3: Sensitivity analysis for the number of calibration samples for different pruning methods.
+Appendix F Language model usage in paper
+Language models were employed to improve the clarity of writing, address grammatical errors and typographical issues, and verify adherence to the ICLR author guidelines. With the exception of their use in benchmark evaluations and experimental analyses, they were not applied to any other component of this work.
+Appendix G Reproducibility statement
+We have taken several measures to ensure the reproducibility of our results. The source code and scripts for reproducing all experiments are provided in the anonymous repository linked in the abstract footnote. The main text (section 3 and section 4) describes our method and experimental setup in detail, while Appendix D specifies implementation details, hyperparameters, and model configurations. Together, these resources ensure that independent researchers can reproduce our findings with minimal effort.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

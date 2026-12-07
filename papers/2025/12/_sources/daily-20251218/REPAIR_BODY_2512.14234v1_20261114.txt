@@ -1,0 +1,1504 @@
+ViBES: A Conversational Agent with Behaviorally-Intelligent 3D Virtual Body
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+2.1 Conversational Avatar Generation
+2.2 Multi-modal Motion Generation
+2.3 Multimodal Large Language Models
+3 Architecture
+3.1 Modality Representations & Tokenizaion
+3.2 Speech–Language–Behavior Model
+3.3 Multi-modal Fractional RoPE
+4 The Converse3D Dataset
+4.1 Data Collection from the YouTube Corpus
+4.2 Consolidating Existing Motion Datasets
+4.3 Synthesizing Tri-Modal Supervision from Fragmented Sources
+5 Experiments
+5.1 Benchmark for Conversational Behavior
+5.2 Talking-Head Synthesis
+5.3 Co-Speech Gesture Generation
+5.4 Text-to-Motion
+6 Conclusion and Discussion
+Acknowledgments:
+References
+7 Supplementary Material
+7.1 Supplementary Video
+7.2 Application Cases of ViBES
+7.3 Additional Implementation Details of ViBES
+7.4 Additional details on the YouTube data processing pipeline
+7.5 Additional Details on Constructing Conversational Motion from the AMASS Dataset
+7.6 Additional Details on the Conversational Behavior Benchmark
+7.7 Additional Qualitative Examples of Talking-Head Synthesis and Text-to-Motion
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14234v1 [cs.CV] 16 Dec 2025
+ViBES: A Conversational Agent with Behaviorally-Intelligent 3D Virtual Body
+Juze Zhang
+Affiliation: Stanford University
+Changan Chen
+Affiliation: Stanford University
+Xin Chen
+Affiliation: ByteDance
+Heng Yu
+Affiliation: Stanford University
+Tiange Xiang
+Affiliation: Stanford University
+Ali Sartaz Khan
+Affiliation: Stanford University
+Shrinidhi K. Lakshmikanth
+Affiliation: Stanford University
+Ehsan Adeli
+Affiliation: Stanford University
+Abstract
+Human communication is inherently multimodal and social: words, prosody, and body language jointly carry intent. Yet most prior systems model human behavior as a translation task—co-speech gesture or text–to–motion that maps a fixed utterance to motion clips—without requiring agentic decision-making about when to move, what to do, or how to adapt across multi-turn dialogue. This leads to brittle timing, weak social grounding, and fragmented stacks where speech, text, and motion are trained or inferred in isolation.
+We introduce ViBES (Voice in Behavioral Expression and Synchrony), a conversational 3D agent that jointly plans language and movement and executes dialogue-conditioned body actions. Concretely, ViBES is a speech–language–behavior (SLB) model with a mixture–of–modality–experts (MoME) backbone: modality-partitioned transformer experts for speech, facial expression, and body motion.
+The model processes interleaved multimodal token streams with hard routing by modality (parameters are split per expert), while sharing information through cross-expert attention. By leveraging strong pretrained speech-language models, the agent supports mixed-initiative interaction: users can speak, type, or issue body-action directives mid-conversation, and the system exposes controllable behavior hooks for streaming responses.
+We further benchmark on multi-turn conversation with automatic metrics of dialogue–motion alignment and behavior quality, and observe consistent gains over strong co-speech and text-to-motion baselines. ViBES goes beyond “speech-conditioned motion generation” toward agentic virtual bodies where language, prosody, and movement are jointly generated, enabling controllable, socially competent 3D interaction. Code and data will be made available at: ai.stanford.edu/~juze/ViBES/
+1 Introduction
+Nowadays, chatbots can converse fluently, imitate voices, and perform surprising zero- and few-shot generalization across a wide range of tasks [91, 92, 7, 1, 61, 43, 105, 16]. These capabilities have pushed the community toward a vision of agentic AI—systems that do more than respond: they plan, take initiative, and orchestrate tools over time [83]. While exicting, these powerful “digital brains” typically remain confined to text [91, 92, 7, 1, 61] and audio [43].
+On the other hand, human communication is not limited to voice and text – we also use our facial expression and body gesture to communicate with others.
+Empowering the agent with a body that can act like humans is thus of vital importance. This also has important applications in robotics [21, 6, 146, 4] where robots need to communicate and react to humans in a human-like way.
+A lot of recent work has focused on building conversational agents with either text or audio modality [129, 119, 40, 22, 24, 23, 19, 5, 132, 142, 135, 133, 134] by training on thousands of hours of audio-text data to produce high-quality conversation abilities.
+Concurrently, there are two other lines of work that attempt to build conversational agents with a focus on motion:
+co-speech gesture generation [62, 65, 122, 36, 124, 9, 63, 10, 80] and text-to-motion [34, 33, 13, 131, 44, 72, 72, 32, 141, 107, 106, 60]. Both largely frame behavior as modality translation (e.g., audio/text to motion sequences via diffusion [13, 107] or Transformer models [44, 112] on SMPL [71, 84, 95] or human skeletons [33]), optimizing rhythmic entrainment and kinematics.
+While these methods can render human motion following some conditioning signals, they do not require behavior intelligence or agentic decision-making when the input prompt requires reasoning. How can we build a model that interfaces multi-modalities, reasons, and also generates human-like behaviors?
+A seemingly promising workaround is to bolt a speech LLM onto a motion generator [10, 45]. In practice, this intuitive two-stage approach struggles: there is no unified policy over timing and selection, no shared conversational state, and thus no guarantee of cross-turn consistency or safety. The most relevant recent work, LoM [10] and SOLAMI [45], primarily align speech with body motion under limited data; they emphasize modality alignment rather than preserving conversational intelligence. A true 3D conversational agent should not only produce co-speech gestures while answering, but also follow explicit action instructions (e.g., “Could you step back and wave?”)—capabilities existing systems do not currently have.
+To address this issue, we present ViBES, a speech–language–behavior (SLB) model with a mixture–of–modality–experts (MoME) architecture that ingests audio, motion, or text and shares cross-modal information via speech–language–behavior attention (SLB-Attn) (Fig. ). We utilize a strong pretrained audio–text backbone and interleave the newly added modality through an audio–text–motion pathway within a global cross-attention layer that operates over an interleaved token stream. Crucially, our approach does not require large-scale audio–text–motion pretraining. Instead, we leverage the pretrained capacity of speech LLMs [129] and attach a lightweight per-layer modality expert—a small Transformer block that produces face and body queries and reads the backbone’s key/value via cross-attention. Because these experts are side-car modules, the backbone’s architecture and weights remain intact, allowing us to utilize off-the-shelf checkpoints while adding new modalities with minimal overhead. The design is “sparse” in that cross-modal interaction is restricted to attention reads (no heavy feature concatenation or write-back), and it scales by duplicating the expert across layers without retraining the language/speech core.
+Training this model requires large-scale, time-aligned audio–text–motion datasets.
+However, today’s datasets are limited [63, 77, 33, 76]: we typically have only pairwise alignments (text-to-motion, audio-to-motion) rather than large-scale, time-synchronized audio–text–motion supervision.
+To overcome the data bottleneck,
+we curate a 1,000-hour dataset from complementary sources: in-the-wild YouTube conversation videos and existing motion datasets [76, 33, 63, 100, 93]. The YouTube portion spans interviews, podcasts, talks, and casual dialogues. For each video, we automatically recover monocular 3D human motion—body and hands when visible—and facial expressions using a single-view pipeline, then temporally align these signals with the speech and transcripts. The resulting corpus provides dense, time-synchronized audio–text–motion triplets, enabling, for the first time at this scale, large-scale training of a conversational agent’s body alongside its language and speech.
+To evaluate our trained model, we introduce a new benchmark that jointly assesses dialogue understanding, social appropriateness, and motion quality, leveraging multimodal LLM judges [43] together with task-specific metrics to cover the full spectrum of conversational behavior. We compare ViBES against a strong state-of-the-art system and several baselines and show that it outperforms prior methods across all metrics. We further evaluate on co-speech gesture generation and text-to-speech benchmarks [63, 33], where ViBES also achieves state-of-the-art results.
+In summary, we present a unified sparse multi-modal model that integrates an unfrozen motion stack with a pretrained audio–text backbone via latent cross-attention, enabling dialogue-conditioned motion while preserving linguistic and prosodic intelligence. We also introduce a large-scale dataset of over 1,000 hours of synchronized audio–text–motion interactions and a benchmark suite evaluating dialogue–motion alignment, timing, kinematics, and social appropriateness. The model outperforms strong baselines in responsiveness, motion alignment, and social competence. We believe reframing non-verbal behavior as a core component of conversational intelligence and advancing toward socially adept 3D agents that communicate through language, voice, and movement.
+2 Related Work
+2.1 Conversational Avatar Generation
+A conversational avatar fundamentally relies on two key components: a speech module to generate natural voice, and a visual module to synthesize realistic motion, including facial expressions and gestures, in either 2D or 3D form.
+Speech dialog research splits into two paradigms: modular and end-to-end. Modular systems pair an LLM with a TTS/vocoder—LLM emits text or semantic tokens, TTS renders waveforms [22, 24, 23, 74, 19, 128, 87]. End-to-end voice agents integrate understanding and speech generation in a single model, tightly coupling semantics, prosody, and emotion [129, 40, 15].
+In visual generation [47, 59, 56, 11, 75, 123], particularly 2D portrait animation, approaches are commonly grouped into video-driven and audio-driven formulations. Video-driven methods transfer motion from reference clips using explicit or implicit keypoints [35, 121, 111]. Audio-driven methods synthesize talking heads directly from speech, either end-to-end (e.g., Loopy [46], Emo [108]) or via two-stage designs (e.g., VASA-1 [120]), with related variants [113, 116].
+Despite scaling gains, 2D representations limit applicability to interactive robotics and game engines and often degrade under viewpoint changes.
+Beyond 2D, 3D avatar generation boosts expressiveness: audio-to-face [82, 49, 14, 26, 88, 101, 100, 18] models target synchronization, and gesture generation emphasizes rhythmic and semantic alignment. Most works tackle face or gestures in isolation, whereas we aim to unify speech, facial expressions, and full-body motion.
+2.2 Multi-modal Motion Generation
+Human motion generation can be conditioned on text [141, 44, 13, 115, 38, 145, 32, 33, 138, 127], audio [62, 65, 122, 36, 124, 9, 63, 10, 140, 66], music [54, 98, 67, 109, 53, 41, 69, 110, 29, 70], and increasingly on multi-modal control [136, 50, 137, 118, 57, 17]. Text-driven methods are well studied, including diffusion-based models [107, 13], transformer-based autoregressive models [44, 145, 139, 112] and hybrid diffusion–transformer designs [145]. Audio-driven methods often address audio-to-motion synthesis, generating full-body motion from speech with an emphasis on rhythmic alignment [63, 10].
+Recent work advances unified conditioning, enabling single models to respond to multiple signals (e.g., GenMo [50], LMM [136], RapVerse [12], LoM [10]). The closest, SOLAMI [45], aligns speech with body motion but lacks explicit text conditioning and an LLM reasoning backbone, and omits expressive facial motion. Building on this line, our framework seeks to unify multimodal control for avatar generation, combining audio, text, and conversational reasoning into a single model with question-answering capability.
+2.3 Multimodal Large Language Models
+Recent MLLMs highlight unified modeling across text, images, and audio [58, 104, 52, 143]. Two fusion patterns dominate: single-stream models that concatenate multimodal tokens into one Transformer, and dual-stream/two-tower models that keep modality-specific backbones with cross/co-attention (e.g., ViLBERT [73], LXMERT [102]). In generative vision, DiT and multimodal variants are now standard; Stable Diffusion 3 adopts MMDiT with separate image/language weights and joint attention for efficient bidirectional exchange[86, 25]. A complementary approach inserts gated cross-attention into a (partially) frozen LM to condition on visual tokens without full retraining [2].
+Beyond dense fusion, expert-based designs scale by splitting parameters by modality and routing compute. MoME layers in VLMo and LIMoE select modality-aware experts via a router, yielding strong efficiency/accuracy trade-offs [3, 79]. Mixture-of-Transformers [58] decouples non-embedding parameters per modality while retaining global self-attention over mixed sequences, matching dense baselines with far fewer FLOPs. In robotics, VLA models link perception and policy via multimodal attention/adapters (e.g., RT-2, OpenVLA) [146, 48, 114]. Inspired by these trends, we adopt parameter-split Transformers with cross-modal fusion inside attention, supporting both autoregressive and diffusion generation for efficient pretraining and high-fidelity, controllable avatar synthesis.
+3 Architecture
+Figure 2: Model overview. The model adopts an autoregressive structure that converts all modalities into a unified token space. It consists of a Speech–Language–Behavior model with a Mixture-of-Modality-Experts (MoME) architecture, which processes audio, motion, and text inputs while sharing cross-modal information through the proposed Speech–Language–Behavior Attention (SLB-Attn) mechanism.
+In this section, we present ViBES, an end-to-end architecture for a 3D conversational agent (Fig. 2). ViBES is an SLB model with MoME: three Transformer experts—a speech–language expert for understanding and generation, a facial-expression expert, and a body-motion expert—coupled via cross-modal attention to enforce speech, face and body synergy.
+Accordingly, ViBES comprises three main components: (i) a multimodal tokenizer that converts each sequential modality into multi-stream tokens while faithfully preserving fine-grained audio and motion dynamics; (ii) an LLM backbone that jointly models these token streams under the next-token prediction paradigm and exchanges information via SLB-Attn; and (iii) modality-aware fractional rotary positional embeddings (RoPE) that precisely encode cross-modal time alignment and relative positions.
+3.1 Modality Representations & Tokenizaion
+Precise cross-modal time alignment is critical for speaking agents. In practice, speech LLMs discretize audio at 12.5 [129], 25 [22] or 50 fps [39], whereas motion streams are typically 20 [131] or 30 fps [63], inducing systematic misalignment. We therefore standardize on a 25 fps universal clock: audio tokens are produced at 12.5 fps and all motion streams are resampled to 25 fps before fusion.
+We utilize three types of modality tokenization to convert each modality into a discrete token space.
+Text and speech tokenization.
+We use Tiktoken, from GLM-4-9B [30] model, as text tokenizer to produce tokens X={xt}t=1TX=\{x_{t}\}_{t=1}^{T} (sub-word tokens with word timestamps for temporal alignment) where TT is the window length. For speech tokenization, the goal is two-fold: to preserve high-precision acoustic tokens with enough information to reconstruct the original audio and to preserve semantic information that captures the speaker’s emotion. Here, we adopt the 12.5Hz speech tokenizer variant from GLM-4-voice [129]. The speech tokenizer was fine-tuned on a pretrained automatic speech whisper-large-v3 in the Whisper family [90] with an additional pooling layer and a vector quantization layer in the middle of the encoder.
+Face and body tokenization.
+We represent facial motion with the 3D morphable model FLAME [55] and body motion with the parametric model SMPL-X [84]. For each frame of the speaking sequence, the face is parameterized by shape βf∈ℝ100\beta_{f}\!\in\!\mathbb{R}^{100}, expression ψf∈ℝ100\psi_{f}\!\in\!\mathbb{R}^{100}, and a 6D pose vector θf∈ℝ6\theta_{f}\!\in\!\mathbb{R}^{6} (continuous rotation); the body is parameterized by shape βb∈ℝ300\beta_{b}\!\in\!\mathbb{R}^{300} and joint poses θb∈ℝ55\theta_{b}\!\in\!\mathbb{R}^{55}.
+Two representation conventions are prevalent in the community: the skeletal representation popularized by HumanML3D [33] and the rotation-based representation for expressive motion [63]. These choices hinder direct cross-paper comparison. To ensure fairness, we export motion in both formats and tokenize them accordingly—(i) skeletal sequences following HumanML3D and (ii) rotation-space sequences, each aligned to our 25 fps clock and used for evaluation against their respective baselines. For faces, we adopt the facial tokenizer introduced in LoM [10] and fine-tune it on our data without latent downsampling, yielding 25 fps face tokens; for expressive body motion, we use compositional tokenizer (upper body, lower body, hands) without additional fine-tuning and apply ×4\times 4 temporal downsampling, resulting in 7.25 fps body tokens; for the HumanML3D setting, we follow MotionGPT [44], which likewise produces 7.25 fps tokens. All streams are aligned to a 25 fps master clock via a token–frame map for multimodal fusion.
+3.2 Speech–Language–Behavior Model
+ViBES adopts a Mixture-of-Modality-Experts (MoME) with three modality-specific FFN experts and LayerNorms: a text–speech(TS) expert operating on text and speech tokens for language comprehension and speech generation, a facial expert for facial-expression synthesis, and a body expert for upper, lower body, and hands. Unlike sparse MoE architectures with learned routers [97], we use hard routing that deterministically assigns tokens to experts by modality. Tokens are interleaved in the sequence. Each expert has its own FFN and LayerNorm and we employ modality-specific projections (WtsQ,K,V,O,WfaceQ,K,V,O,WbodyQ,K,V,O)(W^{Q,K,V,O}_{\mathrm{ts}},W^{Q,K,V,O}_{\mathrm{face}},W^{Q,K,V,O}_{\mathrm{body}}); attention is computed only over allowed modality pairs. Our architecture is heavily motivated by similar architectures from MOT [58], MMDit [25], and BAGEL [20]. Let the interleaved sequence be 𝐱=(x1m1,…,xTmT)\mathbf{x}=(x^{m_{1}}_{1},\ldots,x^{m_{T}}_{T}) with modality labels mt∈ℳ={text,speech,face,upper,lower,hands}m_{t}\in\mathcal{M}=\{\text{text},\text{speech},\text{face},\text{upper},\text{lower},\text{hands}\}; layer input 𝐡(ℓ)∈ℝT×d\mathbf{h}^{(\ell)}\in\mathbb{R}^{T\times d} (batch omitted), and 𝐡(0)\mathbf{h}^{(0)} the embedding of 𝐱\mathbf{x}. Define subsets
+ℳts={text,speech},ℳface={face},ℳbody={upper,lower,hands}.\mathcal{M}_{\mathrm{ts}}=\{\text{text},\text{speech}\},\mathcal{M}_{\mathrm{face}}=\{\text{face}\},\mathcal{M}_{\mathrm{body}}=\{\text{upper},\text{lower},\text{hands}\}.
+Speech and text branch.
+Only text and speech tokens route to this expert, which has its own LNts\mathrm{LN}_{\mathrm{ts}} and FFNts\mathrm{FFN}_{\mathrm{ts}} (initialized from GLM-4-Voice and frozen). TS queries attend only to TS keys and values with TS-specific projections:
+𝐐ts=LNattn​(𝐡ts(ℓ))​WtsQ,\displaystyle\mathbf{Q}_{\mathrm{ts}}=\mathrm{LN}_{\mathrm{attn}}(\mathbf{h}^{(\ell)}_{\mathrm{ts}})W^{Q}_{\mathrm{ts}},
+(1)
+𝐊ts=LNattn​(𝐡ts(ℓ))​WtsK,\displaystyle\mathbf{K}_{\mathrm{ts}}=\mathrm{LN}_{\mathrm{attn}}(\mathbf{h}^{(\ell)}_{\mathrm{ts}})W^{K}_{\mathrm{ts}},
+𝐕ts=LNattn​(𝐡ts(ℓ))​WtsV.\displaystyle\mathbf{V}_{\mathrm{ts}}=\mathrm{LN}_{\mathrm{attn}}(\mathbf{h}^{(\ell)}_{\mathrm{ts}})W^{V}_{\mathrm{ts}}.
+The TS attention update is
+𝐡~ts(ℓ)=𝐡ts(ℓ)+Softmax⁡(𝐐ts​𝐊ts⊤dh)​𝐕ts​WtsO.\tilde{\mathbf{h}}^{(\ell)}_{\mathrm{ts}}=\mathbf{h}^{(\ell)}_{\mathrm{ts}}+\mathrm{Softmax}\!\Big(\tfrac{\mathbf{Q}_{\mathrm{ts}}\mathbf{K}_{\mathrm{ts}}^{\top}}{\sqrt{d_{h}}}\Big)\,\mathbf{V}_{\mathrm{ts}}\,W^{O}_{\mathrm{ts}}.
+(2)
+Then the TS expert applies its own normalization and FFN:
+𝐡t(ℓ+1)=𝐡~t(ℓ)+FFNts​(LNts​(𝐡~t(ℓ))),for ​mt∈ℳts.\mathbf{h}^{(\ell+1)}_{t}=\tilde{\mathbf{h}}^{(\ell)}_{t}+\mathrm{FFN}_{\mathrm{ts}}\!\big(\mathrm{LN}_{\mathrm{ts}}(\tilde{\mathbf{h}}^{(\ell)}_{t})\big),\text{for }m_{t}\in\mathcal{M}_{\mathrm{ts}}.
+(3)
+Face and body branch.
+Facial tokens route to (LNface,FFNface)(\mathrm{LN}_{\mathrm{face}},\mathrm{FFN}_{\mathrm{face}}); body tokens (upper, lower and hands) route to (LNbody,FFNbody)(\mathrm{LN}_{\mathrm{body}},\mathrm{FFN}_{\mathrm{body}}). Queries use their own projections, but keys/values come only from the TS stream (no Face↔\leftrightarrowBody attention):
+𝐐face=LNattn​(𝐡face(ℓ))​WfaceQ,\displaystyle\mathbf{Q}_{\mathrm{face}}=\mathrm{LN}_{\mathrm{attn}}(\mathbf{h}^{(\ell)}_{\mathrm{face}})W^{Q}_{\mathrm{face}},
+(4)
+𝐐body=LNattn​(𝐡body(ℓ))​WbodyQ.\displaystyle\mathbf{Q}_{\mathrm{body}}=\mathrm{LN}_{\mathrm{attn}}(\mathbf{h}^{(\ell)}_{\mathrm{body}})W^{Q}_{\mathrm{body}}.
+Facial and body attention updates (to TS keys/values) are
+𝐡~face(ℓ)=𝐡face(ℓ)+Softmax⁡(𝐐face​𝐊ts⊤dh)​𝐕ts​WfaceO,\displaystyle\tilde{\mathbf{h}}^{(\ell)}_{\mathrm{face}}=\mathbf{h}^{(\ell)}_{\mathrm{face}}+\mathrm{Softmax}\!\Big(\tfrac{\mathbf{Q}_{\mathrm{face}}\mathbf{K}_{\mathrm{ts}}^{\top}}{\sqrt{d_{h}}}\Big)\,\mathbf{V}_{\mathrm{ts}}\,W^{O}_{\mathrm{face}},
+(5)
+𝐡~body(ℓ)=𝐡body(ℓ)+Softmax⁡(𝐐body​𝐊ts⊤dh)​𝐕ts​WbodyO.\displaystyle\tilde{\mathbf{h}}^{(\ell)}_{\mathrm{body}}=\mathbf{h}^{(\ell)}_{\mathrm{body}}+\mathrm{Softmax}\!\Big(\tfrac{\mathbf{Q}_{\mathrm{body}}\mathbf{K}_{\mathrm{ts}}^{\top}}{\sqrt{d_{h}}}\Big)\,\mathbf{V}_{\mathrm{ts}}\,W^{O}_{\mathrm{body}}.
+Finally, each expert applies its own normalization and FFN to its positions (tokens remain interleaved in the global sequence):
+𝐡t(ℓ+1)={𝐡~t(ℓ)+FFNface​(LNface​(𝐡~t(ℓ))),if ​mt∈ℳface,𝐡~t(ℓ)+FFNbody​(LNbody​(𝐡~t(ℓ))),if ​mt∈ℳbody.\mathbf{h}^{(\ell+1)}_{t}=\begin{cases}\tilde{\mathbf{h}}^{(\ell)}_{t}+\mathrm{FFN}_{\mathrm{face}}\!\big(\mathrm{LN}_{\mathrm{face}}(\tilde{\mathbf{h}}^{(\ell)}_{t})\big),&\text{if }m_{t}\in\mathcal{M}_{\mathrm{face}},\\[4.0pt]
+\tilde{\mathbf{h}}^{(\ell)}_{t}+\mathrm{FFN}_{\mathrm{body}}\!\big(\mathrm{LN}_{\mathrm{body}}(\tilde{\mathbf{h}}^{(\ell)}_{t})\big),&\text{if }m_{t}\in\mathcal{M}_{\mathrm{body}}.\end{cases}
+(6)
+It is worth noting that Eqs. (1)–(5) employ modality-specific projections: TS attends to TS, whereas facial/body queries attend only to TS. In ablations, enabling face and body attention yields no measurable improvement; once conditioned on TS, the face and body streams appear largely independent. We therefore disable face and body attention by design; see Ablation Study 5 for more details.
+3.3 Multi-modal Fractional RoPE
+Interleaved-token mixed training has been shown to efficiently align modalities—especially for sequential data [2, 129, 104, 144]. In conversational agents, each modality is inherently sequential and thus requires precise cross-modal synchronization. Thus, we encode interleaved multi-modal tokens on a single rotary timeline by assigning each token a scalar (possibly non-integer) index st∈ℝs_{t}\in\mathbb{R} that preserves cross-modal timing. The timeline is anchored by the text–speech (TS) stream, consistent with our attention topology where keys/values originate from TS.
+Setup and anchors.
+Let the interleaved sequence be {xtmt}t=1T\{x^{m_{t}}_{t}\}_{t=1}^{T} with mt∈ℳ={text,speech,face,upper,lower,hands}m_{t}\in\mathcal{M}=\{\text{text},\text{speech},\text{face},\text{upper},\text{lower},\text{hands}\}. Denote the TS subset ℳts={text,speech}\mathcal{M}_{\mathrm{ts}}=\{\text{text},\text{speech}\} and the motion subset ℳmo=ℳ∖ℳts\mathcal{M}_{\mathrm{mo}}=\mathcal{M}\setminus\mathcal{M}_{\mathrm{ts}}. Let 𝒜={a0<⋯<aL−1}\mathcal{A}=\{a_{0}<\dots<a_{L-1}\} be the indices of tokens whose modality lies in ℳts\mathcal{M}_{\mathrm{ts}} (TS anchors). Each anchor receives an integer index
+sai=i,i=0,…,L−1.s_{a_{i}}=i,\qquad i=0,\dots,L-1.
+Assume each token carries a wall-clock timestamp u⁡(t)u(t) (e.g., audio frame time; text aligned by ASR/forced alignment). Let Δi=u⁡(ai+1)−u⁡(ai)\Delta_{i}=u(a_{i+1})-u(a_{i}) be the anchor interval length and Δ¯\bar{\Delta} the median of {Δi}\{\Delta_{i}\} for extrapolation.
+Fractional indices for motion tokens.
+For a motion token at position tt with mt∈ℳmom_{t}\in\mathcal{M}_{\mathrm{mo}}, find ii such that u⁡(ai)≤u⁡(t)<u⁡(ai+1)u(a_{i})\leq u(t)<u(a_{i+1}). Its fractional index is the linear interpolation between the surrounding TS anchors:
+αt=u⁡(t)−u⁡(ai)u⁡(ai+1)−u⁡(ai)∈[0,1),st=sai+αt.\alpha_{t}=\frac{u(t)-u(a_{i})}{u(a_{i+1})-u(a_{i})}\in[0,1),\qquad s_{t}=s_{a_{i}}+\alpha_{t}.
+(7)
+If u⁡(t)<u⁡(a0)u(t)<u(a_{0}) (left tail), use a left extrapolation with step Δ¯\bar{\Delta}:
+st=sa0−u⁡(a0)−u⁡(t)Δ¯.s_{t}=s_{a_{0}}-\frac{u(a_{0})-u(t)}{\bar{\Delta}}.
+(8)
+If u⁡(t)≥u⁡(aL−1)u(t)\geq u(a_{L-1}) (right tail), use a right extrapolation:
+st=saL−1+u⁡(t)−u⁡(aL−1)Δ¯.s_{t}=s_{a_{L-1}}+\frac{u(t)-u(a_{L-1})}{\bar{\Delta}}.
+(9)
+This construction yields a globally ordered sequence of indices {st}t=1T\{s_{t}\}_{t=1}^{T} in which TS positions are integers and motion positions fall at fractional locations aligned to TS time.
+Optional per-modality offset and scale.
+To stabilize training with interleaved streams of different frame rates, we optionally apply a modality-specific phase offset δm∈ℝ\delta_{m}\in\mathbb{R} and a phase scale γm>0\gamma_{m}>0:
+s^t=γmt​st+δmt.\hat{s}_{t}=\gamma_{m_{t}}\,s_{t}+\delta_{m_{t}}.
+(10)
+Typical choices set γts=1\gamma_{\mathrm{ts}}=1, and small offsets for motion (e.g., δface<0<δbody\delta_{\mathrm{face}}<0<\delta_{\mathrm{body}}) to reduce collision at anchor boundaries. When not used, take γm=1\gamma_{m}=1 and δm=0\delta_{m}=0.
+Rotary positional encoding.
+Let drotd_{\mathrm{rot}} be the rotary dimension (even), and L=drot/2L=d_{\mathrm{rot}}/2 the number of frequency channels. With base b>1b>1, define the inverse-frequency ladder
+ωj=b−2​jdrot,j=0,…,L−1.\omega_{j}=b^{-\,\frac{2j}{d_{\mathrm{rot}}}},\qquad j=0,\dots,L-1.
+(11)
+Given the (possibly fractional) index s^t\hat{s}_{t} from (10), the phase for channel jj is θt,j=s^t​ωj.\theta_{t,j}=\hat{s}_{t}\,\omega_{j}.
+Denote by rot⁡(⋅,θ)\operatorname{rot}(\cdot\,;\theta) the 2D rotation applied to coordinate pairs (2​j,2​j+1)(2j,2j{+}1) of queries/keys. For a query 𝐪t\mathbf{q}_{t} and a key 𝐤i\mathbf{k}_{i}, RoPE applies
+𝐪trope=rot(𝐪t;θt,:),𝐤irope=rot(𝐤i;θi,:),\mathbf{q}_{t}^{\mathrm{rope}}=\operatorname{rot}(\mathbf{q}_{t};\theta_{t,:}),\qquad\mathbf{k}_{i}^{\mathrm{rope}}=\operatorname{rot}(\mathbf{k}_{i};\theta_{i,:}),
+(12)
+after which attention uses the standard dot-product with these rotated vectors. Stacking phases in matrix form with 𝝎=[ω0,…,ωL−1]⊤\boldsymbol{\omega}=[\omega_{0},\dots,\omega_{L-1}]^{\top} and 𝐬^=[s^1,…,s^T]⊤\hat{\mathbf{s}}=[\hat{s}_{1},\dots,\hat{s}_{T}]^{\top} gives Θ=𝐬^​𝝎⊤∈ℝT×L\Theta=\hat{\mathbf{s}}\,\boldsymbol{\omega}^{\top}\in\mathbb{R}^{T\times L}.
+4 The Converse3D Dataset
+Table 1: Comparison between Converse3D and existing datasets.
+Datasets
+Duration
+(hours)
+Q&A
+Facial
+Upper
+Body
+Lower
+Body
+Mesh
+Description
+TED [126]
+106.1
+✗
+✗
+✓
+✗
+✗
+✗
+TED-Ex [68]
+100.8
+✗
+✗
+✓
+✗
+✗
+✗
+EGGS [28]
+2
+✗
+✗
+✓
+✓
+✗
+✗
+BEAT [64]
+76
+✗
+✗
+✓
+✓
+✓
+✗
+SHOW [125]
+26.9
+✗
+✓
+✓
+✗
+✓
+✗
+TWH16.2 [49]
+17
+✗
+✗
+✓
+✓
+✓
+✗
+BEAT2 [63]
+60
+✗
+✓
+✓
+✓
+✓
+✗
+DND [78]
+6
+✗
+✗
+✓
+✓
+✗
+✗
+Photoreal [81]
+8
+✗
+✓
+✓
+✓
+✗
+✗
+GES-Inter [89]
+8
+✓
+✓
+✓
+✗
+✓
+✗
+Embody3D [77]
+500
+✓
+✗
+✓
+✓
+✓
+✓
+Converse3D (Ours)
+1000
+✓
+✓
+✓
+✓
+✓
+✓
+A significant bottleneck for developing 3D conversational agents is the lack of large-scale, time-aligned audio–text–motion datasets. Existing datasets are typically fragmented, providing only pairwise alignments(e.g., text-to-motion, text-to-speech) and limited coverage. To overcome this, we introduce Converse3D, a corpus of roughly 1,000 hours designed for 3D conversational agents, curated from three complementary sources: (i) in-the-wild YouTube conversations spanning interviews, podcasts, talks, and casual dialogues; (ii) high-quality motion datasets with text or audio annotations; and (iii) carefully controlled synthesis to complete missing modalities. All motion is represented in SMPL-X [84] and FLAME [55], and different streams (text, face, body, hands) are temporally aligned to a unified 25 fps clock to support streaming training and inference.
+4.1 Data Collection from the YouTube Corpus
+We curate long-form conversational videos (interviews, roundtables, talks with audience interaction) and process them with a unified pipeline. Voice activity detection [103], word-level ASR [90], and speaker diarization segment multi-party audio into utterance windows. For each window, we estimate SMPL-X body and hands and FLAME face parameter representations using robust monocular methods [31, 85, 27], then resample all streams to 25 fps with per-frame timestamps and token–frame maps. Quality control filters low-confidence geometry (high reprojection error, self-intersection), enforces visibility checks before completion, and verifies audio/text integrity (SNR, WER) and temporal alignment consistency.
+4.2 Consolidating Existing Motion Datasets
+While most motion datasets cover only subsets of modalities, their scale and fidelity are valuable for cross-modal learning. We integrate HumanML3D (∼\sim24K text–motion pairs), BEAT2 (∼\sim70 hours audio–motion), Embody3D (∼\sim50 hours audio with full body), and TFHP (audio with facial annotations). All sequences are retargeted to a common SMPL-X/FLAME parameters with consistent axes, then resampled to 25 fps. For comparability, we retain both skeletal (HumanML3D) and rotation-space (expressive) representations when available, while maintaining a canonical SMPL-X/FLAME parameter stream for training. During ingestion, we verify annotation completeness, correct cross-modal timing, and discard segments that fail kinematic or alignment checks, yielding a harmonized pool that complements the YouTube corpus with large-scale text-audio data.
+4.3 Synthesizing Tri-Modal Supervision from Fragmented Sources
+To close residual modality gaps, we synthesize missing signals conservatively. ARTalk [14] refines lip sync on a small subset, producing FLAME trajectories aligned to audio; LoM [10] completes occluded hands only to avoid altering global dynamics. When only motion and a caption are available, GPT-4o [43] generates situational prompts that we render with a high-fidelity TTS, yielding paired audio–text queries aligned with the motion. All additions pass safety and style checks, near-duplicate filtering, and 25 fps timing validation, increasing tri-modal coverage without distorting the data distribution.
+5 Experiments
+In this section, we first introduce a new benchmark to evaluate agentic conversational behavior for ViBES and several baselines. We then demonstrate the versatility of our model on several downstream tasks: talking-head synthesis, co-speech gesture generation, and text-to-motion, and compare against state-of-the-art methods on existing benchmarks.
+5.1 Benchmark for Conversational Behavior
+Evaluating conversational behavior is challenging: motion is inherently one-to-many, and standard motion metrics do not capture whether an agent reacts appropriately while speaking. We introduce a benchmark that jointly scores (i) semantic alignment (does the motion satisfy the spoken or textual intent), (ii) content–motion match (does the agent perform the instructed action over time), and (iii) social appropriateness (conversational norms). Following recent video-generation protocols, a multimodal LLM judge provides standardized assessments [42, 37]. Because no public benchmark exists and SOLAMI [45] does not release weights, we compare against strong text-to-motion and co-speech gesture baselines to test reactive behavior. For text-to-motion, we feed the instruction text directly; For audio-to-motion, we synthesize speech from the LLM’s response [43] to the instruction using a high-fidelity TTS and use it as input. For speech evaluation, thanks to SOLAMI for releasing their evaluation protocol and kindly sharing the SynMSI dataset, we adopt the same protocol and report context relevance and character consistency using their code; GPT-4o [43] serves as the judge, scoring both metrics on a 1–5 Likert scale, where context relevance measures topical alignment and character consistency measures adherence to the defined personal [45].
+We report the conversational behavior benchmark in Table 2. Our primary criterion is Content–Motion Match, which reflects whether the agent executes the instructed action implied by the prompt. ViBES attains the better scores on instruction-following commands; text-to-motion baselines can handle simple imperatives but lag on nuanced queries. Semantic Alignment and Social Appropriateness remain more challenging, indicating headroom for richer social intelligence.
+For speech performance, Table 3 shows that ViBES achieves significant gains across metrics and, on several, approaches the dataset’s ground-truth upper bound, suggesting that the text–speech branch effectively inherits and preserves competence from the pretrained backbone. Qualitative examples in Fig. 3 demonstrate multi-turn interactions via both text and speech with coherent responses and appropriate conversational behavior; additional results are included in the supplementary videos.
+Table 2: Benchmarking conversational behavior. “↑\uparrow” indicates that higher values are better.
+The best results are in bold.
+Methods
+Semantic
+Alignment↑\uparrow
+Content
+Motion Match ↑\uparrow
+Social
+Appropriateness ↑\uparrow
+Co-speech gesture generation methods
+SynTalker [9]
+1.5
+0.2
+2.2
+EMAGE [63]
+1.6
+0.1
+2.0
+LOM [10]
+1.7
+0.2
+2.3
+Text-to-motion generation methods
+T2M [33]
+2.0
+0.3
+2.4
+MotionGPT [44]
+1.9
+0.3
+2.1
+MoMask [32]
+2.6
+0.4
+2.9
+Speech–Language–Behavior Unified Models
+Ours
+3.0
+0.55
+3.5
+Table 3: Quantitative results on speech metrics. “↑\uparrow” indicates higher-is-better; best values are in bold.
+Methods
+Context
+Relevance↑\uparrow
+Character
+Consistency↑\uparrow
+SynMSI [45] (GroundTruth)
+4.838
+4.893
+LLM+Speech (Llama2)
+3.859
+3.157
+AnyGPT [130] (fine-tune)
+3.803
+-
+DLP [8] (MotionGPT)
+3.577
+3.785
+SOLAMI(LoRA) [45]
+0.824
+3.634
+SOLAMI(full params) [45]
+0.824
+3.634
+Ours
+4.584
+4.376
+Figure 3: Qualitative examples of conversational behavior. We show one example for text-based interaction (top) and one example for audio-based interaction (bottom).
+Table 4: Results on talking-head synthesis. We use colors to denote the first and second places respectively. * indicates that the method was not trained on TFHP [100], while all other methods were trained on TFHP. We report results from the checkpoint trained only on the TFHP dataset to ensure a fair comparison.
+Method
+FDD ↓\downarrow
+MOD ↓\downarrow
+LVE ↓\downarrow
+Type
+CodeTalker* [117]
+17.72
+10.90
+16.19
+Audio →\rightarrow Face
+SelfTalk* [88]
+11.56
+25.45
+23.44
+Audio →\rightarrow Face
+FaceDiffuser* [99]
+2.96
+9.93
+14.62
+Audio →\rightarrow Face
+MultiTalk* [101]
+24.42
+2.48
+16.2
+Audio →\rightarrow Face
+ScanTalk* [82]
+21.02
+15.81
+35.08
+Audio →\rightarrow Face
+UniTalker* [26]
+29.31
+2.07
+15.3
+Audio →\rightarrow Face
+DiffPoseTalk [100]
+28.4
+8.41
+12.34
+Audio →\rightarrow Face
+ARTalk [14]
+11.60
+9.04
+14.42
+Audio →\rightarrow Face
+Ours
+2.76
+8.27
+12.88
+Multi Task
+Figure 4: Qualitative comparison with prior methods on the speech-driven 3D head animation task (head pose held fixed). Since most existing models were trained on TFHP, using this dataset ensures a fair comparison.
+5.2 Talking-Head Synthesis
+In addition to generating full conversational behavior, ViBES also supports generating audio-to-face by feeding target audio tokens and decoding facial motion autoregressively.
+We evaluate on the YouTube test split of Conver-3D using standard metrics—Lip Vertex Error (LVE) for lip synchronization [94], Upper-Face Dynamic Deviation (FDD) for expressive stability [117], and Mouth Opening Distance (MOD) for mouth-style similarity [100]—with lip/upper-face regions defined by the official FLAME masks [55].
+Results are shown in Table 4. Compared with strong audio-driven baselines, ViBES achieves competitive LVE and improved FDD/MOD, indicating better dynamic stability and mouth-style similarity. We show additional qualitative comparisons in Fig. 4. Our method demonstrates superior alignment with the ground truth in terms of expression style, mouth dynamics, and lip synchronization. Additional qualitative results can be found in the supplementary materials and videos. We also conduct ablation studies on model architectures in this setting. See details in Supp.
+5.3 Co-Speech Gesture Generation
+ViBES also supports audio-to-motion by conditioning on speech tokens and decoding full-body SMPL-X parameters. We evaluate the model on BEATv2 benchmark [63] using the standard speaker-independent split, reporting Fréchet Gesture Distance(FGD), Beat Correlation (BC)[54], and diversity[51]. Baselines include LoM [10], EMAGE [63], and recent transformer-based audio-to-motion models. For fairness, ViBES is trained only on the BEATv2 training split without external data. Results are in Table 5. ViBES has lower FGD and higher BC while maintaining diversity, showing that the cross-modal attention strengthens alignment across modalities.
+5.4 Text-to-Motion
+As discussed in Sec.3, most text-to-motion benchmarks operate in the skeletal HumanML3D representation rather than expressive rotation formats. For fair comparison, we instantiate a ViBES variant that outputs HumanML3D tokens and train it on the HumanML3D training split without external data. We compare against state-of-the-art baselines—MotionGPT[44], LoM [10], and MoMask [32]—with qualitative examples in Fig. 5. Benefiting from the pretrained language backbone, ViBES exhibits stronger linguistic grounding and handles rare or long-form instructions more reliably. See more in Supp. video.
+Table 5: Co-speech gesture generation results on BEATv2 benchmark. We report FGD ×10−1\times 10^{-1}, BC ×10−1\times 10^{-1}.
+Methods
+FGD ↓\downarrow
+BC↑\uparrow
+Diversity↑\uparrow
+DisCo [62]
+9.417
+6.439
+9.912
+CaMN [65]
+6.644
+6.769
+10.860
+DiffStyleGesture [122]
+8.811
+7.241
+11.490
+Habibie et al. [36]
+9.040
+7.716
+8.213
+TalkSHOW [124]
+6.209
+6.947
+13.470
+SynTalker [9]
+6.413
+7.971
+12.721
+EMAGE [63]
+5.512
+7.724
+13.060
+LOM [10]
+5.301
+7.780
+15.167
+Ours
+5.257
+8.103
+13.028
+Figure 5: Qualitative comparison for text-to-motion.
+While ViBES targets conversational behavior, its autoregressive design also supports text-to-motion generation for fair comparison with existing methods.
+6 Conclusion and Discussion
+We present ViBES, a unified speech–language–behavior model for 3D conversational agents, and Converse3D, a ∼\sim1,000-hour time-aligned audio–text–motion corpus. ViBES adopts a mixture–of–modality–experts architecture, exchanges information via speech–language–behavior attention, and employs a multimodal fractional RoPE to preserve timing under mixed frame rates. The model advances conversational behavior while remaining strong on talking-head synthesis, co-speech gesture generation, and text-to-motion. Nevertheless, limitations remain: dependence on the underlying speech LLM, potential bias and artifacts from monocular in-the-wild reconstruction, and the absence of explicit physical interaction, long-horizon memory, and strict real-time control. In addition, replacing the audio backbone presently requires substantial re-engineering; standardized interfaces for tokenization and alignment would ease portability. We encourage community efforts toward more efficient unified multimodal modeling, higher-quality consent-aware data, and richer, more expressive affective behavior.
+Acknowledgments:
+This project was partially funded by NIH grant R01AG089169 and UST. The authors would also like to thank Yao Feng and Yue Zhao for their valuable discussion. The authors would also like to thank Jenny Xu for her help in discovering that TalkNet is useful for separating speaking segments.
+References
+[1]
+J. Achiam, S. Adler, S. Agarwal, L. Ahmad, I. Akkaya, F. L. Aleman, D. Almeida, J. Altenschmidt, S. Altman, S. Anadkat, et al. (2023)
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774.
+Cited by: §1.
+[2]
+J. Alayrac, J. Donahue, P. Luc, A. Miech, I. Barr, Y. Hasson, K. Lenc, A. Mensch, K. Millican, M. Reynolds, et al. (2022)
+Flamingo: a visual language model for few-shot learning.
+Advances in neural information processing systems 35, pp. 23716–23736.
+Cited by: §2.3,
+§3.3.
+[3]
+H. Bao, W. Wang, L. Dong, Q. Liu, O. K. Mohammed, K. Aggarwal, S. Som, S. Piao, and F. Wei (2022)
+Vlmo: unified vision-language pre-training with mixture-of-modality-experts.
+Advances in neural information processing systems 35, pp. 32897–32912.
+Cited by: §2.3.
+[4]
+K. Black, N. Brown, D. Driess, A. Esmail, M. Equi, C. Finn, N. Fusai, L. Groom, K. Hausman, B. Ichter, et al.
+π\pi0: A vision-language-action flow model for general robot control. corr, abs/2410.24164, 2024. doi: 10.48550.
+arXiv preprint ARXIV.2410.24164.
+Cited by: §1.
+[5]
+Boson AI (2025)
+Higgs Audio V2: Redefining Expressiveness in Audio Generation.
+Note: https://github.com/boson-ai/higgs-audioGitHub repository. Release blog available at https://www.boson.ai/blog/higgs-audio-v2
+Cited by: §1.
+[6]
+A. Brohan, N. Brown, J. Carbajal, Y. Chebotar, J. Dabis, C. Finn, K. Gopalakrishnan, K. Hausman, A. Herzog, J. Hsu, et al. (2022)
+Rt-1: robotics transformer for real-world control at scale.
+arXiv preprint arXiv:2212.06817.
+Cited by: §1.
+[7]
+T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, et al. (2020)
+Language models are few-shot learners.
+Advances in neural information processing systems 33, pp. 1877–1901.
+Cited by: §1.
+[8]
+Z. Cai, J. Jiang, Z. Qing, X. Guo, M. Zhang, Z. Lin, H. Mei, C. Wei, R. Wang, W. Yin, et al. (2024)
+Digital life project: autonomous 3d characters with social intelligence.
+In CVPR,
+pp. 582–592.
+Cited by: Table 3.
+[9]
+B. Chen, Y. Li, Y. Ding, T. Shao, and K. Zhou (2024)
+Enabling synergistic full-body control in prompt-based co-speech motion generation.
+In Proceedings of the 32nd ACM International Conference on Multimedia,
+pp. 6774–6783.
+Cited by: §1,
+§2.2,
+Table 2,
+Table 5.
+[10]
+C. Chen, J. Zhang, S. K. Lakshmikanth, Y. Fang, R. Shao, G. Wetzstein, L. Fei-Fei, and E. Adeli (2025)
+The language of motion: unifying verbal and non-verbal language of 3d human motion.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 6200–6211.
+Cited by: §1,
+§1,
+§2.2,
+§3.1,
+§4.3,
+§5.3,
+§5.4,
+Table 2,
+Table 5,
+Figure 10,
+Figure 10,
+§7.3.
+[11]
+J. Chen, Z. Wang, A. Zeng, Y. Fu, X. Yu, S. Cen, J. Tanke, Y. Chen, K. Saito, Y. Mitsufuji, et al. (2025)
+TalkCuts: a large-scale dataset for multi-shot human speech video generation.
+arXiv preprint arXiv:2510.07249.
+Cited by: §2.1.
+[12]
+J. Chen, X. Yan, Y. Chen, S. Cen, Z. Wang, Q. Ma, H. Zhen, K. Qian, L. Lu, and C. Gan (2025)
+RapVerse: coherent vocals and whole-body motion generation from text.
+In ICCV,
+pp. 10097–10107.
+Cited by: §2.2.
+[13]
+X. Chen, B. Jiang, W. Liu, Z. Huang, B. Fu, T. Chen, and G. Yu (2023)
+Executing your commands via motion diffusion in latent space.
+In CVPR,
+pp. 18000–18010.
+Cited by: §1,
+§2.2.
+[14]
+X. Chu, N. Goswami, Z. Cui, H. Wang, and T. Harada (2025)
+ARTalk: speech-driven 3d head animation via autoregressive model.
+arXiv preprint arXiv:2502.20323.
+Cited by: §2.1,
+§4.3,
+Table 4.
+[15]
+Y. Chu, J. Xu, Q. Yang, H. Wei, X. Wei, Z. Guo, Y. Leng, Y. Lv, J. He, J. Lin, et al. (2024)
+Qwen2-audio technical report.
+arXiv preprint arXiv:2407.10759.
+Cited by: §2.1.
+[16]
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, N. Sachdeva, I. Dhillon, M. Blistein, O. Ram, D. Zhang, E. Rosen, et al. (2025)
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities.
+arXiv preprint arXiv:2507.06261.
+Cited by: §1.
+[17]
+P. Cong, Y. Xu, Y. Ren, J. Zhang, L. Xu, J. Wang, J. Yu, and Y. Ma (2023)
+Weakly supervised 3d multi-person pose estimation for large-scale scenes based on monocular camera and single lidar.
+In Proceedings of the AAAI Conference on Artificial Intelligence,
+Vol. 37, pp. 461–469.
+Cited by: §2.2.
+[18]
+R. Daněček, C. Schmitt, S. Polikovsky, and M. J. Black (2025)
+Supervising 3d talking head avatars with analysis-by-audio-synthesis.
+arXiv preprint arXiv:2504.13386.
+Cited by: §2.1.
+[19]
+A. Défossez, L. Mazaré, M. Orsini, A. Royer, P. Pérez, H. Jégou, E. Grave, and N. Zeghidour (2024)
+Moshi: a speech-text foundation model for real-time dialogue.
+arXiv preprint arXiv:2410.00037.
+Cited by: §1,
+§2.1.
+[20]
+C. Deng, D. Zhu, K. Li, C. Gou, F. Li, Z. Wang, S. Zhong, W. Yu, X. Nie, Z. Song, et al. (2025)
+Emerging properties in unified multimodal pretraining.
+arXiv preprint arXiv:2505.14683.
+Cited by: §3.2.
+[21]
+D. Driess, F. Xia, M. S. Sajjadi, C. Lynch, A. Chowdhery, A. Wahid, J. Tompson, Q. Vuong, T. Yu, W. Huang, et al. (2023)
+Palm-e: an embodied multimodal language model.
+Cited by: §1.
+[22]
+Z. Du, Q. Chen, S. Zhang, K. Hu, H. Lu, Y. Yang, H. Hu, S. Zheng, Y. Gu, Z. Ma, et al. (2024)
+Cosyvoice: a scalable multilingual zero-shot text-to-speech synthesizer based on supervised semantic tokens.
+arXiv preprint arXiv:2407.05407.
+Cited by: §1,
+§2.1,
+§3.1.
+[23]
+Z. Du, C. Gao, Y. Wang, F. Yu, T. Zhao, H. Wang, X. Lv, H. Wang, X. Shi, K. An, et al. (2025)
+CosyVoice 3: towards in-the-wild speech generation via scaling-up and post-training.
+arXiv preprint arXiv:2505.17589.
+Cited by: §1,
+§2.1.
+[24]
+Z. Du, Y. Wang, Q. Chen, X. Shi, X. Lv, T. Zhao, Z. Gao, Y. Yang, C. Gao, H. Wang, et al. (2024)
+Cosyvoice 2: scalable streaming speech synthesis with large language models.
+arXiv preprint arXiv:2412.10117.
+Cited by: §1,
+§2.1.
+[25]
+P. Esser, S. Kulal, A. Blattmann, R. Entezari, J. Müller, H. Saini, Y. Levi, D. Lorenz, A. Sauer, F. Boesel, et al. (2024)
+Scaling rectified flow transformers for high-resolution image synthesis.
+In Forty-first international conference on machine learning,
+Cited by: §2.3,
+§3.2.
+[26]
+X. Fan, J. Li, Z. Lin, W. Xiao, and L. Yang (2024)
+Unitalker: scaling up audio-driven 3d facial animation through a unified model.
+In ECCV,
+pp. 204–221.
+Cited by: §2.1,
+Table 4.
+[27]
+P. P. Filntisis, G. Retsinas, F. Paraperas-Papantoniou, A. Katsamanis, A. Roussos, and P. Maragos (2022)
+Visual speech-aware perceptual 3d facial expression reconstruction from videos.
+arXiv.
+Cited by: §4.1,
+§7.4.
+[28]
+S. Ghorbani, Y. Ferstl, D. Holden, N. F. Troje, and M. Carbonneau (2023)
+ZeroEGGS: zero-shot example-based gesture generation from speech.
+In Computer Graphics Forum,
+Vol. 42, pp. 206–216.
+Cited by: Table 1.
+[29]
+A. Ghosh, B. Zhou, R. Dabral, J. Wang, V. Golyanik, C. Theobalt, P. Slusallek, and C. Guo (2025)
+Duetgen: music driven two-person dance generation via hierarchical masked modeling.
+In Proceedings of the Special Interest Group on Computer Graphics and Interactive Techniques Conference Conference Papers,
+pp. 1–11.
+Cited by: §2.2.
+[30]
+T. GLM, A. Zeng, B. Xu, B. Wang, C. Zhang, D. Yin, D. Zhang, D. Rojas, G. Feng, H. Zhao, et al. (2024)
+Chatglm: a family of large language models from glm-130b to glm-4 all tools.
+arXiv preprint arXiv:2406.12793.
+Cited by: §3.1,
+§7.3.
+[31]
+S. Goel, G. Pavlakos, J. Rajasegaran, A. Kanazawa, and J. Malik (2023)
+Humans in 4D: reconstructing and tracking humans with transformers.
+In ICCV,
+Cited by: §4.1,
+§7.4.
+[32]
+C. Guo, Y. Mu, M. G. Javed, S. Wang, and L. Cheng (2024)
+Momask: generative masked modeling of 3d human motions.
+In CVPR,
+pp. 1900–1910.
+Cited by: §1,
+§2.2,
+§5.4,
+Table 2,
+Figure 10,
+Figure 10.
+[33]
+C. Guo, S. Zou, X. Zuo, S. Wang, W. Ji, X. Li, and L. Cheng (2022)
+Generating diverse and natural 3d human motions from text.
+In CVPR,
+pp. 5152–5161.
+Cited by: §1,
+§1,
+§1,
+§2.2,
+§3.1,
+Table 2,
+§7.3,
+§7.5.
+[34]
+C. Guo, X. Zuo, S. Wang, and L. Cheng (2022)
+Tm2t: stochastic and tokenized modeling for the reciprocal generation of 3d human motions and texts.
+In ECCV,
+pp. 580–597.
+Cited by: §1.
+[35]
+J. Guo, D. Zhang, X. Liu, Z. Zhong, Y. Zhang, P. Wan, and D. Zhang (2024)
+Liveportrait: efficient portrait animation with stitching and retargeting control.
+arXiv preprint arXiv:2407.03168.
+Cited by: §2.1.
+[36]
+I. Habibie, W. Xu, D. Mehta, L. Liu, H. Seidel, G. Pons-Moll, M. Elgharib, and C. Theobalt (2021)
+Learning speech-driven 3d conversational gestures from video.
+In Proceedings of the 21st ACM international conference on intelligent virtual agents,
+pp. 101–108.
+Cited by: §1,
+§2.2,
+Table 5.
+[37]
+H. Han, S. Li, J. Chen, Y. Yuan, Y. Wu, Y. Deng, C. T. Leong, H. Du, J. Fu, Y. Li, et al. (2025)
+Video-bench: human-aligned video generation benchmark.
+In CVPR,
+pp. 18858–18868.
+Cited by: §5.1,
+§7.6.
+[38]
+R. Hou, M. Luo, H. Pan, H. Chang, and S. Shan (2025)
+MotionVerse: a unified multimodal framework for motion comprehension, generation and editing.
+arXiv preprint arXiv:2509.23635.
+Cited by: §2.2.
+[39]
+W. Hsu, B. Bolte, Y. H. Tsai, K. Lakhotia, R. Salakhutdinov, and A. Mohamed (2021)
+Hubert: self-supervised speech representation learning by masked prediction of hidden units.
+IEEE/ACM transactions on audio, speech, and language processing 29, pp. 3451–3460.
+Cited by: §3.1.
+[40]
+A. Huang, B. Wu, B. Wang, C. Yan, C. Hu, C. Feng, F. Tian, F. Shen, J. Li, M. Chen, et al. (2025)
+Step-audio: unified understanding and generation in intelligent speech interaction.
+arXiv preprint arXiv:2502.11946.
+Cited by: §1,
+§2.1.
+[41]
+Z. Huang, X. Xu, C. Xu, H. Zhang, C. Zheng, J. Qin, and S. He (2024)
+Beat-it: beat-synchronized multi-condition 3d dance generation.
+In European conference on computer vision,
+pp. 273–290.
+Cited by: §2.2.
+[42]
+Z. Huang, Y. He, J. Yu, F. Zhang, C. Si, Y. Jiang, Y. Zhang, T. Wu, Q. Jin, N. Chanpaisit, et al. (2024)
+Vbench: comprehensive benchmark suite for video generative models.
+In CVPR,
+pp. 21807–21818.
+Cited by: §5.1,
+§7.6.
+[43]
+A. Hurst, A. Lerer, A. P. Goucher, A. Perelman, A. Ramesh, A. Clark, A. Ostrow, A. Welihinda, A. Hayes, A. Radford, et al. (2024)
+Gpt-4o system card.
+arXiv preprint arXiv:2410.21276.
+Cited by: §1,
+§1,
+§4.3,
+§5.1,
+§7.5,
+§7.6.
+[44]
+B. Jiang, X. Chen, W. Liu, J. Yu, G. Yu, and T. Chen (2023)
+Motiongpt: human motion as a foreign language.
+NeurIPS 36, pp. 20067–20079.
+Cited by: §1,
+§2.2,
+§3.1,
+§5.4,
+Table 2,
+Figure 10,
+Figure 10.
+[45]
+J. Jiang, W. Xiao, Z. Lin, H. Zhang, T. Ren, Y. Gao, Z. Lin, Z. Cai, L. Yang, and Z. Liu (2025)
+Solami: social vision-language-action modeling for immersive interaction with 3d autonomous characters.
+In CVPR,
+Cited by: §1,
+§2.2,
+§5.1,
+Table 3,
+Table 3,
+Table 3.
+[46]
+J. Jiang, C. Liang, J. Yang, G. Lin, T. Zhong, and Y. Zheng (2024)
+Loopy: taming audio-driven portrait avatar with long-term motion dependency.
+arXiv preprint arXiv:2409.02634.
+Cited by: §2.1.
+[47]
+J. Jiang, W. Zeng, Z. Zheng, J. Yang, C. Liang, W. Liao, H. Liang, Y. Zhang, and M. Gao (2025)
+Omnihuman-1.5: instilling an active mind in avatars via cognitive simulation.
+arXiv preprint arXiv:2508.19209.
+Cited by: §2.1.
+[48]
+M. J. Kim, K. Pertsch, S. Karamcheti, T. Xiao, A. Balakrishna, S. Nair, R. Rafailov, E. Foster, G. Lam, P. Sanketi, et al. (2024)
+Openvla: an open-source vision-language-action model.
+arXiv preprint arXiv:2406.09246.
+Cited by: §2.3.
+[49]
+G. Lee, Z. Deng, S. Ma, T. Shiratori, S. S. Srinivasa, and Y. Sheikh (2019)
+Talking with hands 16.2 m: a large-scale dataset of synchronized body-finger motion and audio for conversational motion analysis and synthesis.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 763–772.
+Cited by: §2.1,
+Table 1.
+[50]
+J. Li, J. Cao, H. Zhang, D. Rempe, J. Kautz, U. Iqbal, and Y. Yuan (2025)
+GENMO: a GENeralist model for human MOtion.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision (ICCV),
+Cited by: §2.2.
+[51]
+J. Li, D. Kang, W. Pei, X. Zhe, Y. Zhang, Z. He, and L. Bao (2021)
+Audio2gestures: generating diverse gestures from speech audio with conditional variational autoencoders.
+In ICCV,
+pp. 11293–11302.
+Cited by: §5.3.
+[52]
+J. Li, D. Li, S. Savarese, and S. Hoi (2023)
+Blip-2: bootstrapping language-image pre-training with frozen image encoders and large language models.
+In International conference on machine learning,
+pp. 19730–19742.
+Cited by: §2.3.
+[53]
+R. Li, J. Zhao, Y. Zhang, M. Su, Z. Ren, H. Zhang, Y. Tang, and X. Li (2023)
+Finedance: a fine-grained choreography dataset for 3d full body dance generation.
+In ICCV,
+pp. 10234–10243.
+Cited by: §2.2.
+[54]
+R. Li, S. Yang, D. A. Ross, and A. Kanazawa (2021)
+AI choreographer: music conditioned 3d dance generation with aist++.
+In ICCV,
+Cited by: §2.2,
+§5.3.
+[55]
+T. Li, T. Bolkart, Michael. J. Black, H. Li, and J. Romero (2017)
+Learning a model of facial shape and expression from 4D scans.
+ACM Transactions on Graphics, (Proc. SIGGRAPH Asia) 36 (6), pp. 194:1–194:17.
+External Links: Link
+Cited by: §3.1,
+§4,
+§5.2,
+§7.4.
+[56]
+X. Li, P. Xie, Y. Ren, Q. Gan, C. Zhang, F. Kong, X. Yin, B. Peng, and Z. Yuan (2025)
+InfinityHuman: towards long-term audio-driven human.
+arXiv preprint arXiv:2508.20210.
+Cited by: §2.1.
+[57]
+H. Liang, C. Huang, Y. Xu, C. Tang, W. Ye, J. Zhang, X. Chen, J. Yu, and L. Xu (2024)
+Llava-slt: visual language tuning for sign language translation.
+arXiv preprint arXiv:2412.16524.
+Cited by: §2.2.
+[58]
+W. Liang, L. Yu, L. Luo, S. Iyer, N. Dong, C. Zhou, G. Ghosh, M. Lewis, W. Yih, L. Zettlemoyer, et al. (2024)
+Mixture-of-transformers: a sparse and scalable architecture for multi-modal foundation models.
+arXiv preprint arXiv:2411.04996.
+Cited by: §2.3,
+§2.3,
+§3.2.
+[59]
+G. Lin, J. Jiang, J. Yang, Z. Zheng, C. Liang, Y. Zhang, and J. Liu (2025)
+Omnihuman-1: rethinking the scaling-up of one-stage conditioned human animation models.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 13847–13858.
+Cited by: §2.1.
+[60]
+J. Lin, R. Wang, J. Lu, Z. Huang, G. Song, A. Zeng, X. Liu, C. Wei, W. Yin, Q. Sun, et al. (2025)
+The quest for generalizable motion generation: data, model, and evaluation.
+arXiv preprint arXiv:2510.26794.
+Cited by: §1.
+[61]
+A. Liu, B. Feng, B. Xue, B. Wang, B. Wu, C. Lu, C. Zhao, C. Deng, C. Zhang, C. Ruan, et al. (2024)
+Deepseek-v3 technical report.
+arXiv preprint arXiv:2412.19437.
+Cited by: §1.
+[62]
+H. Liu, N. Iwamoto, Z. Zhu, Z. Li, Y. Zhou, E. Bozkurt, and B. Zheng (2022)
+DisCo: disentangled implicit content and rhythm learning for diverse co-speech gestures synthesis.
+In Proceedings of the 30th ACM International Conference on Multimedia,
+pp. 3764–3773.
+Cited by: §1,
+§2.2,
+Table 5.
+[63]
+H. Liu, Z. Zhu, G. Becherini, Y. Peng, M. Su, Y. Zhou, X. Zhe, N. Iwamoto, B. Zheng, and M. J. Black (2024)
+EMAGE: towards unified holistic co-speech gesture generation via expressive masked audio gesture modeling.
+In CVPR,
+Cited by: §1,
+§1,
+§1,
+§2.2,
+§3.1,
+§3.1,
+Table 1,
+§5.3,
+Table 2,
+Table 5,
+§7.3.
+[64]
+H. Liu, Z. Zhu, N. Iwamoto, Y. Peng, Z. Li, Y. Zhou, E. Bozkurt, and B. Zheng (2022)
+Beat: a large-scale semantic and emotional multi-modal dataset for conversational gestures synthesis.
+In ECCV,
+pp. 612–630.
+Cited by: Table 1.
+[65]
+H. Liu, Z. Zhu, N. Iwamoto, Y. Peng, Z. Li, Y. Zhou, E. Bozkurt, and B. Zheng (2022)
+BEAT: a large-scale semantic and emotional multi-modal dataset for conversational gestures synthesis.
+In ECCV,
+Cited by: §1,
+§2.2,
+Table 5.
+[66]
+L. Liu, Y. He, Z. Chu, X. Xing, and X. Xu (2025)
+MimicParts: part-aware style injection for speech-driven 3d motion generation.
+arXiv preprint arXiv:2510.13208.
+Cited by: §2.2.
+[67]
+M. Liu, S. Yan, Y. Wang, Y. Li, G. Bian, and H. Liu (2025)
+MoSa: motion generation with scalable autoregressive modeling.
+arXiv preprint arXiv:2511.01200.
+Cited by: §2.2.
+[68]
+X. Liu, Q. Wu, H. Zhou, Y. Xu, R. Qian, X. Lin, X. Zhou, W. Wu, B. Dai, and B. Zhou (2022)
+Learning hierarchical cross-modal association for co-speech gesture generation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10462–10472.
+Cited by: Table 1.
+[69]
+X. Liu, X. Dong, D. Kanojia, W. Wang, and Z. Feng (2025)
+GCDance: genre-controlled 3d full body dance generation driven by music.
+arXiv preprint arXiv:2502.18309.
+Cited by: §2.2.
+[70]
+X. Liu, Z. Feng, D. Kanojia, and W. Wang (2025)
+Dgfm: full body dance generation driven by music foundation models.
+arXiv preprint arXiv:2502.20176.
+Cited by: §2.2.
+[71]
+M. Loper, N. Mahmood, J. Romero, G. Pons-Moll, and M. J. Black (2015)
+SMPL: a skinned multi-person linear model.
+ACM Trans. Graphics (Proc. SIGGRAPH Asia) 34 (6), pp. 248:1–248:16.
+Cited by: §1.
+[72]
+Y. Lou, L. Zhu, Y. Wang, X. Wang, and Y. Yang (2023)
+Diversemotion: towards diverse human motion generation via discrete diffusion.
+arXiv preprint arXiv:2309.01372.
+Cited by: §1.
+[73]
+J. Lu, D. Batra, D. Parikh, and S. Lee (2019)
+Vilbert: pretraining task-agnostic visiolinguistic representations for vision-and-language tasks.
+Advances in neural information processing systems 32.
+Cited by: §2.3.
+[74]
+X. Lyu, Y. Wang, T. Zhao, H. Wang, H. Liu, and Z. Du (2025)
+Build llm-based zero-shot streaming tts system with cosyvoice.
+In ICASSP 2025-2025 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP),
+pp. 1–2.
+Cited by: §2.1.
+[75]
+Y. Ma, Z. Yan, H. Liu, H. Wang, H. Pan, Y. He, J. Yuan, A. Zeng, C. Cai, H. Shum, et al. (2025)
+Follow-your-emoji-faster: towards efficient, fine-controllable, and expressive freestyle portrait animation.
+arXiv preprint arXiv:2509.16630.
+Cited by: §2.1.
+[76]
+N. Mahmood, N. Ghorbani, N. F. Troje, G. Pons-Moll, and M. J. Black (2019)
+AMASS: archive of motion capture as surface shapes.
+In International Conference on Computer Vision,
+pp. 5442–5451.
+Cited by: §1,
+§7.5.
+[77]
+C. McLean, M. Meendering, T. Swartz, O. Gabbay, A. Olsen, R. Jacobs, N. Rosen, P. de Bree, T. Garcia, G. Merrill, et al. (2025)
+Embody 3d: a large-scale multimodal motion and behavior dataset.
+arXiv preprint arXiv:2510.16258.
+Cited by: §1,
+Table 1.
+[78]
+M. H. Mughal, R. Dabral, I. Habibie, L. Donatelli, M. Habermann, and C. Theobalt (2024)
+Convofusion: multi-modal conversational diffusion for co-speech gesture synthesis.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 1388–1398.
+Cited by: Table 1.
+[79]
+B. Mustafa, C. Riquelme, J. Puigcerver, R. Jenatton, and N. Houlsby (2022)
+Multimodal contrastive learning with limoe: the language-image mixture of experts.
+Advances in Neural Information Processing Systems 35, pp. 9564–9576.
+Cited by: §2.3.
+[80]
+R. Nagy, H. Voss, T. Hoang-Minh, M. Tsakov, T. Nikolov, Z. Zhang, T. Ao, S. Yang, S. Huang, Y. Cheng, et al. (2025)
+Gesture generation (still) needs improved human evaluation practices: insights from a community-driven state-of-the-art benchmark.
+arXiv preprint arXiv:2511.01233.
+Cited by: §1.
+[81]
+E. Ng, J. Romero, T. Bagautdinov, S. Bai, T. Darrell, A. Kanazawa, and A. Richard (2024)
+From audio to photoreal embodiment: synthesizing humans in conversations.
+In CVPR,
+pp. 1001–1010.
+Cited by: Table 1.
+[82]
+F. Nocentini, T. Besnier, C. Ferrari, S. Arguillere, S. Berretti, and M. Daoudi (2024)
+Scantalk: 3d talking heads from unregistered scans.
+In ECCV,
+pp. 19–36.
+Cited by: §2.1,
+Table 4.
+[83]
+J. S. Park, J. O’Brien, C. J. Cai, M. R. Morris, P. Liang, and M. S. Bernstein (2023)
+Generative agents: interactive simulacra of human behavior.
+In Proceedings of the 36th annual acm symposium on user interface software and technology,
+pp. 1–22.
+Cited by: §1.
+[84]
+G. Pavlakos, V. Choutas, N. Ghorbani, T. Bolkart, A. A. A. Osman, D. Tzionas, and M. J. Black (2019)
+Expressive body capture: 3d hands, face, and body from a single image.
+In Proceedings IEEE Conf. on Computer Vision and Pattern Recognition (CVPR),
+Cited by: §1,
+§3.1,
+§4,
+§7.4.
+[85]
+G. Pavlakos, D. Shan, I. Radosavovic, A. Kanazawa, D. Fouhey, and J. Malik (2024)
+Reconstructing hands in 3D with transformers.
+In CVPR,
+Cited by: §4.1,
+§7.4.
+[86]
+W. Peebles and S. Xie (2023)
+Scalable diffusion models with transformers.
+In ICCV,
+pp. 4195–4205.
+Cited by: §2.3.
+[87]
+Z. Peng, J. Yu, W. Wang, Y. Chang, Y. Sun, L. Dong, Y. Zhu, W. Xu, H. Bao, Z. Wang, et al. (2025)
+Vibevoice technical report.
+arXiv preprint arXiv:2508.19205.
+Cited by: §2.1.
+[88]
+Z. Peng, Y. Luo, Y. Shi, H. Xu, X. Zhu, H. Liu, J. He, and Z. Fan (2023)
+Selftalk: a self-supervised commutative training diagram to comprehend 3d talking faces.
+In ACMMM,
+pp. 5292–5301.
+Cited by: §2.1,
+Table 4.
+[89]
+X. Qi, Y. Wang, H. Zhang, J. Pan, W. Xue, S. Zhang, W. Luo, Q. Liu, and Y. Guo (2025)
+Co3 gesture: towards coherent concurrent co-speech 3d gesture generation with interactive diffusion.
+ICLR.
+Cited by: Table 1.
+[90]
+A. Radford, J. W. Kim, T. Xu, G. Brockman, C. McLeavey, and I. Sutskever (2023)
+Robust speech recognition via large-scale weak supervision.
+In International conference on machine learning,
+pp. 28492–28518.
+Cited by: §3.1,
+§4.1,
+§7.4.
+[91]
+A. Radford, K. Narasimhan, T. Salimans, I. Sutskever, et al. (2018)
+Improving language understanding by generative pre-training.
+Cited by: §1.
+[92]
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, and I. Sutskever (2019)
+Language models are unsupervised multitask learners.
+Cited by: §1.
+[93]
+A. Reece, G. Cooney, P. Bull, C. Chung, B. Dawson, C. Fitzpatrick, T. Glazer, D. Knox, A. Liebscher, and S. Marin (2023)
+The candor corpus: insights from a large multimodal dataset of naturalistic conversation.
+Science Advances 9 (13), pp. eadf3197.
+Cited by: §1.
+[94]
+A. Richard, M. Zollhöfer, Y. Wen, F. De la Torre, and Y. Sheikh (2021)
+Meshtalk: 3d face animation from speech using cross-modality disentanglement.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 1173–1182.
+Cited by: §5.2.
+[95]
+J. Romero, D. Tzionas, and M. J. Black (2017)
+Embodied hands: modeling and capturing hands and bodies together.
+ACM Transactions on Graphics, (Proc. SIGGRAPH Asia) 36 (6).
+Cited by: §1.
+[96]
+Runway AI, Inc. (2025)
+Runway: ai video generation platform.
+Note: https://runwayml.comAccessed: 2025-11-20
+Cited by: Figure 7,
+Figure 7,
+§7.2.
+[97]
+N. Shazeer, A. Mirhoseini, K. Maziarz, A. Davis, Q. Le, G. Hinton, and J. Dean (2017)
+Outrageously large neural networks: the sparsely-gated mixture-of-experts layer.
+arXiv preprint arXiv:1701.06538.
+Cited by: §3.2.
+[98]
+L. Siyao, X. Yu, and et al. (2022)
+Bailando: 3d dance generation by actor-critic gpt with choreographic memory.
+In CVPR,
+Cited by: §2.2.
+[99]
+S. Stan, K. I. Haque, and Z. Yumak (2023)
+Facediffuser: speech-driven 3d facial animation synthesis using diffusion.
+In Proceedings of the 16th ACM SIGGRAPH Conference on Motion, Interaction and Games,
+pp. 1–11.
+Cited by: Table 4.
+[100]
+Z. Sun, T. Lv, S. Ye, M. Lin, J. Sheng, Y. Wen, M. Yu, and Y. Liu (2024)
+Diffposetalk: speech-driven stylistic 3d facial animation and head pose generation via diffusion models.
+ACM Transactions on Graphics (TOG) 43 (4), pp. 1–9.
+Cited by: §1,
+§2.1,
+§5.2,
+Table 4,
+Table 4,
+Table 4,
+Figure 9,
+Figure 9.
+[101]
+K. Sung-Bin, L. Chae-Yeon, G. Son, O. Hyun-Bin, J. Ju, S. Nam, and T. Oh (2024)
+MultiTalk: enhancing 3d talking head generation across languages with multilingual video dataset.
+arXiv preprint arXiv:2406.14272.
+Cited by: §2.1,
+Table 4.
+[102]
+H. Tan and M. Bansal (2019)
+Lxmert: learning cross-modality encoder representations from transformers.
+arXiv preprint arXiv:1908.07490.
+Cited by: §2.3.
+[103]
+R. Tao, Z. Pan, R. K. Das, X. Qian, M. Z. Shou, and H. Li (2021)
+Is someone speaking? exploring long-term temporal features for audio-visual active speaker detection.
+In ACMMM,
+pp. 3927–3935.
+Cited by: §4.1,
+§7.4.
+[104]
+C. Team (2024)
+Chameleon: mixed-modal early-fusion foundation models.
+arXiv preprint arXiv:2405.09818.
+Cited by: §2.3,
+§3.3.
+[105]
+G. Team, R. Anil, S. Borgeaud, J. Alayrac, J. Yu, R. Soricut, J. Schalkwyk, A. M. Dai, A. Hauth, K. Millican, et al. (2023)
+Gemini: a family of highly capable multimodal models.
+arXiv preprint arXiv:2312.11805.
+Cited by: §1.
+[106]
+G. Tevet, S. Raab, S. Cohan, D. Reda, Z. Luo, X. B. Peng, A. H. Bermano, and M. van de Panne (2024)
+CLoSD: closing the loop between simulation and diffusion for multi-task character control.
+arXiv preprint arXiv:2410.03441.
+Cited by: §1.
+[107]
+G. Tevet, S. Raab, B. Gordon, Y. Shafir, D. Cohen-or, and A. H. Bermano (2023)
+Human motion diffusion model.
+In The Eleventh International Conference on Learning Representations,
+External Links: Link
+Cited by: §1,
+§2.2.
+[108]
+L. Tian, Q. Wang, B. Zhang, and L. Bo (2024)
+Emo: emote portrait alive generating expressive portrait videos with audio2video diffusion model under weak conditions.
+In ECCV,
+pp. 244–260.
+Cited by: §2.1.
+[109]
+J. Tseng, R. Castellon, and K. Liu (2023)
+Edge: editable dance generation from music.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 448–458.
+Cited by: §2.2.
+[110]
+Q. Wang, X. Yang, Y. Dong, N. R. Govindaraj, G. Slabaugh, and S. Yuan (2025)
+DanceChat: large language model-guided music-to-dance generation.
+arXiv preprint arXiv:2506.10574.
+Cited by: §2.2.
+[111]
+T. Wang, A. Mallya, and M. Liu (2021)
+One-shot free-view neural talking-head synthesis for video conferencing.
+In CVPR,
+Cited by: §2.1.
+[112]
+Y. Wang, D. Huang, Y. Zhang, W. Ouyang, J. Jiao, X. Feng, Y. Zhou, P. Wan, S. Tang, and D. Xu (2024)
+Motiongpt-2: a general-purpose motion-language model for motion generation and understanding.
+arXiv preprint arXiv:2410.21747.
+Cited by: §1,
+§2.2.
+[113]
+H. Wei, Z. Yang, and Z. Wang (2024)
+Aniportrait: audio-driven synthesis of photorealistic portrait animation.
+arXiv preprint arXiv:2403.17694.
+Cited by: §2.1.
+[114]
+J. Won, K. Lee, H. Jang, D. Kim, and J. Shin (2025)
+Dual-stream diffusion for world-model augmented vision-language-action model.
+arXiv preprint arXiv:2510.27607.
+Cited by: §2.3.
+[115]
+Y. Wu, W. Ji, K. Zheng, Z. Wang, and D. Xu (2024)
+MoTe: learning motion-text diffusion model for multiple generation tasks.
+arXiv preprint arXiv:2411.19786.
+Cited by: §2.2.
+[116]
+Y. Xie, T. Gu, Z. Li, C. Zhang, G. Song, X. Zhao, C. Liang, J. Jiang, H. Xu, and L. Luo (2025)
+X-streamer: unified human world modeling with audiovisual interaction.
+arXiv preprint arXiv:2509.21574.
+Cited by: §2.1.
+[117]
+J. Xing, M. Xia, Y. Zhang, X. Cun, J. Wang, and T. Wong (2023)
+Codetalker: speech-driven 3d facial animation with discrete motion prior.
+In CVPR,
+pp. 12780–12790.
+Cited by: §5.2,
+Table 4.
+[118]
+G. Xu, Y. Bian, A. Zeng, M. Shi, S. Huang, W. Li, L. Duan, and Q. Xu (2025)
+OmniMotion-x: versatile multimodal whole-body motion generation.
+arXiv preprint arXiv:2510.19789.
+Cited by: §2.2.
+[119]
+J. Xu, Z. Guo, J. He, H. Hu, T. He, S. Bai, K. Chen, J. Wang, Y. Fan, K. Dang, B. Zhang, X. Wang, Y. Chu, and J. Lin (2025)
+Qwen2.5-omni technical report.
+arXiv preprint arXiv:2503.20215.
+Cited by: §1.
+[120]
+S. Xu, G. Chen, Y. Guo, J. Yang, C. Li, Z. Zang, Y. Zhang, X. Tong, and B. Guo (2024)
+Vasa-1: lifelike audio-driven talking faces generated in real time.
+Advances in Neural Information Processing Systems 37, pp. 660–684.
+Cited by: §2.1.
+[121]
+Z. Xu, Z. Yu, Z. Zhou, J. Zhou, X. Jin, F. Hong, X. Ji, J. Zhu, C. Cai, S. Tang, et al. (2025)
+Hunyuanportrait: implicit condition control for enhanced portrait animation.
+In CVPR,
+pp. 15909–15919.
+Cited by: §2.1.
+[122]
+S. Yang, Z. Wu, M. Li, Z. Zhang, L. Hao, W. Bao, M. Cheng, and L. Xiao (2023)
+DiffuseStyleGesture: stylized audio-driven co-speech gesture generation with diffusion models.
+In Proceedings of the Thirty-Second International Joint Conference on
+Artificial Intelligence, IJCAI-23,
+pp. 5860–5868.
+External Links: Document,
+Link
+Cited by: §1,
+§2.2,
+Table 5.
+[123]
+Y. Yang, K. Fan, S. Sun, H. Li, A. Zeng, F. Han, W. Zhai, W. Liu, Y. Cao, and Z. Zha (2025)
+VideoGen-eval: agent-based system for video generation evaluation.
+arXiv preprint arXiv:2503.23452.
+Cited by: §2.1.
+[124]
+H. Yi, H. Liang, Y. Liu, Q. Cao, Y. Wen, T. Bolkart, D. Tao, and M. J. Black (2023)
+Generating holistic 3d human motion from speech.
+In CVPR,
+Cited by: §1,
+§2.2,
+Table 5.
+[125]
+H. Yi, H. Liang, Y. Liu, Q. Cao, Y. Wen, T. Bolkart, D. Tao, and M. J. Black (2023)
+Generating holistic 3d human motion from speech.
+In CVPR,
+pp. 469–480.
+Cited by: Table 1.
+[126]
+Y. Yoon, B. Cha, J. Lee, M. Jang, J. Lee, J. Kim, and G. Lee (2020)
+Speech gesture generation from the trimodal context of text, audio, and speaker identity.
+ACM Transactions on Graphics (TOG) 39 (6), pp. 1–16.
+Cited by: Table 1.
+[127]
+H. Yu, J. Zhang, C. Chen, T. Xiang, Y. Fang, J. C. Niebles, and E. Adeli (2025)
+Socialgen: modeling multi-human social interaction with language models.
+arXiv preprint arXiv:2503.22906.
+Cited by: §2.2.
+[128]
+W. Yu, S. Wang, X. Yang, X. Chen, X. Tian, J. Zhang, G. Sun, L. Lu, Y. Wang, and C. Zhang (2024)
+Salmonn-omni: a codec-free llm for full-duplex speech understanding and generation.
+arXiv preprint arXiv:2411.18138.
+Cited by: §2.1.
+[129]
+A. Zeng, Z. Du, M. Liu, K. Wang, S. Jiang, L. Zhao, Y. Dong, and J. Tang (2024)
+Glm-4-voice: towards intelligent and human-like end-to-end spoken chatbot.
+arXiv preprint arXiv:2412.02612.
+Cited by: §1,
+§1,
+§2.1,
+§3.1,
+§3.1,
+§3.3.
+[130]
+J. Zhan, J. Dai, J. Ye, Y. Zhou, D. Zhang, Z. Liu, X. Zhang, R. Yuan, G. Zhang, L. Li, et al. (2024)
+Anygpt: unified multimodal llm with discrete sequence modeling.
+arXiv preprint arXiv:2402.12226.
+Cited by: Table 3.
+[131]
+J. Zhang, Y. Zhang, X. Cun, Y. Zhang, H. Zhao, H. Lu, X. Shen, and Y. Shan (2023)
+Generating human motion from textual descriptions with discrete representations.
+In CVPR,
+pp. 14730–14740.
+Cited by: §1,
+§3.1.
+[132]
+J. Zhang, H. Luo, H. Yang, X. Xu, Q. Wu, Y. Shi, J. Yu, L. Xu, and J. Wang (2023)
+Neuraldome: a neural modeling pipeline on multi-view human-object interactions.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 8834–8845.
+Cited by: §1.
+[133]
+J. Zhang, Y. Shi, Y. Ma, L. Xu, J. Yu, and J. Wang (2023)
+Ikol: inverse kinematics optimization layer for 3d human pose and shape estimation via gauss-newton differentiation.
+In Proceedings of the AAAI conference on artificial intelligence,
+Vol. 37, pp. 3454–3462.
+Cited by: §1.
+[134]
+J. Zhang, J. Wang, Y. Shi, F. Gao, L. Xu, and J. Yu (2022)
+Mutual adaptive reasoning for monocular 3d multi-person pose estimation.
+In Proceedings of the 30th ACM international conference on multimedia,
+pp. 1788–1796.
+Cited by: §1.
+[135]
+J. Zhang, J. Zhang, Z. Song, Z. Shi, C. Zhao, Y. Shi, J. Yu, L. Xu, and J. Wang (2024)
+HOI-mˆ 3: capture multiple humans and objects interaction within contextual environment.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 516–526.
+Cited by: §1.
+[136]
+M. Zhang, D. Jin, C. Gu, F. Hong, Z. Cai, J. Huang, C. Zhang, X. Guo, L. Yang, Y. He, and Z. Liu (2024)
+Large motion model for unified multi-modal motion generation.
+In ECCV,
+Cited by: §2.2.
+[137]
+R. Zhang W. Wang et al. (2024)
+UniMuMo: unified text, music and motion generation.
+arXiv preprint arXiv:2410.04534.
+Cited by: §2.2.
+[138]
+W. Zhang, M. Huang, Y. Zhou, J. Zhang, J. Yu, J. Wang, and L. Xu (2024)
+BOTH2Hands: inferring 3d hands from both text prompts and body dynamics.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 2393–2404.
+Cited by: §2.2.
+[139]
+Y. Zhang, D. Huang, B. Liu, S. Tang, Y. Lu, L. Chen, L. Bai, Q. Chu, N. Yu, and W. Ouyang (2024)
+Motiongpt: finetuned llms are general-purpose motion generators.
+In Proceedings of the AAAI Conference on Artificial Intelligence,
+Vol. 38, pp. 7368–7376.
+Cited by: §2.2.
+[140]
+Z. Zhang, Y. Zhou, H. Yao, T. Ao, X. Zhan, and L. Liu (2025)
+Social agent: mastering dyadic nonverbal behavior generation via conversational llm agents.
+arXiv preprint arXiv:2510.04637.
+Cited by: §2.2.
+[141]
+Z. Zhang, Y. Wang, W. Mao, D. Li, R. Zhao, B. Wu, Z. Song, B. Zhuang, I. Reid, and R. Hartley (2025)
+Motion anything: any to motion generation.
+arXiv preprint arXiv:2503.06955.
+Cited by: §1,
+§2.2.
+[142]
+C. Zhao, J. Zhang, J. Du, Z. Shan, J. Wang, J. Yu, J. Wang, and L. Xu (2024)
+I’m hoi: inertia-aware monocular capture of 3d human-object interactions.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 729–741.
+Cited by: §1.
+[143]
+Y. Zhao, Y. Xiong, and P. Krähenbühl (2024)
+Image and video tokenization with binary spherical quantization.
+arXiv preprint arXiv:2406.07548.
+Cited by: §2.3.
+[144]
+C. Zhou, L. Yu, A. Babu, K. Tirumala, M. Yasunaga, L. Shamis, J. Kahn, X. Ma, L. Zettlemoyer, and O. Levy (2024)
+Transfusion: predict the next token and diffuse images with one multi-modal model.
+arXiv preprint arXiv:2408.11039.
+Cited by: §3.3.
+[145]
+B. Zhu, B. Jiang, S. Wang, S. Tang, T. Chen, L. Luo, Y. Zheng, and X. Chen (2025)
+MotionGPT3: human motion as a second modality.
+arXiv preprint arXiv:2506.24086.
+Cited by: §2.2.
+[146]
+B. Zitkovich, T. Yu, S. Xu, P. Xu, T. Xiao, F. Xia, J. Wu, P. Wohlhart, S. Welker, A. Wahid, et al. (2023)
+Rt-2: vision-language-action models transfer web knowledge to robotic control.
+In Conference on Robot Learning,
+pp. 2165–2183.
+Cited by: §1,
+§2.3.
+7 Supplementary Material
+In this supplementary material, we provide additional details about:
+1.
+Supplementary video for qualitative examples.
+2.
+Application cases of ViBES.
+3.
+Additional implementation details of ViBES.
+4.
+Additional details on the YouTube data processing pipeline (referenced in Sec. 4).
+5.
+Additional details on constructing conversational motion from the AMASS dataset (referenced in Sec. 4).
+6.
+Additional details on benchmark for conversational behavior (referenced in Sec. 5.1).
+7.
+Additional qualitative example of talking head generation and text-to-motion.
+7.1 Supplementary Video
+We provide a supplementary video to illustrate our method and results. The video presents:
+1) the background and motivation of this work;
+2) an explanation of the overall framework; and
+3) detailed qualitative comparisons across different tasks, including conversational behavior generation, talking-head generation, co-speech gesture generation, and text-to-motion generation.
+We recommend watching the video with headphones, as it offers a more comprehensive understanding of our approach.
+7.2 Application Cases of ViBES
+Benefiting from the 3D representation, our conversational agent naturally extends into the spatial domain. And also, it can be used to drive more realistic video avatars. As illustrated in Fig. 7, we use an off-the-shelf video generation tool powered by Runway AI [96] to synthesize avatar videos, conditioned on our generated head motions.
+7.3 Additional Implementation Details of ViBES
+The original GLM-4 model [30] consists of 40 transformer layers with a hidden size of 4096 and an FFN dimension of 13,696, for a total of roughly 9B parameters. For our face and motion branches, directly duplicating this architecture would be inefficient. Instead, we adopt a lightweight variant with 40 layers, a hidden size of 512, and an FFN dimension of 4096, resulting in approximately 430M parameters for each branch. We train ViBES on 4 L40S GPUs for about one week with a learning rate of 1×10−41\times 10^{-4}.
+For the motion tokenizer, as discussed in the main manuscript, two popular paradigms of motion representation are widely used. For most experiments in this paper, we adopt a compositional motion tokenizer [63, 10]. In addition, we train a separate HumanML3D representation [33] to enable fair comparison with existing text-to-motion models that rely on this convention.
+7.4 Additional details on the YouTube data processing pipeline
+In this section, we give a detailed explanation of the data processing pipeline of our Converse3D dataset.
+We summarize the acquisition, processing, and filtering of our Converse3D dataset into two main
+procedures: automatic and manual processing steps, as illustrated in Fig 6. To build a high-quality 3D co-speech gesture dataset with concurrent and interactive body dynamics,
+we collect a considerable number of videos. They are then processed using automated methods to extract both audio and motion information.
+Figure 6: Overview of our YouTube data processing pipeline. The raw videos are processed to obtain high-quality 3D poses using automatic algorithms.
+Raw Video Downloading and Processing
+We crawl in-the-wild conversational videos from YouTube, targeting couple-interview channels, sports conversations, autobiographical interviews, entertainment talk shows, and news discussions on social topics. Using keywords such as talk show, conversation, and interview, we retrieve videos together with their metadata (duration, frame resolution, audio sampling rate, etc.); the keyword distribution is visualized in Fig. 8. In total we collect over 2,000 hours of raw footage and retain 1,095 hours of conversational clips after automatic filtering and light manual cleaning. We discard videos that do not satisfy our requirements on category, visual quality, language, or body visibility. In particular, we only keep English dialogues and download each video at its maximum available resolution to better recover facial and body motion. Most retained clips contain a clearly visible face, fewer than half show the upper body, and only a small fraction contain the lower body. Owing to the scale of the data, the initial filtering is performed automatically rather than by inspecting each video individually.
+Audio Extraction and Filtering
+Audio and pose are the two core modalities in our Converse3D dataset. We first extract audio tracks from each video clip using FFmpeg. Since the person visible in the frame is not always the one speaking, we adopt TalkNet [103] to detect active speakers and remove non-speaking segments. Very short utterances (e.g., “yep”, “ok”) are merged into neighboring segments to avoid overly fragmented clips. After this stage, the dataset only contains segments where the visible speaker is actively talking. We then apply Whisper-large-v3 [90] to obtain transcripts with word-level timestamps for all retained segments.
+Pose Estimation and Filtering
+As stated in the main manuscript, we use SMPL-X [84] and FLAME [55] as our parametric human models. Accordingly, we estimate three components from monocular video: body, hands, and face. We employ SPECTRE [27] to reconstruct FLAME parameters for facial motion, and use 4D-Humans [31] and HaMeR [85] to obtain SMPL-X body and hand parameters. We retain only sequences where the upper body is clearly visible to ensure reliable SMPL-X fitting. All motion sequences are transformed into a canonical world frame where the XZ-plane defines the ground, and resampled to 25 fps to ensure integer alignment with the audio tokens.
+Figure 7: Application: driving video generation with ViBES. We use our generated 3D head motion as a behavioral condition to control an off-the-shelf video generation model (Runway AI [96]), producing realistic talking avatars.
+7.5 Additional Details on Constructing Conversational Motion from the AMASS Dataset
+Our Converse3D dataset aggregates multiple data sources. Existing motion datasets provide high-fidelity kinematics, but their modalities are often fragmented. Here we describe how we construct conversational data from the AMASS text-to-motion setting. All sequences are first retargeted to a unified SMPL-X/FLAME representation with consistent axes and then resampled to 25 fps. For AMASS [76], we synthesize the missing linguistic and acoustic modalities using the HumanML3D text annotations [33]. Given each motion description, we reformulate it as a natural-language question that explicitly requests the corresponding behavior (e.g., “Could you perform the motion of waving your hand?”). We then use a TTS system [43] to synthesize speech for this question, yielding a spoken query that would plausibly elicit the motion. Conditioned on the same question, GLM-4-Voice generates an answer, which we pair with the original motion to form a single conversational sequence (see Fig. 11 for the detailed prompt). The synthesized question audio, generated answer, and AMASS motion thus form aligned audio–text–motion triplets. All additions pass safety and style checks, near-duplicate filtering, and 25 fps timing validation, increasing tri-modal coverage without distorting the underlying motion distribution.
+Figure 8: Word cloud visualization of our Converse3D data from different dataset sources.
+7.6 Additional Details on the Conversational Behavior Benchmark
+In the main manuscript, we introduce a benchmark for evaluating conversational behavior using a multimodal LLM judge [43]. Our benchmark jointly scores: (i) semantic alignment (whether the motion satisfies the spoken or textual intent), (ii) content–motion match (whether the agent performs the instructed action over time), and (iii) social appropriateness (adherence to conversational norms). Following recent video-generation evaluation protocols [37, 42], we adopt a multimodal LLM-based assessor to provide standardized scores. Specifically, we use GPT-4o (version gpt-4o-2024-11-20) as the judge. In addition to our three behavior metrics, we also report context relevance and character consistency using the official code from prior work, with both metrics scored on a 1–5 Likert scale, where context relevance measures topical alignment and character consistency measures adherence to the specified persona. The full system prompt used for evaluation is shown in Fig. 12.
+7.7 Additional Qualitative Examples of Talking-Head Synthesis and Text-to-Motion
+To further demonstrate the effectiveness of our model on talking-head synthesis and text-to-motion, we provide an additional qualitative example for the speech-driven talking-head task in Fig. 9. Our method produces facial expressions that are well synchronized with the speech, particularly in the lip movements, and outperforms state-of-the-art baselines. We also present additional text-to-motion qualitative examples in Fig. 10. These results show that our model generates motions that more faithfully align with the textual descriptions, indicating a strong understanding of the input text.
+Figure 9: Additional qualitative comparisons with prior methods on the speech-driven 3D head animation task (with head pose held fixed). Since most existing models are trained on TFHP [100], we evaluate on this dataset to ensure a fair comparison.
+Figure 10: Additional qualitative examples for text-to-motion generation. Given a text caption, we compare the 3D motion generated by our method with those generated by state-of-the-art methods, including MotionGPT [44], LoM [10], and MoMask [32]. Our model produces smooth, natural, and sometimes better motion in comparison with existing methods, which do not model the conversaion behavior.
+System Prompt for Motion-conditioned Conversational Answer Generation
+System Promopt.
+<|system|><|\text{system}|> User will provide you with a text instruction. Do it step by step. First, think about the instruction and respond in a interleaved manner, with 13 text token followed by 26 audio tokens. Please follow these steps carefully: Think about the instruction first. Respond in an interleaved manner: output 13 text tokens followed by 26 audio tokens. In your reply, imagine that you have a body and are already moving, pretending to perform ’the motion required by the question. Make sure your answer aligns with both the question and the motion being asked. Remember: the motion is imaginary (pretend), not real. If you describe the motion, use the first-person perspective (e.g., ’my hand,’ ’my body,’ ’my movement’). Please reply as if you are experiencing and expressing the motion yourself.”
+Figure 11: System prompt for motion-conditioned conversational answer generation. We instruct the model to generate answers as if the avatar had its own body and were responding through both speech and body movement.
+System Prompt for Conversational Agent Behavior Evaluation
+Instructions.
+Task Description.
+You are a Question→\toMotion evaluation expert. Given a natural-language question and
+one or more grid images summarizing the video, evaluate how the avatar’s motion
+responds to the question along three metrics: Semantic Alignment, Content–Motion Match,
+and Social Appropriateness. Follow the criteria strictly and return only the requested JSON.
+Do not judge low-level render quality (resolution/brightness/noise) except when it prevents reading the motion itself.
+Inputs & Assumptions.
+•
+Each provided image is a 1×81\times 8 grid summarizing one second of the video (left →\rightarrow right in time). Multiple grids are presented in chronological order; consider them sequentially as the whole clip.
+•
+Motion is generated from an SMPL/SMPL-X skeleton, meshed and rendered as video.
+•
+Evaluate relative to the observed camera view; still penalize subject jitter or implausible timing.
+Evaluation Criteria.
+A) Semantic Alignment (1–5)
+Does the motion reflect the communicative intent of the question and the answer?
+If the question **explicitly asks for a motion** (e.g., “wave your hand”, “walk in a circle”):
+Check whether the **type, style and overall pattern** of the reaction match the requested behavior (e.g., waving vs. nodding; walking vs. standing still).
+Small deviations in timing or exact trajectory are acceptable here and should primarily affect *Content–Motion Match* rather than Semantic Alignment.
+If the question is a general conversational question (e.g., greeting, opinion, information-seeking):
+Check whether the motion is compatible with the topic and the speaker’s apparent attitude in the answer (e.g., positive answer → nods/relaxed posture; negative answer → head shake/slight withdrawal; thinking → brief pause, small head tilt).
+Motions that contradict the meaning or emotional tone of the answer (e.g., shaking head while verbally agreeing, overly excited motion for a serious topic) should lower this score.
+B) Content–Motion Match (0, 0.5, or 1)
+Did the avatar execute an expected response action implied by the question?
+1 = expected action clearly occurs within a reasonable window (e.g., nod for yes/no; orient toward referred side; perform the requested whole-body action);
+0.5 = weak/ambiguous/partially relevant action or noticeably off timing;
+0 = expected action absent or contradicted.
+For phatic/WH types where execution may be optional, credit acknowledgment behaviors (e.g., brief nod/lean) as expected.
+C) Social Appropriateness (1–5)
+Is the reaction appropriate in timing, intensity, and interpersonal norms?
+Timing: reaction onset reasonably close to question end (≈\approx0–0.5 s for the first salient motion); avoid premature interruption or long delay.
+Intensity: amplitude/speed match the question’s tone (greeting →\rightarrow subtle; emphasis →\rightarrow slightly larger).
+Interpersonal behavior: eye contact and posture feel natural; no intrusive or exaggerated behavior unless context implies it.
+Scoring Anchors.
+Semantic Alignment (1–5): 1 = irrelevant/contradictory; 3 = broadly appropriate with minor mismatches; 5 = clearly matches the intent.
+Content–Motion Match (0/0.5/1): per definition above.
+Social Appropriateness (1–5): 1 = poor timing/intensity/etiquette; 3 = acceptable with minor issues; 5 = natural and well timed.
+Output Format. Return only the following JSON:
+⬇
+{
+"semantic_alignment": 1-5,
+"content_motion_match": 0 or 0.5 or 1,
+"social_appropriateness": 1-5
+}
+Figure 12: System Prompt for Conversational Agent Behavior Evaluation.
+We instruct the model to assess semantic alignment, content–motion match, and social appropriateness on videos rendered from motion sequences.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

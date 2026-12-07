@@ -1,0 +1,930 @@
+PAGE 1
+              Dynamic Rebatching for Efficient Early-Exit Inference with DREX
+
+                          Xuting Liu                       Daniel Alexander                   Siva Kesava Reddy Kakarla
+                   University of Pennsylvania            University of Pennsylvania                     Microsoft Research
+                                                Behnaz Arzani                      Vincent Liu
+                                                Microsoft Research           University of Pennsylvania
+                              Abstract                                           computational cost, while a ‘hard’ token can still leverage
+   Early-Exit (EE) is a Large Language Model (LLM) archi-                        the capacity of the entire model. The immense potential of
+tecture that accelerates inference by allowing easier tokens                     early exiting in enhancing inference efficiency has ignited
+to be generated using only a subset of the model’s layers.                       a surge of recent work on refining the technique, whether
+However, traditional batching frameworks are ill-suited for                      through improved exit ramp architectures or better tuning of
+EE LLMs, as not all requests in a batch may be ready to exit                     their placement and decision thresholds [9,11,21,33].
+at the same time. Existing solutions either force a uniform                         Unfortunately, EE models are not yet ready for production.
+decision on the batch, which overlooks EE opportunities, or                      As a simple example, consider a cornerstone of modern ML
+degrade output quality by forcing premature exits. We pro-                       execution: batching. Batching has been a core feature of ML
+pose Dynamic Rebatching, a solution where we dynamically                         systems since the advent of deep learning [20], and is a part
+reorganize the batch at each early-exit point. Requests that                     of every practical LLM deployment. Despite its importance,
+meet the exit criteria are immediately processed, while those                    it is still unclear how to best apply batching to EE LLMs. A
+that continue are held in a buffer, re-grouped into a new batch,                 common approach is to enforce a uniform decision for the
+and forwarded to deeper layers.  We introduceDREX, an                            entire batch, often based on consensus or majority voting [31].
+early-exit inference  system  that implements  Dynamic Re-                       However, these grouped exit policies can lead to suboptimal
+batching with two key optimizations: 1) a copy-free rebatch-                     or unexpected outcomes. Requests that are forced to continue
+ing buffer that avoids physical data movement, and 2) an EE                      computation despite being ready to exit (involuntary stays)
+and SLA-aware scheduler that analytically predicts whether                       limit potential throughput gains. Conversely, requests that are
+a given rebatching operation will be profitable.DREXalso                         forced to exit prematurely when they still need more computa-
+efficiently handles the missing KV cache from skipped layers                     tion (involuntary exits) can destroy output quality. This effect
+using memory-efficient state-copying. Our evaluation shows                       compounds as the damage of a single incorrect token can
+thatDREXimproves throughput by 2-12% compared to base-                           cascade to all following tokens. There are similar examples
+line approaches while maintaining output quality. Crucially,                     for other critical techniques (see§3.2).
+DREXcompletely eliminates involuntary exits, providing a                            To  the  best of our knowledge, this  paper is  the  first to
+key guarantee for preserving the output quality intended by                      examine—in depth—the integration of early exits into end-
+the EE model.                                                                    to-end LLM serving pipelines. Leveraging our findings, we
+                                                                                 presentDREX, a novel serving system designed to support
+                                                                                 efficient EE inference by adapting foundational optimizations
+1    Introduction                                                                to an EE execution flow.DREXcomprises several optimiza-
+                                                                                 tions that, together, ensure that (a)     requests exit only when
+Large  Language  Models  (LLMs)  have  demonstrated  re-                         they are ready, (b)     requests only do so when it improves per-
+markable capabilities across a range of tasks, but demand                        formance, and (c)    early exits do not significantly impact the
+tremendous computational resources to do so.  As such, a                         performance of future iterations.
+wide variety of optimizations has been proposed to reduce                           At the core ofDREX’s approach is Dynamic Rebatching.
+their resource consumption or otherwise improve their effi-                      Instead of forcing batch-wide exit decisions, Dynamic Re-
+ciency [3,12,13,22,28,44,45,48,49]. A recent and promis-                         batching reorganizes the batch on the fly at every early-exit
+ing proposal along this line of research, Early Exiting (EE),                    point, allowing each request to follow its optimal execution
+focuses on dynamically allocating less compute budget to                         path. When a split decision occurs, requests that exit early
+tokens deemed ‘easy.’  [5,10,17,19,30,38,40]                                     generate their token and are immediately processed, while
+   At a high level, EE augments a model with exit ramps at                       those that continue are temporarily held in a conceptual buffer.
+intermediate layers. As a token propagates through layers                        Once the buffer accumulates a sufficient number of requests,
+and reaches an exit ramp, it will early-exit, generating the                     they are re-grouped into a new batch and forwarded to the
+next token  immediately, if its  confidence  score  exceeds  a                   deeper model layers. This reorganization allows Dynamic
+predefined threshold. Otherwise it continues to deep layers.                     Rebatching to fully exploit every early-exit opportunity while
+Thus, an ‘easy’ token only takes a fraction of the model’s total                 guaranteeing zero involuntary exits.
+
+
+                                                                            1
+PAGE 2
+   A naive implementation of buffering and rebatching, how-                       prefill phase, the model processes the user’s input sequence
+ever, is insufficient. To that end,DREXimproves both the                          to generate the first output token. Then, in the decode phase,
+management of EE decisions/requests and their performance.                        the model takes each newly generated token, appends it to the
+   For the  former, we  note  that each rebatching  operation                     input sequence, and produces the next token—this process
+introduces computational and scheduling overhead that eats                        repeats until it meets some stopping condition [44]. This pro-
+away and, in some cases, completely negates the benefits of                       cess can take place on a single GPU or across multiple GPUs.
+EE. To address this pitfall,DREXintroduces techniques that                        In the latter case, the most common types of parallelism in
+take a principled, analytical approach to predicting whether a                    serving are Tensor, Sequence, and Expert Parallelism [14], all
+given rebatching operation would be profitable, given the state                   of which involve individual layers of the model being sharded
+of the requests in the batch, predicted rebatching overheads,                     over a group of GPUs that proceed in lockstep. There are ex-
+profiled iteration and model latencies, and the current status of                 ceptions, e.g., Pipeline Parallelism, but these are less common
+requests’ SLA. Based on those predictions,DREXcan make                            in serving applications.
+informed decisions about whether to divide a batch, whether                          To improve the efficiency of LLM serving, modern serving
+to eschew an EE opportunity, and when to flush batches from                       frameworks incorporate a wide range of optimizations [3,12,
+the buffer despite their completeness.                                            13,22,25,28,45,48,49]. Of these, the two most classic—KV
+   On top of the above,DREXsubstantially improves the                             caching and batching—were adopted early in the development
+overhead and memory efficiency of EE and Dynamic Rebatch-                         of LLMs (going back to the landmark Vaswani et al. [44] pa-
+ing. First, the rebatching buffer is a logical construct; we avoid                per) and have proven central to achieving good performance,
+any physical data movement of hidden states or KV cache by                        particularly in the decoding phase.
+leveraging modern attention kernel APIs to manipulate batch                       KV caching.Each attention layer of an LLM computes states
+composition through virtual tensor indexing [12,13,36,46].                        known as keys (K) and values (V) for every token in the input
+This makes the overhead of rebatching largely independent of                      sequence. In the decode phase, these K and V matrices are
+model size or sequence length; on the Llama-EE-70B model,                         combined with the query (Q) matrix of the most recent token
+this overhead is less than 6% of a standard iteration time. Sec-                  to generate the next output. Every subsequent iteration of the
+ond, we address the challenge of what to do with the KV cache                     decode phase then reuses the K and V matrices of the entire
+of the skipped tokens [38]. Instead of physically duplicating                     sequence history in its QKV computation. When operators
+the last computed KV cache entry across all skipped layers,                       cache them, they avoid the need to repeatedly recompute these
+DREXutilizes virtual memory mappings. This allows the                             matrices and substantially reduce the computational demands
+skipped layers’ KV cache entries to share the same physical                       of the attention mechanism.
+memory block, eliminating memory redundancy and—on top                            Batching.More broadly, the decode phase is substantially
+of the performance benefits of EE—reducing CUDA memory                            less arithmetically intense than the prefill phase, which often
+usage by as much as 18.3% compared to a traditional LLM.                          leads to underutilization of expensive GPU resources. An
+   We evaluateDREXon a variety of EE LLMs using the                               important method of improving utilization is to batch multiple
+text summarization workload and metrics from HELM [18,                            different requests to the model into a single operation. For
+24]. Our results show thatDREXconsistently outperforms                            the model’s dense layers, batching allows the GPU to do
+existing state-of-the-art EE batching methods and baseline                        more work per loaded model weight. For its attention layers,
+grouped exit policies, improving throughput by 2–12% while                        batching permits more parallelism among the self-attention
+maintaining an equal or better P95 confidence score—a key                         operations, at least at low sequence lengths [8]. Both improve
+measure of EE quality. For one exception, the greedy grouped                      the compute resource utilization and throughput of the decode
+exit policy achieves higher throughput, but it does so at the                     phase. Applicability can be expanded using techniques like
+cost of extremely low quality (a  P95  confidence  score  of                      continuous batching [49], which adds new requests into the
+0.03) due to high rates of involuntary exits.  Crucially, we                      batch continuously when existing ones finish.
+demonstrate thatDREXcompletely eliminates involuntary
+exits, providing a key guarantee for maintaining the output
+quality intended by the EE mechanism.                                             3    Early Exiting (EE) LLMs
+
+2    Background on LLM Serving                                                    A recent and promising technique—Early Exiting (EE)—has
+                                                                                  garnered significant interest as a way to further improve infer-
+The recent rise in the popularity of LLMs has led to a surge in                   ence efficiency and meet the continually growing demand for
+demand for token generation and the GPUs needed to compute                        token generation [5,9,10,17,19,21,30,33,38,40].
+them. In this section, we introduce existing techniques for                          At a high level, EE models enable certain inputs to leave
+improving the efficiency of inference before introducing the                      the inference pipeline before traversing all transformer layers,
+Early Exit optimization in§3.                                                     allowing them to produce an output earlier and skipping a
+   LLM autoregressive inference comprises two phases. In the                      substantial portion of their computation. Of course, not all
+
+
+                                                                             2
+PAGE 3
+                        Figure  1:  Conceptual diagram  of an                 (a)C1: A split decision happens as the 2nd           (b)C2: the early-exited token’s KV cache
+                        LLM with EE. Each token is a sepa-                    and 4th sequence  in  the  batch decide  to          is missing from the skipped layers. Subse-
+                        rate iteration. The sequence exits early              early exit, while others decide to stay.             quent iterations need those values.
+                        in the 2nd and 4th iterations (when out-
+                        putting the tokens “is” and “EOS.”)                                Figure 2: The challenges of operationalizingFigure 1.
+
+                                                                                                         ure 3a, we show a simple microbenchmark of this opportunity:
+                                                                                                         SOTA EE frameworks increase the throughput of a Llama-
+                                                                                                         2-13B model by 14%–33% with different configurations of
+                                                                                                         EE ramp location and confidence threshold. Assuming the
+                                                                                                         models and ramps are well aligned, the system saves compute
+                                                                                                         and improves throughput at minimal cost to accuracy.
+                                                                                                            We note that there has been extensive research on optimiz-
+                                                                                                         ing where we place the EE ramp, how to improve its accuracy,
+                                                                                                         and how to tune the threshold we use [5,38,43]. For example,
+                               (a) Batch size = 1                   (b) Batch size = 8                   Apparate [11] continuously monitors the output quality and
+                     Figure 3: Early Exiting (EE) provides a significant throughput                      tunes where it places the EE ramp and the confidence thresh-
+                     boost of up to 33% for non-batched inference on SOTA frame-                         old it uses. In this work, we treat these concerns as orthogonal,
+                     works (EE-LLM [9]), Apparate [11], and Miao et al. [31]).                           assume the accuracy of the EE ramp’s prediction, and treat its
+                     However, this advantage diminishes with batching, where the                         placement and the threshold as given. In fact, we showDREX
+                     same EE methods offer only marginal gains of less than 2%                           can fully leverage improvements in any of these dimensions
+                     and can sometimes even reduce throughput.                                           (more so than any of the benchmarks we compared against)
+                                                                                                         and has the highest inference throughput and accuracy when
+                     tokens can be determined this way, so EE models incorpo-                            we assume accurate predictions from the EE ramp.
+
+                     rate binary classifier modules (often calledEE ramps) that
+                     help the models to decide—at designated layers—whether                              3.2    Challenges in Operationalizing EE
+                     the intermediate representation is sufficient to generate the                       Despite the promise and seeming simplicity of the Early Exit
+                     output token. If so, they terminate inference early. If not, they                   strategy, we observe that operationalizing it remains a chal-
+                     continue execution through the remaining layers, as usual.                          lenging task—one that has been largely untouched by prior
+                         These EE ramps can be placed at one or more layer bound-                        work. In particular, we note that while it is possible to add
+                     aries, with placement of the ramp influencing both the inci-                        inter-layer off-ramp logic into most LLM inference solutions,
+                     dence and potential savings of the early exit.Figure 1shows                         e.g., vLLM [22], SGLang [51], and TensorRT-LLM [2], doing
+                     a diagram of how this process works (at least conceptually).                        so raises critical design questions that cannot be ignored.
+                     When a token Early Exits, we can save the resources con-
+                     sumed by the deeper layers.
+                                                                                                         3.2.1    Handling Split EE Decisions
+                     3.1    Quantifying the Opportunity                                                  As discussed in§2, one of the most foundational optimizations
+                     The potential of the above technique to save resources has                          for LLM serving (and indeed, most hardware-accelerated ML)
+                     garnered steadily growing interest from both academia [5,                           is batching. Unfortunately, it is not at all clear how to apply
+ 30                  11,17,21,29,43] and industry [9,10,15,16,38,40]. InFig-                             batching to EE LLMs.
+
+100
+ 20                                                                                                 3
+
+ 50
+ 10
+              Batch
+                 Non-EE                EE Config 1               EE Config 2
+  dark00TheTheskyskyskyKakeyaisisbluewait
+      Non-EENon-EEEE-LLMApparateApparateMiao et al.Miao et al.
+
+   KVKVKVShallow LayersShallow LayersKVKVKVKVKVKV
+
+           EE rampEE ramp
+             EE ramp            C1
+
+           isis            EOSfor
+            is
+
+   KVKVKVDeep LayersDeep LayersKVKVKV?C2
+
+ matterskysky   needleblue?
+PAGE 4
+                        EE off-ramps are applied on a per-request basis to deter-                          Policy                Involuntary Exit(%)     Involuntary Stay(%)
+                    mine whether the ramp has sufficient confidence in the current                                           BS = 4         BS = 8         BS = 4         BS = 8
+                    token output. In the case of a batch of requests, it is possi-
+                    ble for a ‘split’ to happen: some of the requests have a high                          Consensus             0                  0                29.7             32.1
+                    enough confidence score to permit an early exit, while others                          Majority              22.3             34.2             23.2             26.4
+                    in the same batch do not. The example inFigure 2ashows                                 Greedy                25.9             35.1                0                  0
+                    such a case, where the ramp’s recommendations differ for half                        Table 1: Percentage of tokens that make involuntary choices
+                    of the members of the batch. Thesesplit decisionsmake it                             based on different EE rules, using batch sizes of 4 and 8. In-
+                    harder to manage exiting requests and lead to resource under-                        voluntary exits potentially degrade output quality; Involuntary
+                    utilization  if the deeper layers of the model are forced to                         stays give up EE opportunities and lead to worse throughput.
+                    operate on significantly reduced batch sizes.
+                        Early work in this space, e.g., [9], assumed batch sizes of    1.
+                    More recently, approaches like [11,31] have begun to incor-
+                    porate batching into EE inference, but in constrained ways.
+                    Apparate [11], for instance, proposes an architecture in which
+                    early exited requests generate an output token immediately
+                    but remain in the batch and continue to deeper transformer
+                    layers. This approach improves the output latency of the in-
+                    ference pipeline but hurts throughput.
+                        In contrast, approaches like [31] actually allow for early ex-
+                    its, but take a ‘grouped exit’ approach, where EE decisions are
+                    all-or-nothing over the entire batch. The artifact of [31], for                      Figure 4: Comparison of throughput and KV cache size for
+                    example, checks for a ‘consensus’ across all the requests in a
+                    batch and only exits if all members of the batch are above the                       Llama-EE-13B generating 4000 tokens at a batch size of 1.
+                    confidence threshold. While always safe, consensus substan-                          Both EE-LLM andDREXuse state-copying.DREXemploys
+                    tially reduces the requests that EE and the associated savings                       virtual copying  to  reduce  memory consumption.  A  lower
+                    that EE brings. This reduction in efficacy gets worse with                           early-exit (EE) threshold allows for more exits, increasing
+                    the batch size. As shown inFigure 3b, EE with a batch size                           throughput and but also duplicated KV cache entries in EE-
+                    of 8 has marginal throughput improvements with Apparate                              LLM.
+                    and [31], and can even reduce throughput due to the overhead
+                    of checking for EE.                                                                    •  Majority:Makes the decision based on a majority vote.
+                        More generally, we note that there is a space of possible                             In case of a tie, it compares the median confidence score
+                    grouped exit policies, but all of them are faced with the same                            of the group against the exit threshold. This rule attempts
+                    fundamental tradeoff:                                                                     to balance the extremes of Consensus and Greedy, but it
+                       Do we force requests to exit prematurely, or do we force                               cannot eliminate involuntary outcomes entirely.
+                               requests to give up their opportunity to EE?
+                        To try to quantify the degree to which different designs are                     3.2.2    Handling the Missing KV Cache
+                    subject to this tradeoff, we define the metricsinvoluntary                           Even single token generation contains issues when placed
+                    exitsandinvoluntary stays. Involuntary exits capture the                             in the broader context of LLM serving systems. Specifically,
+                    number of early-exit tokens that should have continued to the                        while EE enables the model to completely skip the processing
+                    deeper layers but did not, and involuntary stays capture the                         of deeper layers, the autoregressive nature of decoding means
+                    number of non-exited tokens that met the criteria to EE but                          that their results may still be necessary for future tokens. Any
+                    were forced to continue. InTable 1, we report percentages for                        such future token that enters the deep layers will need to
+                    both these metrics as a function of the total number of tokens                       refer back to the KV entries in the attention block for all
+                    and use this metric to compare three different grouped exit                          previous tokens in the sequence, including those that early
+                    approaches. The rules we compare are:                                                exited.Figure 2bdepicts this case, which causes issues during
+                       •  Consensus:Exits the group only if every request in the                         the third iteration, where the processing of ‘is’ is blocked by
+                         batch agrees to exit. This rule eliminates involuntary exits                    the missing values from the skipped portion of ‘sky’ token.
+                         but severely limits EE opportunities, and we see many                              How should we fill in these missing entries?Whenshould
+                         involuntary stays.                                                              we fill them in? Existing systems that incorporate early exits
+                       •  Greedy:Exits the group if at least one request wants to                        take one of two approaches, each with its own limitations.
+24                  Memory redundancy 10.9%exit. This maximizes EE opportunities, but it forces many     KV-recomputation.This approach was first introduced in
+                         requests to involuntarily exit, reducing output quality.                        Synchronized Parallel Decoding [5] and is used in EE-LLM. It
+
+23                                                                                                  4
+                          EE Threshold
+            DREX               0.6
+22          EE-LLM             0.7
+            Non-EE             0.8
+
+         2.8             2.9              3             3.1
+                        KV Cache Size (GB)
+PAGE 5
+                                                                  includes the EE tokens in the next forward pass, which allows
+                                                                  the pipeline to recompute the KV-cache entries. The recom-
+                                                                  putation adds additional work, but in principle, the marginal
+                                                                  latency should be small. Unfortunately, while this approach
+                                                                  works for single requests (batch size of 1), we find that it also
+                                                                  breaks down in the face of batching. In particular, needing
+                                                                  to recompute a subset of the batch creates a heterogeneous
+                                                                  batch where regular requests are batched with recomputation
+                                                                  requests. This requires a more complex attention mask and
+                                                                  reduces the efficiency of current attention kernels, erasing
+                                                                  most of the gains of EE.
+                                                                  State-copying.This is a computationally cheaper approach
+                                                                  that duplicates the KV cache at the exit point to all subsequent,
+                                                                  skipped layers [15,38]. Existing work [31,38] has adopted
+                                                                  state-copying to enable batched EE inference. However, state-                     Figure 5: System architecture. DREX executes these 5 steps
+                                                                  copying leads to substantial KV cache redundancy and creates                      to handle a split EE decision.
+                                                                  significant memory inefficiencies. As shown inFigure 4, in-
+                                                                  efficient implementation of state-copying in EE-LLM leads                              smaller batches. This flushing prediction further influ-
+                                                                  to up to 10.9% redundant KV cache when generating 4000                                 ences the initial EE decisions to prevent requests with
+                                                                  tokens with Llama-EE-13B.                                                              approaching deadlines from entering the buffer.
+
+                                                                  4    DREX Overview                                                                   Our evaluation  shows  that, on  top ofDREX’s  benefits
+                                                                                                                                                    to throughput and GPU utilization, the above optimizations
+                                                                  In this paper, we presentDREX, a system that addresses the                        improve overall throughput by 9% and significantly reduce
+                                                                  above challenges in order to unleash the full potential of EE.                    the additional latency introduced by re-batching, improving
+                                                                  InDREX, exits are no longer ‘grouped,’ applying over the                          overall responsiveness by 58.4%.
+                                                                  entire batch. Instead, requests are free to follow their own                      System workflow.Figure 5shows the progression of request
+                                                                  EE decisions based on what is best for their current token.                       processing throughDREX. When the EEs are not triggered,
+                                                                  When requests do EE, the missing KV cache is then mirrored                        DREXprocesses requests identically to existing systems.
+                                                                  efficiently, without wasting GPU memory or cache space.                          Where it differs is when one or more requests within a batch
+                                                                     The core technique, which we callDynamic Rebatching,                           surpass the confidence threshold of an EE ramp. In the case
+                                                                  allows requests that do not exit early to be temporarily held                     that all the requests in a batch make a uniform decision to
+                                                                  back, while EE requests leave the pipeline immediately; their                     EE, the batch exits as a single unit (       ), ready to be scheduled
+                                                                  KV  cache  is  repopulated lazily on  the  next access.  Once                     for another iteration immediately (modulo removing requests
+                                                                  DREXaccumulates enough requests, it reorganizes them into                         that have reached an EOS). On the other hand, if there is a
+                                                                  a new batch and forwards this batch to the deeper layers.                         split decision,DREXhas a few options, which it chooses
+                                                                     While conceptually simple, this process has the potential                      between based on its prediction of the marginal performance
+                                                                  to introduce significant overhead, both as part of the rebatch-                   improvement of each decision.
+                                                                  ing operation itself and as a result of temporarily holding                          In  some  cases, i.e., if the  proportion  of EE  requests  in
+                                                                  requests to improve batch compute utilization. One of our                         the batch is small and not worth the overhead of rebatching,
+                                                                  core intellectual contributions is, thus, the design of a series                  DREXwill ignore the EE decision and purposely force the
+                                                                  of performance optimizations tailored toward fast rebatching                      entire batch through the deep layers. Otherwise,DREXwill
+                                                                  and KV cache repopulation. We further introduce two novel                         allow the target requests to EE  and collect the  remaining
+                                                                  mechanisms to ensure throughput gain and SLA compliance                           requests in a rebatching buffer (          ).Figure 5illustrates the
+                                                                  despite the remaining overheads:                                                  latter case: requests s2 and s4 EE while s1 and s3 do not. A per-
+                                               Batch               1.  Adaptive rebatching threshold (§5.1):if the predicted                        modelDREXbuffer manager coordinates with the scheduler
+ DREX                               s1       s2       s3       s4      gain from exiting a subset of a batch is less than the                       and decides between two further options. One option is to
+                   5  Schedule                                                                                                                      immediately process the remaining requests, flushing them
+                      next batch                                       predicted rebatching overhead,DREXforgoes the un-                            through the deep layers (        ), e.g., if the requests are reaching
+Scheduler                                Shallow Layers                profitable EE.                                                               their SLA deadline. The other option is to hold them and
+                                                                   2.  SLA-aware forced flushing (§5.3):if requests’ SLA dead-                      instead let the scheduler focus on forming a new batch of
+                      Output                 EE Ramp                   lines approach without the system accumulating a suf-                        requests (    ), potentially folding in the EE requests along with
+  Buffer           1  EE tokens                                        ficiently  large  batch,DREXwill forcefully  flush the                       new ones using the continuous batching algorithm from [49].
+Manager              s2  s4
+                                    s1       s3       2  Buffer                                                                                5
+                                                         non-EE
+  Cache               Fill missing                    3  Flush buffer
+Manager            4  KV cache                           when full
+                    KV2KV4                 Deep Layers1352
+PAGE 6
+                       Variable      Description
+                       t f                  Time per normal iteration (all layers).
+                       ts                  Time per shallow iteration (shallow layers).
+                       t(i,j)s                  Time per shallow iteration that starts at the ith buffer and
+                                     exits at thejth ramp.
+                       td                  Time per deep iteration (deep layers).
+                       tid                  Time per deep iteration that starts at theith buffer.
+                       b                 Batch size.
+                       b′                  Number of EE requests in a shallow iteration.
+                       c                 Overhead of Dynamic Rebatching.
+                                            Table 2: List of notations.
+                                                                                                              (a) A full iteration that does not       (b)  The  multi-exits  case.   The
+                         In both cases, a cache manager uses a memory-efficient                               involve  EE  or rebatching  takes         overhead  c  is  the  same  for  re-
+                     state-copying solution and fills the missing KV-cache for the                            time t f . A shallow iteration takes      batching operations at all buffers.
+                     tokens that exited (        ). The cache manager passes a reference                      time ts and a deep iteration takes       tid  is the time of a deep iteration
+                     to this KV-cache to the deeper layers.                                                   timet         d.                          that starts from bufferi.
+                                                                                                              Figure 6: Full, shallow, and deep iterations with Dynamic
+                     5    DREX and Dynamic Rebatching                                                         Rebatching. (a) is a model with a single exit. (b) has        n exits
+                                                                                                              (only two are shown).
+                     As mentioned in the preceding section,DREXis built on top                                in DREX, there are three types of iterations:
+                     of existing production batched LLM inference platforms, and                                •  Full:where  we  have  no  early  exit.  All  requests  pass
+                     in many instances (e.g., prefill or non-EE decode), it functions                              through all layers and taket   f  time to do so.
+                     identically to those systems. Where it begins to differ is when
+                     an EE ramp indicates that one or more requests in the batch                                •  Shallow:where one or more requests early exit and the
+                     are candidates for an EE.                                                                     batch goes through the shallow layers only and takes ts
+                         In this section, we describe how the batch is handled, with                               time. If we have splits when we arrive at the EE ramp,
+                     a focus on the most complex case, where the EE ramp makes                                     then ts includes the overhead needed to add the requests
+                     a split decision. If it instead arrives at a unanimous decision                               that do not exit to the rebatching buffer.
+                     to EE, the batch exits and proceeds to§5.4.                                                •  Deep:where we flush the rebatching buffer. The requests
+                                                                                                                   that do not early exit go through the deep layers and take
+                     5.1    To EE or Not to EE                                                                     td time. The time td includes the overhead of retrieving
+                     DREX’s first task is to determine whether the EEs are worth                                   the requests from the buffer.
+                     it at all. While early-exiting a whole batch is typically com-                               A non-EE request that goes through dynamic rebatching
+                     putationally beneficial, the benefits from early-exiting and                             experiences a total time of ts +t    d to generate its next token,
+                     rebatching a split batch are more complicated. Only the sub-                             compared to t f  in a standard full iteration (Figure 6a). The
+                     set of requests that EE saves computation resources; the re-                             overhead of Dynamic Re-batching,c, is:
+                     maining requests incur additional overhead as they enter and                                                            c=t       s +t    d −t     f                                 (1)
+                     exit the buffer. Therefore,DREXdisables EE for a batch
+                     when the fraction of EE requests is so small that the predicted                          Savings from EE.The EE savings come from skipping the
+                     savings from EE do not exceed the overhead.DREXderives                                   deep layers.  The  difference  between  a  full and a  shallow
+                     the break-even point, i.e., the minimum number of requests                               iteration time quantifies the saving:
+                     in a batch required for EE to generate net computation sav-                                                      savings=t                 f −t    s =t    d −c                      (2)
+                     ings, referred to as theAdaptive Rebatching Threshold, by
+                     comparing the overhead against the expected gain.                                        Break-even analysis.Finally, for early exiting with Dynamic
+                     Overhead of Dynamic Rebatching.The overhead of rebatch-                                  Rebatching to be profitable, the proportionate savings must
+                     ing comes from adding/removing requests from the rebatch-                                exceed the overhead. SupposeDREXoperates at batch size
+                     ing buffer and the CPU-GPU synchronization caused by the                                 b. In a split decision, b′ requests want to EE, enjoying the sav-
+                     scheduler. These overheads are largely independent of the                                ings, while the remaining b−b     ′ requests need to be rebatched,
+                     number of requests that enter or exit the buffer because we                              taking the overhead. Therefore, to compare the proportionate
+                     implement the reorganization of hidden states and the KV                                 savings and overhead:
+                     cache through copy-free operations via virtual tensors.                                                           b′ ·savings>(b−b                  ′)·c                       (3)
+                         We can calculate the overall overhead by predicting end-                                                      b′ ·(t    d −c)>(b−b               ′)·c                       (4)
+                     to-end iteration times. Our notation is inTable 2. Specifically,
+
+
+
+        Shallow Layers                                                                                   6
+
+           EE Ramp       t(0.1)s
+                             t(0,n)s
+  4     Shallow LayersBuffer}c
+t f     Shallow LayersEE Rampts
+
+                         t1d
+t f        EE Ramp              }c
+              Buffer
+              Buffer            }c
+                              td
+          Deep LayersDeep Layerstnd
+PAGE 7
+                                                                                                            The overhead, c, remains constant regardless of which ramp
+                                                                                                         a split decision occurs—the underlying operations are inde-
+                                                                                                         pendent of the ramp or buffer location. The saving term be-
+                                                                                                         comes tid, the time to execute the remaining layers from ramp
+                                                                                                         ito the last layer. Then the ART at ramp i is:
+
+                                                                                                                                      ART(i) =            ctid·b                             (7)
+
+
+                                                                                                         5.2    Buffering Left-Behind Requests
+
+                                                                                                         IfDREXends up splitting the batch, allowing a portion of the
+                                                                                                         requests to exit while others continue to the deep layers, we
+                                                                                                         need a place to store the requests that are left behind until (a)
+                                                                                                         there are sufficient left-behind requests to form a full batch or
+                    (a) Llama-EE 13B model run-               (b) Llama-EE 70B model run-                (b)    sufficient time passes that requests need to be flushed to
+                     ning at batch size = 8. Dynamic          ning at batch size = 8. Dynamic            meet SLAs (see§5.3).
+                     Rebatching Threshold =   5.3511.10   ·   Rebatching Threshold =   7.9233.30   ·        Crucially, the ‘left-behind’ buffer is a logical construct—
+                     8=3.86.                                  8=1.90.                                    there is no additional allocation of memory, and tensors are
+                     Figure 7: Iteration time and overhead breakdown. Notice that                        never copied during this process. Rather, a centralized buffer
+                     the overhead comes from both shallow and deep iterations.                           manager simply maintains a list of requests that did not exit
+                    The overhead has taken into account the extra post-processing                        early and are awaiting processing in the deep layers.
+                     of output tokens, as the shallow and deep iterations each have                         When the buffer is finally flushed into a subsequent deep
+                     post-processing, while a full iteration only post-processes                         iteration, only the subset of requests marked as in buffer is
+                     once. The gain for early exiting in a larger model is more                          processed, even if they were originally from different batches.
+                     significant, and the ratio of overhead and gain ( ctd ) is smaller,                 This dynamic selection of the active sequences for different
+                     leading to a lower ART and more EE.                                                 stages of the model is handled efficiently at the kernel level.
+                                                                                                         For instance, FlashAttention [12,13] provides APIs that al-
+                     By rearranging the terms, we derive the threshold forb    ′:                        low for arbitrary ordering and selection of requests within a
+                                                                                                         batch through the cache_batch_idx argument, which spec-
+                                                     b′ >  c                                             ifies to the attention kernel exactly which KV cache entry
+                                                           td ·b                                  (5)    corresponds to each request in the reordered, selected batch.
+                     this threshold is theAdaptive Rebatching Threshold (ART):                           This allowsDREXto organize requests through different
+                                                                                                         execution paths and dynamic batches without incurring any
+                                        ART=    Overhead                                                 data movement overhead for the hidden states or KV cache.
+                                                    Saving  ·Batch size                       (6)
+                                               =  ctd ·b                                                 5.3    Flushing the Buffer
+
+                                                                                                         Eventually, the left-behind requests must be flushed through
+                    Applying the ART.DREXupdates the overhead (    c) and deep                           the deeper layers to generate their outputs. A per-model buffer
+               Full Iterationt                   fDynamic Rebatching
+               Deep Iterationiteration time (td) periodically (every 100 steps) to ensuret                  dBuffer Inmanager makes this decision in cooperation with the main
+               Shallow IterationART adapts to the current system state.t                  sBuffer OutDREXprofiles andscheduler. Three factors influence the timing:
+               Post Processingaverages the iteration latencies to perform this update.Scheduler Sync
+                        Two examples are shown inFigure 7aandFigure 7b. On the                             1.The size of the next fresh batch in the scheduler.
+                     Llama-EE-13B model, overhead c is 5.35 ms, deep iteration                             2.The number of requests in the buffer.
+                     time td  is 11.10 ms, and batch size b is 8. This leads to an                         3.How long the oldest request in the buffer has waited.
+                    ART of 3.86, which meansDREXonly allows EE when 4
+                     or more requests in the batch of 8 want to early exit. The                             Our goal is to use the optimal batch size when we process
+                     Llama-EE-70B model has a smaller ART of 1.9, allowing for                           requests in the deeper layers, but at the same time, prevent
+358080               more EE opportunities, the savings from EE in a larger model10                      requests in the buffer from starving. We allow the buffer man-
+                     are more significant.Overhead
+70                   Overhead                                                                            ager to preempt the scheduler when needed in order to achieve
+3030                      c     6
+                     Extension to multiple exit ramps.7%c8 We can also apply the                         these objectives. This means the scheduler temporarily holds
+6060
+25              ts   same analysis to EE models that have multiple EE ramps.14%9%                        requests if the buffer manager decides to flush the buffer.
+50              ts       16%    6
+2020                     27%    4
+4040   t f               26%
+15     t f                      4                                                                    7
+30
+1010                            2
+2020            td       57%    2
+105             td       43%
+
+ 0000                           00
+PAGE 8
+Incorporating batch size.The buffer manager tries to flush                         an early-exited token across all skipped layers,DREXcreates
+the  buffer when  we  have  the  batch size  that achieves  op-                    virtual mappings to fill the missing KV cache. When a token
+timal throughput, i.e., when the number of requests in the                         exits at a given layer, the Pytorch Tensor objects that corre-
+buffer (bbuffer) is greater than or equal to the size of the next                  spond to KV cache entries for all subsequent, skipped layers
+batch available from the scheduler (bscheduler). This condition,                   are mapped to the same physical memory block as the last
+bbuffer ≥b    scheduler, covers two scenarios. First, when the buffer              computed layer’s KV cache.DREXleverages vAttention’s
+becomes full (i.e., reaches its maximum configured batch size).                    vMemMap to map a handle to a physical GPU memory block to
+Second, when the buffer is not full, but the scheduler cannot                      a virtual tensor. The physical tensor is shared on a read-only
+form a new batch larger than the current buffer size. In both                      basis for the attention computation in the following decoding
+cases, flushing the buffer ensures that the deep layers are uti-                   iterations, eliminating any memory redundancy.
+lized with the largest possible batch and otherwise prioritizes
+older requests.                                                                    6    Implementation
+Incorporating age and SLA.Only considering batch size
+in scheduling, there is a possibility—albeit small—that one                       We implementDREXon top of Sarathi-Serve [3] using ap-
+or more requests can starve in the ‘left behind’ buffer.  In                       proximately 1,500 lines of Python code and 10 lines of CUDA
+particular, this can happen if (1) there are sufficient requests                   code to interact with the vAttention [36] API. We also im-
+entering the system that the scheduler consistently has enough                     plement Llama-EE and Qwen-EE models  using  the  ramp
+new requests to form a batch, and (2) no members of those new                      architecture from Apparate [11] to be served byDREX. We
+batches are added to the buffer, i.e., the EE criteria is so strict                implement Early Exit LLM utilities that are extensible to dif-
+or lax that there is never a split EE decision. Note that low                      ferent models and EE decision algorithms using ∼500 lines
+load is insufficient to trigger starvation as bbuffer ≥b    scheduler              of Python code.
+in a system with no new requests.                                                     DREXis the first open-sourced LLM inference framework
+   To prevent starvation and improve SLA adherence, we con-                        to support batched EE inference using Dynamic Rebatching or
+sider the expected completion time and SLA of the requests                         group EE rules, including Consensus, Greedy, and Majority.
+when we flush the rebatching buffer. The flush condition is:                       Scheduler.The scheduler builds upon the continuous batch-
+
+       bbuffer ·(1+                      α                                         ing algorithm implemented in vLLM [22]. In coordination
+                       max{r            SLA −r    expected,ε}    )≥b      schedulerwith the buffer manager, it determines the next batch for exe-
+where rexpected =age+L−l              . rexpected is the expected number           cution. If the buffer manager’s flushing conditions (§5.3) are
+of iterations this request takes to finish and is calculated by                    met, the next batch is formed from the sequences in the buffer.
+adding its current age in number of iterations and the max                         If not, the scheduler attempts to add new sequences from the
+output length, minus current length. rSLA is the request com-                     waiting queue, following the continuous batching algorithm.
+pletion time (RCT) requirement from SLA in terms of number                            The scheduler also handles request preemption. If GPU
+of iterations. It is computed as RCT divided by profiled stan-                     memory becomes full, the scheduler evicts sequences and
+dard iteration time. ε is a small value to avoid dividing by                       their KV cache to free up space. The eviction policy is adapted
+zero or a negative value.                                                          from vLLM with a key modification that sequences in the
+   This allows the buffer to flush when bbuffer <b    scheduler as                 rebatching buffer are prioritized for eviction to minimize the
+the ageoldest term grows. It is easier to meet this condition                      performance impact on actively processing requests. The sec-
+when (bbuffer) is large.DREXalso includes a parameter,        α≥                   ond prioritization is the original vLLM policy where the most
+0, that users can tune to set the strength of this constraint.                     recent request will be evicted. Evicted sequences can have
+They can disable this behavior by settingα=0.                                      their KV cache offloaded to CPU memory or be deleted en-
+                                                                                   tirely, to be recomputed later.
+5.4    Filling In the Missing State                                                Early exit utilities.DREXprovides a set of flexible and ex-
+                                                                                   tensible utilities to convert a standard LLM into an Early
+Finally, if any prompts that were previously EEed make a pass                      Exit  LLM.   The  core  abstraction  is  a  simple  interface,
+through the deep layers,DREXefficiently fills in the missing                       getIndividualDecision(Tensor), which  any  EE
+KV cache entries for those layers. As mentioned in§3.2.2,                          algorithm must implement. This function takes a tensor of hid-
+many prior systems rely on inefficient recomputation or state                      den states for the current batch and returns a binary EEMask
+copying that results in expensive copies and redundant data.                       tensor of the same length, where a 1 indicates an early exit
+   Instead,DREX implements   memory-efficient   state-                             and a 0 for continuation. Group decision functions, such as
+copying supported by recent advances in low-level GPU vir-                         Majority, use the EEMask from this individual evaluation
+tual memory support [35] and application-level virtual mem-                        to make a collective decision for the entire batch, while Dy-
+ory  management tools  such as  vAttention  [36]  and vTen-                        namic Rebatching just uses EEMask to arrange each sequence.
+sor [46]. Instead of physically duplicating the KV cache for                       Users can configure their models with one or more EE ramps,
+
+
+                                                                              8
+PAGE 9
+                                                                                               Task and dataset.We evaluate our system on the text sum-
+                                                                                               marization task from HELM [24], using the CNN/Daily Mail
+                                                                                               dataset [18]. Each entry in this dataset consists of a news
+                                                                                               article and a corresponding reference summary. The LLM is
+                                                                                               prompted to summarize the article, and the generated output
+                                                                                               is then compared against the reference summary to evaluate
+                                                                                               its quality. To accommodate the 4096-token context limit of
+                       Table 3: Models and their EE configurations.                            Llama-EE, we filtered the dataset to include only those en-
+                                                                                               tries with articles shorter than 2048 tokens, resulting in 2160
+              defined by the following properties:                                             entries for our experiments.
+                •An exit location specified by a layer index.                                  Metrics.Our experiments involve metrics in three categories:
+                •  An EE policy, supported policies are Dynamic Rebatching,                    inference speed performance, output quality, and early exit
+                  latency-only, and a suite of group decision rules.                           statistics, listed inTable 4.
+                •  A getIndividualDecision() implementation, which may                         Baselines.As there are no existing open-source serving frame-
+                  require hyperparameters such as a confidence threshold.                      works that support batched EE LLM inference, we implement
+                                                                                               several baselines to cover different approaches to batching
+                 DREXprovides a default implementation of the popular                          with EE LLMs:
+              Softmax confidence score algorithm [5,11,38].                                      •  Latency-only:early-exited sequences generate a token
+                                                                                                    but remain in the batch for deep-layer computation, sacri-
+              7    Evaluation                                                                       ficing throughput for reduced inter-token latency. It was
+                                                                                                    proposed by Apparate [11].
+             We evaluateDREXwith a wide range of models, batch sizes,                            •  Consensus:A grouped exit policy where the entire batch
+              and EE configurations against various baselines. Our evalua-                          exits only if all sequences agree, maximizing quality at
+              tion results show that:                                                               the cost of EE opportunities. It was proposed by [31].
+                •  Dynamic Rebatching improves inference throughput by                           •  Majority:A grouped exit policy where the batch’s action
+                  harvesting compute savings from early exiting while pro-                          is determined by a majority vote among the sequences.
+                  viding a confidence guarantee (§7.1).                                          •  Greedy:A grouped exit policy where the entire batch exits
+                •  The Adaptive Rebatching Threshold increases throughput                           if at least one sequence meets the exit criteria, maximizing
+                  compared to a naive rebatching approach (§7.2).                                   EE opportunities at the risk of degrading quality.
+                •  Dynamic Rebatching introduces a trade-off with request                      7.1    Better Throughput With Confidence
+                  completion time, as requests are not processed on a FCFS
+                  basis but rather dynamically rearranged to optimize for                      We  compare  the  throughput and P95  confidence  score  of
+                  throughput (§7.3).                                                           different EE approaches inFigure 8. The P95 confidence score
+                •  The memory-efficient state-copying mechanism reduces                        captures token-level output quality. It quantifies the impact
+                  memory redundancy and memory copy operations (§7.4).                         of involuntary exits on the least confident exits. Our results
+                                                                                               show that Dynamic Rebatching improves throughput by as
+              Model and EE configuration.We evaluateDREXusing                                  much as 12% compared to the non-EE baseline with Llama-
+              three EE large language models: Llama-EE-13B, Llama-EE-                          EE-70B. Furthermore, Rebatching consistently outperforms
+             70B, and Qwen-EE-14B. All models are implemented with                             all baseline EE approaches by 2%–10.3% except for Greedy.
+              DREX’s early exit utilities and employ an EE ramp archi-                         However, Greedy’s higher throughput comes at a significant
+              tecture with a Softmax confidence classifier, which we adapt                     cost to output quality, with an average P95 confidence score
+              from Apparate’s Llama-EE [11,42] (to the best of our knowl-                      that is 96% worse, a direct result of its aggressive group exit
+              edge, the most recent open-sourced EE LLM). The Qwen-EE-                         decisions.
+             14B model is created by applying this same architecture to                           Figure 9illustrates the proportion of early-exited tokens
+              the base Qwen-14B model [6].                                                     for each approach, with the involuntary portion shaded. A
+                 We use Apparate to tune and select the two optimal EE                         higher EE proportion leads to greater compute savings and
+              configurations (defined by a ramp location and a confidence                      thus higher throughput, but involuntary exits degrade output
+              threshold) for each model, which are listed inTable 3.                           quality. With the Greedy approach, over 97% of tokens exit
+                                                                                               early, but more than 35% of these are involuntary, resulting in
+              Hardware.Llama-EE-13B and Qwen-EE-14B run on a Run-                              the highest throughput but the lowest output quality. In con-
+              Pod [1] NVIDIA A100 node with 80GB VRAM. Llama-EE-                               trast, Dynamic Rebatching achieves the second-highest EE
+             70B runs on a NVIDIA H200 node with 141GB VRAM.                                   proportion while guaranteeing zero involuntary exits. At the
+
+
+                                                                                           9
+                                           EE Configuration
+                                      (ramp idx, conf threshold)
+    Model             Total layers      Config 1           Config 2
+Qwen-EE-14B              40              (30, 0.7)            (30, 0.9)
+Llama-EE-13B              40              (25, 0.8)            (30, 0.9)
+Llama-EE-70B              80              (50, 0.7)            (50, 0.9)
+PAGE 10
+  Category           Metric                      Definition
+
+  Performance      Throughput               Total number of output tokens generated per second.RCT                          Time between when a request is scheduled to when it is complete.
+
+                   Confidence score      Softmax confidence scores of the EE tokens, indicating the model’s certainty and output quality.
+  Quality          BERT Score [50]            Measures the semantic similarity between the generated summary and the reference summary. A higher score indicates
+                                          better quality.
+                   EE Proportion           Ratio of early-exited tokens to the total number of generated tokens.
+  EE Stats         Involuntary Exit        Percentage of tokens that were forced to exit, despite not meeting their individual confidence threshold.
+                   Involuntary Stay       Percentage of tokens that were forced to continue, despite meeting their individual confidence threshold to exit.
+                                                                  Table 4: Evaluation metrics.
+
+other extreme, the Consensus policy is so conservative that                              Model Setting                     ART      Throughput      EE %      Invol. Stay
+its EE proportion is negligible; the overhead of checking for                                                            0              116.80             46.3                0
+exits actually causes its throughput to fall below the non-EE                            Llama-EE-13B                    1              117.14             35.9              2.7
+baseline. The Latency-only approach has an EE proportion of                              EE layer=25, conf=0.8           2              124.45             13.2             12.3
+zero as no sequences are actually removed from the computa-                              Batch=8                        3*         127.35   6.8              19.9
+tion path, which also makes its throughput close to or below                                                             4              121.09              3.3              26.2
+                                                                                                                         5              118.06              1.3              31.5
+the non-EE baseline.                                                                                                     0              132.97             46.5                0
+   When comparing throughput and BERT score inFigure 10,                                                                1*         133.18  46.2              1.7
+we find that the BERT score tends to decrease as a model                                 Llama-EE-70B                    2              129.29             29.0             10.6
+makes more early exits, even when the model’s confidence is                              EE layer=50, conf=0.7           3              122.79              8.2              20.9
+                                                                                         Batch=8                         4              121.38              3.5              26.8
+high. This leads to Rebatching having a lower BERT score                                                                 5              119.53              1.2              30.8
+than baselines that are more conservative with early exiting.
+We argue that this discrepancy highlights a limitation in cur-                           Table 5: Impact of rebatching threshold. The optimal Adaptive
+rent EE models and configurations, and that more advanced                                Rebatching Threshold identified byDREXis marked with a
+EE models whose confidence scores better correlate with                                  *, which yields the highest throughput (inbold).
+end-to-end quality metrics would resolve this issue.
+   Evaluation results with 2 exits inFigure 11show similar                               to a naive rebatching strategy. This mechanism is particularly
+trends. We configured the Llama-EE-70B model with exits at                               crucial for smaller models, where the narrower margin  of
+layer 40 with a confidence threshold of 0.7 and layer 60 with a                          computational savings from EE makes avoiding unprofitable
+confidence threshold of 0.9. While the Greedy policy achieves                            rebatching even more critical.
+higher throughput, Rebatching surpasses its output quality
+with an 11% higher BERT score. Furthermore, compared to all
+other policies, Rebatching consistently increases throughput                             7.3    Request Completion Time (RCT)
+by 4.5–8.6% across various batch sizes while maintaining a                               Figure 12demonstrates that SLA-aware scheduling (§5.3)
+nearly identical BERT score with a∼1% difference.                                        effectively balances throughput and RCT under varying SLA
+7.2    Impact of Adaptive Rebatching Threshold                                           pressure.  With no SLA pressure (pressure=1), the system
+                                                                                         prioritizes throughput, improving it by 11.4% over the Con-
+To maximize performance, DREX’s Adaptive Rebatching                                      sensus policy, at the cost of increasing average and tail RCT
+Threshold (ART) selectively triggers rebatching only when                                by 1.4× and 3×, respectively. Conversely, under extreme pres-
+it is profitable. We evaluated its effectiveness by manually                             sure(pressure=1), the focus shifts to minimizing RCT. Here,
+setting the threshold. For a rebatching threshold x, EE and                              all requests are urgent, soDREXavoids placing any request
+rebatching are triggered only if at least x+1      requests in the                       into the rebatching buffer, causing the scheduler to essentially
+batch elect to early-exit.                                                               practice the Consensus grouped exit rule. SLA-aware schedul-
+   As shown inTable 5, a stricter (higher) threshold reduces                             ing increases average RCT by up to 58.4%, confirming it can
+the overall EE proportion and increases involuntary stays.                               dynamically adapt to SLA pressure by automatically trading
+While forgoing EE can limit gains, it is beneficial when the                             throughput for latency.
+overhead of rebatching outweighs the computational savings
+from a small number of exits. Our evaluation confirms that                               7.4    Memory Operation
+DREX’s dynamic calculation correctly identifies the optimal
+ART that delivers the highest throughput. The calculation pro-                           To quantify the benefits of memory-efficient state-copying
+cess is explained inFigure 7. For the Llama-EE-13B model,                                (§5.4), we use the NSight Sys profiler to measure the total
+the optimal threshold improved throughput by 9% compared                                 size of CUDA memory operations, which tracks the physical
+
+
+                                                                                   10
+PAGE 11
+                                      (a) Qwen-EE-14B                                      (b) Llama-EE-13B                                      (c) Llama-EE-70B
+                      Figure 8: Compares the throughput and P95 confidence score of different EE approaches. Data points on the upper portion use a
+                      batch size of 8, and the lower portion a batch size of 4. Rebatching improves throughput by as much as 12% compared to non-EE
+                      Llama-EE-70B while maintaining equal or better P95 confidence score, a measure of output quality.
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                     (a) Qwen-EE-14B                                       (b) Llama-EE-13B                                       (c) Llama-EE-70B
+                      Figure 9: Compares the EE proportion and throughput of different EE approaches. EE proportion is shown as a bar, with
+                      involuntary exits shaded. Throughput is marked with circles. Rebatching improves throughput over the non-EE baseline and
+                      guarantees zero involuntary exit.
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                     (a) Qwen-EE-14B                                       (b) Llama-EE-13B                                       (c) Llama-EE-70B
+                      Figure 10: Compares the throughput and BERT score of different EE approaches. Data points on the upper portion use a batch
+                      size of 8, and the lower portion a batch size of 4
+
+                      movement of data blocks and is unaffected byDREX’s vir-                             8    Related Work
+                      tual memory operations. As shown inFigure 13, in 3 samples
+                      taken at different iterations when running the same work-                           There have been extensive efforts in optimizing LLM infer-
+                      load, memory-efficient state-copying consistently incurs less                       ence and designing Early Exiting LLMs.
+                      memory access. This reduction is more significant with fre-
+                      quent EEs, achieving a maximum savings of 18.3% under the                           System-level inference frameworks.LLM inference frame-
+                      Greedy policy and an average savings of 5.7%.                                       works focus on infrastructure and computational optimiza-
+100100100                                                                                                 tions to efficiently serve LLMs at scale. Core frameworks like
+150                                        150150                                                         TensorRT-LLM [2], Sarathi-Serve [3], vLLM [22], Orca [49],
+150
+150150
+150808080                                  200
+200606060                                  100100                                                   11
+100
+100
+100100
+100404040                                  100
+                  Rebatching               5050Consensus           Majority              Greedy              Latency Only               Non-EE
+100202020
+ 5050505050000                             000Config 1                 Config 2                  Throughput of Non-EE
+
+     RebatchRebatchRebatch0000.70.70.7ConsensusConsensusConsensus0.750.75MajorityMajorityMajority0.750.50.50.5GreedyGreedyGreedy0.80.80.8LatencyLatencyLatency111
+             P95 Confidence ScoreP95 Confidence ScoreP95 Confidence ScoreBERT ScoreBERT ScoreBERT ScoreOnlyOnlyOnly
+PAGE 12
+                                                                                                                                                            Figure 13:  Memory-
+                                                                                                                                                            efficient             state
+                                                                                                                                                            copying,  shown    in
+                                                                                                                                                            solid   lines,  reduces
+                                                                                                                                                            CUDA         memory
+                                                                                                                                                            operation  size by as
+                                                                                                                                                            much as 18.3% with
+                                                                                                                                                            Greedy policy, which
+                                                                                                                                                            early  exits  the  most
+                                                                                                                                                            frequently,   and    on
+                       Figure 11: Compares the throughput and BERT score of dif-                                                                            average by 5.7%.
+                       ferent EE approaches with the 2-exit Llama-EE-70B model.
+                                                                                                           choice dynamically to match computational effort to input
+                                                                                                           complexity,  balancing    latency,  throughput,  and   output
+                                                                                                           quality. Hybrid methods combine early exit with speculative
+                                                                                                           decoding [7,23], e.g., [16,26,27,47], leveraging faster draft
+                                                                                                           models derived from the full model consisting of the earlier
+                                                                                                           layers, whereas SkipDecode [10] enforces unified exit points
+                                                                                                           to  enable  predictable  computation  budgets  with  minimal
+                                                                                                           accuracy loss.
+                                                                                                               DREXtackles a very different problem, focusing on opera-
+                                                                                                           tionalizing existing models, rather than improving the models
+                                                                                                           themselves. We believe thatDREX’s techniques also apply
+                                                                                                           to most of the above models, but deep exploration of all of
+                       (a) Throughput vs. Average RCT            (b) Throughput vs. P95 RCT                those models is out of the scope of this work.
+                       Figure 12: Comparing the throughput and request comple-
+                       tion time(RCT). With no SLA pressure, Rebatching increases                          9    Conclusion
+                       throughput by 11.4% over the Consensus policy but raises
+                       average and tail RCT by 1.4x and 3x, respectively. SLA-aware                        We introducedDREX, the first serving framework that makes
+                       scheduling sacrifices throughput to meet SLAs, increasing                           EE  language  models  practical.  Its  core  idea—Dynamic
+                       average RCT by up to 58.4%. Under tighter SLA pressure,                             Rebatching—lets each request exit or continue independently
+                       Rebatching’s performance converges with that of Consensus.                          while remaining requests are regrouped into new batches.
+                                                                                                           DREXis implemented with two synergistic optimizations: a
+                       and SGLang [51] deliver high throughput and low latency                             copy-free rebatching buffer that regroups hidden states and
+                       by leveraging  advanced batching, distributed serving, and                          KV  cache  without moving  physical  blocks, and memory-
+                       hardware-aware strategies. A slew of optimizations, e.g., to                        efficient state-copying to resolve the missing KV cache with-
+                       kernels and memory management [12,13,36,45,46,48], GPU                              out redundancy.
+                       virtualization [35], quantization [25], and KV cache compres-                           DREXimproves  throughput by  2–12%  over baselines,
+                       sion [28] further accelerate inference.DREXis complemen-                            maintains or improves P95 quality, and eliminates involun-
+                       tary to all of this work.                                                           tary  exits.  The  ART  determines  whether rebatching  pays
+                       Model-level approaches.DREXis also related to the sub-                              off by comparing expected compute savings with rebatching
+                       field of early exiting, which has a long history in Deep Neu-                       overhead, providing an 8% throughput gain. The SLA-aware
+                       ral Networks (DNNs) [32,34,39,41,52] and has been ex-                               scheduler prioritizes near-deadline requests, improving tail
+                       tended to transformer-based generative LLMs through meth-                           completion time by 58.4% without sacrificing exit fidelity.
+
+                       ods like DAT [15], CALM [38], FREE [5], DEED [40], and
+                       others [17,19,43], which allow selective early termination to
+                       save computational power.
+       Greedy            ConsensusDynamic   computation    techniques    like    Mixture-of-
+       Rebatching      Depths  [37],  Mixture-of-Recursions  [4],  FlexDepth  [29],Majority
+       Baseline        and  ShortGPT  [30]  adapts  layer  depth  on  a  per-tokenMemory-efficient
+150
+                       basis.  Apparate  [11], EE-Tuning  [33], and  HELIOS  [21]
+ 150150                tune exit confidence thresholds, layer selection, and model11
+   6         Rebatching        0.80.8
+ 140140      Consensus
+100           Majority         0.60.6                                                                 12
+ 130130        Greedy
+   4                           0.40.4
+ 120120    RebatchingLatency Only     Consensus                 Majority
+              Non-EE           0.20.2
+ 110110502    Greedy           00    Latency Only               Non-EE
+   0.68510100.71020250.7215300.7420500.76 0.78     0.8    0.82    0.84
+Average Request Completion Time (s)Average Request Completion Time (s)IterationsBERT Score
+PAGE 13
+References                                                                           [12]  Tri Dao.  Flashattention-2: Faster attention with better paral-
+                                                                                            lelism and work partitioning.   InThe Twelfth International
+ [1]  Runpod | the cloud built for ai. [Online; accessed 2025-08-18].                      Conference on Learning Representations, 2024.
+ [2]  Welcome  to  tensorrt-llm’s  documentation!  —  tensorrt-llm.                  [13]  Tri Dao, Daniel Y. Fu, Stefano Ermon, Atri Rudra, and Christo-
+      [Online; accessed 2025-08-07].                                                        pher Ré.  Flashattention: fast and memory-efficient exact at-
+ [3]  Amey Agrawal, Nitin Kedia, Ashish Panwar, Jayashree Mohan,                            tention with io-awareness. InProceedings of the 36th Interna-
+      Nipun Kwatra, Bhargav S. Gulavani, Alexey Tumanov, and                                tional Conference on Neural Information Processing Systems,
+      Ramachandran Ramjee. Taming throughput-latency tradeoff                               NIPS ’22, Red Hook, NY, USA, 2022. Curran Associates Inc.
+      in  llm  inference with sarathi-serve.   OSDI’24, USA, 2024.                   [14]  DeepSeek-AI, Aixin Liu, Bei Feng, Bing Xue, Bingxuan Wang,
+      USENIX Association.                                                                   Bochao Wu, Chengda Lu, Chenggang Zhao, Chengqi Deng,
+ [4]  Sangmin Bae, Yujin Kim, Reza Bayat, Sungnyun Kim, Jiyoun                              Chenyu Zhang, Chong Ruan, Damai Dai, Daya Guo, Dejian
+      Ha, Tal Schuster, Adam Fisch, Hrayr Harutyunyan, Ziwei Ji,                           Yang, Deli  Chen, Dongjie  Ji, Erhang  Li, Fangyun  Lin, Fu-
+      Aaron Courville, and Se-Young Yun. Mixture-of-recursions:                             cong Dai, Fuli Luo, Guangbo Hao, Guanting Chen, Guowei
+      Learning dynamic recursive depths for adaptive token-level                            Li, H. Zhang, Han Bao, Hanwei Xu, Haocheng Wang, Haowei
+      computation, 2025.                                                                    Zhang, Honghui Ding, Huajian Xin, Huazuo Gao, Hui Li, Hui
+ [5]  Sangmin Bae, Jongwoo Ko, Hwanjun Song, and Se-Young Yun.                              Qu, J. L. Cai, Jian Liang, Jianzhong Guo, Jiaqi Ni, Jiashi Li,
+      Fast and robust early-exiting framework for autoregressive lan-                      Jiawei Wang, Jin Chen, Jingchang Chen, Jingyang Yuan, Jun-
+      guage models with synchronized parallel decoding. In Houda                            jie Qiu, Junlong Li, Junxiao Song, Kai Dong, Kai Hu, Kaige
+      Bouamor, Juan Pino, and Kalika Bali, editors,Proceedings of                           Gao, Kang Guan, Kexin Huang, Kuai Yu, Lean Wang, Lecong
+      the 2023 Conference on Empirical Methods in Natural Lan-                              Zhang, Lei Xu, Leyi Xia, Liang Zhao, Litong Wang, Liyue
+      guage Processing, pages 5910–5924, Singapore, December                                Zhang, Meng Li, Miaojun Wang, Mingchuan Zhang, Minghua
+      2023. Association for Computational Linguistics.                                      Zhang, Minghui Tang, Mingming Li, Ning Tian, Panpan Huang,
+                                                                                            Peiyi Wang, Peng Zhang, Qiancheng Wang, Qihao Zhu, Qinyu
+ [6]  Jinze Bai, Shuai Bai, Yunfei Chu, Zeyu Cui, Kai Dang, Xi-                             Chen, Qiushi Du, R. J. Chen, R. L. Jin, Ruiqi Ge, Ruisong
+      aodong  Deng, Yang  Fan, Wenbin  Ge, Yu  Han, Fei  Huang,                             Zhang, Ruizhe Pan, Runji Wang, Runxin Xu, Ruoyu Zhang,
+      Binyuan Hui, Luo Ji, Mei Li, Junyang Lin, Runji Lin, Day-                             Ruyi Chen, S. S. Li, Shanghao Lu, Shangyan Zhou, Shanhuang
+      iheng Liu, Gao Liu, Chengqiang Lu, Keming Lu, Jianxin Ma,                             Chen, Shaoqing Wu, Shengfeng Ye, Shengfeng Ye, Shirong
+      Rui Men, Xingzhang Ren, Xuancheng Ren, Chuanqi Tan, Sinan                             Ma, Shiyu Wang, Shuang Zhou, Shuiping Yu, Shunfeng Zhou,
+      Tan, Jianhong Tu, Peng Wang, Shijie Wang, Wei Wang, Sheng-                            Shuting Pan, T. Wang, Tao Yun, Tian Pei, Tianyu Sun, W. L.
+      guang Wu, Benfeng Xu, Jin Xu, An Yang, Hao Yang, Jian                                Xiao, Wangding Zeng, Wanjia Zhao, Wei An, Wen Liu, Wen-
+      Yang, Shusheng Yang, Yang Yao, Bowen Yu, Hongyi Yuan,                                 feng Liang, Wenjun Gao, Wenqin Yu, Wentao Zhang, X. Q.
+      Zheng Yuan, Jianwei Zhang, Xingxuan Zhang, Yichang Zhang,                             Li, Xiangyue Jin, Xianzu Wang, Xiao Bi, Xiaodong Liu, Xi-
+      Zhenru Zhang, Chang Zhou, Jingren Zhou, Xiaohuan Zhou,                                aohan Wang, Xiaojin Shen, Xiaokang Chen, Xiaokang Zhang,
+      and Tianhang Zhu. Qwen technical report, 2023.                                       Xiaosha Chen, Xiaotao Nie, Xiaowen Sun, Xiaoxiang Wang,
+ [7]  Tianle Cai, Yuhong Li, Zhengyang Geng, Hongwu Peng, Ja-                              Xin Cheng, Xin Liu, Xin Xie, Xingchao Liu, Xingkai Yu, Xin-
+      son D.  Lee, Deming Chen, and Tri Dao.   Medusa:  Simple                              nan Song, Xinxia Shan, Xinyi Zhou, Xinyu Yang, Xinyuan Li,
+      llm inference acceleration framework with multiple decoding                          Xuecheng Su, Xuheng Lin, Y. K. Li, Y. Q. Wang, Y. X. Wei,
+      heads. InProceedings of the 41st International Conference on                         Y. X. Zhu, Yang Zhang, Yanhong Xu, Yanhong Xu, Yanping
+      Machine Learning, ICML’24. JMLR.org, 2024.                                            Huang, Yao Li, Yao Zhao, Yaofeng Sun, Yaohui Li, Yaohui
+ [8]  Lequn Chen. Dissecting batching effects in gpt inference, May                        Wang, Yi  Yu, Yi  Zheng, Yichao  Zhang, Yifan  Shi, Yiliang
+      2023.                                                                                Xiong, Ying He, Ying Tang, Yishi Piao, Yisong Wang, Yixuan
+                                                                                           Tan, Yiyang Ma, Yiyuan Liu, Yongqiang Guo, Yu Wu, Yuan
+ [9]  Yanxi Chen, Xuchen Pan, Yaliang Li, Bolin Ding, and Jingren                           Ou, Yuchen Zhu, Yuduan Wang, Yue Gong, Yuheng Zou, Yujia
+      Zhou. Ee-llm: large-scale training and inference of early-exit                        He, Yukun Zha, Yunfan Xiong, Yunxian Ma, Yuting Yan, Yux-
+      large language models with 3d parallelism.  InProceedings                             iang Luo, Yuxiang You, Yuxuan Liu, Yuyang Zhou, Z. F. Wu,
+      of the 41st International Conference on Machine Learning,                             Z. Z. Ren, Zehui Ren, Zhangli Sha, Zhe Fu, Zhean Xu, Zhen
+      ICML’24. JMLR.org, 2024.                                                              Huang, Zhen Zhang, Zhenda Xie, Zhengyan Zhang, Zhewen
+[10]  Luciano Del Corro, Allie Del Giorno, Sahaj Agarwal, Bin Yu,                           Hao, Zhibin Gou, Zhicheng Ma, Zhigang Yan, Zhihong Shao,
+      Ahmed Awadallah, and Subhabrata Mukherjee. Skipdecode:                                Zhipeng Xu, Zhiyu Wu, Zhongyu Zhang, Zhuoshu Li, Zihui
+      Autoregressive skip decoding with batching and caching for                            Gu, Zijia Zhu, Zijun Liu, Zilin Li, Ziwei Xie, Ziyang Song,
+      efficient llm inference, 2023.                                                        Ziyi Gao, and Zizheng Pan.   Deepseek-v3 technical report,
+                                                                                            2025.
+[11]  Yinwei Dai, Rui Pan, Anand Iyer, Kai Li, and Ravi Netravali.                   [15]  Maha Elbayad, Jiatao Gu, Edouard Grave, and Michael Auli.
+      Apparate: Rethinking early exits to tame latency-throughput                           Depth-adaptive transformer.  InInternational Conference on
+      tensions in ml serving.  InProceedings of the ACM SIGOPS                             Learning Representations, 2020.
+      30th Symposium on Operating Systems Principles, SOSP ’24,
+      page 607–623, New York, NY, USA, 2024. Association for                         [16]  Mostafa Elhoushi, Akshat Shrivastava, Diana Liskovich, Basil
+      Computing Machinery.                                                                  Hosmer, Bram Wasti, Liangzhen Lai, Anas Mahmoud, Bilge
+                                                                                           Acun, Saurabh Agarwal, Ahmed Roman, Ahmed Aly, Beidi
+
+                                                                                13
+PAGE 14
+      Chen, and Carole-Jean Wu. LayerSkip: Enabling early exit in-                          tion for on-device llm compression and acceleration.GetMo-
+      ference and self-speculative decoding. In Lun-Wei Ku, Andre                           bile: Mobile Comp. and Comm., 28(4):12–17, January 2025.
+      Martins, and Vivek Srikumar, editors,Proceedings of the 62nd                    [26]  Fangcheng Liu, Yehui Tang, Zhenhua Liu, Yunsheng Ni, Duyu
+      Annual Meeting of the Association for Computational Linguis-                          Tang, Kai Han, and Yunhe Wang.   Kangaroo: lossless self-
+      tics (Volume 1: Long Papers), pages 12622–12642, Bangkok,                             speculative decoding for accelerating llms via double early
+      Thailand, August 2024. Association for Computational Lin-                             exiting. InProceedings of the 38th International Conference
+      guistics.                                                                             on Neural Information Processing Systems, NIPS ’24, Red
+[17]  Siqi Fan, Xin Jiang, Xiang Li, Xuying Meng, Peng Han, Shuo                            Hook, NY, USA, 2025. Curran Associates Inc.
+      Shang, Aixin Sun, Yequan Wang, and Zhongyuan Wang. Not                          [27]  Jiahao Liu, Qifan  Wang, Jingang Wang, and Xunliang Cai.
+      all layers of llms are necessary during inference, 2024.                              Speculative decoding via early-exiting for faster LLM infer-
+[18]  Karl Moritz Hermann, Tomáš Koˇciský, Edward Grefenstette,                             ence with Thompson sampling control mechanism.  In Lun-
+      Lasse Espeholt, Will Kay, Mustafa Suleyman, and Phil Blun-                            Wei Ku, Andre Martins, and Vivek Srikumar, editors,Findings
+      som. Teaching machines to read and comprehend. InProceed-                             of the Association for Computational Linguistics: ACL 2024,
+      ings of the 29th International Conference on Neural Informa-                          pages 3027–3043, Bangkok, Thailand, August 2024. Associa-
+      tion Processing Systems - Volume 1, NIPS’15, page 1693–1701,                          tion for Computational Linguistics.
+      Cambridge, MA, USA, 2015. MIT Press.                                            [28]  Yuhan Liu, Hanchen Li, Yihua Cheng, Siddhant Ray, Yuyang
+[19]  Benyamin  Jamialahmadi, Parsa  Kavehzadeh, Mehdi  Reza-                               Huang,  Qizheng  Zhang,  Kuntai  Du,  Jiayi  Yao,  Shan  Lu,
+      gholizadeh, Parsa Farinneya, Hossein Rajabzadeh, Aref Jafari,                         Ganesh Ananthanarayanan, Michael Maire, Henry Hoffmann,
+      Boxing Chen, and Marzieh S. Tahaei. Balcony: A lightweight                            Ari Holtzman, and Junchen Jiang. Cachegen: Kv cache com-
+      approach to dynamic inference of generative language models,                          pression and streaming for fast large language model serv-
+      2025.                                                                                 ing. InProceedings of the ACM SIGCOMM 2024 Conference,
+[20]  Alex Krizhevsky, Ilya Sutskever, and Geoffrey E Hinton. Ima-                          ACM SIGCOMM ’24, page 38–56, New York, NY, USA, 2024.
+      genet classification with deep convolutional neural networks.                         Association for Computing Machinery.
+      In F. Pereira, C.J. Burges, L. Bottou, and K.Q. Weinberger,                     [29]  Xuan Luo, Weizhi Wang, and Xifeng Yan.   Adaptive layer-
+      editors,Advances in Neural Information Processing Systems,                            skipping in pre-trained llms, 2025.
+      volume 25. Curran Associates, Inc., 2012.                                       [30]  Xin Men, Mingyu Xu, Qingyu Zhang, Qianhao Yuan, Bingning
+[21]  Avinash Kumar, Shashank Nag, Jason Clemons, Lizy John, and                            Wang, Hongyu  Lin, Yaojie Lu, Xianpei  Han, and Weipeng
+      Poulami Das. Helios: Adaptive model and early-exit selection                          Chen. ShortGPT: Layers in large language models are more
+      for efficient llm inference serving, 2025.                                            redundant than you expect. In Wanxiang Che, Joyce Nabende,
+[22]  Woosuk Kwon, Zhuohan Li, Siyuan Zhuang, Ying Sheng, Lian-                             Ekaterina Shutova, and Mohammad Taher Pilehvar, editors,
+      min Zheng, Cody Hao Yu, Joseph Gonzalez, Hao Zhang, and                               Findings  of the  Association  for Computational Linguistics:
+      Ion Stoica. Efficient memory management for large language                            ACL 2025, pages 20192–20204, Vienna, Austria, July 2025.
+      model serving with pagedattention.   InProceedings of the                             Association for Computational Linguistics.
+      29th Symposium on Operating Systems Principles, SOSP ’23,                       [31]  Ruijie Miao, Yihan Yan, Xinshuo Yao, and Tong Yang.  An
+      page 611–626, New York, NY, USA, 2023. Association for                                efficient inference  framework for early-exit large  language
+      Computing Machinery.                                                                  models.arXiv preprint arXiv:2407.20272, 2024.
+[23]  Yaniv Leviathan, Matan Kalman, and Yossi Matias.  Fast in-                      [32]  Anand Padmanabha Iyer, Mingyu Guan, Yinwei Dai, Rui Pan,
+      ference from transformers via speculative decoding.  InPro-                           Swapnil Gandhi, and Ravi Netravali. Improving dnn inference
+      ceedings of the 40th International Conference on Machine                              throughput using practical, per-input compute adaptation. In
+      Learning, ICML’23. JMLR.org, 2023.                                                    Proceedings of the ACM SIGOPS 30th Symposium on Operat-
+[24]  Percy Liang, Rishi Bommasani, Tony Lee, Dimitris Tsipras,                             ing Systems Principles, SOSP ’24, page 624–639, New York,
+      Dilara  Soylu,  Michihiro  Yasunaga,  Yian   Zhang,  Deepak                           NY, USA, 2024. Association for Computing Machinery.
+      Narayanan, Yuhuai Wu, Ananya Kumar, Benjamin Newman,
+      Binhang Yuan, Bobby Yan, Ce Zhang, Christian Cosgrove,                          [33]  Xuchen Pan, Yanxi Chen, Yaliang Li, Bolin Ding, and Jingren
+      Christopher D. Manning, Christopher Ré, Diana Acosta-Navas,                           Zhou.   Ee-tuning:  An economical yet scalable solution for
+      Drew A. Hudson, Eric Zelikman, Esin Durmus, Faisal Ladhak,                            tuning early-exit large language models, 2024.
+      Frieda Rong, Hongyu Ren, Huaxiu Yao, Jue Wang, Keshav San-                      [34]  Priyadarshini  Panda, Abhronil Sengupta, and Kaushik Roy.
+      thanam, Laurel Orr, Lucia Zheng, Mert Yuksekgonul, Mirac                              Conditional deep learning for energy-efficient and enhanced
+      Suzgun, Nathan Kim, Neel Guha, Niladri Chatterji, Omar Khat-                          pattern recognition. In2016 Design, Automation & Test in Eu-
+      tab, Peter Henderson, Qian Huang, Ryan Chi, Sang Michael                              rope Conference & Exhibition (DATE), pages 475–480, 2016.
+      Xie, Shibani Santurkar, Surya Ganguli, Tatsunori Hashimoto,                     [35]  Cory Perry.  Introducing low-level gpu virtual memory man-
+      Thomas  Icard, Tianyi  Zhang, Vishrav  Chaudhary, William                             agement | nvidia technical blog, 12 2020.  [Online; accessed
+      Wang, Xuechen Li, Yifan Mai, Yuhui Zhang, and Yuta Ko-                                2025-08-12].
+      reeda. Holistic evaluation of language models, 2023.
+[25]  Ji Lin, Jiaming Tang, Haotian Tang, Shang Yang, Guangxuan                       [36]  Ramya Prabhu, Ajay Nayak, Jayashree Mohan, Ramachandran
+      Xiao, and Song Han. Awq: Activation-aware weight quantiza-                            Ramjee, and Ashish Panwar.  vattention: Dynamic memory
+
+
+
+                                                                                14
+PAGE 15
+      management for serving llms without pagedattention. InPro-                       [45]  Mengdi Wu, Xinhao Cheng, Shengyu Liu, Chunan Shi, Jianan
+      ceedings of the 30th ACM International Conference on Archi-                            Ji, Kit Ao, Praveen Velliengiri, Xupeng Miao, Oded Padon, and
+      tectural Support for Programming Languages and Operating                               Zhihao Jia.  Mirage: A multi-level superoptimizer for tensor
+      Systems, Volume 1, ASPLOS ’25, page 1133–1150, New York,                               programs, 2025.
+      NY, USA, 2025. Association for Computing Machinery.                              [46]  Jiale  Xu, Rui  Zhang, Cong  Guo, Weiming  Hu, Zihan  Liu,
+[37]  David Raposo, Sam Ritter, Blake Richards, Timothy Lillicrap,                           Feiyang Wu, Yu Feng, Shixuan Sun, Changxu Shao, Yuhong
+      Peter Conway Humphreys, and Adam Santoro.  Mixture-of-                                 Guo, Junping Zhao, Ke Zhang, Minyi Guo, and Jingwen Leng.
+      depths: Dynamically allocating compute in transformer-based                            vtensor: Flexible virtual tensor management for efficient llm
+      language models, 2024.                                                                 serving, 2024.
+[38]  Tal Schuster, Adam Fisch, Jai Gupta, Mostafa Dehghani, Dara                      [47]  Jiaming Xu, Jiayi Pan, Yongkang Zhou, Siming Chen, Jinhao
+      Bahri, Vinh Q. Tran, Yi Tay, and Donald Metzler. Confident                             Li, Yaoxiu Lian, Junyi Wu, and Guohao Dai. Specee: Accel-
+      adaptive language modeling. NIPS ’22, Red Hook, NY, USA,                               erating large language model inference with speculative early
+      2022. Curran Associates Inc.                                                           exiting. InProceedings of the 52nd Annual International Sym-
+[39]  Yechao She, Tuo Shi, Jianping Wang, and Bin Liu. Dynamic                               posium on Computer Architecture, ISCA ’25, page 467–481,
+      batching and early-exiting for accurate and timely edge infer-                         New York, NY, USA, 2025. Association for Computing Ma-
+      ence.  In2024 IEEE 99th Vehicular Technology Conference                                chinery.
+      (VTC2024-Spring), pages 1–6, 2024.                                               [48]  Zihao  Ye, Lequn  Chen, Ruihang  Lai, Wuwei  Lin, Yineng
+[40]  Peng Tang, Pengkai Zhu, Tian Li, Srikar Appalaraju, Vijay                              Zhang, Stephanie Wang, Tianqi Chen, Baris Kasikci, Vinod
+      Mahadevan, and R. Manmatha. DEED: Dynamic early exit on                                Grover, Arvind Krishnamurthy, and Luis Ceze.   Flashinfer:
+      decoder for accelerating encoder-decoder transformer models.                           Efficient and customizable attention engine for llm inference
+      In Kevin Duh, Helena Gomez, and Steven Bethard, editors,                               serving, 2025.
+      Findings  of the  Association  for Computational Linguistics:                    [49]  Gyeong-In Yu, Joo Seong Jeong, Geon-Woo Kim, Soojeong
+      NAACL 2024, pages 116–131, Mexico City, Mexico, June 2024.                             Kim, and  Byung-Gon  Chun.    Orca:  A  distributed  serving
+      Association for Computational Linguistics.                                             system for Transformer-Based generative models.   In16th
+[41]  Surat  Teerapittayanon, Bradley  McDanel, and  H.T.  Kung.                             USENIX Symposium on Operating Systems Design and Im-
+      Branchynet: Fast inference via early exiting from deep neural                          plementation (OSDI 22), pages 521–538, Carlsbad, CA, July
+      networks. In2016 23rd International Conference on Pattern                              2022. USENIX Association.
+      Recognition (ICPR), pages 2464–2469, 2016.                                       [50]  Tianyi Zhang, Varsha Kishore, Felix Wu, Kilian Q. Weinberger,
+[42]  Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Mar-                             and Yoav Artzi.  Bertscore: Evaluating text generation with
+      tinet, Marie-Anne Lachaux, Timothée Lacroix, Baptiste Roz-                             BERT. In8th International Conference on Learning Represen-
+      ière, Naman Goyal, Eric Hambro, Faisal Azhar, Aurelien Ro-                             tations, ICLR 2020, Addis Ababa, Ethiopia, April 26-30, 2020.
+      driguez, Armand Joulin, Edouard Grave, and Guillaume Lam-                              OpenReview.net, 2020.
+      ple.  Llama: Open and efficient foundation language models,
+      2023.                                                                            [51]  Lianmin Zheng, Liangsheng Yin, Zhiqiang Xie, Chuyue Sun,
+[43]  Neeraj Varshney, Agneet Chatterjee, Mihir Parmar, and Chitta                           Jeff Huang, Cody Hao Yu, Shiyi Cao, Christos Kozyrakis, Ion
+      Baral. Investigating acceleration of LLaMA inference by en-                            Stoica, Joseph E. Gonzalez, Clark Barrett, and Ying Sheng.
+      abling intermediate layer decoding via instruction tuning with                         Sglang: efficient execution of structured language model pro-
+      ‘LITE’.  In Kevin Duh, Helena Gomez, and Steven Bethard,                               grams. InProceedings of the 38th International Conference on
+      editors,Findings of the Association for Computational Linguis-                         Neural Information Processing Systems, NIPS ’24, Red Hook,
+      tics: NAACL 2024, pages 3656–3677, Mexico City, Mexico,                                NY, USA, 2025. Curran Associates Inc.
+      June 2024. Association for Computational Linguistics.                            [52]  Wangchunshu Zhou, Canwen Xu, Tao Ge, Julian McAuley,
+[44]  Ashish Vaswani, Noam Shazeer, Niki Parmar, Jakob Uszko-                                Ke Xu, and Furu Wei. Bert loses patience: fast and robust infer-
+      reit, Llion Jones, Aidan N. Gomez, Łukasz Kaiser, and Illia                            ence with early exit. InProceedings of the 34th International
+      Polosukhin. Attention is all you need. InProceedings of the                            Conference on Neural Information Processing Systems, NIPS
+      31st International Conference on Neural Information Process-                           ’20, Red Hook, NY, USA, 2020. Curran Associates Inc.
+      ing Systems, NIPS’17, page 6000–6010, Red Hook, NY, USA,
+      2017. Curran Associates Inc.
+
+
+
+
+
+
+
+
+
+
+
+
+
+                                                                                 15

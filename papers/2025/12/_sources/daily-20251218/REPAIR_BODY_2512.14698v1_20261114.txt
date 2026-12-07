@@ -1,0 +1,1665 @@
+TimeLens: Rethinking Video Temporal Grounding with Multimodal LLMs
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+Temporal Grounding Datasets
+MLLMs for Temporal Grounding
+3 Towards Reliable, High-Quality VTG Data
+3.1 Annotation Criteria
+Task Formulation
+Input Criteria
+Output Criteria
+3.2 Manual Auditing and Refinement
+Diagnose-then-Refine
+Error Identification
+Quality Control
+3.3 Empirical Analysis on TimeLens-Bench
+Error Statistics and Analysis
+Qualitative Examples of Errors and Fixes
+Counter-intuitive Evaluation Results
+3.4 Training Data Re-annotation
+4 Benchmarking Grounding MLLMs
+Evaluation Metrics
+Evaluation Results
+5 Exploring Algorithmic Designs
+5.1 Timestamp Encoding
+5.2 Optimization Paradigms
+5.3 Recipes for RLVR Training
+6 Conclusion
+References
+A Details of TimeLens-Bench
+Source datasets
+Detailed Statistics
+A.1 Evaluation Metrics
+B More Implementation Details.
+B.1 Preliminaries for RL
+Thinking-based vs. Thinking-free RLVR.
+Difficulty-aware Sampling
+B.2 Experimental Setup
+Model Configuration
+Timestamp Encoding
+Training Configuration
+C More Experimental Results
+Results across different model sizes
+Comparison of results on TimeLens-Bench and original benchmarks
+Results on general video understanding
+D Discussion on Thinking-free vs. Thinking-based RLVR
+Intuitive Analysis.
+Empirical Observations.
+Implications and Future Work.
+E Annotation Interface and Manual
+F Details of Curating TimeLens-100K
+G Implementation Details for Benchmarking Existing MLLMs
+TimeLens Models
+GPT-5 [41] and GPT-4o [23]
+Gemini models [8]
+Qwen3-VL [2], Qwen2.5-VL [3] and MiMo-VL [9]
+Other Open-source Models
+License: CC BY 4.0
+arXiv:2512.14698v1 [cs.CV] 16 Dec 2025
+TimeLens: Rethinking Video Temporal Grounding with Multimodal LLMs
+Jun Zhang
+Affiliation: Nanjing University
+Affiliation: ARC Lab, Tencent PCG
+Teng Wang
+Affiliation: ARC Lab, Tencent PCG
+Yuying Ge
+Affiliation: ARC Lab, Tencent PCG
+Yixiao Ge
+Affiliation: ARC Lab, Tencent PCG
+Xinhao Li
+Affiliation: Nanjing University
+XX
+Ying Shan
+Affiliation: ARC Lab, Tencent PCG
+Limin Wang
+Affiliation: Nanjing University
+Affiliation: Shanghai AI Labhttps://timelens-arc-lab.github.io/
+Abstract
+This paper does not introduce a novel method but instead establishes a straightforward, incremental, yet essential baseline for video temporal grounding (VTG), a core capability in video understanding.
+While multimodal large language models (MLLMs) excel at various video understanding tasks, the recipes for optimizing them for VTG remain under-explored.
+In this paper, we present TimeLens, a systematic investigation into building MLLMs with strong VTG ability, along two primary dimensions: data quality and algorithmic design.
+We first expose critical quality issues in existing VTG benchmarks and introduce TimeLens-Bench, comprising meticulously re-annotated versions of three popular benchmarks with strict quality criteria. Our analysis reveals dramatic model re-rankings compared to legacy benchmarks, confirming the unreliability of prior evaluation standards. We also address noisy training data through an automated re-annotation pipeline, yielding TimeLens-100K, a large-scale, high-quality training dataset.
+Building on our data foundation, we conduct in-depth explorations of algorithmic design principles, yielding a series of meaningful insights and effective yet efficient practices. These include interleaved textual encoding for time representation, a thinking-free reinforcement learning with verifiable rewards (RLVR) approach as the training paradigm, and carefully designed recipes for RLVR training. These efforts culminate in TimeLens models, a family of MLLMs with state-of-the-art VTG performance among open-source models and even surpass proprietary models such as GPT-5 and Gemini-2.5-Flash.
+All codes, data, and models will be released to facilitate future research.
+00footnotetext: 🖂 Corresponding author. * Work done during internship at ARC Lab, Tencent PCG.
+1 Introduction
+Recent multimodal large language models (MLLMs) have excelled at understanding “what” happens in a video, yet they largely fail when asked “when.” This limitation is central to the task of video temporal grounding (VTG).
+The challenge is twofold: 1) VTG necessitates a fundamental shift from coarse semantic aggregation to fine-grained time-aware perception; 2) Distinguishing queried events requires modeling long-term visual dynamics over appearance-centric features, which are notoriously difficult to annotate and learn. As MLLMs become integral to perception [56, 53, 42, 43] and reasoning systems [38, 39, 35, 13, 64, 6], equipping them with robust temporal awareness is no longer optional, but essential [26, 34, 45, 51, 48].
+Figure 1: Overview of the proposed TimeLens framework. We systematically explore the key factors for building performant video temporal grounding models, dissecting our efforts along two primary dimensions: data quality and algorithmic design.
+For data quality, we focus on benchmark diagnosis, benchmark refinement, and creating a reliable evaluation suite. For algorithmic design, we study various aspects including time encoding, training recipes, and optimization strategies to establish best practices and develop the TimeLens models.
+(a)
+(b)
+Figure 2:
+(a) Impact of data quality on model evaluation. A comparison of Mean IoU on original versus our refined Charades-STA benchmarks. The deviation from the diagonal line shows that legacy benchmarks are misleading, as they inflate the results of some open-source models while underestimating proprietary ones.
+(b) Cumulative performance gains of TimeLens explorations. This analysis shows how each component boosts the model’s average performance on TimeLens-Bench. From data curation to thinking-free RLVR with early stopping and difficulty-based data sampling, each step demonstrates a clear positive impact towards our final TimeLens model. TimeLens-7B and TimeLens-8B are based on Qwen2.5-VL-7B and Qwen3-VL-8B, respectively.
+This work focuses on post-training MLLMs with leading temporal grounding ability. This investigation is a straightforward extension given the recent progress in pretrained foundation MLLMs [3, 2, 52].
+Different from heavily studied general understanding tasks, recipes for fine-grained grounding tasks are not yet to be established. This paper aims to systematically investigate core components of building time-aware MLLMs (Fig. 1) along two primary dimensions: data quality and algorithmic design.
+Our investigation starts by exposing critical flaws in evaluation benchmarks. We find that existing VTG benchmarks [11, 25, 27] not only lack a clear comparison between leading proprietary and open-source models but are also rife with low-quality queries and erroneous timestamps. This noisy data may render current leaderboards misleading and misguide research efforts. To rectify this, we undertook a meticulous data overhaul. We first defined strict criteria for query and timestamp quality, in terms of uniqueness, existence, clarity, and accuracy. We then manually re-annotated three popular datasets (Charades-STA [11], ActivityNet Captions [25], QVHighlights [27]) to create TimeLens-Bench, a rigorously cross-validated benchmark.
+As shown in Fig. 2(a),
+the necessity of this correction is confirmed by a dramatic re-ranking of models on TimeLens-Bench compared to their performance on legacy benchmarks, proving the unreliability of prior evaluation standards.
+Beyond evaluation, we also fix the noisy training data by automated re-annotation, yielding TimeLens-100K, a large-scale, high-quality training dataset.
+With our curated data suite as a solid foundation, we conduct in-depth explorations on the algorithmic design principles from three key aspects.
+First, for timestamp representation, we discovered that a simple yet effective interleaved textual encoding strategy outperforms more complex alternatives.
+Second, we determined that VTG is fundamentally a perception-driven task, and thus employ a pure thinking-free reinforcement learning with verifiable rewards (RLVR) approach that outperforms other training paradigms in both efficiency and performance. Finally, our detailed analysis of RLVR training reveals two key recipes for both performance and training efficiency: (1) early stopping when reward metrics plateau, and (2) difficulty-based data sampling. By integrating these insights and design principles, we ultimately develop TimeLens models, a family of MLLMs with superior VTG capability. As shown in Fig. 2(b), our model achieves state-of-the-art performance among open-source models and even surpasses proprietary models such as GPT-5 and Gemini-2.5-Flash.
+Through these efforts, we identified and addressed long-overlooked quality issues in existing datasets, and derived a series of insights and best practices in algorithmic design. We hope TimeLens can serve as a solid foundation in both data curation and algorithmic design principles, to facilitate future research on building MLLMs with strong VTG capabilities. Our code, data, and models will be open-sourced.
+Figure 3: Qualitative examples of errors and fixes. We present representative errors identified in existing datasets, spanning different error types, including multiple event occurrences, no event occurrence, duplicate queries for the same video, unclear query, and inaccurate annotation. Through our rigorous manual refinement, these errors have been properly corrected, significantly improving data quality.
+2 Related Work
+Temporal Grounding Datasets
+Numerous VTG datasets have been proposed, spanning diverse domains [27, 25, 40, 49, 22, 14, 44].
+Early works [11, 63, 37] trained and evaluated models on the training and test splits of a single benchmark [44, 25] to assess their ability to fit single-domain data distribution. In recent works [35, 45, 18], large diverse corpuses composed of multiple different source datasets [1, 40, 49, 22, 58, 36] are aggregated for training, and a suite of distinct benchmarks [25, 11, 27] are used to probe the models’ real-world cross-domain generalizability.
+However, the critical issue of data quality has been overlooked. There lacks a systematic examination on whether existing datasets are reliable enough for training and evaluation. In this paper, we manually inspect existing datasets, identify and correct errors, and produce quality-improved training and evaluation suites for developing more practical VTG models.
+MLLMs for Temporal Grounding
+Substantial works focus on algorithmic designs to improve MLLMs’ VTG capability. One line of research explores model architectures, including token compression methods to reduce computation on long videos [45, 59] and timestamp encoding strategies to align the timestamps of each frame with its corresponding features [5, 53, 33, 12, 60]. Another line of works investigate training strategies: introducing various supervised fine-tuning tasks to improve VTG performance [59, 7], or designing verifiable rewards to improve performance via reinforcement learning [51, 4, 32, 57].
+Despite the abundance of proposed designs, their inconsistent experimental settings make it difficult to fairly compare their relative merits and establish best practices. In this paper, we systematically analyze these design choices using our quality-assured training and evaluation suites, offering key insights for improving MLLMs’ VTG capability.
+Figure 4: Statistics of errors indicating alarmingly high proportion of errors in existing datasets.
+3 Towards Reliable, High-Quality VTG Data
+3.1 Annotation Criteria
+Task Formulation
+For temporal grounding, a model takes as input a video vv and a text query qq, localizes the event EE described by qq, and outputs the corresponding temporal segment S=(tstart,tend)S=(t_{\text{start}},t_{\text{end}}). In practice, a video is typically annotated with one or more query-segment pairs {(qi,Si)}i=1n\{(q_{i},S_{i})\}_{i=1}^{n}.
+Input Criteria
+The input video and query should satisfy:
+•
+Query clarity and specificity. The query must be clear, precise, and unambiguous for accurate and definitive grounding (A counterexample like “the game continues”).
+•
+Event existence. The event described in the text query must genuinely exist within the video content.
+•
+Query uniqueness. All queries must be unique in a single video. The presence of multiple nearly identical queries describing the same event is equivalent to duplicating or weighting certain samples, leading to biased metrics.
+Indeed, this issue is severe in Charades-STA dataset.
+•
+Avoid information leakage in queries. Queries like “ending credits” leak their temporal position, allowing the model to answer via shortcut, without truly “grounding” the query over the entire video. However, annotators tend to label such queries since they are easy to identify.
+Output Criteria
+The temporal segment should satisfy:
+•
+Annotation precision. The annotated event boundaries should be precise, excluding any subsegments that do not conform to the query’s description.
+•
+Annotation exhaustiveness. There should be no other time segments outside the annotated one that also satisfy the query’s description.
+3.2 Manual Auditing and Refinement
+We introduce a rigorous and efficient pipeline for auditing and refining existing temporal grounding datasets.
+Diagnose-then-Refine
+Our pipeline follows a diagnose-then-refine workflow. Given a video-query pair from existing datasets, annotators first carefully review the video to identify potential errors against the criteria in Sec. 3.1. If an error is detected, they select the error category, then either revise the query or choose a new valid event to describe. Subsequently, the precise temporal segment is annotated.
+The core principle is that the same annotator performs both error detection and subsequent correction, which not only improves efficiency but also strengthens annotators’ awareness of potential errors, thereby reducing the risk of introducing similar ones.
+Error Identification
+Directly applying the abstract criteria from Sec. 3.1 for error detection proves overly challenging for annotators. Therefore, as shown in Fig. 3, we derive from these criteria a set of concrete, easily identifiable error types with clear illustrations. Annotators check whether each error type is present and fill in the corresponding information. Additionally, we group all queries from the same video together to detect violations of “query uniqueness” and improve annotation efficiency. During the process, we do not provide original temporal segments to annotators.
+Quality Control
+Upon completion of each small data batch, every sample is assigned to a different annotator for cross-validation and error correction. If the error rate in a batch exceeds a threshold, the entire batch is rejected for re-annotation and then validated again.
+For annotator selection and training, we sampled a small subset of data for trial annotation with over a dozen vendors, then selected the vendor with the highest quality and consistency. Before formal annotation, we provided a detailed handbook and conducted several training sessions.
+The annotation interface and detailed manual are provided in Appendix E of the appendix.
+Charades-TimeLens
+ActivityNet-TimeLens
+QVHighlights-TimeLens
+Model
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+Proprietary Models
+GPT-4o [23]
+60.6
+44.5
+23.5
+41.8
+55.2
+41.4
+25.8
+40.4
+69.0
+54.8
+38.5
+52.1
+GPT-5 [41]
+59.3
+42.0
+22.0
+40.5
+57.4
+44.9
+30.4
+42.9
+72.4
+60.4
+46.4
+56.8
+Gemini-2.0-Flash [8]
+66.4
+53.5
+27.1
+46.7
+62.9
+54.0
+37.7
+49.3
+76.2
+66.4
+48.3
+60.8
+Gemini-2.5-Flash [8]
+68.7
+56.1
+30.6
+48.6
+66.8
+57.5
+41.3
+52.5
+78.2
+69.4
+55.0
+64.3
+Gemini-2.5-Pro [8]
+74.1
+61.1
+34.0
+52.8
+72.3
+64.2
+47.1
+58.1
+84.1
+75.9
+61.1
+70.4
+Open-Source Models
+VideoChat-Flash-7B [30]
+60.2
+37.9
+17.8
+39.7
+35.5
+21.8
+10.5
+24.8
+45.2
+30.6
+16.7
+32.7
+VideoChat-R1-7B [31]
+51.9
+30.8
+11.7
+33.7
+35.0
+23.9
+11.3
+25.0
+29.3
+19.1
+9.4
+21.5
+Time-R1-7B [51]
+57.9
+32.0
+16.9
+36.6
+44.8
+31.0
+19.0
+33.1
+65.8
+51.5
+36.1
+49.2
+MiMo-VL-7B [9]
+57.9
+42.6
+20.5
+39.6
+49.3
+38.7
+22.4
+35.5
+57.1
+42.6
+28.4
+41.5
+Qwen2.5-VL-7B [3]
+59.7
+37.8
+16.6
+39.3
+44.1
+31.0
+16.1
+31.4
+41.5
+27.8
+15.2
+31.6
+TimeLens-7B
+70.5
+55.6
+28.4
+48.8
+62.8
+51.0
+32.6
+46.2
+74.1
+62.7
+43.1
+56.0
+Qwen3-VL-8B [2]
+69.2
+53.4
+27.5
+48.3
+62.1
+51.2
+34.4
+46.8
+74.2
+64.6
+49.3
+59.4
+TimeLens-8B
+76.6
+63.0
+35.2
+55.2
+68.9
+58.4
+40.6
+53.2
+80.2
+71.6
+55.5
+65.5
+Table 1:
+Main Results. We benchmark the performance of various state-of-the-art proprietary and open-source models on TimeLens-Bench.
+Our TimeLens models are built upon their respective baseline models (preceding rows in the table).
+Our TimeLens-7B not only delivers substantial improvements over the Qwen2.5-VL baseline but also closes the gap with the more powerful Qwen3-VL-8B model.
+Building upon the stronger Qwen3-VL baseline, our TimeLens-8B pushes performance even further, setting a new state-of-the-art among open-source models and surpassing prominent proprietary models like GPT-5 and Gemini-2.5-Flash.
+3.3 Empirical Analysis on TimeLens-Bench
+In this section, we present our efforts and findings by applying the above annotation pipeline to existing datasets.
+We focus on three most widely-used temporal grounding benchmarks: Charades-STA [11], ActivityNet Captions [25], and QVHighlights [27]. These datasets exhibit diversity across video domains, video durations, and query semantics. They are all manually annotated and generally considered the highest-quality VTG datasets available. Therefore, analyzing them offers a representative view of the quality and issues prevalent in existing data.
+Through diagnosis and refinement, we release TimeLens-Bench, comprising refined versions of the three aforementioned benchmarks: Charades-TimeLens, ActivityNet-TimeLens, and QVHighlights-TimeLens. Together, they form a comprehensive evaluation suite that combines diversity with high quality.
+Detailed statistics for these benchmarks are provided in Appendix A.
+Finding 1: Widely-used benchmarks have an alarmingly high proportion of errors.
+Error Statistics and Analysis
+As shown in Fig. 4, we observe an alarmingly high proportion of errors across different categories in these benchmarks. The distribution of error composition varies across different datasets, yet all datasets exhibit consistently high overall error rates. For example, in Charades-STA, we find that 20.6% of samples violate query uniqueness, while 34.9% exhibit annotation accuracy issues. Such severe errors will lead to unreliable evaluation results and misguide research efforts.
+Qualitative Examples of Errors and Fixes
+As shown in Fig. 3, various error examples are identified in existing datasets, including multiple event occurrences, no event occurrence, duplicate queries for the same video, unclear query, and inaccurate annotation. Through our rigorous manual refinement, these detected errors have been properly corrected, significantly improving data quality. Our refined datasets provide more reliable evaluation results.
+Finding 2: Low-quality evaluation data inflates performance of open-source models, while underestimating proprietary models.
+Counter-intuitive Evaluation Results
+We evaluate various frontier models on both the original and refined benchmarks, observing drastically contrasting performance trends. As illustrated in Fig. 2(a), on the original benchmarks, we observe a surprising phenomenon: frontier proprietary models like Gemini-2.5-Pro [8] receive poor scores, whereas open-source models [51, 3] attain significantly higher ones. Conversely, on our refined benchmarks, this trend reverses. The proprietary models exhibit much better results, though with room for improvement, while the open-source models suffer a substantial performance degradation, lagging far behind their proprietary counterparts.
+This reversal indicates that the original benchmarks produce misleading results due to inherent quality flaws, while our refined benchmarks yield results that align more closely with real-world user experience, providing reliable evaluation for developing better VTG models.
+3.4 Training Data Re-annotation
+By applying our manual pipeline from Sec. 3.2 to a sampled subset of existing VTG training corpus [1, 40, 49, 22, 58], we found that the training data exhibits an even higher error rate compared to the evaluation benchmarks. This motivated us to refine training data based on scalable re-annotation.
+Given the vast scale of the training sets, we employ an automated pipeline to improve their quality based on advanced multimodal models. Owing to the poor quality of these training datasets, especially the high proportion of queries that fail to meet our criteria in Sec. 3.1, we re-annotate the videos rather than refining existing labels. Through this process, we curate TimeLens-100K, a large-scale, high-quality, and diverse VTG training set. Additional details are provided in Appendix F.
+Finding 3: Improved annotation quality in training data yields stronger grounding ability.
+As presented in Fig. 2(b), models trained on TimeLens-100K demonstrate substantially improved performance on our refined evaluation benchmarks. This performance gain serves as a direct validation of the data’s enhanced quality. Notably, our automated re-annotation for training data is developed entirely independently of the manual benchmark refinement process, ensuring an unbiased evaluation.
+(a) Interleaved Textual Timestamp Encoding.
+(b) Visual Timestamp Overlay.
+(c) Position-embedding-based Time Encoding.
+Figure 5: Illustration of different timestamp encoding schemes.
+(a) Textual Encoding uses the text tokenizer of LLMs to tokenize textual timestamps into textual tokens.
+(b) Visual Overlay directly overlays timestamps as visual text onto the corresponding frames.
+(c) Position-embedding-based Methods aligns the positional encodings of visual tokens in the LLM with the sampling time of each frame.
+Charades-TimeLens
+ActivityNet-TimeLens
+QVHighlights-TimeLens
+Method
+Timestamp
+Format
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+Position Embed. [3]
+-
+57.9
+32.0
+16.9
+36.6
+44.8
+31.0
+19.0
+33.1
+65.8
+51.5
+36.1
+49.2
+Frame Index
+65.5
+48.0
+22.2
+44.0
+47.5
+34.0
+17.8
+33.3
+61.4
+43.6
+24.1
+42.3
+Visual Overlay
+Raw Timestamp
+67.6
+50.7
+25.7
+46.3
+54.0
+42.2
+26.3
+39.8
+70.0
+58.3
+42.1
+53.6
+Not-Interleaved
+Textual Prefix
+Raw Timestamp
+64.9
+49.4
+27.3
+45.8
+48.2
+35.5
+21.4
+35.2
+59.7
+45.8
+26.4
+42.8
+Frame Index
+66.0
+51.6
+25.6
+45.6
+51.0
+39.1
+23.1
+36.9
+64.4
+52.1
+32.3
+47.2
+Interleaved
+Textual Prefix
+Raw Timestamp
+70.0
+53.9
+28.1
+48.3
+57.9
+46.3
+30.5
+43.1
+73.0
+62.2
+46.1
+56.7
+Table 2: Ablation on timestamp encoding methods. For each method, we experiment with two timestamp formats: raw timestamps (e.g., “10.2s”) or frame indices (e.g., “1, 2, 3”). “Position Embed.” means “Position Embedding”. Results show that interleaved textual prefix with raw timestamps is the most effective approach, while maintaining simplicity.
+4 Benchmarking Grounding MLLMs
+In this section, we benchmark the performance of various state-of-the-art proprietary and open-source models on TimeLens-Bench, including our TimeLens models derived from the exploration in Sec. 5.
+Evaluation Metrics
+We evaluate VTG performance using the “R1@m” metric, which measures the proportion of test instances where the highest-ranked predicted segment achieves an IoU exceeding threshold m (where m takes values from 0.3, 0.5, 0.7). Additionally, we employ mIoU as a primary measure, computing the mean IoU across the entire test set for conciseness.
+Evaluation Results
+As shown in Tab. 1, we observe a significant performance gap between existing open-source and proprietary models, and our TimeLens models substantially narrow this gap. TimeLens-7B delivers substantial improvements over its baseline, demonstrating the effectiveness of the insights and best practices obtained from our experiments in Sec. 5. It surpasses strong open-source competitors such as Time-R1-7B [51] and MiMo-VL-7B [9], as well as proprietary models like GPT-4o [23] and GPT-5 [41]. More remarkably, on the already stronger baseline Qwen3-VL-8B, our TimeLens-8B model still achieves substantial performance gains, establishing a new state-of-the-art among open-source models and even surpassing frontier proprietary models like Gemini-2.5-Flash [8].
+5 Exploring Algorithmic Designs
+In this section, we conduct a systematic study on the algorithmic designs for improving MLLMs’ VTG performance, covering various aspects from model architectures to training strategies. Leveraging our high-quality training and evaluation suites as a reliable testbed, we derive several novel and valuable insights. As shown in Fig. 2(b), each of our findings contributes a non-trivial performance gain, ultimately culminating in our TimeLens model.
+Experimental Setup.
+Our experiments use Qwen2.5-VL-7B [3] as the baseline. For RLVR experiments, we employ GRPO [46] as optimization method. We use TimeLens-Bench for evaluation and TimeLens-100K for training.
+To ensure rigor, all ablation studies are based on the final, best-performing model configuration,
+isolating the impact of a single design choice at a time. Due to limited computational resources, we adopt a lower per-frame resolution for our ablation experiments. More implementation details are provided in Appendix B of the appendix.
+Charades-TimeLens
+ActivityNet-TimeLens
+QVHighlights-TimeLens
+Training
+Paradigm
+Training
+Time
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+SFT (32K Data)
+1.0×\times
+68.8
+53.0
+26.2
+47.4
+53.3
+42.6
+27.5
+39.9
+65.8
+54.8
+40.6
+52.0
+SFT (100K Data)
+2.4×\times
+70.6
+54.9
+27.1
+48.6
+53.2
+43.1
+27.2
+39.7
+63.1
+51.1
+36.9
+49.0
+Thinking-based RLVR
+1.9×\times
+60.3
+46.4
+24.7
+42.7
+54.3
+44.2
+29.1
+41.2
+72.1
+62.7
+48.2
+57.8
+SFT +
+Thinking-free RLVR
+2.9×\times
+71.7
+56.7
+29.8
+50.1
+56.9
+46.1
+30.1
+42.7
+72.2
+60.6
+43.8
+55.9
+Thinking-free RLVR
+1.0×\times
+70.0
+53.9
+28.1
+48.3
+57.9
+46.3
+30.5
+43.1
+73.0
+62.2
+46.1
+56.7
+Table 3: Ablation on different training paradigms. We compare the performance and efficiency of different training paradigms, showing that thinking-free RLVR achieves the best performance while maintaining high efficiency. All training is conducted on our quality-improved TimeLens-100K training data. Training time is measured on 8×\times H20 GPUs, where 1.0×\times corresponds to approximately 4h10m. As described in Sec. 5.3, before RLVR training, offline inference on the training data is required to select samples with appropriate difficulty; this time is also included in the reported RLVR training time.
+5.1 Timestamp Encoding
+Finding 4: Encoding timestamps as interleaved textual prefix is the most effective while maintaining simplicity.
+To enable MLLMs to perform temporal grounding, a critical design decision is timestamp encoding (i.e., aligning the timestamp of each frame with its corresponding features). Effective timestamp encoding allows the model to accurately perceive the absolute temporal position of each frame and the relative order between frames, thereby producing precise localization results.
+As illustrated in Fig. 5, various timestamp encoding strategies have been proposed:
+•
+Position-embedding based. These methods adapt position embeddings in LLMs to represent the temporal position of each frame. For example, MRoPE [3, 9] and 3D RoPE [47] extend pure-text RoPE to multimodal scenarios, encoding the spatial and temporal dimensions of video frame tokens.
+•
+Visual overlay. These methods [12, 53, 7] directly overlay timestamps or frame index onto each frame, enabling MLLMs to “read” the temporal position through their OCR capabilities.
+•
+Textual encoding. These methods convert timestamps into text tokens using the MLLM’s text tokenizer. There are two main variants: the Interleaved approach [16, 33, 54, 20, 5] in Fig. 5(a) inserts timestamp tokens before the visual tokens of each frame. In contrast, the Non-interleaved approach [30, 50, 28] adds an instruction like “This video samples NN frames of a TT-second video at t1,t2,…t_{1},t_{2},\ldots seconds.” into the prompt.
+We conduct a comprehensive comparison of different timestamp encoding methods. For each method, we experiment with two timestamp formats: raw timestamps (e.g., “10.2s”) or frame indices (e.g., “1, 2, 3”), which are simpler but neglects the temporal interval between frames. As shown in Tab. 2, our results reveal: Position-embedding based methods yield unsatisfactory results. Given that they require fundamental modifications to the RoPE mechanism in LLMs, their practicality is limited without large-scale retraining. Instead, interleaved textual prefix with raw timestamps achieves the best performance among all approaches, while remaining simple and intuitive.
+5.2 Optimization Paradigms
+Finding 5: For the optimization paradigm, a pure thinking-free RLVR approach achieves superior performance and efficiency. Both SFT and thinking-based RLVR are not necessary.
+In this section, we review different training paradigms and conduct systematic experiments to compare their effectiveness and efficiency for VTG, seeking insights into the optimal training paradigm.
+Earlier works [45, 22, 59, 18, 17] employ supervised fine-tuning (SFT) to improve MLLMs’ VTG capability. Recently, some works [51, 4] utilize reinforcement learning with verifiable rewards (RLVR), following a “think-then-answer” approach [15] (details in Appendix B): during sampling, the model first generates an explicit thinking process and then produces the final answer. The task-specific VTG accuracy reward is computed only on the final answer.
+Despite these efforts, there lacks a systematic comparison of the respective merits of these methods, leaving some key questions unanswered:
+•
+Is RLVR superior to SFT? While the pioneering work Time-R1 [51] demonstrates that RLVR outperforms SFT, they compare the two methods using the same amount of training data, despite RLVR requiring significantly more training time. A fair comparison under equal training budgets remains absent.
+•
+Is explicit “thinking” necessary for RLVR? Recent works suggest that the thinking process is not essential when applying RLVR to visual perception such as counting [29, 42]. Whether this holds for VTG, a predominantly perception-oriented task, remains unanswered.
+•
+Does a preceding SFT phase benefit RLVR? An SFT phase prior to RLVR is typically employed to enhance the model’s capability and facilitate subsequent RLVR training [47, 9]. However, whether this preceding SFT phase actually improves final performance in the VTG scenario remains unexplored.
+In Tab. 3, we compare the performance and efficiency of different training paradigms. Our results reveal that thinking-free RLVR surpasses both SFT and thinking-based RLVR in performance while being more efficient. Adding a preceding SFT phase before RLVR yields no significant performance gain compared to pure RLVR. Overall, a pure thinking-free RLVR approach maintains simplicity, superior performance, and high efficiency.
+Figure 6: The effectiveness of early stopping for RLVR. We show the trends of training reward and evaluation metrics during RLVR training. When the temporal IoU reward and the within-group reward standard deviation plateau, performance reaches its peak. Continued training beyond this point leads to performance degradation. Therefore, performing early stopping when the reward plateaus ensures optimal training efficiency and performance. Training is conducted on ∼\sim12K samples selected from TimeLens-100K via difficulty-aware sampling.
+5.3 Recipes for RLVR Training
+Building on the finding in Sec. 5.2 that thinking-free RLVR is the optimal training paradigm, in this section, we further explore effective recipes for RLVR training, focusing on two key questions: (i) How long should we train? (ii) How to effectively sample training data?
+Finding 6: For RLVR training, performing early stopping when reward metrics plateau saves computational cost, while preventing performance degradation.
+How long should we train?
+In SFT, the prevailing wisdom is “train longer, generalize better” [19]. Given training data with sufficient scale and quality, we typically train MLLMs for at least one full epoch over the entire dataset, ensuring the model sees as much data as possible to enhance generalization. However, whether this strategy is optimal for RLVR remains to be explored.
+In Fig. 6, we conduct RLVR training on ∼\sim12K data from TimeLens-100K, tracking the reward and evaluating model checkpoints at different training steps on our evaluation benchmarks. When the temporal IoU reward and the within-group reward standard deviation plateau, model performance has reached its peak. Continued training beyond this point leads to performance degradation. Therefore, in RL training, even with sufficiently high data quality, training for a full epoch over all available data is suboptimal. A good practice is performing early stopping when reward metrics plateau, which not only saves computational cost but also prevents performance degradation.
+Finding 7: For RLVR training, sampling training data with sufficiently high difficulty relative to the model is crucial for performance.
+Figure 7: The importance of difficulty-based training data sampling for RLVR. We investigate the impact of training data with different difficulty levels on performance by adjusting the mean of the Gaussian distribution for difficulty-based data sampling. Model performance improves as the average sample difficulty increases, and eventually plateaus when difficulty becomes high. This demonstrates that selecting samples with sufficiently high difficulty is crucial for achieving optimal performance.
+How to sample training data? For RLVR training, it is crucial to select samples with appropriate difficulty relative to the model, and many works propose assessing training sample difficulty and employing difficulty-aware sampling [55, 51, 21]. To evaluate the impact of sample difficulty on video temporal grounding, we conduct experiments on our TimeLens-100K high-quality training corpus. Following prior works [51, 55], we use the model to be trained to perform offline inference on the training data, compute IoU metrics to estimate sample difficulty, and then perform Gaussian sampling based on sample difficulty (details in Appendix B). By varying the mean of the Gaussian distribution, we obtain training sets with different difficulty levels relative to the model, and conduct RLVR training on each set independently.
+As shown in Fig. 7, model performance improves as the average sample difficulty increases, and eventually plateaus when difficulty becomes sufficiently high (over 0.75). This trend demonstrates that selecting training samples with sufficiently high difficulty relative to the model is crucial for achieving optimal performance.
+6 Conclusion
+In this work, we presented TimeLens, a systematic investigation into building MLLMs with robust video temporal grounding capabilities. On the data front, we first exposed severe quality issues in existing VTG benchmarks. Through meticulous manual re-annotation guided by strict quality criteria, we created TimeLens-Bench, a reliable evaluation suite that dramatically reshapes model rankings and provides trustworthy evaluation for future research. We also developed an automated re-annotation pipeline for noisy training data, yielding TimeLens-100K, a large-scale, high-quality training dataset. On the algorithmic front, our comprehensive exploration yielded several key insights, which culminate in TimeLens models, a family of MLLMs with state-of-the-art VTG performance among open-source models and even surpasses leading proprietary models like GPT-5 and Gemini-2.5-Flash.
+By open-sourcing our code, data, and models, we hope TimeLens can serve as a strong foundation for building MLLMs with stronger temporal video grounding capability.
+References
+[1]
+L. Anne Hendricks, O. Wang, E. Shechtman, J. Sivic, T. Darrell, and B. Russell (2017)
+Localizing moments in video with natural language.
+In Proceedings of the IEEE international conference on computer vision,
+pp. 5803–5812.
+Cited by: Appendix F,
+§2,
+§3.4.
+[2]
+S. Bai, Y. Cai, R. Chen, K. Chen, X. Chen, Z. Cheng, L. Deng, W. Ding, C. Gao, C. Ge, W. Ge, Z. Guo, Q. Huang, J. Huang, F. Huang, B. Hui, S. Jiang, Z. Li, M. Li, M. Li, K. Li, Z. Lin, J. Lin, X. Liu, J. Liu, C. Liu, Y. Liu, D. Liu, S. Liu, D. Lu, R. Luo, C. Lv, R. Men, L. Meng, X. Ren, X. Ren, S. Song, Y. Sun, J. Tang, J. Tu, J. Wan, P. Wang, P. Wang, Q. Wang, Y. Wang, T. Xie, Y. Xu, H. Xu, J. Xu, Z. Yang, M. Yang, J. Yang, A. Yang, B. Yu, F. Zhang, H. Zhang, X. Zhang, B. Zheng, H. Zhong, J. Zhou, F. Zhou, J. Zhou, Y. Zhu, and K. Zhu (2025)
+Qwen3-vl technical report.
+arXiv preprint arXiv:2511.21631.
+Cited by: §B.2,
+Appendix G,
+§1,
+Table 1.
+[3]
+S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, et al. (2025)
+Qwen2. 5-vl technical report.
+arXiv preprint arXiv:2502.13923.
+Cited by: Table 6,
+Table 6,
+Table 7,
+§B.2,
+§B.2,
+Table 8,
+Table 9,
+Table 10,
+Appendix G,
+§1,
+§3.3,
+Table 1,
+Table 2,
+1st item,
+§5.
+[4]
+R. Chen, Z. Fan, T. Luo, H. Zou, Z. Feng, G. Xie, H. Zhang, Z. Wang, Z. Liu, and H. Zhang (2025)
+Datasets and recipes for video temporal grounding via reinforcement learning.
+arXiv preprint arXiv:2507.18100.
+Cited by: §2,
+§5.2.
+[5]
+S. Chen, X. Lan, Y. Yuan, Z. Jie, and L. Ma (2024)
+Timemarker: a versatile video-llm for long and short video understanding with superior temporal localization ability.
+arXiv preprint arXiv:2411.18211.
+Cited by: §2,
+3rd item.
+[6]
+Y. Chen, W. Huang, B. Shi, Q. Hu, H. Ye, L. Zhu, Z. Liu, P. Molchanov, J. Kautz, X. Qi, et al. (2025)
+Scaling rl to long videos.
+arXiv preprint arXiv:2507.07966.
+Cited by: §1.
+[7]
+J. Cheng, V. Wang, H. Wang, H. Zhou, Y. Peng, H. Liu, H. Huang, K. Chen, C. Yang, W. Chai, et al. (2025)
+Tempura: temporal event masked prediction and understanding for reasoning in action.
+arXiv preprint arXiv:2505.01583.
+Cited by: §2,
+2nd item.
+[8]
+G. Comanici, E. Bieber, M. Schaekermann, I. Pasupat, N. Sachdeva, I. Dhillon, M. Blistein, O. Ram, D. Zhang, E. Rosen, et al. (2025)
+Gemini 2.5: pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities.
+arXiv preprint arXiv:2507.06261.
+Cited by: Table 7,
+Table 7,
+Table 7,
+Table 8,
+Table 8,
+Table 9,
+Table 9,
+Appendix F,
+Appendix G,
+§3.3,
+Table 1,
+Table 1,
+Table 1,
+§4.
+[9]
+T. Core, Z. Yue, Z. Lin, Y. Song, W. Wang, S. Ren, S. Gu, S. Li, P. Li, L. Zhao, et al. (2025)
+MiMo-vl technical report.
+arXiv preprint arXiv:2506.03569.
+Cited by: Table 7,
+Table 8,
+Table 9,
+Appendix G,
+Table 1,
+§4,
+1st item,
+3rd item.
+[10]
+C. Fu, Y. Dai, Y. Luo, L. Li, S. Ren, R. Zhang, Z. Wang, C. Zhou, Y. Shen, M. Zhang, et al. (2025)
+Video-mme: the first-ever comprehensive evaluation benchmark of multi-modal llms in video analysis.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 24108–24118.
+Cited by: Appendix C,
+Table 10,
+Table 10.
+[11]
+J. Gao, C. Sun, Z. Yang, and R. Nevatia (2017)
+Tall: temporal activity localization via language query.
+In Proceedings of the IEEE international conference on computer vision,
+pp. 5267–5275.
+Cited by: Appendix A,
+Table 4,
+Table 4,
+Table 4,
+§1,
+§2,
+§3.3.
+[12]
+Y. Ge, Y. Ge, C. Li, T. Wang, J. Pu, Y. Li, L. Qiu, J. Ma, L. Duan, X. Zuo, et al. (2025)
+Arc-hunyuan-video-7b: structured video comprehension of real-world shorts.
+arXiv preprint arXiv:2507.20939.
+Cited by: §2,
+2nd item.
+[13]
+S. Ghazanfari, F. Croce, N. Flammarion, P. Krishnamurthy, F. Khorrami, and S. Garg (2025)
+Chain-of-frames: advancing video understanding in multimodal llms via frame-aware reasoning.
+arXiv preprint arXiv:2506.00318.
+Cited by: §1.
+[14]
+K. Grauman, A. Westbury, E. Byrne, Z. Chavis, A. Furnari, R. Girdhar, J. Hamburger, H. Jiang, M. Liu, X. Liu, et al. (2022)
+Ego4d: around the world in 3,000 hours of egocentric video.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 18995–19012.
+Cited by: §2.
+[15]
+D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, et al. (2025)
+Deepseek-r1: incentivizing reasoning capability in llms via reinforcement learning.
+arXiv preprint arXiv:2501.12948.
+Cited by: §B.1,
+§5.2.
+[16]
+D. Guo, F. Wu, F. Zhu, F. Leng, G. Shi, H. Chen, H. Fan, J. Wang, J. Jiang, J. Wang, et al. (2025)
+Seed1. 5-vl technical report.
+arXiv preprint arXiv:2505.07062.
+Cited by: 3rd item.
+[17]
+Y. Guo, J. Liu, M. Li, D. Cheng, X. Tang, D. Sui, Q. Liu, X. Chen, and K. Zhao (2025)
+Vtg-llm: integrating timestamp knowledge into video llms for enhanced video temporal grounding.
+In Proceedings of the AAAI Conference on Artificial Intelligence,
+Vol. 39, pp. 3302–3310.
+Cited by: Appendix A,
+§5.2.
+[18]
+Y. Guo, J. Liu, M. Li, Q. Liu, X. Chen, and X. Tang (2024)
+Trace: temporal grounding video llm via causal event modeling.
+arXiv preprint arXiv:2410.05643.
+Cited by: §2,
+§5.2.
+[19]
+E. Hoffer, I. Hubara, and D. Soudry (2017)
+Train longer, generalize better: closing the generalization gap in large batch training of neural networks.
+Advances in neural information processing systems 30.
+Cited by: §5.3.
+[20]
+W. Hong, W. Wang, M. Ding, W. Yu, Q. Lv, Y. Wang, Y. Cheng, S. Huang, J. Ji, Z. Xue, et al. (2024)
+Cogvlm2: visual language models for image and video understanding.
+arXiv preprint arXiv:2408.16500.
+Cited by: 3rd item.
+[21]
+W. Hong, W. Yu, X. Gu, G. Wang, G. Gan, H. Tang, J. Cheng, J. Qi, J. Ji, L. Pan, et al. (2025)
+Glm-4.1 v-thinking: towards versatile multimodal reasoning with scalable reinforcement learning.
+arXiv e-prints, pp. arXiv–2507.
+Cited by: §B.1,
+§5.3.
+[22]
+B. Huang, X. Wang, H. Chen, Z. Song, and W. Zhu (2024)
+Vtimellm: empower llm to grasp video moments.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 14271–14280.
+Cited by: Appendix F,
+§2,
+§3.4,
+§5.2.
+[23]
+A. Hurst, A. Lerer, A. P. Goucher, A. Perelman, A. Ramesh, A. Clark, A. Ostrow, A. Welihinda, A. Hayes, A. Radford, et al. (2024)
+Gpt-4o system card.
+arXiv preprint arXiv:2410.21276.
+Cited by: Table 7,
+Appendix G,
+Table 1,
+§4.
+[24]
+X. Ju, Y. Gao, Z. Zhang, Z. Yuan, X. Wang, A. Zeng, Y. Xiong, Q. Xu, and Y. Shan (2024)
+Miradata: a large-scale video dataset with long durations and structured captions.
+Advances in Neural Information Processing Systems 37, pp. 48955–48970.
+Cited by: Appendix G.
+[25]
+R. Krishna, K. Hata, F. Ren, L. Fei-Fei, and J. Carlos Niebles (2017)
+Dense-captioning events in videos.
+In Proceedings of the IEEE international conference on computer vision,
+pp. 706–715.
+Cited by: Appendix A,
+Table 4,
+Table 4,
+Table 4,
+§1,
+§2,
+§3.3.
+[26]
+X. Lan, Y. Yuan, X. Wang, Z. Wang, and W. Zhu (2023)
+A survey on temporal sentence grounding in videos.
+ACM Transactions on Multimedia Computing, Communications and Applications 19 (2), pp. 1–33.
+Cited by: §1.
+[27]
+J. Lei, T. L. Berg, and M. Bansal (2021)
+Detecting moments and highlights in videos via natural language queries.
+Advances in Neural Information Processing Systems 34, pp. 11846–11858.
+Cited by: Appendix A,
+Table 4,
+Table 4,
+Table 4,
+§1,
+§2,
+§3.3.
+[28]
+K. Li, Y. He, Y. Wang, Y. Li, W. Wang, P. Luo, Y. Wang, L. Wang, and Y. Qiao (2023)
+Videochat: chat-centric video understanding.
+arXiv preprint arXiv:2305.06355.
+Cited by: 3rd item.
+[29]
+M. Li, J. Zhong, S. Zhao, Y. Lai, H. Zhang, W. B. Zhu, and K. Zhang (2025)
+Think or not think: a study of explicit thinking in rule-based visual reinforcement fine-tuning.
+arXiv preprint arXiv:2503.16188.
+Cited by: 2nd item.
+[30]
+X. Li, Y. Wang, J. Yu, X. Zeng, Y. Zhu, H. Huang, J. Gao, K. Li, Y. He, C. Wang, et al. (2024)
+Videochat-flash: hierarchical compression for long-context video modeling.
+arXiv preprint arXiv:2501.00574.
+Cited by: Table 7,
+Appendix G,
+Table 1,
+3rd item.
+[31]
+X. Li, Z. Yan, D. Meng, L. Dong, X. Zeng, Y. He, Y. Wang, Y. Qiao, Y. Wang, and L. Wang (2025)
+Videochat-r1: enhancing spatio-temporal perception via reinforcement fine-tuning.
+arXiv preprint arXiv:2504.06958.
+Cited by: Table 7,
+Table 8,
+Appendix G,
+Table 1.
+[32]
+Y. Li, J. Cheng, S. Jia, H. Kuang, S. Jiao, Q. Hou, and M. Cheng (2025)
+Tempsamp-r1: effective temporal sampling with reinforcement fine-tuning for video llms.
+arXiv preprint arXiv:2509.18056.
+Cited by: §2.
+[33]
+Z. Li, S. Di, Z. Zhai, W. Huang, Y. Wang, and W. Xie (2025)
+Universal video temporal grounding with generative multi-modal large language models.
+arXiv preprint arXiv:2506.18883.
+Cited by: §2,
+3rd item.
+[34]
+K. Q. Lin, P. Zhang, J. Chen, S. Pramanick, D. Gao, A. J. Wang, R. Yan, and M. Z. Shou (2023)
+Univtg: towards unified video-language temporal grounding.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 2794–2804.
+Cited by: §1.
+[35]
+Y. Liu, K. Q. Lin, C. W. Chen, and M. Z. Shou (2025)
+VideoMind: a chain-of-lora agent for long video reasoning.
+arXiv preprint arXiv:2503.13444.
+Cited by: Appendix A,
+§1,
+§2.
+[36]
+Y. Liu, Z. Ma, Z. Qi, Y. Wu, Y. Shan, and C. W. Chen (2024)
+Et bench: towards open-ended event-level video-language understanding.
+Advances in Neural Information Processing Systems 37, pp. 32076–32110.
+Cited by: §2.
+[37]
+C. Lu, L. Chen, C. Tan, X. Li, and J. Xiao (2019)
+Debug: a dense bottom-up grounding approach for natural language video localization.
+In Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP),
+pp. 5144–5153.
+Cited by: §2.
+[38]
+A. Nagrani, S. Menon, A. Iscen, S. Buch, R. Mehran, N. Jha, A. Hauth, Y. Zhu, C. Vondrick, M. Sirotenko, et al. (2025)
+Minerva: evaluating complex video reasoning.
+arXiv preprint arXiv:2505.00681.
+Cited by: §1.
+[39]
+A. Nagrani, M. Zhang, R. Mehran, R. Hornung, N. B. Gundavarapu, N. Jha, A. Myers, X. Zhou, B. Gong, C. Schmid, et al. (2024)
+Neptune: the long orbit to benchmarking long video understanding.
+arXiv preprint arXiv:2412.09582.
+Cited by: §1.
+[40]
+A. Oncescu, J. F. Henriques, Y. Liu, A. Zisserman, and S. Albanie (2021)
+Queryd: a video dataset with high-quality text and audio narrations.
+In ICASSP 2021-2021 IEEE International Conference on Acoustics, Speech and Signal Processing (ICASSP),
+pp. 2265–2269.
+Cited by: Appendix F,
+§2,
+§3.4.
+[41]
+OpenAI (2025)
+Introducing gpt-5.
+Note: Available from OpenAI announcement, August 7, 2025
+Cited by: Table 7,
+Appendix G,
+Table 1,
+§4.
+[42]
+V. Patraucean, L. Smaira, A. Gupta, A. Recasens, L. Markeeva, D. Banarse, S. Koppula, M. Malinowski, Y. Yang, C. Doersch, et al. (2023)
+Perception test: a diagnostic benchmark for multimodal video models.
+Advances in Neural Information Processing Systems 36, pp. 42748–42761.
+Cited by: §1,
+2nd item.
+[43]
+Y. Qi, Y. Zhao, Y. Zeng, X. Bao, W. Huang, L. Chen, Z. Chen, J. Zhao, Z. Qi, and F. Zhao (2025)
+Vcr-bench: a comprehensive evaluation framework for video chain-of-thought reasoning.
+arXiv preprint arXiv:2504.07956.
+Cited by: §1.
+[44]
+M. Regneri, M. Rohrbach, D. Wetzel, S. Thater, B. Schiele, and M. Pinkal (2013)
+Grounding action descriptions in videos.
+Transactions of the Association for Computational Linguistics 1, pp. 25–36.
+Cited by: §2.
+[45]
+S. Ren, L. Yao, S. Li, X. Sun, and L. Hou (2024)
+Timechat: a time-sensitive multimodal large language model for long video understanding.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 14313–14323.
+Cited by: §1,
+§2,
+§2,
+§5.2.
+[46]
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. Li, Y. Wu, et al. (2024)
+Deepseekmath: pushing the limits of mathematical reasoning in open language models.
+arXiv preprint arXiv:2402.03300.
+Cited by: §B.1,
+§5.
+[47]
+K. K. Team, B. Yang, B. Wen, C. Liu, C. Chu, C. Song, C. Rao, C. Yi, D. Li, D. Zang, et al. (2025)
+Kwai keye-vl technical report.
+arXiv preprint arXiv:2507.01949.
+Cited by: 1st item,
+3rd item.
+[48]
+V. Team, C. Liu, C. Kuo, D. Du, F. Chen, G. Chen, J. Yuan, L. Zhang, L. Guo, L. Li, et al. (2025)
+Vidi: large multimodal models for video understanding and editing.
+arXiv preprint arXiv:2504.15681.
+Cited by: §1.
+[49]
+A. J. Wang, L. Li, K. Q. Lin, J. Wang, K. Lin, Z. Yang, L. Wang, and M. Z. Shou (2024)
+Cosmo: contrastive streamlined multimodal model with interleaved pre-training.
+arXiv preprint arXiv:2401.00849.
+Cited by: Appendix F,
+§2,
+§3.4.
+[50]
+J. Wang, Z. Zhang, Z. Liu, Y. Li, J. Ge, H. Xie, and Y. Zhang (2025)
+SpaceVLLM: endowing multimodal large language model with spatio-temporal video grounding capability.
+arXiv preprint arXiv:2503.13983.
+Cited by: 3rd item.
+[51]
+Y. Wang, Z. Wang, B. Xu, Y. Du, K. Lin, Z. Xiao, Z. Yue, J. Ju, L. Zhang, D. Yang, et al. (2025)
+Time-r1: post-training large vision language model for temporal video grounding.
+arXiv preprint arXiv:2503.13377.
+Cited by: Table 7,
+§B.1,
+§B.1,
+Table 8,
+Appendix G,
+§1,
+§2,
+§3.3,
+Table 1,
+§4,
+1st item,
+§5.2,
+§5.3.
+[52]
+Y. Wang, K. Li, X. Li, J. Yu, Y. He, G. Chen, B. Pei, R. Zheng, Z. Wang, Y. Shi, et al. (2024)
+Internvideo2: scaling foundation models for multimodal video understanding.
+In European Conference on Computer Vision,
+pp. 396–416.
+Cited by: §1.
+[53]
+Y. Wu, X. Hu, Y. Sun, Y. Zhou, W. Zhu, F. Rao, B. Schiele, and X. Yang (2025)
+Number it: temporal grounding videos like flipping manga.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 13754–13765.
+Cited by: §1,
+§2,
+2nd item.
+[54]
+L. Yao, H. Wu, K. Ouyang, Y. Zhang, C. Xiong, B. Chen, X. Sun, and J. Li (2025)
+Generative frame sampler for long video understanding.
+arXiv preprint arXiv:2503.09146.
+Cited by: 3rd item.
+[55]
+R. Yuan, C. Xiao, S. Leng, J. Wang, L. Li, W. Xu, H. P. Chan, D. Zhao, T. Xu, Z. Wei, et al. (2025)
+Vl-cogito: progressive curriculum reinforcement learning for advanced multimodal reasoning.
+arXiv preprint arXiv:2507.22607.
+Cited by: §B.1,
+§B.1,
+§5.3.
+[56]
+Y. Yuan, X. Lan, X. Wang, L. Chen, Z. Wang, and W. Zhu (2021)
+A closer look at temporal sentence grounding in videos: dataset and metric.
+In Proceedings of the 2nd international workshop on human-centric multimedia analysis,
+pp. 13–21.
+Cited by: §1.
+[57]
+F. Yue, Z. Zhang, J. Jiao, Z. Liang, S. Cao, F. Zhang, and R. Shen (2025)
+Tempo-r0: a video-mllm for temporal video grounding through efficient temporal sensing reinforcement learning.
+arXiv preprint arXiv:2507.04702.
+Cited by: §2.
+[58]
+A. Zala, J. Cho, S. Kottur, X. Chen, B. Oguz, Y. Mehdad, and M. Bansal (2023)
+Hierarchical video-moment retrieval and step-captioning.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 23056–23065.
+Cited by: Appendix F,
+§2,
+§3.4.
+[59]
+X. Zeng, K. Li, C. Wang, X. Li, T. Jiang, Z. Yan, S. Li, Y. Shi, Z. Yue, Y. Wang, et al. (2024)
+Timesuite: improving mllms for long video understanding via grounded tuning.
+arXiv preprint arXiv:2410.19702.
+Cited by: §2,
+§5.2.
+[60]
+Y. Zeng, Z. Huang, Y. Zhong, C. Feng, J. Hu, L. Ma, and Y. Liu (2025)
+DisTime: distribution-based time representation for video large language models.
+arXiv preprint arXiv:2505.24329.
+Cited by: §2.
+[61]
+P. Zhang, X. Dong, Y. Zang, Y. Cao, R. Qian, L. Chen, Q. Guo, H. Duan, B. Wang, L. Ouyang, et al. (2024)
+Internlm-xcomposer-2.5: a versatile large vision language model supporting long-contextual input and output.
+arXiv preprint arXiv:2407.03320.
+Cited by: Appendix G.
+[62]
+P. Zhang, K. Zhang, B. Li, G. Zeng, J. Yang, Y. Zhang, Z. Wang, H. Tan, C. Li, and Z. Liu (2024)
+Long context transfer from language to vision.
+arXiv preprint arXiv:2406.16852.
+Cited by: Appendix G.
+[63]
+S. Zhang, H. Peng, J. Fu, and J. Luo (2020)
+Learning 2d temporal adjacent networks for moment localization with natural language.
+In Proceedings of the AAAI conference on artificial intelligence,
+Vol. 34, pp. 12870–12877.
+Cited by: §2.
+[64]
+Y. Zhang, X. Liu, R. Tao, Q. Chen, H. Fei, W. Che, and L. Qin (2025)
+Vitcot: video-text interleaved chain-of-thought for boosting video understanding in large language models.
+arXiv preprint arXiv:2507.09876.
+Cited by: §1.
+Supplementary Material
+Appendix A Details of TimeLens-Bench
+In this section, we provide details on our proposed TimeLens-Bench, a comprehensive, high-quality evaluation benchmark for video temporal grounding (VTG), comprising refined versions of three mainstream benchmarks: Charades-TimeLens, ActivityNet-TimeLens, and QVHighlights-TimeLens.
+Source datasets
+We construct our TimeLens-Bench based on Charades-STA [11], ActivityNet Captions [25], and QVHighlights [27]. For Charades-STA and ActivityNet Captions, we utilize their test splits, while for QVHighlights, we use the validation split, as its test split annotations are not publicly available and prior works [35, 17] also adopt the validation split.
+Since the test set of ActivityNet Captions is excessively large, resulting in prohibitively high evaluation cost, we uniformly partition videos based on their duration and sample an equal number of videos from each duration bin. This yields a subset with a video count comparable to Charades-STA and QVHighlights, while maintaining a balanced distribution of video durations.
+Although QVHighlights was originally annotated for both video temporal grounding and video highlight detection, our work focuses exclusively on the temporal grounding task.
+Dataset
+# Videos
+Avg.
+Duration
+# Annotations
+# Rewritten
+Queries
+# Refined
+Time Segments
+Domain
+Charades-STA [11]
+1334
+29.5
+3720
+-
+-
+Daily Life
+Charades-TimeLens
+1313
+29.6
+3363
+2467
+896
+Daily Life
+ActivityNet Captions [25]
+4885
+118.1
+17031
+-
+-
+Activity
+ActivityNet-TimeLens
+1455
+134.9
+4500
+3137
+1363
+Activity
+QVHighlights [27]
+1529
+149.6
+1542
+-
+-
+Mixed
+QVHighlights-TimeLens
+1511
+149.6
+1541
+859
+682
+Mixed
+Total (TimeLens-Bench)
+4279
+107.8
+9404
+6463
+2941
+Mixed
+Table 4: Statistics of the datasets in our proposed TimeLens-Bench, compared against their original versions (Charades-STA [11], ActivityNet Captions [25] and QVHighlights [27]).
+Detailed Statistics
+In Tab. 4, we present detailed statistics of our TimeLens-Bench and its source dataset counterparts. For each source dataset, annotations with high-quality queries had their corresponding temporal segments refined. For the remaining annotations with low-quality queries, we either revised the queries or rewrote them entirely. A small fraction of queries that were deemed unfixable were subsequently discarded. Overall, TimeLens-Bench comprises a total of 4,279 videos with an average duration of 107.8 seconds, and 9,404 annotations.
+A.1 Evaluation Metrics
+We evaluate model performance on TimeLens-Bench using four standard metrics: Recall@1 at IoU thresholds of 0.3, 0.5, and 0.7 (denoted as R1@0.3, R1@0.5, R1@0.7), and mean Intersection over Union (mIoU).
+•
+mIoU is defined as the average of the temporal Intersection over Union (IoU) scores between the predicted and ground-truth segments across all test samples.
+•
+R1@mm measures the percentage of samples for which the temporal IoU of the prediction exceeds a given threshold mm.
+While TimeLens-Bench can be treated as a single unified benchmark for computing the aforementioned metrics, we compute and report metrics separately on its three constituent benchmarks to enable a more fine-grained analysis of model performance across different domains. We encourage future works to adopt this evaluation protocol.
+Charades-TimeLens
+ActivityNet-TimeLens
+QVHighlights-TimeLens
+Training Data
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+Original Noisy Data
+52.6
+30.4
+14.0
+35.6
+45.0
+29.5
+16.0
+31.3
+61.3
+46.1
+29.1
+44.6
+TimeLens-100K
+70.0
+53.9
+28.1
+48.3
+57.9
+46.3
+30.5
+43.1
+73.0
+62.2
+46.1
+56.7
+Table 5: Ablation on training data. Our TimeLens-100K training set significantly improves model performance, validating its enhanced quality.
+Charades-TimeLens
+ActivityNet-TimeLens
+QVHighlights-TimeLens
+Model
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+Qwen2.5-VL-3B [3] (Baseline)
+51.3
+30.5
+14.2
+33.9
+25.3
+18.2
+9.4
+18.4
+27.4
+19.3
+10.6
+20.9
++TimeLens
+63.5
+48.1
+23.9
+43.3
+56.6
+44.9
+27.4
+41.2
+71.9
+58.9
+37.8
+52.9
+Qwen2.5-VL-7B [3] (Baseline)
+59.7
+37.8
+16.6
+39.3
+44.1
+31.0
+16.1
+31.4
+41.5
+27.8
+15.2
+31.6
++TimeLens
+70.5
+55.6
+28.4
+48.8
+62.8
+51.0
+32.6
+46.2
+74.1
+62.7
+43.1
+56.0
+Table 6: Results across different model sizes. The best and second-best results are highlighted in bold and underlined, respectively.
+Charades-TimeLens
+Charades-STA
+Model
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+Proprietary Models
+GPT-4o [23]
+60.6
+44.5
+23.5
+41.8
+51.6
+27.9
+11.7
+34.7
+GPT-5 [41]
+59.3
+42.0
+22.0
+40.5
+39.7
+18.3
+6.2
+28.4
+Gemini-2.0-Flash [8]
+66.4
+53.5
+27.1
+46.7
+55.6
+29.0
+9.5
+35.1
+Gemini-2.5-Flash [8]
+68.7
+56.1
+30.6
+48.6
+47.0
+21.8
+7.1
+31.1
+Gemini-2.5-Pro [8]
+74.1
+61.1
+34.0
+52.8
+53.9
+25.5
+8.8
+34.6
+Open-Source Models
+VideoChat-Flash-7B [30]
+60.2
+37.9
+17.8
+39.7
+72.5*
+51.4*
+26.4*
+45.2*
+VideoChat-R1-7B [31]
+51.9
+30.8
+11.7
+33.7
+-
+71.7*
+50.2*
+60.8*
+Time-R1-7B [51]
+57.9
+32.0
+16.9
+36.6
+78.1*
+60.8*
+35.3*
+58.1*
+MiMo-VL-7B [9]
+57.9
+42.6
+20.5
+39.6
+-
+-
+-
+50.0*
+Qwen2.5-VL-7B [3] (Baseline)
+59.7
+37.8
+16.6
+39.3
+59.4
+38.2
+18.1
+43.6*
+TimeLens-7B
+70.5
+55.6
+28.4
+48.8
+70.7
+39.8
+14.5
+42.3
+Table 7: Results on our refined Charades-TimeLens and the original Charades-STA benchmark. * indicates results from the original paper, other results are from our evaluation.
+Appendix B More Implementation Details.
+ActivityNet-TimeLens
+ActivityNet-Captions
+Model
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+Proprietary Models
+Gemini-2.0-Flash [8]
+62.9
+54.0
+37.7
+49.3
+50.4
+33.2
+19.9
+36.5
+Gemini-2.5-Flash [8]
+66.8
+57.5
+41.3
+52.5
+51.2
+34.7
+21.0
+37.4
+Open-Source Models
+VideoChat-R1-7B [31]
+35.0
+23.9
+11.3
+25.0
+-
+33.3*
+16.7*
+35.5*
+Time-R1-7B [51]
+44.8
+31.0
+19.0
+33.1
+58.1*
+39.0*
+21.4*
+40.5*
+MiMo-VL-7B [9]
+49.3
+38.7
+22.4
+35.5
+39.3
+24.3
+12.9
+28.1
+Qwen2.5-VL-7B [3] (Baseline)
+44.1
+31.0
+16.1
+31.4
+34.5
+20.8
+11.2
+26.4
+TimeLens-7B
+62.8
+51.0
+32.6
+46.2
+53.5
+35.2
+19.7
+37.7
+Table 8: Results on our refined ActivityNet-TimeLens and the original ActivityNet-Captions benchmark. * indicates results from the original paper, other results are from our evaluation.
+QVHighlights-TimeLens
+QVHighlights
+Model
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+R1@0.3
+R1@0.5
+R1@0.7
+mIoU
+Proprietary
+Gemini-2.0-Flash [8]
+76.2
+66.4
+48.3
+60.8
+72.1
+58.1
+41.9
+54.9
+Gemini-2.5-Flash [8]
+78.2
+69.4
+55.0
+64.3
+76.9
+62.6
+46.7
+59.1
+Open-Source
+MiMo-VL-7B [9]
+57.1
+42.6
+28.4
+41.5
+59.6
+43.3
+24.7
+41.8
+Qwen2.5-VL-7B [3]
+41.5
+27.8
+15.2
+31.6
+29.2
+19.2
+11.9
+27.4
+TimeLens-7B
+74.1
+62.7
+43.1
+56.0
+78.4
+63.6
+43.7
+57.4
+Table 9: Results on our refined QVHighlights-TimeLens and the original QVHighlights benchmark. All results are from our evaluation.
+(a)
+(b)
+Figure 8: Observations during thinking-based RLVR training.
+(a) The model’s thinking length gradually decreases during training.
+(b) The model generates simple thinking content, primarily perception-related, without exhibiting any complex reasoning.
+B.1 Preliminaries for RL
+Thinking-based vs. Thinking-free RLVR.
+We formalize the distinction between thinking-based and thinking-free RLVR paradigms using GRPO [46] as the reinforcement learning algorithm.
+In the task of video temporal grounding, given a video vv and query qq, the model generates a response yy. For GRPO training, for each input pair (v,q)(v,q) in the training set DD, we sample a group of GG responses {y(i)}i=1G\{y^{(i)}\}_{i=1}^{G} from the policy πθ\pi_{\theta}, compute their rewards {r⁡(y(i))}i=1G\{r(y^{(i)})\}_{i=1}^{G}, and optimize the policy to maximize the relative advantage within the group:
+ℒGRPO=−𝔼(v,q)∼𝒟​𝔼y(i)∼πθ​[A(i)​log⁡πθ​(y(i)|v,q)],\mathcal{L}_{\text{GRPO}}=-\mathbb{E}_{(v,q)\sim\mathcal{D}}\mathbb{E}_{y^{(i)}\sim\pi_{\theta}}\left[A^{(i)}\log\pi_{\theta}(y^{(i)}|v,q)\right],
+(1)
+where the advantage is computed as:
+A(i)=r⁡(y(i))−1G​∑j=1Gr⁡(y(j)).A^{(i)}=r(y^{(i)})-\frac{1}{G}\sum_{j=1}^{G}r(y^{(j)}).
+(2)
+The key distinction between the two paradigms lies in the response structure and reward computation. In thinking-based RLVR, following the “think-then-answer” approach [15], the response consists of two parts:
+y=[ythinking,yanswer],y=[y_{\text{thinking}},y_{\text{answer}}],
+(3)
+where ythinkingy_{\text{thinking}} represents the explicit reasoning process and yanswery_{\text{answer}} contains the predicted temporal segment S^=(t^start,t^end)\hat{S}=(\hat{t}_{\text{start}},\hat{t}_{\text{end}}). The reward function combines accuracy and format compliance:
+r⁡(y)=racc​(yanswer)+rformat​(y),r(y)=r_{\text{acc}}(y_{\text{answer}})+r_{\text{format}}(y),
+(4)
+where racc​(yanswer)=IoU​(S^,S∗)r_{\text{acc}}(y_{\text{answer}})=\text{IoU}(\hat{S},S^{*}) measures the temporal intersection-over-union with the ground truth segment S∗S^{*}, and rformat​(y)r_{\text{format}}(y) ensures proper output formatting following the “think-then-answer” structure.
+In contrast, our thinking-free RLVR directly generates the answer without explicit reasoning:
+y=yanswer,y=y_{\text{answer}},
+(5)
+with a simplified reward based solely on grounding accuracy:
+r⁡(y)=racc​(y)=IoU​(S^,S∗).r(y)=r_{\text{acc}}(y)=\text{IoU}(\hat{S},S^{*}).
+(6)
+As shown in Tab. 3, the thinking-free paradigm eliminates the need for explicit reasoning generation and format reward engineering, leading to simpler mplementation, faster training and inference, and superior performance.
+Difficulty-aware Sampling
+To formalize difficulty-aware sampling [55, 51, 21], we first perform offline inference with the model to be trained on the training dataset 𝒟={(vi,qi,Si∗)}i=1N\mathcal{D}=\{(v_{i},q_{i},S_{i}^{*})\}_{i=1}^{N}. For each sample, we obtain the predicted segment S^i\hat{S}_{i} and compute the difficulty estimate as:
+di=1−IoU​(S^i,Si∗),d_{i}=1-\text{IoU}(\hat{S}_{i},S_{i}^{*}),
+(7)
+where higher values indicate more challenging samples for the current model.
+We then compute sampling weights for each sample based on its difficulty. Following [55, 51], we employ Gaussian sampling to construct a training subset where samples with difficulty around a target mean μ\mu are more likely to be selected. Let g⁡(d,μ,σ2)g(d;\mu,\sigma^{2}) denote the target Gaussian distribution:
+g⁡(d,μ,σ2)=12​π​σ2​exp⁡(−(d−μ)22​σ2).g(d;\mu,\sigma^{2})=\frac{1}{\sqrt{2\pi\sigma^{2}}}\exp\left(-\frac{(d-\mu)^{2}}{2\sigma^{2}}\right).
+(8)
+To ensure that samples with difficulty dd are selected with probability proportional to g⁡(d)g(d), we compute the sampling weight for each sample ii as:
+wi=g⁡(di,μ,σ2)p^​(di),w_{i}=\frac{g(d_{i};\mu,\sigma^{2})}{\hat{p}(d_{i})},
+(9)
+where p^​(di)\hat{p}(d_{i}) is the empirical density of samples with difficulty did_{i} in the original dataset. This density correction ensures that the difficulty distribution of the sampled subset follows the target Gaussian distribution, rather than being biased by the original difficulty distribution in 𝒟\mathcal{D}.
+By varying the mean μ\mu of the Gaussian distribution, we obtain training sets with different average difficulty levels and conduct RLVR training on each independently to evaluate the impact of sample difficulty on final model performance in Sec. 5.3.
+B.2 Experimental Setup
+Unless otherwise specified, all experiments are conducted using Qwen2.5-VL-7B [3] as the base model. Under the Qwen2.5-VL architecture, every two consecutive video frames are merged during the patch-embedding stage of the vision encoder.
+Model Configuration
+We sample video frames at 2 FPS. For all ablation experiments, we set the minimum number of tokens per frame (i.e., every two merged frames) to min_tokens=16\texttt{min\_tokens}=16, and the maximum number of tokens for the entire video to total_tokens=3584\texttt{total\_tokens}=3584. Under this configuration, the model adaptively adjusts the spatial resolution based on the video’s duration and raw resolution. For the final TimeLens models presented in Tab. 1, we scale the resolution budget to min_tokens=64\texttt{min\_tokens}=64 and total_tokens=14336\texttt{total\_tokens}=14336. Under this setting, for a 110-second video, the maximum resolution per frame is about 320×320320\times 320 pixels.
+Timestamp Encoding
+In Tab. 2 and Sec. 5.1, we experiment with different timestamp encoding methods. For position-embedding methods, we directly adopt the original MRoPE implementation from Qwen2.5-VL [3]. For Visual Overlay, we render timestamps in red with a font size of 4040 pt, overlaid at the bottom-left corner of each frame. For Non-interleaved Textual Encoding, an instruction like “This video samples NN frames of a TT-second video at t1,t2,…t_{1},t_{2},\ldots seconds” is prepended to the prompt.
+For Interleaved Textual Encoding, timestamps are converted to text with one decimal place retained (e.g., 10.2 seconds), then tokenized and prepended to the tokens of each frame. As described above, when processing videos, every two consecutive frames are merged during the patch-embedding stage of the vision encoder, while for images, each image is duplicated into two identical copies for merging. Since we insert textual timestamp tokens into the original video tokens to form an interleaved visual-text sequence, we treat each video frame as an independent image and duplicate it for processing. This approach allows us to bypass the original MRoPE mechanism entirely, enabling an isolated comparison between Interleaved Textual Encoding and MRoPE. Meanwhile, we adopt 1 FPS sampling to ensure the computational cost matches that of other temporal encoding methods using 2 FPS sampling.
+Training Configuration
+For all training procedures, we freeze the vision encoder while updating all other parameters, and train for one epoch. For supervised fine-tuning (SFT) experiments, we use a batch size of 128128 and a learning rate of 1×10−51\times 10^{-5}. For reinforcement learning (RL) experiments, we perform difficulty-aware data sampling with a Gaussian distribution where μ=0.05\mu=0.05 and σ=0.2\sigma=0.2. The training batch size is 88, each prompt samples 88 roll-outs, the learning rate is 1×10−61\times 10^{-6}, and the KL coefficient β\beta is set to 00. We train until we observe that the reward plateaus and then perform early stopping. In practice, this corresponds to approximately 310 training steps (∼\sim2.5K training examples) for Qwen2.5-VL models.
+Throughout the development of this work, our experiments were conducted based on Qwen2.5-VL. More recently, the more powerful Qwen3-VL [2] models have been released, so we also validated the effectiveness of our data and recipe on Qwen3-VL. We observed that directly applying RL training on Qwen3-VL fails to yield improvements, likely because Qwen3-VL has undergone large-scale multi-task RL training that includes VTG data, preventing the model from generating rollouts with sufficient diversity on VTG task during our continual RL. Therefore, we first perform a small SFT stage to, in a sense, revert the model back to the “base model” state before RL. This is merely a workaround specific to Qwen3-VL, a model that has already acquired strong VTG capabilities through an RL stage similar to that proposed in this paper. In the common scenario, our recipes are designed to enhance the VTG capabilities of a “base MLLM”, where this trick is not required.
+Appendix C More Experimental Results
+Results across different model sizes
+In Tab. 6, we demonstrate the effectiveness of our proposed design principles across various model sizes.
+Across base models of varying sizes, TimeLens consistently delivers significant performance gains.
+Remarkably, despite having fewer parameters, TimeLens-3B substantially surpasses even the larger Qwen-2.5-VL-7B model.
+Comparison of results on TimeLens-Bench and original benchmarks
+In Tab. 7, Tab. 8, and Tab. 9, we compare the evaluation results of various models on TimeLens-Bench and the original benchmarks. On the original benchmarks, due to data quality issues, open-source models deceptively surpass state-of-the-art proprietary models like Gemini-2.5-Pro. On our refined benchmarks, model capabilities are more reliably evaluated, with proprietary models maintaining a significant advantage over open-source models. Remarkably, our TimeLens model substantially narrows the performance gap between open-source and proprietary models.
+Results on general video understanding
+In Tab. 10, we evaluate TimeLens-7B’s general video understanding capabilities on VideoMME [10], the most comprehensive and widely-adopted video understanding benchmark.
+The results demonstrate that TimeLens-7B maintains the strong general video understanding capability of its base model.
+This validates that our proposed design principles can effectively enhance video temporal grounding capabilities without sacrificing general-purpose video understanding abilities.
+Video-MME
+Model
+Short
+Medium
+Long
+All
+Qwen2.5-VL-7B [3] (Baseline)
+64.3*
+75.2*
+55.1*
+65.1†
+TimeLens-7B
+66.4*
+76.7*
+54.1
+65.7*
+Table 10: Results on the general video understanding benchmark Video-MME [10]. The results show that TimeLens-Qwen2.5-VL-7B maintains strong general video understanding capability while achieving substantial improvements in video temporal grounding. * Results reproduced by us. † Results reported in original paper.
+Appendix D Discussion on Thinking-free vs. Thinking-based RLVR
+We analyze the possible reasons why thinking-based RLVR underperforms thinking-free methods in our experiments, from both intuitive and empirical perspectives.
+Intuitive Analysis.
+When manually examining and refining existing grounding datasets, we observe that queries in the grounding task are relatively straightforward, primarily testing the model’s perception capability: whether the model can accurately localize the corresponding event in a long video containing massive information. From a human perspective, completing existing grounding tasks indeed relies mainly on intuition and instinct, rather than complex reasoning.
+Empirical Observations.
+In our experiments, when training with thinking-based RLVR, the model’s thinking length gradually decreases and converges to simple, non-reasoning thinking processes, as shown in Fig. 8. This suggests that the model learns to bypass explicit reasoning when it provides no benefit to the task.
+Implications and Future Work.
+We believe that most samples in existing video temporal grounding data do not require complex reasoning capabilities, but rather demand sufficiently robust long-video perception and localization abilities. Due to the high cost and corresponding low quality of existing data annotation, as well as limitations in current algorithmic designs, existing MLLMs cannot yet achieve this perfectly. Therefore, in this work, we focus on addressing these two fundamental issues. Meanwhile, we believe that certain grounding tasks do require reasoning capabilities, and we leave the exploration of reasoning-intensive VTG scenarios to future work.
+Appendix E Annotation Interface and Manual
+We present our annotation interface in Fig. 14 and our annotation manual in Fig. 15.
+Figure 9: Prompt for training and evaluating TimeLens.
+Figure 10: Prompt for annotating TimeLens-100K.
+Appendix F Details of Curating TimeLens-100K
+As described in Appendix F, we perform automated re-annotation on existing training datasets, resulting in TimeLens-100K, a large-scale, high-quality VTG training set comprising approximately 20K videos and 100K VTG annotations.
+We begin by sampling videos from numerous existing VTG datasets, including CosMo-Cap [49], InternVid-VTime [22], DiDeMo [1], QuerYD [40], HiREST [58], etc. These datasets already cover sufficiently diverse video domains. Additionally, we perform uniform sampling based on video duration to ensure sampled videos are approximately uniformly distributed within 0–240 seconds, with a small portion of longer videos included.
+Given that most queries in the original annotations either lack clarity and specificity, or describe events that do not exist in the video, we directly use MLLMs for re-annotation. First, we prompt the MLLM to identify distinct events in the video and ensure these events are distributed across different time periods rather than being concentrated in a particular segment. Then, we have the model describe each event to generate queries and output the corresponding timestamps. Finally, we prompt the model to verify the quality of the queries and annotations.
+Specifically, we use Gemini-2.5-Pro [8], currently the best-performing VTG model, for re-annotation. The annotation prompt is provided in Fig. 10. Notably, although this prompt appears simple, it is the result of extensive prompt engineering and optimization. We find that a concise and intuitive prompt is sufficient, as the model possesses adequate common sense and reasoning capabilities to understand the task. Overly complex and detailed prompts are unnecessary and can actually degrade annotation quality. During its reasoning process, the model can automatically verify and ensure the uniqueness and uniform distribution of events throughout the video.
+As shown in Tab. 5, our training data substantially improves model performance, validating the enhanced quality of our training set. Notably, the construction of our training data is independent of our manual benchmark refinement process, ensuring a fair comparison.
+Appendix G Implementation Details for Benchmarking Existing MLLMs
+In this section, we present the implementation details for evaluating existing MLLMs on our TimeLens evaluation suite, yielding the results reported in Fig. 2(a) and Tab. 1.
+TimeLens Models
+The prompt for training and evaluating TimeLens models is illustrated in Fig. 9. Implementation details are provided in Appendix B.
+GPT-5 [41] and GPT-4o [23]
+Since GPT models only support multi-image sequences as input, we sample frames from videos at 1 FPS and prepend textual timestamps (i.e., “Frame at 2.5s:”) to each frame. As the Azure OpenAI API we use does not support more than 50 images for a single request, we adopt different strategies for videos longer than 50 seconds: for videos lasting 50-80 seconds, we uniformly sample 50 frames; for videos longer than 80 seconds, we sample at 1 FPS and arrange every 4 consecutive frames into a 2×22\times 2 grid within a single image, following previous works [24, 61, 62].
+For GPT-5, which is a thinking model, we use the default value for the reasoning.effort parameter. The evaluation prompt is shown in Fig. 14.
+Gemini models [8]
+Although Gemini models support audio input, we remove the audio from videos to ensure fair comparison with other vision-only models and maintain consistency with our benchmarks, which features vision-only, audio-free annotations. Following the best practices outlined in the official Gemini API documentation, we prompt the models to output timestamps in “MM:SS” format.
+For other hyperparameters, we use the default settings: 1 FPS sampling and default mediaResolution, which tokenizes each frame into 258 tokens. For thinking models, we do not impose any limit on the thinkingBudget parameter. The evaluation prompt is shown in Fig. 14.
+Qwen3-VL [2], Qwen2.5-VL [3] and MiMo-VL [9]
+TimeLens models, Qwen2.5-VL-7B, and MiMo-VL share approximately the same model architecture and hyperparameter configurations. Therefore, when evaluating these models, we adopt the same settings to ensure fair comparisons in Tab. 1. Specifically, consistent with Sec. B.2, we sample video frames at 2 FPS and set the resolution budget to min_tokens=64\texttt{min\_tokens}=64 and total_tokens=14,336\texttt{total\_tokens}=14,336. For MiMo-VL, we evaluate their best-performing model, MiMo-VL-7B-RL. The evaluation prompt is shown in Fig. 14.
+Other Open-source Models
+When evaluating Time-R1 [51], VideoChat-Flash [30] and VideoChat-R1 [31], we directly use their original codebases. Please refer to their papers and code repositories for details.
+Figure 11: Prompts for evaluating GPT-5 and GPT-4o.
+Figure 12: Prompt for evaluating Gemini models.
+Figure 13: Prompt for evaluating Qwen3-VL, Qwen2.5-VL and MiMo-VL models.
+Figure 14: Illustration of our annotation interface.
+(a)
+(b)
+(c)
+(d)
+Figure 15: Illustration of our annotation manual.
+Some figures and details are removed for confidentiality and safety reasons.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

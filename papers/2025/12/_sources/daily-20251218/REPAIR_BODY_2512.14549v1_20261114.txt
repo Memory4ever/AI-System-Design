@@ -1,0 +1,1531 @@
+Dual Language Models: Balancing Training Efficiency and Overfitting Resilience
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Background
+2.1 Autoregressive language modeling
+2.2 Masked-diffusion language modeling
+3 Dual language modeling
+Dual objective and next-token prediction
+Standard transformer architecture
+Loss weighting
+GPU-wise objective separation
+4 Evaluation
+Tasks
+Evaluation setup
+Normalized score averaging
+4.1 Autoregressive (unidirectional) evaluation
+4.2 Masked-diffusion (bidirectional) evaluation
+5 Experiments
+5.1 Pretraining setup
+Model architecture
+Optimization
+Training corpus and tokenizer
+5.2 Finding the optimal autoregressive-diffusion ratio
+Interpolation with Gaussian process
+The optimal autoregressive-diffusion ratios
+5.3 Results and discussion
+Generalization to larger language models
+Detailed results
+5.4 Generalization to prefix language modeling
+6 Related work
+Combining autoregressive and masked (diffusion) language modeling
+Scaling of autoregressive and masked-diffusion models
+Bidirectional masking of user and system prompts
+Data-constrained scaling laws
+Autoregressive diffusion
+Fair MD-AR comparison
+Approaching the data wall
+7 Conclusion
+References
+A The use of large language models
+B Log-likelihood normalization
+C Monte Carlo estimation of log-likelihood
+D Pseudo log-likelihood estimation
+E Proof of left-shift closure
+F Validation loss curves
+G Effects of number of mask tokens on the PLL
+H PLL versus Masked-Diffusion
+I Prefix versus Autoregressive on optimal models.
+J Detailed results of diffusion-masked evaluation
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14549v1 [cs.CL] 16 Dec 2025
+Dual Language Models: Balancing Training Efficiency and Overfitting Resilience
+David Samuel
+Lucas Georges Gabriel Charpentier
+Affiliation: Language Technology Group, University of Oslo
+{davisamu
+lgcharpe}@uio.no
+Abstract
+This paper combines autoregressive and masked-diffusion training objectives without any architectural modifications, resulting in flexible language models that outperform single-objective models. Autoregressive modeling has been a popular approach, partly because of its training efficiency; however, that comes at the cost of sensitivity to overfitting. On the other hand, masked-diffusion models are less efficient to train while being more resilient to overfitting. In this work, we demonstrate that dual-objective training achieves the best of both worlds. To derive the optimal ratio between both objectives, we train and evaluate 50 language models under varying levels of data repetition. We show that it is optimal to combine both objectives under all evaluated settings and that the optimal ratio is similar whether targeting autoregressive or masked-diffusion downstream performance.
+1 Introduction
+The dominant paradigm for training large language models has been autoregressive next-token prediction (Brown et al., 2020). This approach is remarkably efficient in training, allowing models to quickly absorb vast amounts of text. However, this efficiency comes with a significant drawback: a tendency to overfit, especially when training data is limited or repeated (Muennighoff et al., 2023). This issue is becoming increasingly critical as the community reaches the so-called data wall – the imminent exhaustion of high-quality text data required to train ever-larger models according to established scaling laws (Villalobos et al., 2024).
+An alternative approach, masked-diffusion language modeling, offers a compelling solution to the overfitting problem. These models are inherently more robust to data repetition and can learn powerful bidirectional representations (Prabhudesai et al., 2025; Ni, 2025). Yet, this robustness comes at the cost of lower training efficiency; masked-diffusion models are known to be 16 times less sample-efficient than their autoregressive counterparts (Nie et al., 2025a). The opposing failure modes of these two approaches – autoregressive models overfit while masked-diffusion models underfit – suggest a natural solution: their combination could yield the benefits of both.
+Figure 1: The dynamics of zero-shot performance throughout training. The three models are trained in a rather extreme setting – 128 repetitions of the same training corpus – which highlights the different behaviors caused by the three training objectives. The autoregressive objective (blue line) converges the fastest but also very quickly overfits; the masked-diffusion objective (red line) converges slowly but without being negatively affected by the high amount of repetitions. Combining both objectives together (purple line) results in fast convergence as well as robustness to overfitting.
+In this work, we show that it is possible to achieve the best of both worlds by simultaneously training a single language model on both autoregressive and masked-diffusion objectives. The core idea is to use the training efficiency of the autoregressive objective for rapid initial learning while using the masked-diffusion objective to regularize the model and prevent it from overfitting. The effectiveness of this dual-objective approach is illustrated in Figure 1. In the extreme data-constrained setting with 128 data repetitions, the purely autoregressive model learns quickly but then catastrophically overfits. The masked-diffusion model is immune to overfitting but converges very slowly. Our proposed dual-objective model combines the strengths of both and successfully leverages the given compute and data.
+Building on this observation, we conduct a large-scale systematic study to find the optimal balance between these two objectives under varying degrees of data constraint. Our primary contributions are:
+•
+We propose a dual-objective training method that combines autoregressive and masked-diffusion losses, enabling a single model to excel at both unidirectional and bidirectional tasks.
+•
+Through an extensive empirical study, we systematically map the relationship between data repetition, the ratio of training objectives, and final downstream performance.
+•
+We demonstrate that a dual-objective approach is superior to single-objective training in all evaluated settings, for both autoregressive and masked-diffusion evaluation – including the finding that dual models outperform pure masked-diffusion models even in regular data settings.
+•
+We derive two practical recommendations for setting the optimal objective ratio when training in both regular and data-constrained regimes, providing a concrete guideline for future training of large language models.
+•
+We show that the dual language models can generalize to prefix language models at inference time, which further increases their downstream performance.
+2 Background
+As the name suggests, language models are statistical models p𝜽​(⋅)p_{\bm{\theta}}(\cdot) of the true language distribution of some training corpus 𝒟\mathcal{D}. The training corpus consists of sequences 𝒙=(x1,x2​…​xN)∈𝒟\bm{x}=(x_{1},x_{2}\dots x_{N})\in\mathcal{D} of subword tokens. The language models are trained by finding such parameters 𝜽\bm{\theta} that maximize the likelihood estimation (Fisher, 1922; Fisher, 1925, MLE;):
+argmax𝜽⁡𝔼𝒙∼𝒟[log⁡p𝜽​(𝒙)].\mathop{\text{argmax}}_{\bm{\theta}}\mathop{\mathbb{E}}_{\bm{x}\,\sim\,\mathcal{D}}\Bigl[\log p_{\bm{\theta}}(\bm{x})\Bigr].
+(1)
+In this paper, we combine two popular approaches for computing p𝜽​(⋅)p_{\bm{\theta}}(\cdot), autoregressive language models and masked-diffusion language models.
+2.1 Autoregressive language modeling
+Language models have a long tradition and since their inception in the seminal paper by Shannon (1951), they have been factored into a chain of next-token prediction terms p𝜽​(xi|𝒙<i)p_{\bm{\theta}}(x_{i}\,|\,\bm{x}_{<i}):
+log⁡p𝜽​(𝒙)=∑i=1|𝒙|log⁡p𝜽​(xi∣𝒙<i).\log p_{\bm{\theta}}(\bm{x})=\sum_{i=1}^{|\bm{x}|}\log p_{\bm{\theta}}(x_{i}\mid\bm{x}_{<i}).
+(2)
+Computation of the next-token likelihoods can be efficiently parallelized when modeled by transformer networks (Vaswani et al., 2017), and thanks to their scalability, it has been the most popular paradigm behind the recent era of large language models (Brown et al., 2020).
+2.2 Masked-diffusion language modeling
+Masked-diffusion language models have recently become a popular alternative to autoregressive models (Austin et al., 2021; Lou et al., 2024; Sahoo et al., 2025; Ou et al., 2025; Nie et al., 2025b). Computing p𝜽​(⋅)p_{\bm{\theta}}(\cdot) with masked-diffusion is slightly more complicated than with autoregression, but the resulting language model learns to handle full bidirectional context, which can lead to increased performance on downstream tasks (Berglund et al., 2024; Samuel, 2025).
+First, following Austin et al. (2021), we define the forward (and backward) diffusion process that gradually turns a sequence of tokens 𝒙\bm{x} into special mask tokens (and vice-versa). The diffusion process {𝒙t}\left\{\bm{x}^{t}\right\} depends on the time variable t∈[0,1]t\in[0,1] so that 𝒙(0)=𝒙\bm{x}^{(0)}=\bm{x} and 𝒙(1)\bm{x}^{(1)} is a fully masked sequence. The intermediate values are defined by the probability distribution qq:
+qt|0​(𝒙t∣𝒙)=def∏i=1|𝒙|qt|0​(xit∣xi)​; where ​qt|0​(xit∣xi)=def{1−t,xit=xi,t,xit=mask.q_{t\mid 0}(\bm{x}^{t}\mid\bm{x})\stackrel{{\scriptstyle\scalebox{0.5}{\text{def}}}}{{=}}\prod_{i=1}^{|\bm{x}|}q_{t\mid 0}(x^{t}_{i}\mid x_{i})\text{; where }\,q_{t\mid 0}(x^{t}_{i}\mid x_{i})\stackrel{{\scriptstyle\scalebox{0.5}{\text{def}}}}{{=}}\begin{cases}1-t,&x^{t}_{i}=x_{i},\\
+t,&x^{t}_{i}=\texttt{mask}.\end{cases}
+(3)
+We can see that each token can either remain unchanged or turn into a mask token with probability tt. The forward process is fully reversible and we can accordingly define the backward process, which gradually unmasks a sequence (Austin et al., 2021). Using the results from Ou et al. (2025), the probability distribution q0|t​(xi|𝒙t)q_{0|t}(x_{i}|\,\bm{x}^{t}) governing the backward process can be modeled with a time-independent transformer language model with parameters 𝜽\bm{\theta} as p𝜽​(xi|𝒙t)p_{\bm{\theta}}(x_{i}\,|\,\bm{x}^{t}). This model can be fitted to the training data by maximizing the lower bound on the log-likelihood estimate (Ou et al., 2025):
+logp𝜽(𝒙)≥∫01𝔼𝒙t∼qt|0(⋅∣𝒙)[1t∑{i∣xit=mask}logp𝜽(xi∣𝒙t)]dt.\log p_{\bm{\theta}}(\bm{x})\geq\int_{0}^{1}\mathop{\mathbb{E}}_{\bm{x}^{t}\sim q_{t\mid 0}(\cdot\mid\bm{x})}\Biggl[\frac{1}{t}\sum_{\left\{i\mid x_{i}^{t}=\,\texttt{mask}\right\}}\!\!\!\!\!\!\!\!\!\log p_{\bm{\theta}}(x_{i}\mid\bm{x}^{t})\Biggr]\,\mathrm{d}t.
+(4)
+The integral can be equivalently written as the expectation over t∼𝒰⁡(0,1)t\sim\mathcal{U}(0,1), thus, it can be directly used as a training objective when estimated by Monte-Carlo sampling (Metropolis and Ulam, 1949). Such a Monte-Carlo estimate can also be used at inference-time for likelihood-based evaluation, similarly to Equation 2. Note that the resulting objective is very similar to the one used to train masked language models such as BERT (Devlin et al., 2019).
+3 Dual language modeling
+The method of combining autoregressive and masked (diffusion) objectives is mostly based on the earlier GPT-BERT approach by Charpentier and Samuel (2024). They showcased promising results for very small language models trained within the limitations of the BabyLM Challenge (Hu et al., 2024). We extend their approach to masked-diffusion language models and to orders of magnitude larger computation scale.
+Dual objective and next-token prediction
+Our goal is to align the two factorizations of the MLE objective in Equations 2 and 4 so that they can be parameterized by a single transformer model. For this reason, we use a slightly modified version of masked language modeling called masked next-token prediction (Lv et al., 2024, MNTP;). With this approach, the model always uses the hidden state at position ii to predict the next token at position i+1i+1 (we prove that this parameterization is as expressive in Appendix E). In this way, both modes of operation are unified as they both perform next-token prediction, as illustrated in Figure 2. MNTP has also been used in recent work for adapting a masked diffusion model from an autoregressive checkpoint (Gong et al., 2025; Ye et al., 2025).
+Figure 2: Two modes of operation inside a single model. We use the same transformer architecture with the same parameters to do both diffusion and autoregression language modeling, the only difference between the two modes is the input sequence and the attention mask.
+Standard transformer architecture
+The main benefits of using masked next-token prediction are that we can use exactly the same transformer architecture as standard autoregressive models, and we can optimize its parameters with both objectives at the same time. The only difference between the two modes of operation is the inputs – they are either (partially) masked inputs with empty (fully bidirectional) attention masks, or full unchanged inputs with causal (unidirectional) attention masks.
+Loss weighting
+It is crucial to correctly weight the masked-diffusion objective by 1/t\nicefrac{{1}}{{t}}, as in Equation 4, to maintain the lower bound. Thus, on average, the masked diffusion objective is weighted by 𝔼t∼𝒰⁡(0,1)[1/t]=2\mathop{\mathbb{E}}_{t\sim\mathcal{U}(0,1)}[\nicefrac{{1}}{{t}}]=2. To address this imbalance regarding the autoregressive objective, we double the weight of the autoregressive loss.
+GPU-wise objective separation
+In practice, naively mixing both objectives within a single batch could result in reduced throughput. For this reason, we assign each GPU device to a single objective so that the computation graph remains simple and static, and can be efficiently compiled. To be specific, we distribute the training of each model across 256 devices, which allows for choosing between 256 ratios of diffusion and autoregressive training. For example, if we wanted each global batch to contain as many diffusion samples as autoregressive samples, we would refer to this setting as the 1:11:1 AR-D ratio (autoregressive-diffusion). A standard autoregressive model would be trained with 1:01:0 AR-D ratio, and a model heavily skewed towards the masked-diffusion objective would be trained with 1:2551:255 AR-D, for example.
+4 Evaluation
+While it is common practice to only consider the value of loss on a held-out set when evaluating language models (Kaplan et al., 2020; Hoffmann et al., 2022; Muennighoff et al., 2023), it is important to measure the actual downstream performance to accurately assess the effect of different training configurations. This is especially crucial when training with two incompatible training losses.
+Tasks
+We evaluate our models on nine standard language modeling tasks in a zero-shot fashion. All tasks consist of a context (which can be empty) and multiple different completions where one is correct and the others are incorrect. We evaluate the sum of the log-likelihood of each completion and assign the completion with the maximum sum as the prediction of the model. Table 1 lists the tasks:
+Table 1: The list of evaluation tasks. The ARC† datasets contain some examples with 3 or 5 completions rather than 4. All tasks are evaluated zero-shot.
+Task
+# Examples
+# Completions
+Split
+Reference
+ARC-Easy (ARC-E)
+2 3762\,376
+4†4^{\dagger}
+test
+Clark et al. (2018)
+ARC-Challenge (ARC-C)
+1 1721\,172
+4†4^{\dagger}
+test
+Clark et al. (2018)
+BLiMP
+67 00067\,000
+22
+—
+Warstadt et al. (2020)
+Commonsense QA (CSQA)
+1 2211\,221
+55
+val
+Talmor et al. (2019)
+HellaSwag (HSwag)
+10 04210\,042
+44
+val
+Zellers et al. (2019)
+MMLU
+14 04214\,042
+44
+test
+Hendrycks et al. (2021)
+OpenBook QA (OBQA)
+500500
+44
+test
+Mihaylov et al. (2018)
+Physical Interaction QA (PIQA)
+1 8381\,838
+22
+val
+Bisk et al. (2020)
+Social IQa (SIQA)
+1 9541\,954
+33
+val
+Sap et al. (2019)
+Evaluation setup
+We follow the guidelines of the OLMES paper (Gu et al., 2025) for the normalization of our log-likelihood estimations as well as the prompt format, with two changes: 1) we only evaluate in a zero-shot fashion to simplify the setup, 2) we only consider their “cloze” formulation of each task, which is more suitable for smaller models. For the BLiMP task, which is not considered in the OLMES evaluation suite, we do not apply any length normalization and take the raw log-likelihood score. Since the BLiMP and MMLU tasks contain multiple sub-tasks (67 for BLiMP, and 57 for MMLU), we report their macro-average as the final score. More information on how each task is normalized can be found in Appendix B.
+Normalized score averaging
+To ensure a fair aggregation of the different task scores, we first normalize the scores such that the random baseline of each task is at 00 and the maximum is at 11; similarly to the Open LLM Leaderboard (Fourrier et al., 2024). To achieve this we apply the following formula to our scores: score⁡(x,t)=(x−rt)/(mt−rt)\operatorname{score}(x,t)=\nicefrac{{(x-r_{t})}}{{(m_{t}-r_{t})}}, where xx is the raw score, rtr_{t} is the random baseline and mtm_{t} is the optimal score for task tt. We then take the simple average of the normalized scores across all tasks as the final performance of our model.
+4.1 Autoregressive (unidirectional) evaluation
+To evaluate the autoregressive capabilities of our models, we use Equation 2 to estimate the log-likelihood of each completion. Specifically, given a completion (𝒘\bm{w}) and context (𝒄\bm{c}), we calculate the conditional log-likelihood as log⁡p𝜽​(𝒘|𝒄)=∑ilog⁡p𝜽​(wi∣𝒄,𝒘<i)\log p_{\bm{\theta}}(\bm{w}\,|\,\bm{c})=\sum_{i}\log p_{\bm{\theta}}(w_{i}\mid\bm{c},\bm{w}_{<i}).
+4.2 Masked-diffusion (bidirectional) evaluation
+One possibility to evaluate the masked-diffusion capabilities of our models is to also leverage the training objective in Equation 4 and estimate the conditional log-likelihood of each completion by Monte-Carlo sampling. We describe this approach in more detail in Appendix C. While it provides accurate downstream scores, it is computationally expensive and less accurate than using simpler pseudo log-likelihood (Wang and Cho, 2019; Salazar et al., 2020; Samuel, 2025, PLL;) estimation.
+PLL allows us to do bidirectional evaluation more than ten times faster while being more accurate than Monte-Carlo sampling (Appendix H). Therefore, we use PLL for evaluating the bidirectional capability of our models. We fully describe this method in Appendix D. As visualized in Figure 3 on the left, we specifically use the semi-autoregressive variation of PLL proposed by Samuel (2025).
+Figure 3: Visual representations of bidirectional evaluation methods. Pseudo log-likelihood estimation (on the left) reaches accurate likelihood scores substantially faster than the (theoretically grounded) Monte-Carlo estimation (on the right).
+5 Experiments
+5.1 Pretraining setup
+We train 470-million-parameter language models (with 360M non-embedding weights) on 32 billion tokens. This token budget is more than 4×4\times past the Chinchilla compute-optimal point (Hoffmann et al., 2022); we specifically decided to conduct the experiments in this regime as it reflects how modern language models are trained in practice. This compute budget is also large enough to induce non-trivial zero-shot downstream performance, enabling us to measure clear differences between different configurations.
+Model architecture
+The language models have 24 layers with hidden size of 1 024, their self-attention operations are divided into 16 parallel heads, the feed-forward modules have intermediate size of 3 554, and the vocabulary is set to 51 200 tokens. As for the architecture itself, we follow the usual modifications of the original transformer recipe (Vaswani et al., 2017) – pre-normalization (Nguyen and Salazar, 2019) with RMSNorm (Zhang and Sennrich, 2019), rotational positional embedding (Su et al., 2024) and Swish-gated linear units (Ramachandran et al., 2018; Shazeer, 2020).
+Optimization
+The parameters are optimized by the Muon optimizer for faster convergence (Jordan et al., 2024), specifically its variation proposed by Liu et al. (2025). The learning rate is set to 0.007 and decayed according to the warmup-stable-decay (Hägele et al., 2024, WSD;) schedule (without warmup steps and 2 048 steps of linear decay). In total, each model is trained for 8 192 steps with 4M tokens in each global batch and with a sequence length of 2 048 tokens. The optimization is regularized by weight decay (with strength of 10−110^{-1}) and by an auxiliary z-loss term (Chowdhery et al., 2022, with strength of 10−410^{-4};).
+Training corpus and tokenizer
+Even though we limit the training data to 32B tokens, we deliberately choose a text corpus that is not excessively filtered and that is representative of large-scale web crawls used in practice. We randomly sample English documents with 32B tokens in total from the HPLT v2 corpus (Burchell et al., 2025), which combines extracted webpages from the Internet Archive and CommonCrawl. We also use a smaller disjoint subset to monitor the validation loss. To prevent a potential bias from using an external tokenizer, we train a standard byte-level BPE tokenizer (Gage, 1994) with 51 200 subwords directly on the full training data.
+5.2 Finding the optimal autoregressive-diffusion ratio
+We trained and evaluated 50 language models in total, the results are plotted in Figure 4. In order to deal with the noisy nature of this data and to better understand the relation between the amount of data repetitions and the optimal autoregressive-diffusion ratio, we use simple statistical models.
+Interpolation with Gaussian process
+We use Gaussian process regression (Williams and Rasmussen, 1995, GPR;) with a composite kernel structure to model the relationship between data repetitions, AR-D ratios and downstream performance. The kernel consists of a constant kernel multiplied by an anisotropic Matérn kernel (Stein, 1999, ν=1.5\nu=1.5;) combined additively with a white noise kernel to account for observation noise. The input features are standardized to zero mean and unit variance, and the output features are normalized. The kernel parameters are optimized by L-BFGS-B (Liu and Nocedal, 1989) using SciPy (Virtanen et al., 2020). The resulting interpolations in Figure 4 show regular structure while closely fitting the data with R2R^{2} over 0.99 in all cases.
+Figure 4: Interpolated unidirectional and bidirectional results. The (a) and (b) figures on top show the relation between repetitions (x-axis) and autoregressive-diffusion ratios (y-axis); the contours follow the Gaussian process model that interpolates the average performance of language models trained according to the specified settings. The respective results are plotted either as crosses when the model overfitted during training, or as circles. The (c) and (d) figures below visualize the estimated probability that a particular ratio (y-axis) is optimal for a given number of repetitions (x-axis).
+The optimal autoregressive-diffusion ratios
+The fitted Gaussian process is a probabilistic model of the downstream performance with regard to the amount of data repetition and the AR-D ratio. Thus, we can transform this to the probability that a particular AR-D ratio is optimal for the given data repetition. More concretely, we can estimate the density of this distribution by sampling from the posterior of the GPR model. The result of this is visualized in the bottom part of Figure 4.
+5.3 Results and discussion
+The structure of Figure 4 becomes clearer once we identify which training settings result in overfitting during training.11
+1
+Here, overfitted training runs are those runs, in which the held-out loss starts diverging while the training loss keeps converging (Appendix F). Such runs are highlighted in Figure 4 by ×\bm{\times} marks. The density of optimal ratios highlights that there are two regions to consider: 1) Regular-data region where a language model trained solely on the autoregressive objective does not overfit – this roughly corresponds to 16 repetitions of training data and less, as also shown by Muennighoff et al. (2023). 2) Data-constrained region – roughly corresponding to 32 data repetitions and more – where overfitting is an important consideration.
+In the first case, it is clearly beneficial to put more weight on the autoregressive training than on masked-diffusion. Yet, training only autoregressively does not lead to any improvement in any experiments within the regular-data region. Even when evaluated purely autoregressively, the differences between 256:0256:0 and 15:115:1 ratios are negligible. Switching to bidirectional evaluation, the single-objective 256:0256:0 ratio performs poorly while all models trained with ratios between 255:1255:1 and 15:115:1 perform similarly – notably, they all substantially outperform models trained only with masked-diffusion. This is a key finding: even without any data constraint, the dual-objective models achieve stronger masked-diffusion performance than pure masked-diffusion training, despite dedicating only a small fraction of training to the masked-diffusion objective. We hypothesize that the prevalence of the autoregressive objective leads to fast convergence, and that the small amount of masked-diffusion balances its slower convergence by inducing useful modeling priors. This leads us to formulating the first practical recommendation:
+Remark 1 (Language modeling under regular data settings).
+When training a language model in a regular data setting (16 repetitions or less), train with a small amount of masked-diffusion objective (roughly every 64th sequence) to achieve stronger bidirectional performance than pure masked-diffusion training without losing any autoregressive performance.
+In the second data-constrained case, the relation between data repetition, AR-D ratio, and final performance seems more complicated. We risk overfitting by putting too much weight on autoregression and underfitting by focusing too much on masked-diffusion; as evident from Figure 4, the interval of optimal ratios is fairly narrow. On the other hand, the optimal ratios are surprisingly similar for the unidirectional and bidirectional performance. We can notice that the region of optimal ratios is right beneath the region of ratios that lead to overfitting, but the question is how to identify such an AR-D ratio. It is possible to have an alternative interpretation of the ratios and count the number of data repetitions that each objective is individually trained on – then we can see that more than 32 autoregressive repetitions lead to overfitting while fewer than 8 autoregressive repetitions lead to underfitting. Thus, based on the empirical results, our recommendation for this scenario is:
+Remark 2 (Data-constrained language modeling).
+When training a language model in a data-constrained setting (more than 32 repetitions), choose an autoregressive-diffusion ratio that exposes the autoregressive objective to roughly 16 repetitions of the training data.
+Table 2: The normalized autoregressive performance of selected models. We show the results on all nine evaluated tasks for three repetition values; each repetition group contains the results of the best-performing autoregressive-diffusion ratio and of the autoregressive-only model. The scores for each task are normalized so that 0% corresponds to random baseline and 100% is the perfect score. The best result for each dataset size is boldfaced.
+Model configuration
+ARC-C
+ARC-E
+BLiMP
+CSQA
+HSwag
+MMLU
+OBQA
+PIQA
+SIQA
+Average
+1 repetition
+Dual (63:163:1)
+05.7
+28.6
+63.7
+35.1
+31.1
+04.9
+17.6
+40.9
+14.3
+26.9
+Autoregressive (1:01:0)
+05.9
+30.3
+61.3
+33.5
+31.7
+03.8
+13.6
+39.4
+15.2
+26.1
+32 repetitions
+Dual (3:13:1)
+03.3
+28.0
+57.9
+31.1
+26.4
+03.6
+14.4
+36.1
+14.6
+23.9
+Autoregressive (1:01:0)
+05.0
+24.9
+53.3
+28.5
+25.4
+03.8
+09.9
+33.3
+14.2
+22.0
+128 repetitions
+Dual (1:71:7)
+01.7
+23.6
+56.1
+24.8
+14.2
+01.6
+08.5
+28.1
+13.3
+19.1
+Autoregressive (1:01:0)
+-1.0
+12.3
+33.2
+06.8
+08.1
+01.1
+-0.5
+15.8
+08.9
+09.4
+Generalization to larger language models
+An obvious question is whether the recommendations hold even at much bigger scale for larger language models. Reliably answering this question would require expensive experimentation, but we believe that the conclusions hold for two reasons. Firstly, according to our results, the optimal AR-D ratios are clearly correlated with overfitting of autoregressive language models. Since the overfitting behavior does not depend on model size according to previous work (Muennighoff et al., 2023; Prabhudesai et al., 2025), we believe that the optimal AR-D ratios should also not change. Secondly, the relative burden of representing two modes of operation within the learned parameters decreases with model size, so we believe that the benefit of the dual training objective should actually increase with model size.
+Detailed results
+To put the abstract average scores into another perspective, we look at the individual (normalized) scores per task in Table 2. The results show that the improvement in performance from using a dual objective is observed on a majority of tasks. This is especially true the more repetitions there are. The detailed scores also highlight how effectively the dual objective learns from limited data, reaching nontrivial performance even when exposed to just 256M tokens of training data (under 128 repetitions). We observe similar trends for masked-diffusion evaluation except that as the number of repetitions decreases, the performance gap increases rather than decreases. Detailed performance for the masked-diffusion evaluation can be found in Appendix J.
+5.4 Generalization to prefix language modeling
+Prefix language modeling (Dong et al., 2019; Raffel et al., 2020; Wang et al., 2022) is a promising alternative to the two training objectives investigated in this work. It processes the conditioning part (prefix, 𝒄\bm{c} in notation from Section 4.1) of a text fully bidirectionally while the completion part (𝒘\bm{w} in Section 4.1) is processed autoregressively. Given that our models are trained with both unidirectional and bidirectional attention, we test whether the exposure to both can induce generalization to prefix language modeling without any further training. We repeat the earlier autoregressive evaluation with prefix attention masks and plot the results in Figure 5.
+Figure 5: Interpolated prefix results. The figures show the relation between data repetitions (x-axis), autoregressive-diffusion ratios (y-axis), and downstream performance (color-coded). The individual results are interpolated by a GPR model. The right figure demonstrates the relative improvement of prefix-masked evaluation compared to fully unidirectional evaluation (blue color denotes decreased performance and red color denotes a performance increase).
+The right side of Figure 5 shows the overall improvement of the prefix evaluation over the autoregressive one. Notably, we can see that it is reliably over one percentage point better across most configurations that combine both training objectives. This finding leads to our third recommendation:
+Remark 3 (Induced prefix language modeling).
+The autoregressive performance of dual language models can be reliably improved at inference time by processing the conditional part of a prompt fully bidirectionally.
+6 Related work
+Combining autoregressive and masked (diffusion) language modeling
+This paper builds upon the GPT-BERT training objective by Charpentier and Samuel (2024), validating its effectiveness in a more practical setting. However, there is a long history of papers that tried to combine bidirectional masked language modeling with unidirectional autoregressive modeling: T5 (Raffel et al., 2020) and BART (Lewis et al., 2020) were the first to train with autoregressive fill-in-the-blank training objectives by relying on encoder-decoder transformer architectures. Later, Du et al. (2022) proposed GLM, which uses the same objective as T5 while using a simpler decoder-only architecture with a complicated scheme of positional encodings. CM3 by Aghajanyan et al. (2022) further simplifies training by not requiring any non-standard architectural modifications like the previous work. As they also add autoregressive language-modeling objective, their work is close to our approach – a model trained with CM3 can be used as any other autoregressive model at inference time, similarly to us. However, our objective also generalizes masked-diffusion language modeling and allows for fine-grained balance of the two objectives throughout training. More recently AntLM by Yu et al. (2024) proposed to switch from one objective to the other in a curriculum fashion, starting with a short autoregressive training, followed by a long masked language training and finishing on another short autoregressive training. While this does show promise, the transition from one objective to the other leads to forgetting of the previous objective whereas our objective continuously learns both objectives. Other notable works include prefix language models (Dong et al., 2019; Raffel et al., 2020; Wang et al., 2022) and UL2 (Tay et al., 2023).
+Scaling of autoregressive and masked-diffusion models
+Concurrent works by Prabhudesai et al. (2025) and Ni (2025) have demonstrated that masked-diffusion models outperform autoregressive models in data-constrained training regimes. Our results confirm their findings but we show that using either of these training objectives is never optimal – combining them together is always better, not only in data-constrained settings.
+Bidirectional masking of user and system prompts
+A recent paper by Katz et al. (2025) shows that using a bidirectional mask on user and system prompts improves performance on a wide variety of tasks, in line with Remark 3. However, for models to be able to use such masks, the authors first need to train adapters. Our work shows that by training both autoregressive and masked-diffusion at the same time, we are able to induce the prefix mask without any additional training.
+Data-constrained scaling laws
+Muennighoff et al. (2023) studies the scaling laws of autoregressive models in data-constrained settings with a similar motivation to this paper. They show that autoregressive models cannot meaningfully learn from more than 16 data repetitions – we demonstrate that this value is at least an order of magnitude larger when training with the dual objective.
+Autoregressive diffusion
+Our work shares motivation with the autoregressive-diffusion models proposed by Wu et al. (2023). The diffusion process in that work is biased towards left-to-right denoising, which improved the decoding efficiency of the diffusion language models at that time. Similarly, Arriola et al. (2025) speeds up decoding of masked-diffusion models by autoregressively generating chunks of tokens where each chunk is decoded by a diffusion process. In both cases, the resulting models are still diffusion models – albeit faster; these approaches do not generalize over autoregressive and masked-diffusion language modeling as our method.
+Fair MD-AR comparison
+The recent work by Xue et al. (2025) modifies masked-diffusion language models by parameterizing them with causally-masked transformers, which makes the diffusion models more comparable to standard autoregressive models – decoupling their architectural differences from differences in training objectives. Their conclusion is that masked diffusion alone is a suboptimal objective for language, which is also confirmed by our experiments (Figure 4). However, we found that by simply combining both objectives, we can get the benefits of diffusion without losing any performance.
+Approaching the data wall
+Large language models are known to reliably follow the empirical scaling laws that describe how their performance should improve with increased compute, model size, and training data. Kaplan et al. (2020) first demonstrated these relationships, showing how the training loss decreases as a power law with respect to these three parameters. These laws were later refined by Hoffmann et al. (2022), who showed that compute-optimal training requires scaling data and model size together. Related to our work, the scaling laws reveal a fundamental problem: achieving each incremental gain in performance requires exponentially more training data. Thus, data-constrained language modeling is quickly becoming a relevant field of study even for high-resource languages such as English.
+7 Conclusion
+In this work, we addressed the fundamental trade-off between the training efficiency of autoregressive models and the overfitting resilience of masked-diffusion models. We have empirically demonstrated that a dual-objective training strategy successfully achieves the best of both worlds, resulting in models that converge rapidly without any performance degradation in data-constrained settings. We established that combining objectives is universally beneficial and derived practical guidelines for selecting the optimal training ratio based on the degree of data repetition. We showed that prefix language modeling is induced and that it performs better than autoregressive evaluation on downstream tasks. While training on hundreds of data repetitions may seem extreme today, the asymmetry between exponentially scaling compute budgets and the finite supply of high-quality text suggests that data constraints will become increasingly relevant for frontier model development. Our findings indicate that dual-objective training provides a robust and compute-efficient path forward as the field approaches these fundamental limits.
+Reproducibility Statement
+To ensure reproducibility of our work we provided the guidelines on how to train language models on both objectives at the same time in Section 3. For our model parameters and hyperparameters we specified those in Section 5.1. We describe how we perform the evaluations, the number of mask tokens used for PLL, the prompt formats, and log-likelihood normalizations in Section 4, Appendix B, and Appendix D. We openly release our custom training and evaluation code at https://github.com/ltgoslo/dual-language-models. The training code is based on the common and freely distributed deep-learning framework PyTorch (Paszke et al., 2019).
+Author Contributions
+Both authors have contributed equally and should be considered shared first authors of this manuscript.
+Acknowledgments
+This work is fully funded by the University of Oslo. The computations were performed on resources provided through Sigma2 – the national research infrastructure provider for high-performance computing and large-scale data storage in Norway. We acknowledge Norway and Sigma2 for awarding this project access to the LUMI supercomputer, owned by the EuroHPC Joint Undertaking, hosted by CSC (Finland) and the LUMI consortium through project 465001890.
+References
+Aghajanyan et al. (2022)
+A. Aghajanyan, B. Huang, C. Ross, V. Karpukhin, H. Xu, N. Goyal, D. Okhonko, M. Joshi, G. Ghosh, M. Lewis, and L. Zettlemoyer
+CM3: a causal masked multimodal model of the internet.
+External Links: 2201.07520,
+Link
+Cited by: §6.
+Arriola et al. (2025)
+M. Arriola, S. S. Sahoo, A. Gokaslan, Z. Yang, Z. Qi, J. Han, J. T. Chiu, and V. Kuleshov
+Block diffusion: interpolating between autoregressive and diffusion language models.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §6.
+Austin et al. (2021)
+J. Austin, D. D. Johnson, J. Ho, D. Tarlow, and R. van den Berg
+Structured denoising diffusion models in discrete state-spaces.
+In Advances in Neural Information Processing Systems, M. Ranzato, A. Beygelzimer, Y. Dauphin, P.S. Liang, and J. W. Vaughan (Eds.),
+Vol. 34, pp. 17981–17993.
+External Links: Link
+Cited by: §2.2,
+§2.2,
+§2.2.
+Berglund et al. (2024)
+L. Berglund, M. Tong, M. Kaufmann, M. Balesni, A. C. Stickland, T. Korbak, and O. Evans
+The reversal curse: LLMs trained on “a is b” fail to learn “b is a”.
+In The Twelfth International Conference on Learning Representations,
+External Links: Link
+Cited by: §2.2.
+Bisk et al. (2020)
+Y. Bisk, R. Zellers, R. Le bras, J. Gao, and Y. Choi
+PIQA: reasoning about physical commonsense in natural language.
+Proceedings of the AAAI Conference on Artificial Intelligence 34 (05), pp. 7432–7439.
+External Links: Link,
+Document
+Cited by: Table 1.
+Brown et al. (2020)
+T. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, S. Agarwal, A. Herbert-Voss, G. Krueger, T. Henighan, R. Child, A. Ramesh, D. Ziegler, J. Wu, C. Winter, C. Hesse, M. Chen, E. Sigler, M. Litwin, S. Gray, B. Chess, J. Clark, C. Berner, S. McCandlish, A. Radford, I. Sutskever, and D. Amodei
+Language models are few-shot learners.
+In Advances in Neural Information Processing Systems, H. Larochelle, M. Ranzato, R. Hadsell, M.F. Balcan, and H. Lin (Eds.),
+Vol. 33, pp. 1877–1901.
+External Links: Link
+Cited by: §1,
+§2.1.
+Burchell et al. (2025)
+L. Burchell, O. de Gibert, N. Arefyev, M. Aulamo, M. Bañón, P. Chen, M. Fedorova, L. Guillou, B. Haddow, J. Hajič, J. Helcl, E. Henriksson, M. Klimaszewski, V. Komulainen, A. Kutuzov, J. Kytöniemi, V. Laippala, P. Mæhlum, B. Malik, F. Mehryary, V. Mikhailov, N. Moghe, A. Myntti, D. O’Brien, S. Oepen, P. Pal, J. Piha, S. Pyysalo, G. Ramírez-Sánchez, D. Samuel, P. Stepachev, J. Tiedemann, D. Variš, T. Vojtěchová, and J. Zaragoza-Bernabeu
+An expanded massive multilingual dataset for high-performance language technologies (HPLT).
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 17452–17485.
+External Links: Link,
+Document,
+ISBN 979-8-89176-251-0
+Cited by: §5.1.
+Charpentier and Samuel (2024)
+L. G. G. Charpentier and D. Samuel
+GPT or BERT: why not both?.
+In The 2nd BabyLM Challenge at the 28th Conference on Computational Natural Language Learning, M. Y. Hu, A. Mueller, C. Ross, A. Williams, T. Linzen, C. Zhuang, L. Choshen, R. Cotterell, A. Warstadt, and E. G. Wilcox (Eds.),
+Miami, FL, USA, pp. 262–283.
+External Links: Link
+Cited by: §3,
+§6.
+Chowdhery et al. (2022)
+A. Chowdhery, S. Narang, J. Devlin, M. Bosma, G. Mishra, A. Roberts, P. Barham, H. W. Chung, C. Sutton, S. Gehrmann, P. Schuh, K. Shi, S. Tsvyashchenko, J. Maynez, A. Rao, P. Barnes, Y. Tay, N. Shazeer, V. Prabhakaran, E. Reif, N. Du, B. Hutchinson, R. Pope, J. Bradbury, J. Austin, M. Isard, G. Gur-Ari, P. Yin, T. Duke, A. Levskaya, S. Ghemawat, S. Dev, H. Michalewski, X. Garcia, V. Misra, K. Robinson, L. Fedus, D. Zhou, D. Ippolito, D. Luan, H. Lim, B. Zoph, A. Spiridonov, R. Sepassi, D. Dohan, S. Agrawal, M. Omernick, A. M. Dai, T. S. Pillai, M. Pellat, A. Lewkowycz, E. Moreira, R. Child, O. Polozov, K. Lee, Z. Zhou, X. Wang, B. Saeta, M. Diaz, O. Firat, M. Catasta, J. Wei, K. Meier-Hellstern, D. Eck, J. Dean, S. Petrov, and N. Fiedel
+PaLM: scaling language modeling with pathways.
+External Links: 2204.02311,
+Link
+Cited by: §5.1.
+Clark et al. (2018)
+P. Clark, I. Cowhey, O. Etzioni, T. Khot, A. Sabharwal, C. Schoenick, and O. Tafjord
+Think you have solved question answering? try ARC, the AI2 reasoning challenge.
+External Links: 1803.05457,
+Link
+Cited by: Table 1,
+Table 1.
+Devlin et al. (2019)
+J. Devlin, M. Chang, K. Lee, and K. Toutanova
+BERT: Pre-training of deep bidirectional transformers for language understanding.
+In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers), J. Burstein, C. Doran, and T. Solorio (Eds.),
+Minneapolis, Minnesota, pp. 4171–4186.
+External Links: Link,
+Document
+Cited by: §2.2.
+Dong et al. (2019)
+L. Dong, N. Yang, W. Wang, F. Wei, X. Liu, Y. Wang, J. Gao, M. Zhou, and H. Hon
+Unified language model pre-training for natural language understanding and generation.
+In Advances in Neural Information Processing Systems, H. Wallach, H. Larochelle, A. Beygelzimer, F. d'Alché-Buc, E. Fox, and R. Garnett (Eds.),
+Vol. 32, pp. .
+External Links: Link
+Cited by: §5.4,
+§6.
+Du et al. (2022)
+Z. Du, Y. Qian, X. Liu, M. Ding, J. Qiu, Z. Yang, and J. Tang
+GLM: general language model pretraining with autoregressive blank infilling.
+In Proceedings of the 60th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), S. Muresan, P. Nakov, and A. Villavicencio (Eds.),
+Dublin, Ireland, pp. 320–335.
+External Links: Link,
+Document
+Cited by: §6.
+Fisher (1922)
+R. A. Fisher
+On the mathematical foundations of theoretical statistics.
+Philosophical Transactions of the Royal Society of London. Series A, Containing Papers of a Mathematical or Physical Character 222, pp. 309–368.
+External Links: Document,
+Link
+Cited by: §2.
+Fisher (1925)
+R. A. Fisher
+Theory of statistical estimation.
+Mathematical Proceedings of the Cambridge Philosophical Society 22 (5), pp. 700–725.
+External Links: Document,
+Link
+Cited by: §2.
+Fourrier et al. (2024)
+C. Fourrier, N. Habib, A. Lozovskaya, K. Szafer, and T. Wolf
+Open LLM leaderboard v2.
+Hugging Face.
+External Links: Link
+Cited by: §4.
+Gage (1994)
+P. Gage
+A new algorithm for data compression.
+C Users J. 12 (2), pp. 23–38.
+External Links: ISSN 0898-9788,
+Link
+Cited by: §5.1.
+Gong et al. (2025)
+S. Gong, S. Agarwal, Y. Zhang, J. Ye, L. Zheng, M. Li, C. An, P. Zhao, W. Bi, J. Han, H. Peng, and L. Kong
+Scaling diffusion language models via adaptation from autoregressive models.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §3.
+Gu et al. (2025)
+Y. Gu, O. Tafjord, B. Kuehl, D. Haddad, J. Dodge, and H. Hajishirzi
+OLMES: a standard for language model evaluations.
+In Findings of the Association for Computational Linguistics: NAACL 2025, L. Chiruzzo, A. Ritter, and L. Wang (Eds.),
+Albuquerque, New Mexico, pp. 5005–5033.
+External Links: Link,
+Document,
+ISBN 979-8-89176-195-7
+Cited by: §4.
+Hägele et al. (2024)
+A. Hägele, E. Bakouch, A. Kosson, L. B. allal, L. V. Werra, and M. Jaggi
+Scaling laws and compute-optimal training beyond fixed training durations.
+In Workshop on Efficient Systems for Foundation Models II @ ICML2024,
+External Links: Link
+Cited by: §5.1.
+Hendrycks et al. (2021)
+D. Hendrycks, C. Burns, S. Basart, A. Zou, M. Mazeika, D. Song, and J. Steinhardt
+Measuring massive multitask language understanding.
+In International Conference on Learning Representations,
+External Links: Link
+Cited by: Table 1.
+Hoffmann et al. (2022)
+J. Hoffmann, S. Borgeaud, A. Mensch, E. Buchatskaya, T. Cai, E. Rutherford, D. de Las Casas, L. A. Hendricks, J. Welbl, A. Clark, T. Hennigan, E. Noland, K. Millican, G. van den Driessche, B. Damoc, A. Guy, S. Osindero, K. Simonyan, E. Elsen, O. Vinyals, J. W. Rae, and L. Sifre
+Training compute-optimal large language models.
+In Proceedings of the 36th International Conference on Neural Information Processing Systems,
+NIPS ’22, Red Hook, NY, USA.
+External Links: ISBN 9781713871088,
+Link
+Cited by: §4,
+§5.1,
+§6.
+Holtzman et al. (2021)
+A. Holtzman, P. West, V. Shwartz, Y. Choi, and L. Zettlemoyer
+Surface form competition: why the highest probability answer isn’t always right.
+In Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing, M. Moens, X. Huang, L. Specia, and S. W. Yih (Eds.),
+Online and Punta Cana, Dominican Republic, pp. 7038–7051.
+External Links: Link,
+Document
+Cited by: Appendix B.
+M. Y. Hu, A. Mueller, C. Ross, A. Williams, T. Linzen, C. Zhuang, L. Choshen, R. Cotterell, A. Warstadt, and E. G. Wilcox (Eds.) (2024)
+M. Y. Hu, A. Mueller, C. Ross, A. Williams, T. Linzen, C. Zhuang, L. Choshen, R. Cotterell, A. Warstadt, and E. G. Wilcox (Eds.)
+The 2nd babylm challenge at the 28th conference on computational natural language learning.
+Association for Computational Linguistics, Miami, FL, USA.
+External Links: Link
+Cited by: §3.
+Jordan et al. (2024)
+K. Jordan, Y. Jin, V. Boza, J. You, F. Cesista, L. Newhouse, and J. Bernstein
+Muon: An optimizer for hidden layers in neural networks.
+External Links: Link
+Cited by: §5.1.
+Kaplan et al. (2020)
+J. Kaplan, S. McCandlish, T. Henighan, T. B. Brown, B. Chess, R. Child, S. Gray, A. Radford, J. Wu, and D. Amodei
+Scaling laws for neural language models.
+External Links: 2001.08361,
+Link
+Cited by: §4,
+§6.
+Katz et al. (2025)
+S. Katz, L. Ringel, Y. Romano, and L. Wolf
+Segment-based attention masking for GPTs.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 19308–19322.
+External Links: Link,
+Document,
+ISBN 979-8-89176-251-0
+Cited by: §6.
+Lewis et al. (2020)
+M. Lewis, Y. Liu, N. Goyal, M. Ghazvininejad, A. Mohamed, O. Levy, V. Stoyanov, and L. Zettlemoyer
+BART: denoising sequence-to-sequence pre-training for natural language generation, translation, and comprehension.
+In Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics, D. Jurafsky, J. Chai, N. Schluter, and J. Tetreault (Eds.),
+Online, pp. 7871–7880.
+External Links: Link,
+Document
+Cited by: §6.
+Lindner et al. (2023)
+D. Lindner, J. Kramár, S. Farquhar, M. Rahtz, T. McGrath, and V. Mikulik
+Tracr: compiled transformers as a laboratory for interpretability.
+In Proceedings of the 37th International Conference on Neural Information Processing Systems,
+NIPS ’23, Red Hook, NY, USA.
+External Links: Link
+Cited by: Fact 1.
+Liu and Nocedal (1989)
+D. C. Liu and J. Nocedal
+On the limited memory BFGS method for large scale optimization.
+Math. Program. 45 (1–3), pp. 503–528.
+External Links: ISSN 0025-5610,
+Link
+Cited by: §5.2.
+Liu et al. (2025)
+J. Liu, J. Su, X. Yao, Z. Jiang, G. Lai, Y. Du, Y. Qin, W. Xu, E. Lu, J. Yan, Y. Chen, H. Zheng, Y. Liu, S. Liu, B. Yin, W. He, H. Zhu, Y. Wang, J. Wang, M. Dong, Z. Zhang, Y. Kang, H. Zhang, X. Xu, Y. Zhang, Y. Wu, X. Zhou, and Z. Yang
+Muon is scalable for LLM training.
+External Links: 2502.16982,
+Link
+Cited by: §5.1.
+Lou et al. (2024)
+A. Lou, C. Meng, and S. Ermon
+Discrete diffusion modeling by estimating the ratios of the data distribution.
+In Proceedings of the 41st International Conference on Machine Learning,
+ICML’24.
+External Links: Link
+Cited by: §2.2.
+Lv et al. (2024)
+A. Lv, K. Zhang, S. Xie, Q. Tu, Y. Chen, J. Wen, and R. Yan
+An analysis and mitigation of the reversal curse.
+In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, Y. Al-Onaizan, M. Bansal, and Y. Chen (Eds.),
+Miami, Florida, USA, pp. 13603–13615.
+External Links: Link,
+Document
+Cited by: §3.
+Metropolis and Ulam (1949)
+N. Metropolis and S. Ulam
+The Monte Carlo method.
+Journal of the American Statistical Association 44 (247), pp. 335–341.
+External Links: Document,
+Link
+Cited by: §2.2.
+Mihaylov et al. (2018)
+T. Mihaylov, P. Clark, T. Khot, and A. Sabharwal
+Can a suit of armor conduct electricity? A new dataset for open book question answering.
+In Proceedings of the 2018 Conference on Empirical Methods in Natural Language Processing, E. Riloff, D. Chiang, J. Hockenmaier, and J. Tsujii (Eds.),
+Brussels, Belgium, pp. 2381–2391.
+External Links: Link,
+Document
+Cited by: Table 1.
+Muennighoff et al. (2023)
+N. Muennighoff, A. Rush, B. Barak, T. Le Scao, N. Tazi, A. Piktus, S. Pyysalo, T. Wolf, and C. A. Raffel
+Scaling data-constrained language models.
+In Advances in Neural Information Processing Systems, A. Oh, T. Naumann, A. Globerson, K. Saenko, M. Hardt, and S. Levine (Eds.),
+Vol. 36, pp. 50358–50376.
+External Links: Link
+Cited by: §1,
+§4,
+§5.3,
+§5.3,
+§6.
+Nguyen and Salazar (2019)
+T. Q. Nguyen and J. Salazar
+Transformers without tears: Improving the normalization of self-attention.
+In Proceedings of the 16th International Conference on Spoken Language Translation, J. Niehues, R. Cattoni, S. Stüker, M. Negri, M. Turchi, T. Ha, E. Salesky, R. Sanabria, L. Barrault, L. Specia, and M. Federico (Eds.),
+Hong Kong.
+External Links: Link
+Cited by: §5.1.
+Ni (2025)
+J. Ni
+Diffusion language models are super data learners.
+Note: Notion Blog
+External Links: Link
+Cited by: §1,
+§6.
+Nie et al. (2025a)
+S. Nie, F. Zhu, C. Du, T. Pang, Q. Liu, G. Zeng, M. Lin, and C. Li
+Scaling up masked diffusion models on text.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §1.
+Nie et al. (2025b)
+S. Nie, F. Zhu, Z. You, X. Zhang, J. Ou, J. Hu, J. Zhou, Y. Lin, J. Wen, and C. Li
+Large language diffusion models.
+In ICLR 2025 Workshop on Deep Generative Model in Machine Learning: Theory, Principle and Efficacy,
+External Links: Link
+Cited by: §2.2.
+Ou et al. (2025)
+J. Ou, S. Nie, K. Xue, F. Zhu, J. Sun, Z. Li, and C. Li
+Your absorbing discrete diffusion secretly models the conditional distributions of clean data.
+In The Thirteenth International Conference on Learning Representations,
+External Links: Link
+Cited by: §2.2,
+§2.2.
+Paszke et al. (2019)
+A. Paszke, S. Gross, F. Massa, A. Lerer, J. Bradbury, G. Chanan, T. Killeen, Z. Lin, N. Gimelshein, L. Antiga, A. Desmaison, A. Köpf, E. Yang, Z. DeVito, M. Raison, A. Tejani, S. Chilamkurthy, B. Steiner, L. Fang, J. Bai, and S. Chintala
+PyTorch: an imperative style, high-performance deep learning library.
+In Proceedings of the 33rd International Conference on Neural Information Processing Systems,
+External Links: Link
+Cited by: §7.
+Prabhudesai et al. (2025)
+M. Prabhudesai, M. Wu, A. Zadeh, K. Fragkiadaki, and D. Pathak
+Diffusion beats autoregressive in data-constrained settings.
+External Links: 2507.15857,
+Link
+Cited by: §1,
+§5.3,
+§6.
+Raffel et al. (2020)
+C. Raffel, N. Shazeer, A. Roberts, K. Lee, S. Narang, M. Matena, Y. Zhou, W. Li, and P. J. Liu
+Exploring the limits of transfer learning with a unified text-to-text transformer.
+J. Mach. Learn. Res. 21 (1).
+External Links: ISSN 1532-4435,
+Link
+Cited by: §5.4,
+§6.
+Ramachandran et al. (2018)
+P. Ramachandran, B. Zoph, and Q. V. Le
+Searching for activation functions.
+External Links: Link
+Cited by: §5.1.
+Sahoo et al. (2025)
+S. S. Sahoo, M. Arriola, Y. Schiff, A. Gokaslan, E. Marroquin, J. T. Chiu, A. Rush, and V. Kuleshov
+Simple and effective masked diffusion language models.
+In Proceedings of the 38th International Conference on Neural Information Processing Systems,
+NIPS ’24, Red Hook, NY, USA.
+External Links: ISBN 9798331314385,
+Link
+Cited by: §2.2.
+Salazar et al. (2020)
+J. Salazar, D. Liang, T. Q. Nguyen, and K. Kirchhoff
+Masked language model scoring.
+In Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics, D. Jurafsky, J. Chai, N. Schluter, and J. Tetreault (Eds.),
+Online, pp. 2699–2712.
+External Links: Link,
+Document
+Cited by: §4.2.
+Samuel (2025)
+D. Samuel
+BERTs are generative in-context learners.
+In Proceedings of the 38th International Conference on Neural Information Processing Systems,
+NIPS ’24, Red Hook, NY, USA.
+External Links: ISBN 9798331314385,
+Link
+Cited by: §2.2,
+§4.2,
+§4.2.
+Sap et al. (2019)
+M. Sap, H. Rashkin, D. Chen, R. Le Bras, and Y. Choi
+Social IQa: commonsense reasoning about social interactions.
+In Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP), K. Inui, J. Jiang, V. Ng, and X. Wan (Eds.),
+Hong Kong, China, pp. 4463–4473.
+External Links: Link,
+Document
+Cited by: Table 1.
+Shannon (1951)
+C. E. Shannon
+Prediction and entropy of printed English.
+Bell System Technical Journal 30 (1), pp. 50–64.
+External Links: Document,
+Link
+Cited by: §2.1.
+Shazeer (2020)
+N. Shazeer
+GLU variants improve transformer.
+External Links: 2002.05202,
+Link
+Cited by: §5.1.
+Stein (1999)
+M. L. Stein
+Interpolation of spatial data.
+Springer Series in Statistics, Springer-Verlag, New York.
+Note: Some theory for Kriging
+External Links: Document,
+ISBN 0-387-98629-4,
+Link,
+MathReview (Dietrich Stoyan)
+Cited by: §5.2.
+Su et al. (2024)
+J. Su, M. Ahmed, Y. Lu, S. Pan, W. Bo, and Y. Liu
+RoFormer: Enhanced transformer with rotary position embedding.
+Neurocomput. 568 (C).
+External Links: ISSN 0925-2312,
+Link,
+Document
+Cited by: §5.1.
+Talmor et al. (2019)
+A. Talmor, J. Herzig, N. Lourie, and J. Berant
+CommonsenseQA: a question answering challenge targeting commonsense knowledge.
+In Proceedings of the 2019 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 1 (Long and Short Papers), J. Burstein, C. Doran, and T. Solorio (Eds.),
+Minneapolis, Minnesota, pp. 4149–4158.
+External Links: Link,
+Document
+Cited by: Table 1.
+Tay et al. (2023)
+Y. Tay, M. Dehghani, V. Q. Tran, X. Garcia, J. Wei, X. Wang, H. W. Chung, D. Bahri, T. Schuster, S. Zheng, D. Zhou, N. Houlsby, and D. Metzler
+UL2: unifying language learning paradigms.
+In The Eleventh International Conference on Learning Representations,
+External Links: Link
+Cited by: §6.
+Vaswani et al. (2017)
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin
+Attention is all you need.
+In Advances in Neural Information Processing Systems, I. Guyon, U. V. Luxburg, S. Bengio, H. Wallach, R. Fergus, S. Vishwanathan, and R. Garnett (Eds.),
+Vol. 30, pp. .
+External Links: Link
+Cited by: §2.1,
+§5.1.
+Villalobos et al. (2024)
+P. Villalobos, A. Ho, J. Sevilla, T. Besiroglu, L. Heim, and M. Hobbhahn
+Position: will we run out of data? limits of llm scaling based on human-generated data.
+In Proceedings of the 41st International Conference on Machine Learning,
+ICML’24.
+External Links: Link
+Cited by: §1.
+Virtanen et al. (2020)
+P. Virtanen, R. Gommers, T. E. Oliphant, M. Haberland, T. Reddy, D. Cournapeau, E. Burovski, P. Peterson, W. Weckesser, J. Bright, S. J. van der Walt, M. Brett, J. Wilson, K. J. Millman, N. Mayorov, A. R. J. Nelson, E. Jones, R. Kern, E. Larson, C. J. Carey, İ. Polat, Y. Feng, E. W. Moore, J. VanderPlas, D. Laxalde, J. Perktold, R. Cimrman, I. Henriksen, E. A. Quintero, C. R. Harris, A. M. Archibald, A. H. Ribeiro, F. Pedregosa, P. van Mulbregt, and SciPy 1.0 Contributors
+SciPy 1.0: Fundamental Algorithms for Scientific Computing in Python.
+Nature Methods 17, pp. 261–272.
+External Links: Document,
+Link
+Cited by: §5.2.
+Wang and Cho (2019)
+A. Wang and K. Cho
+BERT has a mouth, and it must speak: BERT as a Markov random field language model.
+In Proceedings of the Workshop on Methods for Optimizing and Evaluating Neural Language Generation, A. Bosselut, A. Celikyilmaz, M. Ghazvininejad, S. Iyer, U. Khandelwal, H. Rashkin, and T. Wolf (Eds.),
+Minneapolis, Minnesota, pp. 30–36.
+External Links: Link,
+Document
+Cited by: §4.2.
+Wang et al. (2022)
+T. Wang, A. Roberts, D. Hesslow, T. L. Scao, H. W. Chung, I. Beltagy, J. Launay, and C. Raffel
+What language model architecture and pretraining objective works best for zero-shot generalization?.
+In Proceedings of the 39th International Conference on Machine Learning, K. Chaudhuri, S. Jegelka, L. Song, C. Szepesvari, G. Niu, and S. Sabato (Eds.),
+Proceedings of Machine Learning Research, Vol. 162, pp. 22964–22984.
+External Links: Link
+Cited by: §5.4,
+§6.
+Warstadt et al. (2020)
+A. Warstadt, A. Parrish, H. Liu, A. Mohananey, W. Peng, S. Wang, and S. R. Bowman
+BLiMP: the benchmark of linguistic minimal pairs for English.
+Transactions of the Association for Computational Linguistics 8, pp. 377–392.
+External Links: Link,
+Document
+Cited by: Table 1.
+Weiss et al. (2021)
+G. Weiss, Y. Goldberg, and E. Yahav
+Thinking like transformers.
+In Proceedings of the 38th International Conference on Machine Learning, M. Meila and T. Zhang (Eds.),
+Proceedings of Machine Learning Research, Vol. 139, pp. 11080–11090.
+External Links: Link
+Cited by: Definition 1,
+Fact 1.
+Williams and Rasmussen (1995)
+C. Williams and C. Rasmussen
+Gaussian processes for regression.
+In Advances in Neural Information Processing Systems, D. Touretzky, M.C. Mozer, and M. Hasselmo (Eds.),
+Vol. 8, pp. .
+External Links: Link
+Cited by: §5.2.
+Wu et al. (2023)
+T. Wu, Z. Fan, X. Liu, H. Zheng, Y. Gong, Y. Shen, J. Jiao, J. Li, Z. Wei, J. Guo, N. Duan, and W. Chen
+AR-Diffusion: auto-regressive diffusion model for text generation.
+In Proceedings of the 37th International Conference on Neural Information Processing Systems,
+NIPS ’23, Red Hook, NY, USA.
+External Links: Link
+Cited by: §6.
+Xue et al. (2025)
+S. Xue, T. Xie, T. Hu, Z. Feng, J. Sun, K. Kawaguchi, Z. Li, and Z. Ma
+Any-order GPT as masked diffusion model: decoupling formulation and architecture.
+In ES-FoMo III: 3rd Workshop on Efficient Systems for Foundation Models,
+External Links: Link
+Cited by: §6.
+Ye et al. (2025)
+J. Ye, Z. Xie, L. Zheng, J. Gao, Z. Wu, X. Jiang, Z. Li, and L. Kong
+Dream 7B: Diffusion large language models.
+External Links: 2508.15487,
+Link
+Cited by: §3.
+Yu et al. (2024)
+X. Yu, B. Guo, S. Luo, J. Wang, T. Ji, and Y. Wu
+AntLM: bridging causal and masked language models.
+In The 2nd BabyLM Challenge at the 28th Conference on Computational Natural Language Learning, M. Y. Hu, A. Mueller, C. Ross, A. Williams, T. Linzen, C. Zhuang, L. Choshen, R. Cotterell, A. Warstadt, and E. G. Wilcox (Eds.),
+Miami, FL, USA, pp. 324–331.
+External Links: Link
+Cited by: §6.
+Zellers et al. (2019)
+R. Zellers, A. Holtzman, Y. Bisk, A. Farhadi, and Y. Choi
+HellaSwag: can a machine really finish your sentence?.
+In Proceedings of the 57th Annual Meeting of the Association for Computational Linguistics, A. Korhonen, D. Traum, and L. Màrquez (Eds.),
+Florence, Italy, pp. 4791–4800.
+External Links: Link,
+Document
+Cited by: Table 1.
+Zhang and Sennrich (2019)
+B. Zhang and R. Sennrich
+Root mean square layer normalization.
+In Proceedings of the 33rd International Conference on Neural Information Processing Systems,
+External Links: Link
+Cited by: §5.1.
+Appendix A The use of large language models
+Large language models have been used to provide feedback, fix grammatical errors and improve the writing in this paper; in particular, we used the Claude family of language models from https://claude.ai. In addition, we used the autocompletion tool from GitHub Copilot when writing the code used in this work.
+Appendix B Log-likelihood normalization
+For the BLiMP task, which is not considered in the OLMES evaluation suite, we do not apply any normalization and take the raw log-likelihood. We also stick to the no-context form of this task, where the whole sentence is considered the completion. We apply character length normalization to ARC-Easy, HellaSwag, MMLU, PIQA, and SIQA. Finally, we apply point-wise mutual information normalization (Holtzman et al., 2021), where the log-likelihood of the context-informed completion is divided by the log-likelihood of the uncontrained context completion, this can be seen in Equation 5, to ARC-Challenge, Commonsense QA, and OpenBook QA.
+PMI⁡(𝒘)=∑i=1|𝒘|log⁡(p𝜽​(wi∣𝒄⊕𝒘<i)p𝜽​(wi∣𝒖⊕𝒘<i)),\operatorname{PMI}(\bm{w})=\sum_{i=1}^{|\bm{w}|}\log\left(\frac{p_{\bm{\theta}}\left(w_{i}\mid\bm{c}\oplus\bm{w}_{<i}\right)}{p_{\bm{\theta}}\left(w_{i}\mid\bm{u}\oplus\bm{w}_{<i}\right)}\right),
+(5)
+where 𝒘\bm{w} is the completion, 𝒄\bm{c} is the context, and 𝒖\bm{u} is the unconstrained context (in our case, this would be “Answer:”)
+Appendix C Monte Carlo estimation of log-likelihood
+To evaluate the masked-diffusion capabilities of our models, we use Equation 4 with the same modification as for the autoregressive evaluation as well as an adaptation of Monte-Carlo sampling to estimate the log-likelihood of each completion. Instead of taking the expectation over t∼𝒰⁡(0,1)t\sim\mathcal{U}(0,1), we take the expectation between NN equally spaced points between 0 and 1. This reduces the variance of the estimation and allows for a faster convergence. However, accurate estimation still requires N≥256N\geq 256, which is unbearably slow – especially when compared to simple autoregressive calculation of log-likelihood that requires only a single forward pass.
+Appendix D Pseudo log-likelihood estimation
+The base PLL equation can be described by a slight modification of Equation 2:
+log⁡p𝜽​(𝒘)=∑i=1|w|log⁡p𝜽​(wi∣𝒄CLOSE\displaystyle\log p_{\bm{\theta}}(\bm{w})=\sum_{i=1}^{|{w}|}\log p_{\bm{\theta}}\bigl(w_{i}\mid\bm{c}
+⊕w0⊕⋯⊕wi−1\displaystyle\oplus w_{0}\oplus\cdots\oplus w_{i-1}
+(6)
+⊕[MASK]\displaystyle\oplus\mathord{\mathrm{[MASK]}}
+OPEN⊕wi+1⊕⋯⊕w|𝒘|)\displaystyle\oplus w_{i+1}\oplus\cdots\oplus w_{|\bm{w}|}\bigr)
+This means that instead of doing a single forward pass, we need to do |𝒘||\bm{w}| forward passes to estimate the PLL. However, using a single mask token could lead to underestimating the log-likelihood of words split into multiple tokens. Therefore, we can further modify Equation 6 to have a variable (but constant) number of mask tokens after the token we are trying to estimate:
+log⁡p𝜽​(𝒘)=∑i=1|𝒘|log⁡p𝜽​(wi∣𝒄CLOSE\displaystyle\log p_{\bm{\theta}}(\bm{w})=\sum_{i=1}^{|\bm{w}|}\log p_{\bm{\theta}}\bigl(w_{i}\mid\bm{c}
+⊕w0⊕⋯⊕wi−1\displaystyle\oplus w_{0}\oplus\cdots\oplus w_{i-1}
+(7)
+⊕[MASK]⊕⋯⊕[MASK]\displaystyle\oplus\operatorname{[MASK]}\oplus\cdots\oplus\operatorname{[MASK]}
+OPEN⊕wi+n⊕⋯⊕w|𝒘|),\displaystyle\oplus\,w_{i+n}\oplus\cdots\oplus w_{|\bm{w}|}\bigr),
+where nn represents the number of [MASK]\operatorname{[MASK]} tokens.
+In our case, we take a combination of two different numbers of mask tokens (1 and 6), by taking the best score of the two for each task. The two values were chosen experimentally, more details on the results of each number of mask tokens can be found in Appendix G.
+Appendix E Proof of left-shift closure
+This section proves that when we parameterize masked-diffusion language models as bidirectional transformers with shifted output, we do not lose any expressivity compared to standard non-shifted bidirectional models. We prove it constructively by defining a shift operation in the RASP language (which can then be compiled into an equivalent transformer model).
+Definition 1 (RASP programs).
+The Restricted Access Sequence Processing language (Weiss et al., 2021, RASP;) is a sequence processing language that uses two types of variables: sequence operators and selectors; and two types of
+operators: element-wise and select-aggregate operators. Valid programs in RASP are operations on sequence operators formed by a finite composition of element-wise and select-aggregate operators.
+•
+Sequence operators represent sequences of values (akin to hidden states in transformer models). tokens and indices are two pre-defined sequence operators; the first directly returns a sequence of the input tokens (tokens​("hello")=[h,e,l,l,o]\texttt{tokens}(\texttt{"hello"})=[\texttt{h},\texttt{e},\texttt{l},\texttt{l},\texttt{o}], and the second returns the positional indices (indices​("hello")=[0,1,2,3,4]\texttt{indices}(\texttt{"hello"})=[0,1,2,3,4]).
+•
+Selectors are binary matrices (akin to attention matrices in transformers).
+•
+Element-wise operators are arbitrary element-wise transformations on sequence operators (akin to feed-forward layers in transformers). For example (indices+2)​("hello")=[2,3,4,5,6](\texttt{indices}+2)(\texttt{"hello"})=[2,3,4,5,6].
+•
+Select-aggregate operators consist of two sequentially applied operators select and aggregate (corresponding to the attention operation).
+•
+select​(𝒙,𝒚,p)\texttt{select}(\bm{x},\bm{y},p) is an operator defined on two sequence operators 𝒙\bm{x} and 𝒚\bm{y}, and an element-wise boolean operator pp defined on two sequence operators; the result is a selector matrix 𝑴\bm{M}, where Mi​j=p⁡(xi,yj)M_{ij}=p(x_{i},y_{j}). For example, select([0,1,2],[1,2,3],<)\texttt{select}([0,1,2],[1,2,3],<) results in a upper-triangular 3×33\times 3 binary matrix (selector).
+•
+aggregate​(𝑴,𝒙,c)\texttt{aggregate}(\bm{M},\bm{x};c) is an operator defined on a selector 𝑴\bm{M}, a sequence operator 𝒙\bm{x} and a default value cc (usually set to 00 and omitted for convenience). It produces a sequence operator 𝒚\bm{y} such that:
+yi={1|{j:Mi​j=1}|∑j:Mi​j=1xj,if ​|{j:Mi​j=1}|>0,c,otherwise.y_{i}=\begin{cases}\frac{1}{\left|\left\{j:\,M_{ij}=1\right\}\right|}\sum_{j:\,M_{ij}=1}x_{j},&\text{if }\,|\{j:\,M_{ij}=1\}|>0,\\[5.0pt]
+c,&\text{otherwise.}\end{cases}
+Fact 1 (RASP-transformer reduction).
+For every valid program written in RASP, there exists an equivalent fully-bidirectional transformer model that computes the same per-position operation; see Weiss et al. (2021); Lindner et al. (2023).
+Definition 2 (Σ\Sigma-realizable functions).
+We consider programs defined on an input alphabet Σ\Sigma with a special token <s>∈Σ\texttt{<s>}\in\Sigma. A valid input sequence 𝒙=(x1,x2​…​xn)∈𝒳\bm{x}=(x_{1},x_{2}\dots x_{n})\in\mathcal{X} is every sequence where x1=<s>x_{1}=\texttt{<s>} and all xi∈Σx_{i}\in\Sigma. The output space 𝒴\mathcal{Y} is made of sequences 𝒚=(y1,y2​…​yn)∈𝒴\bm{y}=(y_{1},y_{2}\dots y_{n})\in\mathcal{Y}, where every element is a probability distribution over the alphabet Σ\Sigma: that is all yi∈[0,1]|Σ|y_{i}\in[0,1]^{|\Sigma|} and ∑j(yi)j=1\sum_{j}{(y_{i})_{j}=1}.
+A function f:𝒳→𝒴f:\mathcal{X}\to\mathcal{Y} is Σ\Sigma-realizable if there exists a transformer whose output on every input 𝒙∈𝒳\bm{x}\in\mathcal{X} equals f⁡(𝒙)f(\bm{x}) position-wise. Let ℛΣ\mathcal{R}_{\Sigma} be the class of all Σ\Sigma-realizable functions.
+Theorem 1 (Left-shift closure).
+ℛΣ\mathcal{R}_{\Sigma} is closed under unit left-shifts: for every f∈ℛΣf\in\mathcal{R}_{\Sigma}, there exists g∈ℛΣg\in\mathcal{R}_{\Sigma} such that for all 𝐱∈𝒳​ and ​i∈[1,n−1]:g​(𝐱)i=f​(𝐱)i+1\bm{x}\in\mathcal{X}\text{ and }i\in\left[1,n-1\right]\!:\,g(\bm{x})_{i}=f(\bm{x})_{i+1} (note that f​(𝐱)1f(\bm{x})_{1} and g​(𝐱)ng(\bm{x})_{n} are not constrained).
+Proof.
+The proof constructs a suitable function g∈ℛΣg\in\mathcal{R}_{\Sigma} for any f∈ℛΣf\in\mathcal{R}_{\Sigma}. The new function gg will mirror function ff and then shift its output so that g​(𝒙)i=f​(𝒙)i+1g(\bm{x})_{i}=f(\bm{x})_{i+1}, the shift will be constructed in RASP so that gg is Σ\Sigma-realizable.
+Let f∈ℛΣf\in\mathcal{R}_{\Sigma} be any Σ\Sigma-realizable function and set TfT_{\!f} as a fully-bidirectional transformer that realizes ff, so Tf​(𝒙)i=f​(𝒙)iT_{\!f}(\bm{x})_{i}=f(\bm{x})_{i} for all valid inputs 𝒙∈𝒳\bm{x}\in\mathcal{X} and all positions i∈[1,n]i\in[1,n].
+First, we define a RASP selector 𝑺=select(indices+1,indices,=)\bm{S}=\texttt{select}(\texttt{indices}+1,\ \texttt{indices},\ =), whose entries therefore satisfy Si​j=1S_{ij}=1 iff j=i+1j=i+1 (each row ii selects exactly the next position i+1i+1, and the last row selects none).
+Then, for any sequence operator 𝒛\bm{z} (possibly vector-valued), we define a RASP program
+shift​(𝒛)=aggregate​(𝑺,𝒛,c)\texttt{shift}(\bm{z})=\texttt{aggregate}(\bm{S},\,\bm{z};\,c), where cc is arbitrary and can be simply set to znz_{n}. By construction of 𝑺\bm{S} and the definition of aggregate, we have shift​(𝒛)n=c=zn\texttt{shift}(\bm{z})_{n}=c=z_{n} and for every i∈[1,n−1]i\in[1,n-1]:
+shift(𝒛)i=1|{j:Si​j=1}|∑j:Si​j=1zj=zi+1.\texttt{shift}(\bm{z})_{i}=\frac{1}{\lvert\{j:\,S_{ij}=1\}\rvert}\sum_{j:\,S_{ij}=1}z_{j}=z_{i+1}.
+(8)
+Using Fact 1, there exists a transformer TshiftT_{\!\texttt{shift}} that computes the RASP program shift. Therefore, we can construct a transformer TgT_{\!g} as Tshift∘TfT_{\texttt{shift}}\circ T_{\!f}. This corresponds to the function gg we are looking for – TgT_{\!g} operates in the same input and output space as TfT_{\!f}, so g∈ℛΣg\in\mathcal{R}_{\Sigma}; furthermore, this function satisfies for all 𝒙∈𝒳​ and ​i∈[1,n−1]:g​(𝒙)i=shift​(f⁡(𝒙))i=f​(𝒙)i+1\bm{x}\in\mathcal{X}\text{ and }i\in\left[1,n-1\right]\!:\,g(\bm{x})_{i}=\texttt{shift}(f(\bm{x}))_{i}=f(\bm{x})_{i+1}.
+∎
+Corollary 1.1.
+Theorem 1 implies that when we parameterize a masked-diffusion model with a shifted transformer, it is as expressive as the standard non-shifted parameterization. More specifically, masked diffusion is defined in Equation 4, and p𝜽​(xi∣𝒙t)p_{\bm{\theta}}(x_{i}\mid\bm{x}^{t}) is typically implemented as a fully-bidirectional transformer model that outputs this probability at the iith position. When we set Σ\Sigma as our subword vocabulary, we get that the space of all possible transformer realizations of p𝜽​(xi∣𝒙t)p_{\bm{\theta}}(x_{i}\mid\bm{x}^{t}) are the Σ\Sigma-realizable functions ℛΣ\mathcal{R}_{\Sigma} (Definition 2). Theorem 1 shows that if we instead expect the output at the (i−1)(i-1)th position, we do not lose any expressivity. Thus, transformer-based dual language models are a generalization of standard masked-diffusion language models. Note that the left-shift closure in Theorem 1 works up to the first token – which is guaranteed to be the special <s> token in Definition 2 as well as in the actual implementation.
+Appendix F Validation loss curves
+While we focused on actual downstream performance in the main experiments, we also show the validation loss below to demonstrate the training dynamics.
+The validation curves in Figure 6 focus on an extremely data-constrained scenario with 128 data repetitions. There, it is crucial to avoid overfitting, which can be achieved by increasing the proportion of masked diffusion during training. Note that the noise of some of the curves is only due to our implementation of measuring the validation loss – the sample size can be too small when the proportion of the respective training objective is low.
+Figure 6: Validation loss curves for 128 repetitions. These plots clearly demonstrate how training runs with high autoregressive ratio (in red) overfit. High masked-diffusion ratios are in blue.
+Contrary to the previous figure, Figure 7 shows validation curves for 4 data repetitions. Here, overfitting is not an issue; instead it is crucial to improve the learning speed by increasing the proportion of autoregressive language modeling.
+Figure 7: Validation loss curves for 4 repetitions. All losses monotonically decrease because overfitting is not a concern in this setting. High autoregressive ratios are plotted in red and high masked-diffusion ratios are shown in blue.
+Appendix G Effects of number of mask tokens on the PLL
+We first look at whether using a single number of mask tokens can lead to a good estimation of the PLL in general. For this, we evaluate five different models from 1 to 6 mask tokens and report the results in Tables 3, 4, 5, 6 and 7.
+Table 3: PLL performance depending on the number of mask tokens. We show the PLL performance on the 9 tasks of the model trained with an equal ratio of masked-diffusion and AR and 32 repetitions with different number of masks. Best results per task are boldfaced.
+Task
+Number of masks
+1
+2
+3
+4
+5
+6
+ARC Easy
+18.7
+24.1
+25.5
+26.3
+26.0
+26.3
+ARC Challenge
+04.7
+03.3
+03.8
+02.7
+01.9
+02.6
+BLiMP
+65.2
+63.9
+62.5
+60.3
+60.5
+60.3
+Commonsense QA
+29.4
+32.8
+33.9
+34.1
+34.1
+34.1
+HellaSwag
+29.8
+27.0
+26.7
+27.1
+26.7
+26.4
+MMLU
+02.0
+03.5
+03.1
+02.9
+03.3
+03.3
+OpenBook QA
+09.1
+07.7
+08.5
+09.3
+07.2
+06.9
+PIQA
+33.1
+34.3
+35.1
+35.4
+35.6
+36.8
+SIQA
+11.4
+13.3
+13.7
+13.5
+14.4
+14.4
+Average
+22.6
+23.3
+23.6
+23.5
+23.3
+23.4
+Table 4: PLL performance depending on the number of mask tokens. We show the PLL performance on the 9 tasks of the model trained with a 1 masked-diffusion to 7 autoregressive ratio and 32 repetitions with different number of masks. Best results per task are boldfaced.
+Task
+Number of masks
+1
+2
+3
+4
+5
+6
+ARC Easy
+18.2
+25.6
+27.1
+28.2
+26.9
+27.5
+ARC Challenge
+01.9
+03.2
+02.4
+02.6
+03.6
+04.7
+BLiMP
+61.2
+60.0
+58.3
+56.9
+57.0
+57.3
+Commonsense QA
+24.2
+29.1
+29.0
+29.4
+29.4
+29.4
+HellaSwag
+25.2
+25.7
+26.6
+27.0
+26.8
+26.8
+MMLU
+01.9
+03.4
+04.0
+03.9
+04.0
+04.2
+OpenBook QA
+09.9
+10.1
+12.3
+10.9
+10.1
+09.6
+PIQA
+31.0
+34.7
+36.1
+36.0
+35.0
+35.9
+SIQA
+11.7
+11.8
+14.2
+13.7
+14.1
+14.3
+Average
+20.6
+22.6
+23.3
+23.2
+23.0
+23.3
+Table 5: PLL performance depending on the number of mask tokens. We show the PLL performance on the 9 tasks of the model trained with a 7 masked-diffusion to 1 autoregressive ratio and 32 repetitions with different number of masks. Best results per task are boldfaced.
+Task
+Number of masks
+1
+2
+3
+4
+5
+6
+ARC Easy
+16.3
+20.8
+23.9
+24.0
+24.9
+24.9
+ARC Challenge
+05.7
+03.9
+03.5
+01.8
+03.3
+02.2
+BLiMP
+69.5
+67.6
+64.0
+60.7
+60.1
+60.1
+Commonsense QA
+25.4
+29.7
+30.6
+31.1
+31.1
+31.2
+HellaSwag
+25.5
+22.8
+21.0
+21.2
+20.5
+19.8
+MMLU
+00.5
+02.2
+02.2
+02.0
+02.5
+02.4
+OpenBook QA
+13.1
+12.0
+15.2
+14.4
+13.1
+13.9
+PIQA
+29.6
+30.3
+30.8
+30.1
+31.2
+31.0
+SIQA
+12.2
+15.0
+15.2
+13.6
+13.8
+13.9
+Average
+22.0
+22.7
+22.9
+22.1
+22.3
+22.2
+Table 6: PLL performance depending on the number of mask tokens. We show the PLL performance on the 9 tasks of the model trained with an equal ratio of masked-diffusion and AR and 16 repetitions with different number of masks. Best results per task are boldfaced.
+Task
+Number of masks
+1
+2
+3
+4
+5
+6
+ARC Easy
+16.8
+23.7
+25.8
+25.8
+26.1
+26.1
+ARC Challenge
+07.2
+04.4
+04.4
+04.8
+03.2
+04.5
+BLiMP
+65.3
+64.8
+63.1
+60.7
+60.6
+60.4
+Commonsense QA
+29.7
+33.8
+35.1
+35.1
+35.2
+35.2
+HellaSwag
+30.5
+27.9
+27.8
+27.9
+27.2
+26.8
+MMLU
+01.3
+02.4
+02.9
+02.5
+02.7
+02.5
+OpenBook QA
+12.3
+12.0
+13.1
+11.2
+11.7
+11.7
+PIQA
+33.8
+34.6
+36.0
+34.7
+36.3
+37.0
+SIQA
+14.3
+13.9
+15.9
+15.3
+15.9
+16.1
+Average
+23.5
+24.2
+24.9
+24.2
+24.3
+24.5
+Table 7: PLL performance depending on the number of mask tokens. We show the PLL performance on the 9 tasks of the model trained with an equal ratio of masked-diffusion and AR and 64 repetitions with different number of masks. Best results per task are boldfaced.
+Task
+Number of masks
+1
+2
+3
+4
+5
+6
+ARC Easy
+16.6
+21.8
+23.5
+23.4
+23.1
+23.1
+ARC Challenge
+01.8
+03.9
+03.9
+03.2
+04.0
+03.5
+BLiMP
+63.1
+61.2
+59.6
+57.5
+56.9
+56.9
+Commonsense QA
+24.6
+27.6
+28.5
+28.7
+28.7
+28.7
+HellaSwag
+26.8
+25.2
+24.2
+24.7
+24.3
+24.1
+MMLU
+01.2
+03.1
+03.0
+03.2
+03.4
+03.2
+OpenBook QA
+08.3
+08.5
+11.7
+10.1
+08.3
+08.0
+PIQA
+31.0
+31.7
+32.1
+33.7
+34.3
+34.1
+SIQA
+14.3
+12.3
+14.3
+13.1
+13.3
+13.5
+Average
+20.8
+21.7
+22.3
+22.0
+21.8
+21.7
+We can see two clear trends from the results. The first is that the BLiMP and HellaSwag tasks are better evaluated with a single mask token, rather than multiple. This could be due to the simpler language found in these datasets. The second trend is that ARC-Easy, Commonsense QA, PIQA, and SIQA tend to do better with multi-token masking, this could be due to the more complex answers using more infrequent words that have a higher likelihood of being split into subwords. We therefore decide that using a combination of a single token mask for some tasks and a multiple tokens for others is the best solution. To find the optimal combination, we test all possible combinations. The results can be seen in Table 8.
+Table 8: PLL performance for combinations of one mask token and multi-mask token. Best results per model are bolfaced.
+Repetitions - Causal Ratio
+Mask combination
+1-2
+1-3
+1-4
+1-5
+1-6
+32 - 50%
+24.1
+24.5
+24.6
+24.7
+24.8
+32 - 87.5%
+22.8
+23.6
+23.7
+23.5
+23.8
+32 - 12.5%
+23.5
+24.3
+24.0
+24.1
+24.2
+16 - 50%
+24.9
+25.7
+25.4
+25.7
+25.8
+64 - 50%
+22.3
+23.0
+22.9
+22.9
+22.8
+Based on Table 8, we decide to evaluate PLL for all models with both a single mask token and six mask tokens. Then we take the max performance between the two for each task.
+Appendix H PLL versus Masked-Diffusion
+Table 9: Normalized PLL versus Masked-Diffusion evaluation. The scores for each task are normalized so that 0% corresponds to the random baseline and 100% is the perfect score. The best result for each task is in boldfaced. We evaluate a model trained with equal AR and masked-diffusion ratio and 32 repetitions.
+Task
+PLL
+Masked-Diffusion
+ARC-Easy
+26.3
+27.1
+BLiMP
+65.2
+56.5
+Commonsense QA
+34.1
+32.7
+HellaSwag
+29.8
+21.3
+PIQA
+36.8
+32.0
+Table 9 shows that the performance of the masked-diffusion model is in general lower than that of the combined (1 and 6 mask) PLL. In addition, the two PLL evaluations took about 2 hours to complete while the masked-diffusion evaluation takes 12 hours to complete on a MI250X AMD GPU.
+Appendix I Prefix versus Autoregressive on optimal models.
+Table 10: Normalized autoregressive and prefix performance of selected models. The scores for each task are normalized so that 0% corresponds to the random baseline and 100% is the perfect score. The best result for each dataset size is in boldfaced. The results for BLiMP are the same, since there is no context and the prefix evaluation defaults to the autoregressive one. The AR ratios for the models are 12.5% for the 128 repetitions, 75% for the 32 repetitions, and 98.4% for the single repetition.
+Model
+ARC-C
+ARC-E
+BLiMP
+CSQA
+HSwag
+MMLU
+OBQA
+PIQA
+SIQA
+Average
+1 repetition
+Autoregressive
+05.7
+28.6
+63.7
+35.1
+31.1
+04.9
+17.6
+40.9
+14.3
+26.9
+Prefix
+06.5
+31.0
+63.7
+40.0
+31.2
+04.5
+16.5
+42.1
+15.2
+27.9
+32 repetitions
+Autoregressive
+03.3
+28.0
+57.9
+31.1
+26.4
+03.6
+14.4
+36.1
+14.64
+23.9
+Prefix
+06.3
+28.9
+57.9
+33.1
+27.1
+04.3
+15.2
+36.7
+15.4
+25.0
+128 repetitions
+Autoregressive
+01.7
+23.6
+56.1
+24.8
+14.2
+01.6
+08.5
+28.1
+13.3
+19.1
+Prefix
+01.3
+24.1
+56.1
+28.5
+12.4
+02.3
+10.9
+30.9
+15.2
+20.5
+Table 10 shows that evaluting with the prefix mask almost always outperforms using the causal mask when the models are optimally trained. This is true in both the regular and constrained data settings.
+Appendix J Detailed results of diffusion-masked evaluation
+Table 11: The normalized PLL performance of selected models. We show the results on all nine evaluated tasks for three repetition values; each repetition group contains the results of the best-performing autoregressive-diffusion ratio and of the autoregressive-only model. The scores for each task are normalized so that 0% corresponds to random baseline and 100% is the perfect score. The best result for each dataset size is boldfaced.
+Model configuration
+ARC-C
+ARC-E
+BLiMP
+CSQA
+HSwag
+MMLU
+OBQA
+PIQA
+SIQA
+Average
+32 repetitions
+Dual (3:13:1)
+06.0
+28.3
+62.7
+33.4
+27.8
+04.3
+12.3
+37.4
+15.4
+25.3
+Masked-Diffusion (0:10:1)
+-0.1
+22.3
+64.8
+29.0
+24.1
+01.6
+09.1
+27.2
+14.4
+21.4
+128 repetitions
+Dual (1:71:7)
+02.8
+23.3
+63.5
+30.5
+25.0
+02.1
+12.8
+31.8
+15.2
+23.0
+Masked-Diffusion (0:10:1)
+03.3
+19.2
+63.3
+29.2
+22.1
+02.6
+09.3
+28.3
+12.0
+21.0
+Table 11 shows similar trends to those found in Table 2. The notable exception being for BLiMP where the performances are similar between both models. Unlike the autoregressive models, the performance of the purely masked-diffusion models is similar to each other. This is partially due to the model not overfitting, but also to it not being sample efficient. On the other hand we see that for the Dual Models, the performance significantly increases as we increase the training data set size.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

@@ -1,0 +1,1769 @@
+Incentivizing Tool-augmented Thinking with Images for Medical Image Analysis
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Works
+3 Methods
+3.1 Ophiuchus
+3.2 Training Framework
+3.3 Dataset Curation
+4 Experiments
+4.1 Experiment Settings
+4.2 Main Results
+4.3 Ablation Studies
+5 Conclusion
+References
+A Dataset Details
+A.1 Details of our Curated Datasets
+A.2 Details of the In-House Testset
+A.3 Introduction of Public Benchmarks
+A.4 Filtering and Verification Pipeline for QA Pairs and Reasoning Traces
+B Formula Definition of Reward Signals
+C Additional Evaluation Results
+C.1 The accuracy rate of tool invocation
+C.2 Ablation on Tool Quantity and Type
+C.3 Do the Tool Performances Constitute an Upper Limit for Ophiuchus?
+C.4 Comparison Using the Same External Tools and Training Data
+C.5 Analysis of Over-Calling of Tools.
+C.6 Stability Analysis of Training.
+C.7 Generalization to EHR-Based Tasks
+C.8 Generalization to Report Generation Tasks.
+D Case Studies
+D.1 Successful Emergent Thinking Patterns
+D.2 Failure Cases
+D.3 Self-Reflection Examples
+E Prompt
+E.1 Prompt for VQA Construction and Verification
+E.2 Prompt for Reasoning Trajectory Construction
+E.3 System Prompt and User Prompt
+F Limitations
+G Future Work
+H Statement on the Use of LLMs for Paper Writing
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14157v1 [cs.AI] 16 Dec 2025
+Incentivizing Tool-augmented Thinking with Images for Medical Image Analysis
+Yankai Jiang
+††thanks: Equal contribution.
+Affiliation: Zhejiang University
+Affiliation: Shanghai Artificial Intelligence Laboratory
+Email: jiangyankai@pjlab.org.cn
+Yujie Zhang11footnotemark:
+1
+Affiliation: Fudan University
+Affiliation: Shanghai Innovation Institute
+Email: 11718287@zju.edu.cn
+Peng Zhang
+Affiliation: Shanghai Artificial Intelligence Laboratory
+Yichen Li
+Affiliation: Huazhong University of Science and Technology
+Jintai Chen
+Affiliation: Information Hub, HKUST (Guangzhou)
+Xiaoming Shi
+Affiliation: East China Normal University
+Shihui Zhen
+††thanks: Corresponding author.
+Affiliation: Zhejiang University
+Abstract
+Recent reasoning based medical MLLMs have made progress in generating step by step textual reasoning chains. However, they still struggle with complex tasks that necessitate dynamic and iterative focusing on fine-grained visual regions to achieve precise grounding and diagnosis. We introduce Ophiuchus, a versatile, tool-augmented framework that equips an MLLM to (i) decide when additional visual evidence is needed, (ii) determine where to probe and ground within the medical image, and (iii) seamlessly weave the relevant sub-image content back into an interleaved, multimodal chain of thought. In contrast to prior approaches limited by the performance ceiling of specialized tools, Ophiuchus integrates the model’s inherent grounding and perception capabilities with external tools, thereby fostering higher-level reasoning.
+The core of our method is a three-stage training strategy: cold-start training with tool-integrated reasoning data to achieve basic tool selection and adaptation for inspecting key regions; self-reflection fine-tuning to strengthen reflective reasoning and encourage revisiting tool outputs; and Agentic Tool Reinforcement Learning to directly optimize task-specific rewards and emulate expert-like diagnostic behavior. Extensive experiments show that Ophiuchus consistently outperforms both closed-source and open-source SOTA methods across diverse medical benchmarks, including VQA, detection, and reasoning-based segmentation.
+Our approach illuminates a path toward medical AI agents that can genuinely “think with images” through tool-integrated reasoning. Datasets, codes, and trained models will be released publicly.
+GitHub: https://github.com/SII-zyj/Ophiuchus
+1 Introduction
+Multimodal Large Language Models (MLLMs) have exhibited remarkable performance across a wide range of medical image analysis tasks such as visual question answering (VQA) (Li et al., 2023; Chen et al., 2024a), disease diagnosis (Sun et al., 2025b; Liu & Song, 2025), segmentation (Bai et al., 2024; Wang et al., 2025a), and report generation (Bassi et al., 2025; Wang et al., 2025b). Recent breakthroughs in chain-of-thought (CoT) techniques (Wei et al., 2022) have further advanced the reasoning capabilities of medical MLLMs. Numerous studies employ supervised fine-tuning (SFT) (Sun et al., 2025a) or reinforcement learning (RL) (Lai et al., 2025b; Pan et al., 2025; Su et al., 2025b) to push these models beyond the direct-prediction paradigm, enabling step-by-step reasoning to address complex clinical challenges and improve diagnostic decision support.
+Despite these advancements, current medical MLLMs still show critical limitations in how they interact with visual information during reasoning processes. First, they often attend to irrelevant regions while missing fine-grained evidence, such as tiny structures, intricate abnormalities, subtle lesion cues, and nuanced pathological semantics (Wang et al., 2025a). Such omissions severely degrade diagnostic performance. In essence, these weaknesses stem from a static, global-perception paradigm: the models primarily rely on image-level representations and lack the key ability to actively and adaptively probe and explore localized, fine-grained visual details.
+Moreover, prevailing medical MLLMs express intermediate reasoning
+steps exclusively in text and lack a “look-again” mechanism during thinking, leading to the loss of critical visual information.
+Ideally, MLLMs should autonomously perform dynamic, iterative, fine-grained interactions with task-relevant image regions throughout the reasoning process, revisiting and revising earlier answers in light of emerging visual cues to support more accurate perceptual decision-making, as exemplified in Figure 1.
+The aforementioned challenges motivate a fundamental rethinking of how medical MLLMs engage more seamlessly with fine-grained visual information during reasoning. This leads us to propose Ophiuchus, a novel and versatile framework capable of interleaved vision-language reasoning through thinking with tools across diverse medical tasks, including VQA, detection, and segmentation.
+Ophiuchus can decide whether to
+actively integrate external visual tools (e.g., SAM2 (Ravi et al., 2024), BiomedParse (Zhao et al., 2024), and zoom-in) directly into the reasoning loop to iteratively manipulate and interpret key visual content. This paradigm shift from pure text-based reasoning to a more grounded and interpretable tool-augmented visual cognition—a new frontier where reasoning is continuously intertwined with ongoing visual perception. To develop Ophiuchus,
+we construct a high-quality dataset of 64k samples with annotations for grounding key visual regions and explicit tool-invocation trajectories, and we propose a three-stage training protocol (Figure 2).
+First, we introduce cold-start SFT with tool-integrated reasoning data, enabling the model to learn how to invoke appropriate external vision tools and extract useful information from their outputs to solve questions beyond its internal capabilities. Second, we conduct fine-tuning with a new self-reflection sampling (SRS) strategy that further strengthens self-correction, enabling the model to assess whether its tool choices meet expectations based on intermediate results and to adjust accordingly. Finally, we introduce agentic tool reinforcement learning (ATRL) with fine-grained rewards that further strengthens reasoning, enabling the model to autonomously discover effective tool-use policies rather than merely imitating the static tool-use trajectories from the SFT stage.
+Figure 1:
+Overview of the tool-augmented “thinking with images” paradigm. Compared with (a) text-only CoT, which fails to analyze fine-grained, task-critical image regions and thus limits understanding, increases hallucinations, and produces false positives, (b) our tool-augmented, interleaved vision-language reasoning adaptively generates effective tool-invocation strategies, inspects fine-grained regions, and integrates the resulting evidence into subsequent reasoning, yielding more accurate diagnostic cognition across diverse medical tasks.
+We conduct a comprehensive evaluation on 88 benchmarks, spanning both in-domain and zero-shot scenarios, to rigorously assess the performance of Ophiuchus. Results show that our model exhibits strong interleaved vision-language reasoning with tools and significantly exceeds the SOTA MLLMs across all tasks. Our contributions can be summarized as follows:
+•
+We propose tool-augmented “thinking with images”, an interleaved vision-language reasoning paradigm that enables medical MLLMs to adaptively process localized visual evidence and integrate it into the evolving reasoning chain.
+•
+We develop a principled, multi-stage training framework that cultivates tool-augmented reasoning: the model progresses from early tool exploration to advanced orchestration, enabling it to solve complex diagnostic problems that require detailed visual inspection.
+•
+We achieve SOTA performance across multiple medical benchmarks. Ophiuchus exhibits emergent reasoning patterns, demonstrating robust tool-assisted problem solving.
+2 Related Works
+Medical MLLMs for Fine-Grained Vision Understanding.
+Multimodal large language models have demonstrated promising performance in handling a wide range of medical imaging
+modalities and tasks (Li et al., 2023; Chen et al., 2024a; Yang et al., 2024; Lin et al., 2025). To enable region-level perception and assessment, numerous approaches (Chen et al., 2024b; Xie et al., 2024; Shui et al., 2025; Deng et al., 2025) introduce region-of-interest (ROI) supervision, teaching medical MLLMs to ground critical regions. Moreover, some studies (Bai et al., 2024; Wang et al., 2025a; Huang et al., 2025) have also explored pixel understanding in MLLMs
+by combining these models with segmentation tasks. These methods require MLLMs to learn an implicit [s​e​g][seg] token and involve additional fine-tuning with a separate pixel decoder.
+Despite direct fine-grained supervision, these models still exhibit limited grounding accuracy and mask precision (Zhu et al., 2025b; Nath et al., 2025), and they often underperform task-specific models.
+In contrast, we train the MLLM to act as a competent agent that effectively invokes external tools across diverse queries, enabling it to surpass inherent limitations in pixel-level grounding and to solve tasks beyond its native capacity.
+Tool-Augmented Medical Agents. Augmenting medical MLLMs with external tools is an active direction that extends capabilities beyond standalone models by leveraging dedicated functions or expert models for quantitative assessment.
+MMedAgent (Li et al., 2024) curates an instruction-tuning corpus covering six medical tools, enabling task-specific tool invocation and result aggregation. Similarly, VILA-M3 (Nath et al., 2025) trains models to trigger medical expert models for tasks such as segmentation and classification. AURA (Fathi et al., 2025) integrates different medical models as tools for different tasks, including MedSAM (Ma et al., 2024) for segmentation, and CheXAgent (Chen et al., 2024c) for VQA.
+However, these methods remain restricted to fixed perception behaviors due to fragmented reasoning composed of disconnected tool invocations that undermine coherence and holistic planning.
+For multi-turn, multi-step reasoning, MedAgent-Pro (Wang et al., 2025c) builds a hierarchical multi-agent framework integrating GPT-4o (Achiam et al., 2023), a retrieval-augmented generation agent, and specialized tools to support disease diagnosis under disease-specific workflows. SMR-Agents (Wang et al., 2026) adopts a large language model as a general practitioner, which automatically selects and coordinates a team of specialized medical expert agents to refine the final answer.
+Although these approaches support sequential composition of multiple tools, their reliance on predefined workflows limits generalization and blocks recovery from tool failures. In contrast, Ophiuchus attains tool-augmented “thinking with images” through a three-stage training framework, enabling the model to learn diverse, context-aware tool-use strategies and to reflect on tool outputs via an iterative reasoning process.
+3 Methods
+We first present an overview of Ophiuchus. Then we introduce our three-stage training framework including cold-start SFT, self-reflection fine-tuning, and Agentic Tool Reinforcement Learning.
+3.1 Ophiuchus
+Ophiuchus is a unified multimodal agent that can “think with images” by adaptively invoking and sequencing tools throughout CoT reasoning. As illustrated in Figure 1, given a user question QQ and an input image II, Ophiuchus generates
+a multi-step reasoning path RR to derive the final answer.
+This reasoning path RR can be represented as an NN-step chain: R={(rn,tn,on)}n=1NR=\{(r_{n},t_{n},o_{n})\}^{N}_{n=1}, where each step comprises natural-language thoughts rnr_{n}, a tool invocation tnt_{n} for further image inspection, and the resulting observation ono_{n}. The iterative thought-tool-observation loop continues until the model reaches a conclusive answer in the final reasoning thoughts rNr_{N} or when predefined limits on context length or interaction turns are reached. The core components are detailed below.
+Available Tools for Image Analysis. We equip Ophiuchus with three useful tools, including:
+• SAM2 (Ravi et al., 2024). We employ SAM2 as one of the segmentation tools due to its superior performance and efficient inference speed. Leveraging the bounding boxes provided by Ophiuchus, SAM2 can generate precise, fine-grained mask for the target object.
+• BiomedParse (Zhao et al., 2024), which takes an image and a text prompt as inputs. The text prompt specifies the object type for segmentation, then BiomedParse outputs a segmentation mask. Unlike SAM2, the text-driven BiomedParse enables complete delegation of region localization to the tool, whereas SAM2 still relies on the MLLM to produce bounding boxes (bboxes) as prompts. Although both support segmentation, BiomedParse complements rather than duplicates SAM2; providing an effective alternative when the MLLM cannot reliably generate bboxes (Appendix C.2).
+• An image zoom-in function, which accepts an image together with either bboxes or masks as input. With bboxes, the function returns zoom-in crops of the specified regions; with masks, it returns the corresponding zoom-in crops and additionally delineates the target object contours (making boundary morphology explicit in this way facilitates recognition of lesion-specific shape cues).
+Tool-Integrated Reasoning. At the nn-th reasoning step, Ophiuchus ℳ\mathcal{M} can autonomously decide, after textual CoT thoughts rnr_{n}, whether to directly produce an answer, or invoke a tool tnt_{n} for further image inspection. The tool’s outputs, such as masks or cropped images, are sequentially indexed to maintain order and appended to the ongoing trajectory, allowing the model to
+reason over all previous context. This reasoning process can be formulated as: (rn,tn)=ℳ⁡(Q,I,R<n)(r_{n},t_{n})=\mathcal{M}(Q,I,R_{<n}), where R<n={(ri,ti,oi)}i<nR_{<n}=\{(r_{i},t_{i},o_{i})\}_{i<n} denotes the reasoning history before step nn. Each tool invocation tit_{i} can target either the original input image or any previous observation along the trajectory via explicit indices. This design enables the model to learn dynamic tool composition across diverse tasks, coupling visual cues with textual reasoning to achieve more accurate perceptual decision-making.
+3.2 Training Framework
+Figure 2:
+Overview of the Ophiuchus. A versatile “think with images” framework that integrates zoom and segmentation tools, trained through cold-start SFT, self-reflection fine-tuning and ATRL.
+Our training procedure consists of three stages (Figure 2):
+(1) cold-start SFT to establish basic tool-invocation and visual-interaction capabilities.
+(2) self-reflection fine-tuning that fosters self-correction behaviors, enabling the model to reassess tool outputs and, when necessary, to revise its tool-invocation decisions.
+(3) ATRL. We train with RL and carefully designed fine-grained rewards to further incentivize reasoning, driving tool use from early exploration to efficient, accurate exploitation and orchestration via trial-and-error interactions across diverse tasks.
+Cold-Start Supervised Fine-Tuning.
+Prompting alone lacks the adaptability and robustness required for multimodal agents to reliably select and invoke appropriate tools for real-world medical tasks. Therefore, we initialize Ophiuchus’s ability to reason with tools via SFT on the cold-start dataset 𝒟cold\mathcal{D_{\text{cold}}}, which contains ground-truth reasoning and tool-call trajectories. The training objective is to minimize the average negative log-likelihood over all reasoning and tool-call tokens:
+ℒcold=𝔼(I,Q,A,R={(rn,tn,on)}n=1N)∼𝒟cold(−1T∑n=1Nlogp(rn,tn∣I,Q,R<n)).\mathcal{L}_{\text{cold}}=\mathbb{E}_{(I,Q,A,R=\{(r_{n},t_{n},o_{n})\}_{n=1}^{N})\sim\mathcal{D}_{\text{cold}}}\Big(-\frac{1}{T}\sum_{n=1}^{N}\log p\!\left(r_{n},t_{n}\mid I,Q,R_{<n}\right)\Big).
+(1)
+Here, T=∑n=1N(|rn|+|tn|)T=\sum_{n=1}^{N}\bigl(\lvert r_{n}\rvert+\lvert t_{n}\rvert\bigr) denotes the total number of tokens in reasoning steps and tool calls. AA is the GT answer. The objective is to teach the model to generate valid tool-use trajectories with diverse, robust step-by-step reasoning patterns.
+Self-Reflection Fine-Tuning. Moreover, considering the complexity of real-world medical tasks, errors can occur even when tools are invoked. It is therefore crucial for the model to exhibit reflective behavior over tool outputs.
+To this end, we introduce a novel SRS strategy that further strengthens the model’s self-correction capability. Specifically, we sample self-reflective cases from the model’s training dynamics. For challenging questions, when the agent moves from an incorrect answer at an early checkpoint to a correct answer at a later checkpoint, and its tool sequence differs between the two, we regard this as evidence of self-reflective strategy revision.
+Formally, we define a self-reflective reasoning process as a pair of trajectories (Rearly,Rlate)(R_{\text{early}},R_{\text{late}}) for the same input (I,Q)(I,Q) observed at different checkpoints, where the tool-invocation sequences differ and the answer correctness flips:
+∃(u,v):(tearlyu≠tlatev)∧Correct⁡(Rearly)=0∧Correct⁡(Rlate)=1,\exists\,(u,v):\;(t_{\text{early}}^{\,u}\neq t_{\text{late}}^{\,v})\;\wedge\;\operatorname{Correct}(R_{\text{early}})=0\;\wedge\;\operatorname{Correct}(R_{\text{late}})=1,
+(2)
+where uu and vv denote arbitrary steps in two different reasoning trajectories.
+After each SFT epoch, we record the model’s output trajectories and answers, then examine them to identify such cases.
+We then curate a special training subset 𝒟reflect\mathcal{D_{\text{reflect}}} of all identified cases.
+For each case in 𝒟reflect\mathcal{D_{\text{reflect}}}, we pair (Rearly,Rlate)(R_{\text{early}},R_{\text{late}}), reconcile and consolidate the trajectories, yielding a ground-truth reasoning trajectory. We further fine-tune Ophiuchus on 𝒟reflect\mathcal{D_{\text{reflect}}} using a training objective analogous to Eq. 1. This selective training strategy encourages the model to learn from high-quality reasoning paths that exhibit both reflective thinking and correctness which is crucial for subsequent RL optimization.
+Agentic Tool Reinforcement Learning.
+We further optimize Ophiuchus through RL with carefully designed rewards, enabling the agent to adaptively discover effective tool-use strategies and achieve compositional tool use, thereby moving beyond the constraints of mimicking the static trajectories observed during SFT. ATRL process comprises three key components:
+(1) Rollout Formulation. ATRL extends
+the formulation of traditional RL with text-only CoT by introducing tool-call tokens and observation tokens. The observation tokens come from external function calls rather than the model itself.
+According to the formulation in Section 3.1, given a user query QQ and an image II, the reasoning trajectory up to step kk is denoted as:
+Rk=(r1,t1,o1),(r2,t2,o2),…,(rk,tk,ok)R_{k}=(r_{1},t_{1},o_{1}),(r_{2},t_{2},o_{2}),...,(r_{k},t_{k},o_{k}). At each step k+1k+1, the model must generate the next reasoning thoughts rk+1r_{k+1} and select a tool tk+1t_{k+1} to formulate a parameterized invocation of the tool to make progress toward solving QQ. The model’s policy is defined as: (rk+1,tk+1)∼πθ(⋅∣I,Q,Rk)(r_{k+1},t_{k+1})\sim\pi_{\theta}\!\left(\cdot\mid I,Q,R_{k}\right).
+This rollout process continues to interleave until either an answer is generated or the maximum number of tool calls is reached. To prevent inefficient or circular behavior, we enable early termination: if a tool invocation duplicates a previously executed one, the rollout stops immediately. We instruct the model to mark its thoughts, tool calls, and final answers in the output using the special tokens <think>, <tool_call>, and <answer>. When the model output includes <tool_call>, we automatically parse
+the tool calls into individual invocations using the
+model-predicted parameters. The outputs from executions are then inserted into the <obs> field and
+appended to the ongoing trajectory. All observation tokens are considered as a whole, which does not contribute to the loss computation.
+The system and user prompt is provided in Appendix E.3.
+(2) Reward Design.
+Unlike prior works (Guo et al., 2025; Lai et al., 2025b; Su et al., 2025b) that rely on overly simplified, answer-based rewards, we introduce a novel rule-based reward, decomposed into fine-grained signals that deliver dense feedback across various tool-use tasks, steering the model toward effective reasoning.
+Formally, the final reward comprises three components: reasoning format adherence, final answer quality, and strategic tool usage.
+• The format reward 𝒮f​o​r​m​a​t\mathcal{S}_{format} evaluates the structural validity of RR by verifying that the model’s output includes all required special tokens in the prescribed order.
+• The final-answer reward 𝒮a​n​s\mathcal{S}_{ans}
+encompasses multiple task types, thereby providing the agent with diverse feedback. For close-ended questions, we simply check the exact match between the predicted and answers. For segmentation task, we compute the IoU between the predicted masks and GT masks and assign piecewise rewards based on predefined IoU thresholds.
+• The strategic tool-use reward 𝒮t​o​o​l\mathcal{S}_{tool} is defined as a conditional bonus, granted only when the model both produces a correct answer and invokes at least one external perception tool during its trajectory. This design encourages the model to employ tools meaningfully-when they directly contribute to successful task completion-rather than using them arbitrarily or redundantly.
+The final reward 𝒮\mathcal{S} is derived as: 𝒮=𝒮a​n​s+𝒮f​o​r​m​a​t+𝒮tool\mathcal{S}=\mathcal{S}_{ans}+\mathcal{S}_{format}+\mathcal{S}_{\mathrm{tool}}.
+Formal equations for each reward signal are provided in Appendix B.
+This diverse and fine-grained reward design better reflects the complexity of real-world tool use, guiding the model to generate outputs that are both syntactically valid and semantically faithful, which is crucial for final task success.
+(3) Optimization.
+Based on the rollout formulation and rewards defined above, we optimize the policy using GRPO (Guo et al., 2025) without the KL penalty term (Hu et al., 2025) on dataset 𝒟r​l\mathcal{D}_{rl}:
+ℒRL=𝔼(I,Q,A)∼𝒟rl{Ri}i=1G∼πθold(⋅∣I,Q)(−1G∑i=1G1Ti∑n=1Nimin(πθi,n𝒜i,clip(πθi,n, 1−ϵ, 1+ϵ)𝒜i)),\mathcal{L}_{\mathrm{RL}}=\mathbb{E}_{\begin{subarray}{c}(I,Q,A)\sim\mathcal{D}_{\mathrm{rl}}\\
+\{R_{i}\}_{i=1}^{G}\sim\pi_{\theta_{\mathrm{old}}}(\cdot\mid I,Q)\end{subarray}}\Big(-\frac{1}{G}\sum_{i=1}^{G}\frac{1}{T_{i}}\sum_{n=1}^{N_{i}}\min\!\big(\pi_{\theta_{i,n}}\mathcal{A}_{i},\;\operatorname{clip}(\pi_{\theta_{i,n}},\,1-\epsilon,\,1+\epsilon)\,\mathcal{A}_{i}\big)\Big),
+(3)
+πθi,n=πθ(ri,n,ti,n∣I,Q,Ri,<n)πθold(ri,n,ti,n∣I,Q,Ri,<n),𝒜i=𝒮i−mean⁡({𝒮j}j=1G)std⁡({𝒮j}j=1G),\pi_{\theta_{i,n}}=\frac{\pi_{\theta}\!\left(r_{i,n},t_{i,n}\mid I,Q,R_{i,<n}\right)}{\pi_{\theta_{\mathrm{old}}}\!\left(r_{i,n},t_{i,n}\mid I,Q,R_{i,<n}\right)},\qquad\mathcal{A}_{i}=\frac{\mathcal{S}_{i}-\mathrm{mean}\!\left(\{\mathcal{S}_{j}\}_{j=1}^{G}\right)}{\mathrm{std}\!\left(\{\mathcal{S}_{j}\}_{j=1}^{G}\right)},
+(4)
+Here, GG is the number of rollout reasoning paths; Ri={(ri,n,ti,n,oi,n)}n=1NiR_{i}=\{(r_{i,n},t_{i,n},o_{i,n})\}_{n=1}^{N_{i}} denotes the ii-th reasoning path; TiT_{i} is the total length of RiR_{i} excluding tool outputs; 𝒮i\mathcal{S}_{i} is the reward of RiR_{i}; and πθ\pi_{\theta} and πθold\pi_{\theta_{\mathrm{old}}} represent the current and old policy distributions, respectively. The normalized score 𝒜i\mathcal{A}_{i} reflects the relative quality of each reasoning path within the rollout group, enabling the model to distinguish between learnable and poor reasoning trajectories. Through ATRL training, the agent learns to utilize tools for key visual cues inspection, mimic expert-like efficient reasoning behaviors.
+3.3 Dataset Curation
+Data Collection and QA Generation.
+Our data collection follows three core principles: (1) diverse tasks and imaging distributions; (2) scenarios where tool use yields measurable accuracy gains; and (3) comprehensive fine-grained annotations.
+Consequently, we leverage datasets from BiomedParseData (Zhao et al., 2024), which comprises 3.43.4 million triples of image, segmentation mask, and semantic label, encompass 8282 major biomedical object types across 99 imaging modalities.
+We also include the Malenia dataset (Jiang et al., 2024), which provides 1,514 image-mask-report triplets with fine-grained descriptions of disease attributes across 12 lesion categories.
+To ensure that the tool invocations are genuinely necessary for resolving the vision-language queries,
+we prompt Gemini-2.5-pro (Comanici et al., 2025) to generate a QA pair conditioned on the image, mask, and
+the mask’s descriptions, yielding a fine-grained question that necessitates localizing the specified mask region. We further eliminate data that cannot be properly verified, such as questions with incorrect answers. The prompts for VQA generation and verification are provided in Appendix E.1.
+Reasoning Trajectory Generation and Data Selection.
+We leverage GPT-5 (OpenAI, 2025) to generate reasoning paths following our
+reasoning paradigm described in Section 3.1. During generation, whenever GPT-5 issues a tool call, we provide the corresponding GT for that invocation. The generated paths are subsequently filtered based on format checking and answer correctness.
+Our data selection strategy encompasses two key steps:
+(1) We select instances where GPT-5 produces incorrect answers in single-turn interactions but achieves correct results when using tool invocation for fine-grained region inspection, highlighting scenarios where tool use is most beneficial. (2) We also include a small subset of questions that GPT-5 answers correctly without tools, aiming at teaching the model
+to adaptively employ tools only when necessary.
+Through systematic curation, we obtain 6464k VQA samples spanning multiple task types and modalities. To ensure reliability, these samples are further cross-validated against human annotations. We split the data into 3030k for 𝒟c​o​l​d\mathcal{D}_{cold}, 3030k for 𝒟r​l\mathcal{D}_{rl}, and 44k for in-domain testing 𝒟t​e​s​t\mathcal{D}_{test}. Further details are provided in Appendix A.
+Table 1: Performance comparison on medical VQA benchmarks.
+Gray-shaded rows denote large-sized models. Bold and underlined indicate the best and second-best results, respectively.
+Improvement in the last row denotes the absolute gain of Ophiuchus over the Qwen2.5-VL-7B (w/o tool use).
+Avg. is the arithmetic mean over the seven Out-of-Domain zero-shot benchmarks.
+To ensure fairness, since Med-R1-2B is trained on part of the OmniMedVQA test set, its Avg is computed only over the remaining six benchmarks (excluding OmniMed).
+Methods
+Tool
+In-domain
+Out-of-domain
+Avg.
+𝒟t​e​s​t\mathcal{D}_{test}-VQA
+PathVQA
+SLAKE
+VQA-RAD
+OmniMed
+MMMU(H&M)
+MedXpertQA
+In-House-VQA
+Close-Source SOTA
+GPT-4.1
+✗
+36.4
+58.3
+71.6
+65.2
+75.6
+73.6
+40.8
+26.1
+58.7
+GPT-5
+✗
+37.3
+60.0
+73.2
+64.5
+75.4
+70.7
+40.4
+28.5
+59.0
+OpenAI-o3
+✓
+39.8
+67.5
+75.3
+66.0
+73.7
+74.5
+44.1
+30.7
+61.7
+Gemini 2.5 Pro
+✓
+40.2
+67.1
+72.7
+63.8
+76.9
+72.8
+46.6
+30.3
+61.5
+Open-Source SOTA
+InternVL3-8B
+✗
+34.9
+53.2
+70.4
+65.6
+72.2
+62.3
+23.8
+20.4
+52.6
+LLaVA-Next-13B
+✗
+21.4
+39.8
+57.1
+54.8
+58.0
+40.1
+19.6
+18.0
+41.1
+Qwen2.5-VL-32B
+✗
+36.5
+47.7
+70.1
+71.7
+69.5
+60.1
+26.8
+25.5
+53.1
+MLLMs can “Think with Images”
+DeepEyes-7B
+✓
+37.1
+52.9
+68.2
+65.9
+64.8
+57.8
+23.6
+20.9
+50.6
+Mini-o3-7B-v1
+✓
+37.7
+53.4
+67.8
+65.7
+65.1
+57.4
+24.3
+21.5
+50.7
+PixelReasoner-RL-v1-7B
+✓
+37.4
+52.6
+67.3
+66.0
+64.9
+58.0
+23.5
+21.2
+50.5
+Medical MLLMs
+LLaVA-Med-7B
+✗
+25.3
+44.6
+47.7
+52.5
+52.1
+38.8
+19.9
+19.3
+39.3
+HuatuoGPT-Vision-34B
+✗
+34.8
+50.7
+68.3
+61.7
+70.6
+60.1
+23.6
+20.8
+50.8
+Medical MLLMs with CoT Reasoning
+MedVLM-R1-2B
+✗
+25.8
+38.3
+54.3
+45.2
+68.3
+45.9
+21.7
+19.8
+41.9
+Med-R1-2B*
+✗
+17.5
+19.2
+52.1
+36.5
+–
+44.7
+22.9
+17.1
+32.1
+Lingshu-7B
+✗
+38.2
+68.4
+77.8
+66.4
+74.9
+57.8
+25.2
+23.8
+56.3
+Chiron-o1-8B
+✗
+38.6
+68.8
+77.4
+72.5
+76.2
+55.4
+24.3
+25.9
+57.2
+Multimodal Medical Agents
+MMedAgent-7B
+✓
+37.6
+59.4
+68.7
+64.0
+58.2
+44.1
+22.3
+20.1
+48.1
+AURA
+✓
+37.9
+59.8
+68.4
+64.5
+59.7
+49.3
+23.5
+21.8
+49.6
+SMR-Agents
+✓
+25.4
+38.2
+53.5
+46.9
+55.7
+40.1
+19.6
+19.4
+39.1
+MedAgent-Pro
+✓
+36.7
+58.5
+69.4
+63.3
+59.5
+52.9
+27.8
+23.7
+50.7
+MMedAgent-RL-7B
+✗
+36.0
+58.5
+67.9
+66.1
+60.3
+58.9
+22.6
+21.4
+50.8
+VILA-M3-40B
+✓
+39.5
+66.4
+71.4
+65.7
+55.1
+56.6
+23.0
+25.3
+51.9
+Qwen2.5-VL-7B
+✗
+33.6
+50.4
+66.5
+63.4
+64.7
+56.7
+23.5
+20.2
+49.3
+Ophiuchus-7B (ours)
+✓
+59.4(+25.8)
+74.3(+23.9)
+83.9(+17.4)
+73.6(+10.2)
+78.6(+13.9)
+76.0(+19.3)
+39.3(+15.8)
+50.4(+30.2)
+68.0(+18.7)
+4 Experiments
+4.1 Experiment Settings
+Evaluation Benchmark and Metrics.
+Beyond our in-domain-4k testing set, we also evaluate on several representative public benchmarks: (1) general medical VQA datasets—PathVQA (He et al., 2020), SLAKE (Liu et al., 2021), VQA-RAD (Lau et al., 2018), and OmniMedVQA (Hu et al., 2024); (2) more challenging medical-reasoning benchmarks-MMMU(H&M) (Yue et al., 2024) and MedXpertQA Zuo et al. (2025); and (3) a held-out in-house dataset collected from three medical centers, comprising 1k CT, MRI, and pathology images across 77 cancer types for out-of-domain testing. Benchmark details are provided in Appendix A. For evaluation metrics, we use answer accuracy for multiple-choice VQA benchmarks. For subsets in 𝒟t​e​s​t\mathcal{D}_{test}-4k and in-house-1k that require segmentation results as answers, we use the Dice Similarity Coefficient (DSC).
+Implementation details.
+We implement Ophiuchus based on Qwen2.5-VL-7B (Bai et al., 2025).
+The training is conducted on a cluster of 16 NVIDIA A100 GPUs. For the cold-start SFT stage, we optimize the model with a learning rate of 1×10−51\times 10^{-5} for 1010 epochs. The total batch size is 256256. We use the same settings as in the cold-start SFT and conduct self-reflection fine-tuning for 22 epochs. The subsequent RL optimization is implemented using the VERL (Sheng et al., 2025) framework, where we set the training batch size to 256256 and generate 88 candidate reasoning paths per question, up to a maximum of 6 times of tool calling. We use a constant learning rate of 1×10−61\times 10^{-6} and set the maximum context length to 3232K tokens. RL
+training runs for 1212 epochs. During inference, we expose external model tools (e.g., SAM2 and BiomedParse) as APIs using FastAPI (Ramírez & contributors, 2018–2025) for tool invocation acceleration.
+4.2 Main Results
+Medical VQA Performance. We conduct a comprehensive evaluation across eight benchmarks; results are summarized in Table 1.
+(1) Against general-purpose SOTA MLLMs-both closed-source (GPT-series (OpenAI, 2025), Gemini-2.5-Pro (Comanici et al., 2025)) and open-source (Qwen-series (Bai et al., 2025), LLaVA-Next-13B (Liu et al., 2024), InternVL3-8B (Zhu et al., 2025a))-Ophiuchus achieves substantially better performance. (2) Compared with SOTA MLLMs that also can “think with images” via zoom-in operations (DeepEyes-7B (Zheng et al., 2025), Mini-o3-7B-v1 (Lai et al., 2025a), and PixelReasoner (Su et al., 2025a)), our method achieves consistently superior performance across all datasets, underscoring the effectiveness of incorporating external segmentation models as tools. (3) Compared with SOTA medical-specific MLLMs (LLaVA-Med-7B (Li et al., 2023) and HuatuoGPT-Vision-34B (Chen et al., 2024a)) and medical reasoning MLLMs (e.g., MedVLM-R1-2B (Pan et al., 2025), Med-R1-2B (Lai et al., 2025b), Chiron-o1-8B (Sun et al., 2025a), and Lingshu-7B (Xu et al., 2025)), Ophiuchus achieves at least a 10.8%10.8\% average improvement, validating that tool-augmented reasoning enhances MLLMs’ ability to capture fine-grained information and leverage key visual evidence for medical question answering.
+(4) Relative to SOTA medical MLLM agents that also can invoke tools (MMedAgent-7B (Li et al., 2024), VILA-M3-40B (Nath et al., 2025)) or rely on multi-agent collaboration (MMedAgent-RL-7B Xia et al. (2025)), Ophiuchus outperforms competing agents by a substantial margin, further validating the effectiveness of our tool-augmented vision-language reasoning. Rather than merely calling tools to complete a task, we integrate tool use into step-by-step reasoning, enabling the model to compose multiple tools and reflect on tool outputs for better visual understanding.
+Segmentation Performance.
+We also evaluate segmentation performance to further validate Ophiuchus’s ability to capture fine-grained regional features. We test on In-domain-Seg and In-house-Seg, two subsets whose VQA items explicitly require pixel-level segmentation outputs. Results are shown in Figure 3. We compare Ophiuchus with (i) general-purpose MLLMs specialized for segmentation (Lisa (Lai et al., 2024), Lisa+⁣+++ (Yang et al., 2023)), (ii) medical MLLMs capable of reasoning-based segmentation (MedSeg-R (Huang et al., 2025), RCMed (Wang et al., 2025a)), and (iii) the medical MLLM agent that can invoke external segmentation models (MMedAgent-7B (Li et al., 2024)). On In-domain-Seg, Ophiuchus surpasses all baselines. Because existing MLLMs-and some foundation segmentation models (e.g., SAM2)-are trained on large public datasets, we further evaluate on a fully held-out In-house-Seg set to mitigate data-leakage concerns. Ophiuchus remains ahead on this set as well, outperforming prior models by at least 15.2%15.2\%. We make two key observations. (1) Models that leverage external segmentation models as tools outperform the vast majority of approaches that train the MLLM to perform segmentation independently. (2) Compared with other tool-enabled agents, Ophiuchus’s superior segmentation performance is not solely attributable to stronger tools; it arises from the ability to select among functionally similar tools and to reflect on their outputs. Given a query, Ophiuchus can choose different segmentation models, assess the results, and-if one model fails-switch to an alternative, capabilities that existing medical agents typically lack. Further analyses of the quantity and types of tools are provided in the Appendix C.2.
+Figure 3: Performance comparison on medical Segmentation benchmarks. Colors indicate datasets (In-domain-Seg / In-house-Seg). We also provide performance of task-specific SOTA BiomedParse for reference.
+Figure 4: Ablation on Reward Design. Results are shown separately for VQA and Segmentation.
+We also present a qualitative analysis of the diverse reasoning patterns that emerge in Ophiuchus, illustrating how the model integrates visual tools into its reasoning-analogous to expert visual cognition-and adapts their use to task demands. Cases are provided in the Appendix D.
+4.3 Ablation Studies
+Effectiveness of training strategies.
+To assess the impact of our training framework, we compare Ophiuchus with the following Qwen2.5-VL-7B-based variants: (1) a prompt-driven tool-invocation baseline; (2)ℳc​o​l​d\mathcal{M}_{cold}, trained only with cold-start SFT; (3) ℳc​o​l​d+r​e​f​l​e​c​t\mathcal{M}_{cold+reflect}, trained with cold-start SFT followed by self-reflection fine-tuning; (4) ℳr​l\mathcal{M}_{rl}, trained only with ATRL; and (5) ℳc​o​l​d+r​l\mathcal{M}_{cold+rl}. The results in Table 2 validate the effectiveness of our three-stage training strategy. Prompt-only method for tool invocation is neither adaptable nor robust and yields minimal gains, whereas progressively adding our proposed training stages produces substantial improvements over the base model, underscoring the necessity of each stage.
+To further demonstrate the effectiveness of self-reflection fine-tuning, we compare ℳc​o​l​d+r​e​f​l​e​c​t\mathcal{M}_{cold+reflect} (trained for 10+210+2 epochs) with a baseline model ℳcold−12\mathcal{M}_{\text{cold}-12}, which undergoes 12 epochs of standard SFT on the original
+𝒟cold\mathcal{D}_{\text{cold}} dataset. The results confirm that the subsequent improvements primarily stem from fine-tuning on the self-reflection data rather than merely increasing the number of SFT epochs.
+The RL stage contributes the largest boost, showing that RL’s exploration-exploitation dynamics and reward feedback are critical for learning context-aware tool-use policies and fostering genuine deep reasoning that captures the strategic flexibility required for optimal tool orchestration. Furthermore, when combined with cold-start SFT and self-reflection fine-tuning, RL’s advantages are maximized, further validating our motivation for developing a three-stage training framework to incentivize the model’s tool-augmented reasoning ability.
+To visualize how the model’s behavior evolves, we track mean tool-call count and response length over training in Figure 5. Ophiuchus shows an expand-compress pattern: both metrics rise early as the model explores tools and tests hypotheses seeded by cold-start SFT and self-reflection fine-tuning, then decline as RL consolidates experience, invokes only necessary tools, and stops once evidence suffices. The variant without self-reflection exhibits weaker early expansion, and the RL-only variant underuses tools throughout. Overall, the three-stage recipe first encourages broad tool-use exploration and then distills it into efficient, context-aware tool orchestration.
+Table 2: Impact of Training Stages. Checkmarks (✓) indicating which stages are used.
+Method
+Training Stages
+Benchmarks
+SFT
+Self-Reflection
+ATRL
+VQA-RAD
+SLAKE
+MMMU(H&M)
+MedXpertQA
+In-House-Seg
+Avg.
+prompt-driven ℳbase\mathcal{M}_{\text{base}}
+63.7
+67.6
+58.5
+23.7
+24.9
+47.7
+ℳcold\mathcal{M}_{\text{cold}}
+✓
+67.6(+3.9)
+76.7(+9.1)
+66.2(+7.7)
+30.3(+6.6)
+52.6(+27.7)
+58.7(+11.0)
+ℳcold−12\mathcal{M}_{\text{cold}-12}
+✓
+67.6(+3.9)
+76.8(+9.2)
+66.3(+7.8)
+30.3(+6.6)
+52.5(+27.6)
+58.8(+11.1)
+ℳcold+reflect\mathcal{M}_{\text{cold+reflect}}
+✓
+✓
+68.9(+5.2)
+78.0(+10.4)
+70.9(+12.4)
+32.0(+8.3)
+54.2(+29.3)
+60.8(+13.1)
+ℳrl\mathcal{M}_{\text{rl}}
+✓
+71.3(+7.6)
+79.5(+11.9)
+71.5(+13.0)
+34.5(+10.8)
+57.3(+32.4)
+62.8(+15.1)
+ℳcold+rl\mathcal{M}_{\text{cold+rl}}
+✓
+✓
+72.5(+8.8)
+81.3(+13.7)
+73.7(+15.2)
+37.1(+13.4)
+63.9(+39.0)
+65.7(+18.0)
+Ophiuchus
+✓
+✓
+✓
+73.6(+9.9)
+83.9(+16.3)
+76.0(+17.5)
+39.3(+15.6)
+67.5(+42.6)
+68.1(+20.4)
+Method
+𝒟t​e​s​t\mathcal{D}_{test}-VQA
+SLAKE
+Multi-Agent Pipeline
+(BioMedParse + QwenVL-2.5-7B)
+37.2
+68.9
+GT region crop + QwenVL-2.5-7B
+39.9
+70.8
+GT region crop + LLaVA-Med-7B
+33.8
+53.4
+Ophiuchus (ours)
+59.4
+83.9
+Table 3: Comparison with multi-agent systems.
+Figure 5: Training Dynamics.
+Importance of the strategic tool-use reward.
+Our strategic tool-use reward includes a conditional tool-invocation bonus granted only when the model answers correctly and employs tools. This mechanism incentivizes effective, purposeful tool use. We ablate the reward by (i) removing it entirely (w/o tool reward) and (ii) making it unconditional on accuracy. Results in Figure 4 show that omitting the tool reward causes a substantial performance drop, underscoring its importance. Moreover, the conditional reward yields the highest accuracy, outperforming the other settings. These findings indicate that rewarding tool use alone is insufficient; aligning rewards with successful outcomes is what truly drives intelligent and effective behavior in Ophiuchus.
+Is the performance gain merely due to tool invocation? To probe this question, we compare Ophiuchus with workflow-style, multi-agent variants. (1) BioMedParse + Qwen2.5-VL-7B: a pipeline that pre-segments target regions, enlarges them, and feeds the crops to Qwen2.5-VL-7B for analysis. (2) GT-crop baselines: Qwen2.5-VL-7B and LLaVA-Med-7B receive crops from ground-truth bounding boxes.
+The results are shown in Table 3.
+Ophiuchus substantially outperforms these variants. While pre-segmentation can improve spatial focus, the static, predefined workflow limits generalization and constrains the system to specific tasks. Thus, the gains are not merely a consequence of exposing fine-grained regions; they stem from Ophiuchus’s ability to integrate tool calls and visual details into its reasoning, yielding more accurate diagnostic decision-making. Crucially, this capability arises from our training framework, whereas prompting alone cannot achieve it.
+Impact of Changing Segmentation Tools on the Agent’s Performance.
+To investigate how sensitive Ophiuchus is to the inherent accuracy of its underlying segmentation tools (e.g., SAM2), we evaluate how sharply its performance changes when these tools are replaced with alternative ones. To this end, we conduct experiments in which SAM2—the default segmentation module in Ophiuchus—is replaced with SAM (Kirillov et al., 2023), MedSAM (Ma et al., 2024), SAM-Med2D (Ye et al., 2023), or MedSAM2 (Ma et al., 2025), respectively. Because these tools offer similar functionalities and support the same input parameter formats, Ophiuchus can use them in a zero-shot manner without requiring any additional training. The results are summarized in Table 4. Our comparisons show that replacing SAM 2 with different SAM-based segmentation tools results in only minor performance variations. This is due to Ophiuchus’s strong visual feature understanding and grounding capabilities: as long as the MLLM provides an accurate bounding box as the visual prompt, these SAM-based tools can generally produce reliable segmentation outputs. This observation further underscores the robustness of Ophiuchus. Moreover, more capable segmentation tools naturally produce better segmentation performance. Ophiuchus possesses sufficient tool-understanding to directly leverage upgraded segmentation tools as long as their functional descriptions and parameter specifications are provided, thereby eliminating the need for any retraining.
+Table 4: Ablation study of segmentation tool variants integrated into Ophiuchus. Default setting (SAM2) is highlighted.
+Method
+VQA-RAD
+SLAKE
+MMMU (H&M)
+MedXpertQA
+In-House-Seg
+Avg.
+Ophiuchus + MedSAM (Ma et al., 2024)
+72.9
+83.1
+75.4
+38.8
+66.5
+67.3
+Ophiuchus + MedSAM2 (Ma et al., 2025)
+73.6
+83.8
+75.9
+39.5
+67.3
+68.0
+Ophiuchus + SAM-Med2D (Ye et al., 2023)
+73.3
+83.6
+75.7
+38.9
+67.1
+67.7
+Ophiuchus + SAM (Kirillov et al., 2023)
+73.1
+83.3
+75.5
+38.6
+66.8
+67.5
+Ophiuchus + SAM2 (default)
+73.6
+83.9
+76.0
+39.3
+67.5
+68.1
+5 Conclusion
+In this paper, we propose Ophiuchus, a new MLLM with the ability of interleaved visual-language reasoning through invoking external tools for fine-grained visual perception and emulation of expert-like diagnostic behavior in medical image analysis. Unlike prior works, Ophiuchus offers several key advantages, including advanced tool orchestration, enhanced generalization, and multimodal CoT capabilities. Through careful empirical validation, we demonstrate that our three-stage training framework successfully cultivates sophisticated reasoning pattern. Extensive experiments across diverse medical benchmarks validate the effectiveness of our approach, showing particular strengths in fine-grained medical visual reasoning tasks. We hope Ophiuchus can serve as a foundational framework for advancing dynamic, tool-augmented visual reasoning, helping the community develop medical AI agents that can genuinely “think with images” with tools.
+Acknowledgments
+This research was supported by Zhejiang Provincial Natural Science Foundation of China under Grant No. LQ23H160038 to S.Z.
+References
+Achiam et al. (2023)
+Josh Achiam, Steven Adler, Sandhini Agarwal, Lama Ahmad, Ilge Akkaya, Florencia Leoni Aleman, Diogo Almeida, Janko Altenschmidt, Sam Altman, Shyamal Anadkat, et al.
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774, 2023.
+Bae et al. (2023)
+Seongsu Bae, Daeun Kyung, Jaehee Ryu, Eunbyeol Cho, Gyubok Lee, Sunjun Kweon, Jungwoo Oh, Lei Ji, Eric Chang, Tackeun Kim, et al.
+Ehrxqa: A multi-modal question answering dataset for electronic health records with chest x-ray images.
+Advances in Neural Information Processing Systems, 36:3867–3880, 2023.
+Bai et al. (2024)
+Fan Bai, Yuxin Du, Tiejun Huang, Max Q-H Meng, and Bo Zhao.
+M3d: Advancing 3d medical image analysis with multi-modal large language models.
+arXiv preprint arXiv:2404.00578, 2024.
+Bai et al. (2025)
+Shuai Bai, Keqin Chen, Xuejing Liu, Jialin Wang, Wenbin Ge, Sibo Song, Kai Dang, Peng Wang, Shijie Wang, Jun Tang, et al.
+Qwen2. 5-vl technical report.
+arXiv preprint arXiv:2502.13923, 2025.
+Bassi et al. (2025)
+Pedro RAS Bassi, Mehmet Can Yavuz, Kang Wang, Xiaoxi Chen, Wenxuan Li, Sergio Decherchi, Andrea Cavalli, Yang Yang, Alan Yuille, and Zongwei Zhou.
+Radgpt: Constructing 3d image-text tumor datasets.
+arXiv preprint arXiv:2501.04678, 2025.
+Chen et al. (2024a)
+Junying Chen, Chi Gui, Ruyi Ouyang, Anningzhe Gao, Shunian Chen, Guiming Hardy Chen, Xidong Wang, Ruifei Zhang, Zhenyang Cai, Ke Ji, et al.
+Huatuogpt-vision, towards injecting medical visual knowledge into multimodal llms at scale.
+arXiv preprint arXiv:2406.19280, 2024a.
+Chen et al. (2024b)
+Xupeng Chen, Zhixin Lai, Kangrui Ruan, Shichu Chen, Jiaxiang Liu, and Zuozhu Liu.
+R-llava: Improving med-vqa understanding through visual region of interest.
+arXiv preprint arXiv:2410.20327, 2024b.
+Chen et al. (2024c)
+Z Chen, M Varma, JB Delbrouck, M Paschali, L Blankemeier, D Van Veen, JMJ Valanarasu, A Youssef, J Paul Cohen, EP Reis, et al.
+Chexagent: Towards a foundation model for chest x-ray interpretation, arxiv, 2024.
+arXiv preprint arXiv:2401.12208, 2024c.
+Comanici et al. (2025)
+Gheorghe Comanici, Eric Bieber, Mike Schaekermann, Ice Pasupat, Noveen Sachdeva, Inderjit Dhillon, Marcel Blistein, Ori Ram, Dan Zhang, Evan Rosen, et al.
+Gemini 2.5: Pushing the frontier with advanced reasoning, multimodality, long context, and next generation agentic capabilities.
+arXiv preprint arXiv:2507.06261, 2025.
+Deng et al. (2025)
+Ziye Deng, Ruihan He, Jiaxiang Liu, Yuan Wang, Zijie Meng, Songtao Jiang, Yong Xie, and Zuozhu Liu.
+Med-glip: Advancing medical language-image pre-training with large-scale grounded dataset.
+arXiv preprint arXiv:2508.10528, 2025.
+Fan et al. (2025)
+Ziqing Fan, Cheng Liang, Chaoyi Wu, Ya Zhang, Yanfeng Wang, and Weidi Xie.
+Chestx-reasoner: Advancing radiology foundation models with reasoning through step-by-step verification.
+arXiv preprint arXiv:2504.20930, 2025.
+Fathi et al. (2025)
+Nima Fathi, Amar Kumar, and Tal Arbel.
+Aura: A multi-modal medical agent for understanding, reasoning and annotation.
+In International Workshop on Agentic AI for Medicine, pp. 105–114. Springer, 2025.
+Guo et al. (2025)
+Daya Guo, Dejian Yang, Haowei Zhang, Junxiao Song, Ruoyu Zhang, Runxin Xu, Qihao Zhu, Shirong Ma, Peiyi Wang, Xiao Bi, et al.
+Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning.
+arXiv preprint arXiv:2501.12948, 2025.
+He et al. (2020)
+Xuehai He, Yichen Zhang, Luntian Mou, Eric Xing, and Pengtao Xie.
+Pathvqa: 30000+ questions for medical visual question answering.
+arXiv preprint arXiv:2003.10286, 2020.
+Hu et al. (2025)
+Jingcheng Hu, Yinmin Zhang, Qi Han, Daxin Jiang, Xiangyu Zhang, and Heung-Yeung Shum.
+Open-reasoner-zero: An open source approach to scaling up reinforcement learning on the base model.
+arXiv preprint arXiv:2503.24290, 2025.
+Hu et al. (2024)
+Yutao Hu, Tianbin Li, Quanfeng Lu, Wenqi Shao, Junjun He, Yu Qiao, and Ping Luo.
+Omnimedvqa: A new large-scale comprehensive evaluation benchmark for medical lvlm.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 22170–22183, 2024.
+Huang et al. (2025)
+Yu Huang, Zelin Peng, Yichen Zhao, Piao Yang, Xiaokang Yang, and Wei Shen.
+Medseg-r: Reasoning segmentation in medical images with multimodal large language models.
+arXiv preprint arXiv:2506.10465, 2025.
+Jiang et al. (2024)
+Yankai Jiang, Wenhui Lei, Xiaofan Zhang, and Shaoting Zhang.
+Unleashing the potential of vision-language pre-training for 3d zero-shot lesion segmentation via mask-attribute alignment.
+arXiv preprint arXiv:2410.15744, 2024.
+Jin et al. (2025)
+Qiao Jin, Zhizheng Wang, Yifan Yang, Qingqing Zhu, Donald Wright, Thomas Huang, Nikhil Khandekar, Nicholas Wan, Xuguang Ai, W John Wilbur, et al.
+Agentmd: Empowering language agents for risk prediction with large-scale clinical tool learning.
+Nature Communications, 16(1):9377, 2025.
+Johnson et al. (2019)
+Alistair EW Johnson, Tom J Pollard, Seth J Berkowitz, Nathaniel R Greenbaum, Matthew P Lungren, Chih-ying Deng, Roger G Mark, and Steven Horng.
+Mimic-cxr, a de-identified publicly available database of chest radiographs with free-text reports.
+Scientific data, 6(1):317, 2019.
+Kirillov et al. (2023)
+Alexander Kirillov, Eric Mintun, Nikhila Ravi, Hanzi Mao, Chloe Rolland, Laura Gustafson, Tete Xiao, Spencer Whitehead, Alexander C Berg, Wan-Yen Lo, et al.
+Segment anything.
+In Proceedings of the IEEE/CVF international conference on computer vision, pp. 4015–4026, 2023.
+Lai et al. (2024)
+Xin Lai, Zhuotao Tian, Yukang Chen, Yanwei Li, Yuhui Yuan, Shu Liu, and Jiaya Jia.
+Lisa: Reasoning segmentation via large language model.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 9579–9589, 2024.
+Lai et al. (2025a)
+Xin Lai, Junyi Li, Wei Li, Tao Liu, Tianjian Li, and Hengshuang Zhao.
+Mini-o3: Scaling up reasoning patterns and interaction turns for visual search.
+arXiv preprint arXiv:2509.07969, 2025a.
+Lai et al. (2025b)
+Yuxiang Lai, Jike Zhong, Ming Li, Shitian Zhao, and Xiaofeng Yang.
+Med-r1: Reinforcement learning for generalizable medical reasoning in vision-language models.
+arXiv preprint arXiv:2503.13939, 2025b.
+Lau et al. (2018)
+Jason J Lau, Soumya Gayen, Asma Ben Abacha, and Dina Demner-Fushman.
+A dataset of clinically generated visual questions and answers about radiology images.
+Scientific data, 5(1):1–10, 2018.
+Li et al. (2024)
+Binxu Li, Tiankai Yan, Yuanting Pan, Jie Luo, Ruiyang Ji, Jiayuan Ding, Zhe Xu, Shilong Liu, Haoyu Dong, Zihao Lin, et al.
+Mmedagent: Learning to use medical tools with multi-modal agent.
+arXiv preprint arXiv:2407.02483, 2024.
+Li et al. (2023)
+Chunyuan Li, Cliff Wong, Sheng Zhang, Naoto Usuyama, Haotian Liu, Jianwei Yang, Tristan Naumann, Hoifung Poon, and Jianfeng Gao.
+Llava-med: Training a large language-and-vision assistant for biomedicine in one day.
+Advances in Neural Information Processing Systems, 36:28541–28564, 2023.
+Lin et al. (2025)
+Tianwei Lin, Wenqiao Zhang, Sijing Li, Yuqian Yuan, Binhe Yu, Haoyuan Li, Wanggui He, Hao Jiang, Mengze Li, Xiaohui Song, et al.
+Healthgpt: A medical large vision-language model for unifying comprehension and generation via heterogeneous knowledge adaptation.
+arXiv preprint arXiv:2502.09838, 2025.
+Liu et al. (2021)
+Bo Liu, Li-Ming Zhan, Li Xu, Lin Ma, Yan Yang, and Xiao-Ming Wu.
+Slake: A semantically-labeled knowledge-enhanced dataset for medical visual question answering.
+In 2021 IEEE 18th international symposium on biomedical imaging (ISBI), pp. 1650–1654. IEEE, 2021.
+Liu et al. (2025)
+Fenglin Liu, Jinge Wu, Hongjian Zhou, Xiao Gu, Soheila Molaei, Anshul Thakur, Lei Clifton, Honghan Wu, and David A Clifton.
+Riskagent: Autonomous medical ai copilot for generalist risk prediction.
+arXiv preprint arXiv:2503.03802, 2025.
+Liu et al. (2024)
+Haotian Liu, Chunyuan Li, Yuheng Li, Bo Li, Yuanhan Zhang, Sheng Shen, and Yong Jae Lee.
+Llavanext: Improved reasoning, ocr, and world knowledge, 2024.
+Liu & Song (2025)
+Xinyao Liu and Diping Song.
+Constructing ophthalmic mllm for positioning-diagnosis collaboration through clinical cognitive chain reasoning.
+arXiv preprint arXiv:2507.17539, 2025.
+Ma et al. (2024)
+Jun Ma, Yuting He, Feifei Li, Lin Han, Chenyu You, and Bo Wang.
+Segment anything in medical images.
+Nature Communications, 15(1):654, 2024.
+Ma et al. (2025)
+Jun Ma, Zongxin Yang, Sumin Kim, Bihui Chen, Mohammed Baharoon, Adibvafa Fallahpour, Reza Asakereh, Hongwei Lyu, and Bo Wang.
+Medsam2: Segment anything in 3d medical images and videos.
+arXiv preprint arXiv:2504.03600, 2025.
+Nath et al. (2025)
+Vishwesh Nath, Wenqi Li, Dong Yang, Andriy Myronenko, Mingxin Zheng, Yao Lu, Zhijian Liu, Hongxu Yin, Yee Man Law, Yucheng Tang, et al.
+Vila-m3: Enhancing vision-language models with medical expert knowledge.
+In Proceedings of the Computer Vision and Pattern Recognition Conference, pp. 14788–14798, 2025.
+OpenAI (2025)
+OpenAI.
+Gpt-5 chat.
+https://chat.openai.com, 2025.
+Accessed: 2025-09-17.
+Pan et al. (2025)
+Jiazhen Pan, Che Liu, Junde Wu, Fenglin Liu, Jiayuan Zhu, Hongwei Bran Li, Chen Chen, Cheng Ouyang, and Daniel Rueckert.
+Medvlm-r1: Incentivizing medical reasoning capability of vision-language models (vlms) via reinforcement learning.
+arXiv preprint arXiv:2502.19634, 2025.
+Ramírez & contributors (2018–2025)
+Sebastián Ramírez and FastAPI contributors.
+Fastapi: High-performance web framework for building apis with python.
+https://github.com/fastapi/fastapi, 2018–2025.
+Accessed: 2025-09-17.
+Ravi et al. (2024)
+Nikhila Ravi, Valentin Gabeur, Yuan-Ting Hu, Ronghang Hu, Chaitanya Ryali, Tengyu Ma, Haitham Khedr, Roman Rädle, Chloe Rolland, Laura Gustafson, et al.
+Sam 2: Segment anything in images and videos.
+arXiv preprint arXiv:2408.00714, 2024.
+Sheng et al. (2025)
+Guangming Sheng, Chi Zhang, Zilingfeng Ye, Xibin Wu, Wang Zhang, Ru Zhang, Yanghua Peng, Haibin Lin, and Chuan Wu.
+Hybridflow: A flexible and efficient rlhf framework.
+In Proceedings of the Twentieth European Conference on Computer Systems, pp. 1279–1297, 2025.
+Shi et al. (2024)
+Wenqi Shi, Ran Xu, Yuchen Zhuang, Yue Yu, Jieyu Zhang, Hang Wu, Yuanda Zhu, Joyce C Ho, Carl Yang, and May Dongmei Wang.
+Ehragent: Code empowers large language models for few-shot complex tabular reasoning on electronic health records.
+In Proceedings of the 2024 Conference on Empirical Methods in Natural Language Processing, pp. 22315–22339, 2024.
+Shui et al. (2025)
+Zhongyi Shui, Jianpeng Zhang, Weiwei Cao, Sinuo Wang, Ruizhe Guo, Le Lu, Lin Yang, Xianghua Ye, Tingbo Liang, Qi Zhang, et al.
+Large-scale and fine-grained vision-language pre-training for enhanced ct image understanding.
+arXiv preprint arXiv:2501.14548, 2025.
+Su et al. (2025a)
+Alex Su, Haozhe Wang, Weiming Ren, Fangzhen Lin, and Wenhu Chen.
+Pixel reasoner: Incentivizing pixel-space reasoning with curiosity-driven reinforcement learning.
+arXiv preprint arXiv:2505.15966, 2025a.
+Su et al. (2025b)
+Yanzhou Su, Tianbin Li, Jiyao Liu, Chenglong Ma, Junzhi Ning, Cheng Tang, Sibo Ju, Jin Ye, Pengcheng Chen, Ming Hu, et al.
+Gmai-vl-r1: Harnessing reinforcement learning for multimodal medical reasoning.
+arXiv preprint arXiv:2504.01886, 2025b.
+Sun et al. (2025a)
+Haoran Sun, Yankai Jiang, Wenjie Lou, Yujie Zhang, Wenjie Li, Lilong Wang, Mianxin Liu, Lei Liu, and Xiaosong Wang.
+Enhancing step-by-step and verifiable medical reasoning in mllms.
+arXiv preprint arXiv:2506.16962, 2025a.
+Sun et al. (2025b)
+Yue Sun, Limei Wang, Gang Li, Weili Lin, and Li Wang.
+A foundation model for enhancing magnetic resonance images and downstream segmentation, registration and diagnostic tasks.
+Nature Biomedical Engineering, 9(4):521–538, 2025b.
+Wang et al. (2026)
+Dujuan Wang, Tao Cheng, Sutong Wang, Youhua Frank Chen, and Yunqiang Yin.
+Smr-agents: Synergistic medical reasoning agents for zero-shot medical visual question answering with mllms.
+Information Processing & Management, 63(1):104297, 2026.
+Wang et al. (2025a)
+Haonan Wang, Jiaji Mao, Lehan Wang, Qixiang Zhang, Marawan Elbatel, Yi Qin, Huijun Hu, Baoxun Li, Wenhui Deng, Weifeng Qin, et al.
+Reinforced correlation between vision and language for precise medical ai assistant.
+arXiv preprint arXiv:2505.03380, 2025a.
+Wang et al. (2025b)
+Pengyu Wang, Shuchang Ye, Usman Naseem, and Jinman Kim.
+Mrgagents: A multi-agent framework for improved medical report generation with med-lvlms.
+arXiv preprint arXiv:2505.18530, 2025b.
+Wang et al. (2025c)
+Ziyue Wang, Junde Wu, Linghan Cai, Chang Han Low, Xihong Yang, Qiaxuan Li, and Yueming Jin.
+Medagent-pro: Towards evidence-based multi-modal medical diagnosis via reasoning agentic workflow.
+arXiv preprint arXiv:2503.18968, 2025c.
+Wei et al. (2022)
+Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, Fei Xia, Ed Chi, Quoc V Le, Denny Zhou, et al.
+Chain-of-thought prompting elicits reasoning in large language models.
+Advances in neural information processing systems, 35:24824–24837, 2022.
+Xia et al. (2025)
+Peng Xia, Jinglu Wang, Yibo Peng, Kaide Zeng, Xian Wu, Xiangru Tang, Hongtu Zhu, Yun Li, Shujie Liu, Yan Lu, et al.
+Mmedagent-rl: Optimizing multi-agent collaboration for multimodal medical reasoning.
+arXiv preprint arXiv:2506.00555, 2025.
+Xie et al. (2024)
+Yunfei Xie, Ce Zhou, Lang Gao, Juncheng Wu, Xianhang Li, Hong-Yu Zhou, Sheng Liu, Lei Xing, James Zou, Cihang Xie, et al.
+Medtrinity-25m: A large-scale multimodal dataset with multigranular annotations for medicine.
+arXiv preprint arXiv:2408.02900, 2024.
+Xu et al. (2025)
+Weiwen Xu, Hou Pong Chan, Long Li, Mahani Aljunied, Ruifeng Yuan, Jianyu Wang, Chenghao Xiao, Guizhen Chen, Chaoqun Liu, Zhaodonghui Li, et al.
+Lingshu: A generalist foundation model for unified multimodal medical understanding and reasoning.
+arXiv preprint arXiv:2506.07044, 2025.
+Yang et al. (2024)
+Lin Yang, Shawn Xu, Andrew Sellergren, Timo Kohlberger, Yuchen Zhou, Ira Ktena, Atilla Kiraly, Faruk Ahmed, Farhad Hormozdiari, Tiam Jaroensri, et al.
+Advancing multimodal medical capabilities of gemini.
+arXiv preprint arXiv:2405.03162, 2024.
+Yang et al. (2023)
+Senqiao Yang, Tianyuan Qu, Xin Lai, Zhuotao Tian, Bohao Peng, Shu Liu, and Jiaya Jia.
+Lisa++: An improved baseline for reasoning segmentation with large language model.
+arXiv preprint arXiv:2312.17240, 2023.
+Ye et al. (2023)
+Jin Ye, Junlong Cheng, Jianpin Chen, Zhongying Deng, Tianbin Li, Haoyu Wang, Yanzhou Su, Ziyan Huang, Jilong Chen, Lei Jiang, et al.
+Sa-med2d-20m dataset: Segment anything in 2d medical imaging with 20 million masks.
+arXiv preprint arXiv:2311.11969, 2023.
+Yue et al. (2024)
+Xiang Yue, Yuansheng Ni, Kai Zhang, Tianyu Zheng, Ruoqi Liu, Ge Zhang, Samuel Stevens, Dongfu Jiang, Weiming Ren, Yuxuan Sun, et al.
+Mmmu: A massive multi-discipline multimodal understanding and reasoning benchmark for expert agi.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition, pp. 9556–9567, 2024.
+Zhao et al. (2024)
+Theodore Zhao, Yu Gu, Jianwei Yang, Naoto Usuyama, Ho Hin Lee, Tristan Naumann, Jianfeng Gao, Angela Crabtree, Jacob Abel, Christine Moung-Wen, et al.
+Biomedparse: a biomedical foundation model for image parsing of everything everywhere all at once.
+arXiv preprint arXiv:2405.12971, 2024.
+Zheng et al. (2025)
+Ziwei Zheng, Michael Yang, Jack Hong, Chenxiao Zhao, Guohai Xu, Le Yang, Chao Shen, and Xing Yu.
+Deepeyes: Incentivizing" thinking with images" via reinforcement learning.
+arXiv preprint arXiv:2505.14362, 2025.
+Zhu et al. (2025a)
+Jinguo Zhu, Weiyun Wang, Zhe Chen, Zhaoyang Liu, Shenglong Ye, Lixin Gu, Hao Tian, Yuchen Duan, Weijie Su, Jie Shao, et al.
+Internvl3: Exploring advanced training and test-time recipes for open-source multimodal models.
+arXiv preprint arXiv:2504.10479, 2025a.
+Zhu et al. (2025b)
+Muzhi Zhu, Yuzhuo Tian, Hao Chen, Chunluan Zhou, Qingpei Guo, Yang Liu, Ming Yang, and Chunhua Shen.
+Segagent: Exploring pixel understanding capabilities in mllms by imitating human annotator trajectories.
+In Proceedings of the Computer Vision and Pattern Recognition Conference, pp. 3686–3696, 2025b.
+Zuo et al. (2025)
+Yuxin Zuo, Shang Qu, Yifei Li, Zhangren Chen, Xuekai Zhu, Ermo Hua, Kaiyan Zhang, Ning Ding, and Bowen Zhou.
+Medxpertqa: Benchmarking expert-level medical reasoning and understanding.
+arXiv preprint arXiv:2501.18362, 2025.
+Appendix Contents
+Appendix A Dataset Details
+A.1 Details of our Curated Datasets
+Our data collection follows three core principles: (1) Diverse Tasks and Imaging Distributions. We incorporate varied data to strengthen model generalization. (2) Tool Effectiveness. We prioritize scenarios in which tool use yields measurable accuracy gains. (3) Comprehensive Fine-Grained Annotations. We select datasets that include fine-grained region masks and corresponding descriptions, providing the supervision needed to improve the model’s visual reasoning. Consequently, we leverage datasets from BiomedParseData (Zhao et al., 2024), which comprises 3.43.4 million triples of image, segmentation mask, and semantic label, encompass 8282 major biomedical object types across 99 imaging modalities.
+We also include the Malenia dataset (Jiang et al., 2024), which provides 1,514 image-mask-report triplets across 12 lesion categories with fine-grained descriptions of disease attributes including location, lesion shape, density, density variations, and surface characteristics. These two datasets provide rich fine-grained region annotations and detailed textual descriptions. This abundance of information enables us to construct precise VQA samples and reasoning trajectories.
+Based on these two datasets, we synthesize queries that specifically require the localization of fine-grained visual cues. Concretely, we prompt Gemini-2.5-pro (Comanici et al., 2025) to generate a QA pair conditioned on the image, mask, and the mask’s descriptions, yielding a fine-grained question that necessitates localizing the specified mask region. We further eliminate data that cannot be properly verified, such as questions with incorrect answers. The prompts for VQA generation and verification are provided in Figure 17 and Figure 18. As described in Section 3.3, we then
+leverage GPT-5 (OpenAI, 2025) to generate reasoning paths following our proposed tool-augmented reasoning paradigm. The generated paths are subsequently filtered based on format checking and answer correctness.
+The prompt template for constructing reliable agentic reasoning trajectories and the prompt template for trajectory verification are provide in Figure 19 and Figure 20.
+Figure 6: Distribution of modalities in our proposed dataset.
+Figure 7: Distribution of modalities and disease types in the in-house dataset.
+Our data selection strategy encompasses two key steps:(1) We select instances where GPT-5 produces incorrect answers in single-turn interactions but achieves correct results when using tool invocation for fine-grained region inspection, highlighting scenarios where tool use is most beneficial. (2) We also include a small subset of questions that GPT-5 answers correctly without tools, aiming at teaching the model when to rely on its internal capabilities instead of always invoking external tools. Through systematic curation, we obtain 6464k VQA samples spanning multiple task types and modalities. To ensure reliability, these samples are further cross-validated against human annotations. Our dataset encompasses a highly diverse set of question types, including: multi-organ and multi-disease recognition and localization; determination of the presence of abnormal lesions; classification and counting of lesion categories; assessment of lesion characteristics, morphology, and intensity variations; as well as organ and lesion segmentation—challenging tasks that more closely reflect real-world clinical diagnosis. Figure 6 presents a bar plot of the number of VQA items for each modality in our dataset. The dataset comprises nine medical imaging modalities: histopathology (9%9\%), CT (28%28\%), MRI (21%21\%), ultrasound (10%10\%), X-ray (14%14\%), fundus photography (6%6\%), dermoscopy (4%4\%), endoscopy (5%5\%), and optical coherence tomography (OCT; 3%3\%).
+For each modality, we split the data in fixed proportions: 3030k samples for 𝒟c​o​l​d\mathcal{D}_{cold} used in cold-start supervised fine-tuning, 3030k samples for 𝒟r​l\mathcal{D}_{rl} used in reinforcement learning training, and 44k for in-domain testing 𝒟t​e​s​t\mathcal{D}_{test}. Within 𝒟c​o​l​d\mathcal{D}_{cold} (used for cold-start supervised fine-tuning), we apply the self-reflection sampling strategy introduced in Section 3.2 to select cases exhibiting self-correction behaviors. This yields a dataset 𝒟r​e​f​l​e​c​t\mathcal{D}_{reflect} for self-reflection fine-tuning comprising 33k VQA instances.
+A.2 Details of the In-House Testset
+For testing, in addition to our in-domain 4k testset 𝒟test\mathcal{D}_{\text{test}}, we use a completely held-out in-house dataset comprising 1k CT, MRI, and histopathology images across 77 cancer types for out-of-domain evaluation. In this held-out set, CT images include 100 liver tumor cases, 100 gallbladder tumor cases, 100 pancreatic cancer cases, and 100 kidney tumor cases. MRI images include 100 colon tumor cases and 100 brain cancer cases. Histopathology images include 400 breast cancer cases. Figure 7 depicts the data distribution of the in-house dataset. For each case, human annotators construct a VQA pair along with a corresponding reasoning trajectory. To evaluate our method on both VQA and segmentation tasks, we explicitly require the model to output segmentation results for a subset of questions, rather than using segmentation solely as an intermediate step for reasoning. This further partitions the test set into VQA and segmentation subsets. Table 5 reports the exact counts of VQA and segmentation questions in both the in-domain 𝒟test\mathcal{D}_{\text{test}} and the in-house test set.
+Table 5: Numbers of VQA samples and segmentation samples in testing sets.
+VQA tasks
+Segmentation
+𝒟test\mathcal{D}_{\text{test}}-VQA
+In-House-VQA
+𝒟test\mathcal{D}_{\text{test}}-Seg
+In-House-Seg
+3140
+653
+860
+347
+A.3 Introduction of Public Benchmarks
+We also conduct experiments on 66 representative datasets. PathVQA He et al. (2020), SLAKE Liu et al. (2021), and VQA-RAD Lau et al. (2018) are widely used benchmarks in medical VQA research. OmniMedVQA Hu et al. (2024) constructs multiple medical classification datasets into QA form, focusing on image classification tasks. For higher-level reasoning, MMMU-Med Yue et al. (2024) and MedXpertQA Zuo et al. (2025) offer more challenging QA scenarios. MMMU-Med is a medical subset extracted from the multimodal reasoning benchmark MMMU Yue et al. (2024). MedXpertQA presents a more difficult setting, simulating real clinical licensing exams to assess whether models can perform medical reasoning and decision-making at a near-expert level.
+A.4 Filtering and Verification Pipeline for QA Pairs and Reasoning Traces
+Regarding QA generation, we provide Gemini-2.5-Pro with the original image, the ground-truth mask, and the corresponding class label, and explicitly instruct it only to convert the existing mask and label into a QA format, without introducing any additional information.
+After QA generation, we perform a second layer of strict verification using GPT-5, which evaluates each QA item along the following five dimensions:
+1.
+Schema & Format
+•
+JSON format must be valid and parseable.
+•
+Required keys Question, Options, and Answer must be present.
+•
+Options must contain four or five choices labeled strictly A–D (and optionally E).
+2.
+Independence & Wording
+•
+The question must be self-contained and avoid referential expressions.
+•
+Wording must use professional, precise clinical terminology with no vague or colloquial phrasing.
+3.
+Grounding to the Target Region
+•
+The question must be answerable from the image with focused attention on the segmented target region (guided by the bounding box and mask).
+•
+High semantic correlation with the masked area is required; content must pertain to structures or findings within or immediately adjacent to the target region.
+•
+No hallucinated information is allowed—only content derivable from the image, mask, and mask descriptions is permitted (no modality, demographic, or history hallucinations unless explicitly provided).
+4.
+Options Quality
+•
+Options must be mutually exclusive, non-overlapping, and clinically plausible.
+•
+No duplicate or near-duplicate options.
+5.
+Answer Correctness
+•
+GPT-5 re-evaluates the image with the bounding box/mask and mask descriptions to determine the true correct answer.
+•
+It verifies that the provided Answer corresponds to the correct option.
+The full verification prompt used by GPT-5 for this VQA quality check is provided in Figure 18.
+Regarding the generated reasoning traces, we also apply a rigorous verification procedure. Specifically, we use GPT-o3 to examine each trace according to the following evaluation rules:
+•
+Format: The trace must interleave <think> →\rightarrow <tool_call> →\rightarrow <obs> steps (repeated as needed) and conclude with Action: Answer and an <answer> block.
+•
+Tool usage: Only the allowed tools (image_zoom_in_tool, SAM2, BioMedParse) may be invoked, and all tool calls must contain valid JSON arguments.
+•
+Tool choice rationale: Each <tool_call> must be explicitly justified by the immediately preceding <think> step (i.e., why this tool is selected and why these arguments are appropriate).
+•
+Observation integration: Each <obs> must be meaningfully incorporated into the subsequent <think>; the model should not ignore or contradict the tool outputs.
+•
+Clinical correctness: The reasoning must be consistent with the image/ROI/mask and the mask description, with no hallucinated findings or unsupported clinical claims.
+•
+Final answer: The content of <answer> must exactly match the provided ground-truth answer.
+All tool calls in the reasoning traces are also executed in the actual environment, and the resulting outputs are used to verify their consistency, for example, checking whether the mask covers the correct region. Any hallucinated content that conflicts with the underlying structured annotations is removed from the dataset. Through this ground-truth–guided trajectory construction and stepwise trajectory validation, we ensure that all retained data are of consistently high quality. The full verification prompt used by GPT-o3 for the reasoning trace quality check is provided in Figure 20.
+After all the above checks, all QA data and reasoning trajectories are further cross-verified by human annotators.
+Appendix B Formula Definition of Reward Signals
+We adopt a diverse set of reward designs to provide rich and fine-grained feedback signals. The specific definitions of each reward are detailed as follows.
+The reasoning-format reward.
+The reasoning-format reward 𝒮f​o​r​m​a​t\mathcal{S}_{format} evaluates the structural validity of RR by verifying that the model’s output includes all required special tokens in the prescribed order. Specifically, the model should enclose its chain-of-thought between <think> and <think> tags, place the tool-call choices and parametrers between <tool_call> and <tool_call> tags, and place the final answer between <answer> and <answer> tags. Outputs that adhere to this structure receive a positive reward.
+𝒮format={1,if all required fields appear and are in the correct order,0,otherwise.\mathcal{S}_{\mathrm{format}}=\begin{cases}1,&\text{if all required fields appear and are in the correct order},\\[4.0pt]
+0,&\text{otherwise}.\end{cases}
+(5)
+The final-answer reward.
+The final-answer reward 𝒮a​n​s\mathcal{S}_{ans} encompasses multiple task types, thereby providing the agent with diverse feedback. For multiple-choice questions, we simply check the exact match between the predicted and answers:
+Sans​(A,A^)=𝕀⁡(A=A^),for multiple-choice questions,S_{\mathrm{ans}}(A,\hat{A})=\mathbb{I}\!\left(A=\hat{A}\right),\text{for multiple-choice questions},
+(6)
+AA denote the ground-truth answer and A^\hat{A} is the predicted answer obtained by rule-based parsing of the model’s final output.
+The indicator 𝕀\mathbb{I} is defined to be 11 if A=A^A=\hat{A} and 00 otherwise.
+For segmentation tasks, in contrast to earlier reward designs, we use SAM2 or BiomedParse as external reward providers. Given either a target location (bounding box) or a text prompt specifying the object category predicted by the MLLM, we query SAM2 or BiomedParse to obtain a segmentation mask. We then compute the intersection-over-union (IoU) between this mask and the ground-truth mask and assign piecewise rewards as follows:
+reward={3,IoU>0.80,2,0.70<IoU≤0.80,1,0.50<IoU≤0.70,0,otherwise.\mathrm{reward}=\begin{cases}3,&\mathrm{IoU}>0.80,\\
+2,&0.70<\mathrm{IoU}\leq 0.80,\\
+1,&0.50<\mathrm{IoU}\leq 0.70,\\
+0,&\text{otherwise}.\end{cases}
+(7)
+This segmentation reward supplies strong positive feedback only when the predicted region closely matches the ground truth, while at lower IoU levels it provides guidance that encourages gradual improvement.
+The strategic tool-use reward. The strategic tool-use reward 𝒮t​o​o​l\mathcal{S}_{tool} is defined as a conditional bonus, granted only when the model both produces a correct answer and invokes at least one external perception tool during its trajectory. This design encourages the model to employ tools meaningfully-when they directly contribute to successful task completion-rather than using them arbitrarily or redundantly.
+𝒮t​o​o​l=𝕀⁡(𝒮a​n​s>0)⋅Bbonus,\mathcal{S}_{tool}=\mathbb{I}\big(\mathcal{S}_{ans}>0\big)\cdot B_{\mathrm{bonus}},
+(8)
+where 𝕀⁡(𝒮a​n​s>0)\mathbb{I}\big(\mathcal{S}_{ans}>0\big) is the indicator function that equals 11 only when 𝒮a​n​s>0\mathcal{S}_{ans}>0, and BbonusB_{\mathrm{bonus}} represents the tool-invocation bonus, fixed at 22.
+Appendix C Additional Evaluation Results
+C.1 The accuracy rate of tool invocation
+Table 6 measures reliability by jointly checking format adherence and correct tool invocation. The prompt-driven baseline is unreliable, averaging 25.1% across VQA and segmentation. Ophiuchus is near ceiling on all settings with a 97.9% average, reflecting consistently precise tool-use behavior on both in-domain and in-house data. The average absolute gain is about 73%. These results show that the model reliably and proactively invokes tools to solve problems. This further corroborates the importance of our carefully designed multi-regime training for eliciting robust tool-calling capabilities—intelligent behaviors that mere prompting of a base model cannot achieve.
+Table 6: Accuracy of Tool Use.
+Values are percentages. Accuracy is computed by checking whether the model adheres to the required output format and correctly invokes the specified tools. Avg. is the arithmetic mean across the four columns.
+Method
+VQA tasks
+Segmentation
+Avg.
+𝒟test\mathcal{D}_{\text{test}}-VQA
+In-House-VQA
+𝒟test\mathcal{D}_{\text{test}}-Seg
+In-House-Seg
+prompt-driven ℳbase\mathcal{M}_{\text{base}}
+22.8
+23.5
+27.9
+26.2
+25.1
+Ophiuchus
+97.2
+97.7
+98.4
+98.1
+97.9
+C.2 Ablation on Tool Quantity and Type
+Table 7: Ablation on Tool Quantity and Type.
+Tools are grouped into Seen (seen during training) and Unseen (held out).
+A checkmark (✓) indicates a used tool.
+Tools # denotes the total number of tools actually used in this setting (including unseen MedSAM).
+Avg. is the mean over available metrics per row (if Segmentation result is “–”, meaning no segmentation tool is used and the model itself has no segmentation capability, average over the 4 VQA metrics).
+Method
+Tools #
+Tools (used in this setting)
+Benchmarks
+Seen
+Unseen
+VQA tasks
+Segmentation
+Avg.
+Zoom-in
+SAM2
+BioMed
+Parse
+MedSAM
+VQA-RAD
+SLAKE
+MMMU
+(H&M)
+MedXpertQA
+In-House-
+Seg
+DeepEyes-7B
+1
+✓
+65.9
+68.2
+57.8
+23.6
+–
+53.9
+Mini-o3-7B-v1
+1
+✓
+65.7
+67.8
+57.4
+24.3
+–
+53.8
+PixelReasoner-RL-v1-7B
+1
+✓
+66.0
+67.3
+58.0
+23.5
+–
+53.7
+MMedAgent-MedSAM
+1
+✓
+64.0
+68.7
+44.1
+22.3
+52.3
+50.3
+Ophiuchus
+1
+✓
+68.0
+72.5
+60.5
+29.3
+–
+57.6
+1
+✓
+69.5
+78.2
+71.4
+31.0
+63.9
+62.8
+1
+✓
+70.5
+78.4
+71.6
+31.2
+64.1
+63.2
+1
+✓
+71.6
+79.8
+73.5
+33.7
+64.5
+64.6
+2
+✓
+✓
+71.9
+80.4
+73.8
+34.4
+67.0
+65.5
+2
+✓
+✓
+72.4
+81.9
+74.1
+37.0
+64.8
+66.0
+2
+✓
+✓
+72.8
+82.7
+75.0
+38.4
+65.0
+66.8
+Ophiuchus (all tools)
+3
+✓
+✓
+✓
+73.6
+83.9
+76.0
+39.3
+67.5
+68.1
+This section studies how the quantity and type of tools affect performance. Results are shown in Table 7.
+Zoom-in-only Ophiuchus remain strong.
+For a fair comparison with DeepEyes, Mini-o3, and PixelReasoner, we enable only the zoom-in tool in Ophiuchus. The zoom-in-only Ophiuchus reaches a 57.6 average, outperforming the zoom-in-only baselines that cluster near 53.8. It also leads on VQA-RAD with 68.0 compared with 65.7-66.0 for prior work, and maintains advantages on SLAKE and MMMU(H&M). This indicates that our training induces a deeply tool-integrated reasoning capability even when only local magnification is available.
+Training-free generalization to unseen tools.
+When provided only with the unseen tool MedSAM, Ophiuchus achieves an average score of 62.8, which is substantially higher than the pipeline-style MMedAgent that also relies on MedSAM (50.3). The advantage holds consistently across VQA-RAD, SLAKE, MedXpertQA, and In-House-Seg. For instance, Ophiuchus reaches 69.5 compared with 64.0 on VQA-RAD and 63.9 compared with 52.3 on In-House-Seg. This demonstrates that Ophiuchus can recognize and exploit a new tool in a training-free manner, showing that its tool use is not restricted to the three tools introduced during development.
+Tool scaling and complementarity drive consistent gains.
+Performance improves steadily as the model gains access to more tools, reflecting both a scaling effect and meaningful complementarity. Among single-tool settings, BiomedParse achieves the strongest average at 64.6, slightly ahead of SAM2 at 63.2, and both provide clear gains over zoom-in alone. When combined, the two segmentation tools reach an average of 65.5 and further raise In-House-Seg to 67.0, suggesting improved robustness through their complementary strength. Pairing zoom-in with segmentation tools also strengthens performance, with zoom-in plus SAM2 averaging 66.0 and zoom-in plus BiomedParse averaging 66.8. On MedXpertQA, the increase from 31.2 with SAM2 alone to 38.4 with zoom-in plus BiomedParse illustrates how local inspection and text-driven segmentation reinforce one another in complex reasoning. Equipping the agent with all three tools yields the best overall performance, averaging 68.1 and delivering improvements across both VQA and segmentation. These results demonstrate that broader tool access systematically scales performance, while diverse functionalities interact synergistically to expand the available evidence for reasoning.
+Adaptive decision-making across tools is essential.
+Beyond the benefits of scale and diversity, the results also suggest that performance gains arise from the agent’s ability to adaptively decide when and how to use each tool. The consistent improvements across different combinations indicate that the model does not rely on a single dominant utility, but instead learns to coordinate multiple perceptual pathways depending on task demands. This highlights that future progress will hinge not only on expanding tool libraries but also on strengthening adaptive orchestration strategies that allow the agent to dynamically align tools with the underlying reasoning process.
+C.3 Do the Tool Performances Constitute an Upper Limit for Ophiuchus?
+Table 8 presents a comparison between Ophiuchus and the standalone performance of the segmentation tools it relies on. In addition to reporting the performance of each individual tool, we also include the results of model ensembles constructed from these tools. Because SAM 2 cannot directly process text queries, we provide it with GT bounding boxes and report its segmentation results accordingly. Notably, Ophiuchus surpasses both tools themselves, showing that the performance of these segmentation tools does not constitute a hard upper bound for our method. Through end-to-end training and optimization, Ophiuchus enhances the MLLM’s self-reflection and decision-making abilities: it can detect when the segmentation output from one tool is unreliable and switch to another tool (see Figure 12). Moreover, Ophiuchus can compose multiple tools—such as combining the zoom-in tool with SAM 2—to further improve segmentation performance (see Figure 14). These experiments further underscore our contribution: by explicitly integrating tool usage into the model’s own chain of thought, we strengthen the MLLM’s visual perception, decision-making, and reasoning capabilities, enabling the emergence of higher-level abilities such as self-reflection and tool composition—capabilities absent in existing “think with images” approaches.
+Table 8: Segmentation performance of tools.
+Method
+In-Domain-Seg
+In-House-Seg
+SAM 2
+83.9
+65.8
+BioMedParse
+84.8
+65.1
+SAM 2 + BioMedParse (ensemble)
+85.3
+66.2
+Ophiuchus-7B (ours)
+85.9
+67.5
+C.4 Comparison Using the Same External Tools and Training Data
+We provide in the Table 9 a comparable setting in which all LLMs and agents have access to the same external tools and are evaluated under the same training data conditions. Specifically, for close-source baselines, since these models cannot be further trained, we expose to them the full interfaces of all tools used in our system (zoom-in, SAM 2, and BioMedParse). We also explicitly instruct them in the prompt that they may invoke these tools for analysis. In addition, our evaluation code feeds the tool outputs back to these models for subsequent reasoning. For open-source baselines and agents, we not only provide unrestricted access to all tools but also fine-tune them using the complete three-stage training data we constructed with Gemini-2.5-Pro and GPT-5. This enables a fully equitable comparison. Even when evaluated with the same external tools and further fine-tuned on the same datasets, existing baseline methods still fall significantly short of our agent. This confirms that the performance gains of our model do not simply arise from using external tools or training data constructed by external models (Gemini-2.5-Pro and GPT-5). Instead, the improvement primarily comes from our proposed pixel-level visual reasoning paradigm, which explicitly integrates tool invocation and visual evidence into the model’s chain-of-thought. This enables the model to learn when to use a tool and how to compose multiple tools for fine-grained visual analysis.
+Importantly, this capability is far from a trivial form of tool use. During fine-tuning of existing baselines, we observed that these models generally lack sufficient understanding of complex vision-based tools. Because tool usage introduces external tokens and additional visual features, current methods struggle to interpret such information, failing to determine the appropriate timing for tool invocation and to effectively utilize the returned visual evidence. As a result, their performance may even degrade on certain test sets. This issue is especially pronounced in smaller-parameter models with weaker instruction-following abilities. Our proposed “think with images and tools” framework is specifically designed to strengthen an MLLM’s comprehension of tools and visual feedback, thereby enabling effective tool reasoning and robust pixel-level visual understanding.
+Table 9: Comparison across 8 VQA benchmarks using the same external tools configuration.
+Methods (same tools)
+Dt​e​s​tD_{test}-VQA
+PathVQA
+SLAKE
+VQA-RAD
+OmniMed
+MMMU (H&M)
+MedXpertQA
+In-House-VQA
+Avg
+Close-Source SOTA
+GPT-4.1
+36.9
+58.9
+72.4
+65.5
+75.4
+73.1
+41.3
+25.8
+58.6
+GPT-5
+38.5
+61.2
+73.9
+64.8
+75.0
+70.3
+41.0
+27.9
+59.9
+OpenAI-o3
+41.4
+67.9
+77.5
+66.2
+73.8
+74.1
+44.6
+30.9
+62.2
+Gemini 2.5 Pro
+41.9
+68.2
+73.6
+64.2
+77.2
+72.3
+46.9
+30.5
+61.8
+Open-Source SOTA
+InternVL3-8B
+39.7
+54.1
+71.0
+66.4
+72.5
+62.7
+24.0
+21.1
+49.0
+LLaVA-Next-13B
+23.5
+40.3
+57.9
+55.2
+58.4
+39.2
+19.4
+18.2
+41.4
+Qwen2.5-VL-32B
+38.7
+48.9
+70.8
+71.9
+69.8
+61.2
+26.9
+26.1
+53.7
+MLLMs can “Think with Images”
+DeepEyes-7B
+40.3
+53.4
+68.7
+66.3
+65.4
+58.2
+23.9
+21.3
+50.3
+Mini-o3-7B-v1
+40.7
+53.8
+68.6
+66.1
+65.9
+57.7
+24.4
+22.1
+50.3
+PixelReasoner-RL-v1-7B
+40.9
+54.2
+68.4
+66.5
+65.4
+58.4
+23.8
+22.0
+50.4
+Medical MLLMs
+LLaVA-Med-7B
+27.5
+45.0
+47.9
+52.7
+52.3
+38.5
+19.4
+19.2
+39.3
+HuatuoGPT-Vision-34B
+37.9
+51.3
+68.5
+62.0
+70.9
+59.5
+24.2
+21.7
+51.5
+Medical MLLMs with CoT Reasoning
+MedVLM-R1-2B
+27.7
+38.5
+54.1
+45.0
+68.4
+45.2
+21.4
+19.5
+41.7
+Med-R1-2B*
+18.3
+19.6
+52.3
+36.4
+–
+44.5
+22.6
+16.3
+–
+Lingshu-7B
+41.1
+69.8
+78.5
+66.9
+75.6
+58.4
+26.5
+26.3
+57.4
+Chiron-o1-8B
+41.3
+70.3
+78.2
+72.8
+77.0
+56.7
+25.9
+28.4
+58.2
+Multimodal Medical Agents
+MMedAgent-7B
+40.6
+61.5
+69.5
+64.8
+58.9
+45.0
+23.3
+20.8
+49.4
+MMedAgent-RL-7B
+39.5
+60.4
+68.1
+66.3
+61.4
+59.9
+23.5
+23.9
+50.6
+VILA-M3-40B
+41.2
+68.7
+73.9
+67.7
+57.5
+57.6
+24.1
+28.3
+50.0
+Qwen2.5-VL-7B
+36.2
+53.1
+67.7
+64.5
+65.3
+57.8
+24.7
+20.4
+47.0
+Ophiuchus-7B (Ours)
+59.4
+74.3
+83.9
+73.6
+78.6
+76.0
+39.3
+50.4
+68.0
+C.5 Analysis of Over-Calling of Tools.
+We also include a small subset of questions (3K) that GPT-5 can correctly answer without tools during training, with the goal of teaching the model to invoke tools only when necessary. As a result, our agent directly answers questions that it considers sufficiently simple or solvable using the MLLM’s innate capabilities. We provide an analysis of over-calling of tools in Table 10. Specifically, we first identify, for each benchmark, the set of cases that the base model Qwen2.5-VL-7B can answer correctly without using any tools. We then count how many of these cases Ophiuchus chooses to answer using tools. Finally, we report the proportion of such “directly answerable” cases for which Ophiuchus still decides to use a tool. The results show that for questions the base model can already answer correctly, our agent rarely performs additional tool calls, thereby improving performance while maintaining efficiency.
+Table 10: Analysis of Over-Calling of Tools.
+Benchmark
+Percentage of Excessive Tool-Calling Behavior (%)
+Dt​e​s​tD_{test}-VQA (In-domain)
+4.8
+PathVQA
+1.4
+SLAKE
+4.2
+VQA-RAD
+0.6
+OmniMed
+3.5
+MMMU (H&M)
+3.7
+MedXpertQA
+3.9
+In-House-VQA
+4.6
+C.6 Stability Analysis of Training.
+In Figure 16, we present the training curves, including the SFT training-loss curve, the RL overall-reward curve, the reasoning-format reward curve, the strategic tool-use reward curve, and the IoU curve of the final-answer reward. These curves demonstrate that the SFT and RL training dynamics of Ophiuchus exhibit stable and consistent improvements.
+we also adjusted the RL hyperparameters and evaluated the resulting performance changes to assess the robustness of Ophiuchus. Specifically, we varied the learning rates l​rlr and the number of roll-out candidate reasoning paths NcN_{c}. The detailed results are summarized in the Table 11. The results show that adjustments to the RL hyperparameters lead to only minor performance fluctuations. Overall, our default parameter settings achieve the best performance, indicating that our choices of RL hyperparameters are appropriate and well justified.
+Table 11: Ablation study on RL hyperparameters (learning rate lr and number of CoT rollouts NcN_{c}) evaluated on 8 VQA benchmarks. Default setting is highlighted in bold.
+RL Hyperparameters
+D_test-VQA
+PathVQA
+SLAKE
+VQA-RAD
+OmniMed
+MMMU (H&M)
+MedXpertQA
+In-House-VQA
+lr=×10−6,Nc=4\text{lr}=1\!\times\!10^{-6},\;N_{c}=4
+59.1
+74.0
+83.3
+73.5
+78.6
+75.4
+39.1
+50.2
+lr=×10−6,Nc=8\text{lr}=1\!\times\!10^{-6},\;N_{c}=8 (default)
+59.4
+74.3
+83.9
+73.6
+78.6
+76.0
+39.3
+50.4
+lr=×10−5,Nc=4\text{lr}=1\!\times\!10^{-5},\;N_{c}=4
+59.0
+74.2
+83.5
+73.1
+78.7
+75.8
+39.0
+50.1
+lr=×10−5,Nc=8\text{lr}=2\!\times\!10^{-5},\;N_{c}=8
+59.2
+74.3
+83.6
+73.4
+78.7
+76.0
+39.2
+50.0
+lr=×10−6,Nc=8\text{lr}=2\!\times\!10^{-6},\;N_{c}=8
+59.3
+74.3
+83.8
+73.5
+78.6
+75.9
+39.2
+50.3
+C.7 Generalization to EHR-Based Tasks
+We have further extended our experiments to EHR-based tasks. Specifically, we adopt EHRXQA (Bae et al., 2023), a multimodal question-answering benchmark for electronic health records that integrates chest X-ray images with structured EHR tables. This benchmark provides a comprehensive set of QA pairs spanning image-related, table-related, and image-plus-table–related questions. We compare Ophiuchus against several strong agents specifically designed for EHR tasks. For a fair comparison, all baselines—including Ophiuchus—use the same: (a) EHR metadata, (b) official EHRXQA training/testing split, (c) tool definitions. In particular, we adopt EHRXQA’s official NeuralSQL-based framework, which integrates LLMs with an external VQA API to handle multimodal queries over a structured database with images. (d) We also follow the benchmark’s official evaluation metric, Prediction Execution Accuracy (A​c​cE​X|p​r​e​dAcc_{E}X|pred), which measures execution correctness and thus reflects the overall QA pipeline performance, including both parsing and execution. The results are summarized in Table 12. Ophiuchus demonstrates highly competitive performance on EHR tasks. This further confirms that integrating tool invocation with chain-of-thought reasoning greatly enhances the model’s ability to understand tools and to determine when and how to leverage them effectively for enhanced reasoning.
+Table 12: Performance comparison across EHR-based tasks.
+Methods
+Image-related
+Table-related
+Image+Table-related
+GPT-5
+58.3
+93.5
+76.8
+EHRAgent (Shi et al., 2024)
+64.9
+94.9
+84.7
+AgentMD (Jin et al., 2025)
+67.2
+97.8
+88.2
+RiskAgent (Liu et al., 2025)
+66.8
+97.5
+87.6
+Ophiuchus (Ours)
+75.9
+98.4
+91.4
+The differences between our method and these text-based tool-augmented LLM Agent are clear: (1) AgentMD and RiskAgent are text-based medical LLM agents primarily designed for risk prediction, whereas our method is a multimodal medical MLLM focused on enhancing fine-grained visual feature understanding. (2) AgentMD and RiskAgent rely on evidence-based tools, such as clinical calculators. In contrast, our approach incorporates vision-oriented tools aimed at image analysis, including localization, segmentation, and zooming. (3) AgentMD and RiskAgent are task-specific agents tailored for particular objectives such as risk prediction. In comparison, our proposed Ophiuchus framework aims to enhance the pixel-level visual reasoning abilities of general-purpose medical MLLMs through tool integration.
+C.8 Generalization to Report Generation Tasks.
+We adopt MIMIC-CXR (Johnson et al., 2019) for chest X-ray report generation, covering two tasks: finding generation and impression generation. We evaluated Ophiuchus’s performance using BERTScore, BLEU, ROUGE-1, ROUGE-2, and ROUGE-L as metrics. The results for both tasks are shown in Table 13 and Table 14, respectively. It is evident that Ophiuchus achieves superior performance compared with both general-purpose large-scale MLLMs and existing medical MLLMs. This improvement can be attributed to Ophiuchus’s enhanced ability to understand and identify fine-grained visual cues—capabilities that are also essential for accurate and clinically meaningful report generation.
+Table 13: Comparison of finding generation performance across multiple models. Ophiuchus-7B achieves the highest scores on all metrics.
+Models (Finding Generation)
+BERTScore
+BLEU
+ROUGE-1
+ROUGE-2
+ROUGE-L
+HuatuoGPT-Vision-7B
+85.4
+9.7
+27.8
+5.3
+16.1
+Qwen2.5-VL-72B-Instruct
+84.6
+5.6
+22.7
+4.2
+14.2
+CheXagent (Chen et al., 2024c)
+74.6
+0.3
+4.7
+0.1
+4.3
+MedVLM-R1
+82.1
+5.9
+16.8
+2.7
+12.1
+ChestX-Reasoner (Fan et al., 2025)
+82.2
+4.8
+14.4
+4.1
+11.5
+Qwen2.5-VL-7B-Instruct
+84.5
+7.2
+22.4
+4.2
+14.0
+GPT-4o
+86.2
+11.1
+30.4
+6.4
+18.4
+GPT-4o-mini
+85.2
+6.7
+22.8
+3.8
+14.2
+DeepSeek-VL2
+82.3
+4.4
+14.9
+3.0
+10.6
+Chiron-o1-8B
+86.2
+10.7
+26.7
+7.4
+17.8
+Ophiuchus-7B (ours)
+87.9
+13.5
+32.9
+8.6
+18.3
+Table 14: Comparison of impression generation performance across multiple models. Ophiuchus-7B achieves the highest scores on all metrics.
+Models (Impression Generation)
+BERTScore
+BLEU
+ROUGE-1
+ROUGE-2
+ROUGE-L
+HuatuoGPT-Vision-7B
+83.5
+2.8
+10.6
+1.8
+7.5
+Qwen2.5-VL-72B-Instruct
+83.3
+2.8
+10.2
+2.2
+6.9
+CheXagent (Chen et al., 2024c)
+81.4
+7.3
+9.8
+0.0
+9.8
+MedVLM-R1
+81.5
+1.9
+6.1
+0.5
+4.8
+ChestX-Reasoner (Fan et al., 2025)
+83.6
+4.5
+12.3
+4.0
+10.8
+Qwen2.5-VL-7B-Instruct
+83.6
+3.7
+10.0
+2.0
+7.2
+GPT-4o
+84.5
+4.1
+13.9
+3.0
+9.8
+GPT-4o-mini
+83.7
+2.5
+9.7
+1.4
+6.6
+DeepSeek-VL2
+82.4
+2.6
+7.1
+0.9
+6.3
+Chiron-o1-8B
+83.8
+3.7
+10.3
+2.0
+8.1
+Ophiuchus-7B (ours)
+85.7
+5.2
+16.9
+4.8
+11.4
+Appendix D Case Studies
+D.1 Successful Emergent Thinking Patterns
+We identify three primary patterns.
+(1) Visual-Cue Search. When a single global observation of the image is insufficient for a complex problem, the model leverages segmentation tools to generate region proposals and employs a zoom-in tool to examine them, aggregating visual cues and reasoning over them to reach a reliable conclusion.
+As shown in Figure 8, Ophiuchus begins from the full endoscopic view and judges that a global look is insufficient for reliable counting. It first invokes BiomedParse to propose candidate polyp regions (Turn 1), then applies the zoom-in tool to each segmented area for close inspection of morphology and boundaries (Turn 2). Aggregating the zoomed evidence, it confirms two distinct polyps and outputs the correct answer (Turn 3), which exemplifies the visual-cue search pattern.
+(2) Visual Confirmation. In some cases, the model starts uncertain but gradually builds confidence by analyzing tool-returned regional observations and zooming in on details to gather evidence and resolve ambiguities.
+As shown in Figure 9, given an abdominal CT slice, Ophiuchus first performs anatomic elimination to down-weight pancreas, spleen, and renal options, yet remains uncertain about a suspected colonic wall finding. It therefore zooms into a targeted region of interest to verify the local appearance (Turn 1). The enlarged view reveals focal thickening and luminal irregularity (Turn 2), which provides direct confirmation and leads to the final choice. This illustrates how local evidence consolidates an initially uncertain hypothesis.
+(3) Hallucination Mitigation. Although MLLMs can sometimes hallucinate, invoking the tools helps the model focus on visual details to mitigate hallucination and produce a more accurate diagnostic conclusion.
+As shown in Figure 10, the initial free-view impression includes round morphology, hypodensity, and a tentative heterogeneous interior. To verify and avoid over-interpretation, Ophiuchus segments the suspected hepatic lesion with BiomedParse (Turn 1) and then zooms into the mask for careful inspection (Turn 2). The close view shows a well-circumscribed round hypodense mass with homogeneous attenuation, correcting the earlier hypothesis and yielding the final choices (Turn 3), which demonstrates hallucination mitigation through tool-guided re-examination.
+D.2 Failure Cases
+We next analyze a representative hard case that illustrates both the limits and the introspective behavior of Ophiuchus (Figure 11). The image exhibits complex appearance with extremely subtle cues, and the pancreatic lesion occupies a tiny, hard-to-discern region. It first correctly interprets the user’s goal-probe for possible pancreatic cancer-and, acknowledging uncertainty, invokes the external segmentation tool BiomedParse with appropriate parameters. The tool returns an incorrect mask that misses the true lesion. To validate the tool’s output, it applies the zoom-in tool to the segmented area and inspects local morphology, after which it rejects the tool hypothesis as inconsistent with pancreatic cancer. Lacking reliable visual evidence, it ultimately predicts “no pancreatic cancer,” which is wrong in this case. Although the final answer is incorrect and both the model and the tool fail under this ultra-low-signal setting, the trajectory evidences strong capability for intelligent tool invocation and reflective error checking: Ophiuchus localizes uncertainty, calls an appropriate tool, cross-examines the tool result via zoom-in verification, and explicitly diagnoses the tool’s failure before committing to a conclusion.
+D.3 Self-Reflection Examples
+As shown in Figure 12, Ophiuchus demonstrates explicit self-reflection and adaptive tool use. It first applies BiomedParse to detect a pancreatic cyst and inspects the returned mask. Based on anatomic reasoning, the model judges that the highlighted region corresponds to renal parenchyma rather than the pancreas, which signals a likely tool error. It then revisits the original CT, relocates the pancreas, formulates a revised hypothesis of a round hypodense lesion in the pancreatic head, and selects an alternative tool. It parameterizes SAM2 with a bounding box over the suspected lesion, obtains a precise segmentation, and confirms the cystic lesion. This trajectory shows the model diagnosing a tool failure, switching tools, refining parameters, and verifying the final conclusion through visual evidence.
+Figure 8: Visual-Cue Search example.
+Figure 9: Visual Confirmation example.
+Figure 10: Hallucination Mitigation example.
+Figure 11: Failure example (hard case).
+Figure 12: Self-Reflection example.
+Figure 13: Comparative case analyses. It can be observed that both general-domain and medical-specific agents augmented with tools frequently produce incorrect interpretations and answers when analyzing medical images, often accompanied by inaccurate localizations or segmentation masks. In contrast, Ophiuchus not only produces correct textual analyses but also achieves accurate spatial understanding, generating high-quality segmentation masks.
+Figure 14: Cases illustrating how Ophiuchus combines different tools to further enhance segmentation performance. Ophiuchus can compose multiple tools—by using the zoom-in tool in conjunction with SAM 2—to achieve better segmentation results than relying on SAM 2 alone.
+Figure 15: Cases illustrating that even when all segmentation tools fail, Ophiuchus can still answer the question correctly by leveraging all gathered visual cues to revise its own decision.
+Figure 16: Training curves of Ophiuchus.
+(a) Training loss during the SFT stage;
+(b) overall reward curve during RL training;
+(c) reasoning-format reward curve;
+(d) strategic tool-use reward curve;
+(e) IoU-based component of the final-answer reward.
+Appendix E Prompt
+E.1 Prompt for VQA Construction and Verification
+In this section, we present the prompt templates used for constructing VQA items and for verifying their quality.
+Figure 17 illustrates the prompt designed to generate VQA questions and answers from medical data,
+while Figure 18 shows the template used to check the quality and validity of the generated VQA pairs.
+These prompts are employed throughout data construction to ensure that the resulting dataset is both diverse and reliable. We follow the same template design when constructing segmentation-task data.
+Figure 17: Prompt for VQA construction. Template for generating clinically grounded question-answer pairs under strict format control.
+Figure 18: Prompt for VQA Verification. Template for assessing the quality of each generated VQA item.
+E.2 Prompt for Reasoning Trajectory Construction
+In this section, we introduce the prompts for building reliable agentic reasoning trajectories for our curated VQA data.
+Unlike generic approaches that directly sample from a teacher model, we stabilize generation by providing GPT-5 with ground-truth clinical metadata and tool observations during prompting while explicitly instructing the agent to treat the answer as unknown throughout reasoning and reveal it only at the end.
+Using this prompt together with verified medical labels, we perform multi-turn rollout with environment interaction and tool use to construct step-by-step trajectories.
+Figure 19 presents the generation template, and Figure 20 provides the verification template that enforces strict checks on trace format, tool correctness, observation integration, clinical soundness, and exact answer match, with explicit focus on ROI/mask usage and zero tolerance for invented observations.
+Figure 19: Prompt for Reasoning Trajectory Generation. Template for constructing reliable agentic reasoning trajectories.
+Figure 20: Prompt for Reasoning Trajectory Verification. Template for validating the correctness and reliability of generated reasoning trajectories.
+E.3 System Prompt and User Prompt
+In this section, we present the two prompt templates used in our experiments.
+Figure 21 shows the System Prompt template.
+Figure 22 shows the User Prompt template.
+Figure 21: System Prompt.
+Figure 22:
+User Prompt
+Appendix F Limitations
+While Ophiuchus and our ATRL yield consistent gains, the system still exhibits notable shortcomings under realistic constraints. Below we outline the key limitations:
+First, a primary limitation is cost. Agentic RL with multi-turn rollouts, tool execution, and verifiable rewards is compute-intensive, and generating reasoning trajectories consumes substantial API resources.
+Second, the present system remains 2D-centric,
+which limits performance on tasks that depend on 3D topology and motion.
+Third, at present, we employ three tools. In the future, we plan to expand the set of specialized tools to further enhance the model’s performance and capacity.
+Appendix G Future Work
+We will broaden the agent’s medically oriented toolset and extend the framework from 2D to volumetric and temporal modalities, including MRI, CT, and video.
+Appendix H Statement on the Use of LLMs for Paper Writing
+We used LLMs (e.g., GPT-5) to aid in polishing the writing of this paper. Specifically, LLMs were employed to refine grammar, improve fluency, and adjust the tone of academic writing (e.g., smoothing transitions between sections, shortening overly long sentences, and rephrasing repetitive expressions). The models were not used for generating technical content, conducting experiments, or formulating research ideas; all substantive contributions remain the work of the authors.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

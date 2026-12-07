@@ -1,0 +1,1233 @@
+TEMP: A Memory Efficient Physical-aware Tensor Partition-Mapping Framework on Wafer-scale Chips
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+arXiv is now an independent nonprofit!
+Learn more
+×
+Back to arXiv
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Abstract
+I Introduction
+II Background
+II-A Distributed DNN Training
+II-B Wafer-scale Chip (WSC)
+III Motivation
+III-A Inefficiency of Current Tensor Partition
+III-B Challenges of Deploying TSPP on WSCs
+IV Overview of the TEMP Framework
+V Topology-aware Tensor-stream Partition
+VI TCME: Contention Ochestration
+VI-A Unified Parallelism Representation
+VI-B Traffic-conscious Communication Optimizer
+VII Dual-level Wafer Solver (DLWS)
+VII-A Customized Cost Model of WSCs
+VII-B Dual-level Search (DLS) Algorithm
+VIII Evaluation
+VIII-A Experimental Setup
+VIII-B Overall Performance Comparisons
+VIII-C Ablation Studies
+VIII-D Analysis of Mixed-Parallelism Strategies
+VIII-E Scalability of TEMP
+VIII-F Discussion on Fault Tolerance
+VIII-G Verification of DNN-based Cost Model
+VIII-H Search Time
+VIII-I Actionable Insights
+IX Related Work
+X Conclusion
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14256v1 [cs.AR] 16 Dec 2025
+TEMP: A Memory Efficient Physical-aware Tensor Partition-Mapping Framework on Wafer-scale Chips
+Huizheng Wang†∗, Taiquan Wei†∗, Zichuan Wang†, Dingcheng Jiang†, Qize Yang†, Jiaxin Liu†, Jingxiang Hou†,
+Chao Li‡, Jinyi Deng†🖂, Yang Hu†🖂, Shouyi Yin†§
+Affiliation: †School of Integrated Circuits, BNRist, Tsinghua University, Beijing, China, 100084
+‡School of Computer Science and Engineering, Shanghai Jiao Tong University, Shanghai, China, 200240
+§Shanghai Artificial Intelligence Laboratory, Shanghai, China, 200433
+🖂Corresponding author, dengjinyi@mail.tsinghua.edu.cn; hu_yang@tsinghua.edu.cn
+Affiliation:
+HPCA 2026 Submission
+#132
+Affiliation:
+Confidential Draft
+Do NOT Distribute!!
+Affiliation:
+Abstract
+Large language models (LLMs) demand significant memory and computation resources. Wafer-scale chips (WSCs) provide high computation power and die-to-die (D2D) bandwidth but face a unique trade-off between on-chip memory and compute resources due to limited wafer area. Therefore, tensor parallelism strategies for wafer should leverage communication advantages while maintaining memory efficiency to maximize WSC performance. However, existing approaches fail to address these challenges.
+To address these challenges, we propose the tensor stream partition paradigm (TSPP), which reveals an opportunity to leverage WSCs’ abundant communication bandwidth to alleviate stringent on-chip memory constraints. However, the 2D mesh topology of WSCs lacks long-distance and flexible interconnects, leading to three challenges: 1) severe tail latency, 2) prohibitive D2D traffic contention, and 3) intractable search time for optimal design.
+We present TEMP, a framework for LLM training on WSCs that leverages topology-aware tensor-stream partition, traffic-conscious mapping, and dual-level wafer solving to overcome hardware constraints and parallelism challenges. These integrated approaches optimize memory efficiency and throughput, unlocking TSPP’s full potential on WSCs. Evaluations show TEMP achieves 1.7×\times average throughput improvement over state-of-the-art LLM training systems across various models.
+I Introduction
+11footnotetext: These authors contributed equally to this work.
+Large language models (LLMs) have emerged as pivotal components in advancing artificial intelligence (AI) [6, 92, 74, 56, 73, 140, 106]. The LLM scaling law [141] highlights model size as a key performance driver, exemplified by over 450×450\times model size increase from GPT-2 [93] to DeepSeek [22].
+Unfortunately, this rapid growth imposes significant demands on computation resources, making current monolithic devices increasingly difficult to provide sufficient transistor density for LLM training [32].
+Wafer‐scale chip (WSC) design, enabled by advanced packaging technologies like TSMC’s CoWoS [39], offers a promising solution to mitigate these issues, by integrating numerous dies on a wafer-scale substrate. Compared to current board-level DGX systems, WSCs typically can offer 6×6\times higher D2D bandwidth and 5×5\times lower latency [109, 54, 36], benefiting from the finer and higher density interconnect pitches.
+However, different from current ASIC designs [77, 123, 49, 121, 23, 119, 124, 122], chiplet [67, 107, 100, 98] and DGX-base designs [131, 27, 115], WSC-based systems face a unique architecture trade-off that both memory and compute resources are limited by the wafer’s area, typically 40,000mm2. In other words, increasing on-wafer memory capacity comes at the cost of compute resources. Therefore, LLM training on WSC-based systems necessitates the adoption of a memory-efficient tensor parallelism strategy.
+Fig. 1: Illustrations for co-design features of the TEMP framework.
+However, by re-examining existing tensor partition frameworks [102, 9, 144, 143], we identify that their parallelisms involve redundant tensor replication. As depicted in Fig.1 (a), although the
+weights are partitioned and stored separately across two dies, the activations remain replicated on both.
+To tackle the memory inefficiency issue, inspired by the distributed GEMM algorithms [14, 117, 96], we design a stream-style tensor partition mechanism, named TSPP. As shown in Fig. 1(b), TSPP partitions both input and weight tensors into non-overlapping sub-tensors, performs fine-grained sub-computations. While computing on a subset of these sub-tensors, the remaining sub-tensors are swiftly exchanged. TSPP offers two advantages: it eliminates tensor replication and enables the overlap of communication with computation.
+However, we identify that naively applying TSPP on WSCs is sub-optimal due to severe tail latency, as shown in the step 3 of Fig.1. This issue occurs because, when mapped onto physical dies, TSPP requires a ring configuration. If the dies are arranged linearly or in a non-ring configuration, the transmission latency between the first and last dies will far exceed that between adjacent dies, resulting in tail latency and reduced compute utilization.
+Naturally, one may naturally consider physically adding a torus link. However, this is impractical to achieve at WSCs, where the side length typically exceeds 190 mm. Once the die-to-die transmission distance surpasses 50 mm, the bit error rate increases by up to 108×{}^{8}\times [17, 85, 136]. As a result, forward error correction (FEC) becomes necessary, increasing the transmission latency to 210 ns [97], which is 14×14\times higher than that in a normal scenario. This substantial time overhead in turn further exacerbates the tail latency.
+To this end, we design a topology-aware TSPP, termed TATP, which features coordinated optimization across both parallel and logical communication levels. By incorporating logical-level communication optimizations, TATP can achieve higher performance on WSCs, without exacerbating tail latency, as illustrated in the step 4 of Fig. 1.
+Unfortunately, it is still far from trivial to implement TATP on WSCs. As depicted in Fig. 2 (a), key challenges lies in: (1) Prohibitive traffic contention. This is because when TATP collaborates with existing parallel schemes, the lack of a unified global mapping leads to communication path conflicts between different parallelisms, causing congestion. (2) Intractable search time for the optimal parallel configuration. This is because new TATP extends the parallelization space, while the numerous integrated dies on the WSC dramatically expand the design space for feasible mappings.
+To address the above challenges, we design TEMP, a framework that systematically integrates TATP with existing parallel schemes and accelerates the search for the optimal parallel configuration on WSCs. In summary, TEMP incorporates the following key innovations:
+Fig. 2: Challenges and the TEMP solution for tensor-stream execution on wafer-scale chips.
+(a) Implementation challenges.
+(b) Key contributions and components of the TEMP framework.
+1) We systematically analyze the architectural characteristics of wafer-scale systems, including their physical scale and communication constraints. Our analysis shows that a naive TSPP design is infeasible at the wafer scale due to the lack of dedicated physical torus links, which results in excessively long communication paths and severe reliability issues.
+2) We propose the Topology-Aware Tensor Partitioning (TATP) scheme, which jointly co-designs tensor partitioning and logical execution orchestration with explicit awareness of the wafer-scale topology. By aligning communication patterns with the underlying physical interconnect and eliminating long-hop transmissions, TATP effectively exploits high-bandwidth die-to-die links to improve computation resource utilization while maintaining strict memory efficiency.
+3) We introduce the Traffic-Conscious Mapping Engine (TCME), which provides a unified representation of various parallel execution schemes through a dedicated mathematical encoding. TCME then leverages a traffic-aware communication optimizer to intelligently map parallel executions, dynamically reducing communication congestion by optimizing data flow paths and balancing network load.
+4) We propose a Dual-Level Wafer Solver (DLWS), which combines a wafer-centric cost model with a customized dynamic programming algorithm. This integration enables efficient exploration of optimal parallel configurations across the vast design space of WSCs, significantly reducing the search complexity while ensuring high-quality solutions.
+5) Comprehensive evaluation across multiple LLM models shows that TEMP can achieve an average overall speedup of 1.7×1.7\times and 1.9×1.9\times higher power efficiency compared to state-of-the-art (SOTA) LLM training frameworks, demonstrating its robust performance across various configurations.
+Fig. 3: Hardware configurations of WSCs.
+II Background
+II-A Distributed DNN Training
+To address the substantial computational and memory demands of training and inference with large-scale models, a variety of parallelization strategies have been developed. These strategies exploit different forms of parallelism to improve scalability and efficiency, including data parallelism (DP), tensor parallelism (TP), sequence parallelism (SP), context parallelism (CP), and pipeline parallelism (PP).
+In DP [1, 28, 132, 64], each worker maintains a full replica of the model, processes a distinct dataset subset (a.k.a, mini-batch), and periodically synchronizes gradients to ensure model consistency. TP [21, 126, 118, 102] partitions tensors along specific dimensions, and distributes the resulting tensor slices across devices. SP [52] alleviates memory bottlenecks caused by long input sequences by partitioning activations along the sequence dimension. While SP requires communication (e.g., all-gather) to reconstruct the full sequence for attention calculations, it effectively distributes the activation memory footprint. CP [81, 135, 65] addresses the challenge of long-context inference by partitioning the attention context window across devices. To further reduce communication overhead and balance workload, several dedicated attention optimizations have been proposed [71, 11, 25]. Each device stores and processes a portion of the KV Cache, computes attention locally, and aggregates partial results, enabling inference with virtually unbounded context lengths by scaling the number of devices. PP [40, 79, 78] partitions the model into multiple stages, each assigned to a different device, with inter-stage communication efficiently managed via point-to-point links, minimizing overhead.
+Despite the diversity of existing parallelization strategies, not all of them are equally suitable for wafer-scale systems. This work focuses on optimizing TP, DP, in conjunction with SP and CP, while excluding PP, driven by the following considerations: First, although PP can reduce communication traffic, it often incurs substantial pipeline bubbles, leading to degraded training throughput. Second, on WSCs with high D2D bandwidth, employing PP is suboptimal, as it fails to fully exploit the abundant communication capability provided by the underlying architecture.
+Fig. 4: (a) Illustration of 4-way tensor parallelism, where colors denote tensor partitions and numbers indicate device IDs. (b) Training time breakdown for GPT-3 and DeepSeek models with Megatron-LM. (c) Memory overhead of Megatron-LM compared to an ideal baseline. The dashed red line marks the WSC’s per-die memory capacity.
+II-B Wafer-scale Chip (WSC)
+WSCs demonstrate strong potential for high-density compute and interconnect resources by leveraging advanced packaging techniques [7, 35, 43, 10], such as TSV [47, 31, 59] and chip-on-wafer (CoW) [39, 37, 137] processes. Existing WSC implementations generally follow two design approaches. Cerebras [16, 68, 15] adopts a monolithic wafer design, relying on offset exposures and proprietary interconnects to integrate dies on a monolithic wafer. In contrast, other efforts [109, 101, 86, 87, 7] employ chiplet-based heterogeneous integration, where compute and memory dies are fabricated separately and bonded at the wafer scale. The latter approach enhances design flexibility and manufacturing yield by leveraging known-good-die (KGD) techniques. Owing to its generality and yield advantages, this work focuses on heterogeneously integrated WSCs.
+Wafer-level configuration. The WSC architecture is organized into three hierarchical levels: wafer, die, and core. As depicted in Fig. 3 left, the wafer integrates a 6×\times8 array of dies arranged in a 2D-mesh, with dedicated IO dies placed along the periphery to support external communication. This design enables 4 TB/s bandwidth across a 46225 mm2 wafer while maintaining wafer-scale production feasibility.
+Die-level configuration. Each die integrates computing cores, high-bandwidth memory (HBM), and a network-on-chip (NoC) within a 24.99 mm × 33.25 mm footprint. The hierarchical NoC consists of intra-die routers that connect computing cores and die-to-die (D2D) routers that interface with memory controllers to support cross-die communication, as illustrated in Fig. 3 right. Each HBM stack provides up to 0.8 TB/s of memory bandwidth, enabled by the high-speed HBM3 interface.
+Core-level configuration. The compute cores are architecturally optimized for computational workloads, featuring a top controller that dispatches pre-configured instruction streams and orchestrates data transfers between SRAM and DRAM. DMA and NoC collectively manage inter-core communications, ensuring high-throughput data movement. PE arrays and vector units efficiently perform GEMM/GEMV and vector/scalar operations, respectively.
+III Motivation
+III-A Inefficiency of Current Tensor Partition
+Tensor partitioning has been extensively explored as a core technique for neural network parallelization to accelerate computation and amortize memory overhead [19, 102, 48, 144, 143, 21, 138, 118]. Despite this progress, we observe that existing partitioning strategies leave significant portions of the design space unexplored, leading to suboptimal hardware utilization. Fig. 4(a) illustrates this inefficiencyby examining Megatron-LM’s execution strategy for a linear layer [102, 80]. The weight matrix WW is partitioned into 2×\times2 blocks along the (N,K) dimensions and distributed across four devices. The input activation II is halved along the N dimension and replicated across device pairs. As a result, devices D0 and D2 each operate on W0W_{0}, W2W_{2} respectively, and must perform an all-reduce communication to aggregate their partial sums, incurring extra data traffic.
+Notably, this communication traffic or tensor replication overhead is not an artifact of the implementation but an inherent consequence of enforcing stationary tensor placement. Maintaining tensor stationarity constrains the mapping of computation to hardware, inducing redundant data movement and synchronization. We refer to this fundamental limitation as the Stationary Tensor Partitioning Mechanism.
+Fig. 5: Challenges for deploying TSPP on WSC. DiD_{i} means Dieii on a WSC.
+Our analysis further quantifies the extent to which such tensor replication and collective communication degrade the WSC training efficiency. As shown in Fig. 4(b), collective communication accounts for 40% of the total training time, while the D2D bandwidth utilization remains suboptimal. staying below 55% due to idle D2D interconnects during computation. This inefficiency is exacerbated by the coupling of communication with stationary tensor placement.
+Additionally, tensor replication wastes valuable on-wafer memory, directly limiting the WSC’s ability to train larger models. For instance, as shown in Fig. 4(c), training the Llama3 70B model with TP=8 and DP=4 results in extensive activation replication, leading to a 1.4×\times increase in memory consumption and frequent out-of-memory (OOM) errors. Without such replication, the WSC can successfully train the model with no memory overflows. Furthermore, we can notice that as the model size increases, memory demand grows sharply. This highlights the importance of enabling larger-model training under the fixed physical capacity of WSCs.
+To address the memory and communication inefficiencies inherent in the current tensor partition strategy, we propose the Tensor Stream Partition Parallelism (TSPP). The core idea of TSPP is to partition tensors into non-overlapping sub-blocks to eliminate redundant tensor replication, utilize high-bandwidth interconnects to swiftly exchange sub-block tensors, and overlap communication latency with fine-grained computation. In this way, TSPP not only eliminates unnecessary memory usage but also alleviates collective communication, by enhancing D2D interconnect utilization. It is noteworthy that the swift exchange of sub-tensors requires substantial interconnect bandwidth from the underlying physical platform. The abundant D2D interconnect bandwidth provided by WSCs makes them a promising platform for deploying TSPP.
+III-B Challenges of Deploying TSPP on WSCs
+While WSCs provide abundant aggregate interconnect bandwidth, offering a strong theoretical foundation for implementing TSPP, practical deployment faces nontrivial challenges. In particular, constraints imposed by the physical topology, such as limited bisection bandwidth, non-uniform link distribution, and routing contention—can significantly hinder the realization of TSPP’s potential performance gains.
+(Challenge 1) Severe tail latency due to physical interconnect constraints.
+As discussed in §III-A and depicted in Fig. 5(a), TSPP relies on a logical ring for data exchange. However, on WSC interposers, signal integrity (SI) sharply degrades beyond 50 mm [136], which precludes direct long-distance or diagonal D2D links [17, 85, 97]. If one ignores these limits and directly implements TSPP on WSCs, the resulting communication will traverse multi-hop paths, leading to severe tail latency [94]. For instance, as shown in Fig. 5(a), deploying TSPP across Dies 0–7 creates apparent single-hop transfers (blue arrows), but Die 0 and Die 7 actually require seven physical hops (yellow arrows), while other logical neighbors incur just one. This 7×\times communication disparity inflates tail latency, negating TSPP’s benefits. Moreover, although on-wafer D2D links deliver thousands of GB/s, they require large transfer granularities, typically tens to hundreds of megabytes [129, 57, 116], to achieve peak efficiency. Such transfer sizes are comparable to the activation or weight tensor in modern LLM operators [113, 114, 142, 6]. This makes subdividing tensors into sufficient pipeline chunks infeasible, leading to link underutilization and exacerbated tail latency. Solving this requires topology-aware tensor partitioning.
+Fig. 6: End-to-end overview of the proposed TEMP framework.
+(Challenge 2) Prohibitive traffic contention due to inflexible topology.
+The 2D mesh topology fundamentally limits D2D interconnect flexibility [34, 3], reducing routing path diversity[8]. As a result, large-volume communication—often involving hundreds of megabytes during LLM training [94, 66], is prone to severe traffic contention. For example, as illustrated in Fig. 5(b), data 1 is replicated on Dies 0-1, while data 2 is replicated on Dies 4-5. Assuming that both datasets are transferred to dies on the right half (e.g. blue arrow from Die 0 to Die 2), routing paths from Dies 0 to 2 and 1 to 3 must share the link between Dies 1-2, resulting in traffic contention (red cross mark). This contention increases transfer latency by more than 2×2\times compared to the contention-free case. Consequently, a traffic-conscious mapping engine is essential for WSCs.
+(Challenge 3) Intractable search time due to
+huge design space and the absence of explicit WSC modeling.
+As illustrated in Fig. 5(c), mapping operators across dies on a WSC under multidimensional parallelism generates an enormous search space.
+Given NN dies and mm operators, the search complexity grows as Ω⁡(Nm)\Omega(N^{m}), rendering the identification of an optimal mapping strategy prohibitively expensive. For instance, when using Integer Linear Programming (ILP) algorithms on an Intel Xeon E5-2686 v4 (Broadwell) CPU, determining the optimal parallelization strategy for GPT-3-76B across 64 dies consumes approximately 40 hours [144]. Scaling the system to 80 dies further exacerbates this challenge, increasing the search time to over 1000 hours. This prohibitive search time necessitates the development of more efficient and scalable search algorithms.
+IV Overview of the TEMP Framework
+As discussed above, deploying TSPP on WSCs is fundamentally constrained by the wafer’s rigid physical topology, which manifests in severe tail latency, prohibitive inter-die traffic contention, and an intractably large design space for parallelization and mapping.
+To systematically address these challenges, we present TEMP, a holistic co-exploration framework that jointly optimizes tensor partitioning and execution mapping for WSC-based LLM training. As depicted in Fig. 6, TEMP takes architectural specifications, LLM model characteristics, and workload specifications as inputs. To address the challenges posed by the rigid network topology, TEMP introduces a Topology-aware Tensor-stream Partition Scheme (§V), which aligns tensor-stream execution with the physical interconnect constraints of WSCs and enables efficient deployment of TSPP. Building on this foundation, a Traffic-conscious Unified Mapping Engine (§VI) integrates TSPP with existing parallelization strategies and systematically optimizes communication patterns to mitigate network contention. Finally, a Dual-level Wafer Solver (§VII) employs a wafer-customized cost model together with a dual-level search algorithm to efficiently explore the expanded design space and identify optimal parallelism configurations.
+Fig. 7: Motivation for TATP. (a) Parallel task mapping on a wafer-scale mesh: contiguous physical ring groups (blue, efficient) versus non-contiguous ring groups (red, inefficient). (b) The large physical size of the WSC prevents the deployment of long-distance interconnects due to signal integrity limitations. (c) Multi-hop communication induced by non-contiguous ring groups exacerbates tail latency, resulting in a pronounced reduction in overall computation utilization.
+Fig. 8: Parallel and logical co-design of TATP. (a) Two-level co-design: Fine-grained parallelization and logical orchestration. (b) Logical level execution optimization in TATP. (c) Stepwise compute-and-relay scheduling of logical execution design.
+V Topology-aware Tensor-stream Partition
+In this section, we introduce Topology-Aware Tensor-Stream Partitioning (TATP), a topology-aware realization of TSPP tailored for WSCs. TATP jointly co-designs tensor partitioning at the parallel level and execution orchestration at the logical level to eliminate severe tail latency under the physical constraints of WSCs.
+We begin with a set of motivating examples that highlight why TATP is essential for efficient execution on WSCs. As shown in Fig. 7(b), realizing a logical ring communication on a wafer requires a contiguous physical ring of adjacent dies. Without such a contiguous physical ring, communication must traverse multiple hops, incurring O⁡(N)O(N)-hop latency. This constraint is rooted in the physical limitations of 2.5D interposer-based integration, which lacks support for long-range cross-die links [136]. As depicted in Fig.7 (b) below, while short (<<50 mm) interconnects can tolerate signal loss (e.g., <<16 dB), signal integrity deteriorates rapidly once interconnect length exceeds 100–150 mm, making such links unreliable for on-wafer communication. As a result, practical die-to-die interconnects on WSCs are restricted to adjacent dies. In contrast, without the D2D interconnects on 2.5D interposer, traditional GPU clusters leverage switches to create all-to-all topologies, enabling physical rings between arbitrary GPUs via switch routing [60]. Therefore, on wafer-scale systems, considering this constraint is critical.
+Further, as our characterizations in Fig. 7(a), consider a 6×\times9 die array (54 dies) with a parallel degree of six, which forms nine groups. Considering practical task allocation and execution occupancy, not all groups can map to a contiguous physical ring. As exemplified, up to six groups (marked in red) result in non-contiguous, tetris-like ring patterns that bottleneck communication and reduce compute utilization. This issue becomes more severe for larger models, such as Llama-2, on larger-scale WSCs, as shown in Fig. 7(c), where topology mismatch can reduce compute utilization by over 30%. Therefore, realizing efficient parallel execution on wafers necessitates tight synergy with the physical topology to minimize communication overheads.
+Algorithm 1 Bidirectional Tensor Stream Orchestration
+1:
+Number of dies NN, die ID s​r​csrc, time step tt;
+2:
+Initially, s​u​b​T​[s​r​c]subT[src] is located on d​i​es​r​cdie_{src};
+3:
+Execute computation phase:
+4:
+⊳\triangleright When s​r​c<N/2src<N/2:
+5:
+Compute using s​u​b​T​[(s​r​c+t)modN]subT[(src+t)\bmod N];
+6:
+⊳\triangleright When s​r​c≥N/2src\geq N/2:
+7:
+Compute using s​u​b​T​[(s​r​c−t+N)modN]subT[(src-t+N)\bmod N];
+8:
+Concurrent communication phase:
+9:
+⊳\triangleright When t≤s​r​c<N−1t\leq src<N-1:
+10:
+Send(s​r​c,s​r​c−1,s​u​b​T​[(s​r​c+t)modN])(src,src-1,subT[(src+t)\bmod N]);
+11:
+⊳\triangleright When 0<s​r​c≤N−t−10<src\leq N-t-1:
+12:
+Send(s​r​c,s​r​c+1,s​u​b​T​[(s​r​c−t+N)modN])(src,src+1,subT[(src-t+N)\bmod N]);
+13:
+⊳\triangleright When t>N2−1t>\frac{N}{2}-1 and t−N2≤s​r​c<tt-\frac{N}{2}\leq src<t:
+14:
+Send(s​r​c,s​r​c−1,s​u​b​T​[(s​r​c−N+t)modN])(src,src-1,subT[(src-N+t)\bmod N]);
+15:
+⊳\triangleright When t>N2−1t>\frac{N}{2}-1 and N−t<s​r​c≤3​N2−tN-t<src\leq\frac{3N}{2}-t:
+16:
+Send(s​r​c,s​r​c+1,s​u​b​T​[(N+s​r​c−t)modN])(src,src+1,subT[(N+src-t)\bmod N]);
+17:
+Coordinated Comp and Comm across dies;
+Fig. 8(a) illustrates the co-design flow of TATP, which integrates parallel-level and logical-level designs. At the parallel level, tensors are partitioned into fine-grained sub-tensors and a logical ring communication pattern is defined. At the logical level, TATP optimizes the execution schedule to align the logical ring with the physical topology, and feeds back two alternative tensor-transfer options to the parallel level, thereby enhancing communication–computation overlap.
+Forward:𝐎[B,M,K]=𝐈[B,M,N]×𝐖[N,K],\displaystyle\textbf{Forward:}\quad~~\mathbf{O}_{[B,\,M,\,K]}=\mathbf{I}_{[B,\,M,\,N]}\times\mathbf{W}_{[N,\,K]},
+(1)
+Backward:𝐝𝐈[B,M,N]=𝐝𝐎[B,M,K]×𝐖T[K,N],\displaystyle\textbf{Backward:}\quad\mathbf{dI}_{[B,\,M,\,N]}=\mathbf{dO}_{[B,\,M,\,K]}\times\mathbf{W}^{T}_{[K,\,N]},
+Gradient:𝐝𝐖[N,K]=𝐈T[B,N,M]×𝐝𝐎[B,M,K].\displaystyle\textbf{Gradient:}\quad~~\mathbf{dW}_{[N,\,K]}=\mathbf{I}^{T}_{[B,\,N,\,M]}\times\mathbf{dO}_{[B,\,M,\,K]}.
+Specifically, at the parallel level, a training step for a linear operator consists of three stages: Forward, Backward, and Gradient-update, which are condensed in Eq. (1). Following the partitioning strategy in [104, 105], we assume that 𝐎\mathbf{O} and 𝐝𝐈\mathbf{dI} share the same partition to minimize tensor resharding overhead. For clarity, we use the forward stage to illustrate the TSPP partitioning design. The backward and gradient-update stages follow the same principle.
+Fig. 8(a) illustrates the forward pass executed on four dies. The input tensor II and weight tensor WW are each split into four sub-tensors, which are co-located as (Ii,Wi)(I_{i},W_{i}) on Die ii. Four rounds execute over a logical ring. Specifically, in round rr, Die ii computes Oi,(i+r)mod4O_{i,(i+r)\bmod 4}, while the required sub-tensor is streamed in, fully overlapping communication with computation. After four rounds, each die holds a unique output slice. The backward and gradient-update stages reuse the same execution pattern, achieving identical overlap and efficiency.
+Fig. 9: Analysis of the sweet spot when implementing TATP on WSC.
+At the logical level, the ring communication requirement must be mapped onto the physical die array. As illustrated in Fig. 8(a), in a 3×\times4 die array with a parallel degree of four, not all three 4-die groups can be mapped to contiguous physical rings. For example, the group comprising Dies 0–3 forms a non-contiguous, tetris-like pattern rather than a physical ring. This mismatch between logical communication and physical topology forces multi-hop transfers, resulting in severe tail-latency.
+To resolve this topology-induced inefficiency, TATP introduces a logical‐level execution orchestration, as depicted in Fig. 8(b). A naive logical orchestration employs a direct ring communication pattern, which minimizes data transfer volume and is well suited for low-bandwidth links. However, such a design forces sub-tensor transfers to traverse OO(NN) hops on WSCs, stalling computation and incurring severe tail latency. In contrast, TATP employs a bidirectional redundant-transfer orchestration that explicitly exploits the high-bandwidth D2D links of WSCs. Each sub-tensor is transmitted simultaneously in both directions while communication is carefully interleaved with computation. As a result, each die computes exactly one sub-output per round, and all data transfers traverse at most one physical hop, effectively eliminating long-tail latency.
+For instance, in sub-weight streaming (Fig. 8(b)), the naive ring forces Die 3 to wait for a three-hop transfer of W0W_{0} from Die 0 before it can compute O30O_{30}, introducing substantial tail latency that worsens as the die array scales. Instead, TATP’s relay-based orchestration delivers W2W_{2}, W1W_{1} and W0W_{0} in successive rounds via one-hop transfers from Die 2, enabling Die 3 to compute O33O_{33}, O32O_{32}, O31O_{31}, and O30O_{30} without long-hop delays and to seamlessly overlap communication with computation.
+Notably, TATP incorporates a selective transfer policy, under which the logical level determines whether sub-weights or sub-inputs are streamed during parallel execution. To minimize communication overhead, the policy consistently selects the smaller data type for transfer, which is particularly important for models with long sequences. For instance, in Llama2-7B with a sequence length over 14k, activations are approximately 3×\times larger than weight tensors. In this case, TATP prioritizes to transfer weights, alleviating communication burden.
+Taking sub-weight streaming as a exemple, TATP’s orchestration, illustrated in Fig. 8(c) and detailed in Alg.1, consists of two tightly coordinated phases. During the computation phase (lines 2–4), each die processes exactly one sub-output per round, ensuring balanced workload distribution. For example, in Round 1, Dies 0–3 process W1W_{1}, W2W_{2}, W1W_{1}, and W2W_{2}, generating O01O_{01}, O12O_{12}, O21O_{21}, and O32O_{32}. After four rounds, the outputs match those of naive ring orchestration. The communication phase (lines 6–9) minimizes memory usage while ensuring each die receives the required sub-tensors on time. TATP uses a relay strategy to forward tensors for future use. For instance, in Round 0, Die 3 sends W3W_{3} to Die 2 (line 6). While Die 2 uses W1W_{1} in Round 1 to compute O21O_{21} (line 4), W3W_{3} is relayed through Die 2 to Die 1 (line 6), enabling Die 1 to compute O13O_{13} in Round 2 (line 3).
+Fig. 10: Coordinate-based unified representation for hybrid parallelisms.
+Insight: There is a key sweet spot of TATP parallel degree NN that achieves optimal throughput and power. For a fixed workload (e.g., one GPT-3 175B linear layer) distributed across NN dies, per-die memory footprint and compute time scale as O⁡(1/N)O(1/N), whereas communication time remains constant (O(1)). As NN grows, compute tasks become finer-grained, causing communication time to exceed compute time, which stalls computation and becomes the bottleneck. As shown in Fig. 9, throughput and memory efficiency peak at N≈8N\!\approx\!8–1616, then decline as communication overhead dominates. Interestingly, power consumption follows a different trend. The proportion of compute power stays flat until N>8N>8, then drops; communication and DRAM power shares rise and then level off, producing a total power curve that first increases and then falls. Consequently, the optimal power-efficiency sweet spot sits at N≈N\!\approx 4-8 dies. In summary, choosing N in the range of roughly 4-16 dies delivers the best trade-off between throughput and power efficiency.
+VI TCME: Contention Ochestration
+In this section, building on TATP, we develop a Traffic-conscious Unified Mapping Engine (TCME) for WSCs to address the traffic contention arising from integrating TATP with existing parallel strategies and mapping them onto WSCs. TCME comprises of two key components: A unified parallelism representation that enables precise identification of traffic contention, and a traffic-conscious communication optimizer that systematically mitigates such contention.
+VI-A Unified Parallelism Representation
+The unified parallelism representation strategy takes a compute graph as input, applies hybrid parallelism for concurrent execution, and spatio-temporally maps the resulting parallel execution onto the WSCs. As illustrated in Fig. 10 ❶, the example compute graph consists of a single linear operator. Taking a 2×\times2 die array as an example, we configure hybrid parallelism strategies for the operator and map them onto the WSC. Any parallel strategy can be selected, including DP [64], FSDP [143], SP [65], TP [102], and TATP. Notably, the parallel degree of each strategy is set to match the die count, thereby forming the corresponding parallel groups on the WSC. For example, in Fig. 10 ❷, both DP and TATP are configured with a degree of two on the four-die array. The DP groups are {Die 0, Die 2} and {Die 1, Die 3}, while the TATP groups are {Die 0, Die 1} and {Die 2, Die 3}.
+Based on the selected parallel strategies, the unified parallelism representation
+strategy splits the input, weight and output tensors along the B (batch), M (sequence), N (hidden) and K (intermediate) dimensions. As examplified in Fig. 10 ❸, DP splits the batch dimension B into two slices, while TATP splits the sequence and hidden dimensions M and K into two slices each, yielding four sub-inputs (I0I_{0}-I3I_{3}), two sub-weights (W0W_{0}, W1W_{1}) and eight sub-outputs (O0O_{0}-O7O_{7}). Here I1I_{1} denotes the first batch slice and second sequence slice. We then define a spatio-temporal mapping that streams sub-tensors across dies over time and assigns each computation to a specific die in each round. As depicted in Fig. 10 ❹, point-to-point (P2P) communication is temporally scheduled to transfer sub-weights between Die 0 and Die 1, as well as between Die 2 and Die 3. We spatially allocate sub-inputs I0I_{0}-I3I_{3} and sub-weights in the pattern W0W_{0}, W1W_{1}, W0W_{0}, and W1W_{1} to Die 0-3. In Round 0, Dies 0 and 1 compute O0O_{0} and O3O_{3} using W0W_{0} and W1W_{1}, respectively, while simultaneously exchanging sub-weights. In Round 1, Die 0 holds W1W_{1} and computes O1O_{1}, while Die 1 holds W0W_{0} and computes O2O_{2}.
+In summary, this unified parallelism representation strategy enables TCME to project the compute graph onto the WSC using hybrid parallel strategies, allowing precise identification of communication contention both across parallel strategies and among parallel groups.
+VI-B Traffic-conscious Communication Optimizer
+Building on the unified parallelism representation, TCME further addresses the severe traffic contention introduced by hybrid parallelism on WSCs, where multiple parallel groups contend for limited routing resources. Such contention is largely overlooked by existing frameworks, including Megatron [80] and Gemini [13]. As shown in Fig. 11(c) and (d), TCME incorporates a dedicated traffic-conscious communication optimizer that applies a five-phase workflow to coordinate dataflows and mitigate contention.
+(1) Communication Pattern Analysis & Path Initialization: The optimizer first decomposes the hybrid parallel strategies to identify the set of parallel groups (GG) and their associated communication operations (O​p​sOps). Based on these communication patterns, it initializes routing paths using standard communication algorithms [5, 4, 38]. However, as these algorithms are contention-agnostic, the resulting paths may lead to severe traffic contention, thereby motivating subsequent iterative refinement.
+(2) Bottleneck Identification & Load Recording: The optimizer performs a global analysis of execution traffic to identify the most congested link (m​c​lmcl) and records its corresponding load (c​u​rcur), which serves as the basis for subsequent contention mitigation.
+(3) Congested Path Identification & Iterative Optimization: The optimizer enters an iterative loop, identifying the set of congested paths (p​a​t​h​spaths) that traverse the identified bottleneck link.
+(4) Path Merging & Routing Optimization: Two complementary strategies are applied to optimize the congested paths (p​a​t​h​spaths). Redundant path merging consolidates overlapping data flows into efficient multicast trees, while congestion-aware routing explores alternative bypass routes for the remaining paths.
+(5) Global Update & Termination Check: The optimizer re-evaluates the global traffic state to identify the new most congested link m​c​lmcl and its corresponding load c​u​rcur. The optimization loop terminates when load improvement stagnates or when the maximum iteration limit (M​A​X​_​I​T​E​RMAX\_ITER) is reached, producing the final optimized communication patterns.
+Fig. 11: Traffic-conscious communication optimizer in the mapping engine. (a) Example baseline communication pattern. (b) Example optimized communication pattern. (c) Flowchart overview. (d) Algorithm for the optimizer.
+Fig. 11(a) exemplifies a 4×44\times 4 die array, where both FSDP and TATP are configured with a parallel degree of 4. The Dies are labeled D0D_{0}–D15D_{15}. FSDP groups consist of four adjacent dies (e.g. {D0,D1,D4,D5}\{D_{0},D_{1},D_{4},D_{5}\}, {D2,D3,D6,D7}\{D_{2},D_{3},D_{6},D_{7}\}) and execute an all-gather of sub-weights in four rounds. This process, while contention-free within each group, continuously occupies links such as L​i​n​k2→0Link_{2\rightarrow 0}. TATP groups span non-contiguous dies (e.g. {D0,D2,D8,D10}\{D_{0},D_{2},D_{8},D_{10}\}, {D1,D3,D9,D11}\{D_{1},D_{3},D_{9},D_{11}\}) and require a chain of P2P transfers (e.g., D2→D0→D8→D10D_{2}\!\rightarrow\!D_{0}\!\rightarrow\!D_{8}\!\rightarrow\!D_{10}). Since L​i​n​k2→0Link_{2\rightarrow 0} is held by the FSDP all-gather for all four rounds, any TATP transfer from D2D_{2} to D1D_{1} is inevitably blocked, creating severe contention on links like L​i​n​k2→1Link_{2\rightarrow 1} and L​i​n​k7→3Link_{7\rightarrow 3}.
+The optimizer identifies that contention arises from overlapping FSDP all‐gather and TATP P2P paths at both the intra-group and inter‐group levels. As exemplified in Fig. 11(a), the all‐gather of FSDP requires traverse D1D_{1}→\rightarrowD0D_{0}→\rightarrowD4D_{4}→\rightarrowD5D_{5}, D3D_{3}→\rightarrowD2D_{2}→\rightarrowD6D_{6}→\rightarrowD7D_{7}, D9D_{9}→\rightarrowD8D_{8}→\rightarrowD12D_{12}→\rightarrowD13D_{13} and D11D_{11}→\rightarrowD10D_{10}→\rightarrowD14D_{14}→\rightarrowD15D_{15}. Meanwhile the P2P communication of TATP requires transfers of D2D_{2}→\rightarrowD0D_{0}→\rightarrowD8D_{8}→\rightarrowD10D_{10}, D3D_{3}→\rightarrowD1D_{1}→\rightarrowD9D_{9}→\rightarrowD11D_{11}, D6D_{6}→\rightarrowD4D_{4}→\rightarrowD12D_{12}→\rightarrowD14D_{14} and D7D_{7}→\rightarrowD5D_{5}→\rightarrowD13D_{13}→\rightarrowD15D_{15}. These flows all contend on hot links such as L​i​n​k2→0Link_{2\rightarrow 0} and L​i​n​k3→1Link_{3\rightarrow 1}, while links like L​i​n​k2→3Link_{2\rightarrow 3}, L​i​n​k3→7Link_{3\rightarrow 7}, L​i​n​k8→0Link_{8\rightarrow 0}, and L​i​n​k0→2Link_{0\rightarrow 2} remain unused. By exploiting these idle links, the optimizer reroutes the all-gather paths from D3D_{3}→\rightarrowD2D_{2}→\rightarrowD6D_{6}→\rightarrowD7D_{7} and D9D_{9}→\rightarrowD8D_{8}→\rightarrowD12D_{12}→\rightarrowD13D_{13} to D2D_{2}→\rightarrowD3D_{3}→\rightarrowD7D_{7}→\rightarrowD6D_{6} and D8D_{8}→\rightarrowD9D_{9}→\rightarrowD13D_{13}→\rightarrowD12D_{12}, keeping D1D_{1}→\rightarrowD0D_{0}→\rightarrowD4D_{4}→\rightarrowD5D_{5} and D11D_{11}→\rightarrowD10D_{10}→\rightarrowD14D_{14}→\rightarrowD15D_{15} unchanged. Similarly, it redirects the P2P paths from D2D_{2}→\rightarrowD0D_{0}→\rightarrowD8D_{8}→\rightarrowD10D_{10} and D7D_{7}→\rightarrowD5D_{5}→\rightarrowD13D_{13}→\rightarrowD15D_{15} to D0D_{0}→\rightarrowD2D_{2}→\rightarrowD10D_{10}→\rightarrowD8D_{8} and D5D_{5}→\rightarrowD7D_{7}→\rightarrowD15D_{15}→\rightarrowD13D_{13}, leaving D3D_{3}→\rightarrowD1D_{1}→\rightarrowD9D_{9}→\rightarrowD11D_{11} and D6D_{6}→\rightarrowD4D_{4}→\rightarrowD12D_{12}→\rightarrowD14D_{14} unchanged. By eliminating both intra- and inter-group contention between FSDP and TATP, the optimizer reduces network congestion and yields the optimized communication pattern shown in Fig. 11(b).
+Fig. 12: (a) Transformer Architecture. (b) DLS algorithm.
+VII Dual-level Wafer Solver (DLWS)
+To accelerate the search time, we build a Dual-level Wafer Solver, which integrates a customized cost model with a dual-level search algorithm to efficiently generate rapid solutions.
+VII-A Customized Cost Model of WSCs
+(1) Hardware level.
+We build upon ASTRA-Sim [130], an open-source simulator validated against real hardware, to integrate our proposed TATP and TCME. Our extension models both computation and communication latencies, leveraging Ramulator [76] to simulate memory occupancy. The simulation framework comprehensively covers essential computational operators such as GEMM, Softmax, GeLU, as well as inter-die communication primitives like P2P and collective algorithms [95, 112, 24, 4, 38]. For power consumption estimation, we calculate the total power as the sum of contributions from computing units, memory components, and communication interfaces.
+The power consumption of each module is derived from its operational count and the corresponding energy cost per operation. For instance, the power consumed by the communication interface depends on both the data transmission volume and the link’s energy efficiency, with detailed parameters listed in Table I.
+To build a generalizable cost model, we first construct a comprehensive dataset using ASTRA-sim. This dataset spans a wide range of WSC configurations, including die array size, bandwidth, SRAM, network topologies (e.g., Mesh, Torus), and operator graphs. For each configuration, we profile key performance metrics, such as computation and communication latency, memory usage, and power consumption. This data is then used to train a DNN that learns the underlying relationships between system parameters and performance outcomes [89, 50, 134]. The model generalizes to unseen workloads, such as novel Transformer variants, by parsing their unique operator dependencies and communication patterns from input features. Furthermore, its accuracy can be enhanced through fine-tuning on specific hardware configurations or workloads.
+(2) Compute graph level. Fig. 12 illustrates a typical Transformer block supported by TEMP. To optimize computational efficiency, TEMP integrates specialized operators, such as FlashAttention [20, 120] and employs online softmax [91, 70] to guarantee correctness, as shown in operators 4-7 in Fig. 12(a). The total cost of a compute graph, denoted as Ttotal​(G​r​a​p​h)T_{\rm total}(Graph), comprises both intra-operator and inter-operator costs, represented by Tintra​(O​p)T_{\rm intra}(Op) and Tinter​(O​p1,O​p2)T_{\rm inter}(Op_{1},Op_{2}) respectively. The intra-operator cost includes computation latency, P2P communication, and collective communication overhead. The inter-operator cost, on the other hand, mainly involves P2P communication across dies. All these cost components can be expressed as functions of the operators. We can derive the expressions in Eqs. (2) and (3):
+TABLE I: Waferscale Chip Configuration Parameters.
+Modules
+Parameters
+​​Configurations
+Logic Die
+​​Logic Die Area
+500mm2
+​​SRAM Capacity
+80MB
+​​Die Router
+Input-queued Architecture
+​​Die-to-Die Interconnect
+4TB/s, 200ns, 5.0pJ/bit
+​​Operating Frequency
+2000MHz
+​​Computing Power
+​​1800TFLOPS, 2TFLOPS/Watt
+DRAM Die
+​​ HBM Die Area
+210mm2
+​​HBM Capacity
+72GB
+​​Access Bandwidth
+1TB/s, 100ns, 6.0pJ/bit
+Tintra​(O​p)=Collective​(O​p)+max⁡{Comp​(O​p),P2P​(O​p)}\!\!T_{\text{intra}}(Op)\!=\!\text{Collective}(Op)+\max\{\text{Comp}(Op),\text{P2P}(Op)\}\!
+(2)
+Tinter​(O​p1,O​p2)=P​2​P​(O​p1,O​p2).T_{\text{inter}}(Op_{1},Op_{2})=P2P(Op_{1},Op_{2}).
+(3)
+Accordingly, the total cost of the compute graph is derived as Eq. (4):
+Ttotal​(G​r​a​p​h)=∑O​pi∈G​r​a​p​hTintra​(O​pi)+∑(O​pi,O​pj)∈G​r​a​p​hTinter​(O​pi,O​pj).\displaystyle T_{\text{total}}(Graph)=\!\!\!\!\!\!\!\sum_{Op_{i}\in Graph}\!\!\!\!\!\!\!\!T_{\text{intra}}(Op_{i})+\!\!\!\!\!\!\!\!\!\!\!\!\!\!\!\sum_{(Op_{i},Op_{j})\in Graph}\!\!\!\!\!\!\!\!\!\!\!\!\!\!T_{\text{inter}}(Op_{i},Op_{j}).
+(4)
+VII-B Dual-level Search (DLS) Algorithm
+Beyond the enormous search space illustrated in Fig. 5(c), the residual connections in Fig. 12(a) introduce additional optimization challenges. To address this, we propose a Dynamic Programming approach enhanced with Genetic Algorithm [55, 90] for rapid solution, as detailed in the dual-level search (DLS) Algorithm shown in Fig. 12(b).
+For a compute graph with multiple operators, the DLS algorithm employs a dual-level search strategy, combining divide-and-conquer, recursive dynamic programming, and a genetic algorithm, to find the optimal strategy Si{S_{i}} for each operator O​piOp_{i}. First, it partitions the initial graph into kk sub-graphs with no residual connections, shrinking the search space from O⁡(N2)O(N^{2}) to O⁡(N2/k)O(N^{2}/k). At the first level, a recursive dynamic-programming routine iteratively optimizes one operator at a time, localizing decisions and drastically reducing complexity. At the second level, a genetic search refines those solutions by encoding the mapping engine’s parallel-setup parameters and spatio-temporal mappings as genes, then applying crossover, mutation, and elitist selection to evolve superior parallel strategies and tensor mappings. Because graph partitioning and dynamic programming have already pared down the search space, the genetic stage converges quickly, ensuring the DLS algorithm discovers high-quality solutions in minimal time.
+TABLE II: The Parameter Configurations of LLM Models.
+Model
+Heads
+Batch
+Hidden size
+Layers
+Seq
+GPT-3 6.7B [6]
+32
+128
+4096
+32
+2048
+Llama2 7B [114]
+32
+128
+4096
+32
+4096
+Llama3 70B [30]
+64
+128
+8192
+80
+4096
+GPT-3 76B [80]
+80
+128
+10240
+60
+2048
+GPT-3 175B [2]
+96
+128
+12288
+96
+2048
+OPT 175B [142]
+96
+128
+12288
+96
+4096
+Fig. 13: Training performance comparisons for Mega+SMap, Mega+GMap, MeSP+SMap, MeSP+GMap, FSDP+SMap, FSDP+GMap, and TEMP.
+VIII Evaluation
+VIII-A Experimental Setup
+WSC Configurations.
+We select a WSC configuration with 4×84\times 8 dies operating at 2GHz. Each compute die, as shown in the configuration in Fig. 3, measures 33.25mm ×\times 24.99mm and contains an 8×88\times 8 core array. The dies integrate logic components built on TSMC’s 7nm process and DRAM on a 16nm process, with inter-die communication facilitated by a D2D interface offering 4 TB/s of bandwidth. A comprehensive list of configuration parameters is provided in Table I.
+Baselines and Workloads.
+We comprehensively evaluate our framework against six baselines, which are systematically constructed by combining three SOTA partitioning schemes with two distinct mapping engines. The partitioning schemes are based on leading parallel training methods: (1) Megatron-1[102, 80], a hierarchical mix of parallelisms that combines data (DP), tensor (TP), and pipeline (PP) parallelism; (2) Megatron-3[52] augmented with newer context (CP) and sequence (SP) parallelism; and (3) FSDP[64, 143], a memory-efficient sharding strategy widely used in GPU systems. The mapping engines include: (1) SMap, a baseline sequential mapper with a fixed parallel strategy order; and (2) GMap, a WSC-adapted implementation of the Gemini mapper [13]. While GMap can allocate DNN layers to specific dies with variable ordering and degrees of parallelism, it has two critical shortcomings for WSCs: it fails to explore the vast mapping space and lacks contention-aware optimization. This 3×23\times 2 construction yields our six baselines: Mega+SMap, Mega+GMap, MeSP+SMap, MeSP+GMap, FSDP+SMap, and FSDP+GMap. To evaluate WSC’s performance, we benchmark six representative and widely used LLMs, including Llama2 7B [114], Llama3 70B [30], GPT-3 6.7B [6], GPT-3 76B [80], GPT-3 175B [2], and OPT 175B [142]. Their parameter configurations are detailed in Table II. We adopt mixed-precision training, utilizing FP16 for weights and activations, and FP32 for Adam optimizers.
+Fig. 14: Comparison of power efficiency among Mega+SMap, Mega+GMap, MeSP+SMap, MeSP+GMap, FSDP+SMap, FSDP+GMap, and TEMP.
+Simulator and Implementation.
+We build our simulation framework upon ASTRA-sim [130], a precise open-source simulator that supports the modeling of wafer-scale computation and Network-on-Wafer (NoW) data routing. We further extend ASTRA-sim to implement the tensor-stream partitioning and communication optimizer developed in TEMP. For detailed memory simulation, we integrate the Ramulator [76], which provides fast and scalable DRAM modeling.
+Metrics.
+We evaluate TEMP framework via four key metrics: training throughput (computation efficiency and scalability), memory occupancy (peak usage), bandwidth utilization (communication efficiency), power efficiency (throughput per Watt).
+VIII-B Overall Performance Comparisons
+Fig. 13 compares the training performance of TEMP against various baseline strategies across multiple models. As shown, TEMP consistently outperforms all baselines, achieving end-to-end speedups of 1.69×1.69\times over Mega+SMap, 1.35×1.35\times over Mega+GMap, 1.38×1.38\times over MeSP+SMap, 1.24×1.24\times over MeSP+GMap, 1.39×1.39\times over FSDP+SMap, and 1.20×1.20\times over FSDP+GMap. The primary source of these performance gains is the substantial reduction in collective communication latency. Compared to the corresponding baselines, TEMP reduces collective communication latency by 38%, 24%, 27%, 18%, 25%, and 14%, respectively.
+These gains can be attributed to TEMP’s ability to address several fundamental limitations of existing approaches. FSDP, despite its parameter sharding benefits, relies on coarse-grained all-gather communication patterns, which lead to severe network contention. Megatron’s hybrid parallelism, while effective in reducing activation memory, still requires weight replication under data parallelism, resulting in unnecessary communication and memory overhead. In addition, the mapping strategies employed by existing systems exhibit inherent drawbacks. SMap enforces fixed priority rules, limiting its adaptability, whereas GMap lacks spatial awareness for WSC architecture, fails to coordinate mixed parallelism across layers, and does not optimize D2D communication. By jointly addressing these parallelization and mapping inefficiencies, TEMP achieves significantly lower communication overhead and superior end-to-end performance.
+Fig. 15: Comparison of training performance among GPU cluster and WSC.
+Regarding memory efficiency, we evaluate the peak occupancy on each method’s best-performing configuration. As shown in Fig. 13, TEMP consistently achieves the lowest peak memory, averaging just 49% to 82% of the usage of the baselines. Megatron-1 based approaches suffer from excessive tensor replication, leading to Out-of-Memory (OOM) errors on larger models. The varying memory performance can be explained by the underlying principles of different parallelism strategies. Both SP and TP operate on a similar idea: SP avoids replicating activations, while TP avoids replicating weights. For smaller models, where the memory footprints of activations and weights are modest, the memory-saving advantages of SP and TP are less pronounced. Instead, they introduce additional collective communication overhead. Consequently, the optimal strategy for MeSP+SMap and MeSP+GMap is to increase the degree of data parallelism (DP), which leads to higher memory consumption compared to TEMP. Conversely, for large models, relying heavily on DP can easily cause OOM errors. In this scenario, the memory-saving benefits of SP and TP become critical. This explains why, for the 175B model, the memory footprints of TEMP and the baseline methods are highly comparable, with differences falling within 10%.
+Power Efficiency. Fig. 14 further compares the power efficiency. As shown, TEMP’s overall power consumption is 88.6%, 94.5%, 94.6%, 98.6%, 94.4%, and 97.6% of the respective baselines. This modest reduction is primarily attributed to a decrease in communication power, which TEMP lowers by 11%, 5%, 6%, 3%, 5%, and 2%, respectively. The fact that TEMP’s overall power advantage is marginal is expected. As detailed in Table I, computation is the dominant contributor to the system’s total power consumption (over 50%), given its high power draw compared to the more efficient D2D bandwidth power (5 pJ/bit). Since TEMP is not designed to optimize computation power, its impact on the total power consumption is naturally limited. Consequently, while total power savings are modest, power efficiency sees significant gains, mirroring the throughput improvements. TEMP achieves 1.85×1.85\times, 1.45×1.45\times, 1.47×1.47\times, 1.23×1.23\times, 1.48×1.48\times, and 1.28×1.28\times higher power efficiency, respectively. This stems from TEMP’s extensive search space exploration and communication refinement, which eliminates redundant data transfers to minimize interconnect energy consumption while maximizing throughput per Watt.
+Fig. 16: Ablation performance of TEMP.
+Comparison with GPU cluster. To ensure a fair comparison of large model training performance between WSC and GPUs, we configure a 32-die WSC system to match the theoretical FP16 peak performance of a 4-node A100 GPU cluster (32 GPUs total, at 312 TFLOPS per GPU). We employ Megatron-3 for the GPU cluster, while applying MeSP+GMap and TEMP on the WSC system. The results, shown in Fig. 15, indicate that Wafer+TEMP achieves the lowest training latency, delivering a speedup of 1.16×1.16\times over GPU+MeSP and 1.26×1.26\times over Wafer+MeSP, respectively. Notably, when both systems use a Megatron-3-like strategy, the GPU cluster exhibits better performance than the WSC system. This discrepancy stems from the inherent incompatibility of existing hybrid parallelism with the WSC architecture, leading to low utilization of its high-bandwidth interconnects. Conversely, by optimizing the WSC system with TEMP (which incorporates TATP and TCME), we can surpass the performance of the GPU cluster. This is because TEMP is specifically designed to fully leverage the unique high-bandwidth advantages of the wafer-scale fabric.
+VIII-C Ablation Studies
+Fig. 17: Training performance of Llama2 7B with different parallel configurations (DP, TP, SP, TATP) using the same mapping engine TCME. (a) Batch size = 128, sequence length = 2k. (b) Batch size = 32, sequence length = 16k.
+To evaluate the impact of individual optimization components in TEMP, we conduct an ablation study using training throughput as the primary metric. We select FSDP+SMap as the baseline configuration, as it is able to successfully train all benchmark models without encountering OOM errors.Starting from this baseline, we incrementally enable TEMP’s core optimizations: first enabling our Topology-aware Tensor-stream Partitioning (+TATP) and subsequently adding our Traffic-Conscious Mapping Engine (+TCME).
+As shown in Figure 16, the results reveal two key trends. First, the performance gains from both TATP and TCME become more pronounced as the model size increases, highlighting TEMP’s particular effectiveness for large-scale models. Second, TATP contributes a slightly greater performance benefit, improving throughput by an average of 1.21×\times, compared to the 1.14×\times average from TCME. The primary reason for this is that as models grow, the memory and communication redundancy inherent in traditional parallelism becomes a more significant bottleneck. TATP’s fine-grained partitioning directly mitigates this issue, and its communication overhead scales more gracefully. These results indicate that by leveraging both TATP and TCME, TEMP supports high-performance LLM training across various models.
+VIII-D Analysis of Mixed-Parallelism Strategies
+Fig. 18: Training throughput of GPT-3 models across various parallel configurations for short (S=2K) and long (S=16K) sequences. (1,1,2,16) denotes (DP=1, TP=1, SP=2, TATP=16).
+We evaluate partitioning granularity and mixed-parallelism strategies for LLM training using Llama2 7B on a 32-die wafer-scale chip. All configurations (DP, TP, SP/CP, and TATP) use our TEMP framework’s TCME mapping engine for fair comparison. Performance with 2k and 16k sequence lengths is shown in Fig. 17(a) and (b). Two key observations can be derived from these results:
+(1) Optimal performance requires a balanced TATP degree. Low degrees incur significant DP, TP, and CP overheads through tensor replication and collective communication, while high degrees create diminishing returns via fragmented workloads and resource underutilization. Fig.17(a) shows strategy (2,1,1,16) outperforming both (1,1,1,32) and (2,1,2,8), while Fig.17(b) demonstrates (1,4,1,8) surpassing alternatives. These results highlight the essential synergy between TATP and existing parallelism strategies, proving hybrid approaches overcome limitations of individual methods.
+(2) TATP outperforms and synergizes with SP and CP, particularly for long sequences. TATP with degrees 8/16 consistently exceeds equivalent SP configurations by avoiding SP’s high-overhead All-Gather operations and CP’s weight replication requirements. Through fine-grained tensor streaming and topology-aware orchestration, TATP minimizes network latency while maximizing throughput. This creates a mutually beneficial relationship: SP helps TATP maintain optimal partitioning for computation-communication overlap, while TATP reduces SP’s memory and communication costs. This explains why Fig. 17(b)’s top performer is the hybrid (1,4,1,8) configuration. TATP in TEMP provides not merely memory and communication efficiency, but a topology-aware approach that complements DP, TP, SP, and CP to achieve superadditive performance.
+Convergence of TATP: To examine whether the optimal TATP dimension converges across training scenarios, we test three models (GPT-3 6.7B, 76B, and 175B) with short (S=2K) and long (S=16K) sequence lengths. Our results confirm that the optimal TATP dimension consistently falls within 8–16, as it maximizes the overlap of computation and communication under fixed D2D bandwidth, as the insight in Fig. 9. Fig. 18 further validates this: regardless of model size or sequence length, the highest-throughput strategies consistently select a TATP dimension of 8 or 16. However, the optimal mix of DP, SP, and TP varies by scenario: DP dominates for short sequences, while SP and TP hybrids are superior for long sequences under high memory pressure. Key results include: (1) GPT-3 6.7B: Optimal configurations are (4,1,1,8) for S=2K and (2,2,1,8) for S=16K, with throughput gains of 2.12×2.12\times and 2.17×2.17\times. (2) GPT-3 76B: Best strategies are (2,2,1,8) for S=2K and (1,4,1,8) for S=16K, achieving throughput improvements of 2.23×2.23\times and 2.29×2.29\times. (3) GPT-3 175B: The best strategies are (1,1,2,16) for S=2K and (1,2,2,8) for S=16K, which result in throughput boosts of 2.06×2.06\times and 2.13×2.13\times.
+VIII-E Scalability of TEMP
+We further evaluate TEMP’s scalability on a multi-wafer setup (§VIII-A) using models like GPT-3 175B, Grok-1 341B, Llama3 405B, and a 504B GPT-3 variant. The number of wafers scales with model size: two for GPT-3 175B, four for Grok-1 and Llama3, and six for the 504B model, with pipeline parallelism (PP) used for inter-wafer model distribution. As shown in Fig. 19, TEMP achieves the highest throughput across all models, outperforming baselines by 1.2×1.2\times to 1.6×1.6\times, thanks to its ability to reduce both intra-wafer communication time and pipeline bubbles. Baselines like MeSP+GMap and FSDP+GMap often resort to a high degree of pipeline parallelism, where the PP dimension is a multiple of the wafer count (e.g., PP=4 or 8 for the Grok-1 model on four wafers), which leads to large pipeline bubbles. This is a consequence of lacking parallelism strategies tailored for WSC, forcing them to choose from the standard DP, SP, and TP options. In contrast, TEMP introduces TATP, a novel parallelism method better suited for the long-distance communication patterns on a wafer. By enabling partial communication overlap, TATP allows for a lower PP dimension, which in turn reduces the pipeline bubbles. As depicted in Fig. 19, TEMP reduces the bubbles time by 14%, 11%, 6%, 4%, and 7% compared to the respective baselines, while also cutting per-stage collective communication time by 22%, 14%, 7%, 4%, 5%, and 3%.
+Fig. 19: Normalized training performance for large models on multi-WSCs.
+VIII-F Discussion on Fault Tolerance
+We propose a systematic fault tolerance mechanism that surpasses hardware-centric methods. While systems like Cerebras [16] use redundant cores to maintain perfect mesh topology, they lack framework-level flexibility for imperfect meshes. Our approach adapts to hardware imperfections in large deployments through a three-step strategy (Fig. 20(a)): (1) fault localization and classification, (2) adaptive tensor partitioning for computation re-balancing, and (3) communication re-routing around faulty hardware.
+As shown in Fig. 20(b) and (c), TEMP exhibits robust fault tolerance. While throughput is sensitive to link faults, hitting a performance cliff at a 35% fault rate, the system is remarkably resilient to core faults. It sustains nearly 80% of its peak throughput even at an extreme 25% core fault rate. These results underscore that TEMP’s resilience is achieved through framework-level optimization, marking a fundamental departure from hardware-centric strategies that demand physical perfection.
+Fig. 20: Fault tolerance design and throughput exploration. (a) Fault tolerance mechanism integrated into TEMP. (b) Normalized throughput vs. link fault rate in WSC. (c) Normalized throughput vs. core fault rate in dies.
+VIII-G Verification of DNN-based Cost Model
+To validate the accuracy of our DNN-based cost model, we adopt a multivariate regression model as the baseline and compare latency predictions obtained by different methods against simulation results across three categories: (1) Computation latency of single operator; (2) Communication latency for collective and point-to-point operations, and (3) Total latency considering computation-communication overlap. The computation operators include GEMM, GEMV, softmax, and SiLU, while the communication operators encompass All-Reduce, Reduce-Scatter, All-Gather, and P2P. For the overlap analysis, we focus on overlapping GEMM computation with the tensor communication mechanism employed in TATP.
+By varying parameters such as batch size, sequence length, and hidden size, we generate 500 unique test cases. As shown in Fig. 21, the baseline multivariate linear regression yields a correlation below 0.98 and an error rate reaching up to 10%, reflecting limited predictive capability. In contrast, the DNN-based model demonstrates high fidelity, achieving correlations exceeding 0.99 and error rates of 4.38%, 4.37%, and 4.57% for computation, communication, and overlap latency, respectively. These results confirm the model’s accuracy. Furthermore, its lookup time is only a few hundred microseconds, significantly faster than simulation, which requires several minutes to over an hour, making the DNN-driven search process 100-1000×\times more efficient than simulation-based approaches.
+VIII-H Search Time
+We compare the execution time of our dynamic programming-based optimization algorithm with that of an integer linear programming (ILP) algorithm. All search time measurements are conducted on a single thread of an Intel Xeon Gold 5218 CPU (2.3GHz).
+For single-wafer configurations across the models evaluated in Section VIII-A, our optimization algorithm completes the search for the optimal configuration in approximately 3 minutes on average. In contrast, under the same model conditions, the ILP-based method [144] requires substantially longer execution time. Overall, our approach achieves a speedup of over 200× compared to the ILP baseline.
+Fig. 21: The accuracy of DNN-based cost model for diverse metrics.
+VIII-I Actionable Insights
+Takeaway 1: Across the trade-offs among throughput, memory efficiency, and power consumption, TATP achieves its best operating point at a parallelism degree of 8–16, indicating a robust and hardware-efficient design sweet spot.
+Takeaway 2: The preferred parallel strategies vary based on model scale and sequence length. For smaller models (6B-70B), DP++TATP are favored for short sequences, while TATP becomes dominant for long sequences. For larger models (70B-200B), TATP++TP are prioritized for short sequences, while TATP++SP are the most effective for long sequences.
+Takeaway 3: On multi-wafer systems comprising NN WSCs, introducing TATP fundamentally shifts the optimal parallelization strategy. Specifically, the optimal configuration transitions from high-degree pipeline parallelism (pp=k​NkN) to a hybrid strategy with a reduced pipeline parallelism degree (pp=N/kN/k). Across both intra-wafer and inter-wafer deployments, the optimal TATP parallel dimension consistently falls within 8 or 16. Notably, such cross-WSC deployment is practical due to the ample inter-wafer bandwidth (e.g., 9 TB/s [109]), which sufficiently supports the necessary communication and computation overlap.
+IX Related Work
+Wafer-scale Chips and Chiplets: While recent research on WSCs has led to significant advancements in architecture [26, 88, 18, 94, 134, 136, 86, 36, 125, 139], floorplan design [46, 84, 75, 72], as well as the task scheduling and mapping [128, 63, 134], the corresponding domain of WSC-contraint driven parallelization strategies remains relatively underexplored. Similarly, the literature on chiplets has primarily focused on design space exploration [111, 146, 13, 83, 42, 41, 110, 33] and dataflow optimization [82, 127, 29, 62, 12]. However, these works often overlook the crucial role of interconnect topology, leaving a gap in methodologies for efficient, spatial-aware mapping and communication orchestration onto the physical hardware. TEMP pioneers the exploration of memory-efficient tensor parallelism under strict wafer-scale physical topology constraints.
+Tensor Partitioning and Distributed Training:
+While significant progress has been made in tensor partitioning and distributed training for model parallelization [44, 45, 51, 53, 61, 103, 133, 144, 118, 104, 105, 52], these works primarily target GPU systems with fully connected interconnection topologies, and thus fail to be effectively implemented on WSCs. For example, SP [52], designed for long sequences, adheres to a tensor‑stationary paradigm that either leads to tensor replication or exposes communication to computation time. While PrimePar [118] realizes this challenge, and proposes spatial-temporal tensor partition to overlap communication and computation time, unfortunately, it requires diagonal D2D communication, which is more suited for GPU switch interconnects than for the 2D mesh interconnects used in WSCs. In contrast, TEMP accounts for the topology constraints of WSCs and utilizes a fine-grained tensor-stream dataflow along with holistic execution orchestration. This allows it to discover more efficient parallel strategies while avoiding interconnect congestion, resulting in improved memory and bandwidth efficiency.
+Mapping and Scheduling:
+Numerous studies have focused on mapping and scheduling for tiled accelerators [111, 99], chiplets [13, 12], and GPUs [145, 108]. However, these works largely overlook the physical arrangement of dies and the resulting communication patterns. This oversight limits their ability to develop truly topology‑aware parallelization strategies. Furthermore, some research [112, 57, 69, 58] has proposed specialized collective communication optimizations for 2D meshes, such as MultiTree [112], TTO [57], and TidalMesh [69]. However, these methods are restricted to optimizing intra-group collectives i.e., communication within a single parallel group. In contrast, TEMP is explicitly designed to tackle the distinct challenge of inter‑group contention for physical links on WSCs, an issue that arises in hybrid parallelism. As such, TEMP complements these existing approaches by addressing a different aspect of the problem.
+X Conclusion
+We introduce TEMP, a memory-efficient and topology-aware framework designed for LLM training on WSCs. TEMP effectively addresses the challenges posed by topology constraints while optimizing both memory and bandwidth usage. It incorporates a unified parallelism representation and a dual-level search algorithm to identify optimal partitioning strategies.
+Acknowledgment
+This work was supported in part by the National Science and Technology Major Project under Grant 2022ZD0115200; in part by the NSFC under Grant 62502255, Grant 62125403, Grant U24A20234, Grant 92464302 and Grant U24B20164; in part by the Beijing S&T Project Z251100008425010; in part by Shanghai Municipal Science and Technology Major Project; the Natural Science Foundation of Jiangsu Province Basic Research Program under Grant BK20243042; in part by the Beijing National Research Center for Information Science and Technology; in part by the Northern IC Technology Innovation Center (Beijing) Co., Ltd under Grant QYJS20232801B; and in part by the Beijing Advanced Innovation Center for Integrated Circuits.
+References
+[1]
+M. Abadi, P. Barham, J. Chen, Z. Chen, A. Davis, J. Dean, M. Devin, S. Ghemawat, G. Irving, M. Isard, M. Kudlur, J. Levenberg, R. Monga, S. Moore, D. G. Murray, B. Steiner, P. Tucker, V. Vasudevan, P. Warden, M. Wicke, Y. Yu, X. Zheng, and G. Brain (2016)
+TensorFlow: A system for large-scale machine learning.
+In 12th USENIX symposium on operating systems design and implementation (OSDI 16),
+pp. 265–283.
+Cited by: §II-A.
+[2]
+J. Achiam, S. Adler, S. Agarwal, L. Ahmad, I. Akkaya, F. L. Aleman, D. Almeida, J. Altenschmidt, S. Altman, and S. Anadkat (2023)
+GPT-4 technical report.
+arXiv preprint arXiv:2303.08774.
+Cited by: TABLE II,
+§VIII-A.
+[3]
+D. Avresky, F. Chaix, and M. Nicolaidis (2014)
+Congestion-aware adaptive routing in 2D-mesh multicores.
+In 2014 IEEE 13th International Symposium on Network Computing and Applications,
+pp. 50–58.
+Cited by: §III-B.
+[4]
+A. A. Awan, C. Chu, H. Subramoni, and D. K. Panda (2018)
+Optimized broadcast for deep learning workloads on dense-GPU InfiniBand clusters: MPI or NCCL?.
+In Proceedings of the 25th European MPI Users’ Group Meeting,
+pp. 1–9.
+Cited by: §VI-B,
+§VII-A.
+[5]
+A. A. Awan, K. Hamidouche, A. Venkatesh, and D. K. Panda (2016)
+Efficient large message broadcast using NCCL and CUDA-aware MPI for deep learning.
+In Proceedings of the 23rd European MPI Users’ Group Meeting,
+pp. 15–22.
+Cited by: §VI-B.
+[6]
+T. B. Brown, B. Mann, N. Ryder, M. Subbiah, J. D. Kaplan, P. Dhariwal, A. Neelakantan, P. Shyam, G. Sastry, A. Askell, S. Agarwal, A. Herbert-Voss, G. Krueger, T. Henighan, R. Child, A. Ramesh, D. M. Ziegler, J. Wu, C. Winter, C. Hesse, M. Chen, E. Sigler, M. Litwin, S. Gray, B. Chess, J. Clark, C. Berner, S. McCandlish, A. Radford, I. Sutskever, and D. Amodei (2020)
+Language models are few-shot learners.
+Advances in neural information processing systems 33, pp. 1877–1901.
+Cited by: §I,
+§III-B,
+TABLE II,
+§VIII-A.
+[7]
+A. A. Bajwa, S. Jangam, S. Pal, B. Vaisband, R. Irwin, M. Goorsky, and S. S. Iyer (2018)
+Demonstration of a heterogeneously integrated system-on-wafer (SoW) assembly.
+In 2018 IEEE 68th Electronic Components and Technology Conference (ECTC),
+pp. 1926–1930.
+Cited by: §II-B.
+[8]
+S. Bani-Mohammad, I. Ababneh, and M. Hamdan (2011)
+Performance evaluation of noncontiguous allocation algorithms for 2D mesh interconnection networks.
+Journal of Systems and Software 84 (12), pp. 2156–2170.
+Cited by: §III-B.
+[9]
+O. Beaumont, L. Eyraud-Dubois, and A. Shilova (2021)
+Efficient combination of rematerialization and offloading for training DNNs.
+Advances in Neural Information Processing Systems 34, pp. 23844–23857.
+Cited by: §I.
+[10]
+J. J. S. Berru, S. Nicolas, N. Bresson, M. Assous, and S. Borel (2023)
+Demonstration of a wafer level face-to-back (F2B) fine pitch Cu-Cu hybrid bonding with high density TSV for 3D integration applications.
+In 2023 IEEE 73rd Electronic Components and Technology Conference (ECTC),
+pp. 97–102.
+Cited by: §II-B.
+[11]
+W. Brandon, A. Nrusimha, K. Qian, Z. Ankner, T. Jin, Z. Song, and J. Ragan-Kelley (2023)
+Striped attention: Faster ring attention for causal Transformers.
+arXiv preprint arXiv:2311.09431.
+Cited by: §II-A.
+[12]
+J. Cai, Y. Wei, Z. Wu, S. Peng, and K. Ma (2023)
+Inter-layer scheduling space definition and exploration for tiled accelerators.
+In Proceedings of the 50th Annual International Symposium on Computer Architecture,
+pp. 1–17.
+Cited by: §IX,
+§IX.
+[13]
+J. Cai, Z. Wu, S. Peng, Y. Wei, Z. Tan, G. Shi, M. Gao, and K. Ma (2024)
+Gemini: mapping and architecture co-exploration for large-scale dnn chiplet accelerators.
+In 2024 IEEE International Symposium on High-Performance Computer Architecture (HPCA),
+pp. 156–171.
+Cited by: §VI-B,
+§VIII-A,
+§IX,
+§IX.
+[14]
+L. E. Cannon (1969)
+A cellular computer to implement the kalman filter algorithm.
+Montana State University.
+Cited by: §I.
+[15]
+CEREBRAS SYSTEMS, INC. (2023)
+Training Giant Neural Networks Using Weight Streaming on Cerebras Wafer-Scale Clusters.
+Note: [Online]. Available: https://f.hubspotusercontent30.net/hubfs/8968533/Virtual%20Booth%20Docs/CS%20Weight%20Streaming%20White%20Paper%20111521.pdf#:~:text=In%20this%20paper%2C%20we%20describe%20a%20new%20paradigm,stored%20in%20the%20memory%20of%20the%20compute%20units.
+Cited by: §II-B.
+[16]
+Cerebras (2021)
+Cerebras systems: Achieving industry best AI performance through a systems approach.
+Note: https://cerebras.net/wp-content/uploads/2021/04/Cerebras-CS-2-Whitepaper.pdf
+Cited by: §II-B,
+§VIII-F.
+[17]
+S. Chen, S. Li, Z. Zhuang, S. Zheng, Z. Liang, T. Ho, B. Yu, and A. L. Sangiovanni-Vincentelli (2023)
+Floorplet: performance-aware floorplan framework for chiplet integration.
+IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems 43 (6), pp. 1638–1649.
+Cited by: §I,
+§III-B.
+[18]
+S. Chen, S. Pal, and R. Kumar (2021)
+Waferscale network switches.
+In Proceedings of the 50th Annual International Symposium on Computer Architecture,
+Cited by: §IX.
+[19]
+A. Coates, B. Huval, T. Wang, D. Wu, B. Catanzaro, and N. Andrew (2013)
+Deep learning with COTS HPC systems.
+In International conference on machine learning,
+pp. 1337–1345.
+Cited by: §III-A.
+[20]
+T. Dao, D. Fu, S. Ermon, A. Rudra, and C. Re (2022)
+Flashattention: Fast and memory-efficient exact attention with IO-awareness.
+Advances in Neural Information Processing Systems 35, pp. 16344–16359.
+Cited by: §VII-A.
+[21]
+J. Dean, G. Corrado, R. Monga, K. Chen, M. Devin, M. Mao, M. Ranzato, A. Senior, P. Tucker, and K. Yang (2012)
+Large scale distributed deep networks.
+Advances in neural information processing systems 25.
+Cited by: §II-A,
+§III-A.
+[22]
+DeepSeek-AI (2024)
+DeepSeek-v3 technical report.
+External Links: 2412.19437,
+Link
+Cited by: §I.
+[23]
+P. Dong, Y. Tan, X. Liu, P. Luo, Y. Liu, L. Liang, Y. Zhou, D. Pang, M. Yung, D. Zhang, and F. Tu (2025)
+A 28nm 0.22 μ\muJ/token memory-compute-intensity-aware CNN-Transformer accelerator with hybrid-attention-based layer-fusion and cascaded pruning for semantic-segmentation.
+In 2025 IEEE International Solid-State Circuits Conference (ISSCC),
+Vol. 68, pp. 01–03.
+Cited by: §I.
+[24]
+J. Fang, H. Wang, Q. Yang, D. Kong, X. Dai, J. Deng, Y. Hu, and S. Yin (2024)
+PALM: An efficient performance simulator for tiled accelerators with large-scale model training.
+arXiv preprint arXiv:2406.03868.
+Cited by: §VII-A.
+[25]
+J. Fang and S. Zhao (2024)
+USP: A unified sequence parallelism approach for long context generative AI.
+arXiv preprint arXiv:2405.07719.
+Cited by: §II-A.
+[26]
+Y. Feng and K. Ma (2024)
+Switch-less dragonfly on wafers: a scalable interconnection architecture based on wafer-scale integration.
+arXiv preprint arXiv:2407.10290.
+Cited by: §IX.
+[27]
+N. A. Gawande, J. A. Daily, C. Siegel, N. R. Tallent, and A. Vishnu (2020)
+Scaling deep learning workloads: Nvidia DGX-1/pascal and intel knights landing.
+Future Generation Computer Systems 108, pp. 1162–1172.
+Cited by: §I.
+[28]
+P. Goyal, P. Dollár, R. Girshick, P. Noordhuis, L. Wesolowski, A. Kyrola, A. Tulloch, Y. Jia, and K. He (2017)
+Accurate, large minibatch SGD: Training Imagenet in 1 hour.
+arXiv preprint arXiv:1706.02677.
+Cited by: §II-A.
+[29]
+A. Graening, P. Gupta, A. B. Kahng, B. Pramanik, and Z. Wang (2025)
+ChipletPart: Scalable cost-aware partitioning for 2.5 D systems.
+arXiv e-prints, pp. arXiv–2507.
+Cited by: §IX.
+[30]
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, and A. Vaughan (2024)
+The LLaMA 3 herd of models.
+arXiv preprint arXiv:2407.21783.
+Cited by: TABLE II,
+§VIII-A.
+[31]
+H. Guo, S. Cao, L. Li, and X. Zhang (2022)
+A review on the mainstream through-silicon via etching methods.
+Materials Science in Semiconductor Processing 137, pp. 106182.
+Cited by: §II-B.
+[32]
+X. Han, Z. Zhang, N. Ding, Y. Gu, X. Liu, Y. Huo, J. Qiu, Y. Yao, A. Zhang, and L. Zhang (2021)
+Pre-trained models: Past, present and future.
+AI Open 2, pp. 225–250.
+Cited by: §I.
+[33]
+X. Hao, Z. Ding, J. Yin, Y. Wang, and Y. Liang (2023)
+Monad: Towards cost-effective specialization for chiplet-based spatial accelerators.
+In 2023 IEEE/ACM International Conference on Computer Aided Design (ICCAD),
+pp. 1–9.
+Cited by: §IX.
+[34]
+C. He, Y. Huang, P. Mu, Z. Miao, J. Xue, L. Ma, F. Yang, and L. Mai (2025)
+WaferLLM: Large language model inference at wafer scale.
+arXiv preprint arXiv:2502.04563.
+Cited by: §III-B.
+[35]
+S. Hou, W. C. Chen, C. Hu, C. Chiu, K. Ting, T. Lin, W. Wei, W. Chiou, V. J. Lin, and V. C. Chang (2017)
+Wafer-level integration of an advanced logic-memory system through the second-generation cowos technology.
+IEEE Transactions on Electron Devices 64 (10), pp. 4071–4077.
+Cited by: §II-B.
+[36]
+Y. Hu, X. Lin, H. Wang, Z. He, X. Yu, J. Zhang, Q. Yang, Z. Xu, S. Guan, and J. Fang (2024)
+Wafer-scale computing: advancements, challenges, and future perspectives [feature].
+IEEE Circuits and Systems Magazine 24 (1), pp. 52–81.
+Cited by: §I,
+§IX.
+[37]
+Y. Hu, Y. Liang, H. Hu, C. Tan, C. Shen, C. Lee, and S. Hou (2023)
+CoWoS architecture evolution for next generation HPC on 2.5 D system in package.
+In Procedding of IEEE 73rd Electronic Components and Technology Conference (ECTC),
+pp. 1022–1026.
+Cited by: §II-B.
+[38]
+Z. Hu, S. Shen, T. Bonato, S. Jeaugey, C. Alexander, E. Spada, J. Hammond, and T. Hoefler (2025)
+Demystifying nccl: an in-depth analysis of gpu communication protocols and algorithms.
+arXiv preprint arXiv:2507.04786.
+Cited by: §VI-B,
+§VII-A.
+[39]
+P. Huang, C. Lu, W. Wei, C. Chiu, K. Ting, C. Hu, C. Tsai, S. Hou, W. Chiou, and C. Wang (2021)
+Wafer level system integration of the fifth generation CoWoS®-S with high performance Si interposer at 2500 mm2{}^{2}.
+In Procedding of IEEE 71st Electronic Components and Technology Conference (ECTC),
+pp. 101–104.
+Cited by: §I,
+§II-B.
+[40]
+Y. Huang, Y. Cheng, A. Bapna, O. Firat, D. Chen, M. Chen, H. Lee, J. Ngiam, Q. V. Le, and Y. Wu (2019)
+Gpipe: Efficient training of giant neural networks using pipeline parallelism.
+Advances in neural information processing systems 32.
+Cited by: §II-A.
+[41]
+Z. Huang, S. Fan, C. Tang, X. Lin, S. Deng, and Y. Liu (2024)
+Hecaton: Training large language models with scalable chiplet systems.
+arXiv preprint arXiv:2407.05784.
+Cited by: §IX.
+[42]
+P. Iff, B. Bruggmann, B. Morel, M. Besta, L. Benini, and T. Hoefler (2023)
+Rapidchiplet: A toolchain for rapid design space exploration of chiplet architectures.
+arXiv preprint arXiv:2311.06081.
+Cited by: §IX.
+[43]
+S. S. Iyer, S. Jangam, and B. Vaisband (2019)
+Silicon interconnect fabric: A versatile heterogeneous integration platform for AI systems.
+IBM Journal of Research and Development 63 (6), pp. 5–1.
+Cited by: §II-B.
+[44]
+Z. Jia, S. Lin, C. R. Qi, and A. Aiken (2018)
+Exploring hidden dimensions in parallelizing convolutional neural networks..
+In ICML,
+Vol. 2279, pp. 2288.
+Cited by: §IX.
+[45]
+Z. Jia, M. Zaharia, and A. Aiken (2019)
+Beyond data and model parallelism for deep neural networks..
+Proceedings of Machine Learning and Systems 1, pp. 1–13.
+Cited by: §IX.
+[46]
+B. Jiang, J. Chen, J. Liu, L. Liu, F. Wang, X. Zhang, and E. F. Young (2021)
+CU. POKer: Placing DNNs on WSE With optimal kernel sizing and efficient protocol optimization.
+IEEE Transactions on Computer-Aided Design of Integrated Circuits and Systems 41 (6), pp. 1888–1901.
+Cited by: §IX.
+[47]
+B. Jiao, J. Qiao, S. Jia, R. Liu, X. Wei, S. Yun, Y. Kong, Y. Ye, X. Du, and L. Yu (2024)
+Low stress TSV arrays for high-density interconnection.
+Engineering 38, pp. 201–208.
+Cited by: §II-B.
+[48]
+D. Kim, J. Kung, S. Chai, S. Yalamanchili, and S. Mukhopadhyay (2016)
+Neurocube: A programmable digital neuromorphic architecture with high-density 3D memory.
+ACM SIGARCH Computer Architecture News 44 (3), pp. 380–392.
+Cited by: §III-A.
+[49]
+S. Kim, J. Lee, and H. Yoo (2025)
+Slim-LLaMA: A 4.69 mW large-language-model processor with binary/ternary weights for billion-parameter LLaMA model.
+In 2025 IEEE International Solid-State Circuits Conference (ISSCC),
+Vol. 68, pp. 421–423.
+Cited by: §I.
+[50]
+T. Kim, Y. Wang, V. Chaturvedi, L. Gupta, S. Kim, Y. Kwon, and S. Ha (2024)
+Llmem: Estimating GPU memory usage for fine-tuning pre-trained LLMs.
+arXiv preprint arXiv:2404.10933.
+Cited by: §VII-A.
+[51]
+K. Knobe, J. D. Lukas, and G. L. Steele Jr (1990)
+Data optimization: Allocation of arrays to reduce communication on SIMD machines.
+Journal of parallel and Distributed Computing 8 (2), pp. 102–118.
+Cited by: §IX.
+[52]
+V. A. Korthikanti, J. Casper, S. Lym, L. McAfee, M. Andersch, M. Shoeybi, and B. Catanzaro (2023)
+Reducing activation recomputation in large transformer models.
+Proceedings of Machine Learning and Systems 5.
+Cited by: §II-A,
+§VIII-A,
+§IX.
+[53]
+A. Krizhevsky (2014)
+One weird trick for parallelizing convolutional neural networks.
+arXiv preprint arXiv:1404.5997.
+Cited by: §IX.
+[54]
+M. La and A. Chien (2020)
+Cerebras systems: Journey to the wafer-scale engine.
+University of Chicago, Tech. Rep.
+Cited by: §I.
+[55]
+A. Lambora, K. Gupta, and K. Chopra (2019)
+Genetic algorithm-a literature review.
+In 2019 international conference on machine learning, big data, cloud and parallel computing (COMITCon),
+pp. 380–384.
+Cited by: §VII-B.
+[56]
+Z. Lan, M. Chen, S. Goodman, K. Gimpel, P. Sharma, and R. Soricut (2019)
+Albert: A lite BERT for self-supervised learning of language representations.
+arXiv preprint arXiv:1909.11942.
+Cited by: §I.
+[57]
+S. Laskar, P. Majhi, S. Kim, F. Mahmud, A. Muzahid, and E. J. Kim (2024)
+Enhancing collective communication in mcm accelerators for deep learning training.
+In 2024 IEEE International Symposium on High-Performance Computer Architecture (HPCA),
+pp. 1–16.
+Cited by: §III-B,
+§IX.
+[58]
+S. Laskar, P. Majhi, A. Muzahid, and E. J. Kim (2025)
+SuperMesh: Energy-efficient collective communications for accelerators.
+In Proceedings of the 58th IEEE/ACM International Symposium on Microarchitecture®,
+pp. 1640–1655.
+Cited by: §IX.
+[59]
+J. H. Lau (2023)
+Recent advances and trends in multiple system and heterogeneous integration with tsv interposers.
+IEEE Transactions on Components, Packaging and Manufacturing Technology 13 (1), pp. 3–25.
+Cited by: §II-B.
+[60]
+Y. Lei, D. Lee, L. Zhao, D. Kurniawan, C. Kim, H. Jeong, C. Kim, H. Choi, L. Yu, A. Krishnamurthy, J. Sherry, and E. Nurvitadhi (2025)
+FLASH: Fast all-to-all communication in GPU clusters.
+arXiv preprint arXiv:2505.09764.
+Cited by: §V.
+[61]
+D. Lepikhin, H. Lee, Y. Xu, D. Chen, O. Firat, Y. Huang, M. Krikun, N. Shazeer, and Z. Chen (2020)
+Gshard: scaling giant models with conditional computation and automatic sharding.
+arXiv preprint arXiv:2006.16668.
+Cited by: §IX.
+[62]
+B. Li, Z. Zhu, Y. Xiong, Q. Cao, J. Geng, X. Zhang, and X. Li (2025)
+Compass: Mapping space exploration for multi-chiplet accelerators targeting LLM inference serving workloads.
+arXiv preprint arXiv:2512.06093.
+Cited by: §IX.
+[63]
+C. Li, J. Fang, S. Yin, S. Wei, and Y. Hu (2024)
+Research on wafer-scale chip mapping task based on genetic algorithm.
+Computer Engineering & Science 46 (06), pp. 993.
+Cited by: §IX.
+[64]
+S. Li, Y. Zhao, R. Varma, O. Salpekar, P. Noordhuis, T. Li, A. Paszke, J. Smith, B. Vaughan, and P. Damania (2020)
+Pytorch distributed: Experiences on accelerating data parallel training.
+arXiv preprint arXiv:2006.15704.
+Cited by: §II-A,
+§VI-A,
+§VIII-A.
+[65]
+S. Li, F. Xue, C. Baranwal, Y. Li, and Y. You (2021)
+Sequence parallelism: long sequence training from system perspective.
+arXiv preprint arXiv:2105.13120.
+Cited by: §II-A,
+§VI-A.
+[66]
+W. Li, X. Liu, Y. Li, Y. Jin, H. Tian, Z. Zhong, G. Liu, Y. Zhang, and K. Chen (2024)
+Understanding communication characteristics of distributed training.
+In Proceedings of the 8th Asia-Pacific Workshop on Networking,
+pp. 1–8.
+Cited by: §III-B.
+[67]
+Y. Li, A. Louri, and A. Karanth (2022)
+SPACX: Silicon photonics-based scalable chiplet accelerator for DNN inference.
+In 2022 IEEE International Symposium on High-Performance Computer Architecture (HPCA),
+pp. 831–845.
+Cited by: §I.
+[68]
+S. Lie (2024)
+Inside the cerebras wafer-scale cluster.
+IEEE Micro 44 (3), pp. 49–57.
+Cited by: §II-B.
+[69]
+D. Lim and J. Kim (2025)
+TidalMesh: topology-driven allreduce collective communication for mesh topology.
+In 2025 IEEE International Symposium on High Performance Computer Architecture (HPCA),
+pp. 1526–1540.
+Cited by: §IX.
+[70]
+B. Lin, C. Zhang, T. Peng, H. Zhao, W. Xiao, M. Sun, A. Liu, Z. Zhang, L. Li, and X. Qiu (2024)
+Infinite-LLM: Efficient LLM service for long context with distattention and distributed KV Cache.
+arXiv preprint arXiv:2401.02669.
+Cited by: §VII-A.
+[71]
+H. Liu, M. Zaharia, and P. Abbeel (2023)
+Ring attention with blockwise Transformers for near-infinite context.
+arXiv preprint arXiv:2310.01889.
+Cited by: §II-A.
+[72]
+J. Liu, X. Zhang, S. Lin, X. Zang, J. Chen, B. Jiang, M. D. Wong, and E. F. Young (2022)
+Partition and place finite element model on wafer-scale engine.
+In Proceedings of the 59th ACM/IEEE Design Automation Conference,
+pp. 631–636.
+Cited by: §IX.
+[73]
+Y. Liu, M. Ott, N. Goyal, J. Du, M. Joshi, D. Chen, O. Levy, M. Lewis, L. Zettlemoyer, and V. Stoyanov (2019)
+Roberta: A robustly optimized BERT pretraining approach.
+arXiv preprint arXiv:1907.11692.
+Cited by: §I.
+[74]
+Z. Liu, Y. Wang, K. Han, W. Zhang, S. Ma, and W. Gao (2021)
+Post-training quantization for vision Transformer.
+Advances in Neural Information Processing Systems 34, pp. 28092–28103.
+Cited by: §I.
+[75]
+C. Luo, Z. Su, and Z. Lü (2023)
+MS-CLS: An effective partitioning and placement metaheuristic for wafer-scale physics modeling.
+IEEE Transactions on Emerging Topics in Computational Intelligence.
+Cited by: §IX.
+[76]
+H. Luo, Y. C. Tuğrul, F. N. Bostancı, A. Olgun, A. G. Yağlıkçı, and O. Mutlu (2023)
+Ramulator 2.0: a modern, modular, and extensible dram simulator.
+IEEE Computer Architecture Letters 23 (1), pp. 112–116.
+Cited by: §VII-A,
+§VIII-A.
+[77]
+S. Moon, M. Li, G. K. Chen, P. C. Knag, R. K. Krishnamurthy, and M. Seok (2025)
+T-REX: A 68-to-567μ\mus/token 0.41-to-3.95 μ\muJ/token transformer accelerator with reduced external memory access and enhanced hardware utilization in 16nm FinFET.
+In 2025 IEEE International Solid-State Circuits Conference (ISSCC),
+Vol. 68, pp. 406–408.
+Cited by: §I.
+[78]
+D. Narayanan, A. Harlap, A. Phanishayee, V. Seshadri, N. R. Devanur, G. R. Ganger, P. B. Gibbons, and M. Zaharia (2019)
+PipeDream: Generalized pipeline parallelism for DNN training.
+In Proceedings of the 27th ACM symposium on operating systems principles,
+pp. 1–15.
+Cited by: §II-A.
+[79]
+D. Narayanan, A. Phanishayee, K. Shi, X. Chen, and M. Zaharia (2021)
+Memory-efficient pipeline-parallel DNN training.
+In International Conference on Machine Learning,
+pp. 7937–7947.
+Cited by: §II-A.
+[80]
+D. Narayanan, M. Shoeybi, J. Casper, P. LeGresley, M. Patwary, V. Korthikanti, D. Vainbrand, P. Kashinkunti, J. Bernauer, and B. Catanzaro (2021)
+Efficient large-scale language model training on GPU clusters using Megatron-LM.
+In Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis,
+pp. 1–15.
+Cited by: §III-A,
+§VI-B,
+TABLE II,
+§VIII-A,
+§VIII-A.
+[81]
+NVIDIA (2025)
+NVIDIA context parallelsim.
+Note: [Online]. Available: https://docs.nvidia.com/megatron-core/developer-guide/latest/api-guide/context_parallel.html
+Cited by: §II-A.
+[82]
+M. Orenes-Vera, E. Tureci, M. Martonosi, and D. Wentzlaff (2023)
+DCRA: a distributed chiplet-based reconfigurable architecture for irregular applications.
+arXiv preprint arXiv:2311.15443.
+Cited by: §IX.
+[83]
+M. Orenes-Vera, E. Tureci, M. Martonosi, and D. Wentzlaff (2024)
+Muchisim: a simulation framework for design exploration of multi-chip manycore systems.
+In 2024 IEEE International Symposium on Performance Analysis of Systems and Software (ISPASS),
+pp. 48–60.
+Cited by: §IX.
+[84]
+S. Özdemir, M. Khasawneh, S. Rao, and P. H. Madden (2022)
+Kernel mapping techniques for deep learning neural network accelerators.
+In Proceedings of the 2022 International Symposium on Physical Design,
+pp. 21–28.
+Cited by: §IX.
+[85]
+S. Pal and P. Gupta (2020)
+Pathfinding for 2.5 D interconnect technologies.
+In Proceedings of the Workshop on System-Level Interconnect: Problems and Pathfinding Workshop,
+pp. 1–8.
+Cited by: §I,
+§III-B.
+[86]
+S. Pal, J. Liu, I. Alam, N. Cebry, H. Suhail, S. Bu, S. S. Iyer, S. Pamarti, R. Kumar, and P. Gupta (2021)
+Designing a 2048-chiplet, 14336-core waferscale processor.
+In 2021 58th ACM/IEEE Design Automation Conference (DAC),
+pp. 1183–1188.
+Cited by: §II-B,
+§IX.
+[87]
+S. Pal, D. Petrisko, M. Tomei, P. Gupta, S. S. Iyer, and R. Kumar (2019)
+Architecting Waferscale Processors-A GPU Case Study.
+In 2019 IEEE International Symposium on High Performance Computer Architecture (HPCA),
+pp. 250–263.
+Cited by: §II-B.
+[88]
+S. Pal (2021)
+Scale-out packageless processing.
+University of California, Los Angeles.
+Cited by: §IX.
+[89]
+K. PANNER SELVAM and M. H. BRORSSON (2024)
+Can semi-supervised learning improve prediction of deep learning model resource consumption?.
+International Journal of Advanced Computer Science and Applications 15 (6).
+Cited by: §VII-A.
+[90]
+Y. Peng, Y. Zhu, Y. Chen, Y. Bao, B. Yi, C. Lan, C. Wu, and C. Guo (2019)
+A generic communication scheduler for distributed DNN training acceleration.
+In Proceedings of the 27th ACM Symposium on Operating Systems Principles,
+pp. 16–29.
+Cited by: §VII-B.
+[91]
+M. N. Rabe and C. Staats (2021)
+Self-attention does not need O⁡(n2)O(n^{2}) memory.
+arXiv preprint arXiv:2112.05682.
+Cited by: §VII-A.
+[92]
+A. Radford, K. Narasimhan, T. Salimans, and I. Sutskever (2018)
+Improving language understanding by generative pre-training.
+Cited by: §I.
+[93]
+A. Radford, J. Wu, R. Child, D. Luan, D. Amodei, and I. Sutskever (2019)
+Language models are unsupervised multitask learners.
+OpenAI blog 1 (8), pp. 9.
+Cited by: §I.
+[94]
+S. Rashidi, W. Won, S. Srinivasan, P. Gupta, and T. Krishna (2024)
+FRED: Flexible reduction-distribution interconnect and communication implementation for wafer-scale distributed training of DNN models.
+arXiv preprint arXiv:2406.19580.
+Cited by: §III-B,
+§III-B,
+§IX.
+[95]
+P. Sanders, J. Speck, and J. L. Träff (2009)
+Two-tree algorithms for full bandwidth broadcast, reduction and scan.
+Parallel Computing 35 (12), pp. 581–594.
+Cited by: §VII-A.
+[96]
+M. D. Schatz, R. A. Van de Geijn, and J. Poulson (2016)
+Parallel matrix multiplication: a systematic journey.
+SIAM Journal on Scientific Computing 38 (6), pp. C748–C781.
+Cited by: §I.
+[97]
+O. S. Sella, A. W. Moore, and N. Zilberman (2018)
+Fec killed the cut-through switch.
+In Proceedings of the 2018 Workshop on Networking for Emerging Applications and Technologies,
+pp. 15–20.
+Cited by: §I,
+§III-B.
+[98]
+G. Shan, Y. Zheng, C. Xing, D. Chen, G. Li, and Y. Yang (2022)
+Architecture of computing system based on chiplet.
+Micromachines 13 (2), pp. 205.
+Cited by: §I.
+[99]
+Y. S. Shao, J. Clemons, R. Venkatesan, B. Zimmer, M. Fojtik, N. Jiang, B. Keller, A. Klinefelter, N. Pinckney, and P. Raina (2019)
+Simba: Scaling Deep-learning Inference with Multi-chip-module-based Architecture.
+In Proceedings of the 52nd Annual IEEE/ACM International Symposium on Microarchitecture,
+pp. 14–27.
+Cited by: §IX.
+[100]
+H. Sharma, P. Dhingra, J. Doppa, U. Ogras, and P. P. Pande (2025)
+A heterogeneous chiplet architecture for accelerating end-to-end transformer models.
+ACM Transactions on Design Automation of Electronic Systems 30 (3), pp. 1–24.
+Cited by: §I.
+[101]
+P. Shih, A. Su, K. Tam, T. Huang, K. Chuang, and J. Yeh (2025)
+SoW-X: A novel system-on-wafer technology for next generation AI server application.
+In 2025 IEEE 75th Electronic Components and Technology Conference (ECTC),
+pp. 1–6.
+Cited by: §II-B.
+[102]
+M. Shoeybi, M. Patwary, R. Puri, P. LeGresley, J. Casper, and B. Catanzaro (2019)
+Megatron-LM: Training multi-billion parameter language models using model parallelism.
+arXiv preprint arXiv:1909.08053.
+Cited by: §I,
+§II-A,
+§III-A,
+§VI-A,
+§VIII-A.
+[103]
+J. Song, J. Yim, J. Jung, H. Jang, H. Kim, Y. Kim, and J. Lee (2023)
+Optimus-CC: Efficient large NLP model training with 3D parallelism aware communication compression.
+In Proceedings of the 28th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2,
+pp. 560–573.
+Cited by: §IX.
+[104]
+L. Song, F. Chen, Y. Zhuo, X. Qian, H. Li, and Y. Chen (2020)
+Accpar: Tensor partitioning for heterogeneous deep learning accelerators.
+In 2020 IEEE International Symposium on High Performance Computer Architecture (HPCA),
+pp. 342–355.
+Cited by: §V,
+§IX.
+[105]
+L. Song, J. Mao, Y. Zhuo, X. Qian, H. Li, and Y. Chen (2019)
+Hypar: towards hybrid parallelism for deep learning accelerator array.
+In 2019 IEEE international symposium on high performance computer architecture (HPCA),
+pp. 56–68.
+Cited by: §V,
+§IX.
+[106]
+M. Song, K. Zhong, J. Zhang, Y. Hu, D. Liu, W. Zhang, J. Wang, and T. Li (2018)
+In-situ AI: Towards autonomous and incremental deep learning for IoT systems.
+In 2018 IEEE International Symposium on High Performance Computer Architecture (HPCA),
+pp. 92–103.
+Cited by: §I.
+[107]
+C. C. Sudarshan, N. Matkar, S. Vrudhula, S. S. Sapatnekar, and V. A. Chhabria (2024)
+Eco-chip: Estimation of carbon footprint of chiplet-based architectures for sustainable VLSI.
+In 2024 IEEE International Symposium on High-Performance Computer Architecture (HPCA),
+pp. 671–685.
+Cited by: §I.
+[108]
+Z. Sun, H. Cao, Y. Wang, G. Feng, S. Chen, H. Wang, and W. Chen (2024)
+AdaPipe: Optimizing Pipeline Parallelism with Adaptive Recomputation and Partitioning.
+In Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 3,
+pp. 86–100.
+Cited by: §IX.
+[109]
+E. Talpes, D. Williams, and D. D. Sarma (2022)
+Dojo: The microarchitecture of tesla’s exa-scale computer.
+In 2022 IEEE Hot Chips 34 Symposium (HCS),
+pp. 1–28.
+Cited by: §I,
+§II-B,
+§VIII-I.
+[110]
+Z. Tan, H. Cai, R. Dong, and K. Ma (2021)
+NN-baton: DNN workload orchestration and chiplet granularity exploration for multichip accelerators.
+In 2021 ACM/IEEE 48th Annual International Symposium on Computer Architecture (ISCA),
+pp. 1013–1026.
+Cited by: §IX.
+[111]
+Z. Tan, Z. Zhu, and K. Ma (2024)
+Cocco: Hardware-mapping co-exploration towards memory capacity-communication optimization.
+In Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 1,
+pp. 69–84.
+Cited by: §IX,
+§IX.
+[112]
+Z. Tang, S. Shi, W. Wang, B. Li, and X. Chu (2020)
+Communication-efficient distributed deep learning: A comprehensive survey.
+arXiv preprint arXiv:2003.06307.
+Cited by: §VII-A,
+§IX.
+[113]
+H. Touvron, T. Lavril, G. Izacard, X. Martinet, M. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, and F. Azhar (2023)
+LLaMA: Open and efficient foundation language models.
+arXiv preprint arXiv:2302.13971.
+Cited by: §III-B.
+[114]
+H. Touvron, L. Martin, K. Stone, P. Albert, A. Almahairi, Y. Babaei, N. Bashlykov, S. Batra, P. Bhargava, and S. Bhosale (2023)
+LLaMA2: Open foundation and fine-tuned chat models.
+arXiv preprint arXiv:2307.09288.
+Cited by: §III-B,
+TABLE II,
+§VIII-A.
+[115]
+K. Udomchoksakul, O. Sangpetch, and A. Sangpetch (2022)
+GPU performance tuning and power efficiency on the DGX A100 cluster.
+In 2022 IEEE International Conference on Cloud Computing Technology and Science (CloudCom),
+pp. 170–177.
+Cited by: §I.
+[116]
+Y. Ueno and R. Yokota (2019)
+Exhaustive study of hierarchical allreduce patterns for large messages between GPUs.
+In 2019 19th IEEE/ACM International Symposium on Cluster, Cloud and Grid Computing (CCGRID),
+pp. 430–439.
+Cited by: §III-B.
+[117]
+R. A. Van De Geijn and J. Watts (1997)
+SUMMA: scalable universal matrix multiplication algorithm.
+Concurrency: Practice and Experience 9 (4), pp. 255–274.
+Cited by: §I.
+[118]
+H. Wang, L. Wang, H. Xu, Y. Wang, Y. Li, and Y. Han (2024)
+PrimePar: Efficient spatial-temporal tensor partitioning for large Transformer model training.
+In Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 3,
+pp. 801–817.
+Cited by: §II-A,
+§III-A,
+§IX.
+[119]
+H. Wang, B. Cheng, X. Tan, X. You, and C. Zhang (2023)
+An efficient approximate expectation propagation detector with block-diagonal Neumann-series.
+IEEE Transactions on Circuits and Systems I: Regular Papers 70 (3), pp. 1403–1416.
+Cited by: §I.
+[120]
+H. Wang, J. Fang, X. Tang, Z. Yue, J. Li, Y. Qin, S. Guan, Q. Yang, Y. Wang, C. Li, Y. Hu, and S. Yin (2024)
+SOFA: A compute-memory optimized sparsity accelerator via cross-stage coordinated tiling.
+In 2024 57th IEEE/ACM International Symposium on Microarchitecture (MICRO),
+pp. 1247–1263.
+Cited by: §VII-A.
+[121]
+H. Wang, H. Wang, S. Wei, Y. Hu, and S. Yin (2025)
+BitStopper: An efficient Transformer attention accelerator via stage-fusion and early termination.
+arXiv preprint arXiv:2512.06457.
+Cited by: §I.
+[122]
+H. Wang, H. Wang, S. Wei, Y. Hu, and S. Yin (2025)
+LAPA: Log-domain prediction-driven dynamic sparsity accelerator for Transformer model.
+arXiv preprint arXiv:2512.07855.
+Cited by: §I.
+[123]
+H. Wang, H. Wang, Z. Yue, J. Liu, T. Wei, S. W. Y. Hu, and S. Yin (2025)
+BETA: A bit-Grained Transformer attention accelerator With efficient early termination.
+IEEE Transactions on Circuits and Systems II: Express Briefs.
+Cited by: §I.
+[124]
+H. Wang, Z. Wang, Z. Yue, Y. Long, T. Wei, J. Yang, Y. Wang, C. Li, S. Wei, Y. Hu, and S. Yin (2025)
+MCBP: A memory-compute efficient LLM inference accelerator leveraging bit-slice-enabled sparsity and repetitiveness.
+In Proceedings of the 58th IEEE/ACM International Symposium on Microarchitecture®,
+pp. 1592–1608.
+Cited by: §I.
+[125]
+H. Wang, Q. Yang, T. Wei, X. Yu, C. Li, J. Fang, G. Lu, X. Dai, L. Liu, S. Jiang, Y. Hu, and S. Yin (2024)
+TMAC: Training-targeted mapping and architecture co-exploration for wafer-scale chips.
+Integrated Circuits and Systems.
+Cited by: §IX.
+[126]
+M. Wang, C. Huang, and J. Li (2019)
+Supporting very large models using automatic dataflow graph partitioning.
+In Proceedings of the Fourteenth EuroSys Conference 2019,
+pp. 1–17.
+Cited by: §II-A.
+[127]
+X. Wang, Y. Wang, Y. Jiang, A. K. Singh, and M. Yang (2024)
+On task mapping in multi-chiplet based many-core systems to optimize inter-and intra-chiplet communications.
+IEEE Transactions on Computers 74 (2), pp. 510–525.
+Cited by: §IX.
+[128]
+T. Wei, H. Wang, Z. Wang, S. Yin, and Y. Hu (2025)
+Spatial-aware orchestration of LLM attention on waferscale chips.
+In International Symposium on Advanced Parallel Processing Technologies,
+pp. 386–391.
+Cited by: §IX.
+[129]
+W. Won, M. Elavazhagan, S. Srinivasan, S. Gupta, and T. Krishna (2024)
+TACOS: Topology-aware collective algorithm synthesizer for distributed machine learning.
+In 2024 57th IEEE/ACM International Symposium on Microarchitecture (MICRO),
+pp. 856–870.
+Cited by: §III-B.
+[130]
+W. Won, T. Heo, S. Rashidi, S. Sridharan, S. Srinivasan, and T. Krishna (2023)
+Astra-sim2.0: Modeling hierarchical networks and disaggregated systems for large-model training at scale.
+In 2023 IEEE International Symposium on Performance Analysis of Systems and Software (ISPASS),
+pp. 283–294.
+Cited by: §VII-A,
+§VIII-A.
+[131]
+C. Xie, J. Chen, J. Firoz, J. Li, S. L. Song, K. Barker, M. Raugas, and A. Li (2021)
+Fast and scalable sparse triangular solver for multi-GPU based HPC architectures.
+In Proceedings of the 50th International Conference on Parallel Processing,
+pp. 1–11.
+Cited by: §I.
+[132]
+E. P. Xing, Q. Ho, W. Dai, J. Kim, J. Wei, S. Lee, X. Zheng, P. Xie, A. Kumar, and Y. Yu (2015)
+Petuum: A new platform for distributed machine learning on big data.
+In Proceedings of the 21th ACM SIGKDD International Conference on Knowledge Discovery and Data Mining,
+pp. 1335–1344.
+Cited by: §II-A.
+[133]
+Y. Xu, H. Lee, D. Chen, B. Hechtman, Y. Huang, R. Joshi, M. Krikun, D. Lepikhin, A. Ly, and M. Maggioni (2021)
+Gspmd: general and scalable parallelization for ml computation graphs.
+arXiv preprint arXiv:2105.04663.
+Cited by: §IX.
+[134]
+Z. Xu, D. Kong, J. Liu, J. Li, J. Hou, X. Dai, C. Li, S. Wei, Y. Hu, and S. Yin (2025)
+WSC-LLM: Efficient LLM service and architecture co-exploration for wafer-scale chips.
+In Proceedings of the 52nd Annual International Symposium on Computer Architecture,
+pp. 1–17.
+Cited by: §VII-A,
+§IX.
+[135]
+A. Yang, J. Yang, A. Ibrahim, X. Xie, B. Tang, G. Sizov, J. Reizenstein, J. Park, and J. Huang (2024)
+Context parallelism for scalable million-token inference.
+arXiv preprint arXiv:2411.01783.
+Cited by: §II-A.
+[136]
+Q. Yang, T. Wei, S. Guan, C. Li, H. Shang, J. Deng, H. Wang, C. Li, L. Wang, Y. Zhang, Y. Hu, and S. Yin (2025)
+PD constraint-aware physical/logical topology co-design for network on wafer.
+In Proceedings of the 52nd Annual International Symposium on Computer Architecture,
+pp. 49–64.
+Cited by: §I,
+§III-B,
+§V,
+§IX.
+[137]
+S. Yang, W. Wang, Y. Lin, C. Hung, H. Tung, and J. Hsieh (2024)
+Signal integrity designs at organic interposer CoWoS-R for HBM3-9.2 Gbps high speed interconnection of 2.5 D-IC chiplets integration.
+In 2024 IEEE 74th Electronic Components and Technology Conference (ECTC),
+pp. 1098–1103.
+Cited by: §II-B.
+[138]
+X. Yang, J. Pu, B. B. Rister, N. Bhagdikar, S. Richardson, S. Kvatinsky, J. Ragan-Kelley, A. Pedram, and M. Horowitz (2016)
+A systematic approach to blocking convolutional neural networks.
+arXiv preprint arXiv:1606.04209.
+Cited by: §III-A.
+[139]
+X. Yu, D. Jiang, J. Deng, J. Liu, C. Li, S. Yin, and Y. Hu (2025)
+Cramming a data center into one cabinet, a co-exploration of computing and hardware architecture of waferscale chip.
+In Proceedings of the 52nd Annual International Symposium on Computer Architecture,
+pp. 631–645.
+Cited by: §IX.
+[140]
+L. Yuan, Y. Chen, T. Wang, W. Yu, Y. Shi, Z. Jiang, F. E. Tay, J. Feng, and S. Yan (2021)
+Tokens-to-token vit: Training vision Transformers from scratch on Imagenet.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 558–567.
+Cited by: §I.
+[141]
+B. Zhang, Z. Liu, C. Cherry, and O. Firat (2024)
+When scaling meets LLM finetuning: The effect of data, model and finetuning method.
+arXiv preprint arXiv:2402.17193.
+Cited by: §I.
+[142]
+S. Zhang, S. Roller, N. Goyal, M. Artetxe, M. Chen, S. Chen, C. Dewan, M. Diab, X. Li, and X. V. Lin (2022)
+Opt: open pre-trained transformer language models.
+arXiv preprint arXiv:2205.01068.
+Cited by: §III-B,
+TABLE II,
+§VIII-A.
+[143]
+Y. Zhao, A. Gu, R. Varma, L. Luo, C. Huang, M. Xu, L. Wright, H. Shojanazeri, M. Ott, and S. Shleifer (2023)
+Pytorch FSDP: Experiences on scaling fully sharded data parallel.
+arXiv preprint arXiv:2304.11277.
+Cited by: §I,
+§III-A,
+§VI-A,
+§VIII-A.
+[144]
+L. Zheng, Z. Li, H. Zhang, Y. Zhuang, Z. Chen, Y. Huang, Y. Wang, Y. Xu, D. Zhuo, and E. P. Xing (2022)
+Alpa: automating inter-and intra-operator parallelism for distributed deep learning.
+In 16th USENIX Symposium on Operating Systems Design and Implementation (OSDI 22),
+pp. 559–578.
+Cited by: §I,
+§III-A,
+§III-B,
+§VIII-H,
+§IX.
+[145]
+S. Zheng, Y. Liang, S. Wang, R. Chen, and K. Sheng (2020)
+Flextensor: an automatic schedule exploration and optimization framework for tensor computation on heterogeneous system.
+In Proceedings of the Twenty-Fifth International Conference on Architectural Support for Programming Languages and Operating Systems,
+pp. 859–873.
+Cited by: §IX.
+[146]
+J. Zhu, C. Xue, Y. Chen, Z. Wang, and G. Sun (2024)
+Theseus: towards high-efficiency wafer-scale chip design space exploration for large language models.
+arXiv preprint arXiv:2407.02079.
+Cited by: §IX.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from
+our major funders,
+member institutions, ,
+and all contributors.
+About
+·
+Help
+·
+Contact
+·
+Subscribe
+·
+Copyright
+·
+Privacy
+·
+Accessibility
+·
+Operational Status (opens in new tab)
+Major funding support from

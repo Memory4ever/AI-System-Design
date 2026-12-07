@@ -1,0 +1,824 @@
+TorchTraceAP: A New Benchmark Dataset for Detecting Performance Anti-Patterns in Computer Vision Models
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Challenges & Related Work
+3 Background
+3.1 Torch Trace
+3.2 Trace Anti-Patterns
+4 Trace Dataset
+4.1 Torch-trace Collection and Annotation
+4.2 Dataset Metric
+5 Methodology
+5.1 Overview and Challenge
+5.2 Event Attributes Encode
+5.3 Window Events Encode
+5.4 Window-to-Window Detection
+5.5 End to End Training Loss
+5.6 LLM-based Fine-grained Classification
+6 Experiments
+6.1 Dataset Attributes
+6.2 Experiment Setup
+6.3 Anti-pattern Detection Result
+6.4 Ablation study and Visualization
+7 Conclusion
+References
+License: CC BY 4.0
+arXiv:2512.14141v1 [cs.CV] 16 Dec 2025
+TorchTraceAP: A New Benchmark Dataset for Detecting Performance Anti-Patterns in Computer Vision Models
+Hanning Chen
+††thanks: This work was done during a Meta internship.
+Affiliation: University of California, Irvine, CA, USA
+Email: hanningc@uci.edu
+Keyu Man
+Affiliation: Meta, Menlo Park, CA, USA
+Kevin Zhu
+Affiliation: Meta, Menlo Park, CA, USA
+Chenguang Zhu
+Affiliation: Meta, Menlo Park, CA, USA
+Haonan Li
+Affiliation: University of California, Riverside, CA, USA
+Tongbo Luo
+Affiliation: Meta, Menlo Park, CA, USA
+Xizhou Feng
+Affiliation: Meta, Menlo Park, CA, USA
+Wei Sun
+Affiliation: Meta, Menlo Park, CA, USA
+Sreen Tallam
+Affiliation: Meta, Menlo Park, CA, USA
+Mohsen Imani
+Affiliation: University of California, Irvine, CA, USA
+Partha Kanuparthy
+Affiliation: Meta, Menlo Park, CA, USA
+Abstract
+Identifying and addressing performance anti-patterns in machine learning (ML) models is critical for efficient training and inference, but it typically demands deep expertise spanning system infrastructure, ML models and kernel development. While large tech companies rely on dedicated ML infrastructure engineers to analyze torch traces and benchmarks, such resource-intensive workflows are largely inaccessible to computer vision researchers in general. Among the challenges, pinpointing problematic trace segments within lengthy execution traces remains the most time-consuming task, and is difficult to automate with current ML models, including LLMs. In this work, we present the first benchmark dataset specifically designed to evaluate and improve ML models’ ability to detect anti-patterns in traces. Our dataset contains over 600 PyTorch traces from diverse computer vision models—classification, detection, segmentation, and generation—collected across multiple hardware platforms. We also propose a novel iterative approach: a lightweight ML model first detects trace segments with anti-patterns, followed by a large language model (LLM) for fine-grained classification and targeted feedback. Experimental results demonstrate that our method significantly outperforms unsupervised clustering and rule-based statistical techniques for detecting anti-pattern regions. Our method also effectively compensates LLM’s limited context length and reasoning inefficiencies.
+1 Introduction
+Figure 1: (a) Traditionally ML model development involves both machine learning engineer and system infra engineer. (b) This work we propose use ML model to improve ML model’s performance.
+Detecting inefficiencies in the training and inference of computer vision (CV) models is a critical task for deploying these models in real-world applications [28]. On identical hardware platforms, a well-optimized model pipeline can achieve up to an 8×8\times in both training and inference compared with the unoptimized version [19]. For large or computationally intensive models, such a significant performance improvement can transform an otherwise unusable application into a practical and deployable solution.
+Despite its importance, torch trace analysis and anti-pattern detection remain challenging for most computer vision researchers. The typical workflow uses the PyTorch profiler [33] to collect torch traces, visualizes them with tools like TensorBoard or Perfetto [16], and identifies anomalous segments (Figure 1(a)). This is difficult for two reasons: (1) interpreting torch traces requires expertise in ML, computer architecture, and system profiling—knowledge often beyond the scope of CV researchers; and (2) the process is time-consuming, as a single profiling run can generate thousands of CPU and GPU events (e.g., 8,000 for ResNet-50 [17]), with even greater complexity for advanced models like vision transformers [11] used in segmentation [22].
+As shown in Figure 1(a), a common industry practice is to divide responsibilities: machine learning engineers and researchers focus on model accuracy and application development, while ML infrastructure engineers concentrate on profiling and optimizing model efficiency. However, for many academic and smaller research groups, it is not feasible to form such multidisciplinary teams. As a result, many CV models are developed with a primary focus on novel applications and accuracy improvements, often at the expense of the efficiency and optimization of the system.
+Recent advances in large language models (LLMs) [8], retrieval augmentation (RAG) [2], and LLM agents [20] have enabled applications in code generation [29], program analysis [50, 26], and performance debugging [23]. Building on these developments and as shown in Figure 1(b), we propose leveraging ML models to improve other ML models by simplifying torch trace anti-pattern detection, making performance optimization accessible to smaller research groups. However, LLMs’ limited context length and slow inference make direct analysis of large torch traces impractical. Inspired by anomaly detection in videos [41] and time-series data [24], we advocate a two-stage approach: a lightweight ML model first identifies suspicious trace segments, which are then analyzed by an LLM. To our knowledge, no existing datasets or research address training anti-pattern detectors specifically for torch traces.
+To address this gap, we introduce TorchTraceAP, a benchmark dataset for detecting performance anti-patterns in computer vision models. Our main contributions are:
+•
+TorchTraceAP is the first dataset and benchmark for ML-based detection of anti-patterns from torch traces across diverse CV models.
+•
+We develop a customized anomaly detection model with novel event and window encoders, and an anomaly predictor tailored for torch trace data.
+•
+We propose an interactive, feedback-driven system that combines a lightweight ML model for anomaly detection with an LLM for detailed analysis.
+•
+Our approach outperforms rule-based methods by 15% in detecting Torch anti-patterns, and the LLM achieves 75% accuracy in anti-pattern type classification.
+Figure 2: (A) Comparison between video anomaly detection [41], multivariate time-series anomaly detection [24], and torch trace anti-patterns detection (this work). (B) Torch trace example and illustration of torch model calling stack. (C) Torch trace event attributes.
+2 Challenges & Related Work
+In the current machine learning and computer vision communities, the tasks and datasets most closely related to TorchTraceAP are video anomaly detection (VAD) and multivariate time series anomaly detection (M-TSAD). Figure 2(A) presents a visual comparison between video, multivariate time series signals, and torch traces. Previous works [1, 54, 46] have explored semi-supervised [14, 32], weakly-supervised [42, 24], and unsupervised methods [10, 53, 49] for detecting anomalous image or signal segments at various levels, including video and time-series [55], image or signal segment [42], as well as per-window and point-level [40] detection. Generally, the more fine-grained the anomaly detection task, the more training information is required.
+While torch traces display time-series patterns, detecting anti-patterns (anomalies) is notably more difficult. This is due to two main challenges: (1) Unlike VAD and M-TSAD, which have established feature extractors for video and time-series data (e.g., C3D RGB [43], I3D RGB [7]), there is currently no standard feature extractor for torch traces. (2) Many VAD and M-TSAD methods use multiple-instance learning (MIL) [41], assuming positive samples lack anomalies. This assumption does not hold for torch traces, as even normal models may contain inefficient kernel patterns unless manually optimized, complicating loss design and dataset preparation.
+To address these challenges, we introduce TorchTraceAP, a benchmark for developing and evaluating anti-pattern detection in torch traces (Figure 1.(b)). We also propose an iterative detection framework with a custom feature encoder, tailored loss function, and LLM backend. Section 3.1 and Section 3.2 provide background, Section 4 describes the dataset, and Section 5 details our framework.
+3 Background
+3.1 Torch Trace
+Figure 2.(B) provides a visual snapshot of a ResNet18 torch trace [33]. In essence, a torch trace is a two-dimensional representation of the sequence and hierarchy of events(operations) that occur during the execution of a PyTorch model.
+•
+X-axis (Horizontal): Represents the chronological order in which events (operations) are executed. For example, as ResNet18 processes an input, its layers are executed one after another, and each of these executions is recorded as an event along the X-axis.
+•
+Y-axis (Vertical): Represents the call stack of operations. This shows how high-level operations are broken down into lower-level function calls. For instance, when PyTorch executes a Conv2d (2D convolution) operation, it internally calls lower-level CPU APIs such as aten::conv2d, which may further call aten::convolution, and so on. If the operation is run on a GPU, these CPU calls will also trigger the launch of corresponding CUDA kernels.
+Thus, a torch trace can be thought of as a collection of CPU and GPU events, organized in a two-dimensional space: time (X-axis) and call hierarchy (Y-axis).
+Figure 2(C) further illustrates the meta-attributes associated with each torch trace event. Each event contains several key attributes, such as:
+•
+Type: The kind of operation (e.g., CPU operation, CUDA kernel).
+•
+Name: The specific operation or function being executed.
+•
+Launch Time: When the event was initiated.
+•
+Parent/Children: Relationships indicating which event triggered (parent) or was triggered by (children) this event.
+•
+Stream Index (for CUDA kernels): Indicates which GPU stream the kernel was launched on, as modern GPUs can execute multiple streams in parallel [25].
+•
+Event Id: Each CPU or GPU event has unique id.
+3.2 Trace Anti-Patterns
+Figure 3: Torch trace anti-patterns illustration. Here OP represents torch CPU operations and KN represents CUDA kernels.
+To improve the throughput of ML model training and inference, ML infrastructure engineers often analyze torch traces in a chronological, top-down manner through the call stack. Their goal is to identify inefficient GPU kernels and CPU functions—combinations that we refer to as torch trace anti-patterns. Figure 3 illustrates several common anti-patterns, such as:
+•
+Frequent memory copies between CPU and GPU.
+•
+PyTorch compile graph break.
+•
+Distributed training communication (e.g., NCCL kernels) not overlapping with the compute stream.
+Traditionally, detecting anti-patterns in torch traces is time-consuming, requiring engineers to manually review thousands of events and apply deep system knowledge to identify and classify suspicious patterns [3]. To address these challenges, we introduce TorchTraceAP in the next section.
+4 Trace Dataset
+Figure 4: Overview of the Torch Trace Anti-Pattern Benchmark Dataset Collection Pipeline, illustrating the flow from diverse application domains and hardware platforms through trace profiling, window labeling, and human feedback stages to generate a comprehensive benchmark dataset.
+4.1 Torch-trace Collection and Annotation
+Figure 4 illustrates the dataset collection pipeline, which now consists of five main stages:
+Stage 1: Task, Model, and Hardware Platform Selection. We begin by identifying relevant computer vision applications (downstream tasks) and selecting corresponding model implementations. For example, in object detection, we include both CNN-based methods such as YOLO [36] as well as transformer-based methods like DETR [6]. These models are executed on a range of GPU platforms widely used in academia and industry, such as NVIDIA RTX 4090 and A6000. Both single-GPU and multi-GPU training scenarios are included, with the number of GPUs varied from 2 to 8 to capture distributed training anti-patterns.
+Stage 2: Trace Collection and Preprocessing. We instrument training and testing loops with the torch profiler to collect traces for 2–3 profiling steps, capturing data loading, forward and backward passes, and loss/gradient computation. As detailed in Section 3.1, raw traces contain numerous CPU and GPU events, each as a JSON entry in PyTorch Kineto, making them difficult for ML models to process. To address this, we segment traces into temporal windows and represent CUDA kernels and their parent CPU kernels as tree structures. This preprocessing allows ML models to encode window information using methods inspired by vision transformers [11] and GCNs [21].
+Stage 3: Trace Analysis. We analyze the collected traces using a combination of human expertise, large language models (LLMs), and profiled metrics such as launch latency, SM utilization, throughput, and idle time. Human knowledge and LLMs (e.g., GPT-4.1) equipped with retrieval-augmented generation (RAG) and agent capabilities are leveraged to interpret trace patterns and provide feedback. These tools can reference online discussions and documentation to assist in identifying abnormal behaviors and performance bottlenecks.
+Stage 4: Trace Labeling. We label the torch traces from two perspectives. First, we assign a global label to each trace as either a “good trace” or a “bad trace.” Unlike video anomaly detection, we define a “good trace” as one with high throughput and high GPU utilization, and a “bad trace” as one with low throughput and low GPU utilization. Profiling throughput and GPU utilization are obtained using PyTorch Holistic Trace Analysis [19]. Second, we perform window-level labeling by examining each trace window and cross-validating with LLMs and human feedback.
+4.2 Dataset Metric
+TorchTraceAP dataset comprises two tasks: (1) detecting trace windows containing CPU/GPU anti-patterns, and (2) classifying the specific anti-pattern in each window. For detection, we use the window-level Area Under the ROC Curve (AUCROC\mathrm{AUC}_{\mathrm{ROC}}) to measure the model’s ability to distinguish windows with anti-patterns. For classification, we report accuracy, i.e., the proportion of correctly identified anti-pattern types. Given the scale of candidate kernels, efficient window selection is crucial. This work focuses on the first task, proposing lightweight, weakly-supervised models for window detection. For anti-pattern classification, we utilize existing LLMs (e.g., GPT-4.1).
+5 Methodology
+Figure 5: (A) Torch Trace Anti-pattern detection model training flow. (B) Event encoder model architecture. (C) Window encoder model architecture. (D) Window anomaly score predictor model architecture.
+5.1 Overview and Challenge
+To our knowledge, no existing machine learning methods are tailored for detecting anti-patterns in Torch trace segments. Unsupervised clustering [5] (e.g., K-Means) and direct use of LLMs (e.g., GPT-4o) have key limitations: they lack encoders for the hierarchical structure of CPU/GPU events, and LLMs are inefficient with long traces.
+To address this, we propose a hierarchical Torch trace encoder inspired by ViT [11] and GCN [21]. Our encoder embeds events within time-frame windows and aggregates them into window embeddings. An anomaly detector assigns scores to each window, and anomalous windows are further analyzed by prompting an LLM to classify anti-patterns, enabling iterative, feedback-driven detection.
+5.2 Event Attributes Encode
+Figure 5(A) illustrates the overall training flow. Following the previous MIL approach [41], each training step receives one positive torch trace and one negative torch trace. The negative torch trace contains clear anti-patterns, and exhibits higher latency compared to the positive trace.
+Suppose each trace is divided into 𝐍𝐰\mathbf{N}_{\mathbf{w}} windows, and for the it​hi^{th} window, there are 𝐍𝐞𝐢\mathbf{N}^{\mathbf{i}}_{\mathbf{e}} CUDA kernel events. We select the CUDA kernel event as the anchor point, since each CUDA kernel event is launched by at least one CPU event (as shown in Figure 2(B)). Given that the original torch trace event is in plain text and contains multiple types of information, we extract these features into an embedding vector (𝐄𝐞𝐯𝐞𝐧𝐭\mathbf{E}_{\mathbf{event}}). Figure 5(B) presents our customized event encoder.
+Since anti-patterns arise from the relationships and timing between different events, as shown in Figure 5(B), each event encoder fuses the GPU event name (string), CPU event name (string), CPU-to-GPU launch delay (integer), and GPU event duration (integer) into a single embedding (𝐄𝐞𝐯𝐞𝐧𝐭\mathbf{E}_{\mathbf{event}}). For the text-based inputs, after tokenization, we obtain the GPU event (𝐌𝐜𝐮𝐝𝐚\mathbf{M}_{\mathbf{cuda}}) and CPU event (𝐌𝐜𝐩𝐮\mathbf{M}_{\mathbf{cpu}}). A training-free text encoder (𝐌𝐨𝐝𝐞𝐥𝐭𝐞𝐱𝐭\mathbf{Model}_{\mathbf{text}}), such as RoBERTa [30], first encodes the tokens into an embedding matrix, which is then passed through a trainable adapter to learn feature representations:
+𝐄𝐜𝐮𝐝𝐚=𝐑𝐞𝐋𝐔⁡(𝐅𝐂⁡(𝐌𝐨𝐝𝐞𝐥𝐭𝐞𝐱𝐭​(𝐌𝐜𝐮𝐝𝐚)))\mathbf{E}_{\mathbf{cuda}}=\mathbf{ReLU}(\mathbf{FC}(\mathbf{Model}_{\mathbf{text}}(\mathbf{M}_{\mathbf{cuda}})))
+(1)
+𝐄𝐜𝐩𝐮=𝐑𝐞𝐋𝐔⁡(𝐅𝐂⁡(𝐌𝐨𝐝𝐞𝐥𝐭𝐞𝐱𝐭​(𝐌𝐜𝐩𝐮)))\mathbf{E}_{\mathbf{cpu}}=\mathbf{ReLU}(\mathbf{FC}(\mathbf{Model}_{\mathbf{text}}(\mathbf{M}_{\mathbf{cpu}})))
+(2)
+Here, FC denotes fully connected layers, and ReLU is the Rectified Linear Unit activation [13]. Both embedding matrices, 𝐄𝐜𝐮𝐝𝐚\mathbf{E}_{\mathbf{cuda}} and 𝐄𝐜𝐩𝐮\mathbf{E}_{\mathbf{cpu}}, have shape Nevent×dN_{\text{event}}\times d, where dd is the embedding dimension.
+For the launch delay and duration of the GPU event (𝐓𝐝𝐞𝐥𝐚𝐲\mathbf{T}_{\mathbf{delay}} and 𝐓𝐝𝐮𝐫\mathbf{T}_{\mathbf{dur}}), since their values can be very large, we first apply a log-based quantization method to scale them down. The quantized values are then fed into a trainable embedding table (𝐌𝐨𝐝𝐞𝐥𝐭𝐚𝐛𝐥𝐞\mathbf{Model}_{\mathbf{table}}) to generate embedding vectors. These vectors are further processed by an adapter with layer normalization (LN), fully connected layers, and ReLU.
+The quantized time T’ is computed as:
+T′=⌊log⁡(clamp⁡(T,Tmin,Tmax)+1)−log⁡(Tmin+1)log⁡(Tmax+1)−log⁡(Tmin+1)×(N−1)⌋T^{\prime}=\left\lfloor\frac{\log\left(\operatorname{clamp}(T,T^{\min},T^{\max})+1\right)-\log(T^{\min}+1)}{\log(T^{\max}+1)-\log(T^{\min}+1)}\times(N-1)\right\rfloor
+(3)
+where TminT^{\min} and TmaxT^{\max} are the minimum and maximum values of the launch delay and duration, and NN is the vocabulary size of the embedding table, and T is the original delay value.
+After obtaining the embedding vectors for each attribute, we concatenate them along the channel dimension, resulting in an Ne×4​dN_{e}\times 4d embedding matrix. This matrix is then fed into a convolution-based neck network (𝐌𝐧𝐞𝐜𝐤\mathbf{M}_{\mathbf{neck}}) [22] to extract the final event embedding (𝐄𝐞𝐯𝐞𝐧𝐭\mathbf{E}_{\mathbf{event}}) with shape Ne×2​dN_{e}\times 2d:
+𝐄𝐞𝐯𝐞𝐧𝐭=𝐌𝐨𝐝𝐞𝐥𝐧𝐞𝐜𝐤​(𝐄𝐜𝐮𝐝𝐚⊕𝐄𝐜𝐩𝐮⊕𝐄𝐝𝐞𝐥𝐚𝐲⊕𝐄𝐝𝐮𝐫)\mathbf{E}_{\mathbf{event}}=\mathbf{Model}_{\mathbf{neck}}(\mathbf{E}_{\mathbf{cuda}}\oplus\mathbf{E}_{\mathbf{cpu}}\oplus\mathbf{E}_{\mathbf{delay}}\oplus\mathbf{E}_{\mathbf{dur}})
+(4)
+5.3 Window Events Encode
+Figure 5(C) presents the architecture of the window encoder model, which fuses event embedding information into a window embedding to represent inter-window event relations. The window encoder consists of three main components: two-dimensional positional encoding, a transformer encoder, and a projection layer.
+Similar to the Vision Transformer and text transformer models, the window encoder also includes a trainable [CLS] token, which is concatenated with the event embeddings as follows:
+𝐄′𝐞𝐯𝐞𝐧𝐭=[CLS]⊕𝐄𝐞𝐯𝐞𝐧𝐭\mathbf{E^{\prime}}_{\mathbf{event}}=[\text{CLS}]\oplus\mathbf{E}_{\mathbf{event}}
+(5)
+For positional encoding, we consider that two coordinates are necessary to represent each event’s relative position within a window: the relative launch time (TrelT_{\text{rel}}) and the stream ID (IstreamI_{\text{stream}}). The relative launch time is computed as:
+Trel=min⁡(0,Tstarte−Twinw)T_{\text{rel}}=\min(0,T^{e}_{\text{start}}-T^{w}_{\text{win}})
+(6)
+Here, TstarteT^{e}_{\text{start}} denotes the absolute start time of the event, and TwinwT^{w}_{\text{win}} is the window start time. The stream ID (IstreamI_{\text{stream}}) indicates that, at any given time, several CUDA kernels may execute simultaneously on different streams [25]. For example, computation-related GPU CUDA kernels such as cuDNN and CUTLASS may launch on stream 7, while communication-related kernels such as NCCL AllReduce may launch on stream 14. The two-dimensional positional encoding is implemented following RoPE [39]:
+PE(Trel,Istream)=[SinCos(Trel⋅inv_freq),SinCos(Istream⋅inv_freq)][:D]PE(T_{\text{rel}},I_{\text{stream}})=\left[\operatorname{SinCos}(T_{\text{rel}}\cdot\text{inv\_freq}),\ \operatorname{SinCos}(I_{\text{stream}}\cdot\text{inv\_freq})\right]_{[:D]}
+(7)
+Here, SinCos\operatorname{SinCos} denotes the concatenation of sin⁡()\sin() and cos⁡()\cos() for all elements of the event embedding matrix (𝐄′𝐞𝐯𝐞𝐧𝐭\mathbf{E^{\prime}}_{\mathbf{event}}). DD is the embedding dimension, which is 2​d2d as defined in Equation 4. Position embedding is then added to event embedding before feeded into transformer encoder:
+𝐄′𝐞𝐯𝐞𝐧𝐭=𝐄′𝐞𝐯𝐞𝐧𝐭+𝐏𝐄\mathbf{E^{\prime}}_{\mathbf{event}}=\mathbf{E^{\prime}}_{\mathbf{event}}+\mathbf{PE}
+(8)
+Next, we feed the event embeddings into a transformer encoder, where each layer consists of a multi-head self-attention (MHSA) mechanism and a feed-forward network (FFN) [11].
+After the transformer encoder, the event embeddings are passed through a final projection layer, which includes a cross-attention mechanism between the event embeddings and a trainable hardware platform embedding. Finally, we extract the window embedding vector (E→win\vec{E}_{\text{win}}).
+Figure 6: TorchTraceAP applications CUDA kernel number distribution.
+5.4 Window-to-Window Detection
+We concatenate window embeddings and apply 1D positional encoding [11] to form the matrix 𝐄event\mathbf{E}_{\text{event}} (Nwin×DN_{\text{win}}\times D). To identify windows with potential anti-patterns, we capture local relationships using dilated convolutions (DiConv) [52] and global relationships with self-attention [44]:
+𝐄′win=DiConv​(Ewin,1)⊕DiConv​(Ewin,2)⊕DiConv​(Ewin,4)⊕MHSA​(Ewin)\mathbf{E^{\prime}}_{\text{win}}=\text{DiConv}(E_{\text{win}},1)\oplus\text{DiConv}(E_{\text{win}},2)\oplus\text{DiConv}(E_{\text{win}},4)\oplus\text{MHSA}(E_{\text{win}})
+(9)
+Here, DiConv​(𝐗,i)\text{DiConv}(\mathbf{X},i) is a 1D dilated convolution with dilation ii. We then use convolutional layers to reduce the dimension from 4​d4d to 2​d2d, and a feed-forward network (FFN) to produce anomaly scores 𝐏w\mathbf{P}_{\text{w}} (1×Nwin1\times N_{\text{win}}). Windows with scores above a threshold are flagged as containing anti-patterns and sent to an LLM for further analysis.
+5.5 End to End Training Loss
+For weakly supervised training, we provide only a trace-level label 𝐘\mathbf{Y} for each trace, where 𝐘+\mathbf{Y}^{+} denotes a positive trace and 𝐘−\mathbf{Y}^{-} denotes a negative trace. Our training framework follows previous MIL-based methods [41, 42], with several key modifications. Specifically, rather than assuming that normal traces contain no anti-patterns, we allow for the possibility that positive traces may still include a limited number of anti-patterns. Consequently, instead of using the highest window anomaly score, we use the average score across the entire trace as the trace-level score, and define the trace-level loss (𝐋trace\mathbf{L}_{\text{trace}}) as follows:
+𝐋trace=BCELoss​(avg​(𝐏w),𝐘)\mathbf{L}_{\text{trace}}=\text{BCELoss}\left(\text{avg}(\mathbf{P}_{\text{w}}),\ \mathbf{Y}\right)
+(10)
+Here, BCELoss denotes the binary cross-entropy loss. To further separate the embedding spaces of anomalous and normal windows, we select the top S+%S_{+}\% of normal trace window embedding vectors and the bottom S−%S_{-}\% of abnormal trace window embedding vectors, and apply an SVM-inspired loss (𝐋svm\mathbf{L}_{\text{svm}}):
+𝐋svm=1N+​N−​∑i=1N+∑j=1N−max⁡(0,margin−(𝐧i‖𝐧i‖2⋅𝐚j‖𝐚j‖2))\mathbf{L}_{\text{svm}}=\frac{1}{N_{+}N_{-}}\sum_{i=1}^{N_{+}}\sum_{j=1}^{N_{-}}\max\left(0,\ \mathrm{margin}-\left(\frac{\mathbf{n}_{i}}{\|\mathbf{n}_{i}\|_{2}}\cdot\frac{\mathbf{a}_{j}}{\|\mathbf{a}_{j}\|_{2}}\right)\right)
+(11)
+𝐧i=top​(S+,𝐄win+′)​[i],i∈[0,N+)\mathbf{n}_{i}=\text{top}(S_{+},\ \mathbf{E}^{\prime}_{\text{win+}})[i],\quad i\in[0,N_{+})
+(12)
+𝐚i=top​(S−,𝐄win-′)​[i],i∈[0,N−)\mathbf{a}_{i}=\text{top}(S_{-},\ \mathbf{E}^{\prime}_{\text{win-}})[i],\quad i\in[0,N_{-})
+(13)
+where N+=S+×NwinN_{+}=S_{+}\times N_{\text{win}} and N−=S−×NwinN_{-}=S_{-}\times N_{\text{win}}. For the remaining Nwin−N+N_{\text{win}}-N_{+} and Nwin−N−N_{\text{win}}-N_{-} window embeddings, we apply a clustering-based loss (𝐋cluster\mathbf{L}_{\text{cluster}}) to encourage embeddings with the same attribute (presence or absence of anti-patterns) to be close, and those with different attributes to be separated:
+ℒcluster=1|P|​∑(i,j)∈Pmax⁡(0,m−Si​j)+1|N|​∑(i,j)∈Nmax⁡(0,Si​j+m)+1M​∑i≠j|Si​j−Di​j|\mathcal{L}_{\text{cluster}}=\frac{1}{|P|}\sum_{(i,j)\in P}\max(0,m-S_{ij})+\frac{1}{|N|}\sum_{(i,j)\in N}\max(0,S_{ij}+m)+\frac{1}{M}\sum_{i\neq j}\left|S_{ij}-D_{ij}\right|
+(14)
+Here, Si​jS_{ij} denotes the similarity between window embeddings ii and jj, and Di​jD_{ij} is the pairwise window label distance. Since our approach is weakly supervised, we do not use actual window-level labels; instead, we use the predictor’s score (𝐏w\mathbf{P}_{\text{w}}) as a pseudo-window label.
+We also apply a smoothness loss (𝐋smooth\mathbf{L}_{\text{smooth}}), following prior work in time-series and video anomaly detection [24, 41], to reduce abrupt feature changes between consecutive windows. Combining all components, the final training loss (𝐋\mathbf{L}) is defined as:
+𝐋=α1⋅𝐋trace+α2⋅𝐋svm+α3⋅𝐋cluster+α4⋅𝐋smooth\mathbf{L}=\alpha_{1}\cdot\mathbf{L}_{\text{trace}}+\alpha_{2}\cdot\mathbf{L}_{\text{svm}}+\alpha_{3}\cdot\mathbf{L}_{\text{cluster}}+\alpha_{4}\cdot\mathbf{L}_{\text{smooth}}
+(15)
+5.6 LLM-based Fine-grained Classification
+After detecting suspicious Torch trace windows, we provide the event information from these windows to a large language model (LLM). The specific prompt used for the LLM is included in the Appendix. This process serves two main purposes: (1) to identify any anti-patterns present within the trace window, and (2) to assess whether the window may have been misclassified as anomalous. If misclassification is suspected, we consider adjusting the window size and conducting a second round of detection. This approach leverages the LLM’s ability to interpret complex event data, thereby refining our anomaly detection pipeline and improving overall accuracy. The prompt provided to the LLM is detailed in the Appendix.
+6 Experiments
+6.1 Dataset Attributes
+Table 1: TorchTraceAP vision applications and models.
+Models
+Image Classification
+VGG [38], ResNet [17], ViT [11], Swin [31]
+Object Detection
+Yolo [36], Detectron2 [47], DETR [6],
+Deformable_DETR [56], ViTDet [27], YOLOS [12]
+Image Segmentation
+Segformer [48], Yolo [36], Detecron2 [47],
+mask2former [9], SAM [22]
+Image Generation
+Stable Diffusion [37], GAN [15], DDPM [18],
+Depth Estimation
+Depth Anything V2 [51], DPT [34], ZoeDepth [4]
+Pose Estimation
+Yolo [36]
+Table 2: TorchTraceAP anti-pattern types distribution on testing split. Please check Appendix for each anti-pattern meaning and visualization.
+Index
+Anti-pattern Type
+Ne​v​e​n​tN_{event}
+1
+Single Process Dataloading
+221
+2
+No Memory Pin
+193
+3
+High Memcpy of H2D and D2H
+334
+4
+Torch Graph Break
+74
+5
+CPU Bound
+271
+6
+Samll NCCL Kernels
+312
+7
+NCCL Block main Stream
+65
+8
+NCCL and Compute not Overlap
+103
+TorchTraceAP dataset encompasses 6 distinct common vision-related applications, including image classification, object detection, image segmentation, image generation, depth estimation, and pose estimation. We profile these models on various GPU platforms including A6000, RTX 4090, A6000 Ada, A100, and H100 with both single GPU and multiple GPU settings. Some models are further optimized using acceleration frameworks (such as DeepSpeed [35] and Huggingface Accelerate [45]). All the Torch trace that we collect are from publicly available models or frameworks. We present each applications and models details in Table 1.
+For the training set, we provide torch traces for image classification, object detection, and image segmentation tasks. The test set is divided into seen-test and unseen-test categories. The seen-test set includes torch traces from the same tasks as training (image classification, object detection, and image segmentation). In contrast, the unseen-test set contains torch traces from image generation, pose estimation, and action recognition tasks. Compared to the training traces, the unseen-test traces feature models with similar backbones (such as ResNet [17] or ViT [11]) but different detection heads, decoder architectures, or specialized modules (e.g., temporal memory modules for action recognition). In total, the dataset contains 610 torch traces, comprising 460 training traces and 150 testing traces. For the training set, only trace-level labels are provided, while for the testing set, both trace-level and window-level labels are available. Figure 6 summarizes the distribution of torch traces across vision applications for both training and testing. Table 2 summarizes for testing trace, different anti-pattern types distribution. We present complete visualizations of each anti-pattern in the Appendix.
+Table 3: Window-level anti-pattern detection results. We use AUC-ROC (%) as the evaluation metric. The test data is divided into ‘seen’ and ‘unseen’ groups. Various numbers of windows (NwN_{w}) are tested.
+Seen
+Unseen
+Image Classification
+Object Detectuion
+Image Segmentation
+Avg
+Pose Estimation
+Depth Estimation
+Image Generation
+Avg
+NwN_{w} = 100
+Rule
+52.13
+51.34
+51.68
+51.71
+54.19
+53.12
+53.11
+52.46
+Clustering
+50.86
+50.91
+50.19
+50.65
+50.21
+50.48
+50.51
+50.54
+Pure LLM
+56.11
+54.32
+52.69
+54.37
+55.31
+54.43
+53.32
+54.36
+Ours
+84.28
+76.79
+74.15
+78.41
+65.22
+61.47
+63.57
+63.42
+NwN_{w} = 50
+Rule
+51.27
+52.45
+51.93
+51.88
+52.47
+53.92
+54.31
+53.56
+Clustering
+51.11
+50.21
+50.49
+50.60
+50.93
+50.21
+51.01
+50.71
+Pure LLM
+53.39
+52.81
+54.12
+53.44
+53.76
+54.29
+56.82
+54.95
+Ours
+80.52
+69.53
+69.26
+73.10
+63.18
+63.12
+67.12
+64.47
+NwN_{w} = 200
+Rule
+51.73
+52.03
+51.57
+51.77
+52.38
+53.33
+52.16
+52.62
+Clustering
+50.67
+51.12
+50.83
+50.87
+50.63
+51.02
+50.74
+50.79
+Pure LLM
+54.26
+54.15
+55.19
+54.53
+53.31
+55.45
+53.79
+54.18
+Ours
+74.24
+68.85
+81.85
+74.98
+60.64
+63.09
+63.07
+62.26
+Figure 7: Anomaly scores of our method on different torch trace. Pink areas indicate the manually labelled trace windows with anti-pattern. Here IC represents image classification, OD represents object detection, IS represents image segmentation, PE represents pose estimation, DE represents depth estimation, and IG represents image generation.
+6.2 Experiment Setup
+For the framework proposed in Section 5, we use RoBERTa [30] as a training-free text encoder. The embedding dimension for each event attribute (d) is set to 128, while the window embedding dimension (D) is set to 256.
+For the window encoder, we employ a stack of 6 transformer layers, each equipped with self-attention using 8 heads and a feed-forward network (FFN). The models are optimized using AdamW with a learning rate of 0.0001 and a batch size of 8.
+All experiments are implemented in PyTorch [33] and conducted on a server equipped with a single H100 GPU. For the window anti-pattern fine-grained classification, we choose GPT-4.1 as backend LLM.
+6.3 Anti-pattern Detection Result
+Table 4: LLM fine-grained torch anti-pattern classification result.
+Application
+Number of Windows (Nw​i​nN_{win})
+50
+100
+200
+Image Classification
+79.17
+80.12
+79.29
+Object Detectuion
+65.53
+66.52
+64.31
+Image Segmentation
+73.96
+71.75
+71.38
+Pose Estimation
+68.52
+67.63
+67.25
+Depth Estimation
+80.19
+81.8
+81.3
+Image Generation
+86.5
+84.5
+85.9
+Avg
+75.64
+78.9
+74.91
+Table 3 presents the performance of various approaches on TorchTraeAP with different numbers of window splits. For the baseline, we select three methods: a rule-based approach (Rule), an unsupervised clustering-based approach (Clustering), and a pure LLM-based approach (LLM). The Rule method utilizes PyTorch HTA [19] to model the distribution of torch CUDA event runtimes, identifying outlier events as abnormal. The Clustering method applies K-means clustering to encoded window embeddings and similarly treats outlier events as abnormal. For the LLM method, we use GPT-4.1 as the baseline. Due to the context window limitations of LLMs, each trace is split into five sub-traces, which are fed directly into GPT-4.1 to obtain an anomaly score for each window. A prompt screenshot for the LLM is provided in the Appendix.
+As shown in Table 3, the baseline methods, including the LLM-based approach, do not perform as well as our proposed method. The rule-based approach cannot generalize to different models within the same vision task; for example, the CUDA event distribution varies when switching from a ResNet-based model to a transformer-based model. The LLM-based method strictly follows specific rules, such as enforcing a threshold for launch delay between CPU and CUDA events. Without prompt-tuning, the LLM also relies on these static rules to detect anti-patterns. Without contrastive training using both positive and negative traces, these static models struggle to generalize across diverse computer vision applications and anti-patterns.
+In contrast, our method achieves higher accuracy by applying a weakly supervised approach to model the relationships between different events at multiple levels. We also observe that, for more complex models and tasks (such as image generation and segmentation), increasing NwN_{w} improves detection accuracy. After identifying torch trace windows with anti-patterns, we prompt GPT-4.1 to perform fine-grained classification of the specific anti-pattern type. As shown in Table 4, when directly prompted to classify the anti-pattern type of a trace window, the LLM achieves high reasoning accuracy. We believe that explicitly prompting the LLM with the information that a window contains an anti-pattern provides clearer reasoning direction.
+6.4 Ablation study and Visualization
+Table 5: Ablation study for different module.
+Event Adapter
+Transformer Encoder
+Relation Modelting
+Seen AUC (%)
+Unseen AUC (%)
+-
+-
+-
+50.3
+50.8
+✓
+-
+-
+50.2
+50.3
+-
+✓
+-
+58.26
+55.81
+-
+-
+✓
+54.35
+45.56
+✓
+✓
+-
+71.17
+61.62
+✓
+-
+✓
+57.66
+45.56
+-
+✓
+✓
+67.4
+60.6
+✓
+✓
+✓
+78.41
+63.42
+Table 5 presents different components effect of our method to the anti-pattern detection accuracy. Our experiment shows that Transformer Encoder at Figure 5.(C) and Relation Modeling at Figure 5.(D) play pivot role in modeling relation of events inside a window and window to window relations. Without such modeling, the detectin accuracy drop significantly. In Figure 7, we show the anomaly scores produced by our method on 6 different computer vision applications. For each application, we select one model’s trace.
+7 Conclusion
+We present TorchTraceAP, a benchmark and two-stage method for detecting performance anti-patterns in computer vision model torch traces. By combining lightweight ML models with LLM-based analysis, our approach outperforms traditional techniques and makes performance optimization more accessible and automated.
+References
+[1]
+M. Abdalla, S. Javed, M. Al Radi, A. Ulhaq, and N. Werghi (2025)
+Video anomaly detection in 10 years: a survey and outlook.
+Neural Computing and Applications, pp. 1–44.
+Cited by: §2.
+[2]
+M. Arslan, H. Ghanem, S. Munawar, and C. Cruz (2024)
+A survey on rag with llms.
+Procedia computer science 246, pp. 3781–3790.
+Cited by: §1.
+[3]
+R. Bachkaniwala, H. Lanka, K. Rong, and A. Gavrilovska (2024)
+Lotus: characterization of machine learning preprocessing pipelines via framework and hardware profiling.
+In 2024 IEEE International Symposium on Workload Characterization (IISWC),
+pp. 30–43.
+Cited by: §3.2.
+[4]
+S. F. Bhat, R. Birkl, D. Wofk, P. Wonka, and M. Müller (2023)
+Zoedepth: zero-shot transfer by combining relative and metric depth.
+arXiv preprint arXiv:2302.12288.
+Cited by: Table 1.
+[5]
+G. O. Campos, A. Zimek, J. Sander, R. J. Campello, B. Micenková, E. Schubert, I. Assent, and M. E. Houle (2016)
+On the evaluation of unsupervised outlier detection: measures, datasets, and an empirical study.
+Data mining and knowledge discovery 30 (4), pp. 891–927.
+Cited by: §5.1.
+[6]
+N. Carion, F. Massa, G. Synnaeve, N. Usunier, A. Kirillov, and S. Zagoruyko (2020)
+End-to-end object detection with transformers.
+In European conference on computer vision,
+pp. 213–229.
+Cited by: §4.1,
+Table 1.
+[7]
+J. Carreira and A. Zisserman (2017)
+Quo vadis, action recognition? a new model and the kinetics dataset.
+In proceedings of the IEEE Conference on Computer Vision and Pattern Recognition,
+pp. 6299–6308.
+Cited by: §2.
+[8]
+Y. Chang, X. Wang, J. Wang, Y. Wu, L. Yang, K. Zhu, H. Chen, X. Yi, C. Wang, Y. Wang, et al. (2024)
+A survey on evaluation of large language models.
+ACM transactions on intelligent systems and technology 15 (3), pp. 1–45.
+Cited by: §1.
+[9]
+B. Cheng, I. Misra, A. G. Schwing, A. Kirillov, and R. Girdhar (2022)
+Masked-attention mask transformer for universal image segmentation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 1290–1299.
+Cited by: Table 1.
+[10]
+A. Del Giorno, J. A. Bagnell, and M. Hebert (2016)
+A discriminative framework for anomaly detection in large videos.
+In European conference on computer vision,
+pp. 334–349.
+Cited by: §2.
+[11]
+A. Dosovitskiy, L. Beyer, A. Kolesnikov, D. Weissenborn, X. Zhai, T. Unterthiner, M. Dehghani, M. Minderer, G. Heigold, S. Gelly, et al. (2020)
+An image is worth 16x16 words: transformers for image recognition at scale.
+arXiv preprint arXiv:2010.11929.
+Cited by: §1,
+§4.1,
+§5.1,
+§5.3,
+§5.4,
+§6.1,
+Table 1.
+[12]
+Y. Fang, B. Liao, X. Wang, J. Fang, J. Qi, R. Wu, J. Niu, and W. Liu (2021)
+You only look at one sequence: rethinking transformer in vision through object detection.
+Advances in Neural Information Processing Systems 34, pp. 26183–26197.
+Cited by: Table 1.
+[13]
+P. Gao, S. Geng, R. Zhang, T. Ma, R. Fang, Y. Zhang, H. Li, and Y. Qiao (2024)
+Clip-adapter: better vision-language models with feature adapters.
+International Journal of Computer Vision 132 (2), pp. 581–595.
+Cited by: §5.2.
+[14]
+M. I. Georgescu, R. T. Ionescu, F. S. Khan, M. Popescu, and M. Shah (2021)
+A background-agnostic framework with adversarial training for abnormal event detection in video.
+IEEE transactions on pattern analysis and machine intelligence 44 (9), pp. 4505–4523.
+Cited by: §2.
+[15]
+I. Goodfellow, J. Pouget-Abadie, M. Mirza, B. Xu, D. Warde-Farley, S. Ozair, A. Courville, and Y. Bengio (2020)
+Generative adversarial networks.
+Communications of the ACM 63 (11), pp. 139–144.
+Cited by: Table 1.
+[16]
+Google perfetto.
+Note: https://github.com/google/perfetto
+Cited by: §1.
+[17]
+K. He, X. Zhang, S. Ren, and J. Sun (2016)
+Deep residual learning for image recognition.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 770–778.
+Cited by: §1,
+§6.1,
+Table 1.
+[18]
+J. Ho, A. Jain, and P. Abbeel (2020)
+Denoising diffusion probabilistic models.
+Advances in neural information processing systems 33, pp. 6840–6851.
+Cited by: Table 1.
+[19]
+(2023)
+Holistic trace analysis (hta).
+Note: https://github.com/facebookresearch/HolisticTraceAnalysisAccessed: 2025-10-02
+Cited by: §1,
+§4.1,
+§6.3.
+[20]
+X. Huang, W. Liu, X. Chen, X. Wang, H. Wang, D. Lian, Y. Wang, R. Tang, and E. Chen (2024)
+Understanding the planning of llm agents: a survey.
+arXiv preprint arXiv:2402.02716.
+Cited by: §1.
+[21]
+T. Kipf (2016)
+Semi-supervised classification with graph convolutional networks.
+arXiv preprint arXiv:1609.02907.
+Cited by: §4.1,
+§5.1.
+[22]
+A. Kirillov, E. Mintun, N. Ravi, H. Mao, C. Rolland, L. Gustafson, T. Xiao, S. Whitehead, A. C. Berg, W. Lo, et al. (2023)
+Segment anything.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 4015–4026.
+Cited by: §1,
+§5.2,
+Table 1.
+[23]
+C. Lee, C. S. Xia, L. Yang, J. Huang, Z. Zhu, L. Zhang, and M. R. Lyu (2024)
+A unified debugging approach via llm-based multi-agent synergy.
+arXiv preprint arXiv:2404.17153.
+Cited by: §1.
+[24]
+D. Lee, S. Yu, H. Ju, and H. Yu (2021)
+Weakly supervised temporal anomaly segmentation with dynamic time warping.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 7355–7364.
+Cited by: Figure 2,
+Figure 2,
+§1,
+§2,
+§5.5.
+[25]
+H. Li, D. Yu, A. Kumar, and Y. Tu (2014)
+Performance modeling in cuda streams—a means for high-throughput data processing.
+In 2014 IEEE international conference on big data (big data),
+pp. 301–310.
+Cited by: 5th item,
+§5.3.
+[26]
+H. Li, Y. Hao, Y. Zhai, and Z. Qian (2024)
+Enhancing static analysis for practical bug detection: an llm-integrated approach.
+Proceedings of the ACM on Programming Languages 8 (OOPSLA1), pp. 474–499.
+Cited by: §1.
+[27]
+Y. Li, H. Mao, R. Girshick, and K. He (2022)
+Exploring plain vision transformer backbones for object detection.
+In European conference on computer vision,
+pp. 280–296.
+Cited by: Table 1.
+[28]
+M. Liang, H. T. Kassa, W. Fu, B. Coutinho, L. Feng, and C. Delimitrou (2024)
+Fine-grained trace-driven performance modeling and simulation for large-scale ml training.
+In Machine Learning for Computer Architecture and Systems 2024,
+Cited by: §1.
+[29]
+F. Liu, Y. Liu, L. Shi, H. Huang, R. Wang, Z. Yang, L. Zhang, Z. Li, and Y. Ma (2024)
+Exploring and evaluating hallucinations in llm-powered code generation.
+arXiv preprint arXiv:2404.00971.
+Cited by: §1.
+[30]
+Y. Liu, M. Ott, N. Goyal, J. Du, M. Joshi, D. Chen, O. Levy, M. Lewis, L. Zettlemoyer, and V. Stoyanov (2019)
+Roberta: a robustly optimized bert pretraining approach.
+arXiv preprint arXiv:1907.11692.
+Cited by: §5.2,
+§6.2.
+[31]
+Z. Liu, Y. Lin, Y. Cao, H. Hu, Y. Wei, Z. Zhang, S. Lin, and B. Guo (2021)
+Swin transformer: hierarchical vision transformer using shifted windows.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 10012–10022.
+Cited by: Table 1.
+[32]
+Z. Liu, X. Wu, D. Zheng, K. Lin, and W. Zheng (2023)
+Generating anomalies for video anomaly detection with prompt-based feature mapping.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 24500–24510.
+Cited by: §2.
+[33]
+A. Paszke, S. Gross, F. Massa, A. Lerer, J. Bradbury, G. Chanan, T. Killeen, Z. Lin, N. Gimelshein, L. Antiga, et al. (2019)
+Pytorch: an imperative style, high-performance deep learning library.
+Advances in neural information processing systems 32.
+Cited by: §1,
+§3.1,
+§6.2.
+[34]
+R. Ranftl, A. Bochkovskiy, and V. Koltun (2021)
+Vision transformers for dense prediction.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 12179–12188.
+Cited by: Table 1.
+[35]
+J. Rasley, S. Rajbhandari, O. Ruwase, and Y. He (2020)
+Deepspeed: system optimizations enable training deep learning models with over 100 billion parameters.
+In Proceedings of the 26th ACM SIGKDD international conference on knowledge discovery & data mining,
+pp. 3505–3506.
+Cited by: §6.1.
+[36]
+J. Redmon, S. Divvala, R. Girshick, and A. Farhadi (2016)
+You only look once: unified, real-time object detection.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 779–788.
+Cited by: §4.1,
+Table 1,
+Table 1,
+Table 1.
+[37]
+R. Rombach, A. Blattmann, D. Lorenz, P. Esser, and B. Ommer (2022)
+High-resolution image synthesis with latent diffusion models.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 10684–10695.
+Cited by: Table 1.
+[38]
+K. Simonyan and A. Zisserman (2014)
+Very deep convolutional networks for large-scale image recognition.
+arXiv preprint arXiv:1409.1556.
+Cited by: Table 1.
+[39]
+J. Su, M. Ahmed, Y. Lu, S. Pan, W. Bo, and Y. Liu (2024)
+Roformer: enhanced transformer with rotary position embedding.
+Neurocomputing 568, pp. 127063.
+Cited by: §5.3.
+[40]
+Y. Su, Y. Zhao, C. Niu, R. Liu, W. Sun, and D. Pei (2019)
+Robust anomaly detection for multivariate time series through stochastic recurrent neural network.
+In Proceedings of the 25th ACM SIGKDD international conference on knowledge discovery & data mining,
+pp. 2828–2837.
+Cited by: §2.
+[41]
+W. Sultani, C. Chen, and M. Shah (2018)
+Real-world anomaly detection in surveillance videos.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 6479–6488.
+Cited by: Figure 2,
+Figure 2,
+§1,
+§2,
+§5.2,
+§5.5,
+§5.5.
+[42]
+Y. Tian, G. Pang, Y. Chen, R. Singh, J. W. Verjans, and G. Carneiro (2021)
+Weakly-supervised video anomaly detection with robust temporal feature magnitude learning.
+In Proceedings of the IEEE/CVF international conference on computer vision,
+pp. 4975–4986.
+Cited by: §2,
+§5.5.
+[43]
+D. Tran, L. Bourdev, R. Fergus, L. Torresani, and M. Paluri (2015)
+Learning spatiotemporal features with 3d convolutional networks.
+In Proceedings of the IEEE international conference on computer vision,
+pp. 4489–4497.
+Cited by: §2.
+[44]
+A. Vaswani, N. Shazeer, N. Parmar, J. Uszkoreit, L. Jones, A. N. Gomez, Ł. Kaiser, and I. Polosukhin (2017)
+Attention is all you need.
+Advances in neural information processing systems 30.
+Cited by: §5.4.
+[45]
+T. Wolf, L. Debut, V. Sanh, J. Chaumond, C. Delangue, A. Moi, P. Cistac, T. Rault, R. Louf, M. Funtowicz, et al. (2020)
+Transformers: state-of-the-art natural language processing.
+In Proceedings of the 2020 conference on empirical methods in natural language processing: system demonstrations,
+pp. 38–45.
+Cited by: §6.1.
+[46]
+P. Wu, C. Pan, Y. Yan, G. Pang, P. Wang, and Y. Zhang (2024)
+Deep learning for video anomaly detection: a review.
+arXiv preprint arXiv:2409.05383.
+Cited by: §2.
+[47]
+Y. Wu, A. Kirillov, F. Massa, W. Lo, and R. Girshick (2019)
+Detectron2.
+Note: https://github.com/facebookresearch/detectron2
+Cited by: Table 1,
+Table 1.
+[48]
+E. Xie, W. Wang, Z. Yu, A. Anandkumar, J. M. Alvarez, and P. Luo (2021)
+SegFormer: simple and efficient design for semantic segmentation with transformers.
+Advances in neural information processing systems 34, pp. 12077–12090.
+Cited by: Table 1.
+[49]
+H. Xu, W. Chen, N. Zhao, Z. Li, J. Bu, Z. Li, Y. Liu, Y. Zhao, D. Pei, Y. Feng, et al. (2018)
+Unsupervised anomaly detection via variational auto-encoder for seasonal kpis in web applications.
+In Proceedings of the 2018 world wide web conference,
+pp. 187–196.
+Cited by: §2.
+[50]
+C. Yang, J. Chen, B. Lin, J. Zhou, and Z. Wang (2024)
+Enhancing llm-based test generation for hard-to-cover branches via program analysis.
+arXiv preprint arXiv:2404.04966.
+Cited by: §1.
+[51]
+L. Yang, B. Kang, Z. Huang, Z. Zhao, X. Xu, J. Feng, and H. Zhao (2024)
+Depth anything v2.
+Advances in Neural Information Processing Systems 37, pp. 21875–21911.
+Cited by: Table 1.
+[52]
+F. Yu and V. Koltun (2015)
+Multi-scale context aggregation by dilated convolutions.
+arXiv preprint arXiv:1511.07122.
+Cited by: §5.4.
+[53]
+G. Yu, S. Wang, Z. Cai, X. Liu, C. Xu, and C. Wu (2022)
+Deep anomaly discovery from unlabeled videos via normality advantage and self-paced refinement.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 13987–13998.
+Cited by: §2.
+[54]
+Z. Zamanzadeh Darban, G. I. Webb, S. Pan, C. Aggarwal, and M. Salehi (2024)
+Deep learning for time series anomaly detection: a survey.
+ACM Computing Surveys 57 (1), pp. 1–42.
+Cited by: §2.
+[55]
+L. Zanella, B. Liberatori, W. Menapace, F. Poiesi, Y. Wang, and E. Ricci (2024)
+Delving into clip latent space for video anomaly recognition.
+Computer Vision and Image Understanding 249, pp. 104163.
+Cited by: §2.
+[56]
+X. Zhu, W. Su, L. Lu, B. Li, X. Wang, and J. Dai (2020)
+Deformable detr: deformable transformers for end-to-end object detection.
+arXiv preprint arXiv:2010.04159.
+Cited by: Table 1.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

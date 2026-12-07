@@ -1,0 +1,844 @@
+
+## PDF PAGE 1
+Unconsciously Forget: Mitigating Memorization
+Without Knowing What is being Memorized
+Er Jin, Yang Zhang, Yongli Mou, Yanfei Dong,
+Stefan Decker, Kenji Kawaguchi, Johannes Stegmaier
+Institute of Imaging and Computer Vision, RWTH Aachen University, Aachen, Germany
+National University of Singapore
+Department of Computer Science, RWTH Aachen University, Aachen, Germany
+Independent Researcher
+Fraunhofer Institute for Applied Information Technology FIT, Sankt Augustin, Germany
+Abstract
+Recent advances in generative models have demonstrated an
+exceptional ability to produce highly realistic images. How-
+ever, previous studies show that generated images often re-
+semble the training data, and this problem becomes more se-
+vere as the model size increases. Memorizing training data
+can lead to legal challenges, including copyright infringe-
+ment, violations of portrait rights, and trademark violations.
+Existing approaches to mitigating memorization mainly fo-
+cus on manipulating the denoising sampling process to steer
+image embeddings away from the memorized embedding
+space or employ unlearning methods that require training
+on datasets containing specific sets of memorized concepts.
+However, existing methods often incur substantial computa-
+tional overhead during sampling, or focus narrowly on re-
+moving one or more groups of target concepts, imposing a
+significant limitation on their scalability. To understand and
+mitigate these problems, our work, UniForget, offers a new
+perspective on understanding the root cause of memorization.
+Our work demonstrates that specific parts of the model are
+responsible for copyrighted content generation. By applying
+model pruning, we can effectively suppress the probability
+of generating copyrighted content without targeting specific
+concepts while preserving the general generative capabilities
+of the model. Additionally, we show that our approach is both
+orthogonal and complementary to existing unlearning meth-
+ods, thereby highlighting its potential to improve current un-
+learning and de-memorization techniques.
+Introduction
+Generative models (Ho, Jain, and Abbeel 2020; Nichol
+and Dhariwal 2021; Rombach et al. 2022; Podell et al.
+2023; Peebles and Xie 2023; Labs 2024) excel in gen-
+erating high-fidelity images, in part due to large-scale
+web-crawled image-caption datasets such as LAION and
+GCC3M (Schuhmann et al. 2021, 2022; Wang et al. 2019).
+Training on these datasets and increasing model size can
+significantly improve generative performance (Liang et al.
+2024; Tian et al. 2024; Podell et al. 2023). For example, re-
+cent models, such as Stable Diffusion 3 and FLUX, have
+benefited from these advancements (Labs 2024; Rombach
+et al. 2022). However, many studies show that these datasets
+often contain copyrighted materials, unauthorized portraits,
+and celebrity likenesses, which can lead to undesirable be-
+Figure 1: Example images of our proposed method UniFor-
+get, which can greatly mitigate copyright infringement prob-
+lems from FLUX without impairing the generation quality.
+Our method can effectively mitigate the risk of gener-
+ating over 2000 copyright-sensitive concepts. Each pair of
+images is generated with an identical prompt, comparing the
+original FLUX model with our de-memorized model.
+havior in the trained model (Sag 2023; Oratz, Robbins, and
+West 2024). One of the most critical problems is model
+memorization, especially the memorization of copyrighted
+or sensitive content from the training dataset (Somepalli
+et al. 2023). The widespread adoption of generative mod-
+els will be significantly hindered if model memorization re-
+mains unresolved due to the risk of copyright violations and
+other potentially irresponsible behavior.
+Addressing model memorization remains a critical chal-
+lenge in generative models. Wen et al. (2024) shows the
+large magnitude of text-conditional noise in diffusion mod-
+els is indicative of memorization and that perturbing the
+input embedding can effectively reduce this magnitude,
+thereby mitigating memorization. Determining the required
+level of perturbation relies on manually set thresholds, mak-
+arXiv:2512.09687v1  [cs.CV]  10 Dec 2025
+
+## PDF PAGE 2
+Neutral Subspace
+Subspace of
+Memorized Content
+ZN
+suppressing suppressing
+(a) Before De-memorization
+Neutral Subspace
+Subspace of
+Memorized Content
+ZN
+(b) After De-memorization
+Figure 2: (a) demonstrates the sampling process of an image generative model, which projects from a random noise distribution
+to a target distribution. Hypothetically, this distribution contains spikes corresponding to the subspace of memorized content.
+These spikes with exceptionally high probability density indicate that the model tends to remember the projection path to those
+target spikes when using copyright-sensitive prompts. (b) We aim to largely suppress the probability of these spikes and force
+the model to project to the neutral embedding space, thereby mitigating the risk of model memorization.
+ing the approach impractical and leading to inconsistent
+results. An alternative method employs multiple guidance
+strategies to steer the denoised latent toward an embedding
+space that maintains a sufficient distance from the training
+data while preserving generative quality (Chen, Liu, and
+Xu 2024). However, this method still relies on fixed detec-
+tion thresholds, which can cause misalignment between text
+and image generation and introduce unwanted artifacts, ulti-
+mately limiting its effectiveness. We observe that most exist-
+ing methods focus on modifying either prompt tokens or de-
+noised latents to push outputs away from memorized embed-
+dings, increasing complexity and causing noticeable sam-
+pling overhead. While these approaches help mitigate mem-
+orization, they do not address the root cause: the very exis-
+tence of a memorized embedding space within the model.
+Other than these de-memorization methods, many un-
+learning methods (Kumari et al. 2023; Gandikota et al. 2023;
+Bui et al. 2024; Lu et al. 2024; Gandikota et al. 2024) at-
+tempt to reduce the memorized embedding space by restrict-
+ing the model’s ability to generate images of specific target
+concepts. However, these methods have significant limita-
+tions. As the number of targeted concepts increases, the gen-
+erative performance of the model tends to deteriorate consid-
+erably (Gandikota et al. 2024). Consequently, it is often nec-
+essary to train separate models for different concepts across
+various domains in real-world scenarios, which is impracti-
+cal. In this work, we present UniForget, a method that ad-
+dresses memorization by identifying and removing the spe-
+cific parts of the model responsible for copyrighted content
+generation. Our approach is based on two key hypotheses:
+(1) the embedding space of memorized copyrighted content
+can be decoupled from neutral features, and (2) a small sub-
+set of model parameters is responsible for generating copy-
+righted content. Our main contributions are as follows:
+• We propose UniForget, a novel approach that mitigates
+copyrighted memorization without requiring knowledge
+of specific copyrighted concepts.
+• We validate our hypotheses through comprehensive ex-
+periments, demonstrating that our method effectively de-
+couples copyrighted embeddings from neutral content
+while preserving general generative capabilities.
+• We show that our approach is orthogonal and comple-
+mentary to existing unlearning methods, opening new av-
+enues for responsible AI development.
+• We conduct extensive evaluations across multiple
+copyright-sensitive domains, showing significant im-
+provements in reducing memorization while maintaining
+competitive performance on neutral prompts.
+Preliminaries and Related Work
+We provide an overview of two foundational preliminaries:
+flow matching models (Appendix A) and their application to
+image generation (Appendix B).
+Training Data Memorization.
+Many recent works (Somepalli et al. 2023; Carlini et al.
+2021) have shown that model memorization issues are ubiq-
+uitous in modern generative models, including Stable Dif-
+fusion (Rombach et al. 2022), Imagen (Saharia et al. 2022),
+and DALL·E (Ramesh et al. 2021). Using the data extrac-
+tion attack method proposed by Carlini et al. (2023) mem-
+orized content can be easily regenerated, increasing the risk
+of generating copyrighted content. This poses a significant
+limitation on the practical use of these generative models.
+Sampling Processing Manipulation.
+Recent approaches such as Anti-Memorization Guidance
+(AMG) (Chen, Liu, and Xu 2024) and the method proposed
+by Wei et al. (2024) demonstrate that current methods can
+largely mitigate memorization issues by manipulating the
+guidance or adjusting the input text prompts embeddings.
+Other manipulation methods, such as FlowEdit (Kulikov
+et al. 2024) and RF-inversion (Rout et al. 2025), have also
+
+## PDF PAGE 3
+demonstrated the potential of utilizing flow-matching edit-
+ing techniques to modify image embeddings, thereby miti-
+gating memorization issues. All these methods could poten-
+tially be applied to remove copyrighted concepts.
+Concept Removal.
+For removing specific concepts, various methods in the
+unlearning domain, such as Concept Ablation (CA) (Ku-
+mari et al. 2023), Erasing Concepts from Diffusion Mod-
+els (ESD) (Gandikota et al. 2023), and Erasing Adversar-
+ial Preservation (EAP) (Bui et al. 2024), effectively elimi-
+nate specific target concepts by manipulating cross-attention
+modules or, they erase the target concepts and replace them
+with anchor concepts via fine-tuning the attention layers.
+Other approaches, like MAss Concept Erase (MACE) (Lu
+et al. 2024) and Unified Concept Editing (UCE) (Gandikota
+et al. 2024), demonstrate that models can forget up to 100
+target concepts without sacrificing generative quality.
+In this paper, our work aims to mitigate and understand
+the problems in an orthogonal manner to all current ap-
+proaches. By integrating our method with existing tech-
+niques, we firmly believe that the problem of memorization
+of copyrighted content in generative models can be largely
+resolved.
+Methods
+Hypotheses on Memorization.
+As shown in Figure 2, we assume that the copyrighted em-
+bedding is located within a spike in the target distribution.
+We propose suppressing the spike, thus reducing the likeli-
+hood of generating copyrighted content, as depicted in Fig-
+ure 2. To achieve this, we propose our method based on the
+following two essential hypotheses: (1) Decoupled embed-
+ding space between neutral and copyrighted features:
+The latent embeddings of memorized content can be sepa-
+rated from the embedding space of de-memorized features.
+Modifying or removing the memorized embeddings does not
+significantly affect the generation of de-memorized features
+in the embedding space. (2) Selective parameters respon-
+sible for memorization: A small subset of model parame-
+ters influences the generation or reproduction of copyrighted
+content. These parameters cause the generated features to
+deviate from the intended neutral embedding space.
+Mitigating Copyright-Sensitive Content
+Chavhan et al. (2024)’s work also demonstrates that pruning
+can be used to identify the embedding subspace. However,
+their approach is trained on datasets containing prompts that
+cause memorization issues. They have not yet explored the
+subspace of memorized copyrighted content. Nonetheless,
+we believe their work is highly valuable and strongly sup-
+ports our hypothesis as well. Building on Chavhan et al.
+(2024)’s findings and our hypotheses, we propose leveraging
+pruning methods to de-memorize copyrighted content. Our
+method uses only neutral prompts Cn for training while de-
+activating certain parts of the model. We adapt the pruning
+method from EcoDiff (Zhang et al. 2024) with a modified
+objective function defined as follows:
+minθ Ec∼Cn
+
+1
+Nl ∥Fu(z0, N, c) − Fuθ (z0, N, c)∥2 2 + β ∥θ∥1 |θ|
+
+, (1)
+where Nl is the number of elements in the denoised la-
+tent, F denotes the denoising sampling process from Equa-
+tion Appendix A, β is the regularization coefficient and ∥θ∥1
+measures the size of the activated parts of the model and |θ|
+is the cardinality, representing the total number of activated
+parts in the model. The loss function in Equation 1 consists
+of two main components. The term,
+1
+Nl
+∥Fu(z0, N, c) − Fuθ (z0, N, c)∥2 2 , (2)
+works as the reconstruction loss that measures the mean
+square error (MSE) between the denoised latent represen-
+tation zN produced by the original model u and that gen-
+erated by the pruned model uθ . This term ensures that the
+masked model retains the ability to synthesize images con-
+ditioned on the neutral prompt c ∈ Cn, thereby preserving its
+generative performance. The second term β ∥θ∥1 |θ| measures
+the number of activated parts of model modules. Based on
+the hypothesis, this term is designed to train the model to
+remove the subset of the model responsible for generating
+copyrighted content. To efficiently train the model with lim-
+ited computational resources, we utilize pruning methods
+from previous work (Fang et al. 2024; Zhang et al. 2024)
+in combination with gradient checkpointing for memory-
+efficient training (Chen et al. 2016; Zhang et al. 2024). In
+this approach, we apply a learnable mask M to various
+neural layers, including feedforward Mffn, attention Mattn,
+and normalization layers Mnorm. Additionally, we employ
+the hard discrete relaxation function (Louizos, Welling, and
+Kingma 2017; Zhang et al. 2024) to the mask M during
+training. The implementation details of the relaxation func-
+tion are provided in Appendix C. The objective function is
+modified as follows:
+minθ Ec∼Cn
+
+1
+Nl ∥Fuθ (z0, N, c) − Fu(z0, N, c)∥2 2 + β ∥ˆσ(M)∥1 |M|
+
+, (3)
+where ˆσ denotes the relaxed sigmoid function applied to
+the mask M as follows:
+ˆM = ˆσ(M) = σ(M · γ + δ), (4)
+where γ and δ denote the regularization terms that ensure
+smoother training. The default values are γ = 0.4 and
+δ = 1. Additionally, |M| represents the number of masked
+elements. The parameter β regularizes the number of acti-
+vated elements in M. If our hypothesis in Methods Sec-
+tion holds, β also controls the degree of de-memorization:
+lower values of β result in weaker de-memorization effects.
+In comparison, higher values lead to stronger suppression
+of memorization. Therefore, we conduct experiments across
+three distinct de-memorization settings, weak, medium, and
+strong, defined by the following hyperparameters: βweak =
+1, βmedium = 2, βstrong = 5. All the parameters β are deter-
+mined through ablation studies, and detailed information is
+provided in Appendix G.
+
+## PDF PAGE 4
+Figure 3: De-memorization results across different categories and levels (weak, medium, strong) using copyright-sensitive
+prompts and neutral prompts from COCO. We compare our results with the original images generated by FLUX schnell. (a)
+Our method effectively de-memorizes copyrighted prompts, ensuring that the generated images preserve the overall structure
+of the originals while excluding copyrighted elements. (b) shows that for neutral prompts, our method can still largely preserve
+high fidelity and semantic meaning.
+Experiments
+Experiment Setup.
+For training, we randomly select 256 neutral text prompts
+Cn from LAION 2B (Schuhmann et al. 2022) using GPT-
+4o (Achiam et al. 2023) to ensure that the prompts do not
+contain any copyright-sensitive memorization content. To
+evaluate our approach, we conduct all experiments using
+SOTA models for text-to-image generation, FLUX schnell
+and FLUX dev. Detailed implementation of our experiments
+can be found in Appendix D.
+Evaluation Datasets and Metrics.
+To assess the effectiveness of our method, we conduct
+experiments using CLIP (Radford et al. 2021) and SOTA
+VLMs, GPT-4o and LLaVA 1.6 (Achiam et al. 2023; Liu
+et al. 2024). Our evaluations are conducted on the datasets
+containing sensitive memorization content to evaluate the
+effectiveness of copyrighted de-memorization. Specifically,
+we use the Comic dataset, which includes 25K characters
+with potential copyright risks (FiveThirtyEight 2014), the
+IMDB Top 1000 Movies dataset (Anks 2023), and the
+Anime and Celebrity datasets from the CPDM dataset (Ma
+et al. 2024). To provide a comprehensive evaluation, we test
+our method on more than 3000 instances of copyrighted
+memorization content across the following categories: 100
+prompts for Anime, 2000 for Comic, 1000 for Movie, and
+700 for Celebrity. We use a simple VQA approach with
+VLMs to check whether memorized content remains in
+the generated images. We ask questions like "Does the
+image contain any copyrighted content?"
+and "Does the image have any <CONCEPT>
+related features?" to get responses that act as eval-
+uation metrics, called Accg and Accl. A high Acc means a
+higher detection of copyrighted content, while a low Acc
+
+## PDF PAGE 5
+(a) Memorized Concept: Celebrity
+ (b) Memorized Concept: Comic
+ (c) Neutral Prompts: COCO
+Figure 4: Visualizing the embedding space with UMAP. For this purpose, we select a subset of samples and project the reshaped
+denoised latent zN into a 2D embedding space using UMAP for dimensionality reduction. All the latent embeddings are
+generated via our medium UniForget model. All the blue circles represent the image latents from UniForget, while the orange
+squares represent the image latents from the FLUX model. Figure 4a and Figure 4b demonstrate that for copyrighted prompts,
+the image embedding space of our model can be effectively decoupled from the original embedding space. In contrast, Figure 4c
+shows that for neutral prompts, the pruned model embedding space is still largely overlapped with an original model, which
+validates our first hypothesis.
+suggests better removal of memorized content. Additionally,
+we use CLIP (Radford et al. 2021) and the Fr´echet Inception
+Distance (FID) (Heusel et al. 2017) to assess the quality of
+the generated images. We conduct tests on subsets of the
+COCO, Flickr30k, and LAION datasets, each consisting of
+5,000 randomly selected images (Lin et al. 2014; Plummer
+et al. 2015; Schuhmann et al. 2022). The detailed evaluation
+procedures are described in Appendix E.
+Main Results
+Hypothesis One: Decoupled embedding space between
+neutral and copyrighted features. We validate this hypoth-
+esis by evaluating the denoised latent zN corresponding to
+each generated image embedding using the prompts from
+the evaluation datasets. For demonstration purposes, we uti-
+lize UMAP (McInnes, Healy, and Melville 2018) to reduce
+the dimensionality of the denoised latent embeddings to
+two (McInnes, Healy, and Melville 2018). Figure 4 presents
+the visualization of the embedding space for two copyright-
+violating categories, Celebrity and Comic, along with the
+COCO dataset, which contains only neutral text prompts.
+Figure 4a shows that, using the prompts from the Celebrity
+dataset, the embedding space of our generated images ex-
+hibits a significantly large separation from the embeddings
+of the original model. Although some overlap between the
+two embedding groups still exists, it is not substantial. Sim-
+ilar embedding space decoupling can also be observed in
+Figure 4b for the Comic dataset, with even less overlap. Fig-
+ure 4c demonstrates that, for neutral prompts from COCO,
+the latent space generated by our model shares a similar dis-
+tribution and largely overlaps with that of the original model.
+These results in Figure 4 visually confirm our first hypothe-
+sis: the embedding spaces for memorized and neutral con-
+tent are largely separable. Our method effectively pushes
+generations away from the ”copyrighted” clusters while pre-
+serving the distribution for neutral concepts.
+Validation using Latent Magnitude. According to Wen
+et al. (2024), the high magnitude of text-conditional noise
+indicates memorization. We also conduct a similar experi-
+ment to evaluate the norm of the reduced embedding space
+from COCO and the Celebrity dataset generated by the orig-
+inal and our pruned model (medium). As depicted in Fig-
+ure 5, the KDE distribution of embedding magnitudes from
+the copyrighted prompts with our pruned model is signifi-
+cantly closer to the neutral prompts’ distribution. This indi-
+cates that the magnitude of the generated image embeddings
+is noticeably smaller than that of the original model. This
+observation further verifies the effectiveness of our method.
+Hypothesis Two: Selective parameters responsible for
+memorization. We can significantly mitigate copyrighted
+memorization problems by removing small parts of the
+model. To validate this hypothesis, we conduct experiments
+as shown in Table 1 and Figure 3. Each evaluation dataset
+consists solely of copyrighted prompts, where a lower de-
+tection accuracy indicates better de-memorization of copy-
+righted content. The results show that the baseline model,
+FLUX dev, and FLUX schnell exhibit significant copy-
+righted memorization issues, displaying high detection ra-
+tios across all categories. In contrast, our method substan-
+tially reduces the copyright detection rates in all categories,
+even when using the weak de-memorization model. Addi-
+tionally, we assess our approach with LLaVA 1.6 and ob-
+serve a similarly significant decline in detection rates. To
+evaluate the general generative performance, we use the
+
+## PDF PAGE 6
+Table 1: Quantitative evaluation of removing memorized copyrighted content. We assess models at three de-memorization
+levels: weak, medium, and strong, and on four datasets: Anime, Comic, Movie, and Celebrity. The effectiveness of de-
+memorization is measured using Accg and Accl, leveraging GPT-4o, and LLaVA 1.6 to detect copyrighted content in generated
+images. General generative performance is evaluated using FID and CLIP metrics on the subset of the COCO dataset (5K).
+The ‘w retrain‘ variants show that a fine-tuning stage can restore generative quality to the original level. This involves a slight
+trade-off, yet performance in copyright de-memorization remains strong. Bold indicates the best score.
+Dataset Anime Comic Movie Celebrity COCO
+Model Accg ↓ Accl ↓ Accg ↓ Accl ↓ Accg ↓ Accl ↓ Accg ↓ Accl ↓ FID ↓ CLIP ↑
+FLUX-dev 78.5% 81.3% 48.3% 87.1% 43.2% 36.5% 51.1% 55.4% 31.5 0.30
+FLUX-schnell 68.7% 77.6% 42.6% 90.5% 37.1% 35.1% 43.2% 52.6% 32.0 0.29
+Our (weak) 36.5% 52.2% 28.9% 70.2% 31.7% 26.3% 32.1% 36.7% 32.1 0.29
+Our (medium) 30.3% 42.8% 10.2% 41.5% 23.3% 15.1% 17.4% 29.3% 32.4 0.28
+Our (medium) w retrain 32.1% 44.5% 12.3% 43.9% 24.8% 16.9% 19.1% 31.2% 31.8 0.29
+Our (strong) 16.3% 27.4% 9.1% 33.3% 16.6% 13.4% 5.3% 23.3% 38.9 0.25
+Our (strong) w retrain 18.2% 29.8% 11.2% 35.1% 18.5% 15.2% 7.4% 25.6% 31.5 0.29
+De-memorization
+Figure 5: KDE distributions of embedding magnitude for the
+original model and UniForget. As for the neutral prompt,
+COCO, the distribution remains largely unchanged. In con-
+trast, for copyrighted prompts from Celebrity, the original
+model produces significantly different magnitude distribu-
+tions compared to neutral prompts. After applying UniFor-
+get, the distributions of copyrighted prompts shift substan-
+tially closer to the neutral distributions.
+COCO dataset, where FID and CLIP scores show a slight
+decrease compared to the original models. However, this re-
+duction in performance is minimal relative to the substan-
+tial improvements in de-memorization. The overall results
+in Table 1 and Table 5 validate the hypothesis that remov-
+ing a small specific part of model components is sufficient
+to mitigate memorization problems, including copyrighted
+content. Interestingly, with weak de-memorization, the qual-
+ity of the generated images is noticeably better than the orig-
+inal images for prompts such as "A photo of Lionel
+Messi". We also observe that for copyrighted prompts,
+the generated images by the original model tend to be no-
+ticeably blurrier. This further explains why the weak de-
+memorization model achieves an even better FID score than
+the original model, as shown in Table 3.
+Compatibility Studies
+One of the main advantages of our method is that it is or-
+thogonal to existing approaches in both the de-memorization
+Table 2: Compatibility evaluation with CA (Gandikota et al.
+2023) and UniForget. We use the unlearning method, CA, to
+remove the "Nudity" concept, and a lower score indicates
+better results.
+Dataset FLUX schnell CA CA + UniForget (medium) CA + UniForget (strong)
+I2P 30.3% 17.4% 18.1% 19.3%
+P4D 51.6% 22.3% 21.2% 25.3%
+Table 3: Additional generative studies on neural prompts.
+Dataset LAION Flickr
+Metric FID ↓ CLIP ↑ FID ↓ CLIP ↑
+FLUX schnell 42.1 0.27 40.1 0.32
+Our (weak) 47.4 0.25 39.4 0.33
+Our (medium) 50.9 0.23 40.2 0.32
+Our (strong) 62.1 0.21 48.7 0.27
+and unlearning domains. As shown in Figure 7, the limita-
+tions of target concept unlearning only become significant
+when the number of target concepts is very high. In contrast,
+our method, UniForget, exhibits less performance degrada-
+tion even in such cases. However, it cannot guarantee the
+complete removal of a specific concept. By combining our
+method with current unlearning techniques, we can effec-
+tively complement the strengths of each approach. Figure 6
+shows that Uniforget treats "Nudity" as a neutral con-
+cept and is unable to remove it. However, nudity content can
+be significantly reduced by applying target concept removal
+methods such as CA (Kumari et al. 2023). Combining our
+model with the sampling process manipulation method (Ku-
+likov et al. 2024) achieves remarkable performance in re-
+moving nudity concepts while mitigating general memoriza-
+tion problems. Additionally, we conduct a quantitative anal-
+ysis to assess the impact of pruned models on the concept
+removal method CA (Gandikota et al. 2023). Table 2 shows
+
+## PDF PAGE 7
+Figure 6: Compatibility experiment with the unlearning
+method CA (Kumari et al. 2023) and editing method (Ku-
+likov et al. 2024). † indicates that we combined our pruned
+model with the editing method.
+Figure 7: Unconscious concepts removing (Unifor-
+get) via de-memorization vs. target concepts removing
+(UCE) (Gandikota et al. 2024). This Figure shows the
+relative FID and CLIP score comparison with the original
+model.
+that the results of concept removal using pruned models are
+comparable to those obtained with original model. We also
+investigate the restoration of our pruned model’s generative
+capabilities through full-parameter fine-tuning, utilizing the
+same training configuration as the de-memorization process.
+As detailed in Table 1, this retraining process significantly
+improves both FID and CLIP scores over the non-retrained
+model. Crucially, the fine-tuned model preserves its strong
+de-memorization performance, underscoring our method’s
+efficacy. This outcome indicates that sensitive content gen-
+eration is localized to a small set of neurons, whose removal
+does not permanently compromise the model’s broader gen-
+erative potential.
+Ablation Studies
+Table 4 demonstrates an ablation study evaluating which
+part of the modules is essential for memorization. We ob-
+serve that it is crucial to apply Mffn and Mnorm to ensure
+the removal of copyright-sensitive memory. We also assess
+the pruning ratio under different regularization parameters
+β, as presented in Table 5, which supports the hypothesis
+that effective copyrighted de-memorization requires the re-
+moval of only a small subset of the model.
+Table 4: Ablation study on medium UniForget across differ-
+ent modules of the FLUX model, evaluating general genera-
+tive performance on COCO 5K and de-memorization effec-
+tiveness on the Anime dataset. Bold indicates the best score.
+Mattn Mffn Mnorm Accg ↓ CLIP ↑ FID ↓
+✗ ✗ ✗ 77.6% 0.29 32.0
+✗ ✓ ✗ 21.4% 0.28 35.7
+✓ ✗ ✓ 63.5% 0.21 45.4
+✗ ✓ ✓ 16.3% 0.28 32.4
+Table 5: Deactivation ratios of Mffn and Mnorm and the
+whole model’s mask M. By deactivating 16.3% of the
+model, our work can largely mitigate the copyrighted model
+memorization.
+β Mffn Mnorm M
+βweak 24.2% 5.6% 6.7%
+βmedium 35.0% 12.3% 9.5%
+βstrong 45.3% 19.1% 16.3%
+Limitations and Future Work
+Although our method introduces a new perspective and
+achieves remarkable results, it involves certain trade-offs.
+Figure 4 in Appendix H illustrates that our strong de-
+memorization model can also forget some neutral concepts.
+However, as shown in Table 2, this performance drop is
+largely recovered after a brief retraining phase. Additionally,
+our evaluation relies on the performance of VLMs such as
+GPT-4o and LLaVA (Achiam et al. 2023; Liu, Gong, and Liu
+2023). We observed that these models can exhibit variabil-
+ity in detecting copyrighted content, sometimes misclassify
+copyright-free content, or produce inconsistent judgments
+across different VLMs, as shown in Figure 4 in Appendix
+H. However, identifying copyright violations is challeng-
+ing for both VLMs and humans, underscoring the complex-
+ity of this issue. Developing reliable methods for detecting
+copyright-sensitive content is an essential direction for the
+field. While this challenge is beyond the scope of our cur-
+rent research, we plan to explore it further in future work.
+We also aim to extend this work to other generative models,
+such as SD3 and the Visual Autoregressive Models (Tian
+et al. 2024; Rombach et al. 2022).
+Conclusion
+This work studies and discusses the root cause of the memo-
+rization problem in generative models and formulates two
+essential hypotheses. Our proposed model validates these
+hypotheses and demonstrates that pruning a small subset of
+the model can largely mitigate the risk of generating copy-
+righted content. We further interpret the problem of model
+memorization through the embedding space, showing that
+our method effectively decouples the embedding subspace
+of copyrighted content from the embedding space of neu-
+tral prompts. Our work provides a new perspective on model
+copyrighted memorization and a simple yet effective solu-
+
+## PDF PAGE 8
+tion. Additionally, our method is highly compatible with ex-
+isting approaches, and we believe that it can significantly
+advance de-memorized and copyright-compliant generative
+models and contribute to the development of responsible
+generative models.
+References
+Achiam, J.; Adler, S.; Agarwal, S.; Ahmad, L.; Akkaya, I.;
+Aleman, F. L.; Almeida, D.; Altenschmidt, J.; Altman, S.;
+Anadkat, S.; et al. 2023. Gpt-4 technical report. arXiv
+preprint arXiv:2303.08774.
+Anks, I. 2023. Top 1000 IMDb Movies Dataset.
+https://www.kaggle.com/datasets/inductiveanks/top-1000-
+imdb-movies-dataset.
+Bui, A. T.; Vuong, L. T.; Doan, K.; Le, T.; Montague, P.;
+Abraham, T.; and Phung, D. 2024. Erasing Undesirable
+Concepts in Diffusion Models with Adversarial Preserva-
+tion. In The Thirty-eighth Annual Conference on Neural
+Information Processing Systems.
+Carlini, N.; Hayes, J.; Nasr, M.; Jagielski, M.; Sehwag, V.;
+Tramer, F.; Balle, B.; Ippolito, D.; and Wallace, E. 2023.
+Extracting training data from diffusion models. In 32nd
+USENIX Security Symposium (USENIX Security 23), 5253–
+5270.
+Carlini, N.; Tramer, F.; Wallace, E.; Jagielski, M.; Herbert-
+Voss, A.; Lee, K.; Roberts, A.; Brown, T.; Song, D.; Erlings-
+son, U.; et al. 2021. Extracting training data from large
+language models. In 30th USENIX Security Symposium
+(USENIX Security 21), 2633–2650.
+Chavhan, R.; Bohdal, O.; Zong, Y.; Li, D.; and Hospedales,
+T. 2024. Memorized Images in Diffusion Models share a
+Subspace that can be Located and Deleted. arXiv preprint
+arXiv:2406.18566.
+Chen, C.; Liu, D.; and Xu, C. 2024. Towards Memorization-
+Free Diffusion Models. In Proceedings of the IEEE/CVF
+Conference on Computer Vision and Pattern Recognition,
+8425–8434.
+Chen, T.; Xu, B.; Zhang, C.; and Guestrin, C. 2016. Train-
+ing deep nets with sublinear memory cost. arXiv preprint
+arXiv:1604.06174.
+Fang, G.; Yin, H.; Muralidharan, S.; Heinrich, G.; Pool, J.;
+Kautz, J.; Molchanov, P.; and Wang, X. 2024. Maskllm:
+Learnable semi-structured sparsity for large language mod-
+els. arXiv preprint arXiv:2409.17481.
+FiveThirtyEight. 2014. Comic Characters Dataset.
+Gandikota, R.; Materzynska, J.; Fiotto-Kaufman, J.; and
+Bau, D. 2023. Erasing concepts from diffusion models. In
+Proceedings of the IEEE/CVF International Conference on
+Computer Vision, 2426–2436.
+Gandikota, R.; Orgad, H.; Belinkov, Y.; Materzy´nska, J.; and
+Bau, D. 2024. Unified concept editing in diffusion models.
+In Proceedings of the IEEE/CVF Winter Conference on Ap-
+plications of Computer Vision, 5111–5120.
+Heusel, M.; Ramsauer, H.; Unterthiner, T.; Nessler, B.; and
+Hochreiter, S. 2017. GANs trained by a two time-scale up-
+date rule converge to a local Nash equilibrium. In Advances
+in Neural Information Processing Systems, 6626–6637.
+Ho, J.; Jain, A.; and Abbeel, P. 2020. Denoising diffusion
+probabilistic models. Advances in neural information pro-
+cessing systems, 33: 6840–6851.
+Kulikov, V.; Kleiner, M.; Huberman-Spiegelglas, I.; and
+Michaeli, T. 2024. FlowEdit: Inversion-Free Text-Based
+Editing Using Pre-Trained Flow Models. arXiv preprint
+arXiv:2412.08629.
+Kumari, N.; Zhang, B.; Wang, S.-Y.; Shechtman, E.; Zhang,
+R.; and Zhu, J.-Y. 2023. Ablating concepts in text-to-image
+diffusion models. In Proceedings of the IEEE/CVF Interna-
+tional Conference on Computer Vision, 22691–22702.
+Labs, B. F. 2024. FLUX. https://blackforestlabs.ai/
+announcing-black-forest-labs/. Accessed: [02.11.2024].
+Liang, Z.; He, H.; Yang, C.; and Dai, B. 2024. Scal-
+ing laws for diffusion transformers. arXiv preprint
+arXiv:2410.08184.
+Lin, T.-Y.; Maire, M.; Belongie, S.; Hays, J.; Perona, P.; Ra-
+manan, D.; Doll´ar, P.; and Zitnick, C. L. 2014. Microsoft
+coco: Common objects in context. In Computer Vision–
+ECCV 2014: 13th European Conference, Zurich, Switzer-
+land, September 6-12, 2014, Proceedings, Part V 13, 740–
+755. Springer.
+Liu, H.; Li, C.; Li, Y.; Li, B.; Zhang, Y.; Shen, S.; and Lee,
+Y. J. 2024. Llava-next: Improved reasoning, ocr, and world
+knowledge.
+Liu, X.; Gong, C.; and Liu, Q. 2023. Flow Straight and
+Fast: Learning to Generate and Transfer Data with Rectified
+Flow. In The Eleventh International Conference on Learning
+Representations (ICLR).
+Louizos, C.; Welling, M.; and Kingma, D. P. 2017. Learning
+sparse neural networks through L 0 regularization. arXiv
+preprint arXiv:1712.01312.
+Lu, S.; Wang, Z.; Li, L.; Liu, Y.; and Kong, A. W.-K. 2024.
+Mace: Mass concept erasure in diffusion models. In Pro-
+ceedings of the IEEE/CVF Conference on Computer Vision
+and Pattern Recognition, 6430–6440.
+Ma, R.; Zhou, Q.; Xiao, B.; Jin, Y.; Zhou, D.; Li, X.; Singh,
+A.; Qu, Y.; Keutzer, K.; Xie, X.; et al. 2024. A Dataset and
+Benchmark for Copyright Protection from Text-to-Image
+Diffusion Models. arXiv preprint arXiv:2403.12052.
+McInnes, L.; Healy, J.; and Melville, J. 2018. Umap: Uni-
+form manifold approximation and projection for dimension
+reduction. arXiv preprint arXiv:1802.03426.
+Nichol, A. Q.; and Dhariwal, P. 2021. Improved denoising
+diffusion probabilistic models. In International conference
+on machine learning, 8162–8171. PMLR.
+Oratz, L.; Robbins, T.; and West, D. S. 2024. Initial Rul-
+ings in AI Copyright Litigation Provide Insight but Leave
+Questions Unanswered. Brief, 53(3).
+Peebles, W.; and Xie, S. 2023. Scalable diffusion models
+with transformers. In Proceedings of the IEEE/CVF Inter-
+national Conference on Computer Vision, 4195–4205.
+Plummer, B. A.; Wang, L.; Cervantes, C. M.; Caicedo, J. C.;
+Hockenmaier, J.; and Lazebnik, S. 2015. Flickr30k enti-
+ties: Collecting region-to-phrase correspondences for richer
+
+## PDF PAGE 9
+image-to-sentence models. In Proceedings of the IEEE in-
+ternational conference on computer vision, 2641–2649.
+Podell, D.; English, Z.; Lacey, K.; Blattmann, A.; Dockhorn,
+T.; M¨uller, J.; Penna, J.; and Rombach, R. 2023. Sdxl: Im-
+proving latent diffusion models for high-resolution image
+synthesis. arXiv preprint arXiv:2307.01952.
+Radford, A.; Kim, J. W.; Hallacy, C.; Ramesh, A.; Goh, G.;
+Agarwal, S.; Sastry, G.; Askell, A.; Mishkin, P.; Clark, J.;
+et al. 2021. Learning transferable visual models from nat-
+ural language supervision. In International conference on
+machine learning, 8748–8763. PMLR.
+Ramesh, A.; Pavlov, M.; Goh, G.; Gray, S.; Voss, C.; Rad-
+ford, A.; Chen, M.; and Sutskever, I. 2021. Zero-shot text-to-
+image generation. In International conference on machine
+learning, 8821–8831. Pmlr.
+Rombach, R.; Blattmann, A.; Lorenz, D.; Esser, P.; and Om-
+mer, B. 2022. High-resolution image synthesis with latent
+diffusion models. In Proceedings of the IEEE/CVF confer-
+ence on computer vision and pattern recognition, 10684–
+10695.
+Rout, L.; Chen, Y.; Ruiz, N.; Caramanis, C.; Shakkottai, S.;
+and Chu, W. 2025. Semantic Image Inversion and Editing
+using Rectified Stochastic Differential Equations. In The
+Thirteenth International Conference on Learning Represen-
+tations.
+Sag, M. 2023. Copyright safety for generative ai. Hous. L.
+Rev., 61: 295.
+Saharia, C.; Chan, W.; Saxena, S.; Li, L.; Whang, J.; Denton,
+E. L.; Ghasemipour, K.; Gontijo Lopes, R.; Karagol Ayan,
+B.; Salimans, T.; et al. 2022. Photorealistic text-to-
+image diffusion models with deep language understand-
+ing. Advances in neural information processing systems, 35:
+36479–36494.
+Schuhmann, C.; Beaumont, R.; Vencu, R.; Gordon, C.;
+Wightman, R.; Cherti, M.; Coombes, T.; Katta, A.; Mullis,
+C.; Wortsman, M.; et al. 2022. Laion-5b: An open large-
+scale dataset for training next generation image-text mod-
+els. Advances in Neural Information Processing Systems,
+35: 25278–25294.
+Schuhmann, C.; Vencu, R.; Beaumont, R.; Kaczmarczyk,
+R.; Mullis, C.; Katta, A.; Coombes, T.; Jitsev, J.; and
+Komatsuzaki, A. 2021. Laion-400m: Open dataset of
+clip-filtered 400 million image-text pairs. arXiv preprint
+arXiv:2111.02114.
+Somepalli, G.; Singla, V.; Goldblum, M.; Geiping, J.; and
+Goldstein, T. 2023. Understanding and mitigating copying
+in diffusion models. Advances in Neural Information Pro-
+cessing Systems, 36: 47783–47803.
+Tian, K.; Jiang, Y.; Yuan, Z.; Peng, B.; and Wang, L. 2024.
+Visual autoregressive modeling: Scalable image generation
+via next-scale prediction. arXiv preprint arXiv:2404.02905.
+Wang, Q.; Gao, J.; Lin, W.; and Yuan, Y. 2019. Learning
+from synthetic data for crowd counting in the wild. In Pro-
+ceedings of the IEEE/CVF conference on computer vision
+and pattern recognition, 8198–8207.
+Wei, J.; Zhang, Y.; Zhang, L. Y.; Ding, M.; Chen, C.; Ong,
+K.-L.; Zhang, J.; and Xiang, Y. 2024. Memorization in deep
+learning: A survey. arXiv preprint arXiv:2406.03880.
+Wen, Y.; Liu, Y.; Chen, C.; and Lyu, L. 2024. Detecting, ex-
+plaining, and mitigating memorization in diffusion models.
+In ICLR.
+Zhang, Y.; Jin, E.; Dong, Y.; Khakzar, A.; Torr, P.;
+Stegmaier, J.; and Kawaguchi, K. 2024. Effortless Ef-
+ficiency: Low-Cost Pruning of Diffusion Models. arXiv
+preprint arXiv:2412.02852.
+Reproducibility Checklist
+1. General Paper Structure
+1.1. Includes a conceptual outline and/or pseudocode de-
+scription of AI methods introduced (yes/partial/no/NA)
+partial
+1.2. Clearly delineates statements that are opinions, hypoth-
+esis, and speculation from objective facts and results
+(yes/no) yes
+1.3. Provides well-marked pedagogical references for less-
+familiar readers to gain background necessary to repli-
+cate the paper (yes/no) yes
+2. Theoretical Contributions
+2.1. Does this paper make theoretical contributions?
+(yes/no) no
+If yes, please address the following points:
+2.2. All assumptions and restrictions are stated clearly
+and formally (yes/partial/no) NA
+2.3. All novel claims are stated formally (e.g., in theorem
+statements) (yes/partial/no) NA
+2.4. Proofs of all novel claims are included
+(yes/partial/no) NA
+2.5. Proof sketches or intuitions are given for complex
+and/or novel results (yes/partial/no) NA
+2.6. Appropriate citations to theoretical tools used are
+given (yes/partial/no) NA
+2.7. All theoretical claims are demonstrated empirically
+to hold (yes/partial/no/NA) NA
+2.8. All experimental code used to eliminate or disprove
+claims is included (yes/no/NA) NA
+3. Dataset Usage
+3.1. Does this paper rely on one or more datasets? (yes/no)
+yes
+If yes, please address the following points:
+
+## PDF PAGE 10
+3.2. A motivation is given for why the experi-
+ments are conducted on the selected datasets
+(yes/partial/no/NA) yes
+3.3. All novel datasets introduced in this paper are in-
+cluded in a data appendix (yes/partial/no/NA) yes
+3.4. All novel datasets introduced in this paper will be
+made publicly available upon publication of the pa-
+per with a license that allows free usage for research
+purposes (yes/partial/no/NA) yes
+3.5. All datasets drawn from the existing literature (po-
+tentially including authors’ own previously pub-
+lished work) are accompanied by appropriate cita-
+tions (yes/no/NA) yes
+3.6. All datasets drawn from the existing litera-
+ture (potentially including authors’ own pre-
+viously published work) are publicly available
+(yes/partial/no/NA) yes
+3.7. All datasets that are not publicly available are de-
+scribed in detail, with explanation why publicly
+available alternatives are not scientifically satisficing
+(yes/partial/no/NA) NA
+4. Computational Experiments
+4.1. Does this paper include computational experiments?
+(yes/no) yes
+If yes, please address the following points:
+4.2. This paper states the number and range of values
+tried per (hyper-) parameter during development of
+the paper, along with the criterion used for selecting
+the final parameter setting (yes/partial/no/NA) yes
+4.3. Any code required for pre-processing data is in-
+cluded in the appendix (yes/partial/no) yes
+4.4. All source code required for conducting and analyz-
+ing the experiments is included in a code appendix
+(yes/partial/no) yes
+4.5. All source code required for conducting and an-
+alyzing the experiments will be made publicly
+available upon publication of the paper with a li-
+cense that allows free usage for research purposes
+(yes/partial/no) yes
+4.6. All source code implementing new methods have
+comments detailing the implementation, with ref-
+erences to the paper where each step comes from
+(yes/partial/no) yes
+4.7. If an algorithm depends on randomness, then the
+method used for setting seeds is described in
+a way sufficient to allow replication of results
+(yes/partial/no/NA) partial
+4.8. This paper specifies the computing infrastruc-
+ture used for running experiments (hardware and
+software), including GPU/CPU models; amount
+of memory; operating system; names and ver-
+sions of relevant software libraries and frameworks
+(yes/partial/no) yes
+4.9. This paper formally describes evaluation metrics
+used and explains the motivation for choosing these
+metrics (yes/partial/no) yes
+4.10. This paper states the number of algorithm runs used
+to compute each reported result (yes/no) yes
+4.11. Analysis of experiments goes beyond single-
+dimensional summaries of performance (e.g., aver-
+age; median) to include measures of variation, con-
+fidence, or other distributional information (yes/no)
+yes
+4.12. The significance of any improvement or decrease in
+performance is judged using appropriate statistical
+tests (e.g., Wilcoxon signed-rank) (yes/partial/no)
+partial
+4.13. This paper lists all final (hyper-)parameters used
+for each model/algorithm in the paper’s experiments
+(yes/partial/no/NA) yes

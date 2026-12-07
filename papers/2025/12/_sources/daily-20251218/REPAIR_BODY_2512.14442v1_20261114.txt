@@ -1,0 +1,939 @@
+A4-Agent: An Agentic Framework for Zero-Shot Affordance Reasoning
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+Affordance Learning.
+Multimodal Reasoning in MLLMs.
+3 Motivation
+4 A4-Agent:Agentic Affordance Reasoning
+4.1 Problem Definition
+4.2 Framework Overview
+4.3 Dreamer: Imagine how to Operate
+4.4 Thinker: Decide what to Operate
+4.5 Spotter: Locate where to Operate
+Open-Vocabulary Detection.
+Fine-Grained Segmentation with SAM.
+5 Experiment
+5.1 Experimental Settings
+Implementation Details
+Datasets
+5.2 Quantitative Results
+Results on ReasonAff Dataset.
+5.3 Qualitative Results on Open-World Images
+5.4 Ablation Study
+Importance of Imagination in Affordance Reasoning.
+Robustness to Different Components.
+6 Conclusion
+References
+7 More Implementation Detail
+7.1 Details of Baseline Methods
+7.2 Evaluation Metrics
+7.3 System prompt of our Agent
+8 More Exploratory Experiments
+9 More Intermediate Results
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14442v1 [cs.CV] 16 Dec 2025
+A4-Agent: An Agentic Framework for Zero-Shot Affordance Reasoning
+Zixin Zhang
+Kanghao Chen
+Hanqing Wang
+Hongfei Zhang
+Harold H. Chen
+Affiliation: HKUST(GZ)
+HKUST
+SJTU
+Knowin
+Chenfei Liao
+Litao Guo
+Ying-Cong Chen
+*Equal contribution Corresponding author[
+Project Page] [
+Github Repo]
+Abstract
+Affordance prediction, which identifies interaction regions on objects based on language instructions, is critical for embodied AI. Prevailing end-to-end models couple high-level reasoning and low-level grounding into a single monolithic pipeline and rely on training over annotated datasets, which leads to poor generalization on novel objects and unseen environments. In this paper, we move beyond this paradigm by proposing A4-Agent, a training-free agentic framework that decouples affordance prediction into a three-stage pipeline. Our framework coordinates specialized foundation models at test time: (1) a Dreamer that employs generative models to visualize how an interaction would look; (2) a Thinker that utilizes large vision-language models to decide what object part to interact with; and (3) a Spotter that orchestrates vision foundation models to precisely locate where the interaction area is. By leveraging the complementary strengths of pre-trained models without any task-specific fine-tuning, our zero-shot framework significantly outperforms state-of-the-art supervised methods across multiple benchmarks and demonstrates robust generalization to real-world settings.
+Figure 1: Left: Overview of A4-Agent , an affordance-centric vision-language agent that predicts actionable regions based on complex task instruction. Given an observed object, A4-Agent integrates image generation, object detection, segmentation, and a vision-language model to imagine plausible interactions and localize the proper action-specific part. Right: A4-Agent achieves state-of-the-art performance across multiple benchmarks with zero-shot setting, surpassing baseline models that are specifically trained for affordance prediction task.
+1 Introduction
+Affordance, a concept describing the action possibilities that objects offer to agents, serves as a crucial bridge between visual perception and physical interaction. In the context of embodied AI and robotic manipulation, affordance prediction aims to identify specific regions of objects that enable task-relevant interactions based on natural language instructions. For instance, given the instruction “open the refrigerator”, a model must recognize the handle as the actionable region. This capability is fundamental to downstream applications including task planning [21], robotic grasping [2, 17], and human-robot collaboration [4, 13], where understanding not just what objects are present, but where and how to interact with them becomes essential for successful task execution.
+Affordance prediction fundamentally requires two complementary capabilities: ❶ high-level reasoning, interpreting natural language instructions and identifying task-relevant object parts, and ❷ low-level grounding, precisely localizing these parts in pixel coordinates.
+Traditional approaches [24, 30, 31] mainly focused on grounding, treating it as a regression problem: given an affordance type, the model predicts an affordance map. However, such approaches lack high-level reasoning capabilities and therefore struggle to handle complex instructions. More recent studies [36, 49, 45] attempt to incorporate large language models (LLMs) and trained unified models that perform both reasoning and grounding. By fine-tuning on affordance datasets, these models are endowed with the ability to output affordance maps. However, such tightly coupled designs introduce several issues, including a trade-off between reasoning and grounding, limited generalization, and reduced flexibility, which ultimately hinder their applicability in real-world scenarios. This leads us to question: despite the appeal of end-to-end systems, is entangling high-level reasoning and low-level grounding truly the right path forward for affordance prediction?
+In this paper, we present a preliminary exploration, A4-Agent, an agentic framework tailored to affordance prediction through training-free coordination of foundation models. Our key insight lies in decoupling the reasoning and grounding processes. We decompose the task into a three-stage pipeline, with each stage managed by a specialized expert leveraging powerful foundation models: 1) Dreamer: Drawing inspiration from human cognitive processes, the Dreamer initiates an imagination phase. It employs generative models to synthesize visual scenarios depicting how an interaction would look (e.g., a hand grasping a handle, a door partially opening). 2) Thinker: The Thinker utilizes leading Vision-Language Models (VLMs) to interpret task instructions. Integrating visual observations with the imagined scenarios, it generates structured textual descriptions that specify what to interact with. 3) Spotter: The Spotter orchestrates robust vision foundation models to execute precise spatial localization, pinpointing exactly where the interaction area is within the visual input.
+Remarkably, as shown in Fig. 1, by coordinating powerful pre-trained models without any task-specific training, our zero-shot framework A4-Agent significantly outperforms current state-of-the-art supervised methods across multiple benchmarks and demonstrates robust generalization to real-world settings. To summarize, our main contributions are as follows:
+•
+We introduce A4-Agent, a training-free agentic framework that achieves superior performance and demonstrates strong zero-shot generalization capabilities.
+•
+We validate a novel approach for affordance prediction by decoupling the reasoning and grounding processes. This allows for the integration of state-of-the-art models for each respective task, and we experimentally demonstrate the effectiveness of this method.
+•
+We propose an Imagination-assisted affordance reasoning paradigm, showcasing the critical role of explicit imagination in the affordance reasoning process.
+2 Related Work
+Figure 2: Vision Foundation Models are good at fine-grained grounding, but are poor at reasoning. Vision Language Models are good at reasoning, but are poor at visual grounding. Some works finetuned VLMs for better grounding ability, but both abilities are underwhelming.
+Affordance Learning.
+The concept of affordance, introduced by Gibson [12], describes how agents perceive and interact with objects in their environment based on action possibilities. This foundational concept has inspired extensive research in affordance learning for robotic systems. Traditional approaches have explored various learning paradigms, including learning from human-object interaction (HOI) images [53, 11, 39], human demonstration videos [32], and 3D perception through point clouds [10, 36, 54, 9, 34] or 3D Gaussian Splatting [47].
+Recent advances have leveraged multimodal large language models (MLLMs) to enhance affordance understanding. For example, AffordanceLLM [36] and Seqafford [54] introduce special tokens into the vocabulary and map affordance regions to token embeddings for segmentation outputs. LISA [22] extends this paradigm by incorporating reasoning capabilities for language-driven segmentation tasks. More recently, Affordance-R1 [45] employs reinforcement learning to enhance affordance reasoning and bounding box and key point grounding in MLLMs through process rewards.
+However, most of these methods adopt an end-to-end training paradigm that jointly optimizes reasoning and grounding capabilities within a single model architecture. They often face inherent trade-offs between reasoning complexity and spatial precision and exhibit poor generalization to novel scenarios.
+In contrast, our method proposes a training-free agentic framework that coordinates foundation models to achieve zero-shot affordance prediction through explicit reasoning and grounding.
+Multimodal Reasoning in MLLMs.
+MLLMs [52, 1, 26] have demonstrated remarkable capabilities in visual understanding, generation, and multimodal reasoning. Recent advances have significantly enhanced their reasoning abilities through inference-time scaling. OpenAI o1 [35] extends the Chain-of-Thought (CoT) [46] reasoning process to achieve superior performance, while DeepSeek-R1 [14] leverages reinforcement learning with GRPO [40] to further advance reasoning capabilities. Building on these successes, several works [41, 28, 18] have expanded these reasoning paradigms to vision tasks, demonstrating the potential of enhanced reasoning in multimodal contexts.
+Beyond text-based reasoning, emerging paradigms have explored reasoning with visual representations.
+VoT [50] introduces textual imagery representations for dynamic reasoning. Benefiting from powerful generative models [59, 55, 43, 15, 5], approaches [23, 6, 8, 16] attempt to leverage explicit visual imagination to assist in reasoning.
+These approaches show that generating intermediate visuals enhances reasoning and interpretability, offering valuable insights for affordance reasoning which demands complex spatial and interaction understanding.
+Unlike existing end-to-end methods for affordance prediction, our agentic framework decouples reasoning from grounding, allowing for the seamless integration of these multimodal reasoning techniques.
+Figure 3: The pipeline of our A4-Agentframework, which decouples affordance prediction into three stages. (1) Dreamer: Imagines the interaction by generating a simulated image. (2) Thinker: Reasons over the original and simulated images to produce a textual description of the actionable object part. (3) Spotter: Takes this description to locate the part with bounding boxes and keypoints, then refines them into a precise segmentation mask.
+3 Motivation
+Affordance prediction is a task that fundamentally requires two complementary capabilities: high-level reasoning for interpreting instructions with object parts, and low-level grounding for precisely localizing. As illustrated in Fig. 2 (a), while specialized vision foundation models excel at fine-grained localization, they lack the semantic understanding required to interpret complex task instructions. Conversely, as illustrated in Fig. 2 (b), while recent MLLMs demonstrate impressive reasoning capabilities, they often produce coarse or inaccurate spatial predictions, rendering them insufficient for precise affordance prediction.
+Existing paradigm attempts to solve this dichotomy through monolithic end-to-end models. These approaches try to enhance reasoning models’ grounding abilities [45, 29, 28] through training MLLMs on visual grounding data (e.g., bounding boxes, key points, masks). However, as Fig. 2 (c) shows, this tightly-coupled paradigm is less than ideal. They still introduces fundamental limitations: ❶ Limited generalization: training on limited datasets cannot cover the diversity of real-world scenarios, leading to brittleness on novel objects and environments; ❷ Capability trade-offs: optimizing for both reasoning and grounding simultaneously forces the model to balance different objectives, where improvements in one capability may degrade the other; ❸ Poor flexibility: the monolithic design prevents independent upgrades when more powerful foundation models emerge, requiring costly retraining of the entire system; and ❹ Gap to closed-source models: as these pipelines are restricted to open-source checkpoints, they cannot leverage the most capable closed-source models, thereby limiting the ceiling of reasoning ability.
+Therefore, our work aims at exploring a fundamentally different approach: decouple reasoning and grounding into specialized, coordinated agents. We argue that affordance prediction is inherently multi-stage. Rather than forcing a single model to master both capabilities, we design each component independently using state-of-the-art foundation models and orchestrate them through an agentic framework at test time.
+This paradigm shift can offer compelling advantages: (I) Training-free generalization, by leveraging pre-trained models’ broad knowledge, the system generalizes to diverse scenarios without task-specific fine-tuning or expensive data collection; (II) Modular specialization, each component exploits the complementary strengths of different models and can be independently upgraded as better models become available; and (III) Interpretable reasoning, explicit intermediate steps make the decision-making process transparent and debuggable, facilitating error diagnosis and system refinement.
+4 A4-Agent:Agentic Affordance Reasoning
+4.1 Problem Definition
+We formulate affordance prediction as a visual grounding problem conditioned on natural language instructions. Given an input image 𝐈∈ℝH×W×3\mathbf{I}\in\mathbb{R}^{H\times W\times 3} along with a task description 𝐓\mathbf{T} (e.g., “open the refrigerator”), the objective is to identify the affordance region 𝒜ff\mathcal{A}_{\text{ff}} that enables the specified interaction:
+𝒜ff=ℱ⁡(𝐈,𝐓),\mathcal{A}_{\text{ff}}=\mathcal{F}(\mathbf{I},\mathbf{T}),
+(1)
+where 𝒜ff\mathcal{A}_{\text{ff}} denotes the spatial region(s) where task-relevant interactions occur. Depending on downstream applications, this region can be represented as bounding boxes {𝐁i}i=1N\{\mathbf{B}_{i}\}_{i=1}^{N}, key points {𝐏i}i=1N\{\mathbf{P}_{i}\}_{i=1}^{N}, or segmentation masks {𝐌i}i=1N\{\mathbf{M}_{i}\}_{i=1}^{N}. Following recent work [45, 49], we adopt segmentation masks as the primary representation for their pixel-level precision.
+4.2 Framework Overview
+Building on the motivation outlined in Sec. 3, we introduce A4-Agent, a training-free, agentic framework for zero-shot affordance prediction that implements the decoupling principle. Unlike end-to-end models that directly regress (𝐁,𝐌)(\mathbf{B},\mathbf{M}) from (𝐈,𝐓)(\mathbf{I},\mathbf{T}), A4-Agent first infers which object part requires interaction (reasoning) and then determines its location (grounding):
+𝒜ff=𝐆𝐫𝐨𝐮𝐧𝐝⁡(𝐑𝐞𝐚𝐬𝐨𝐧⁡(𝐈,𝐓)).\mathcal{A}_{\text{ff}}=\mathbf{Ground}(\mathbf{Reason}(\mathbf{I},\mathbf{T})).
+(2)
+Specifically, the reasoning process follows a two-step pipeline: a Dreamer, which imagines how the operation can be (Sec. 4.3), and a Thinker, which decides what part to the operation (Sec. 4.4). The grounding process is then handled by the Spotter to locate where to operate using a coarse-to-fine approach (Sec. 4.5): it initially identifies broad regions via bounding boxes and key points, which are then refined by a segmentation model to produce pixel-accurate masks. Overall framework is shown in Fig. 3.
+Figure 4: Qualitative comparison on ReasonAff dataset. Our method continuously predicts appropriate components according to task requirements, achieving results most consistent with ground truth and even surpassing Affordance-R1 specifically trained on this dataset.
+4.3 Dreamer: Imagine how to Operate
+When humans reason about the affordances of a tool, they often begin by mentally simulating how the hand would interact with the tool and envisioning the broader usage scenario. Inspired by this process, we designed our Dreamer: rather than relying solely on text-based reasoning for affordance prediction, we first prompt the agent to use an image-generation module to visualize a plausible interaction state (e.g., a hand grasping a handle, a door being opened) based on the observation 𝐈\mathbf{I} and task 𝐓\mathbf{T}.
+To construct the image editing prompt that drives this imagination step, we query a VLM with an instruction template applied to the pair (𝐈,𝐓)(\mathbf{I},\mathbf{T}). Formally,
+𝐓sim=ΦVLM​(𝐈,𝐓,τ),\mathbf{T}_{\text{sim}}=\Phi_{\text{VLM}}(\mathbf{I},\mathbf{T};\tau),
+(3)
+where ΦVLM\Phi_{\text{VLM}} denotes the VLM and τ\tau is our instruction template, which is detailed in the Appendix. This template asks the model to output a short, visually actionable description that: (i) names the target object and the functional part visible in 𝐈\mathbf{I}; (ii) specifies the minimal interaction and contact configuration (e.g., “a right hand grasping the vertical refrigerator handle”); and (iii) avoids attributes not supported by the image. This yields concise prompts suitable for image editing and robust across varied scenes.
+Following, we employ a generative model [48] to synthesize interaction scenarios. Given the original image 𝐈\mathbf{I} and a simulation prompt 𝐓sim\mathbf{T}_{\text{sim}} derived from the task instruction (e.g., “a hand grasping the refrigerator handle”), the model produces an edited image 𝐈sim\mathbf{I}_{\text{sim}}:
+𝐈sim=𝒢⁡(𝐈,𝐓sim),\mathbf{I}_{\text{sim}}=\mathcal{G}(\mathbf{I},\mathbf{T}_{\text{sim}}),
+(4)
+where 𝒢\mathcal{G} denotes the image generation model.
+The imagined image 𝐈sim\mathbf{I}_{\text{sim}} explicitly highlights where interaction should occur by depicting plausible contact and motion cues and can further guides the agent in evaluating whether the action pattern is reasonable, thereby improving both the success rate and interpretability of affordance reasoning. This process can fully leverage the priors of the generative model, utilizing its understanding of interaction states to aid the reasoning model’s reasoning process. Such seamless integration is made possible by our agentic framework.
+4.4 Thinker: Decide what to Operate
+The next step is to reason through the appropriate interactive areas in textual form. Given the original image 𝐈\mathbf{I}, the imagined interaction image 𝐈sim\mathbf{I}_{\text{sim}}, and the task 𝐓\mathbf{T}, we prompt VLM with a preset template (see Appendix for the exact prompt) to perform three steps: (1) perceive key components and candidate interaction points in 𝐈\mathbf{I}; (2) consult 𝐈sim\mathbf{I}_{\text{sim}} to infer contact/motion cues consistent with the affordance; (3) ground the actionable part back in 𝐈\mathbf{I} and return a compact, machine-readable specification.
+The VLM returns two sections—Thinking (free-form rationale) and Output (a machine-readable JSON). We ignore the Thinking section and parse only the Output JSON with three fields: "task", "object_name", and "object_part". The object_part is phrased as “the [object part] of the [object name]” (e.g., “the blade of the shears”). This yields a concise textual affordance description 𝐃\mathbf{D} specifying what to interact with, without any spatial coordinates. This design reduces variance via explicit instruction-following, keeps the reasoning trace interpretable, and preserves modularity—stronger VLMs can be swapped in without retraining.
+4.5 Spotter: Locate where to Operate
+The Spotter translates semantic affordance descriptions from the reasoning process into precise pixel-level localizations. Given a textual description 𝐃\mathbf{D} (e.g., “handle on the right refrigerator door”), we employ two complementary vision foundation models to achieve coarse-to-fine spatial grounding: an open-vocabulary detector for initial region identification, followed by a segmentation model for pixel-accurate mask refinement. This two-stage approach is motivated by the complementary strengths of existing foundation models: while segmentation models excel at producing precise boundaries, they require reliable visual prompts (e.g., boxes or points) rather than text, necessitating an initial detection step to bridge the semantic-geometric gap.
+Table 1: Quantitative results on ReasonAff. A4-Agent achieves SOTA performance in zero-shot manner without any training.
+Model
+LLM
+Reasoning
+gIoU↑\uparrow
+cIoU↑\uparrow
+P50P_{50}↑\uparrow
+P50−95P_{50-95}↑\uparrow
+VLPart [42]
+4.21
+3.88
+1.31
+0.85
+OVSeg [25]
+16.52
+10.59
+9.89
+4.12
+SAN [51]
+10.21
+13.45
+7.18
+3.17
+LISA-7B [22]
+✓
+38.17
+40.58
+33.62
+19.69
+SAM4MLLM [7]
+✓
+45.51
+33.64
+43.48
+22.79
+AffordanceLLM [36]
+✓
+48.49
+38.61
+42.11
+20.19
+InternVL3-8B [58]
+✓
+✓
+31.79
+24.68
+35.41
+21.93
+Qwen2.5VL-7B [3]
+✓
+✓
+25.18
+20.54
+26.00
+15.82
+AffordanceVLM [49]
+✓
+✓
+30.50
+25.54
+30.29
+18.31
+Seg-Zero [28]
+✓
+✓
+59.26
+48.03
+61.33
+45.87
+Vision Reasoner [29]
+✓
+✓
+63.04
+52.70
+67.33
+47.23
+Affordance-R1 [45]
+✓
+✓
+67.41
+62.72
+74.50
+55.22
+A4-Agent (Ours)
+✓
+✓
+70.52
+64.62
+75.24
+55.22
+Open-Vocabulary Detection.
+We begin by using Rex-Omni [20], a state-of-the-art open-vocabulary object detector, to perform initial spatial localization from textual descriptions. Given textual description 𝐃\mathbf{D} provided by Thinker, Rex-Omni outputs: Bounding Boxes {𝐁i}i=1N\{\mathbf{B}_{i}\}_{i=1}^{N}: Rectangular regions that coarsely enclose the affordance parts. Key Points {𝐏i}i=1N\{\mathbf{P}_{i}\}_{i=1}^{N}: Representative spatial anchors within each affordance region (e.g., the center of a handle).
+Fine-Grained Segmentation with SAM.
+We then pass the bounding boxes 𝐁i{\mathbf{B}_{i}} and key points 𝐏i{\mathbf{P}_{i}} predicted by Rex-Omni as prompts to SAM, which generates detailed segmentation masks {𝐌i}i=1N\{\mathbf{M}_{i}\}_{i=1}^{N} that delineate the precise boundaries of the affordance regions. This prompt-based approach requires no additional training, directly leveraging SAM’s powerful generalization capabilities developed through large-scale pretraining. The final affordance prediction aggregates multi-granular spatial information:
+𝒜ff={(𝐁i,𝐏i,𝐌i)}i=1N,\mathcal{A}_{\text{ff}}=\{(\mathbf{B}_{i},\mathbf{P}_{i},\mathbf{M}_{i})\}_{i=1}^{N},
+(5)
+providing comprehensive spatial representations suitable for a variety of downstream applications—coarse bounding boxes for rapid scene understanding, key points for interaction targeting, and fine segmentation masks for precise manipulation planning.
+In our Spotter, each model capitalizes on its strengths, and both can be independently upgraded as improved models emerge, without the need for end-to-end retraining.
+5 Experiment
+5.1 Experimental Settings
+Table 2: Quantitative results on RAGNet-3DOI and RAGNet-HANDAL. A4-Agent achieves SOTA performance in zero-shot manner without any training.
+Model
+Zero-shot
+3DOI
+HANDAL-easy
+HANDAL-hard
+gIoU↑\uparrow
+cIoU↑\uparrow
+gIoU↑\uparrow
+cIoU↑\uparrow
+gIoU↑\uparrow
+cIoU↑\uparrow
+G-DINO [27]
+✓
+4.1
+3.9
+3.6
+3.0
+3.4
+3.1
+LISA [22]
+✓
+12.3
+8.1
+15.5
+11.9
+12.3
+8.1
+GLaMM [37]
+✓
+4.4
+2.9
+4.7
+3.5
+5.0
+3.5
+Vision-Reasoner [29]
+✓
+39.6
+30.3
+29.6
+19.8
+27.7
+16.7
+Affordance-R1 [45]
+✓
+39.0
+33.4
+43.1
+38.7
+40.7
+37.9
+AffordanceVLM [49]
+38.1
+39.4
+58.3
+58.1
+58.2
+57.8
+A4-Agent (Ours)
+✓
+63.9
+58.3
+61.1
+61.7
+61.0
+59.6
+Implementation Details
+A4-Agent is a training-free framework coordinating pre-trained foundation models. In our complete agent, the VLM we used is GPT-4o [19], the geneative model we used is Qwen-Image-Editing [48]. For the open-vocabulary object detection, we use Rex-Omni [20]; and SAM2-Large [38] for the segmentation.
+Datasets
+We evaluate A4-Agent on three quantitative benchmarks and a set of open-world images to assess both reasoning-aware affordance prediction and generalization to diverse scenarios. Crucially, our framework is completely zero-shot—it has never been trained or fine-tuned on any of these datasets.
+1) ReasonAff [45]: A reasoning-oriented dataset built upon Instruct-Part [44] with complex instructions requiring deep semantic understanding. We use the test split containing 600 image-task pairs.
+2) RAGNet [49]: A large-scale reasoning-based affordance segmentation dataset. We evaluate on two subsets: RAGNET-3DOI and RAGNET-HANDAL, containing 3,018 image-task pairs in total.
+3) UMD Part Affordance [33]: A standard affordance dataset covering 17 object categories with 7 affordance types. Following prior work [45], we sample one-tenth of the frames, yielding 1,922 test images.
+4) Open-World Images: To evaluate generalization beyond standard benchmarks (which focus mainly on kitchen and household scenes), we collect diverse images from PhysToolBench [56] and web sources for qualitative evaluation.
+5.2 Quantitative Results
+Figure 5: Qualitative comparison on RAGNet dataset. Our zero-shot method effectively reasons over task instructions to identify correct regions and precisely localize them with masks, closely matching ground truth. This outperforms baseline methods including AffordanceVLM trained on this dataset.
+Results on ReasonAff Dataset.
+Table 1 and Fig. 4 presents results on ReasonAff, which demands deep reasoning over implicit contextual instructions. A4-Agent achieves state-of-the-art performance across all metrics without any training. Compared to supervised methods like AffordanceLLM (48.49 gIoU) and reasoning-enhanced approaches like Vision Reasoner (63.04 gIoU) and Affordance-R1 (67.41 gIoU), A4-Agent reaches 71.83 gIoU, demonstrating superior reasoning ability and generalization.
+This performance stems from three design principles. First, decoupling reasoning from grounding leverages complementary strengths—VLMs excel at semantic interpretation while specialized vision models provide precise localization. Second, the “think-with-imagination” mechanism grounds abstract instructions in synthesized visual representations, enhancing affordance understanding in complex scenarios. Third, unlike end-to-end models constrained by training data, our zero-shot approach naturally generalizes to ReasonAff’s diverse instructions.
+Results on RAGNet Dataset.
+Table 2 shows results on RAGNet, which focuses on reasoning-based affordance segmentation. Our framework demonstrates exceptional zero-shot performance, significantly outperforming all baselines. On 3DOI, A4-Agent achieves 63.9 gIoU, surpassing Vision-Reasoner by over 24 points. This extends to HANDAL-hard and HANDAL-hard, where our A4-Agent also achieves highest score. Qualitative comparison is shown in Fig. 5.
+Critically, A4-Agent even surpasses the supervised AffordanceVLM trained on this dataset, validating that agentic coordination of foundation models outperforms task-specific fine-tuning for complex reasoning tasks. This stems from our ability to decompose abstract instructions into actionable steps and accurately ground them visually—a core benefit of our decoupled architecture.
+Results on UMD Dataset.
+Besides the task of complex reasoning–intensive affordance prediction, A4-Agent also excels at the more traditional tasks of predicting affordances from action concepts. As shown in Table 3, A4-Agent still achieves state-of-the-art performance, significantly outperforming the baselines by 15.53 gIoU, demonstrating a deep understanding of the many possible uses of different parts of common objects. This result is predictable, as this fundamental capability is arguably straightforward for powerful pre-trained models. This further supports our motivation: training-free coordination of specialized foundation models can exhibit strong generalization, as these models already possess sufficiently rich general knowledge.
+Figure 6: Qualitative results on open-world images. A4-Agent demonstrates robust affordance reasoning across diverse scenarios, consistently produces reasonable regions based on complex instructions.
+Table 3: Zero-shot results on UMD dataset. A4-Agent outperforms fine-tuned methods without any training.
+Model
+gIoU↑\uparrow
+cIoU↑\uparrow
+P50P_{50}↑\uparrow
+P50−95P_{50-95}↑\uparrow
+LISA-7B [22]
+41.90
+41.23
+39.65
+19.33
+SAM4MLLM [7]
+12.40
+8.41
+4.12
+0.05
+AffordanceLLM [36]
+43.11
+38.97
+41.56
+22.36
+Qwen2.5VL-7B [3]
+33.21
+29.83
+25.17
+10.45
+InternVL3-7B [58]
+30.46
+28.73
+18.67
+9.94
+AffordanceVLM [49]
+25.41
+17.96
+9.37
+25.10
+Seg-Zero [28]
+44.26
+39.30
+39.93
+16.53
+Vision Reasoner [29]
+44.00
+39.71
+39.04
+16.10
+Affordance-R1 [45]
+49.85
+42.24
+53.35
+34.08
+A4-Agent (Ours)
+65.38
+59.81
+77.31
+43.78
+5.3 Qualitative Results on Open-World Images
+To further validate the performance of A4-Agent on open-world scenarios, we perform a qualitative experiments of open-world images.
+Fig. 6 shows A4-Agent ’s strong performance across challenging scenarios: (1) Novel objects: Successfully identifying actionable regions on objects absent from standard benchmarks (e.g., digital equipment); (2) Complex scenes: Accurately identifying the most suitable part of a tool in complex environment (e.g., the tip of a screwdriver); (3) Deep reasoning: Using strong reasoning abilities to logically deduce the appropriate tools (e.g., a slotted spoon can be used to drain water, a rock can serve as a substitute for a hammer to drive nails).
+Unlike baselines, which often fail on out-of-distribution objects, A4-Agent maintains consistent performance by leveraging broad knowledge from web-scale pre-trained models. This confirms that training-free coordination has great potential for real-world application.
+5.4 Ablation Study
+Importance of Imagination in Affordance Reasoning.
+Table 4 evaluates visual imagination’s contribution. The imagination mechanism provides consistent improvements across all metrics for all base models. Notably, open-source Qwen-2.5-VL (7B) with imagination even outperforms closed-source GPT-4o using text-only reasoning. This validates that grounding reasoning in synthesized visual representations enhances affordance understanding, especially when textual descriptions alone are insufficient. The visual imagination mechanism serves as a bridge, allowing the reasoning model to effectively tap into and leverage the vast prior knowledge about interaction encapsulated within the generative model.
+Table 4: Ablation on Imagination on RAGNet-3DOI Dataset. *Affordance-R1 was fine-tuned from Qwen-2.5-VL-7B. T-w-I refers to think-with-imagination, which is the dreamer.
+Method
+Reasoning backbone
+gIoU↑\uparrow
+cIoU↑\uparrow
+AffordanceVLM
+LISA
+38.10
+39.40
+Affordance-R1
+Qwen-2.5-VL-7B*
+39.04
+33.39
+Ours w/o T-w-I
+Qwen-2.5-VL-7B
+58.48
+49.26
+Ours w T-w-I
+Qwen-2.5-VL-7B
+63.02 (↑ 4.54\uparrow\,4.54)
+49.87 (↑ 0.61\uparrow\,0.61)
+Ours w/o T-w-I
+GPT-4o
+62.30
+54.43
+Ours w T-w-I
+GPT-4o
+63.94 (↑ 1.64\uparrow\,1.64)
+58.30 (↑ 3.87\uparrow\,3.87)
+Robustness to Different Components.
+We analyze A4-Agent’s robustness to different component choices.
+Reasoning Backbone. Table 5 shows that replacing Qwen-2.5-VL with the more powerful GPT-4o significantly improves performance. This demonstrates A4-Agent’s flexibility to seamlessly incorporate stronger foundation models as they become available.
+Segmentation Backbone. Replacing SAM2-Large with smaller variants (SAM2-Base-Plus/Tiny) causes slight performance drops, but the framework remains highly effective and significantly outperforms baselines. The performance drop is also smaller than baseline method Affordance-R1. This underscores the robustness of our approach even with weaker grounding components.
+Table 5: Ablation on different components on RAGNet-3DOI Dataset. *AffordanceVLM is finetuned from LISA. SAM2-L,B,T denotes SAM2-Large, Base-plus, Tiny.
+Method
+Reasoning
+Segmentation
+gIoU↑\uparrow
+cIoU↑\uparrow
+AffordanceVLM
+LISA*
+LISA*
+38.10
+39.40
+Affordance-R1
+Qwen-2.5-VL-7B*
+SAM2-L
+39.04
+33.39
+Qwen-2.5-VL-7B*
+SAM2-T
+36.13 (↓2.91\downarrow 2.91)
+30.76 (↓2.63\downarrow 2.63)
+Ours
+GPT-4o
+SAM2-L
+62.30 (↑ 4.54\uparrow\,4.54)
+54.43 (↑ 5.17\uparrow\,5.17)
+Qwen-2.5-VL-7B
+SAM2-L
+58.48
+49.26
+Qwen-2.5-VL-7B
+SAM2-B
+56.84 (↓1.64\downarrow 1.64)
+48.87 (↓0.39\downarrow 0.39)
+Qwen-2.5-VL-7B
+SAM2-T
+56.32 (↓2.16\downarrow 2.16)
+47.18 (↓2.08\downarrow 2.08)
+6 Conclusion
+In this paper, we present A4-Agent, a novel training-free framework for affordance prediction. Our key contribution is decoupling the task into high-level reasoning and low-level grounding, enabling the use of vision-language models for semantic interpretation and vision foundation models for localization. We also introduce an imagination mechanism in reasoning, where a generative model visualizes potential interactions to improve the process. Extensive experiments show that this zero-shot approach outperforms supervised methods on challenging benchmarks and generalizes well to open-world scenarios. The success of A4-Agent highlights the potential of agentic coordination of foundation models for complex affordance prediction.
+References
+[1]
+J. Achiam, S. Adler, S. Agarwal, L. Ahmad, I. Akkaya, F. L. Aleman, D. Almeida, J. Altenschmidt, S. Altman, S. Anadkat, et al. (2023)
+Gpt-4 technical report.
+arXiv preprint arXiv:2303.08774.
+Cited by: §2.
+[2]
+S. Bahl, A. Gupta, and D. Pathak (2022)
+Human-to-robot imitation in the wild.
+arXiv preprint arXiv:2207.09450.
+Cited by: §1.
+[3]
+S. Bai, K. Chen, X. Liu, J. Wang, W. Ge, S. Song, K. Dang, P. Wang, S. Wang, J. Tang, et al. (2025)
+Qwen2.5-vl technical report.
+arXiv preprint arXiv:2502.13923.
+Cited by: Table 1,
+Table 3,
+§7.1.
+[4]
+Y. Chao, Z. Wang, Y. He, J. Wang, and J. Deng (2015)
+Hico: a benchmark for recognizing human-object interactions in images.
+In Proceedings of the IEEE international conference on computer vision,
+pp. 1017–1025.
+Cited by: §1.
+[5]
+H. H. Chen, H. Huang, Q. Chen, H. Yang, and S. Lim (2025)
+Hierarchical fine-grained preference optimization for physically plausible video generation.
+In The Thirty-ninth Annual Conference on Neural Information Processing Systems,
+External Links: Link
+Cited by: §2.
+[6]
+H. H. Chen, D. Lan, W. Shu, Q. Liu, Z. Wang, S. Chen, W. Cheng, K. Chen, H. Zhang, Z. Zhang, et al. (2025)
+TiViBench: benchmarking think-in-video reasoning for video generative models.
+arXiv preprint arXiv:2511.13704.
+Cited by: §2.
+[7]
+Y. Chen, W. Li, C. Sun, Y. F. Wang, and C. Chen (2024)
+SAM4MLLM: enhance multi-modal large language model for referring expression segmentation.
+In European Conference on Computer Vision,
+pp. 323–340.
+Cited by: Table 1,
+Table 3,
+§7.1.
+[8]
+E. Chern, Z. Hu, S. Chern, S. Kou, J. Su, Y. Ma, Z. Deng, and P. Liu (2025)
+Thinking with Generated Images.
+arXiv.
+External Links: Document
+Cited by: §2.
+[9]
+H. Chu, X. Deng, X. Chen, Y. Li, J. Hao, and L. Nie (2025)
+3D-affordancellm: harnessing large language models for open-vocabulary affordance detection in 3d worlds.
+arXiv preprint arXiv:2502.20041.
+Cited by: §2.
+[10]
+S. Deng, X. Xu, C. Wu, K. Chen, and K. Jia (2021)
+3d affordancenet: a benchmark for visual object affordance understanding.
+In proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 1778–1787.
+Cited by: §2.
+[11]
+X. Gao, P. Zhang, D. Qu, D. Wang, Z. Wang, Y. Ding, B. Zhao, and X. Li (2024)
+Learning 2d invariant affordance knowledge for 3d affordance grounding.
+arXiv preprint arXiv:2408.13024.
+Cited by: §2.
+[12]
+J. J. Gibson (1977)
+The theory of affordances.
+Hilldale, USA 1 (2), pp. 67–82.
+Cited by: §2.
+[13]
+G. Gkioxari, R. Girshick, P. Dollár, and K. He (2018)
+Detecting and recognizing human-object interactions.
+In Proceedings of the IEEE conference on computer vision and pattern recognition,
+pp. 8359–8367.
+Cited by: §1.
+[14]
+D. Guo, D. Yang, H. Zhang, J. Song, R. Zhang, R. Xu, Q. Zhu, S. Ma, P. Wang, X. Bi, et al. (2025)
+Deepseek-r1: incentivizing reasoning capability in llms via reinforcement learning.
+arXiv preprint arXiv:2501.12948.
+Cited by: §2.
+[15]
+L. Guo, X. Xu, L. Wang, J. Lin, J. Zhou, Z. Zhang, B. Su, and Y. Chen (2025)
+ComfyMind: toward general-purpose generation via tree-based planning and reactive feedback.
+arXiv preprint arXiv:2505.17908.
+Cited by: §2.
+[16]
+Z. Guo, X. Chen, R. Zhang, R. An, Y. Qi, D. Jiang, X. Li, M. Zhang, H. Li, and P. Heng (2025)
+Are video models ready as zero-shot reasoners? an empirical study with the mme-cof benchmark.
+arXiv preprint arXiv:2510.26802.
+Cited by: §2.
+[17]
+C. Hsu, Z. Jiang, and Y. Zhu (2023)
+Ditto in the house: building articulation models of indoor scenes through interactive perception.
+arXiv preprint arXiv:2302.01295.
+Cited by: §1.
+[18]
+W. Huang, B. Jia, Z. Zhai, S. Cao, Z. Ye, F. Zhao, Z. Xu, Y. Hu, and S. Lin (2025)
+Vision-r1: incentivizing reasoning capability in multimodal large language models.
+ArXiv abs/2503.06749.
+External Links: Link
+Cited by: §2.
+[19]
+A. Hurst, A. Lerer, A. P. Goucher, A. Perelman, A. Ramesh, A. Clark, A. Ostrow, A. Welihinda, A. Hayes, A. Radford, et al. (2024)
+Gpt-4o system card.
+arXiv preprint arXiv:2410.21276.
+Cited by: §5.1.
+[20]
+Q. Jiang, J. Huo, X. Chen, Y. Xiong, Z. Zeng, Y. Chen, T. Ren, J. Yu, and L. Zhang (2025)
+Detect anything via next point prediction.
+External Links: 2510.12798,
+Link
+Cited by: §4.5,
+§5.1.
+[21]
+A. Kumar, S. Gupta, D. Fouhey, S. Levine, and J. Malik (2018)
+Visual memory for robust path following.
+Advances in neural information processing systems 31.
+Cited by: §1.
+[22]
+X. Lai, Z. Tian, Y. Chen, Y. Li, Y. Yuan, S. Liu, and J. Jia (2024)
+Lisa: reasoning segmentation via large language model.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 9579–9589.
+Cited by: §2,
+Table 1,
+Table 2,
+Table 3,
+§7.1.
+[23]
+C. Li, W. Wu, H. Zhang, Y. Xia, S. Mao, L. Dong, I. Vulić, and F. Wei (2025)
+Imagine while reasoning in space: multimodal visualization-of-thought.
+arXiv preprint arXiv:2501.07542.
+Cited by: §2.
+[24]
+G. Li, V. Jampani, D. Sun, and L. Sevilla-Lara (2023)
+Locate: localize and transfer object parts for weakly supervised affordance grounding.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 10922–10931.
+Cited by: §1.
+[25]
+F. Liang, B. Wu, X. Dai, K. Li, Y. Zhao, H. Zhang, P. Zhang, P. Vajda, and D. Marculescu (2023)
+Open-vocabulary semantic segmentation with mask-adapted clip.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 7061–7070.
+Cited by: Table 1,
+§7.1.
+[26]
+H. Liu, C. Li, Q. Wu, and Y. J. Lee (2023)
+Visual instruction tuning.
+In Advances in Neural Information Processing Systems 2023, NeurIPS 2023,
+Cited by: §2.
+[27]
+S. Liu, Z. Zeng, T. Ren, F. Li, H. Zhang, J. Yang, Q. Jiang, C. Li, J. Yang, H. Su, et al. (2023)
+Grounding dino: marrying dino with grounded pre-training for open-set object detection.
+arXiv preprint arXiv:2303.05499.
+Cited by: Table 2,
+§7.1.
+[28]
+Y. Liu, B. Peng, Z. Zhong, Z. Yue, F. Lu, B. Yu, and J. Jia (2025)
+Seg-zero: reasoning-chain guided segmentation via cognitive reinforcement.
+arXiv preprint arXiv:2503.06520.
+Cited by: §2,
+§3,
+Table 1,
+Table 3,
+§7.1.
+[29]
+Y. Liu, T. Qu, Z. Zhong, B. Peng, S. Liu, B. Yu, and J. Jia (2025)
+VisionReasoner: unified visual perception and reasoning via reinforcement learning.
+arXiv preprint arXiv:2505.12081.
+Cited by: §3,
+Table 1,
+Table 2,
+Table 3,
+§7.1.
+[30]
+H. Luo, W. Zhai, J. Zhang, Y. Cao, and D. Tao (2022)
+Learning affordance grounding from exocentric images.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 2252–2261.
+Cited by: §1.
+[31]
+H. Luo, W. Zhai, J. Zhang, Y. Cao, and D. Tao (2023)
+Learning visual affordance grounding from demonstration videos.
+IEEE Transactions on Neural Networks and Learning Systems.
+Cited by: §1.
+[32]
+T. Ma, J. Zheng, Z. Wang, Z. Gao, J. Zhou, and J. Liang (2025)
+GLOVER++: unleashing the potential of affordance learning from human behaviors for robotic manipulation.
+arXiv preprint arXiv:2505.11865.
+Cited by: §2.
+[33]
+A. Myers, C. L. Teo, C. Fermüller, and Y. Aloimonos (2015)
+Affordance detection of tool parts from geometric features.
+In 2015 IEEE international conference on robotics and automation (ICRA),
+pp. 1374–1381.
+Cited by: §5.1,
+§9.
+[34]
+T. Nguyen, M. N. Vu, A. Vuong, D. Nguyen, T. Vo, N. Le, and A. Nguyen (2023)
+Open-vocabulary affordance detection in 3d point clouds.
+In 2023 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS),
+pp. 5692–5698.
+Cited by: §2.
+[35]
+OpenAI (2024)
+OpenAI o1.
+Note: https://openai.com/o1/
+Cited by: §2.
+[36]
+S. Qian, W. Chen, M. Bai, X. Zhou, Z. Tu, and L. E. Li (2024)
+Affordancellm: grounding affordance from vision language models.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 7587–7597.
+Cited by: §1,
+§2,
+§2,
+Table 1,
+Table 3,
+§7.1.
+[37]
+H. Rasheed, M. Maaz, S. Shaji, A. Shaker, S. Khan, H. Cholakkal, R. M. Anwer, E. Xing, M. Yang, and F. S. Khan (2024)
+Glamm: pixel grounding large multimodal model.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 13009–13018.
+Cited by: Table 2,
+§7.1.
+[38]
+N. Ravi, V. Gabeur, Y. Hu, R. Hu, C. Ryali, T. Ma, H. Khedr, R. Rädle, C. Rolland, L. Gustafson, et al. (2024)
+Sam 2: segment anything in images and videos.
+arXiv preprint arXiv:2408.00714.
+Cited by: §5.1,
+§7.1,
+§7.2.
+[39]
+Y. Shao, W. Zhai, Y. Yang, H. Luo, Y. Cao, and Z. Zha (2024)
+GREAT: geometry-intention collaborative inference for open-vocabulary 3d object affordance grounding.
+arXiv preprint arXiv:2411.19626.
+Cited by: §2.
+[40]
+Z. Shao, P. Wang, Q. Zhu, R. Xu, J. Song, X. Bi, H. Zhang, M. Zhang, Y. Li, Y. Wu, et al. (2024)
+Deepseekmath: pushing the limits of mathematical reasoning in open language models.
+arXiv preprint arXiv:2402.03300.
+Cited by: §2.
+[41]
+H. Shen, P. Liu, J. Li, C. Fang, Y. Ma, J. Liao, Q. Shen, Z. Zhang, K. Zhao, Q. Zhang, R. Xu, and T. Zhao (2025)
+VLM-r1: a stable and generalizable r1-style large vision-language model.
+ArXiv abs/2504.07615.
+External Links: Link
+Cited by: §2.
+[42]
+P. Sun, S. Chen, C. Zhu, F. Xiao, P. Luo, S. Xie, and Z. Yan (2023)
+Going denser with open-vocabulary part segmentation.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 15453–15465.
+Cited by: Table 1,
+§7.1.
+[43]
+T. Wan, A. Wang, B. Ai, B. Wen, C. Mao, C. Xie, D. Chen, F. Yu, H. Zhao, J. Yang, et al. (2025)
+Wan: open and advanced large-scale video generative models.
+arXiv preprint arXiv:2503.20314.
+Cited by: §2.
+[44]
+Z. Wan, Y. Xie, C. Zhang, Z. Lin, Z. Wang, S. Stepputtis, D. Ramanan, and K. Sycara (2025)
+InstructPart: task-oriented part segmentation with instruction reasoning.
+In The 63rd Annual Meeting of the Association for Computational Linguistics,
+External Links: Link
+Cited by: §5.1,
+§7.2.
+[45]
+H. Wang, S. Wang, Y. Zhong, Z. Yang, J. Wang, Z. Cui, J. Yuan, Y. Han, M. Liu, and Y. Ma (2025)
+Affordance-r1: reinforcement learning for generalizable affordance reasoning in multimodal large language model.
+arXiv preprint arXiv:2508.06206.
+Cited by: §1,
+§2,
+§3,
+§4.1,
+Table 1,
+§5.1,
+§5.1,
+Table 2,
+Table 3,
+§7.1,
+§7.2,
+§9.
+[46]
+J. Wei, X. Wang, D. Schuurmans, M. Bosma, b. ichter, F. Xia, E. Chi, Q. V. Le, and D. Zhou (2022)
+Chain-of-thought prompting elicits reasoning in large language models.
+In Advances in Neural Information Processing Systems, S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (Eds.),
+Vol. 35, pp. 24824–24837.
+Cited by: §2.
+[47]
+Z. wei, J. Lin, Y. Liu, W. Chen, J. Luo, G. Li, and L. Lin (2025)
+3DAffordSplat: efficient affordance reasoning with 3d gaussians.
+External Links: 2504.11218,
+Link
+Cited by: §2.
+[48]
+C. Wu, J. Li, J. Zhou, J. Lin, K. Gao, K. Yan, S. Yin, S. Bai, X. Xu, Y. Chen, Y. Chen, Z. Tang, Z. Zhang, Z. Wang, A. Yang, B. Yu, C. Cheng, D. Liu, D. Li, H. Zhang, H. Meng, H. Wei, J. Ni, K. Chen, K. Cao, L. Peng, L. Qu, M. Wu, P. Wang, S. Yu, T. Wen, W. Feng, X. Xu, Y. Wang, Y. Zhang, Y. Zhu, Y. Wu, Y. Cai, and Z. Liu (2025)
+Qwen-image technical report.
+External Links: 2508.02324,
+Link
+Cited by: §4.3,
+§5.1.
+[49]
+D. Wu, Y. Fu, S. Huang, Y. Liu, F. Jia, N. Liu, F. Dai, T. Wang, R. M. Anwer, F. S. Khan, et al. (2025)
+RAGNet: large-scale reasoning-based affordance segmentation benchmark towards general grasping.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 11980–11990.
+Cited by: §1,
+§4.1,
+Table 1,
+§5.1,
+Table 2,
+Table 3,
+§7.1,
+§9.
+[50]
+W. Wu, S. Mao, Y. Zhang, Y. Xia, L. Dong, L. Cui, and F. Wei (2024)
+Mind’s eye of LLMs: visualization-of-thought elicits spatial reasoning in large language models.
+In The Thirty-eighth Annual Conference on Neural Information Processing Systems,
+Cited by: §2.
+[51]
+M. Xu, Z. Zhang, F. Wei, H. Hu, and X. Bai (2023)
+Side adapter network for open-vocabulary semantic segmentation.
+In Proceedings of the IEEE/CVF conference on computer vision and pattern recognition,
+pp. 2945–2954.
+Cited by: Table 1,
+§7.1.
+[52]
+A. Yang, A. Li, B. Yang, B. Zhang, B. Hui, B. Zheng, B. Yu, C. Gao, C. Huang, C. Lv, et al. (2025)
+Qwen3 technical report.
+arXiv preprint arXiv:2505.09388.
+Cited by: §2.
+[53]
+Y. Yang, W. Zhai, H. Luo, Y. Cao, J. Luo, and Z. Zha (2023)
+Grounding 3d object affordance from 2d interactions in images.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 10905–10915.
+Cited by: §2.
+[54]
+C. Yu, H. Wang, Y. Shi, H. Luo, S. Yang, J. Yu, and J. Wang (2025)
+Seqafford: sequential 3d affordance reasoning via multimodal large language model.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 1691–1701.
+Cited by: §2,
+§2.
+[55]
+H. Zhang, K. Chen, Z. Zhang, H. H. Chen, Y. Lyu, Y. Zhang, S. Yang, K. Zhou, and Y. Chen (2025)
+DualCamCtrl: dual-branch diffusion model for geometry-aware camera-controlled video generation.
+arXiv preprint arXiv:2511.23127.
+Cited by: §2.
+[56]
+Z. Zhang, K. Chen, X. Lin, L. Jiang, X. Zheng, Y. Lyu, L. Guo, Y. Li, and Y. Chen (2025)
+PhysToolBench: benchmarking physical tool understanding for mllms.
+arXiv preprint arXiv:2510.09507.
+Cited by: §5.1.
+[57]
+D. Zhong, X. Zheng, C. Liao, Y. Lyu, J. Chen, S. Wu, L. Zhang, and X. Hu (2025)
+Omnisam: omnidirectional segment anything model for uda in panoramic semantic segmentation.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 23892–23901.
+Cited by: §7.2.
+[58]
+J. Zhu, W. Wang, Z. Chen, Z. Liu, S. Ye, L. Gu, H. Tian, Y. Duan, et al. (2025)
+InternVL3: exploring advanced training and test-time recipes for open-source multimodal models.
+External Links: 2504.10479,
+Link
+Cited by: Table 1,
+Table 3,
+§7.1.
+[59]
+Z. Zhu, X. Wang, W. Zhao, C. Min, N. Deng, M. Dou, Y. Wang, B. Shi, K. Wang, C. Zhang, Y. You, Z. Zhang, D. Zhao, L. Xiao, J. Zhao, J. Lu, and G. Huang (2024)
+Is sora a world simulator? a comprehensive survey on general world models and beyond.
+arXiv preprint arXiv:2405.03520.
+Cited by: §2.
+Supplementary Material
+7 More Implementation Detail
+7.1 Details of Baseline Methods
+Figure 7: Illustration of different categories of baseline methods.
+We comprehensively selected methods suitable for the affordance prediction task as our baselines, which fall into the following major categories:
+a) Open-Vocabulary Segmentation.
+These methods take open-vocabulary textual prompts as input and, given a description of an object, output a corresponding segmentation mask. Representative models include VLPart [42], OVSeg [25], SAN [51], and Grounding-DINO(G-DINO) [27].
+b) MLLM-Enhanced End-to-End Segmentation.
+These approaches fine-tune MLLMs to directly produce mask tokens and decode them into masks. Given a textual description, the models can generate segmentation masks in an end-to-end manner. This category includes AffordanceLLM [36], AffordanceVLM [49], LISA [22], SAM4MLLM [7], and GLaMM [37].
+c) MLLM for Grounding + SAM for Segmentation.
+These methods follow a two-stage paradigm: the MLLM first performs task-aware grounding by predicting bounding boxes and keypoints for the target objects, and then a segmentation model (e.g., SAM2 [38]) takes these as input to produce the final masks. Representative methods include Seg-Zero [28], Vision Reasoner [29], and Affordance-R1 [45], all of which are fine-tuned from open-source MLLMs. We also include open-source MLLMs with strong grounding ability such as Qwen-2.5-VL [3] and InternVL-3 [58] for comparison.
+7.2 Evaluation Metrics
+Following the standard evaluation protocol in affordance prediction [45, 44] and semantic segmentation [38, 57], we adopt four complementary metrics to comprehensively assess prediction quality including gIoU, cIoU, P@50, P@50:95.
+gIoU (Generalized IoU): The average Intersection-over-Union across all images, measuring overall segmentation quality.
+cIoU (Cumulative IoU): The cumulative intersection over cumulative union, providing a dataset-level quality measure.
+P@50 (Precision at IoU=0.5): The percentage of predictions with IoU exceeding 0.5, evaluating high-quality predictions.
+P@50:95: Average precision across IoU thresholds from 0.5 to 0.95 with 0.05 increments, providing a strict assessment of segmentation accuracy.
+7.3 System prompt of our Agent
+Prompt for Dreamer
+⬇
+You are an "Imagination-driven Image-Editing Prompt Writer".
+Input: (a) an image, (b) a TASK description.
+Task: Based on the input image and TASK, imagine a person or another object interacting with a target object within the scene to do the task. Then, produce ONE concise, photorealistic image-editing prompt to be used by a downstream model to edit the image, depicting this interaction.
+Requirements:
+- The prompt must clearly describe the interaction, including the action, the state of the target object, and any necessary manipulators (e.g., a person’s hand, a tool).
+- Refer to the existing object and scene; do not replace them.
+- Preserve the identity (shape, texture, color) of existing objects and the background. The camera viewpoint should remain unchanged.
+- If introducing a person, describe the pose and action of the relevant body parts (e.g., a hand gripping a handle) realistically.
+- Enforce physical plausibility: the scale, perspective, lighting, and shadows of any new elements must seamlessly match the original image.
+- Ensure all occlusions are logical.
+Output format:
+- Output ONLY the editing prompt text (no JSON, no lists, no quotes, no explanations).
+- Begin with ‘‘Edit the input image to...’’ and keep it to 1-3 sentences plus a short style clause (e.g., ‘‘photorealistic, seamless inpainting’’).
+- End with "keep others unchanged".
+The given TASK is:
+Prompt for Thinker
+⬇
+Given the image of an object, the task is to decide which object to use and predict the part of the object that matches the provided task. The task instruction is "TASK".
+The first image is the original image of the object. The second image is the image of the object interacting with a person or another object in relation to the given affordance type for your reference.
+**Follow these reasoning steps**:
+1. Identify the key components of the object in the first image (e.g., shape, features, possible points of interaction).
+2. Analyze the second image to understand how the object is interacting with a person or another object in relation to the given affordance type.
+3. Go back to the first image and ground the part of the object in the image and output the result in a structured JSON format.
+**Output format**:
+### Thinking
+thinking process
+### Output
+{
+"task":"the task instruction",
+"object_name": "the name of the object",
+"object_part": "the [object part] of the [object name] (e.g. the blade of the shears)"
+}
+8 More Exploratory Experiments
+Here we present additional exploratory experiments. For example, although Rex-Omni is used here as our object detection model, its backbone is an MLLM, which gives it much stronger language understanding capabilities than other traditional detection models. Motivated by this, we constructed, in an exploratory manner, a framework that uses only Rex-Omni and SAM. In terms of the A4-Agent, this corresponds to using only the Spotter module, without the preceding Dreamer and Thinker. We evaluate this variant on RAGNet-3DOI, and the results are shown below in the last line in Tab. 6.
+Table 6: More Exploratory results on RAGNet-3DOI.
+Dreamer
+Thinker
+Spotter
+gloU↑\uparrow
+cloU↑\uparrow
+✓
+✓
+✓
+63.94
+58.30
+✓
+✓
+62.30
+54.43
+✓
+45.91
+39.82
+Although Spotter itself has some reasoning ability, its backbone is only a small MLLM with limited reasoning capacity, which leads to suboptimal performance. This further validates our motivation: by decoupling the reasoning and grounding processes, we can fully exploit their respective strengths and easily scale up the system to improve its overall performance.
+9 More Intermediate Results
+We here show more intermediate results of our A4-Agent in Figure 8 to 13, where Fig. 8 and Fig. 9 are sampled results on ReasonAff dataset [45], Fig. 10 and Fig. 11 are sampled results on UMD dataset [33], and Fig. 12 and Fig. 13 are sampled results on RAGNet Dataset [49].
+Figure 8: Full Demonstration of Intermediate Results. Sampled from results on the ReasonAff dataset.
+Figure 9: Full Demonstration of Intermediate Results. Sampled from results on the ReasonAff dataset.
+Figure 10: Full Demonstration of Intermediate Results. Sampled from results on the UMD dataset.
+Figure 11: Full Demonstration of Intermediate Results. Sampled from results on the UMD dataset.
+Figure 12: Full Demonstration of Intermediate Results. Sampled from results on the RAGNet dataset.
+Figure 13: Full Demonstration of Intermediate Results. Sampled from results on the RAGNet dataset.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

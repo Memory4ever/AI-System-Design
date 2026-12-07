@@ -1,0 +1,752 @@
+Design Space Exploration of DMA based Finer-Grain Compute Communication Overlap
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+I Introduction
+II Background
+II-A ML - Increasingly Distributed
+II-B Shard-based Overlap and Interference
+III FiCCO: Motivation
+III-A Case for Finer-grain Overlap
+III-B FiCCO: Steady State
+III-C FiCCO: Benefits
+IV Data-dependent Compute/Communication Overlap: Characterization of Inefficiencies
+IV-A Overview of Inefficiency Losses
+IV-B Methodology
+IV-B1 System and Execution Setup
+IV-B2 Data-dependent Overlap Scenarios Under Consideration
+IV-C Compute and Communication DIL
+IV-C1 GEMM DIL
+IV-C2 Communication DIL
+IV-D Compute and Communication CIL
+IV-D1 GEMM CIL
+IV-D2 Communication CIL
+IV-E Case for Bespoke FiCCO Schedules
+V FiCCO: Design Space Exploration & Heuristics
+V-A FiCCO Design Space Dimensions
+V-B FiCCO Design Space Schedules
+V-C FiCCO Heuristics
+VI Evaluation
+VI-A Shard-based Overlap: Limitations
+VI-B FiCCO Schedules Comparison
+VI-C FiCCO Heuristic Evaluation
+VI-D FiCCO Comparison To Other Overlap Techniques
+VII Related Works
+VIII Conclusion
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.10236v1 [cs.DC] 11 Dec 2025
+Design Space Exploration of DMA based Finer-Grain Compute Communication Overlap
+Shagnik Pal
+Affiliation: Advanced Micro Devices Inc.
+Affiliation: The University of Texas at Austinshagnik@utexas.edu, {shaizeen.aga, suchita.pati, mahzabeen.islam}@amd.com, ljohn@ece.utexas.edu
+Shaizeen Aga
+Affiliation: Advanced Micro Devices Inc.
+Suchita Pati
+Affiliation: Advanced Micro Devices Inc.
+Mahzabeen Islam
+Affiliation: Advanced Micro Devices Inc.
+Lizy K. John
+Affiliation: The University of Texas at Austinshagnik@utexas.edu, {shaizeen.aga, suchita.pati, mahzabeen.islam}@amd.com, ljohn@ece.utexas.edu
+Abstract
+As both ML training and inference are increasingly distributed, parallelization techniques that shard (divide) ML model state and inputs, generally into the number of GPUs of a distributed system, are often deployed. With such techniques, there is a high prevalence of on-critical-path data-dependent communication and computation operations where communication is exposed, leaving as high as 1.7×\times ideal performance on the table. To recover this lost performance, prior works harness the fact that ML model state and inputs are already sharded and employ careful overlap of individual computation/communication shards when possible. While such coarse-grain overlap is promising, in this work, we instead make a case for finer-grain compute-communication overlap which we term FiCCO, where we argue for finer-granularity, one-level deeper overlap than at shard-level, to unlock compute/communication overlap for a wider set of network topologies, finer-grain dataflow and more.
+We show that FiCCO opens up a wider design space of execution schedules than possible at shard-level alone. At the same time, decomposition of ML operations into smaller operations (done in both shard-based and finer-grain techniques) causes operation-level inefficiency losses. To balance the two, we first present a detailed characterization of these inefficiency losses, then present a design space of FiCCO schedules, and finally overlay the schedules with concomitant inefficiency signatures. Doing so helps us design heuristics that frameworks and runtimes can harness to select bespoke FiCCO schedules based on the nature of underlying ML operations. Finally, to further minimize contention inefficiencies inherent with operation overlap, we offload communication to GPU DMA engines. We evaluate several scenarios from realistic ML deployments and demonstrate that our proposed bespoke schedules deliver up to 1.6×\times speedup and our heuristics provide accurate guidance in 81% of unseen scenarios.
+Index Terms: Finer-grain overlap, GPUs, ML, DMAs
+I Introduction
+The steep and continual increase of compute and memory needs of ML [41] has led to increased reliance on distributed computing over multiple GPUs. For instance, training Llama3 models involved close to 16K GPUs [15]. Such distributed setups deploy various ML model parallelization strategies [26, 60, 35, 33] which shard ML model state and inputs over participating GPUs necessitating communication collectives such as all-gather amongst GPUs to communicate model state (e.g., activations) at periodic intervals.
+Fig. 1: Speedup with finer-grain decomposition of data-dependent communication and computation (FiCCO).
+While communication can be hidden in the shadow of independent computation where possible, said communication can be exposed otherwise. An example of the former is fully-sharded data parallel [60] technique where weights are partitioned across GPUs and the communication of weights of the next layer can be overlapped with the computation of the current layer. Several examples of the latter are highly prevalent in ML and include tensor-sequence parallelism [31] and context-parallelism [35], wherein communication on critical-path feeds into a data-dependent computation. In such cases, exposed communication leaves as high as 1.7×\times ideal performance on the table, and addressing this is the focus of this work.
+Fig. 2: (a) Sample inputs and ML model. (b) Data-parallelism (Fully-shared data-parallel - FSDP) and context parallelism shard model inputs. (c) Expert parallelism, context-parallelism, tensor-sequence parallelism shard model state amongst GPUs.
+To address above challenge, as ML parallelization techniques already shard ML models and inputs (e.g., tensor parallelism shards model weights of single layer equally across GPUs), prior works [24, 2] overlap computation and communication at shard granularity (shard-level) to deliver speedups. However, such coarse-grain shard-based techniques manifest a severe limitation in that they harness peer-to-peer communication operations (i.e., a GPU communicating with only one other GPU at a time) which while suitable for switch-based GPU networks (flexible bandwidth allocation), leaves network links idle with direct-connection based GPU networks delivering considerably lower performance (up to 3.9×\times lower). Further, as they inherently operate at shard-granularity they limit granularity of subsequent operations.
+We observe in this work that finer-grain compute-communication overlap which we term FiCCO, wherein communication is decomposed at one-level deeper granularity (i.e., transfer sizes one-eighth that of shard-based overlap in an eight GPU system) allow overcoming of above discussed limitations with shard-based overlap. By decomposing communication further, all-to-all communication (i.e., every GPU communicating with all other GPUs at a time) is possible as opposed to peer-to-peer communication (shard-based overlap) which can keep wider set of GPU networks well utilized. Further, it can also unlock finer granularity for subsequent operations.
+As both shard-based and fine-grain techniques execute smaller compute/communication operators, they lead to various forms of execution inefficiencies (Figure 1), which are highly dependent on the nature of operators being overlapped. That is, the combined execution time of decomposed operations can be higher than the execution time of larger operation. This happens for myriad reasons including poor utilization and/or contention for GPU resources [1], and more. As such, a single execution schedule for computation/communication overlap can fail to realize optimal performance.
+To tackle the above challenge, we next provide a detailed characterization of inefficiencies incurred as ML operators are decomposed and overlapped, and identify inefficiency signatures associated with different operator sizes and shapes. Next, we walk the design space of FiCCO schedules unlocked due to finer-granularity. The design space includes varying communication shapes, computation uniformity, and computation granularity, each manifesting different inefficiency signatures. We discuss how different schedules lead to different tradeoffs and provide heuristics for frameworks and runtimes to pick bespoke FiCCO schedules which minimize the above inefficiencies. Finally, we also harness communication offloads to GPU DMA engines to further lower inefficiencies. Our evaluation across several realistic ML deployments demonstrates that our proposed bespoke schedules deliver up to 1.6×\times speedup and our heuristics provide accurate guidance in 81% of unseen scenarios.
+In summary, our work makes the following contributions:
+•
+We make a case for finer-grain compute-communication overlap than shard-based, which we term FiCCO, in order to overcome limitations of shard-based overlap.
+•
+We provide detailed characterization of inefficiencies incurred as ML operators are decomposed and executed in an overlapped fashion.
+•
+We provide a design space of FiCCO schedules which allows picking bespoke overlap schedules based on the nature of underlying ML operations. Further, we also offload communication to GPU DMA engines to lower contention-driven inefficiencies.
+•
+We provide heuristics that aid frameworks and runtimes to pick bespoke FiCCO schedule for a specific scenario under consideration in order to maximize performance.
+•
+We evaluate several scenarios from realistic ML deployments and demonstrate that our proposed bespoke schedules deliver up to 1.6×\times speedup and our heuristics provide accurate guidance in 81% of studied scenarios.
+II Background
+Fig. 3: (a) Start state for weights (W) and inputs (I) on a four GPU system. (b) Baseline serial execution of communication and computation. (c) Shard-based overlap - P2P shard communication and shard-level computation overlap. (d) Sharing of limited GPU resources with operation overlap, without and with DMA communication offloads.
+II-A ML - Increasingly Distributed
+Large language models (LLMs) are becoming ubiquitous, from conversational agents to code generation [12, 53, 30]. The LLM architecture consists of a stack of transformer blocks, each transformer block made up of self-attention [18] and feedforward (MLP) layers. Each layer typically consists of billions of parameters, with the whole model often consisting of tens to hundreds of billions of parameters. As LLM model sizes scale and training datasets scale commensurately [22, 13], single GPU compute and memory throughput is insufficient to meet LLM needs [41] and consequently, parallelization techniques which shard model state and inputs across collection of GPUs are often employed.
+We depict the key ML parallelization techniques and communication collectives they incur in Figure 2. Vanilla data-parallelism [34, 57] shards model inputs across GPUs, while fully-sharded data-parallel (FSDP [60]) additionally shards model weights across GPUs which are all-gathered (AG) prior to executing associated computation. In addition, reducing scatter (RS) of model gradients, in which gradients across GPUs are summed element-wise, is also necessary (Figure 2(b)). Also depicted is context parallelism [58], which shards single input sequence data across GPUs and can incur either ring-based peer-to-peer (P2P) [36] or AG [15] communication.
+Alternative parallelization techniques shard model state across GPUs (Figure 2(c)). In order to scale model parameters without commensurate scaling of compute, mixture-of-expert (MoE) models have gained increasing traction [48, 46]. Such MoE models often deploy expert parallelism, wherein experts in MLP layers are distributed over multiple GPUs incurring all-to-all (AA) communication to disperse and collect input tokens across experts. Pipeline parallelism [26], spreads model layers across GPUs in stages, necessitating P2P communication of outputs/inputs between said stages. Finally, tensor parallelism [38] shards linear layers in transformer block across GPUs, which is often combined with sequence parallelism [31], which shards sequence dependent operations as well. Together they lead to AG and RS collectives across participating GPUs.
+II-B Shard-based Overlap and Interference
+With wide-spread deployment of distributed ML, effectively hiding resultant communication amongst GPUs in the shadow of computation gets increasingly important. This is straightforward in presence of independent computation, such as in FSDP, wherein all-gather of weights for next layer can be done in shadow of computation previous layer. However, for other forms of communication highlighted in Figure 2, this is challenging. As an example, Figure 3(a) depicts the start state for tensor-sequence parallel scenarios across four GPUs – each holds a row-sliced input shard (I) and column-sliced weight shard (W). In baseline execution (depicted in Figure 3(b)), as the computation (matrix-matrix multiplication, referred to as GEMM henceforth) requires all input shards to interact with weight shard at each GPU, an all-gather communication collective is invoked to collect all input shards at each GPU first and then the GEMM GPU kernel is invoked. As we discuss in Section VI-A, this can leave as high as 1.7×\times ideal performance on the table at an operator-level.
+To overcome this, prior works [24, 2], harness the fact that model’s inputs/states are already sharded and this can allow compute-communication overlap as depicted in Figure 3(c). Instead of gathering all input shards first, one shard at a time is sent in a peer-to-peer fashion amongst a pair of GPUs while overlapping the computation of shard received in previous step, thus attaining compute-communication overlap.
+Such overlap of computation and communication is realized on modern GPUs via executing two concurrent GPU kernels, one for computation and the other for communication. Such concurrency, as expected, causes interference between the two as depicted in Figure 3(d) across different GPU resources (e.g., cores, caches, HBM, etc.). Prior works [1, 42, 61, 62], offload communication to existing DMA engines on GPU to lower a substantial portion of this interference. That is, by not using GPU cores to orchestrate communication, compute interference is completely eliminated and a portion of cache interference is eliminated as well. In this work we also harness such DMA offloads.
+III FiCCO: Motivation
+Fig. 4: Shared-based overlap versus FiCCO in action.
+III-A Case for Finer-grain Overlap
+While shard-based overlap as employed by prior works is indeed promising, we observe that it suffers from key limitations. To this end, we make a case in this work for finer-grain compute-communication overlap which we term FiCCO, wherein communication is decomposed at one-level deeper granularity (i.e., transfer sizes one-eighth that of shard-based overlap in an eight GPU system) which allows overcoming of limitations with shard-based overlap (discussed in more detail below). While shard-based techniques execute compute and communicate at shard granularity, we propose to communicate at one-level deeper granularity (additional sharding by number of GPUs) while keeping the computation granularity configurable and tunable (either match or higher granularity than shard-based techniques).
+III-B FiCCO: Steady State
+Higher degree of decomposition with FiCCO unlocks all-to-all communication pattern in steady state as opposed to peer-to-peer communication pattern in shard-based overlap as depicted at a high-level in Figure 4 ((b) versus (c)). As also depicted, since computation now happens over finer-grain communication received from multiple peer GPUs, depending on the choice of computation granularity (as will be expanded in Section V), this induces some additional actions in steady state such as gathering of finer-grain communication buffers (Gather) and potentially scattering of finer-grain outputs in final output space (Scatter). We further discuss in Section V how this unlocks a rich design space of FiCCO schedules.
+III-C FiCCO: Benefits
+Fig. 5: Benefits of Finer-grain overlap.
+We depict in Figure 5 the benefits of FiCCO in comparison to shard-based overlap. First, FiCCO broadens compute and communication overlap for data-dependent scenarios for wider topologies. As discussed above, shard-based overlap deploys peer-to-peer communication which is suitable for switch-based GPU topologies [49] which allow flexible bandwidth allocation between GPUs. That said, state-of-the-art GPUs such as AMD Instinct™ MI300X employ direct connection based topologies. In such cases, peer-to-peer communication can leave network links unused causing performance degradation – up to 3.9×\times slowdown compared to serial execution, as discussed further in Section VI-A. In contrast, FiCCO, by decomposing communication one-level deeper (additional sharding by number of GPUs) unlocks all-to-all communication pattern which can keep direct connection based topologies well utilized. Second, finer-grain outputs as enabled by FiCCO stand to enable lower granularity even in subsequent allowing superior utilization of dataflow-like pipeline. Finally, as also depicted in Figure 5, finer-granularity can also allow better hiding of communication asymmetry that can happen with MoE models wherein communication between pair of GPUs can differ based on tokens to be communicated between them.
+IV Data-dependent Compute/Communication Overlap: Characterization of Inefficiencies
+As both shard-based or fine-grain techniques execute smaller compute/communication operations as compared to baseline serial execution (Figure 3), they lead to various forms of operation execution inefficiencies, which are highly dependent on the nature of operators being overlapped. That is, the combined execution time of decomposed operations can be higher than the execution time of the baseline (larger) operation. Careful understanding and characterization of these inefficiencies is necessary in order to effectively manage them. To this end, we provide the same in this section.
+IV-A Overview of Inefficiency Losses
+Fig. 6: Inefficiencies with operator decomposition and overlap.
+We depict pictorially in Figure 6 the key inefficiency losses that can incur due to operation decomposition and overlap. Note that the inefficiency losses we discuss apply to both shard-based overlap and our proposed FiCCO overlap. In the characterization sections (Section IV-C, IV-D) we explicitly separate out the empirical differences between the two.
+Ideal Execution: To better set the context to express inefficiency losses, we first depict ideal execution in Figure 6. In such an execution, decomposing and overlapping of ML operations scales the execution time commensurate to the decomposition degree. This leads to what we refer in this work as ideal speedups for computation/communication overlap.
+Decomposition Inefficiency Loss (DIL): Realistically, decomposing operations into smaller operations, as is done by both shard-based and our proposed FiCCO techniques, however, leads to slower execution time for individual smaller operations than predicted by ideal execution above (Figure 6). This is so as smaller inputs/outputs can be less capable of keeping GPU compute units, load-store pipes fully occupied, can lead to poor cache reuse with smaller matrix tiles for GEMMs, and more [39] [50]. We term this as decomposition inefficiency caused loss (DIL henceforth).
+Contention Inefficiency Loss (CIL): Additionally, while baseline executes each operation (computation, communication) in isolation on GPU, both shard-based and FiCCO techniques overlap execution of these operations which can cause contention in both compute/memory sub-systems. More specifically, as we depicted in Figure 3 (d), such overlap leads to the dividing of GPU compute cores between two concurrent GPU kernels (computation, communication), causing what we term as compute interference as each kernel receives less compute cores than it would in isolation. The same phenomenon plays out over caches, network on-chip and HBM. While offloading communication to DMA engines [1, 42] can eliminate compute interference and some portion of cache interference, memory interference still remains. We term this contention related operation execution slowdown as contention inefficiency caused loss (CIL henceforth).
+Other Inefficiency Losses: We observe in this work that DIL and CIL are the primary inefficiency losses and focus on them. That said, other inefficiency losses exist and we briefly mention them here and omit detailed characterization graphs due to limited space. ML models repeatedly execute the same operation over multiple identical layers across multiple GPUs. We observe differences between execution of the same operation within a same GPU and across GPUs. However, we find that this variation is within 6%, so we omit it. Finally, CPU launch of GPU kernels, which increase with both shard-based and our proposed FiCCO techniques can add launch overheads. These overheads can matter when operation sizes are particularly small. Herein we observe that graph-based launch techniques can keep these overheads in check [8].
+IV-B Methodology
+TABLE I: GEMMs occurring in real world scenarios.
+| Name
+| Parallelism
+| Model
+| GEMM (M,N,K)
+| g1
+| SP+TP
+| llama-3-405b
+| (16384,16384,131072)
+| g2
+| SP+TP
+| llama-3-405b
+| (131072,16384,16384)
+| g3
+| SP+TP
+| llama-3-405b
+| (53248,16384,131072)
+| g4
+| SP+TP
+| llama-3-405b
+| (131072,53248,16384)
+| g5
+| SP+TP
+| llama-2-70b
+| (8192,8192,262144)
+| g6
+| SP+TP
+| llama-2-70b
+| (262144,8192,8192)
+| g7
+| SP+TP
+| llama-2-70b
+| (28672,8192,262144)
+| g8
+| SP+TP
+| llama-2-70b
+| (262144,28672,8192)
+| g9
+| SP+TP
+| llama-3-405b
+| (196608,18432,16384)
+| g10
+| SP+TP
+| llama-3-405b
+| (196608,106496,16384)
+| g11
+| SP+TP
+| llama-2-70b
+| (1048576,10240,8192)
+| g12
+| SP+TP
+| llama-2-70b
+| (1048576,57344,8192)
+| g13
+| EP
+| DeepSeek
+| (1607680,57344,8192)
+| g14
+| EP
+| Mixtral
+| (147456,28672,4096)
+| g15
+| EP
+| Mixtral
+| (327680,28672,4096)
+| g16
+| EP
+| Mixtral
+| (229376,28672,4096)
+IV-B1 System and Execution Setup
+Our setup comprises of AMD MI300X Infinity Platform comprised of 8x AMD Instinct™ MI300X GPUs [3] with a fully connected topology using AMD Infinity Fabric™ bi-directional links, each link with a uni-directional bandwidth of 64GB/s. Our setup is based off PyTorch [40] as it is the most common framework for model training and inference. We focus on overlap of key ML operations: GEMM and communication, ML collectives kernels such as all-gather and all-to-all. For GEMMs, we harness AMD ROCm™ hipblaslt [9] library of high-performance GEMM kernels. For communication, we either harness AMD ROCm Communication Collectives Library (RCCL) [5], a standard library of collective communication routines for GPUs or launch memory copies (hipMemcpyDtoDAsync [4]) to offload communication to GPU DMA engines. We use multiple GPU streams [7] that allow concurrent execution of GPU kernels (GEMM, RCCL) or concurrent execution of kernels and memory copies on GPUs. We harness symmetric memory [56] for input/output buffers to both avoid intermediate buffer copies and allow direct access between GPU to peer GPU memory. Finally, we run a total of 15 executions, where the first 10 are warm ups and the next 5 are actually measured, averaged and, reported.
+IV-B2 Data-dependent Overlap Scenarios Under Consideration
+We study data-dependent compute-communication scenarios from real-world ML deployments in this work [15, 52, 37, 51, 20]. We depict the list in Table I. More specifically, we study tensor-sequence parallel scenarios wherein, model weights are sharded and activations are all-gathered [31]. We also study scenarios for expert-parallelism [19, 29], wherein input tokens are communicated in an all-to-all fashion before executing the expert layers.
+Finally, as we discussed in Section II-A, there exist other data-dependent compute/communication overlap scenarios. We omit some of them that require communication with associated arithmetic operations as GPU DMA engines do not support math today (e.g., tensor parallelism with reduce-scatter). With future such support, we believe our conclusions/analysis will apply in those scenarios as well.
+Fig. 7: Decomposition inefficiency loss (DIL) for GEMM with row (M) or column (K) sharding (8-way and 64-way).
+Fig. 8: Contention inefficiency loss (CIL) for GEMM (left) and all-gather communication (right). CIL for GEMM is reported in comparison to both RCCL and DMA-based all-gather. CIL for all-gather is in comparison to 8-way M-sharded GEMM.
+IV-C Compute and Communication DIL
+IV-C1 GEMM DIL
+To evaluate GEMM DIL, we compare the isolated execution of baseline GEMM execution to execution of eight 8-way sharded and sixty-four 64-way sharded smaller GEMMs. As vanilla GEMM is comprised of M rows, K column/inner reduction dimension and N columns, sharding can be done in either row dimension (M) or column dimension (K). We exercise both. Additionally, note that column-sharding necessitates additive GEMM kernels (that is, C += A * B). Finally, note that, 8-way sharding is employed in both shard-overlap and FiCCO, while 64-way sharding can be employed optionally in FiCCO. That is, FiCCO shards communication one-level deeper than shard-based techniques but only optionally shards computation (Section V).
+Observations: We depict DIL for GEMMs in Figure 7. First, as expected, 64-way sharding leads to higher DIL (slowdown) as compared to 8-way sharding for both row and column sharding. Second, depending on relative magnitude of GEMM rows (M) and inner-dimension (K), either row-sharding causes higher DIL (M<K) or column-sharding (M>K). That is, for g3, g1, g7, g5, DIL for row-sharding is higher than col-sharding (as depicted with data labels) and vice-versa for rest of GEMMs. Additionally, DIL generally increases as static op-to-byte (OTB) for GEMM (arithmetic intensity, calculated using resultant GEMM dimensions, derived from MNK for ops and bytes) decreases. That is, lower the OTB ratio, more the sensitivity to DIL. Finally, as static GEMM parameters (OTB) dictate DIL, we note this can aid in design of heuristics for picking optimal schedules (Section V-C).
+IV-C2 Communication DIL
+Fig. 9: Decomposition inefficiency loss for DMA all-gather.
+With regards to communication DIL, as individual transfer size (between a pair of GPUs) in shard-overlap is the same as baseline serial execution, shard-overlap does not experience DIL. As FiCCO communicates at finer-granularity, we scale down collective size 8-way for eight GPU system and study resultant slowdown.
+Observations: We depict DIL for communication all-gather in Figure 9. We observe that communication DIL for FiCCO has a geomean of about 10% and positively correlates with communication size as expected. That is, as size increases, there is increased resiliency to DIL as communication gets increasingly bandwidth-bound.
+IV-D Compute and Communication CIL
+IV-D1 GEMM CIL
+To evaluate GEMM CIL, we execute 8-way M-sharded GEMM in concurrence with RCCL [5] all-gather or DMA-based all-gather and report slowdowns as compared to 8-way M-sharded GEMM. In this case as DIL is already baked into GEMM execution, slowdown observed is purely attributed to contention between GEMM and communication.
+Observations: We depict CIL for GEMM in Figure 8 (left). We first observe that, DMA-based communication causes far lower CIL than traditional GPU core-driven communication (RCCL) in all cases. This is expected as DMAs eliminate compute interference and reduce memory interference. While clean correlations as in DIL are not as evident for CIL, we observe that CIL generally increases as static memory traffic (MT) for GEMM increases ( calculated as MK + NK + MN for a MNK GEMM). This is so as memory sub-system interference increases with larger GEMM memory traffic. We also evaluate the CIL for shard-based overlap (omitted for space reasons) and observe a geomean CIL of 1.07×\times as opposed to CIL geomean of 1.11×\times with FiCCO.
+IV-D2 Communication CIL
+For communication CIL, we use the same setup as above but report communication slowdowns.
+Observations: Communication CIL, depicted in in Figure 8 (right), similarly shows sensitivity to GEMM MT and we observe geomean CIL of 1.12×\times. In contrast, with larger more efficient communication, shard-based overlap experiences geomean CIL of 1.03×\times (not depicted for space reasons).
+Fig. 10: Proportion of DIL versus CIL for GEMMs and all-gather.
+IV-E Case for Bespoke FiCCO Schedules
+We present in Figure 10 how DIL and CIL affect scenarios under consideration in a proportional manner for GEMMs (8-way in (a), 64-way sharding in (b)) and all-gather in (c). For GEMMs, we first observe that as the combination of OTB and MT increases, GEMMs become more susceptible to CIL (left to right in the figure). This is expected based on trends we discussed above that DIL negatively correlates with OTB and CIL positively correlates with MT. This effect however, is less prominent for 64-way sharding as the DIL is particularly more prominent there (Section IV-C1). Communication DIL/CIL proportioning shows similar trend in terms of GEMM MT. Overall, because different scenarios exhibit different inefficiency signatures, using FiCCO schedules cognizant of these losses - guided by heuristics for selecting the appropriate schedule - stand to deliver better performance.
+(a)
+(b)
+Fig. 11: (a) FiCCO design space resulting in eight possible schedules. (b) FiCCO schedules under consideration.
+V FiCCO: Design Space Exploration & Heuristics
+We discuss in this section both the design space unlocked via FiCCO and schedules we study in this work.
+V-A FiCCO Design Space Dimensions
+Recall that, as discussed in Section III, in this work we employ finer-grain compute-communication overlap, wherein communication is decomposed at one-level deeper granularity (i.e., transfer sizes one-eighth that of shard-based overlap in an eight GPU system). That is, while shard-based techniques compute and communicate at shard granularity, we propose to communicate a one-level deeper granularity (additional sharding by number of GPUs) while keeping the computation granularity configurable and tunable (either match or higher granularity than shard-based techniques).
+Consequently, the design space dimensions possible with additional communication sharding in FiCCO are depicted in Figure 11(a). Specifically, for communication, resultant buffers can be 1-dimensional (1D) with sharding in row (M) dimension or 2 dimensional (2D) with sharding in column (K) dimension allowing two choices in this dimension. Further, for computation, FiCCO unlocks four choices. First, in each overlap step, as GPUs receive buffers from all peer GPUs, either a single/fused GEMM kernel using all the buffers can be executed (fused) or individual kernels allowing flexible scheduling (unfused) can be executed. Second, at the start of the execution (first step), in order to hide exposed communication, each GPU can choose to start executing on its local shard without waiting for any data from peer GPUs leading to heterogeneous subsequent steps (hetero) or combine remote and local buffers to ensure all steps execute the exact same GEMM (uniform). We discuss next with concrete FiCCO schedules how each of these choices has interesting tradeoffs in terms of inefficiency loss signatures.
+(a)
+(b)
+Fig. 12: (a) FiCCO heuristics – GEMM op-to-byte/OTB, GEMM memory traffic/MT). (b) FiCCO schedules performance.
+V-B FiCCO Design Space Schedules
+We depict four FiCCO schedules we study in this work in Figure 11(b) in terms of the actions that occur in steady state for each of the schedule. We name each schedule by first, computation uniformity (uniform, hetero), then, computation granularity (fused, unfused), and finally communication shape (1D, 2D). Also, recall from Section III-B that sharding communication one-level deeper and depending on compute dimension choices, FiCCO can require gathering of finer-grain communication buffers (Gather) and potentially scattering of finer-grain outputs in final output space (Scatter) which we also depict. Finally, we also assign an inefficiency loss signature in terms of DIL and CIL based on resultant GEMM size/shape and concurrency degree exercised by that schedule.
+Decoding the provided schedules in a comparative fashion, we observe that all schedules communicate the same effective buffer size and that uniform-fused-2D communicates 2D buffers. Next, to ensure uniformity in GEMM sizes, all uniform schedules incur gather of local and remote received buffers. Next, some schedules either invoke single fused GEMM kernel or some invoke multiple GEMM kernels (unfused). Finally, some schedules scatter output in final output space as they compute on non-contiguous rows in input buffer. We assign DIL degree to schedules based largely on resultant GEMM size for it dictates the GEMM OTB and hence DIL (Section IV-E). Also, we assign CIL degree to a schedule based on concurrency degree it manifests (e.g., uniform-fused-1D can execute communication, gather, compute, and scatter at same time), stressing memory traffic which dictates CIL (Section IV-E).
+While with our proposed design space (Section V-A) a total of eight schedules are possible, we study four of these. This is because we observe that the inefficiency loss signatures of these missing schedules are strictly worse than the ones we study. As an example, with 2D schedules (M<K), where row-sharding is unfruitful, we cannot create hetero or unfused schedules which shard in row-dimension.
+V-C FiCCO Heuristics
+As FiCCO leads to four distinct schedules, heuristics that will aide framework and runtimes to pick bespoke schedules can help. We present our design for this heuristic in Figure 12(a). Specifically, we first observe that relative magnitude of GEMM rows (M) and column dimension (K) can provide a clear guidance on choice of communication shape to pick: 1D if M>K or 2D otherwise in order to minimize resultant DIL (Section IV-C1). For latter, there is a single FiCCO schedule available (uniform-fused-2D). For the former, first recall that each FiCCO schedule has an unique and inherent inefficiency loss signature (DIL-CIL degree) as depicted in Figure 12(a). As such, we match each schedule with operations least sensitive to their inherent inefficiencies. As an example, since uniform-fused-1D inherently manifests low DIL and high CIL, we pick this schedule for scenarios with low combination of GEMM OTB and MT for DIL negative correlates with OTB and CIL positively correlates with MT (Section IV-E). We similarly match hetero-unfused-1D with high combination of OTB and MT and assign hetero-fused-1D schedule otherwise.
+To create demarcation between such resultant combined OTB and MT tranches, we rely on machine-level OTB and MT characteristics. That is, we term combined OTB and MT for underlying GPU in terms of its peak compute FLOPs (op-to-byte ×\times memory bandwidth = FLOPs) and assign uniform-fused-1D for scenarios with combined OTB and MT less than machine-level combined OTB and MT and assign hetero-unfused-1D for combined OTB and MT higher than 5×\times machine-level combined OTB and MT. We evaluate this heuristic both for scenarios under consideration and for synthetic scenarios and report efficacy in Section VI-C.
+VI Evaluation
+VI-A Shard-based Overlap: Limitations
+We first start with motivating FiCCO by demonstrating potential for computation-communication overlap (ideal) and limitations of current shard-overlap based techniques in Figure 13. To deduce ideal performance we assume that operator decomposition scales commensurate to decomposition degree with no slowdowns either due to decomposition or contention. We implement shard-overlap along the lines of open-sourced PyTorch Async Tensor Parallelism [24] technique.
+Fig. 13: Deficiencies of shard-based overlap.
+For ideal, we observe a bell curve in relation to relative GEMM/communication time (along x-axis) as expected. That is, the more balanced GEMM and communication times are the higher the benefit of perfectly overlapping them. For shard-based overlap however, with peer-to-peer communication which fails to utilize available network links in AMD Instinct™ MI300X (we observe 7×\times communication slowdown), we observe negative correlation between speedup and GEMM/communication time ratio. This is so as going from left-to-right longer GEMM executions hide communication inefficiencies in shard-overlap. Regardless, shard-overlap does not attain speedups.
+VI-B FiCCO Schedules Comparison
+We depict in Figure 12(b) the speedups attained by various FiCCO schedules we studied and overlay our heuristics on the graph as well. First, we note that for 2D schedule, as 2D memory copies with DMAs are not supported today, we emulate these with 1D copy of the same size. We observe in the figure that FiCCO, unlike shard-based overlap, attains higher speedups by realizing all-to-all communication and keeping network better utilized. With FiCCO 1D schedules we attain as high as 1.6×\times speedup while with emulated 2D schedules we attain as high as 1.7×\times speedup.
+VI-C FiCCO Heuristic Evaluation
+Our proposed heuristic in Figure 12(a) predicts the right schedule for all scenarios we study in this work. That said, to further test the efficacy of this heuristic we generate sixteen additional synthetic scenarios with wide ranging OTB and MT combinations. Across these scenarios, our proposed heuristic predicts the right schedule for 81% scenarios further underscoring its efficacy. For the scenarios where we mispredict, our heuristic proposed schedule loses about 14% of speedup.
+VI-D FiCCO Comparison To Other Overlap Techniques
+Fig. 14: Comparing FiCCO to other techniques.
+Figure 12(b) depicts geomean speedups for all studied scenarios for shard-overlap, measured FiCCO performance with 1D schedules and FiCCO with emulated 2D schedules. We also implement FiCCO with GPU cores-based RCCL communication to deduce FiCCO-rccl. Finally, we tried to compare FiCCO to Triton Distributed [61] but were unable to do so due to out-of-memory errors in Triton-Distributed for our GEMMs.
+We observe here that FiCCO delivers decent speedups in comparison to other techniques. We observe that with GPU cores based communication as in FiCCO-rccl, in contrast to DMA-based as in FiCCO, GEMMs and communication suffer higher slowdown due to interference which DMA eliminates. That said, even FiCCO attains about 46-52% of ideal speedups. This is primarily due to DIL-CIL overheads, and as such, adjusting for them FiCCO attains 52-76% of ideal speedups. The residual we observe can be attributed to operator variation inefficiencies we observe and we leave exploring techniques [32] to tackle this as part of future work.
+VII Related Works
+There has been significant research to overlap independent computation and communication [16, 17, 21, 27, 44, 43], but these solutions do not work in dependent computation-communication. CoCoNet[28], Google-Decomposition [55], Centauri [11], Flux [10], Comet [59], Domino[54], Concerto [14], FlashOverlap [23] decompose the operators, and schedule the overlap such that the dependency is satisfied. However, these solutions do not use DMAs, and therefore incur contention between communication [25] and computation kernels for the compute resources. We use DMAs for communication, thereby reducing contention. In addition, several of the solutions require writing a customized GEMM kernel to suit their implementation, and do not use the existing highly optimized GEMM kernels[6, 9]. We make no changes to the existing GEMM kernels to take advantage of their optimizations.
+TileLink [62] and Fused-Operators [45] employ fused kernels of compute and communication operators. However, fused kernels often require user intervention to implement communication primitives and tiling optimizations. Furthermore, Fused-Operators does not use DMA, thereby increasing compute contention. DMA based compute communication solutions include ConCCL [1], PyTorch AsyncTP [24] and Distributed-GEMM [2]. ConCCL works only if compute and communication operators are independent. PyTorch AsyncTP, and Distributed-GEMM employ shard-overlap, they are optimized for switch based P2P topologies but do not work well on full-mesh topologies. We employ finer-grain overlap that enables us to maximally saturate the bandwidth on full-mesh topologies and achieve good performance.
+ACE [47] and T3 [42] propose new hardware modules to handle communication and reduce compute contention. However, they require hardware changes, while we propose a software solution. Finally, based on a thorough characterization of overlap inefficiencies we provide a design space for finer grain overlap and provide heuristics to pick the optimal one, which to the best of our knowledge has not been done before.
+VIII Conclusion
+We make a case in this work for finer-grain compute-communication overlap which we term FiCCO, where we argue for finer-granularity, one-level deeper sharding than the commonly deployed shard-level overlap, to unlock compute/communication overlap for wider set of network topologies, finer-grain dataflow and more. We show that FiCCO opens up a wider design space of execution schedules than possible at shard-level alone and couple this with detailed inefficiency loss characterization to provide heuristics to pick bespoke schedules. Across scenarios from real-world ML deployments, we demonstrate FiCCO delivers up to 1.6×\times speedup.
+References
+[1]
+A. Agrawal, S. Aga, S. Pati, and M. Islam (2025)
+ConCCL: optimizing ML concurrent computation and communication with GPU DMA engines.
+In IEEE International Symposium on Performance Analysis of Systems
+and Software, ISPASS 2025, Ghent, Belgium, May 11-13, 2025,
+pp. 1–11.
+External Links: Link,
+Document
+Cited by: §I,
+§II-B,
+§IV-A,
+§VII.
+[2]
+Ali Hassani, Michael Isaev, Nic McDonald, Jie Ren, Vijay Thakkar, Haicheng Wu, and Humphrey Shi (2024)
+[Distributed GEMM: A novel CUTLASS-based implementation of Tensor Parallelism for NVLink-enabled systems.
+Note: https://blog.shi-labs.com/distributed-gemm-88be6a481e2b
+Cited by: §I,
+§II-B,
+§VII.
+[3]
+AMD (2023)AMD instinct™ mi300x accelerators(Website)
+External Links: Link
+Cited by: §IV-B1.
+[4]
+AMD (2024)
+HIP: C++ Heterogeneous-Compute Interface for Portability.
+Note: https://github.com/ROCm/HIP
+Cited by: §IV-B1.
+[5]
+AMD (2024)
+ROCm Communication Collectives Library (RCCL).
+Note: https://github.com/ROCm/rccl
+Cited by: §IV-B1,
+§IV-D1.
+[6]
+AMD (2024)
+ROCm/rocBLAS: Next generation BLAS implementation for ROCm platform.
+Note: https://github.com/ROCm/rocBLAS
+Cited by: §VII.
+[7]
+AMD (2024)
+ROCm: HIPStream.
+Note: https://rocm.docs.amd.com/projects/HIP/en/latest/reference/hip_runtime_api/modules/stream_management.html
+Cited by: §IV-B1.
+[8]
+AMD (2025)HIP graphs(Website)
+External Links: Link
+Cited by: §IV-A.
+[9]
+AMD (2025)HipBLASLt(Website)
+External Links: Link
+Cited by: §IV-B1,
+§VII.
+[10]
+L. Chang, W. Bao, Q. Hou, C. Jiang, N. Zheng, Y. Zhong, X. Zhang, Z. Song, Z. Jiang, H. Lin, X. Jin, and X. Liu (2024)
+FLUX: fast software-based communication overlap on gpus through kernel fusion.
+CoRR abs/2406.06858.
+External Links: Link,
+Document,
+2406.06858
+Cited by: §VII.
+[11]
+C. Chen, X. Li, Q. Zhu, J. Duan, P. Sun, X. Zhang, and C. Yang (2024)
+Centauri: enabling efficient scheduling for communication-computation overlap in large model training via communication partitioning.
+In Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS ’24),
+New York, NY, USA, pp. 178–191.
+External Links: ISBN 9798400703867,
+Link,
+Document
+Cited by: §VII.
+[12]
+M. Chen, J. Tworek, H. Jun, Q. Yuan, H. P. de Oliveira Pinto, J. Kaplan, H. Edwards, Y. Burda, N. Joseph, G. Brockman, A. Ray, R. Puri, G. Krueger, M. Petrov, H. Khlaaf, G. Sastry, P. Mishkin, B. Chan, S. Gray, N. Ryder, M. Pavlov, A. Power, L. Kaiser, M. Bavarian, C. Winter, P. Tillet, F. P. Such, D. Cummings, M. Plappert, F. Chantzis, E. Barnes, A. Herbert-Voss, W. H. Guss, A. Nichol, A. Paino, N. Tezak, J. Tang, I. Babuschkin, S. Balaji, S. Jain, W. Saunders, C. Hesse, A. N. Carr, J. Leike, J. Achiam, V. Misra, E. Morikawa, A. Radford, M. Knight, M. Brundage, M. Murati, K. Mayer, P. Welinder, B. McGrew, D. Amodei, S. McCandlish, I. Sutskever, and W. Zaremba (2021)
+Evaluating large language models trained on code.
+CoRR abs/2107.03374.
+External Links: Link,
+2107.03374
+Cited by: §II-A.
+[13]
+Z. Chen, S. Wang, T. Xiao, Y. Wang, S. Chen, X. Cai, J. He, and J. Wang (2025)
+Revisiting scaling laws for language models: the role of data quality and training strategies.
+In Proceedings of the 63rd Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers), W. Che, J. Nabende, E. Shutova, and M. T. Pilehvar (Eds.),
+Vienna, Austria, pp. 23881–23899.
+External Links: Link,
+Document,
+ISBN 979-8-89176-251-0
+Cited by: §II-A.
+[14]
+S. Cheng, S. Lin, L. Diao, H. Wu, S. Wang, C. Si, Z. Liu, X. Zhao, J. Du, W. Lin, and Y. You (2025)
+Concerto: automatic communication optimization and scheduling for large-scale deep learning.
+In Proceedings of the 30th ACM International Conference on Architectural
+Support for Programming Languages and Operating Systems, Volume 1,
+ASPLOS 2025, Rotterdam, The Netherlands, 30 March 2025 - 3 April
+2025, L. Eeckhout, G. Smaragdakis, K. Liang, A. Sampson, M. A. Kim, and C. J. Rossbach (Eds.),
+pp. 198–213.
+External Links: Link,
+Document
+Cited by: §VII.
+[15]
+W. Chu, X. Xie, J. Yu, J. Wang, A. Phanishayee, C. Tang, Y. Hao, J. Huang, M. Ozdal, J. Wang, V. Goswami, N. Goyal, A. Kadian, A. Gu, C. Cai, F. Tian, X. Wang, M. Si, P. Balaji, C. Chu, and J. Park (2025)
+Scaling llama 3 training with efficient parallelism strategies.
+In Proceedings of the 52nd Annual International Symposium on Computer Architecture,
+ISCA ’25, New York, NY, USA, pp. 1703–1716.
+External Links: ISBN 9798400712616,
+Link,
+Document
+Cited by: §I,
+§II-A,
+§IV-B2.
+[16]
+A. Danalis, K. Kim, L. Pollock, and M. Swany (2005)
+Transformations to parallel codes for communication-computation overlap.
+In SC ’05: Proceedings of the 2005 ACM/IEEE Conference on Supercomputing,
+Vol. , pp. 58–58.
+External Links: Document
+Cited by: §VII.
+[17]
+A. Danalis, L. Pollock, M. Swany, and J. Cavazos (2009)
+MPI-aware compiler optimizations for improving communication-computation overlap.
+In Proceedings of the 23rd International Conference on Supercomputing,
+ICS ’09, New York, NY, USA, pp. 316–325.
+External Links: ISBN 9781605584980,
+Link,
+Document
+Cited by: §VII.
+[18]
+T. Dao, D. Y. Fu, S. Ermon, A. Rudra, and C. Ré (2022)
+FlashAttention: fast and memory-efficient exact attention with io-awareness.
+In Advances in Neural Information Processing Systems 35: Annual Conference
+on Neural Information Processing Systems 2022, NeurIPS 2022, New Orleans,
+LA, USA, November 28 - December 9, 2022, S. Koyejo, S. Mohamed, A. Agarwal, D. Belgrave, K. Cho, and A. Oh (Eds.),
+External Links: Link
+Cited by: §II-A.
+[19]
+DeepSeek-AI, A. Liu, B. Feng, B. Xue, B. Wang, B. Wu, C. Lu, C. Zhao, C. Deng, C. Zhang, C. Ruan, D. Dai, D. Guo, D. Yang, D. Chen, D. Ji, E. Li, F. Lin, F. Dai, F. Luo, G. Hao, G. Chen, G. Li, H. Zhang, H. Bao, H. Xu, H. Wang, H. Zhang, H. Ding, H. Xin, H. Gao, H. Li, H. Qu, J. L. Cai, J. Liang, J. Guo, J. Ni, J. Li, J. Wang, J. Chen, J. Chen, J. Yuan, J. Qiu, J. Li, J. Song, K. Dong, K. Hu, K. Gao, K. Guan, K. Huang, K. Yu, L. Wang, L. Zhang, L. Xu, L. Xia, L. Zhao, L. Wang, L. Zhang, M. Li, M. Wang, M. Zhang, M. Zhang, M. Tang, M. Li, N. Tian, P. Huang, P. Wang, P. Zhang, Q. Wang, Q. Zhu, Q. Chen, Q. Du, R. J. Chen, R. L. Jin, R. Ge, R. Zhang, R. Pan, R. Wang, R. Xu, R. Zhang, R. Chen, S. S. Li, S. Lu, S. Zhou, S. Chen, S. Wu, S. Ye, S. Ye, S. Ma, S. Wang, S. Zhou, S. Yu, S. Zhou, S. Pan, T. Wang, T. Yun, T. Pei, T. Sun, W. L. Xiao, W. Zeng, W. Zhao, W. An, W. Liu, W. Liang, W. Gao, W. Yu, W. Zhang, X. Q. Li, X. Jin, X. Wang, X. Bi, X. Liu, X. Wang, X. Shen, X. Chen, X. Zhang, X. Chen, X. Nie, X. Sun, X. Wang, X. Cheng, X. Liu, X. Xie, X. Liu, X. Yu, X. Song, X. Shan, X. Zhou, X. Yang, X. Li, X. Su, X. Lin, Y. K. Li, Y. Q. Wang, Y. X. Wei, Y. X. Zhu, Y. Zhang, Y. Xu, Y. Xu, Y. Huang, Y. Li, Y. Zhao, Y. Sun, Y. Li, Y. Wang, Y. Yu, Y. Zheng, Y. Zhang, Y. Shi, Y. Xiong, Y. He, Y. Tang, Y. Piao, Y. Wang, Y. Tan, Y. Ma, Y. Liu, Y. Guo, Y. Wu, Y. Ou, Y. Zhu, Y. Wang, Y. Gong, Y. Zou, Y. He, Y. Zha, Y. Xiong, Y. Ma, Y. Yan, Y. Luo, Y. You, Y. Liu, Y. Zhou, Z. F. Wu, Z. Z. Ren, Z. Ren, Z. Sha, Z. Fu, Z. Xu, Z. Huang, Z. Zhang, Z. Xie, Z. Zhang, Z. Hao, Z. Gou, Z. Ma, Z. Yan, Z. Shao, Z. Xu, Z. Wu, Z. Zhang, Z. Li, Z. Gu, Z. Zhu, Z. Liu, Z. Li, Z. Xie, Z. Song, Z. Gao, and Z. Pan (2025)
+DeepSeek-v3 technical report.
+External Links: 2412.19437,
+Link
+Cited by: §IV-B2.
+[20]
+A. Grattafiori, A. Dubey, A. Jauhri, A. Pandey, A. Kadian, A. Al-Dahle, A. Letman, A. Mathur, A. Schelten, A. Vaughan, A. Yang, A. Fan, A. Goyal, A. Hartshorn, A. Yang, A. Mitra, A. Sravankumar, A. Korenev, A. Hinsvark, A. Rao, A. Zhang, A. Rodriguez, A. Gregerson, A. Spataru, B. Roziere, B. Biron, B. Tang, B. Chern, C. Caucheteux, C. Nayak, C. Bi, C. Marra, C. McConnell, C. Keller, C. Touret, C. Wu, C. Wong, C. C. Ferrer, C. Nikolaidis, D. Allonsius, D. Song, D. Pintz, D. Livshits, D. Wyatt, D. Esiobu, D. Choudhary, D. Mahajan, D. Garcia-Olano, D. Perino, D. Hupkes, E. Lakomkin, E. AlBadawy, E. Lobanova, E. Dinan, E. M. Smith, F. Radenovic, F. Guzmán, F. Zhang, G. Synnaeve, G. Lee, G. L. Anderson, G. Thattai, G. Nail, G. Mialon, G. Pang, G. Cucurell, H. Nguyen, H. Korevaar, H. Xu, H. Touvron, I. Zarov, I. A. Ibarra, I. Kloumann, I. Misra, I. Evtimov, J. Zhang, J. Copet, J. Lee, J. Geffert, J. Vranes, J. Park, J. Mahadeokar, J. Shah, J. van der Linde, J. Billock, J. Hong, J. Lee, J. Fu, J. Chi, J. Huang, J. Liu, J. Wang, J. Yu, J. Bitton, J. Spisak, J. Park, J. Rocca, J. Johnstun, J. Saxe, J. Jia, K. V. Alwala, K. Prasad, K. Upasani, K. Plawiak, K. Li, K. Heafield, K. Stone, K. El-Arini, K. Iyer, K. Malik, K. Chiu, K. Bhalla, K. Lakhotia, L. Rantala-Yeary, L. van der Maaten, L. Chen, L. Tan, L. Jenkins, L. Martin, L. Madaan, L. Malo, L. Blecher, L. Landzaat, L. de Oliveira, M. Muzzi, M. Pasupuleti, M. Singh, M. Paluri, M. Kardas, M. Tsimpoukelli, M. Oldham, M. Rita, M. Pavlova, M. Kambadur, M. Lewis, M. Si, M. K. Singh, M. Hassan, N. Goyal, N. Torabi, N. Bashlykov, N. Bogoychev, N. Chatterji, N. Zhang, O. Duchenne, O. Çelebi, P. Alrassy, P. Zhang, P. Li, P. Vasic, P. Weng, P. Bhargava, P. Dubal, P. Krishnan, P. S. Koura, P. Xu, Q. He, Q. Dong, R. Srinivasan, R. Ganapathy, R. Calderer, R. S. Cabral, R. Stojnic, R. Raileanu, R. Maheswari, R. Girdhar, R. Patel, R. Sauvestre, R. Polidoro, R. Sumbaly, R. Taylor, R. Silva, R. Hou, R. Wang, S. Hosseini, S. Chennabasappa, S. Singh, S. Bell, S. S. Kim, S. Edunov, S. Nie, S. Narang, S. Raparthy, S. Shen, S. Wan, S. Bhosale, S. Zhang, S. Vandenhende, S. Batra, S. Whitman, S. Sootla, S. Collot, S. Gururangan, S. Borodinsky, T. Herman, T. Fowler, T. Sheasha, T. Georgiou, T. Scialom, T. Speckbacher, T. Mihaylov, T. Xiao, U. Karn, V. Goswami, V. Gupta, V. Ramanathan, V. Kerkez, V. Gonguet, V. Do, V. Vogeti, V. Albiero, V. Petrovic, W. Chu, W. Xiong, W. Fu, W. Meers, X. Martinet, X. Wang, X. Wang, X. E. Tan, X. Xia, X. Xie, X. Jia, X. Wang, Y. Goldschlag, Y. Gaur, Y. Babaei, Y. Wen, Y. Song, Y. Zhang, Y. Li, Y. Mao, Z. D. Coudert, Z. Yan, Z. Chen, Z. Papakipos, A. Singh, A. Srivastava, A. Jain, A. Kelsey, A. Shajnfeld, A. Gangidi, A. Victoria, A. Goldstand, A. Menon, A. Sharma, A. Boesenberg, A. Baevski, A. Feinstein, A. Kallet, A. Sangani, A. Teo, A. Yunus, A. Lupu, A. Alvarado, A. Caples, A. Gu, A. Ho, A. Poulton, A. Ryan, A. Ramchandani, A. Dong, A. Franco, A. Goyal, A. Saraf, A. Chowdhury, A. Gabriel, A. Bharambe, A. Eisenman, A. Yazdan, B. James, B. Maurer, B. Leonhardi, B. Huang, B. Loyd, B. D. Paola, B. Paranjape, B. Liu, B. Wu, B. Ni, B. Hancock, B. Wasti, B. Spence, B. Stojkovic, B. Gamido, B. Montalvo, C. Parker, C. Burton, C. Mejia, C. Liu, C. Wang, C. Kim, C. Zhou, C. Hu, C. Chu, C. Cai, C. Tindal, C. Feichtenhofer, C. Gao, D. Civin, D. Beaty, D. Kreymer, D. Li, D. Adkins, D. Xu, D. Testuggine, D. David, D. Parikh, D. Liskovich, D. Foss, D. Wang, D. Le, D. Holland, E. Dowling, E. Jamil, E. Montgomery, E. Presani, E. Hahn, E. Wood, E. Le, E. Brinkman, E. Arcaute, E. Dunbar, E. Smothers, F. Sun, F. Kreuk, F. Tian, F. Kokkinos, F. Ozgenel, F. Caggioni, F. Kanayet, F. Seide, G. M. Florez, G. Schwarz, G. Badeer, G. Swee, G. Halpern, G. Herman, G. Sizov, Guangyi, Zhang, G. Lakshminarayanan, H. Inan, H. Shojanazeri, H. Zou, H. Wang, H. Zha, H. Habeeb, H. Rudolph, H. Suk, H. Aspegren, H. Goldman, H. Zhan, I. Damlaj, I. Molybog, I. Tufanov, I. Leontiadis, I. Veliche, I. Gat, J. Weissman, J. Geboski, J. Kohli, J. Lam, J. Asher, J. Gaya, J. Marcus, J. Tang, J. Chan, J. Zhen, J. Reizenstein, J. Teboul, J. Zhong, J. Jin, J. Yang, J. Cummings, J. Carvill, J. Shepard, J. McPhie, J. Torres, J. Ginsburg, J. Wang, K. Wu, K. H. U, K. Saxena, K. Khandelwal, K. Zand, K. Matosich, K. Veeraraghavan, K. Michelena, K. Li, K. Jagadeesh, K. Huang, K. Chawla, K. Huang, L. Chen, L. Garg, L. A, L. Silva, L. Bell, L. Zhang, L. Guo, L. Yu, L. Moshkovich, L. Wehrstedt, M. Khabsa, M. Avalani, M. Bhatt, M. Mankus, M. Hasson, M. Lennie, M. Reso, M. Groshev, M. Naumov, M. Lathi, M. Keneally, M. Liu, M. L. Seltzer, M. Valko, M. Restrepo, M. Patel, M. Vyatskov, M. Samvelyan, M. Clark, M. Macey, M. Wang, M. J. Hermoso, M. Metanat, M. Rastegari, M. Bansal, N. Santhanam, N. Parks, N. White, N. Bawa, N. Singhal, N. Egebo, N. Usunier, N. Mehta, N. P. Laptev, N. Dong, N. Cheng, O. Chernoguz, O. Hart, O. Salpekar, O. Kalinli, P. Kent, P. Parekh, P. Saab, P. Balaji, P. Rittner, P. Bontrager, P. Roux, P. Dollar, P. Zvyagina, P. Ratanchandani, P. Yuvraj, Q. Liang, R. Alao, R. Rodriguez, R. Ayub, R. Murthy, R. Nayani, R. Mitra, R. Parthasarathy, R. Li, R. Hogan, R. Battey, R. Wang, R. Howes, R. Rinott, S. Mehta, S. Siby, S. J. Bondu, S. Datta, S. Chugh, S. Hunt, S. Dhillon, S. Sidorov, S. Pan, S. Mahajan, S. Verma, S. Yamamoto, S. Ramaswamy, S. Lindsay, S. Lindsay, S. Feng, S. Lin, S. C. Zha, S. Patil, S. Shankar, S. Zhang, S. Zhang, S. Wang, S. Agarwal, S. Sajuyigbe, S. Chintala, S. Max, S. Chen, S. Kehoe, S. Satterfield, S. Govindaprasad, S. Gupta, S. Deng, S. Cho, S. Virk, S. Subramanian, S. Choudhury, S. Goldman, T. Remez, T. Glaser, T. Best, T. Koehler, T. Robinson, T. Li, T. Zhang, T. Matthews, T. Chou, T. Shaked, V. Vontimitta, V. Ajayi, V. Montanez, V. Mohan, V. S. Kumar, V. Mangla, V. Ionescu, V. Poenaru, V. T. Mihailescu, V. Ivanov, W. Li, W. Wang, W. Jiang, W. Bouaziz, W. Constable, X. Tang, X. Wu, X. Wang, X. Wu, X. Gao, Y. Kleinman, Y. Chen, Y. Hu, Y. Jia, Y. Qi, Y. Li, Y. Zhang, Y. Zhang, Y. Adi, Y. Nam, Yu, Wang, Y. Zhao, Y. Hao, Y. Qian, Y. Li, Y. He, Z. Rait, Z. DeVito, Z. Rosnbrick, Z. Wen, Z. Yang, Z. Zhao, and Z. Ma (2024)
+The llama 3 herd of models.
+External Links: 2407.21783,
+Link
+Cited by: §IV-B2.
+[21]
+J. Guo, Q. Yi, J. Meng, J. Zhang, and P. Balaji (2016)
+Compiler-assisted overlapping of communication and computation in mpi applications.
+In 2016 IEEE International Conference on Cluster Computing (CLUSTER),
+Vol. , pp. 60–69.
+External Links: Document
+Cited by: §VII.
+[22]
+B. Hanindhito, B. Patel, and L. K. John (2024)
+Bandwidth characterization of deepspeed on distributed large language model training.
+In IEEE International Symposium on Performance Analysis of Systems
+and Software, ISPASS 2024, Indianapolis, IN, USA, May 5-7, 2024,
+pp. 241–256.
+External Links: Link,
+Document
+Cited by: §II-A.
+[23]
+K. Hong, X. Li, M. Liu, Q. Mao, T. Wu, Z. Huang, L. Chen, Z. Wang, Y. Zhang, Z. Zhu, G. Dai, and Y. Wang (2025)
+Efficient and adaptable overlapping for computation and communication via signaling and reordering.
+External Links: 2504.19519
+Cited by: §VII.
+[24]
+Horace He, Less Wright, Luca Wehrstedt, Tianyu Liu, Wanchao Liang (2024)
+[Distributed w/ TorchTitan] Introducing Async Tensor Parallelism in PyTorch.
+Note: https://discuss.pytorch.org/t/distributed-w-torchtitan-introducing-async-tensor-parallelism-in-pytorch/209487
+Cited by: §I,
+§II-B,
+§VI-A,
+§VII.
+[25]
+Z. Hu, S. Shen, T. Bonato, S. Jeaugey, C. Alexander, E. Spada, J. Dinan, J. Hammond, and T. Hoefler (2025)
+Demystifying nccl: an in-depth analysis of gpu communication protocols and algorithms.
+External Links: 2507.04786,
+Link
+Cited by: §VII.
+[26]
+Y. Huang, Y. Cheng, A. Bapna, O. Firat, D. Chen, M. X. Chen, H. Lee, J. Ngiam, Q. V. Le, Y. Wu, and Z. Chen (2019)
+GPipe: efficient training of giant neural networks using pipeline parallelism.
+In Advances in Neural Information Processing Systems 32: Annual Conference
+on Neural Information Processing Systems 2019, NeurIPS 2019, December
+8-14, 2019, Vancouver, BC, Canada, H. M. Wallach, H. Larochelle, A. Beygelzimer, F. d’Alché-Buc, E. B. Fox, and R. Garnett (Eds.),
+pp. 103–112.
+External Links: Link
+Cited by: §I,
+§II-A.
+[27]
+K. Ishizaki, H. Komatsu, and T. Nakatani (2000)
+A loop transformation algorithm for communication overlapping.
+Int. J. Parallel Program. 28 (2), pp. 135–154.
+External Links: ISSN 0885-7458,
+Link,
+Document
+Cited by: §VII.
+[28]
+A. Jangda, J. Huang, G. Liu, A. H. N. Sabet, S. Maleki, Y. Miao, M. Musuvathi, T. Mytkowicz, and O. Saarikivi (2022)
+Breaking the computation and communication abstraction barrier in distributed machine learning workloads.
+In Proceedings of the 27th ACM International Conference on Architectural Support for Programming Languages and Operating Systems,
+ASPLOS ’22, New York, NY, USA, pp. 402–416.
+External Links: ISBN 9781450392051,
+Link,
+Document
+Cited by: §VII.
+[29]
+A. Q. Jiang, A. Sablayrolles, A. Roux, A. Mensch, B. Savary, C. Bamford, D. S. Chaplot, D. de Las Casas, E. B. Hanna, F. Bressand, G. Lengyel, G. Bour, G. Lample, L. R. Lavaud, L. Saulnier, M. Lachaux, P. Stock, S. Subramanian, S. Yang, S. Antoniak, T. L. Scao, T. Gervet, T. Lavril, T. Wang, T. Lacroix, and W. E. Sayed (2024)
+Mixtral of experts.
+CoRR abs/2401.04088.
+External Links: Link,
+Document,
+2401.04088
+Cited by: §IV-B2.
+[30]
+J. Jiang, F. Wang, J. Shen, S. Kim, and S. Kim (2024)
+A survey on large language models for code generation.
+CoRR abs/2406.00515.
+External Links: Link,
+Document,
+2406.00515
+Cited by: §II-A.
+[31]
+V. A. Korthikanti, J. Casper, S. Lym, L. McAfee, M. Andersch, M. Shoeybi, and B. Catanzaro (2023)
+Reducing activation recomputation in large transformer models.
+In Proceedings of the Sixth Conference on Machine Learning and Systems,
+MLSys 2023, Miami, FL, USA, June 4-8, 2023, D. Song, M. Carbin, and T. Chen (Eds.),
+External Links: Link
+Cited by: §I,
+§II-A,
+§IV-B2.
+[32]
+M. Kurzynski, S. Aga, and D. Wu (2025)
+Lit silicon: a case where thermal imbalance couples concurrent execution in multiple gpus.
+External Links: 2511.09861,
+Link
+Cited by: §VI-D.
+[33]
+D. Lepikhin, H. Lee, Y. Xu, D. Chen, O. Firat, Y. Huang, M. Krikun, N. Shazeer, and Z. Chen (2021)
+GShard: scaling giant models with conditional computation and automatic sharding.
+In 9th International Conference on Learning Representations, ICLR 2021,
+Virtual Event, Austria, May 3-7, 2021,
+External Links: Link
+Cited by: §I.
+[34]
+S. Li, Y. Zhao, R. Varma, O. Salpekar, P. Noordhuis, T. Li, A. Paszke, J. Smith, B. Vaughan, P. Damania, and S. Chintala (2020)
+PyTorch distributed: experiences on accelerating data parallel training.
+Proc. VLDB Endow. 13 (12), pp. 3005–3018.
+External Links: Link,
+Document
+Cited by: §II-A.
+[35]
+H. Liu, M. Zaharia, and P. Abbeel (2023)
+Ring attention with blockwise transformers for near-infinite context.
+CoRR abs/2310.01889.
+External Links: Link,
+Document,
+2310.01889
+Cited by: §I,
+§I.
+[36]
+H. Liu, M. Zaharia, and P. Abbeel (2023)
+Ring attention with blockwise transformers for near-infinite context.
+External Links: 2310.01889,
+Link
+Cited by: §II-A.
+[37]
+MLCommons (2025)
+MLPerf Inference Results v5.0.
+Note: https://github.com/mlcommons/inference_results_v5.0Accessed: 2025-11-16
+Cited by: §IV-B2.
+[38]
+D. Narayanan, M. Shoeybi, J. Casper, P. LeGresley, M. Patwary, V. Korthikanti, D. Vainbrand, P. Kashinkunti, J. Bernauer, B. Catanzaro, A. Phanishayee, and M. Zaharia (2021)
+Efficient large-scale language model training on gpu clusters using megatron-lm.
+In Proceedings of the International Conference for High Performance Computing, Networking, Storage and Analysis,
+SC ’21, New York, NY, USA.
+External Links: ISBN 9781450384421,
+Link,
+Document
+Cited by: §II-A.
+[39]
+M. Osama, D. Merrill, C. Cecka, M. Garland, and J. D. Owens (2023)
+Stream-k: work-centric parallel decomposition for dense matrix-matrix multiplication on the GPU.
+In Proceedings of the 28th ACM SIGPLAN Annual Symposium on Principles
+and Practice of Parallel Programming, PPoPP 2023, Montreal, QC, Canada,
+25 February 2023 - 1 March 2023, M. M. Dehnavi, M. Kulkarni, and S. Krishnamoorthy (Eds.),
+pp. 429–431.
+External Links: Link,
+Document
+Cited by: §IV-A.
+[40]
+A. Paszke, S. Gross, F. Massa, A. Lerer, J. Bradbury, G. Chanan, T. Killeen, Z. Lin, N. Gimelshein, L. Antiga, A. Desmaison, A. Köpf, E. Yang, Z. DeVito, M. Raison, A. Tejani, S. Chilamkurthy, B. Steiner, L. Fang, J. Bai, and S. Chintala (2019)
+PyTorch: an imperative style, high-performance deep learning library.
+External Links: 1912.01703,
+Link
+Cited by: §IV-B1.
+[41]
+S. Pati, S. Aga, M. Islam, N. Jayasena, and M. D. Sinclair (2023)
+Tale of two cs: computation vs. communication scaling for future transformers on future hardware.
+In IEEE International Symposium on Workload Characterization, IISWC
+2023, Ghent, Belgium, October 1-3, 2023,
+pp. 140–153.
+External Links: Link,
+Document
+Cited by: §I,
+§II-A.
+[42]
+S. Pati, S. Aga, M. Islam, N. Jayasena, and M. D. Sinclair (2024)
+T3: transparent tracking & triggering for fine-grained overlap of compute & collectives.
+In Proceedings of the 29th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 2,
+ASPLOS ’24, New York, NY, USA, pp. 1146–1164.
+External Links: ISBN 9798400703850,
+Link,
+Document
+Cited by: §II-B,
+§IV-A,
+§VII.
+[43]
+S. Pellegrini, T. Hoefler, and T. Fahringer (2012)
+Exact dependence analysis for increased communication overlap.
+In Recent Advances in the Message Passing Interface, J. L. Träff, S. Benkner, and J. J. Dongarra (Eds.),
+Berlin, Heidelberg, pp. 89–99.
+External Links: ISBN 978-3-642-33518-1
+Cited by: §VII.
+[44]
+J. A. Pienaar, S. Chakradhar, and A. Raghunathan (2012)
+Automatic generation of software pipelines for heterogeneous parallel systems.
+In Proceedings of the International Conference on High Performance Computing, Networking, Storage and Analysis,
+SC ’12, Washington, DC, USA.
+External Links: ISBN 9781467308045
+Cited by: §VII.
+[45]
+K. Punniyamurthy, K. Hamidouche, and B. M. Beckmann (2024)
+Optimizing distributed ML communication with fused computation-collective operations.
+In Proceedings of the International Conference for High Performance Computing,
+Networking, Storage, and Analysis, SC 2024, Atlanta, GA, USA, November
+17-22, 2024,
+pp. 88.
+External Links: Link,
+Document
+Cited by: §VII.
+[46]
+S. Rajbhandari, C. Li, Z. Yao, M. Zhang, R. Y. Aminabadi, A. A. Awan, J. Rasley, and Y. He (2022)
+DeepSpeed-moe: advancing mixture-of-experts inference and training to power next-generation AI scale.
+In International Conference on Machine Learning, ICML 2022, 17-23 July
+2022, Baltimore, Maryland, USA, K. Chaudhuri, S. Jegelka, L. Song, C. Szepesvári, G. Niu, and S. Sabato (Eds.),
+Proceedings of Machine Learning Research, Vol. 162, pp. 18332–18346.
+External Links: Link
+Cited by: §II-A.
+[47]
+S. Rashidi, M. Denton, S. Sridharan, S. Srinivasan, A. Suresh, J. Nie, and T. Krishna (2021)
+Enabling compute-communication overlap in distributed deep learning training platforms.
+In 48th ACM/IEEE Annual International Symposium on Computer Architecture,
+ISCA 2021, Virtual Event / Valencia, Spain, June 14-18, 2021,
+pp. 540–553.
+External Links: Link,
+Document
+Cited by: §VII.
+[48]
+S. Singh, O. Ruwase, A. A. Awan, S. Rajbhandari, Y. He, and A. Bhatele (2023)
+A hybrid tensor-expert-data parallelism approach to optimize mixture-of-experts training.
+In Proceedings of the 37th International Conference on Supercomputing,
+ICS 2023, Orlando, FL, USA, June 21-23, 2023, K. A. Gallivan, E. Gallopoulos, D. S. Nikolopoulos, and R. Beivide (Eds.),
+pp. 203–214.
+External Links: Link,
+Document
+Cited by: §II-A.
+[49]
+B. Slechta, N. Comly, A. Eassa, J. DeLaere, and S. Raj (2024)NVIDIA nvlink and nvidia nvswitch supercharge large language model inference(Website)
+Note: NVIDIA Technical Blog
+External Links: Link
+Cited by: §III-C.
+[50]
+P. Tillet, H. Kung, and D. D. Cox (2019)
+Triton: an intermediate language and compiler for tiled neural network computations.
+In Proceedings of the 3rd ACM SIGPLAN International Workshop on Machine
+Learning and Programming Languages, MAPL@PLDI 2019, Phoenix, AZ, USA,
+June 22, 2019, T. Mattson, A. Muzahid, and A. Solar-Lezama (Eds.),
+pp. 10–19.
+External Links: Link,
+Document
+Cited by: §IV-A.
+[51]
+H. Touvron, T. Lavril, G. Izacard, X. Martinet, M. Lachaux, T. Lacroix, B. Rozière, N. Goyal, E. Hambro, F. Azhar, A. Rodriguez, A. Joulin, E. Grave, and G. Lample (2023)
+LLaMA: open and efficient foundation language models.
+External Links: 2302.13971,
+Link
+Cited by: §IV-B2.
+[52]
+H. Touvron, L. Martin, K. Stone, P. Albert, A. Almahairi, Y. Babaei, N. Bashlykov, S. Batra, P. Bhargava, S. Bhosale, D. Bikel, L. Blecher, C. C. Ferrer, M. Chen, G. Cucurull, D. Esiobu, J. Fernandes, J. Fu, W. Fu, B. Fuller, C. Gao, V. Goswami, N. Goyal, A. Hartshorn, S. Hosseini, R. Hou, H. Inan, M. Kardas, V. Kerkez, M. Khabsa, I. Kloumann, A. Korenev, P. S. Koura, M. Lachaux, T. Lavril, J. Lee, D. Liskovich, Y. Lu, Y. Mao, X. Martinet, T. Mihaylov, P. Mishra, I. Molybog, Y. Nie, A. Poulton, J. Reizenstein, R. Rungta, K. Saladi, A. Schelten, R. Silva, E. M. Smith, R. Subramanian, X. E. Tan, B. Tang, R. Taylor, A. Williams, J. X. Kuan, P. Xu, Z. Yan, I. Zarov, Y. Zhang, A. Fan, M. Kambadur, S. Narang, A. Rodriguez, R. Stojnic, S. Edunov, and T. Scialom (2023)
+Llama 2: open foundation and fine-tuned chat models.
+External Links: 2307.09288,
+Link
+Cited by: §IV-B2.
+[53]
+P. Vaithilingam, T. Zhang, and E. L. Glassman (2022)
+Expectation vs. experience: evaluating the usability of code generation tools powered by large language models.
+In CHI ’22: CHI Conference on Human Factors in Computing Systems,
+New Orleans, LA, USA, 29 April 2022 - 5 May 2022, Extended Abstracts, S. D. J. Barbosa, C. Lampe, C. Appert, and D. A. Shamma (Eds.),
+pp. 332:1–332:7.
+External Links: Link,
+Document
+Cited by: §II-A.
+[54]
+G. Wang, C. Zhang, Z. Shen, A. Li, and O. Ruwase (2024)
+Domino: eliminating communication in LLM training via generic tensor slicing and overlapping.
+CoRR abs/2409.15241.
+External Links: Link,
+Document,
+2409.15241
+Cited by: §VII.
+[55]
+S. Wang, J. Wei, A. Sabne, A. Davis, B. Ilbeyi, B. Hechtman, D. Chen, K. S. Murthy, M. Maggioni, Q. Zhang, S. Kumar, T. Guo, Y. Xu, and Z. Zhou (2022)
+Overlap communication with dependent computation via decomposition in large deep learning models.
+In Proceedings of the 28th ACM International Conference on Architectural Support for Programming Languages and Operating Systems, Volume 1,
+ASPLOS 2023, New York, NY, USA, pp. 93–106.
+External Links: ISBN 9781450399159,
+Link,
+Document
+Cited by: §VII.
+[56]
+Y. Wang, H. He, and L. Wehrstedt (2025)
+PyTorch symmetricmemory: harnessing nvlink programmability with ease.
+Note: PyTorch Developer Forum
+External Links: Link
+Cited by: §IV-B1.
+[57]
+E. P. Xing, Q. Ho, W. Dai, J. K. Kim, J. Wei, S. Lee, X. Zheng, P. Xie, A. Kumar, and Y. Yu (2015)
+Petuum: A new platform for distributed machine learning on big data.
+IEEE Trans. Big Data 1 (2), pp. 49–67.
+External Links: Link,
+Document
+Cited by: §II-A.
+[58]
+A. Yang, J. Yang, A. Ibrahim, X. Xie, B. Tang, G. Sizov, J. Reizenstein, J. Park, and J. Huang (2024)
+Context parallelism for scalable million-token inference.
+CoRR abs/2411.01783.
+External Links: Link,
+Document,
+2411.01783
+Cited by: §II-A.
+[59]
+S. Zhang, N. Zheng, H. Lin, Z. Jiang, W. Bao, C. Jiang, Q. Hou, W. Cui, S. Zheng, L. Chang, Q. Chen, and X. Liu (2025)
+Comet: fine-grained computation-communication overlapping for mixture-of-experts.
+CoRR abs/2502.19811.
+External Links: Link,
+Document,
+2502.19811
+Cited by: §VII.
+[60]
+Y. Zhao, A. Gu, R. Varma, L. Luo, C. Huang, M. Xu, L. Wright, H. Shojanazeri, M. Ott, S. Shleifer, A. Desmaison, C. Balioglu, P. Damania, B. Nguyen, G. Chauhan, Y. Hao, A. Mathews, and S. Li (2023)
+PyTorch FSDP: experiences on scaling fully sharded data parallel.
+Proc. VLDB Endow. 16 (12), pp. 3848–3860.
+External Links: Link,
+Document
+Cited by: §I,
+§I,
+§II-A.
+[61]
+S. Zheng, W. Bao, Q. Hou, X. Zheng, J. Fang, C. Huang, T. Li, H. Duanmu, R. Chen, R. Xu, Y. Guo, N. Zheng, Z. Jiang, X. Di, D. Wang, J. Ye, H. Lin, L. Chang, L. Lu, Y. Liang, J. Zhai, and X. Liu (2025)
+Triton-distributed: programming overlapping kernels on distributed ai systems with the triton compiler.
+External Links: 2504.19442,
+Link
+Cited by: §II-B,
+§VI-D.
+[62]
+S. Zheng, J. Fang, X. Zheng, Q. Hou, W. Bao, N. Zheng, Z. Jiang, D. Wang, J. Ye, H. Lin, L. Chang, and X. Liu (2025)
+TileLink: generating efficient compute-communication overlapping kernels using tile-centric primitives.
+In Eighth Conference on Machine Learning and Systems,
+External Links: Link
+Cited by: §II-B,
+§VII.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

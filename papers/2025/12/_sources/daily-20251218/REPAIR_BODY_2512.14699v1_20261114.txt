@@ -1,0 +1,774 @@
+MemFlow: Flowing Adaptive Memory for Consistent and Efficient Long Video Narratives
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Works
+3 Method
+3.1 Overall Framework
+3.2 Narrative Adaptive Memory (NAM)
+3.3 Sparse Memory Activation (SMA)
+4 Experiment
+4.1 Implementation Details
+4.2 Comparisons for Multi-prompt Generation
+4.3 Comparisons for Single-prompt Generation
+4.4 Ablation Studies
+5 Conclusion
+References
+License: arXiv.org perpetual non-exclusive license
+arXiv:2512.14699v1 [cs.CV] 16 Dec 2025
+MemFlow: Flowing Adaptive Memory for Consistent and Efficient
+Long Video Narratives
+Sihui Ji
+Xi Chen
+Shuai Yang
+Affiliation: HKU Kling Team, Kuaishou Technology HKUST(GZ)
+https://github.com/KlingTeam/MemFlow
+Xin Tao
+Pengfei Wan
+Hengshuang Zhao
+Abstract
+The core challenge for streaming video generation is maintaining content consistency over long context, which poses high requirement for the memory design.
+Most existing solutions maintain the memory by compressing historical frames with predefined strategies.
+However, different to-generate video chunks should refer to different historical cues, which is hard to satisfy with fixed strategies.
+In this work, we propose MemFlow to address this problem.
+Specifically, before generating the coming chunk, we dynamically update the memory bank by retrieving the most relevant historical frames with the text prompt of this chunk. This design not only accurately sources the context needed to maintain visual consistency, but also ensures semantic coherence even as new events unfold or scenes transition.
+In addition, during generation, we only activate the most relevant tokens in the memory bank for each query in the attention layers, which effectively guarantees the generation efficiency.
+In this way, MemFlow achieves outstanding long-context consistency with negligible computation burden (7.9% speed reduction compared with the memory-free baseline) and keeps the compatibility with any streaming video generation model with KV cache.
+Figure 1:
+Existing streaming interactive text-to-video models such as LongLive [35] often fail to maintain consistency after prompt switching (suffering from redundant subjects or inter-clip inconsistency). MemFlow addresses this by maintaining dynamic memory for long-term consistency, enabling narrative coherence even if new subjects appear or scenario switches.
+††
+†\dagger This work was conducted during the author’s internship at Kling Team, Kuaishou Technology.
+🖂 Corresponding Author.
+1 Introduction
+Video generation has attained remarkable quality [37, 21, 20, 29, 24], making its extension to long durations critical for advancing creative and cinematic applications. While Diffusion Transformer (DiT) models [26] leverage bidirectional attention to capture complex spatiotemporal dependencies, their inherent computational costs and GPU memory limits constrain them to short video generation. Autoregressive (AR) diffusion models [28, 39, 15, 3] offer a promising alternative by decomposing long videos into sequential clips, which alleviates the computation bottleneck through a reduced attention window.
+Interactive video generation has emerged as a crucial application for enabling users to guide narratives with
+streaming prompt inputs. Most existing works conduct chunk-level autoregressive generation, where new video segments are streamingly generated based on previously generated content and newly-provided text prompts. This interactive paradigm with dynamic prompt transitions allows the introduction of new elements and scene switches across extended temporal horizons.
+However, it also poses difficulties in effectively preserving memory for long-range content consistency due to complex inter-clip dependencies.
+First, since different to-generate video chunks should refer to different historical cues, the memory is required to adaptively provide relevant context according to streaming prompts;
+Second, the capacity of stored memory must be highly constrained, a necessity dictated by both the hardware limits of GPU memory and the demands of generation efficiency.
+While the necessity of such adaptive and efficient memory module is evident, many existing approaches have been overly simplistic, failing to fully address the dual challenges outlined above.
+They preserve memory in predefined paradigms, some only employ the first video chunk as memory sink [35], some attempt to store more historical frames through fixed compression schemes [42, 8, 32], some try to bake context implicitly with trainable memory modules [18, 6, 12].
+However, those rigid strategies struggle to dynamically provide historical content corresponding to different prompt inputs, especially for new element emergence or scenario switches in prompt transitions.
+Thus, we innovatively design Narrative Adaptive Memory (NAM), a memory mechanism that adaptively retrieves relevant historical content for interactive streaming video generation.
+Specifically, we introduce a memory bank aggregating historical visual token (KV cache) from streamingly generated chunks. During the sequential generation of each chunk, we first retrieve the context which aligns with the current prompt most, by calculating the attention score between textual token of the prompt and visual token from memory. The context frame with higher score is considered to be semantically relevant with current chunk generation, and will be integrated to update the memory along with a condensed representation of the immediately preceding chunk.
+This design enables the current chunk to utilize historical cues, which have truly relevant content with the new prompt.
+Our NAM is effective in preserving narrative coherence even if new event happens or scenario switches, which is hard to satisfy with fixed memory strategies.
+However, the introduction of memory inevitably brings an extra computation burden, which hinders real-time generation.
+Thus, we propose Sparse Memory Activation (SMA), which strategically activates only the most relevant tokens in attention layers according to the attention scores calculated from query (current chunk) and key (context in memory) by top-kk selection. Subsequent attention is then applied within these selected tokens, which effectively accelerates inference by reducing computation cost while preserving quality.
+In this way, our MemFlow effectively maintains contextual consistency over long durations and adeptly balances the memory–efficiency trade-off. It achieves state-of-the-art quality for interactive video generation with only 7.9% speed reduction compared with memory-free baseline. Our framework sustains 18.7 FPS on a single NVIDIA H100,
+demonstrating a clear advantage in producing narrative-coherent, long-term consistent videos with complex character and scene switching.
+2 Related Works
+Figure 2: Overall Framework of MemFlow, which is designed for interactive long video generation with both long-term consistency and efficiency.
+In autoregressive generation, we conduct memory retrieval, updating, and selection sequentially before finally use it for synthesizing the incoming video chunk (Sec 3.1). Given the current prompt and KV cache memory bank, we first use textual token from the prompt to query the memory for retrieving semantically aligned KV cache. After adding the prototypical KV cache of previous chunk to inject the latest context, the memory is updated for current chunk generation (Sec 3.2). The updated memory is then combined with ”Frame Sink”-the KV cache from the first chunk-for the following Sparse Memory Activation. SMA filters the most relevant context for attention computation, improving the generation efficiency without sacrificing visual quality. (Sec 3.3).
+Long Video Generation.
+Prior efforts to extend video generation to longer durations can be broadly categorized into three approaches. Autoregressive-diffusion hybrid approaches generate long videos by iteratively predicting frames [39, 15, 3, 28, 42, 35].
+Diffusion-Forcing [2] mitigates error propagation by adjusting denoising schedules.
+CausVid [39] distills bidirectional models into efficient few-step causal models, with Self Forcing [15] further addressing the train–test gap. MAGI-1 [28] and SkyReels-V2 [3] successfully scale up this AR-diffusion paradigm.
+Multistage methods [31, 47, 13, 32] decompose a long video into multiple clips to be generated separately. They either first synthesize a sequence of coherent keyframes followed by video infilling for each clip [46, 14, 32], or draft sequential prompts and use a T2V model to synthesize individual segments [45, 23]. A fundamental limitation of these approaches is the isolated nature of clip generation, which often leads to a lack of temporal coherence over long horizons.
+The third category applies efficient architectures to manage computational costs. TTTVideo [6] and LaCT [43] learn context using neural networks with linear attention. TokensGen [25] represents video clips with condensed tokens.
+Mixture of Contexts [1] dynamically selects relevant context for attention computation. These methods often sacrifice visual fidelity for efficiency.
+Memory Mechanisms in Video Generation.
+Effective memory mechanisms are crucial for maintaining consistency in long video generation.
+Action-guided video generation often relies on geometric and spatial dependencies [41, 5, 33]. Worldmem [33] and Context as memory [40] conduct memory retrieval based on Field of View (FOV) overlap between conditioned camera poses. VMem [22] introduces Surfel-Indexed View Memory for efficient retrieval by indexing past views with 3D surface elements. These methods, however, are highly dependent on spatial priors, thus lack generalizability. General video generation primarily maintains memory through context compression [42, 8, 12]. FramePack [42] compresses input frames into a fixed-size context to manage memory and efficiency. FAR [8] and StreamingT2V [11] combine short- and long-term memory via multiscale compression and learnable modules, respectively. These methods often maintain memory without adaptive retrieval, making it challenging to build dynamic connections between relevant context and the currently generated clip.
+3 Method
+MemFlow enhances long-video narrative consistency by incorporating a novel dynamic memory bank into a streaming video generation framework (Sec 3.1).
+To dynamically recall relevant historical context according to current prompt, we first adopt (1) Narrative Adaptive Memory (NAM) mechanism for memory retrieval and updating (Sec 3.2); then (2) Sparse Memory Activation (SMA) is employed for memory selection to address memory-efficiency trade-off (Sec 3.3). The refreshed memory is subsequently utilized by AR-diffusion model to synthesize the current video chunk, after which this process continues to roll out over extended temporal horizon.
+The entire framework is trained end-to-end using a streaming long-tuning strategy, enabling the model to learn how to effectively manage its memory during long-duration rollouts.
+Figure 2 provides a high-level illustration of our framework.
+3.1 Overall Framework
+Baseline. Our work builds upon a hybrid autoregressive-diffusion framework that integrates autoregressive chunk-wise video generation with denoising diffusion [39, 28, 15].
+At each generation iteration, the model produces a chunk of TT frames, conditioned on the nn immediately preceding frames.
+This autoregressive process naturally produces Key-Value (KV) cache from previous iterations, which is leveraged as the foundational structure for our memory bank.
+This design allows us to store historical context efficiently without incurring extra computational overhead.
+In a standard setup, the autoregressive attention mechanism operates over (n+Tn+T) local frames (the last nn preceding frames and current TT generated frames).
+By integrating our memory bank containing BB frames, the attention operation is extended to cover (n+B+Tn+B+T) frames, seamlessly blending short-term dependencies and long-term memory.
+Training Mechanism. We train our memory-augmented AR-diffusion model using a distillation-based approach, specifically adopting the Self-Forcing [15] paradigm.
+Specifically, we adopt Distribution Matching Distillation (DMD) loss [38] that minimizes the gap between the student and teacher generator’s output distribution, to
+distill a pretrained bidirectional model into a few-step causal model.
+To equip the model with long-context capabilities, we employ a streaming long-tuning strategy [35].
+During this phase, the generator samples a short video clip (e.g., 5s) in each round conditioned on previous clips, and the teacher provides reliable supervision on this newly generated short clip via DMD.
+We can repeat this rolling extension for generating long sequences until the video reaches a preset maximum length, with supervision applied throughout the entire rollout.
+Crucially, we integrate our memory mechanism (NAM and SMA) into this tuning process: employing NAM in the
+streaming tuning allows the model to learn how to retrieve relevant history from self-generated frames during training, aligning training with inference and improving long-range consistency; while SMA mitigates the computational overhead introduced by memory, incurring only 7.9% efficiency loss compared to the memory-free baseline.
+3.2 Narrative Adaptive Memory (NAM)
+We first formulate the components of our memory bank in NAM. At each iteration, a new chunk is generated autoregressively, during which it is processed by the DiT to produce key-value (KV) representations {𝑲ml,𝑽ml}l=1L{\{\bm{K}_{m}^{l},\bm{V}_{m}^{l}\}_{l=1}^{L}} at each transformer layer ll, where mm denotes the index of chunk generation iteration.
+At the beginning of next iteration, the memory is updated as {𝑲ml′,𝑽ml′}l=1L{\{\bm{K}_{m}^{l^{\prime}},\bm{V}_{m}^{l^{\prime}}\}_{l=1}^{L}} for subsequent computation.
+Our memory mechanism aims to provide content-aligned context for incoming generation, which necessitates its ability to retrieve history relevant to incoming prompt and incorporate the most recently generated content for updating. To avoid excessive expansion of the memory bank as generation proceeds, we introduce two synergistic techniques: (i) Semantic Retrieval, which retrieve most informative context based on the cross-attention relevance between textual queries and visual keys, and (ii) Redundant Removal, which leverages temporal redundancy to select the KV feature of first latent frame as prototype for the entire local chunk.
+Semantic Retrieval.
+During generation, each transformer layer ll produces key–value representations for the current chunk while attending across the present sequence, the KV cache in local window, and the global memory bank.
+The retrieval criterion is derived from cross-attention scores between the textual tokens as query and visual tokens from KV cache as key,
+which has proven effective in prior works [4, 30, 36] of large vision-language models. In our design, the textual tokens are computed from the prompt of chunk to be generated, thus the visual tokens with higher scores are semantically-aligned with this chunk. By retrieving those KV cache in the memory bank, we expect the model to attend to content-relevant visual features.
+Let 𝑸textl∈ℝd\bm{Q}^{l}_{\text{text}}\in\mathbb{R}^{d} be the textual query of the current text prompt at layer ll . For each of the bb frames stored in the memory bank, represented by its key of KV cache 𝑲m,il∈ℝn×d\bm{K}_{m,i}^{l}\in\mathbb{R}^{n\times d} where i=1,…,bi=1,\dots,b, we compute a semantic relevance score, 𝒮m,il\mathcal{S}_{m,i}^{l}:
+𝒮m,il=Aggregate⁡(Softmax⁡(𝑸textl​(𝑲m,il)⊤d)),\mathcal{S}_{m,i}^{l}=\operatorname{Aggregate}\left(\operatorname{Softmax}\!\left(\frac{\bm{Q}^{l}_{\text{text}}(\bm{K}_{m,i}^{l})^{\top}}{\sqrt{d}}\right)\right),
+(1)
+where the Softmax⁡(⋅)\operatorname{Softmax}(\cdot) computes attention weights, and Aggregate⁡(⋅)\operatorname{Aggregate}(\cdot) is mean pooling here to produce a scalar score 𝒮m,il∈ℝ\mathcal{S}_{m,i}^{l}\in\mathbb{R}. Then we can identify the top-kk most semantically aligned frames to be retained.
+Redundant Removal.
+Following Semantic Retrieval, the immediately preceding chunk is consolidated into a representative prototype before being integrated into the memory. Instead of adopting computationally intensive context-merging techniques [10, 36, 44] that rely on importance weighting, we propose a highly efficient heuristic. We leverage the high temporal redundancy inherent in short video chunks, where visual information exhibits strong similarity across consecutive frames. We posit that a single frame is sufficient to encapsulate the core visual content of the entire chunk. Therefore, we simply select the KV pair of the first frame from the preceding chunk to serve as its compact prototype.
+The updated memory bank {𝑲ml′,𝑽ml′}\{\bm{K}_{m}^{l\prime},\bm{V}_{m}^{l\prime}\} is then formed by concatenating the selected historical frames with the newly consolidated local prototype. The two strategies ensure that the memory is semantically relevant and real-time updated, enabling the model to build long-term and short-term dependencies crucial for narrative coherence.
+3.3 Sparse Memory Activation (SMA)
+Table 1: Quantitative comparison under multi-prompt 60-second setting with representitive long video generation models, where SkyReels-V2 [3], Self Forcing [15] and FramePack [42] are adapted for the task by directly switching prompts. All scores are measured over the whole sequence, except for the CLIP score, which is computed at intervals aligned with the prompt switching.
+Method
+Quality
+Score ↑\uparrow
+Consistency
+Score ↑\uparrow
+Aesthetic
+Score ↑\uparrow
+CLIP Score ↑\uparrow
+0–10 s
+10–20 s
+20–30 s
+30–40 s
+40–50 s
+50–60 s
+SkyReels-V2 [3]
+81.55
+94.72
+56.83
+25.31
+23.40
+22.50
+21.62
+21.67
+20.91
+Self Forcing [15]
+83.94
+95.74
+58.45
+26.24
+24.87
+23.46
+21.92
+22.05
+21.07
+LongLive [35]
+84.28
+96.05
+59.89
+26.63
+25.77
+24.65
+23.99
+24.52
+24.11
+FramePack [15]
+84.40
+96.77
+59.44
+26.51
+22.60
+22.18
+21.53
+21.98
+21.62
+MemFlow
+85.02
+96.60
+61.07
+26.31
+24.70
+23.94
+24.13
+24.90
+24.22
+Directly extending local context window to incorporate a memory bank introduces computational burden, as attention complexity scales with context size. While rigidly compressing the context can improve efficiency, it often compromises memory quality, as critical historical cues may be discarded indiscriminately. To address this memory–efficiency trade-off, we introduce Sparse Memory Activation, a relevance-gated memory selection technique for dynamic memory pruning before attention computation.
+Our approach operates on the principle of selective attention, where query token from the current video chunk attends only to a subset of the most relevant historical frames in memory. Formally, we first partition key (𝑲ml\bm{K}_{m}^{l}) and value (𝑽ml\bm{V}_{m}^{l}) of the memory bank into bb frames. We then compute a compact descriptor for both the query (𝑸visl\bm{Q_{\text{vis}}}^{l}) from current chunk and key of each frame using mean pooling over the token dimension, which is highly sufficient and expressive for generation tasks and has demonstrated by prior works [1].
+This yields a single query descriptor, 𝒒¯vis∈ℝ1×d\bar{\bm{q}}_{\text{vis}}\in\mathbb{R}^{1\times d}, and a set of frame-wise key descriptors, {𝒌¯j}j=1b∈ℝ1×d\{\bar{\bm{k}}_{j}\}_{j=1}^{b}\in\mathbb{R}^{1\times d}, the chunk index mm is omitted here for simplicity.
+The relevance between the current query and frame-wise key in memory is then determined by the inner product of their respective descriptors:
+sj=𝒒¯vis⊤​𝒌¯j,forj=1,…,bs_{j}=\bar{\bm{q}}^{\top}_{\text{vis}}\bar{\bm{k}}_{j},\quad\text{for}\quad j=1,\dots,b
+(2)
+Based on these relevance scores, we identify the set of indices ℐk\mathcal{I}_{k} corresponding to the top-kk most relevant frames:
+ℐk=arg​maxI⊆{1,…,b},|I|=k​∑j∈Isj\mathcal{I}_{k}=\underset{I\subseteq\{1,\dots,b\},|I|=k}{\operatorname{arg\,max}}\sum_{j\in I}s_{j}
+(3)
+This formulation selects the subset of indices II of size kk that maximizes the sum of relevance scores.
+Finally, the attention computation for query 𝑸visl\bm{Q_{\text{vis}}}^{l} is restricted to the key-value pairs belonging to the selected top-kk chunks:
+Attn⁡(𝑸visl,𝑲ml,𝑽ml)≈Attn⁡(𝑸visl,𝑲m,ℐkl,𝑽m,ℐkl)\operatorname{Attn}(\bm{Q_{\text{vis}}}^{l},\bm{K}_{m}^{l},\bm{V}_{m}^{l})\approx\operatorname{Attn}(\bm{Q_{\text{vis}}}^{l},\bm{K}_{m,\mathcal{I}_{k}}^{l},\bm{V}_{m,\mathcal{I}_{k}}^{l})
+(4)
+where 𝑲m,ℐkl\bm{K}_{m,\mathcal{I}_{k}}^{l} and 𝑽m,ℐkl\bm{V}_{m,\mathcal{I}_{k}}^{l} are the concatenated key and value tensors from the chunks indexed by the set ℐk\mathcal{I}_{k}.
+By activating part of the memory bank, SMA reduces computational latency while retaining the most pertinent historical information. This strategy enables the model to selectively recall the right context at the right time, thereby preserving long-range dependencies and narrative coherence. Moreover, by implicitly filtering out less relevant or potentially erroneous information from the history, our approach mitigates error accumulation. This allows MemFlow to achieve both robust memorization and computational efficiency, ensuring the generation of coherent long videos without the degradation of visual quality over time.
+4 Experiment
+Table 2:
+Quantitative comparisons under single-prompt 5-second setting with representative open-source video generation models of similar parameter sizes and resolutions. Our MemFlow performs on par with other models on overall quality and has a clear advantage in semantic score attributed to textual retrieval-based memory. † denotes the scores reproduced by us.
+Model
+#Params
+Resolution
+Throughput
+(FPS) ↑\uparrow
+Evaluation scores ↑\uparrow
+Total
+Quality
+Semantic
+Diffusion models
+LTX-Video [9]
+1.9B
+768×512768{\times}512
+8.98
+80.00
+82.30
+70.79
+Wan2.1 [29]
+1.3B
+832×480832{\times}480
+0.78
+84.26
+85.30
+80.09
+Autoregressive models
+SkyReels-V2 [3]
+1.3B
+960×540960{\times}540
+0.49
+82.67
+84.70
+74.53
+MAGI-1 [28]
+4.5B
+832×480832{\times}480
+0.19
+79.18
+82.04
+67.74
+CausVid [39]
+1.3B
+832×480832{\times}480
+17.0
+81.20
+84.05
+69.80
+NOVA [7]
+0.6B
+768×480768{\times}480
+0.88
+80.12
+80.39
+79.05
+Pyramid Flow [19]
+2B
+640×384640{\times}384
+6.7
+81.72
+84.74
+69.62
+Self Forcing, chunk-wise [15]
+1.3B
+832×480832{\times}480
+17.0
+84.31
+85.07
+81.28
+Self Forcing, frame-wise [15]
+1.3B
+832×480832{\times}480
+8.9
+84.26
+85.25
+80.30
+LongLive [35]
+1.3B
+832×480832{\times}480
+20.3†
+84.87
+86.97
+76.47
+MemFlow
+1.3B
+832×480832{\times}480
+18.7
+85.14
+85.95
+81.90
+Figure 3: Qualitative comparisons under multi-prompt 60-second setting with representative long video generation models, where MemFlow outperforms other alternatives in narrative coherence and subject consistency, without drifting or duplicated characters.
+Figure 4:
+Qualitative analysis of different memory mechanisms under multi-prompt 60-second setting. “w/o Memory” means only attending to the local attention window, “Frame Sink” refers to keeping KV cache from the first chunk as memory, “NAM” adopts the whole memory bank without filtering, and “NAM+SMA” is our full model which compresses memory by relevance-gated selection.
+4.1 Implementation Details
+We build MemFlow on Wan2.1-T2V-1.3B [29], following the training and inference pipeline from LongLive [35], while enabling our memory bank and sparse activation.
+We perform Self Forcing [15] DMD pipeline with streaming long tuning on a 60s sequence by using the switch-prompt dataset from LongLive constructed by Qwen2-72B-Instruct [34]. We conduct streaming long tuning equipped with the memory bank for 3000 steps.
+During training, each iteration continues the model’s own rollout by generating the next 5s video clip until a maximum length of 60s is reached.
+4.2 Comparisons for Multi-prompt Generation
+Since our memory mechanism is designed for interactive long-form videos with multiple prompts, we first compare MemFlow’s abilities with representative long video generation models.
+For fair comparison, we adapt existing methods - including SkyReels-V2 [3], FramePack [42], and Self Forcing [15] - for multi-prompt video generation by switching prompts during the autoregressive synthesis. Note that LongLive [35] inherently supports generating videos with interactive instructions. Following LongLive [35], we customize 100 groups of narrative scripts, with each consisting of 6 successive 10-second prompts for a total of 100 videos lasting for 60 seconds.
+We use metrics from VBench-Long [17] for assessing visual quality of all generated videos, among which the two dimensions of consistency and aesthetic are highlighted for comparison of long-range consistency in subjects, background and visual aesthetics.
+Table 1 shows that MemFlow achieves the best quality score among all methods, verifying its comprehensive competitiveness in perceptual quality. In terms of consistency score, our method outperforms all other models except Framepack [42], with Framepack tending to synthesize videos with reduced inter-frame dynamics, which definitely shows superiority in “consistency”. Thus the result can still demonstrate our superior performance in global consistency with the specially designed memory. Our advantage in aesthetic score also highlights the effectiveness of our method in mitigating error accumulation during long rollouts.
+For text alignment with interactive prompts, videos are segmented according to prompt boundaries for evaluating clip-wise semantic adherence. The CLIP score [27] between each video clip and its corresponding text is calculated at 10-second intervals. The results demonstrate outstanding prompt adherence and narrative coherence, particularly when the video is extrapolated to longer durations, owing to the model’s ability to establish long-term contextual associations. Such superiority is further corroborated by the qualitative results in Figure 3. Our Narrative Adaptive Memory successfully links description in the prompt, “a woman in a casual sweater”, with the exact person in previous frames, thus maintaining the subject consistency.
+While our baseline, LongLive [35], fails to make connections between visual cues and semantic instructions, therefore continuously introduces new characters after prompt switching, exhibiting less temporal coherence and prompt compliance. Other approaches exhibit more severe error accumulation, with subject inconsistency in SkyReels-V2 [3] and color drifting in FramePack.
+Self Forcing [15] also suffers from similar problems with LongLive, showing misalignment between prompt scripts and narrative progression across clips as characters are repeatedly introduced into the ongoing scene. Additionally, We conducted a user study with 20 participants to compare our method against the aforementioned models, and report the result in supplementary material. It includes human preference rates in visual quality, instruction following, and global consistency, further supporting the effectiveness of our approach.
+In terms of speed, MemFlow is more than 38×\times faster than SkyReels-v2 [3], slightly faster than Self Forcing [15], while slightly slower than LongLive [35] due to memory updating and activation.
+4.3 Comparisons for Single-prompt Generation
+Although not specifically trained for single-prompt generation, our model shows superior performance compared to state-of-the-art models for durations of 5s and 30s on VBench [16] official prompt set.
+Short Video Generation.
+We evaluate MemFlow ’s short-video generation and compare it with relevant open-source models of similar scale, including LTX-Video [9], Wan2.1 [29], SkyReels-V2 [3], MAGI-1 [28], CausVid [39], NOVA [7], Pyramid Flow [19], Self Forcing [15], and LongLive [15].
+For 5-second videos, MemFlow achieves strong overall quality with the highest total score, compared with state-of-the-art models as in Table 2.
+By retrieving relevant context from Narrative Adaptive Memory via prompt query, our model surpasses all other models in semantic score.
+Due to computation cost in memory updating and activation, our MemFlow sacrifices inference speed by 8.6% compared with LongLive, but still outperforms other methods with 18.7 FPS for real-time inference. The results also show that our framework does not degrade short-clip generation capability.
+Table 3: Quantitative analysis of different memory mechanisms under multi-prompt 60-second setting. “w/o Memory” means only attending to the local attention window, “Frame Sink” refers to keeping KV cache from the first chunk as memory [35], “NAM” adopts the whole memory bank without filtering, and “NAM+SMA” is our full model which compresses memory by relevance-gated selection.
+Memory
+Mechanism
+Subject
+Consistency ↑\uparrow
+Background
+Consistency ↑\uparrow
+Throughput
+(FPS) ↑\uparrow
+CLIP Score ↑\uparrow
+0–10 s
+10–20 s
+20–30 s
+30–40 s
+40–50 s
+50–60 s
+w/o Memory
+94.41
+95.15
+23.5
+26.74
+25.10
+24.60
+23.61
+24.23
+24.14
+Frame Sink [35]
+97.66
+96.20
+20.3
+26.63
+25.77
+24.65
+23.99
+24.52
+24.11
+NAM+SMA
+98.01
+96.70
+18.7
+26.31
+24.70
+23.94
+24.13
+24.90
+24.22
+NAM
+98.05
+96.57
+17.6
+26.50
+25.30
+24.42
+24.23
+24.96
+24.28
+Long video generation.
+The superiority of our method becomes more pronounced in long-horizon single prompt generation for 30-second videos. We observe consistent improvements across quality and semantic metrics in Table 4, leading to an outstanding overall performance than SkyReels-V2 [3], FramePack [42], Self Forcing [15], and LongLive [35].
+It verifies that our Narrative Adaptive Memory provides more semantic-consistent context for video generation over long duration compared with using local context window only (SkyReels-V2, Self Forcing), context compression (FramePack) or retaining the first chunk as memory (LongLive). Moreover, the retrieval-based memory updating strategy interrupts the error propagation in memorization implicitly-only context with the highest level of semantic adherence is included for attention computation-thus alleviating the degradation of visual quality due to error accumulation over time. MemFlow maintains an advantage in long video generation quality with comparable performance on efficiency.
+Table 4: Quantitative comparisons for single-prompt 30-second setting with representative long video generation models, showing more pronounced superiority than 5-second setting on all metrics with efficiency comparable to state-of-the-art models.
+Model
+Total
+Score ↑\uparrow
+Quality
+Score ↑\uparrow
+Semantic
+Score ↑\uparrow
+Throughput
+(FPS) ↑\uparrow
+SkyReels-V2 [3]
+75.29
+80.77
+53.37
+0.49
+FramePack [42]
+81.95
+83.61
+75.32
+0.92
+Self Forcing [15]
+81.59
+83.82
+72.70
+17.0
+LongLive [35]
+83.52
+85.44
+75.82
+20.3
+MemFlow
+84.51
+85.92
+78.87
+18.7
+Figure 5: Quantitative analysis of different memory capacity under multi-prompt 60-second setting. “w/o Memory” means only attending to the local attention window, “Frame Sink” refers to keeping KV cache from the first chunk as memory [35], “NAM” adopts the whole memory bank including bb latent frames.
+4.4 Ablation Studies
+We perform an ablation study on the core designs of our framework, Narrative Adaptive Memory and Sparse Memory Activation, in a 60-second interactive multi-prompt video generation setting with five prompt switches.
+Memory Mechanism.
+In Table 3, we ablate different memory mechanism by comparing (i) w/o memory: conditioned only on local context window; (ii) Frame Sink: addtionally retain the KV cache from the first chunk; (iii) Narrative Adaptive Memory (NAM): maintain our dynamic memory bank; and (iiii) Narrative Adaptive Memory and Sparse Memory Activation (NAM+SMA): our full model.
+Frame Sink is utilized by LongLive [35], allowing direct comparison with its model. The configuration of w/o memory is also implemented on the baseline of LongLive by removing the sink latent frames. Table 3 highlights the effectiveness of our NAM, which consistently outperforms others in maintaining temporal consistency and semantic coherence. The retrieval-based memory establishes intrinsic dependencies across contexts, enabling stable narrative transitions even under subject insertion or switching. With SMA, inference efficiency improves from 17.6 to 18.7 frames per second with minimal quality degradation. As shown in Figure 4, removing memory causes abrupt scene transitions, while Frame Sink preserves continuity only for initial subjects but collapses on later ones. In contrast, our model captures the relations between existing and emerging subjects, achieving superior semantic alignment on switched prompts, especially as the video extends beyond 30 seconds.
+Memory Capacity.
+In Figure 5, we ablate the impact of our two key components under the 60-second setting: the capacity of origin memory in NAM and activated memory after SMA.
+The left panel analyzes NAM with varying capacities b={3,6,9}b=\{3,6,9\} against two baselines “w/o Memory” and “Frame Sink”.
+The results reveal that a larger memory capacity does not guarantee better performance. Notably, NAM (b=6) consistently underperforms the baseline, while NAM (b=9) exhibits significant performance instability. We attribute this to an imbalance within the attention’s receptive field: as memory capacity bb increases, the proportion of global context from memory significantly outweighs that of the local window. This over-reliance on global context can disrupt short-term narrative flow, leading to the observed fluctuations in CLIP score. Therefore, we select NAM (b=3), a capacity equivalent to half the size of our local context window, as it provides the most stable balance between local and global context and effective enhancement in semantic coherence over baseline.
+5 Conclusion
+In this work, we introduce MemFlow, a memory mechanism for equipping interactive long video generation with long-range consistency without severe efficiency degradation. For maintain long-term memory for narrative
+coherence, we design Narrative Adaptive Memory for dynamic retrieval of semantic-aligned context via textual query. We also introduce Sparse Memory Activation for balancing the memory-efficiency trade-off by relevance-gated memory filtering. Our model achieves 18.7 FPS inference on a single NVIDIA H100 GPU, and supports interactive video generation while maintaining consistency, visual quality and narrative coherence even under complex narrative transitions and character switching.
+References
+[1]
+S. Cai, C. Yang, L. Zhang, Y. Guo, J. Xiao, Z. Yang, Y. Xu, Z. Yang, A. Yuille, L. Guibas, et al. (2025)
+Mixture of contexts for long video generation.
+arXiv preprint arXiv:2508.21058.
+Cited by: §2,
+§3.3.
+[2]
+B. Chen, D. Martí Monsó, Y. Du, M. Simchowitz, R. Tedrake, and V. Sitzmann (2025)
+Diffusion forcing: next-token prediction meets full-sequence diffusion.
+In NeurIPS,
+Cited by: §2.
+[3]
+G. Chen, D. Lin, J. Yang, C. Lin, J. Zhu, M. Fan, H. Zhang, S. Chen, Z. Chen, C. Ma, W. Xiong, W. Wang, N. Pang, K. Kang, Z. Xu, Y. Jin, Y. Liang, Y. Song, P. Zhao, B. Xu, D. Qiu, D. Li, Z. Fei, Y. Li, and Y. Zhou (2025)
+SkyReels-v2: infinite-length film generative model.
+CoRR abs/2504.13074.
+Cited by: §1,
+§2,
+Table 1,
+Table 1,
+Table 1,
+§4.2,
+§4.2,
+§4.3,
+§4.3,
+Table 2,
+Table 4.
+[4]
+L. Chen, H. Zhao, T. Liu, S. Bai, J. Lin, C. Zhou, and B. Chang (2024)
+An image is worth 1/2 tokens after layer 2: plug-and-play inference acceleration for large vision-language models.
+In European Conference on Computer Vision,
+pp. 19–35.
+Cited by: §3.2.
+[5]
+T. Chen, X. Hu, Z. Ding, and C. Jin (2025)
+Learning world models for interactive video generation.
+arXiv preprint arXiv:2505.21996.
+Cited by: §2.
+[6]
+K. Dalal, D. Koceja, J. Xu, Y. Zhao, S. Han, K. C. Cheung, J. Kautz, Y. Choi, Y. Sun, and X. Wang (2025)
+One-minute video generation with test-time training.
+In CVPR,
+pp. 17702–17711.
+Cited by: §1,
+§2.
+[7]
+H. Deng, T. Pan, H. Diao, Z. Luo, Y. Cui, H. Lu, S. Shan, Y. Qi, and X. Wang (2025)
+Autoregressive video generation without vector quantization.
+In ICLR,
+Cited by: §4.3,
+Table 2.
+[8]
+Y. Gu, W. Mao, and M. Z. Shou (2025)
+Long-context autoregressive video modeling with next-frame prediction.
+CoRR abs/2503.19325.
+Cited by: §1,
+§2.
+[9]
+Y. HaCohen, N. Chiprut, B. Brazowski, D. Shalem, D. Moshe, E. Richardson, E. Levin, G. Shiran, N. Zabari, O. Gordon, P. Panet, S. Weissbuch, V. Kulikov, Y. Bitterman, Z. Melumian, and O. Bibi (2025)
+LTX-video: realtime video latent diffusion.
+CoRR abs/2501.00103.
+Cited by: §4.3,
+Table 2.
+[10]
+B. He, H. Li, Y. K. Jang, M. Jia, X. Cao, A. Shah, A. Shrivastava, and S. Lim (2024)
+Ma-lmm: memory-augmented large multimodal model for long-term video understanding.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 13504–13514.
+Cited by: §3.2.
+[11]
+R. Henschel, L. Khachatryan, H. Poghosyan, D. Hayrapetyan, V. Tadevosyan, Z. Wang, S. Navasardyan, and H. Shi (2025)
+Streamingt2v: consistent, dynamic, and extendable long video generation from text.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 2568–2577.
+Cited by: §2.
+[12]
+Y. Hong, B. Liu, M. Wu, Y. Zhai, K. Chang, L. Li, K. Lin, C. Lin, J. Wang, Z. Yang, et al. (2024)
+Slowfast-vgen: slow-fast learning for action-driven long video generation.
+arXiv preprint arXiv:2410.23277.
+Cited by: §1,
+§2.
+[13]
+K. Huang, Y. Huang, X. Wang, Z. Lin, X. Ning, P. Wan, D. Zhang, Y. Wang, and X. Liu (2025)
+FilMaster: bridging cinematic principles and generative ai for automated film generation.
+arXiv preprint arXiv:2506.18899.
+Cited by: §2.
+[14]
+L. Huang, W. Wang, Z. Wu, Y. Shi, H. Dou, C. Liang, Y. Feng, Y. Liu, and J. Zhou (2024)
+In-context lora for diffusion transformers.
+arXiv preprint arXiv:2410.23775.
+Cited by: §2.
+[15]
+X. Huang, Z. Li, G. He, M. Zhou, and E. Shechtman (2025)
+Self forcing: bridging the train-test gap in autoregressive video diffusion.
+CoRR abs/2506.08009.
+Cited by: §1,
+§2,
+§3.1,
+§3.1,
+Table 1,
+Table 1,
+Table 1,
+Table 1,
+§4.1,
+§4.2,
+§4.2,
+§4.3,
+§4.3,
+Table 2,
+Table 2,
+Table 4.
+[16]
+Z. Huang, Y. He, J. Yu, F. Zhang, C. Si, Y. Jiang, Y. Zhang, T. Wu, Q. Jin, N. Chanpaisit, Y. Wang, X. Chen, L. Wang, D. Lin, Y. Qiao, and Z. Liu (2024)
+VBench: comprehensive benchmark suite for video generative models.
+In CVPR,
+Cited by: §4.3.
+[17]
+Z. Huang, F. Zhang, X. Xu, Y. He, J. Yu, Z. Dong, Q. Ma, N. Chanpaisit, C. Si, Y. Jiang, Y. Wang, X. Chen, Y. Chen, L. Wang, D. Lin, Y. Qiao, and Z. Liu (2024)
+VBench++: comprehensive and versatile benchmark suite for video generative models.
+In arXiv,
+Cited by: §4.2.
+[18]
+J. Jiang, W. Li, J. Ren, Y. Qiu, Y. Guo, X. Xu, H. Wu, and W. Zuo (2025)
+Lovic: efficient long video generation with context compression.
+arXiv preprint arXiv:2507.12952.
+Cited by: §1.
+[19]
+Y. Jin, Z. Sun, N. Li, K. Xu, H. Jiang, N. Zhuang, Q. Huang, Y. Song, Y. Mu, and Z. Lin (2025)
+Pyramidal flow matching for efficient video generative modeling.
+In ICLR,
+Cited by: §4.3,
+Table 2.
+[20]
+W. Kong, Q. Tian, Z. Zhang, R. Min, Z. Dai, J. Zhou, J. Xiong, X. Li, B. Wu, J. Zhang, et al. (2024)
+Hunyuanvideo: a systematic framework for large video generative models.
+arXiv:2412.03603.
+Cited by: §1.
+[21]
+Kuaishou (2024)
+Kling video model.
+Note: https://kling.kuaishou.com/en
+Cited by: §1.
+[22]
+R. Li, P. Torr, A. Vedaldi, and T. Jakab (2025)
+VMem: consistent interactive video scene generation with surfel-indexed view memory.
+arXiv preprint arXiv:2506.18903.
+Cited by: §2.
+[23]
+F. Long, Z. Qiu, T. Yao, and T. Mei (2024)
+Videostudio: generating consistent-content and multi-scene videos.
+In European Conference on Computer Vision,
+pp. 468–485.
+Cited by: §2.
+[24]
+OpenAI (2024)
+Sora: Creating video from text.
+Cited by: §1.
+[25]
+W. Ouyang, Z. Xiao, D. Yang, Y. Zhou, S. Yang, L. Yang, J. Si, and X. Pan (2025)
+TokensGen: harnessing condensed tokens for long video generation.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 18197–18206.
+Cited by: §2.
+[26]
+W. Peebles and S. Xie (2023)
+Scalable diffusion models with transformers.
+In ICCV,
+pp. 4172–4182.
+Cited by: §1.
+[27]
+A. Radford, J. W. Kim, C. Hallacy, A. Ramesh, G. Goh, S. Agarwal, G. Sastry, A. Askell, P. Mishkin, J. Clark, G. Krueger, and I. Sutskever (2021)
+Learning transferable visual models from natural language supervision.
+In ICML,
+Vol. 139, pp. 8748–8763.
+Cited by: §4.2.
+[28]
+H. Teng, H. Jia, L. Sun, L. Li, M. Li, M. Tang, S. Han, T. Zhang, W. Q. Zhang, W. Luo, X. Kang, Y. Sun, Y. Cao, Y. Huang, Y. Lin, Y. Fang, Z. Tao, Z. Zhang, Z. Wang, Z. Liu, D. Shi, G. Su, H. Sun, H. Pan, J. Wang, J. Sheng, M. Cui, M. Hu, M. Yan, S. Yin, S. Zhang, T. Liu, X. Yin, X. Yang, X. Song, X. Hu, Y. Zhang, and Y. Li (2025)
+MAGI-1: autoregressive video generation at scale.
+CoRR abs/2505.13211.
+Cited by: §1,
+§2,
+§3.1,
+§4.3,
+Table 2.
+[29]
+T. Wan, A. Wang, B. Ai, B. Wen, C. Mao, C. Xie, D. Chen, F. Yu, H. Zhao, J. Yang, et al. (2025)
+Wan: open and advanced large-scale video generative models.
+arXiv preprint arXiv:2503.20314.
+Cited by: §1,
+§4.1,
+§4.3,
+Table 2.
+[30]
+X. Wang, Q. Si, S. Zhu, J. Wu, L. Cao, and L. Nie (2025)
+Adaretake: adaptive redundancy reduction to perceive longer for video-language understanding.
+In Findings of the Association for Computational Linguistics: ACL 2025,
+pp. 5417–5432.
+Cited by: §3.2.
+[31]
+X. Xiang, Y. Chen, G. Zhang, Z. Wang, Z. Gao, Q. Xiang, G. Shang, J. Liu, H. Huang, Y. Gao, et al. (2025)
+Macro-from-micro planning for high-quality and parallelized autoregressive long video generation.
+arXiv preprint arXiv:2508.03334.
+Cited by: §2.
+[32]
+J. Xiao, C. Yang, L. Zhang, S. Cai, Y. Zhao, Y. Guo, G. Wetzstein, M. Agrawala, A. Yuille, and L. Jiang (2025)
+Captain cinema: towards short movie generation.
+arXiv preprint arXiv:2507.18634.
+Cited by: §1,
+§2.
+[33]
+Z. Xiao, Y. Lan, Y. Zhou, W. Ouyang, S. Yang, Y. Zeng, and X. Pan (2025)
+Worldmem: long-term consistent world simulation with memory.
+arXiv preprint arXiv:2504.12369.
+Cited by: §2.
+[34]
+A. Yang J. Bai et al. (2024)
+Qwen2 technical report.
+arXiv.
+External Links: 2407.10671
+Cited by: §4.1.
+[35]
+S. Yang, W. Huang, R. Chu, Y. Xiao, Y. Zhao, X. Wang, M. Li, E. Xie, Y. Chen, Y. Lu, et al. (2025)
+Longlive: real-time interactive long video generation.
+arXiv preprint arXiv:2509.22622.
+Cited by: Figure 1,
+Figure 1,
+§1,
+§2,
+§3.1,
+Table 1,
+Figure 5,
+Figure 5,
+§4.1,
+§4.2,
+§4.2,
+§4.3,
+§4.4,
+Table 2,
+Table 3,
+Table 3,
+Table 3,
+Table 4.
+[36]
+Y. Yang, Z. Zhao, S. N. Shukla, A. Singh, S. K. Mishra, L. Zhang, and M. Ren (2025)
+Streammem: query-agnostic kv cache memory for streaming video understanding.
+arXiv preprint arXiv:2508.15717.
+Cited by: §3.2,
+§3.2.
+[37]
+Z. Yang, J. Teng, W. Zheng, M. Ding, S. Huang, J. Xu, Y. Yang, W. Hong, X. Zhang, G. Feng, et al. (2024)
+Cogvideox: text-to-video diffusion models with an expert transformer.
+arXiv:2408.06072.
+Cited by: §1.
+[38]
+T. Yin, M. Gharbi, R. Zhang, E. Shechtman, F. Durand, W. T. Freeman, and T. Park (2024)
+One-step diffusion with distribution matching distillation.
+In CVPR,
+pp. 6613–6623.
+Cited by: §3.1.
+[39]
+T. Yin, Q. Zhang, R. Zhang, W. T. Freeman, F. Durand, E. Shechtman, and X. Huang (2025)
+From slow bidirectional to fast autoregressive video diffusion models.
+In CVPR,
+Cited by: §1,
+§2,
+§3.1,
+§4.3,
+Table 2.
+[40]
+J. Yu, J. Bai, Y. Qin, Q. Liu, X. Wang, P. Wan, D. Zhang, and X. Liu (2025)
+Context as memory: scene-consistent interactive long video generation with memory retrieval.
+arXiv preprint arXiv:2506.03141.
+Cited by: §2.
+[41]
+S. Zhai, Z. Ye, J. Liu, W. Xie, J. Hu, Z. Peng, H. Xue, D. Chen, X. Wang, L. Yang, et al. (2025)
+Stargen: a spatiotemporal autoregression framework with video diffusion model for scalable and controllable scene generation.
+In Proceedings of the Computer Vision and Pattern Recognition Conference,
+pp. 26822–26833.
+Cited by: §2.
+[42]
+L. Zhang and M. Agrawala (2025)
+Packing input frame context in next-frame prediction models for video generation.
+CoRR abs/2504.12626.
+Cited by: §1,
+§2,
+§2,
+Table 1,
+Table 1,
+§4.2,
+§4.2,
+§4.3,
+Table 4.
+[43]
+T. Zhang, S. Bi, Y. Hong, K. Zhang, F. Luan, S. Yang, K. Sunkavalli, W. T. Freeman, and H. Tan (2025)
+Test-time training done right.
+In arXiv,
+Cited by: §2.
+[44]
+Y. Zhang, Z. Zhao, Z. Chen, Z. Ding, X. Yang, and Y. Sun (2025)
+Beyond training: dynamic token merging for zero-shot video understanding.
+In Proceedings of the IEEE/CVF International Conference on Computer Vision,
+pp. 22046–22055.
+Cited by: §3.2.
+[45]
+C. Zhao, M. Liu, W. Wang, W. Chen, F. Wang, H. Chen, B. Zhang, and C. Shen (2025)
+MovieDreamer: hierarchical generation for coherent long visual sequences.
+In ICLR,
+Cited by: §2.
+[46]
+Y. Zhou, D. Zhou, M. Cheng, J. Feng, and Q. Hou (2024)
+Storydiffusion: consistent self-attention for long-range image and video generation.
+Advances in Neural Information Processing Systems 37, pp. 110315–110340.
+Cited by: §2.
+[47]
+S. Zhuang, K. Li, X. Chen, Y. Wang, Z. Liu, Y. Qiao, and Y. Wang (2024)
+Vlogger: make your dream a vlog.
+In Proceedings of the IEEE/CVF Conference on Computer Vision and Pattern Recognition,
+pp. 8806–8817.
+Cited by: §2.
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)

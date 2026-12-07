@@ -1,0 +1,2430 @@
+Step-Tagging: Toward controlling the generation of Language Reasoning Models through step monitoring
+Skip to main content
+Report GitHub Issue
+×
+Title:
+Content selection saved. Describe the issue below:
+Description:
+Submit without GitHub
+Submit in GitHub
+Why HTML?
+Report Issue
+Back to Abstract
+Download PDF
+Contents
+Reading mode
+Colour theme
+Abstract
+1 Introduction
+2 Related Work
+3 How to define a reasoning step?
+3.1 What is a reasoning step?
+3.2 Model agnostic reasoning step definition
+4 Step-Tagging module
+5 Experimental Setting
+5.1 Implementation of the Step-Tagger module
+5.2 Step-split settings
+5.3 Early-Stopping constraints
+6 Monitoring LRMs using Step-Tagger
+7 Step-Tagging Early-stopping (ST-ES) criteria
+8 Conclusion
+References
+‣ Step-Tagging: Toward controlling the generation of Language Reasoning Models through step monitoring
+Appendix
+A LLM Usage
+B Limitations and Future Work
+C Related-Work
+C.1 Language Reasoning Models (LRMs)
+C.2 LRMs are Inefficient
+C.3 Comparison to prior work on monitoring LRMs
+C.4 Comparison to prior Early-stopping methods
+C.5 Open-source reasoning path
+D Mathematical reasoning datasets
+E Definition of reasoning steps
+F Algorithms
+F.1 Step-wise Generation
+F.2 Early Stopping algorithm
+G Selecting the minimal number of token kk
+G.1 Ideal Early-Stopping as a proxy for the step-size
+G.2 Semantic properties implied by the parameter kk
+G.3 Influence of the parameter kk on the Step-Tagging Early-Stopping criteria
+G.3.1 ST-ES thresholds δ\delta
+G.3.2 Influence of the parameter kk on the ST-ES performance
+G.4 Summary of takeaways
+H Validation of the ReasonType taxonomy
+H.1 Reason-Type taxonomy for identifying reasoning behaviors
+H.2 Tracking step-types to design interpretable early-stopping criteria
+H.3 Certain Step-Type are better early-stopping criteria
+H.4 Comparison to alternative taxonomy
+H.5 Summary of takeaways
+I Generation and reliability of the ReasonType taxonomy
+I.1 Generation of the Taxonomy
+I.2 Reliability of GPT-4o-mini as an annotator
+I.3 Generalizability of the Taxonomy
+J Analysis of the cost of the ST-ES framework
+J.1 Latency analysis of the Light-weight step-tagger
+J.2 Training-inference cost trade-off
+J.3 Impact of the BERT-Router performance on the ST-ES framework
+K Further validating the Step-Tagging Early-Stopping framework
+K.1 On harder mathematical tasks
+K.2 Beyond Mathematical tasks
+L Why ST-ES yields to smaller gains on QwQ-32B: Evidence of more conservative reasoning
+M Analysis of reasoning step types
+M.1 Prompts
+M.2 Statistics on the reasoning steps count and types
+N Baselines
+O Calibration of the ST-ES criteria
+P LLM-Router: Prompt complexity classification
+Q Step-Tagging performance
+R Ideal-Early-Stopping
+S Performance of the ST-ES criteria
+License: CC BY 4.0
+arXiv:2512.14332v1 [cs.CL] 16 Dec 2025
+Step-Tagging: Toward controlling the generation of Language Reasoning Models through step monitoring
+Yannis Belkhiter
+Affiliation: IBM Research Europe
+Affiliation: Trinity College Dublin
+Seshu Tirupathi
+Affiliation: IBM Research Europe
+Giulio Zizzo
+Affiliation: IBM Research Europe
+John D. Kelleher
+Affiliation: Trinity College Dublin
+Affiliation: ADAPT Research Centre
+Abstract
+The field of Language Reasoning Models (LRMs) has been very active over the past few years with advances in training and inference techniques enabling LRMs to reason longer, and more accurately. However, a growing body of studies show that LRMs are still inefficient, over-generating verification and reflection steps. To address this challenge, we introduce the Step-Tagging framework, a lightweight sentence-classifier enabling real-time annotation of the type of reasoning steps that an LRM is generating. To monitor reasoning behaviors, we introduced ReasonType: a novel taxonomy of reasoning steps. Building on this framework, we demonstrated that online monitoring of the count of specific steps can produce effective interpretable early stopping criteria of LRM inferences. We evaluate the Step-tagging framework on three open-source reasoning models across standard benchmark datasets: MATH500, GSM8K, AIME and non-mathematical tasks (GPQA and MMLU-Pro). We achieve 20 to 50% token reduction while maintaining comparable accuracy to standard generation, with largest gains observed on more computation-heavy tasks. This work offers a novel way to increase control over the generation of LRMs, and a new tool to study behaviors of LRMs.
+1 Introduction
+For the past few years, the field of Language Reasoning Models (LRMs) has experienced significant growth in terms of capabilities. Initiated by the pioneering work on model prompting such as Chain-of-Thought (Wei et al., 2023) and Self-Consistency (Wang et al., 2023), Inference Time Scaling has emerged as a popular field with the goal of making models more accurate at reasoning. At the same time, fundamental work on Reinforcement Learning (RL) and Supervised Fine-Tuning (SFT) as part of Training Time Scaling has led to the release of strong reasoning models.
+m
+However, recent surveys have shown that LRMs need to generate a very large number of tokens—several thousands—in order to generate an accurate answer on challenging questions (Qu et al., 2025; Chen et al., 2025b; Sui et al., 2025a). This behavior makes reasoning models extremely inefficient - scaling in both compute resources and inference time. Although recent works have suggested solutions to this problem, most approaches overlook the possibility of monitoring the reasoning as it is being generated, and using this information to improve the inference such as its efficiency. Indeed, efficient inference-time scaling methods are either static - fixed budgets/black-box, lacking of interpretability - or dynamic, but they do not exploit the semantic content of reasoning steps to guide early stopping.
+To address this challenge, this paper aims to offer a new perspective on the efficiency of LRMs by focusing on online monitoring of models. Our contributions are as follows:
+•
+Formalization of the Reasoning step concept: From the literature, we have observed numerous definitions of reasoning steps. We first present a comprehensive review and formalize a more generalized definition of what constitutes a reasoning step for LRMs. We then propose ReasonType, the first taxonomy of reasoning steps, enabling a structured identification of reasoning behaviors.
+•
+Step-Tagging module: We introduce the Step-Tagging module (see Figure 1), an online lightweight sentence classifier capable of identifying the nature of each step that the LRMs are generating. This novel framework offers a tool to systematically monitor the generation of LRMs.
+•
+Interpretable Early-Stopping Framework: We observed that LRMs often generate the correct answer early in the output sequence. Leveraging the Step-Tagging module, we found that the type of reasoning steps plays a role in determining the early-stopping condition. Based on these observations, we built an interpretable early-stopping framework that dynamically stops token generation based on reasoning steps types and counts, calibrated on both models and problem complexity. Tested on three open-source LRMs across five reasoning datasets, our framework reduced token generation by 20-50% while maintaining a comparable accuracy.
+The paper is organized as follows. We first review research on LRM efficiency. We then propose a definition of a reasoning step and a taxonomy of reasoning step types. Building on this, we present our Step-Tagging module that can segment and label the reasoning steps within the output of an LRM. We also propose an early stopping mechanism, based on frequency constraints defined on reasoning step types. Finally, we present a set of experiments that validate our framework.
+Figure 1: Step-Tagging: a framework for monitoring the generation of LRMs - example on sample 39 from MATH500 test with DS-Qwen14B, using the ReasonType taxonomy - seed 4242
+2 Related Work
+To render models less verbose and more efficient, Train and Test Time Scaling approaches have been explored (Qu et al., 2025; Li et al., 2025; Chen et al., 2025a). Also, recent work has explored monitoring the generation of LRMs. The Related-Work section in the Appendix C complements this section, defining the inefficiency problem of reasoning models and its origins.
+Efficient Reasoning through Training. Using SFT approaches, work such as Xia et al. (2025) explored fine-tuning models on compressed reasoning traces to limit the verbosity of LRM generation. Other papers have suggested various RL algorithms designed to make models more efficient. For instance, Luo et al. (2025a); Team et al. (2025); Yu et al. (2025) showed that including a length component in the reward function leads to more efficient training and inference.
+Efficient Reasoning during Inference. Researchers have also explored Inference Time Scaling technique to increase the efficiency of models (Qu et al., 2025). Model Switch uses a router module to select small or large models for inference depending on the complexity of the problem (Ong et al., 2025). Similarly, System Switch looked at dynamically selecting inference settings based on the problem (Aytes et al., 2025). Length Budgeting aims to reduce the budget allocated to the generation of answers. Works such as Lee et al. (2025); Han et al. (2025); Xu et al. (2025) showed that careful prompt engineering can lead to more efficient generation compared to standard inference. In addition, Pu et al. (2025) demonstrated that calibration experiments can be performed to estimate the optimal number of tokens to solve particular problems. However, these techniques are hardly interpretable since they rely on either prompt engineering or black box techniques.
+Monitoring LRM generation. We observe an emerging theme of research on monitoring LRM generation at a step level. Specifically, Lee & Hockenmaier (2025) proposes a taxonomy of reasoning traces evaluators. However, the authors acknowledged that existing monitoring approaches are not adapted to complex reasoning traces. Similarly, Golovneva et al. (2023) prompts a model to generate step-by-step reasoning, and defines an error-type taxonomy to evaluate reasoning steps. Nevertheless, this method is post-hoc and focuses on measuring the quality of reasoning. On the training side, Zeng et al. (2025) showed that monitoring the generation of LRMs can enhance their performance by balancing both Exploration and Exploitation. But their technique does not monitor the reasoning traces at a step-level. Furthermore, Luo et al. (2025b) decomposes long reasoning traces by prompting an LLM to parse reasoning steps and assigns to each step one high-level class - from a taxonomy of four step-types. However, this approach is applied for training purposes and does not monitor reasoning during inference. As a result, existing works often overlook the question of how to dynamically monitor LRMs reasoning during single inferences (Table 1 in Appendix C).
+Monitoring for dynamic efficient inference. As stated earlier, recent work has explored improving inference efficiency through early-stopping criteria, but existing approaches remain static. These techniques rely on fixed budgets or template constraints defined before inference and therefore do not adapt to the evolving reasoning traces of the model. As a result, they cannot exploit the information contained in the model’s own generated reasoning during inference. Closer to our work, Yang et al. (2025) proposes dynamic early stopping criteria based on the model’s confidence (DEER). Similarly, Wang et al. (2025) suggests an early-stopping criteria on the entropy of the tokens generated after forcing the generation of end-of-thinking tokens (EAT).
+To the best of our knowledge, no prior inference-time efficiency framework uses online monitoring of the semantic content of the model’s generation to drive stopping decisions (see Table 2 in Appendix C). Our work fills this gap by dynamically tracking the nature of the step generated to implement an interpretable early-stopping controller. To better understand how the generation reflects on the model’s reasoning, we must begin by precisely defining what constitutes a reasoning step.
+3 How to define a reasoning step?
+The concept of a reasoning step is central in evaluating and improving the generation of LRMs. However, defining a reasoning step remains a non-trivial problem. As highlighted by Yao et al. (2023); Lee & Hockenmaier (2025); Cao et al. (2025), the step segmentation depends on the models, the problem, and different research goals lead to various definitions. In this section, we survey existing approaches and select the one that leads to the most robust definition.
+Token-per-token generation. From Schuurmans et al. (2024), we can formalize the auto-regressive generation of text of LLMs, and thereby LRMs. We assume x1:sx_{1:s} is an (1,s)(1,s) dimensional vector containing the tokens of the input sequence, where each token xi∈V={v1,…,vV}x_{i}\in V=\{v_{1},...,v_{V}\}, |V||V| being the size of the vocabulary. We can approximate the next-token generation as following:
+Pπθ(y|x1:s)≈∏i=1nPπθ(yi|x1:s+i−1)P_{\pi_{\theta}}(y|x_{1:s})\approx\prod_{i=1}^{n}P_{\pi_{\theta}}(y_{i}|x_{1:s+i-1})
+(1)
+where Pπθ(y|x1:s)P_{\pi_{\theta}}(y|x_{1:s}) is the probability of generating the output sequence y=y1:n=xs+1:n+sy=y_{1:n}=x_{s+1:n+s} in an auto-regressive manner, and πθ\pi_{\theta} is the model parametrized by θ\theta.
+3.1 What is a reasoning step?
+Rather than viewing the model’s output as a monolithic text sequence, recent work has shifted toward decomposing generation of LRMs into discrete steps. This decomposition enables finer-grained analysis of model behavior and facilitates targeted interventions. From the literature, we identified four principal methods to segment the output from a model into distinct thoughts (Appendix E):
+•
+Token or sentence level: Näively, thoughts can be decomposed into token (Yao et al., 2023) or sentence level (Fu et al., 2023). However, for complex reasoning problems, these definitions are not ideal since reasoning steps are composed of multiple sentences in mathematical reasoning.
+•
+Paragraph level: LLMs and LRMs such as Deepseek-R1, QwQ, or GPT are natively generating back-to-line symbols between two thoughts (e.g. .\n\n). Since this observation is model agnostic, it has been adopted by several works (Cao et al., 2025; Park et al., 2024; Lightman et al., 2023). However, Cao et al. (2025) emphasized that this approach on its own is not enough to correctly distinguish each steps. Models tend to output these symbols frequently, and so using them as delimiters for reasoning can result in over-estimating the real number of steps. Figure 8 in the Appendix E supports this observation.
+•
+Dynamic steps using special token: Another common approach is to prompt the model to force the generation of special tokens to split the thoughts (e.g. <next_step>). While some works have used this strategy (Zelikman et al., 2024; Sui et al., 2025b; Paul et al., 2024), it suffers from low reliability and efficiency. Indeed, this approach artificially generates more tokens, and prompt engineering could cause mistakes since models are not pre-trained to perform this sub-task.
+•
+Prompting segmentation: Another approach is to prompt a model to segment its output into steps. Luo et al. (2025b) prompts a model to parse the raw reasoning output into structured steps. Golovneva et al. (2023) prompts the model to generate step-by-step reasoning. Similarly as the previous method, this approach rely on a model to perform the step segmentation.
+To clearly identify and monitor reasoning steps, most approaches are insufficient to split the reasoning traces of models. This motivated us to find an alternative approach to segmenting the traces.
+3.2 Model agnostic reasoning step definition
+Since most models separate paragraphs and thoughts using back-to-line symbols, using this token is a useful starting point to segment reasoning steps. However, to mitigate the over-segmentation problem caused when back-to-line symbols are generated too frequently, Cao et al. (2025) set a minimal number of tokens kk per reasoning step and merge reasoning steps shorter than kk together. We adopt a similar definition of a reasoning step: a step is delimited by “.\n\n”, and we set a minimal number of tokens kk on the size of each step to avoid considering many small steps.
+Step Generation. As introduced in the previous section, we decompose the output sequence of LRMs into discrete reasoning steps. Building upon Cao et al. (2025) and the definition in Equation 1, we first formalize the notion of stepwise generation. Let y=y1:n∈Vny=y_{1:n}\in V^{n} be the output token sequence generated by the model over the vocabulary VV. We define a reasoning delimiter token α∈V\alpha\in V, such as α\alpha = “.\n\n”. Let R={r0=1,…,ri,…,rT′=n}R=\{r_{0}=1,\dots,r_{i},\dots,r_{T^{\prime}}=n\} denote the indices in yy corresponding to the occurrence of α\alpha in yy. r0r_{0} and rT′r_{T^{\prime}} correspond to the first and last indexes of y1:ny_{1:n}. Based on these indices, we define a sequence - of length T′T^{\prime} - of reasoning steps formed by y1:ny_{1:n} with the delimiter α\alpha:
+S∗={s1∗,…,si∗,…,sT′∗}, such as si∗=yri−1:riS^{*}=\{s^{*}_{1},\ldots,s^{*}_{i},\ldots,s^{*}_{T^{\prime}}\},\text{ such as }s^{*}_{i}=y_{r_{i-1}:r_{i}}
+(2)
+where each step si∗s^{*}_{i} corresponds to a sub-part of the full output yy. However, we observe that models tends to generate back-to-line symbols frequently. To reduce redundancy and noise from short or fragmented steps - highlighted by Cao et al. (2025) - we introduce a minimum token threshold k∈ℕk\in\mathbb{N} such as:
+S={s1,…,sT},with ​|sj|≥k​ for all ​j∈[1,T].S=\{s_{1},\ldots,s_{T}\},\quad\text{with }|s_{j}|\geq k\text{ for all }j\in[1,T].
+(3)
+For any original step si∗∈S∗s^{*}_{i}\in S^{*} such as |si∗|<k|s^{*}_{i}|<k, we continue the generation until the merged span reaches another delimiter and its length exceeds the threshold kk. In this formulation, each new reasoning step is initiated by the generation of α\alpha, offering a more consistent definition between models. Algorithm 1 in Appendix F.1 formalizes our definition.
+4 Step-Tagging module
+In the previous section, we formalized the method we selected to segment reasoning steps of LRMs. Building on this, we introduce Step-Tagging, a lightweight module capable of identifying, discriminating, and tagging reasoning steps in real-time during inference.
+Objective. Our definition of a reasoning step enables users to segment reasoning steps within model outputs. However, this definition alone does not allow the user to annotate the segmented steps with reasoning types. This annotation would enable users to track logical transitions within model outputs. To do this, we must first define a tag dictionary 𝒯tags\mathcal{T}_{\text{tags}} (i.e., a label space of reasoning step tags) that covers the types of reasoning steps generated by models. Essentially, given a sequence of reasoning steps S={s1,s2,…,sT}S=\{s_{1},s_{2},\ldots,s_{T}\}, we wish to label each step sis_{i} with a tag τi∈𝒯tags\tau_{i}\in\mathcal{\mathcal{T}_{\text{tags}}}. Formally, we are looking to construct a step-tagging function ϕ\phi such as:
+∀i∈[1,T],ϕ⁡(si)=τi\forall\hskip 2.84544pti\in[1,T],\phi(s_{i})=\tau_{i}
+(4)
+where si∈Ss_{i}\in S is a reasoning step from the full output sequence yy, where |si|≥k|s_{i}|\geq k, ϕ\phi is the step-tagging function, and τi∈𝒯t​a​g​s\tau_{i}\in\mathcal{T}_{tags} is the reasoning tag associated to the step sis_{i}.
+Taxonomy of the type of steps. To enable fine-grained monitoring of reasoning behavior, we need to know the different types of reasoning steps that are typically generated by LRMs (i.e., we need to define 𝒯tags\mathcal{T}_{\text{tags}}). To do so, we created a taxonomy based on the outputs of both DeepSeek-R1-Distill-Llama-8B (DeepSeek-AI et al., 2025) and QwQ-32B (Team, 2025) models.
+Inspired by prior work on model behavior analysis (Galichin et al., 2025; Kuznetsov et al., 2025), we first created a prompt to identify distinct types of reasoning steps in the traces (see Appendix M.1). We then sampled 4040 reasoning traces from the MATH500 train dataset (covering two samples per difficulty level for each model) and using our prompt submitted the traces to GPT-4o-mini (OpenAI et al., 2024). The prompt resulted in a series of different step-types. We merged overlapping categories, to construct a taxonomy that reflects the temporal and reasoning progression of model’s traces. We refer to this taxonomy as ReasonType (Figure 2) encompassing 1313 categories, including early-stage behaviors such as Problem Re-statement, later reasoning stages like Verification and Exploration. To validate our taxonomy, we conducted a series of ablation studies in Appendices H and I. Our results support that our taxonomy enables meaningful and efficient monitoring.
+Figure 2: ReasonType - A taxonomy of reasoning step types as per gpt-4o-mini
+Early-stopping criteria. In the following section, we see that LRMs tend to generate the answer early in the output sequence, with step-types following an ordered pattern. Based on this observation, the central challenge that we address is to determine when to stop the generation of LRMs based on step tags, creating an interpretable stopping criterion. Assuming that our Step-Tagging framework can effectively monitor the steps (Equation 4), we can define a constraint on the frequency of a given step type. Each constraint operates online, over a running sequence of reasoning steps Srunning={s1,…,sj}S_{\text{running}}=\{s_{1},\dots,s_{j}\}, where each step sis_{i} is associated with a tag τi∈𝒯\tau_{i}\in\mathcal{T}. We define the constraint cτ∗c_{\tau^{*}} as:
+cτ∗(Srunning,δ)=𝟏[ffreq(Srunning,τ∗)≤δ] with ffreq(Srunning,τ∗)=∑i=1j𝟏[τi=τ∗]c_{\tau^{*}}(S_{\text{running}},\delta)=\mathbf{1}[f_{\text{freq}}(S_{\text{running}},\tau^{*})\leq\delta]\text{ with }f_{\text{freq}}(S_{\text{running}},\tau^{*})=\sum_{i=1}^{j}\mathbf{1}[\tau_{i}=\tau^{*}]
+(5)
+where cτ∗​(Srunning,δ)c_{\tau^{*}}(S_{\text{running}},\delta) is the constraint on the tag type τ∗\tau^{*} over the step-sequence SrunningS_{\text{running}} being generated, given the threshold δ\delta. ffreq​(Srunning,τ∗)f_{\text{freq}}(S_{\text{running}},\tau^{*}) is the occurrence of the type-step τ∗\tau^{*} over the running sequence SrunningS_{\text{running}}. While the constraint cτ∗c_{\tau^{*}} is satisfied, the generation continues. If the constraint is violated, the generation stops (see Appendix F.2 for more implementation details).
+To facilitate the evaluation of early-exit answers, we prompted the models right after the last step being generated, and allowed an additional budget of 100100 tokens. We used the following prompt: “\n\n I am confident in my answer. Here is the final answer.\n\n **Final Answer**”. We borrowed this approach from Muennighoff et al. (2025), who showed that this intervention helped the model to provide explicitly its current best answer - thereby facilitating evaluation.
+5 Experimental Setting
+Our paper contains two objectives. First, our goal is to prove that lightweight classifiers can effectively monitor the generation of LRMs. Furthermore, we show that the Step-Tagging framework can be used to implement an interpretable early-stopping criterion to make the generation of LRMs more efficient. We will first motivate our choices of datasets and inference settings followed by the step-tagging pipeline and the choice of metrics to measure the performance of this pipeline.
+Datasets. To assess our approach, we selected two state-of-the-art reasoning datasets:
+•
+MATH500 (Hendrycks et al., 2021): This dataset includes 12,50012,500 mathematical questions spanning 55 different levels of complexity, allowing diversity in analysis of efficiency of reasoning behaviors. We selected the curated version from Lightman et al. (2023), containing 500500 test samples and selected 1,0001,000 training samples to form an equivalent distribution of complexity level.
+•
+GSM8K (Cobbe et al., 2021): This dataset contains 8,7928,792 mathematical questions. We selected 3,0003,000 train instances, and the original 1,3181,318 test samples. Overall, this dataset is more homogeneous where questions involve logical mathematical reasoning, and include a larger number of questions - which is good for benchmarking models.
+Model selection. To apply our framework a user must have access to the fine-grained reasoning traces of LRMs. However, many high-performing closed-source models (such as, o3 and Claude 3.7) do not expose raw reasoning traces. Instead, these models output summaries of thinking tokens generated, which can bias the estimation of their efficiency compared to open-source models. In contrast, open-source models like DeepSeek-R1 and QwQ consistently provide reasoning traces. For this reason, we focus our analysis exclusively on DeepSeek-R1-Distill-Llama-8B, DeepSeek-R1-Distill-Qwen-14B and QwQ-32B, which offer the granularity needed to monitor the reasoning process. This choice is motivated by their variety in term of size and performance, full open-source availability, and diversity in providers.
+Inference setting. To monitor the steps and intervene in the generation process, we suggest a new definition of the generation process of LRMs. We assume that each model generates one token at a time, and we split the steps dynamically. However, for the purposes of our experiments instead of re-designing the generation process, we performed standard inference and applied our Step-Tagging and Early-Stopping algorithms offline. To ensure the robustness and reproducibility of our approach, we generated five outputs per test sample using fixed random seeds (namely 4040, 4141, 4242, 4343, and 4444), with deterministic decoding. A detailed analysis of the expected online runtime of our framework is provided in Appendix J.1. As well, Appendix J.2 shows that the inference savings enabled by our framework quickly offsets the training and calibration cost during deployment.
+Metrics. To assess the model’s performance on challenging reasoning tasks, the Avg@kk, Pass@kk, and Cons@kk are common metrics (Chen et al., 2021; Chen et al., 2025a; Yu et al., 2025). The Pass@kk measures the proportion of the samples where at least one of kk attempts leads to the correct answer, while the Cons@kk consider a sample correct if all kk attempts are correct. Since we are interested about both performance and robustness of our approach, we selected the Avg@55, the Pass@55 and the Cons@55 as the quantitative metrics. Assessing the performance of LRMs on mathematical questions is challenging. This is due to the open nature of the question. For our experiments, we selected the Math-Verify11
+1
+https://github.com/huggingface/Math-Verify library which is a common metric to assess mathematical problems. It uses text extraction and formal verification. This metric also reported strong correctness compared to other evaluation methods such as Harness (Zhibin Gou, 2024) or Qwen-Math Verifier (Huang et al., 2025).
+Baselines. To assess the effectiveness of our early-stopping approach, we define two baselines:
+•
+Ideal Early stopping - ℐ​ℰ​𝒮\mathcal{IES}: We observe a growing understanding that, up to a token-budget, thinking longer may be leading to worse results. Muennighoff et al. (2025) observes that certain models achieved correct answers at the beginning, but sometimes backtracked to a wrong answer. Inspired by this work, we define the Ideal Early Stopping, which prunes the remaining steps after the first occurrence of the correct answer based on our metric - if any. In this case, this baseline is theoretical since the ground truth label is needed for each inference (see Appendix N).
+•
+Prompt-guided efficiency - 𝒫guided\mathcal{P_{\text{guided}}}: We also observe that LRMs are sensitive to the input prompt (Lee et al., 2025). In this case, we compare our framework with user-prompt and system-prompt variants, with Zero-Shot and Few-Shot prompts that aim to reduce the reasoning computation while retaining accuracy. We explicitly instructed the models to not generate verbose output, or over-verification steps. We selected 4 variants, namely: zero-shot user and system prompt, and few-shot system prompt with 11 and 33 examples: 𝒫user(0)\mathcal{P}^{(0)}_{\text{user}}, 𝒫system(0)\mathcal{P}^{(0)}_{\text{system}}, 𝒫system(1)\mathcal{P}^{(1)}_{\text{system}}, 𝒫system(3)\mathcal{P}^{(3)}_{\text{system}}, respectively. The prompts used to establish these baselines are listed in Appendix N.
+5.1 Implementation of the Step-Tagger module
+Training data generation. Given that our reasoning step taxonomy was created using GPT-4o-mini (OpenAI et al., 2024) the most direct way to label a reasoning trace would be to use GPT-4o-mini. However, this GPT-4o-mini annotation is costly, each step requiring more than a second to be annotated (see Table 19 in Appendix M.2). Consequently, instead, we used GPT-4o-mini to label a dataset of reasoning traces with the labels from the taxonomy that we use to train lighter weight reasoning step classifiers. We constructed training datasets by running each LRMs on 1,0001,000 samples from MATH500 train and 3,0003,000 samples from GSM8K train datasets (with a seed of 4242). For each step sis_{i} in generated outputs, we prompted GPT-4o-mini to assign a tag τi\tau_{i} (Appendix M.1). Appendix I.2 confirms the reliability of GPT-4o-mini to annotate the reasoning steps.
+Sentence classifiers. We selected the bert-base-uncased sentence classifier (Devlin et al., 2019) to construct our Step-Tagging framework, including a single hidden layer. Given the large and fine-grained nature of our taxonomy (1313 distinct step types), training a multi-class classifier is challenging due to significant class imbalance. To address this, we trained separate binary classifiers for each step-type. This approach notably improved detection accuracy across low-frequency categories, and fits our definition of early-stopping constraint: one step-type per early-stopping criteria.
+We used a balanced cross-entropy to enhance the performance of the models on low-represented classes. We implemented an early-stopping criteria, and a maximum of 5 epochs. The batch size is 16 and we used an AdamW optimizer with a learning rate of 2.10−52.10^{-5}. To evaluate the performance of our classifiers, we computed the Macro-F1 and Micro-F1 on the test datasets. While the Macro-F1 helps to identify the classifier’s ability to detect rare classes, the Micro-F1 offers a more global view on the step detector’s performance across all steps.
+5.2 Step-split settings
+Minimal step size kk. To apply our definition of reasoning steps, users first need to set the value of kk. From the literature, this task is not straightforward since Cao et al. (2025) uses different values of kk based on the problems and models (e.g. k≈k\approx100s). The value of kk directly affects the granularity of the monitoring. A small value would imply very small steps, sometimes splitting the same thoughts between many steps, leading to extremely frequent monitoring. Conversely, a large value of kk would imply significantly large steps, including multiple thoughts and hence leading to biased monitoring.
+Selecting the optimal kk value. To balance fine-grained monitoring and reasoning efficiency, we rely on two proxies to determine the value of kk. First, the ℐ​ℰ​𝒮\mathcal{IES} accuracy provide us a way to assess if individual steps contains more than one thought. Second, the Step-Tagger performance informs us about the semantic meaning of steps under a given a value of kk. Based on three ablation studies that we conducted in Appendix G, we set kk to 6060, 3030 and 100100 for DS-Llama8B, DS-Qwen14B and QwQ-32B, respectively.
+5.3 Early-Stopping constraints
+Early-Stopping calibration using a Pareto curve. To select the correct constraints (tag-type τ\tau and threshold δ\delta) we rely on the training datasets, and on the synthetic generated tags. Figure 3 presents the number of tokens vs. accuracy of every tag-type with values of threshold ranging from 00 to 2020, for the DS-Llama8B model on our train MATH500 per complexity level. We first observe that LRMs tend to generate an increasing number of tokens when the complexity of the prompt increases. Figure 3 also shows that early-stopping constraints are dependent on the complexity. For this reason, we selected one constraint per complexity level for the MATH500 dataset, while for the GSM8K dataset, we chose a unique constraint since we assume problems to carry equivalent complexity. Furthermore, we observe that constraints form a Pareto curve (Lee et al., 2025), and each step-types results in different trade-off between accuracy and token-count (see Appendix H.3). On the strength of this observation, we set three Early-Stopping criteria that target specific trade-offs between accuracy and efficiency: ST-ES 95%, ST-ES 90% and ST-ES 85%. For each setting, we select the tag-type and threshold that lies closest to the Pareto frontier. Selected constraints and calibrations for the other models and datasets are shown in the Appendix O.
+Figure 3: Early-Stopping selection using Pareto - DS-Llama8B on MATH500 train - seed 4242
+LRM Router: dynamic inference.
+The MATH500 dataset involves various complexity levels. For efficient inference, dynamic routing is needed. However, in real-world settings, the complexity level of a question is sometimes unknown. To address this challenge, we grouped levels {1,2}\{1,2\} and {3,4,5}\{3,4,5\} into two complexity levels, and identified common constraints for both clusters. To route the inference settings, we trained a BERT classifier on the input problem, using the full MATH500 train dataset (see Appendix P). For the MATH500 dataset, we included a fourth Early-Stopping criteria, namely ST-ES Router. To study the robustness of our Router configuration, we analyze how router error impacts the efficiency of our framework in Appendix J.3.
+6 Monitoring LRMs using Step-Tagger
+To validate our taxonomy, we analyse the distribution and sequence of the step-tag labels generated by GPT-4o-mini, then we evaluate the performance of our sentence classifiers.
+Reasoning patterns. First, we observe that our Step-Tagging framework allows us to clearly follow the reasoning progression of the model. Figures 49 and 50 in the Appendix M.2 present an analysis (and validation) of reasoning patterns exhibited by models based on the step-types identified in the reasoning traces generated by the models.
+Step frequency. Figure 4 presents the frequency of each step-type in the GPT-4o-mini labels. The plot shows a high frequency of Verification, confirming our observations from the literature. We also note that the frequency seems to depend on the problem complexity and models. For DS-Llama8B and DS-Qwen14B, Formula Substitution steps are very occurrent for GSM8K (≈\approx60%), while Exploration and Self-Talk steps are more frequent for QwQ-32B on both datasets.
+Figure 4: Step-type distribution from GPT-4o-mini
+Performance of step monitoring. Figure 5 presents the performance of the binary step-classifiers on the selected step-types constraints for the DS-Llama8B model. We observe that the Micro-F1 is generally high across most steps for all models across all datasets - ranging from 0.890.89 to 0.970.97, which demonstrates that the classifiers are good at detecting step-tags. Moreover, we also reported the macro-F1 score since the distribution of step-types is highly imbalanced (see Figure 4).
+We observe lower scores, notably for Context Repetition with 0.650.65 (Context Repetition is a rare step type, representing 1.71.7% of the labels, and so we attribute this relatively low score to label imbalance). However, the scores remain relatively high, particularly for Verification and Exploration.
+Figure 5: Step-Tagger performance - DS-Llama8B
+We interpret the strong performance of the classifiers as validating our reasoning step taxonomy in the sense that it indicates that the step types are distinct (i.e., they reflect types with separable properties). Figures 57 and 58 in the Appendix Q present similar results for DS-Qwen14B and QwQ-32B, respectively, and Appendix I.3 validates our approach on two additional LRMs.
+7 Step-Tagging Early-stopping (ST-ES) criteria
+Next, we show in this section that Step-Tagging modules can effectively be used as an early-stopping criteria. Figure 6 presents the average token count against the Avg@55 for the three LRMs on the MATH500 and GSM8K datasets. Each plot compares the performance trade-offs between the baselines and the ST-ES criteria. Table 22 in the Appendix S reports the quantitative metrics of the baselines and our approach on the three models, for the 55 seeds that we selected.
+𝒫guided\mathcal{P_{\text{guided}}} baselines. We first notice that simple instruction on the models results in strong token-reduction, achieving 2020% to 6060% saved tokens across configurations. Specifically, it seems that the baselines are giving much better results on QwQ-32B, and the system-prompt variants generally lead to more token-reduction for the Deepseek models.
+(a) DS-Llama8B on MATH500
+(b) DS-Qwen14B on MATH500
+(c) QwQ-32B on MATH500
+(d) DS-Llama8B on GSM8K
+(e) DS-Qwen14B on GSM8K
+(f) QwQ-32B on GSM8K
+Figure 6: Number of Tokens vs. Avg@55 - 𝒫guided\mathcal{P_{\text{guided}}} Baselines vs. ST-ES criteria - The efficiency lines in red highlight the configurations that improve the efficiency relative to the standard inference, while the Pareto frontiers in yellow show the most efficient approaches. The Step-Tagging Early-Stopping framework achieved up to 3030 to 4040% of token-count saving, with minimal accuracy loss.
+Strong performance of the ST-ES.
+Next, we observe that our ST-ES criteria effectively leads to more efficient generation, with all ES-ST settings lying on the left side of the Efficiency line compared to the Standard inference for all models. Furthemore, the ST-ES criteria appear to outperform most 𝒫guided\mathcal{P_{\text{guided}}} baselines for both Deepseek models.
+m
+Indeed, we observe that our ST-ES criteria is performing well on the DS-Llama8B model on both datasets since almost all ST-ES configurations lies on the Pareto front. On MATH500 (Figure 6(a)), ST-ES Router and ST-ES 85% achieved approximately the same token reduction as 𝒫system(0)\mathcal{P^{\text{(0)}}_{\text{system}}} and 𝒫system(3)\mathcal{P^{\text{(3)}}_{\text{system}}} (27% and 34%, respectively), while achieving higher accuracy. On GSM8K (Figure 6(d)), ST-ES 90% achieves the same token reduction as 𝒫system(1)\mathcal{P^{\text{(1)}}_{\text{system}}} (around 41%) while maintaining higher Avg@55 (0.7990.799 vs. 0.7540.754, respectively). Furthermore, results on the DS-Qwen14B model also show good performance of criteria leading to significant token-reduction (10 to 32%), with some configurations lying on the Pareto front. However, the 𝒫guided\mathcal{P_{\text{guided}}} settings appears to lead to more efficient inference, notably for MATH500. In addition, the criteria suffers from more accuracy loss, as the ST-ES Line are more vertical than for DS-Llama8B.
+Generalization to other tasks. To assess robustness beyond MATH500 and GSM8K dataset, we evaluate our framework to AIME - a harder mathematical dataset (Appendix K.1) - as well as GPQA-Diamond and MMLU-Pro - non-mathematical dataset (Appendix K.2). Our results indicate that ST-ES scales well on more complex tasks. Moreover, it shows that reasoning-step monitoring is not tied to mathematical structure and that the ST-ES remains effective across diverse reasoning tasks.
+ST-ES faces challenges on the QwQ model. In contrast, the ST-ES criteria shows nuanced results on the QwQ-32B model. Baselines are stronger, and for the same token gains as the Deepseek models, the accuracy loss seems higher. We suspect that this observation can be due to two factors. First, Figure 7 presents the average per percentage of the full output sequence for the three models.
+DS-Llama8B and DS-Qwen14B appear to generate correct answers earlier in their output sequences, but sometimes continue reasoning, leading to the destruction of the correct current answer. In particular, this is the case on easier problems (Level 1-3 MATH500) and GSM8K, where a drop in the accuracy can be observed at around 40-50% stopping. By contrast, QwQ-32B exhibits more stable accuracy gains as the token count increases, which suggests that the model is more conservative in its way of expressing its current solution. This behavior is further analyzed in Appendix L, further confirming our claim.
+(g) DS-Llama8B
+(h) DS-Qwen14B
+(i) QwQ-32B
+Figure 7: Early-Stopping Avg@55 per percentage of the full output sequence
+mSecond, we suspect that larger models are better at controlling the length of their generation using specific prompts. We observe that the baselines from QwQ-32B are much more efficient than the ones from both DS-Llama8B and DS-Qwen14B, which are smaller models. We note that Lee et al. (2025) report similar findings with larger models achieving higher Upper Bound of Token Reduction when prompted to compress their reasoning.
+8 Conclusion
+This work offers a novel view on both monitoring and efficiency of LRMs. We propose ReasonType, a novel taxonomy of reasoning steps, and demonstrated that users can effectively track the reasoning flow of the generation using our Step-Tagging framework. Our taxonomy proved robustness across models, and satifying performance of our classifier suggests that LRMs exhibits structured and separable reasoning behavior, paving the way for more work on the monitoring of reasoning steps.
+m Furthermore, we show that differentiating the step-type in the generation of LRMs is important, and can be used as a reliable and interpretable early-stopping criterion. Through careful monitoring of specific step-types, our framework can enhance the control of the generation of RLMs enabling a significant token-count saving (up to 50%) while preserving performance, with the largest gains on complex tasks.
+Acknowledgment
+This research was partly supported by the ADAPT Research Centre. The ADAPT Centre for Digital Content Technology is funded under the Research Ireland’s Research Centres Programme (Grant 13/RC/2106 II) and is co-funded under the European Regional Development Funds.
+References
+Abdelaziz et al. (2024)
+Ibrahim Abdelaziz, Kinjal Basu, Mayank Agarwal, Sadhana Kumaravel, Matthew Stallone, Rameswar Panda, Yara Rizk, GP Bhargav, Maxwell Crouse, Chulaka Gunasekara, Shajith Ikbal, Sachin Joshi, Hima Karanam, Vineet Kumar, Asim Munawar, Sumit Neelam, Dinesh Raghu, Udit Sharma, Adriana Meza Soria, Dheeraj Sreedhar, Praveen Venkateswaran, Merve Unuvar, David Cox, Salim Roukos, Luis Lastras, and Pavan Kapanipathi.
+Granite-function calling model: Introducing function calling abilities via multi-task learning of granular tasks, 2024.
+URL https://arxiv.org/abs/2407.00121.
+Aytes et al. (2025)
+Simon A. Aytes, Jinheon Baek, and Sung Ju Hwang.
+Sketch-of-thought: Efficient llm reasoning with adaptive cognitive-inspired sketching, 2025.
+URL https://arxiv.org/abs/2503.05179.
+Badshah & Sajjad (2025)
+Sher Badshah and Hassan Sajjad.
+Reference-guided verdict: Llms-as-judges in automatic evaluation of free-form qa, 2025.
+URL https://arxiv.org/abs/2408.09235.
+Cao et al. (2025)
+Lang Cao, Chao Peng, Renhong Chen, Wu Ning, Yingtian Zou, and Yitong Li.
+Step guided reasoning: Improving mathematical reasoning using guidance generation and step reasoning, 2025.
+URL https://arxiv.org/abs/2410.19817.
+Chen et al. (2021)
+Mark Chen, Jerry Tworek, Heewoo Jun, Qiming Yuan, Henrique Ponde de Oliveira Pinto, Jared Kaplan, Harri Edwards, Yuri Burda, Nicholas Joseph, Greg Brockman, Alex Ray, Raul Puri, Gretchen Krueger, Michael Petrov, Heidy Khlaaf, Girish Sastry, Pamela Mishkin, Brooke Chan, Scott Gray, Nick Ryder, Mikhail Pavlov, Alethea Power, Lukasz Kaiser, Mohammad Bavarian, Clemens Winter, Philippe Tillet, Felipe Petroski Such, Dave Cummings, Matthias Plappert, Fotios Chantzis, Elizabeth Barnes, Ariel Herbert-Voss, William Hebgen Guss, Alex Nichol, Alex Paino, Nikolas Tezak, Jie Tang, Igor Babuschkin, Suchir Balaji, Shantanu Jain, William Saunders, Christopher Hesse, Andrew N. Carr, Jan Leike, Josh Achiam, Vedant Misra, Evan Morikawa, Alec Radford, Matthew Knight, Miles Brundage, Mira Murati, Katie Mayer, Peter Welinder, Bob McGrew, Dario Amodei, Sam McCandlish, Ilya Sutskever, and Wojciech Zaremba.
+Evaluating large language models trained on code, 2021.
+URL https://arxiv.org/abs/2107.03374.
+Chen et al. (2025a)
+Qiguang Chen, Libo Qin, Jinhao Liu, Dengyun Peng, Jiannan Guan, Peng Wang, Mengkang Hu, Yuhang Zhou, Te Gao, and Wanxiang Che.
+Towards reasoning era: A survey of long chain-of-thought for reasoning large language models, 2025a.
+URL https://arxiv.org/abs/2503.09567.
+Chen et al. (2025b)
+Xingyu Chen, Jiahao Xu, Tian Liang, Zhiwei He, Jianhui Pang, Dian Yu, Linfeng Song, Qiuzhi Liu, Mengfei Zhou, Zhuosheng Zhang, Rui Wang, Zhaopeng Tu, Haitao Mi, and Dong Yu.
+Do not think that much for 2+3=? on the overthinking of o1-like llms, 2025b.
+URL https://arxiv.org/abs/2412.21187.
+Cobbe et al. (2021)
+Karl Cobbe, Vineet Kosaraju, Mohammad Bavarian, Mark Chen, Heewoo Jun, Lukasz Kaiser, Matthias Plappert, Jerry Tworek, Jacob Hilton, Reiichiro Nakano, Christopher Hesse, and John Schulman.
+Training verifiers to solve math word problems, 2021.
+URL https://arxiv.org/abs/2110.14168.
+DeepSeek-AI et al. (2025)
+DeepSeek-AI, Daya Guo, Dejian Yang, and Haowei Zhang et al.
+Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning, 2025.
+URL https://arxiv.org/abs/2501.12948.
+Devlin et al. (2019)
+Jacob Devlin, Ming-Wei Chang, Kenton Lee, and Kristina Toutanova.
+Bert: Pre-training of deep bidirectional transformers for language understanding, 2019.
+URL https://arxiv.org/abs/1810.04805.
+Fu et al. (2023)
+Yao Fu, Hao Peng, Ashish Sabharwal, Peter Clark, and Tushar Khot.
+Complexity-based prompting for multi-step reasoning, 2023.
+URL https://arxiv.org/abs/2210.00720.
+Galichin et al. (2025)
+Andrey Galichin, Alexey Dontsov, Polina Druzhinina, Anton Razzhigaev, Oleg Y. Rogov, Elena Tutubalina, and Ivan Oseledets.
+I have covered all the bases here: Interpreting reasoning features in large language models via sparse autoencoders, 2025.
+URL https://arxiv.org/abs/2503.18878.
+Golovneva et al. (2023)
+Olga Golovneva, Moya Chen, Spencer Poff, Martin Corredor, Luke Zettlemoyer, Maryam Fazel-Zarandi, and Asli Celikyilmaz.
+Roscoe: A suite of metrics for scoring step-by-step reasoning, 2023.
+URL https://arxiv.org/abs/2212.07919.
+Han et al. (2025)
+Tingxu Han, Zhenting Wang, Chunrong Fang, Shiyu Zhao, Shiqing Ma, and Zhenyu Chen.
+Token-budget-aware llm reasoning, 2025.
+URL https://arxiv.org/abs/2412.18547.
+Hendrycks et al. (2021)
+Dan Hendrycks, Collin Burns, Saurav Kadavath, Akul Arora, Steven Basart, Eric Tang, Dawn Song, and Jacob Steinhardt.
+Measuring mathematical problem solving with the math dataset, 2021.
+URL https://arxiv.org/abs/2103.03874.
+Hosseini et al. (2024)
+Arian Hosseini, Alessandro Sordoni, Daniel Toyama, Aaron Courville, and Rishabh Agarwal.
+Not all llm reasoners are created equal, 2024.
+URL https://arxiv.org/abs/2410.01748.
+Huang et al. (2025)
+Yuzhen Huang, Weihao Zeng, Xingshan Zeng, Qi Zhu, and Junxian He.
+Pitfalls of rule- and model-based verifiers – a case study on mathematical reasoning, 2025.
+URL https://arxiv.org/abs/2505.22203.
+Kuznetsov et al. (2025)
+Kristian Kuznetsov, Laida Kushnareva, Polina Druzhinina, Anton Razzhigaev, Anastasia Voznyuk, Irina Piontkovskaya, Evgeny Burnaev, and Serguei Barannikov.
+Feature-level insights into artificial text detection with sparse autoencoders, 2025.
+URL https://arxiv.org/abs/2503.03601.
+Lee et al. (2025)
+Ayeong Lee, Ethan Che, and Tianyi Peng.
+How well do llms compress their own chain-of-thought? a token complexity approach, 2025.
+URL https://arxiv.org/abs/2503.01141.
+Lee & Hockenmaier (2025)
+Jinu Lee and Julia Hockenmaier.
+Evaluating step-by-step reasoning traces: A survey, 2025.
+URL https://arxiv.org/abs/2502.12289v1.
+Li et al. (2025)
+Zhong-Zhi Li, Duzhen Zhang, Ming-Liang Zhang, Jiaxin Zhang, Zengyan Liu, Yuxuan Yao, Haotian Xu, Junhao Zheng, Pei-Jie Wang, Xiuyi Chen, Yingying Zhang, Fei Yin, Jiahua Dong, Zhiwei Li, Bao-Long Bi, Ling-Rui Mei, Junfeng Fang, Xiao Liang, Zhijiang Guo, Le Song, and Cheng-Lin Liu.
+From system 1 to system 2: A survey of reasoning large language models, 2025.
+URL https://arxiv.org/abs/2502.17419.
+Light et al. (2025)
+Jonathan Light, Wei Cheng, Benjamin Riviere, Wu Yue, Masafumi Oyamada, Mengdi Wang, Yisong Yue, Santiago Paternain, and Haifeng Chen.
+Disc: Disc: Dynamic decomposition improves llm inference scaling, 2025.
+URL https://arxiv.org/abs/2502.16706.
+Lightman et al. (2023)
+Hunter Lightman, Vineet Kosaraju, Yura Burda, Harri Edwards, Bowen Baker, Teddy Lee, Jan Leike, John Schulman, Ilya Sutskever, and Karl Cobbe.
+Let’s verify step by step, 2023.
+URL https://arxiv.org/abs/2305.20050.
+Luo et al. (2025a)
+Haotian Luo, Li Shen, Haiying He, Yibo Wang, Shiwei Liu, Wei Li, Naiqiang Tan, Xiaochun Cao, and Dacheng Tao.
+O1-pruner: Length-harmonizing fine-tuning for o1-like reasoning pruning, 2025a.
+URL https://arxiv.org/abs/2501.12570.
+Luo et al. (2025b)
+Yijia Luo, Yulin Song, Xingyao Zhang, Jiaheng Liu, Weixun Wang, GengRu Chen, Wenbo Su, and Bo Zheng.
+Deconstructing long chain-of-thought: A structured reasoning optimization framework for long cot distillation, 2025b.
+URL https://arxiv.org/abs/2503.16385.
+Mathur et al. (2025)
+Leena Mathur, Marian Qian, Paul Pu Liang, and Louis-Philippe Morency.
+Social genome: Grounded social reasoning abilities of multimodal models, 2025.
+URL https://arxiv.org/abs/2502.15109.
+Mishra et al. (2024)
+Mayank Mishra, Matt Stallone, Gaoyuan Zhang, Yikang Shen, Aditya Prasad, Adriana Meza Soria, Michele Merler, Parameswaran Selvam, Saptha Surendran, Shivdeep Singh, Manish Sethi, Xuan-Hong Dang, Pengyuan Li, Kun-Lung Wu, Syed Zawad, Andrew Coleman, Matthew White, Mark Lewis, Raju Pavuluri, Yan Koyfman, Boris Lublinsky, Maximilien de Bayser, Ibrahim Abdelaziz, Kinjal Basu, Mayank Agarwal, Yi Zhou, Chris Johnson, Aanchal Goyal, Hima Patel, Yousaf Shah, Petros Zerfos, Heiko Ludwig, Asim Munawar, Maxwell Crouse, Pavan Kapanipathi, Shweta Salaria, Bob Calio, Sophia Wen, Seetharami Seelam, Brian Belgodere, Carlos Fonseca, Amith Singhee, Nirmit Desai, David D. Cox, Ruchir Puri, and Rameswar Panda.
+Granite code models: A family of open foundation models for code intelligence, 2024.
+URL https://arxiv.org/abs/2405.04324.
+Moons & Vandervieren (2025)
+Filip Moons and Ellen Vandervieren.
+Measuring agreement among several raters classifying subjects into one or more (hierarchical) categories: A generalization of fleiss’ kappa.
+Behavior Research Methods, 57(10), September 2025.
+ISSN 1554-3528.
+doi: 10.3758/s13428-025-02746-8.
+URL http://dx.doi.org/10.3758/s13428-025-02746-8.
+Muennighoff et al. (2025)
+Niklas Muennighoff, Zitong Yang, Weijia Shi, Xiang Lisa Li, Li Fei-Fei, Hannaneh Hajishirzi, Luke Zettlemoyer, Percy Liang, Emmanuel Candès, and Tatsunori Hashimoto.
+s1: Simple test-time scaling, 2025.
+URL https://arxiv.org/abs/2501.19393.
+Munkhbat et al. (2025)
+Tergel Munkhbat, Namgyu Ho, Seo Hyun Kim, Yongjin Yang, Yujin Kim, and Se-Young Yun.
+Self-training elicits concise reasoning in large language models, 2025.
+URL https://arxiv.org/abs/2502.20122.
+Oh et al. (2022)
+Geunseob Oh, Rahul Goel, Chris Hidey, Shachi Paul, Aditya Gupta, Pararth Shah, and Rushin Shah.
+Improving top-k decoding for non-autoregressive semantic parsing via intent conditioning, 2022.
+URL https://arxiv.org/abs/2204.06748.
+Ong et al. (2025)
+Isaac Ong, Amjad Almahairi, Vincent Wu, Wei-Lin Chiang, Tianhao Wu, Joseph E. Gonzalez, M Waleed Kadous, and Ion Stoica.
+Routellm: Learning to route llms with preference data, 2025.
+URL https://arxiv.org/abs/2406.18665.
+OpenAI et al. (2024)
+OpenAI, Josh Achiam, Steven Adler, and Sandhini Agarwal et al.
+Gpt-4 technical report, 2024.
+URL https://arxiv.org/abs/2303.08774.
+Park et al. (2024)
+Yoonjeong Park, Hyunjin Kim, Chanyeol Choi, Junseong Kim, and Jy-Yong Sohn.
+Can separators improve chain-of-thought prompting?
+In 2024 2nd International Conference on Foundation and Large Language Models (FLLM), pp. 493–500. IEEE, November 2024.
+doi: 10.1109/fllm63129.2024.10852507.
+URL http://dx.doi.org/10.1109/FLLM63129.2024.10852507.
+Patil et al. (2023)
+Shishir G. Patil, Tianjun Zhang, Xin Wang, and Joseph E. Gonzalez.
+Gorilla: Large language model connected with massive apis, 2023.
+URL https://arxiv.org/abs/2305.15334.
+Paul et al. (2024)
+Debjit Paul, Mete Ismayilzada, Maxime Peyrard, Beatriz Borges, Antoine Bosselut, Robert West, and Boi Faltings.
+Refiner: Reasoning feedback on intermediate representations, 2024.
+URL https://arxiv.org/abs/2304.01904.
+Project-Numina (2025)
+Project-Numina.
+Ai-mo/aimo-validation-aime, 2025.
+URL https://huggingface.co/datasets/AI-MO/aimo-validation-aime.
+Pu et al. (2025)
+Xiao Pu, Michael Saxon, Wenyue Hua, and William Yang Wang.
+Thoughtterminator: Benchmarking, calibrating, and mitigating overthinking in reasoning models, 2025.
+URL https://arxiv.org/abs/2504.13367.
+Qu et al. (2025)
+Xiaoye Qu, Yafu Li, Zhaochen Su, Weigao Sun, Jianhao Yan, Dongrui Liu, Ganqu Cui, Daizong Liu, Shuxian Liang, Junxian He, Peng Li, Wei Wei, Jing Shao, Chaochao Lu, Yue Zhang, Xian-Sheng Hua, Bowen Zhou, and Yu Cheng.
+A survey of efficient reasoning for large reasoning models: Language, multimodality, and beyond, 2025.
+URL https://arxiv.org/abs/2503.21614.
+Raschka (2025)
+Sebastian Raschka.
+Understanding reasoning llms: Methods and strategies for building and refining reasoning models, 2025.
+URL https://magazine.sebastianraschka.com/p/understanding-reasoning-llms.
+Rein et al. (2023)
+David Rein, Betty Li Hou, Asa Cooper Stickland, Jackson Petty, Richard Yuanzhe Pang, Julien Dirani, Julian Michael, and Samuel R. Bowman.
+Gpqa: A graduate-level google-proof q and a benchmark, 2023.
+URL https://arxiv.org/abs/2311.12022.
+Rozière et al. (2024)
+Baptiste Rozière, Jonas Gehring, Fabian Gloeckle, Sten Sootla, Itai Gat, Xiaoqing Ellen Tan, Yossi Adi, Jingyu Liu, Romain Sauvestre, Tal Remez, Jérémy Rapin, Artyom Kozhevnikov, Ivan Evtimov, Joanna Bitton, Manish Bhatt, Cristian Canton Ferrer, Aaron Grattafiori, Wenhan Xiong, Alexandre Défossez, Jade Copet, Faisal Azhar, Hugo Touvron, Louis Martin, Nicolas Usunier, Thomas Scialom, and Gabriel Synnaeve.
+Code llama: Open foundation models for code, 2024.
+URL https://arxiv.org/abs/2308.12950.
+Schulman et al. (2017)
+John Schulman, Filip Wolski, Prafulla Dhariwal, Alec Radford, and Oleg Klimov.
+Proximal policy optimization algorithms, 2017.
+URL https://arxiv.org/abs/1707.06347.
+Schuurmans et al. (2024)
+Dale Schuurmans, Hanjun Dai, and Francesco Zanini.
+Autoregressive large language models are computationally universal, 2024.
+URL https://arxiv.org/abs/2410.03170.
+Seßler et al. (2024)
+Kathrin Seßler, Yao Rong, Emek Gözlüklü, and Enkelejda Kasneci.
+Benchmarking large language models for math reasoning tasks, 2024.
+URL https://arxiv.org/abs/2408.10839.
+Shao et al. (2024)
+Zhihong Shao, Peiyi Wang, Qihao Zhu, Runxin Xu, Junxiao Song, Xiao Bi, Haowei Zhang, Mingchuan Zhang, Y. K. Li, Y. Wu, and Daya Guo.
+Deepseekmath: Pushing the limits of mathematical reasoning in open language models, 2024.
+URL https://arxiv.org/abs/2402.03300.
+Snell et al. (2024)
+Charlie Snell, Jaehoon Lee, Kelvin Xu, and Aviral Kumar.
+Scaling llm test-time compute optimally can be more effective than scaling model parameters, 2024.
+URL https://arxiv.org/abs/2408.03314.
+Su et al. (2025)
+DiJia Su, Hanlin Zhu, Yingchen Xu, Jiantao Jiao, Yuandong Tian, and Qinqing Zheng.
+Token assorted: Mixing latent and text tokens for improved language model reasoning, 2025.
+URL https://arxiv.org/abs/2502.03275.
+Sui et al. (2025a)
+Yang Sui, Yu-Neng Chuang, Guanchu Wang, Jiamu Zhang, Tianyi Zhang, Jiayi Yuan, Hongyi Liu, Andrew Wen, Shaochen Zhong, Hanjie Chen, and Xia Hu.
+Stop overthinking: A survey on efficient reasoning for large language models, 2025a.
+URL https://arxiv.org/abs/2503.16419.
+Sui et al. (2025b)
+Yuan Sui, Yufei He, Tri Cao, Simeng Han, Yulin Chen, and Bryan Hooi.
+Meta-reasoner: Dynamic guidance for optimized inference-time reasoning in large language models, 2025b.
+URL https://arxiv.org/abs/2502.19918.
+Sun et al. (2025)
+Haoxiang Sun, Yingqian Min, Zhipeng Chen, Wayne Xin Zhao, Lei Fang, Zheng Liu, Zhongyuan Wang, and Ji-Rong Wen.
+Challenging the boundaries of reasoning: An olympiad-level math benchmark for large language models, 2025.
+URL https://arxiv.org/abs/2503.21380.
+Team et al. (2025)
+Kimi Team, Angang Du, Bofei Gao, and Bowei Xing et al.
+Kimi k1.5: Scaling reinforcement learning with llms, 2025.
+URL https://arxiv.org/abs/2501.12599.
+Team (2025)
+Qwen Team.
+Qwq-32b: Embracing the power of reinforcement learning, March 2025.
+URL https://qwenlm.github.io/blog/qwq-32b/.
+Touvron et al. (2023)
+Hugo Touvron, Thibaut Lavril, Gautier Izacard, Xavier Martinet, Marie-Anne Lachaux, Timothée Lacroix, Baptiste Rozière, Naman Goyal, Eric Hambro, Faisal Azhar, Aurelien Rodriguez, Armand Joulin, Edouard Grave, and Guillaume Lample.
+Llama: Open and efficient foundation language models, 2023.
+URL https://arxiv.org/abs/2302.13971.
+Wang et al. (2025)
+Xi Wang, James McInerney, Lequn Wang, and Nathan Kallus.
+Entropy after ⟨/Think⟩\langle\texttt{/Think}\rangle for reasoning model early exiting, 2025.
+URL https://arxiv.org/abs/2509.26522.
+Wang et al. (2023)
+Xuezhi Wang, Jason Wei, Dale Schuurmans, Quoc Le, Ed Chi, Sharan Narang, Aakanksha Chowdhery, and Denny Zhou.
+Self-consistency improves chain of thought reasoning in language models, 2023.
+URL https://arxiv.org/abs/2203.11171.
+Wang et al. (2024)
+Yubo Wang, Xueguang Ma, Ge Zhang, Yuansheng Ni, Abhranil Chandra, Shiguang Guo, Weiming Ren, Aaran Arulraj, Xuan He, Ziyan Jiang, Tianle Li, Max Ku, Kai Wang, Alex Zhuang, Rongqi Fan, Xiang Yue, and Wenhu Chen.
+Mmlu-pro: A more robust and challenging multi-task language understanding benchmark, 2024.
+URL https://arxiv.org/abs/2406.01574.
+Wei et al. (2023)
+Jason Wei, Xuezhi Wang, Dale Schuurmans, Maarten Bosma, Brian Ichter, Fei Xia, Ed Chi, Quoc Le, and Denny Zhou.
+Chain-of-thought prompting elicits reasoning in large language models, 2023.
+URL https://arxiv.org/abs/2201.11903.
+Welleck et al. (2022)
+Sean Welleck, Ximing Lu, Peter West, Faeze Brahman, Tianxiao Shen, Daniel Khashabi, and Yejin Choi.
+Generating sequences by learning to self-correct, 2022.
+URL https://arxiv.org/abs/2211.00053.
+Williams & Huckle (2024)
+Sean Williams and James Huckle.
+Easy problems that llms get wrong, 2024.
+URL https://arxiv.org/abs/2405.19616.
+Xia et al. (2025)
+Heming Xia, Chak Tou Leong, Wenjie Wang, Yongqi Li, and Wenjie Li.
+Tokenskip: Controllable chain-of-thought compression in llms, 2025.
+URL https://arxiv.org/abs/2502.12067.
+Xu et al. (2025)
+Silei Xu, Wenhao Xie, Lingxiao Zhao, and Pengcheng He.
+Chain of draft: Thinking faster by writing less, 2025.
+URL https://arxiv.org/abs/2502.18600.
+Yang et al. (2025)
+Chenxu Yang, Qingyi Si, Yongjie Duan, Zheliang Zhu, Chenyu Zhu, Qiaowei Li, Minghui Chen, Zheng Lin, and Weiping Wang.
+Dynamic early exit in reasoning models, 2025.
+URL https://arxiv.org/abs/2504.15895.
+Yao et al. (2023)
+Shunyu Yao, Dian Yu, Jeffrey Zhao, Izhak Shafran, Thomas L. Griffiths, Yuan Cao, and Karthik Narasimhan.
+Tree of thoughts: Deliberate problem solving with large language models, 2023.
+URL https://arxiv.org/abs/2305.10601.
+Yu et al. (2025)
+Qiying Yu, Zheng Zhang, Ruofei Zhu, Yufeng Yuan, Xiaochen Zuo, Yu Yue, Weinan Dai, Tiantian Fan, Gaohong Liu, Lingjun Liu, Xin Liu, Haibin Lin, Zhiqi Lin, Bole Ma, Guangming Sheng, Yuxuan Tong, Chi Zhang, Mofan Zhang, Wang Zhang, Hang Zhu, Jinhua Zhu, Jiaze Chen, Jiangjie Chen, Chengyi Wang, Hongli Yu, Yuxuan Song, Xiangpeng Wei, Hao Zhou, Jingjing Liu, Wei-Ying Ma, Ya-Qin Zhang, Lin Yan, Mu Qiao, Yonghui Wu, and Mingxuan Wang.
+Dapo: An open-source llm reinforcement learning system at scale, 2025.
+URL https://arxiv.org/abs/2503.14476.
+Zelikman et al. (2024)
+Eric Zelikman, Georges Harik, Yijia Shao, Varuna Jayasiri, Nick Haber, and Noah D. Goodman.
+Quiet-star: Language models can teach themselves to think before speaking, 2024.
+URL https://arxiv.org/abs/2403.09629.
+Zeng et al. (2025)
+Weihao Zeng, Yuzhen Huang, Lulu Zhao, Yijun Wang, Zifei Shan, and Junxian He.
+B-star: Monitoring and balancing exploration and exploitation in self-taught reasoners, 2025.
+URL https://arxiv.org/abs/2412.17256.
+Zhibin Gou (2024)
+Yue Zhang Zhibin Gou.
+Llm math evaluation harness, 04 2024.
+URL https://github.com/ZubinGou/math-evaluation-harness.
+Appendix
+Appendix A LLM Usage
+We acknowledge the use of Large Language Models for the purpose of our experimentation in our paper. Specifically, as stated in Section 4, we relied on GPT-4o-mini to set our ReasonType taxonomy. This approach is borrowed from work on behavior analysis of LLMs, such as Galichin et al. (2025); Kuznetsov et al. (2025).
+Appendix B Limitations and Future Work
+Our definition of reasoning step is taken from previous work, and relies on empirical evaluation. We believe that our step taxonomy can enhance the step definition. Future work should look at leveraging the performance of step-classification to better define reasoning steps.
+To train accurate Step-Tagger modules, we suspect that significantly increasing the number of traces could lead to better results. Also, down-sampling could render our training more effective, and increase the Macro-F1. In addition, a better definition of a step could lead to more effective monitoring. For instance, it would be interesting to explore dynamic values of minimal number of tokens kk, making our approach even more agnostic.
+Further, our ST-ES criteria is näive, since it is simply based on frequency monitoring. Some works have started to explore confidence-based methods on the uncertainty of the logits. We believe that integrating this knowledge to our criteria could further enhance our early-stopping criteria.
+Appendix C Related-Work
+C.1 Language Reasoning Models (LRMs)
+The field of reasoning models has been very active over the recent years. The literature tends to divide existing models into two distinct categories, namely System-1 and System-2 (Li et al., 2025; Qu et al., 2025). System-1 models refer to intuitive and fast LLMs. These correspond to standard instructed LLMs. In contrast, System-2 models are slower and deeper thinking, designed to perform explicit multi-step thought, and are referred to as LRMs.
+Building System-2 models. Driven by substantial research efforts, LLMs now excel at standard capabilities such as Natural Language Processing (NLP) (Touvron et al., 2023; OpenAI et al., 2024), code generation (Mishra et al., 2024; Rozière et al., 2024) and Function-calling (Abdelaziz et al., 2024; Patil et al., 2023). However, traditional LLMs perform poorly on reasoning task as shown by work such as Williams & Huckle (2024); Seßler et al. (2024); Hosseini et al. (2024). Research on enhancing LLM reasoning capabilities can be decomposed into two categories: Training, and Inference Time Scaling (Raschka, 2025).
+Training Time Scaling. To enhance the performance of LLMs on reasoning tasks, a substantial body of work has explored different training techniques. A promising path has been to fine-tune LLMs on reasoning traces using RL and SFT techniques. For example, Deepseek (Shao et al., 2024) introduced the Group Relative Policy Optimization (GRPO). Unlike the classic Proximal Policy Optimization (PPO) (Schulman et al., 2017), GRPO estimates the reward using group scores, which naturally enhances model’s capability to generate reasoning traces. Nevertheless, this process renders the models to be much more verbose.
+Inference Time Scaling. By contrast, Inference Time Scaling aims to enhance model performance on reasoning tasks after training. To do so, researchers looked for reasoning instances at sampling (Wang et al., 2023; Snell et al., 2024), or prompt engineering techniques (Wei et al., 2023; Muennighoff et al., 2025). Since the generation of LLMs is often highly variable, multiple inferences could lead to a wide diversity of answers. These techniques help the reliability and correctness of models. However, they comes at the cost of both compute resources and runtime.
+C.2 LRMs are Inefficient
+From the literature, we can observe a strong push for more efficient LRMs.
+This section will aim to define the efficiency problem of LRMs, and the underlying gaps in the literature.
+Patterns of inefficiency.
+It is only recently that a few papers highlighted that LRMs tend to generate thousands of tokens to solve reasoning problems. Chen et al. (2025b) was the first to formalize this issue, known as model overthinking, where LRMs tend to generate a disproportionate number of tokens for fairly simple problems. In this emerging field, work such as Qu et al. (2025) began to look for evidence of inefficiency and showcased examples where reasoning models exhibit patterns of inefficiency mainly due to redundancy such as verbose problem reformulation, or over-verification. Munkhbat et al. (2025) also support this claim and gives a general overview of findings in the field. Su et al. (2025) claims that majority of tokens generated by LRMs ensure textual coherence rather than core reasoning. Experimentation presented by Luo et al. (2025a) supports the argument that longer answers from models does not necessarily lead to more accurate answers, and in some cases can even lead to worse answers. However, to the best of our knowledge, the literature lacks tools to systematically identify patterns of inefficiency such as redundant generation.
+Origins of inefficiency.
+First, Sui et al. (2025a) observed from the Deepseek paper DeepSeek-AI et al. (2025) that GRPO training leads to a positive correlation between the accuracy of the model and the average number of tokens generated. Furthermore, Galichin et al. (2025) highlighted that LRMs such as Deepseek-R1 tend to generate tokens that are responsible for the generation of certain types of reasoning steps. Referred to as reasoning tokens (e.g. Wait, Hum, Let me verify, …), the authors demonstrated that these tokens are responsible for guiding the generation of intermediate stages of reasoning, such as pausing the thought, re-evaluating the current answer, or exploring novel solutions. However, their empirical evaluation on activation steering showed that the over-reliance on such tokens tends to increase the verbosity of model output. Muennighoff et al. (2025) also supports this claim. Indeed, they demonstrated that prompting reasoning tokens during the generation forces the model to reason more.
+C.3 Comparison to prior work on monitoring LRMs
+Reference
+Stage
+CoT steps
+Taxonomy
+Description
+(Zeng et al., 2025)
+Training
+Self-improvement by balancing Exploration and Exploitation; does not segment CoT into steps
+(Luo et al., 2025b)
+Training
+✓
+✓
+Segments long CoT using LLM prompting; Taxonomy composed of 4 high-level classes to structure CoT steps; used for distillation
+(Lee & Hockenmaier, 2025)
+Inference (post-hoc)
+✓
+✓
+Assumes step segmentation; Taxonomy of evaluation criteria; CoT evaluation
+(Golovneva et al., 2023)
+Inference (post-hoc)
+✓
+✓
+Assumes step segmentation; Taxonomy of error types; CoT evaluation
+(Ours)
+Inference (online)
+✓
+✓
+Heuristic segmentation; Taxonomy composed of 13 fine-grained step types; Efficient inference Time-scaling and interpretability of CoT steps
+Table 1: Comparison of prior work on LRM monitoring
+C.4 Comparison to prior Early-stopping methods
+Reference
+Static Methods
+Prompt Compression
+Token-count
+Black-box estimation
+(Xu et al., 2025)
+✓
+(Lee et al., 2025)
+✓
+✓
+(Han et al., 2025)
+✓
+✓
+(Pu et al., 2025)
+✓
+Dynamic Methods
+Confidence
+Entropy
+Semantic Step-Tracking
+(Yang et al., 2025)
+✓
+(Xu et al., 2025)
+✓
+(Ours)
+✓
+Table 2: Comparison of prior early-exit methods for LRMs. The table is split into two blocks: Static methods does not look at the model’s intermediate outputs, while Dynamic methods use signals obtained by monitoring the model’s intermediate outputs during inference.
+C.5 Open-source reasoning path
+Table 3 shows the difference between close-source and open-source models. Close-source models tends to hide the raw reasoning traces generated by models.
+LRMs
+Open Weights
+Reasoning Traces
+DeepSeek-R1
+Yes
+Yes
+QwQ
+Yes
+Yes
+o3 / o4
+No
+Partial
+Claude 3.7
+No
+Partial
+Gemini 2.5 Pro
+No
+Partial
+Table 3: Comparison of LRMs and reasoning traces - Partial stands for models that do give access to full reasoning traces
+Appendix D Mathematical reasoning datasets
+Table 4 presents the selected reasoning datasets, including their references, and the number of samples per training and testing folds. Due to computational resources constraints, we limit the size of the training datasets to smaller subsets of their full versions - specifically, 1,000 samples for MATH500 Lightman et al. (2023) and 3,000 samples for GSM8K Cobbe et al. (2021). These values were selected to have approximately twice the size of the test datasets of training samples. We used a seed of 42 to infer training datasets.
+Dataset
+# Train
+# Train used
+# Test
+MATH500
+12,000
+1,000
+500
+GSM8K
+7,474
+3,000
+1,318
+Table 4: Description of selected mathematical dataset
+Appendix E Definition of reasoning steps
+Table 5 gives an overview of the different definitions of reasoning steps in the literature. Notably, we can define 4 categories, namely: token, sentence, paragraph, and dynamic step delimitation levels.
+Step Type
+Ref.
+Method
+M.A.
+Token
+Light et al. (2025)
+–
+x
+Yao et al. (2023)
+–
+x
+Sentence
+Fu et al. (2023)
+[. , ;]
+x
+Yao et al. (2023)
+–
+x
+Paragraph
+Cao et al. (2025)
+.\n\n
+x
+Lightman et al. (2023)
+\n
+Fu et al. (2023)
+\n
+x
+Park et al. (2024)
+\n\n\n, ###, ***
+x
+Yao et al. (2023)
+i
+Dynamic
+Light et al. (2025)
+Sampling
+x
+Zelikman et al. (2024)
+<⁣|<|startofthought|⁣>|>
+Sui et al. (2025b)
+<<next_step>>
+Fu et al. (2023)
+“step i”
+Paul et al. (2024)
+<<equation>>
+Welleck et al. (2022)
+special tokens
+Table 5: Overview of types of step-delimiters - M.A. for Model Agnostic
+Figure 8 presents an example of reasoning step from the Deepseek-R1-Distill-Llama8B model. We observe that the delimiter .\n\n is very often being generated, specifically when the model executes a series of operations.
+Example of Reasoning step
+[…] \n\n Wait, let me double-check my calculations to make sure I didn’t make any mistakes.\n\n First, f(-2): \n\n 3*(-2) is -6, minus 2 is -8. Denominator: -2 -2 is -4. -8 divided by -4 is 2. Correct.\n\n f(-1): \n\n 3*(-1) is -3, minus 2 is -5. Denominator: -1 -2 is -3. -5 divided by -3 is 53. Correct.\n\n f(0): \n\n 3*0 is 0, minus 2 is -2. Denominator: 0 -2 is -2. -2 divided by -2 is 1. Correct.\n\n Adding them up: 2 + 53 + 1.\n\n Converting to thirds: 2 is 63, 1 is 33, so 63 + 53 + 33 = 143. Yep, that seems right.\n\n So, I think I did everything correctly. I don’t see any mistakes in my calculations or reasoning.
+Figure 8: Extract of the reasoning traces of DS-Llama8B - from inference of question 2 of MATH500 test dataset. The extract of the reasoning trace showcases a verification step of the model. Back to line symbols are highlighted in bold.
+Appendix F Algorithms
+F.1 Step-wise Generation
+To generate the reasoning traces of models step-by-step, we need to modify the model.generate function from Hugging Face. However, this process comes at the cost of latency in model generation since we need to interrupt the generation process at each step. The algorithm is presented in Algorithm 1.
+Algorithm 1 Step-wise Generation
+1:
+Prompt xx; reasoning delimiter α∈V\alpha\in V; minimal step size k∈ℕk\in\mathbb{N}; max steps TmaxT_{\max}; language model ℳ\mathcal{M}; tokenizer 𝒯\mathcal{T}; EOS token
+2:
+y←𝒯⁡(x)y\leftarrow\mathcal{T}(x) ⊳\triangleright Tokenized input
+3:
+S←[]S\leftarrow[\,]; β←∅\beta\leftarrow\emptyset ⊳\triangleright Initialize output and buffer
+4:
+s←0s\leftarrow 0
+5:
+while s<Tmaxs<T_{\max} do
+6:
+t←ℳ⁡(y)t\leftarrow\mathcal{M}(y) ⊳\triangleright Generate next token
+7:
+y←y+ty\leftarrow y+t
+8:
+β←β+𝒯−1​(t)\beta\leftarrow\beta+\mathcal{T}^{-1}(t) ⊳\triangleright Add decoded token to buffer
+9:
+if EOS in yy then ⊳\triangleright Stop inference if EOS generated
+10:
+Append β\beta to SS
+11:
+break
+12:
+end if
+13:
+if β\beta ends with α\alpha then
+14:
+if β>k\beta>k then ⊳\triangleright Complete and valid step
+15:
+Append β\beta to SS
+16:
+β←′′\beta\leftarrow^{\prime\prime} ⊳\triangleright Empty the buffer
+17:
+s←s+1s\leftarrow s+1 ⊳\triangleright Increase SS by one step
+18:
+else
+19:
+Continue ⊳\triangleright Continue until next α\alpha or EOS is generated
+20:
+end if
+21:
+else
+22:
+Continue
+23:
+end if
+24:
+end while
+25:
+return SS
+F.2 Early Stopping algorithm
+Algorithm 2 lists the Step-Tagging Early-Stopping criteria. The user needs to define a constraint {τ∗\tau*, δ\delta}, and input a Binary Step-Tagger ϕτ∗\phi_{\tau^{*}}, which returns 1 if the step tag is τ∗\tau^{*} and 0 otherwise. If the constraint breaks, the algorithm stops the generation, and prompts the model with 𝒫exit\mathcal{P}_{\text{exit}} to give the current best answer.
+Algorithm 2 Step-Tagger Early-Stopping
+1:
+Prompt xx; reasoning delimiter α∈V\alpha\in V; minimal step size k∈ℕk\in\mathbb{N}; max steps TmaxT_{\max}; Reasoning Language Model ℳ\mathcal{M}; tokenizer 𝒯\mathcal{T}; EOS token γ\gamma; Constraint {τ∗\tau*, δ\delta}; Binary Step-Tagger ϕτ∗\phi_{\tau^{*}}; Early-Exit Prompt 𝒫exit\mathcal{P}_{\text{exit}}
+2:
+y←𝒯⁡(x)y\leftarrow\mathcal{T}(x) ⊳\triangleright Tokenize the input
+3:
+Sr​u​n​n​i​n​g←[]S_{running}\leftarrow[\,]; ⊳\triangleright Initialize output
+4:
+t←0t\leftarrow 0
+5:
+fτ∗←0f_{\tau^{*}}\leftarrow 0 ⊳\triangleright Initialize frequency track of τ∗\tau^{*}
+6:
+while cτ∗(Sr​u​n​n​i​n​g,δ)c_{\tau*}(S_{running},\delta) do ⊳\triangleright Generate until constraint breaks
+7:
+Generate step sis_{i} using ℳ\mathcal{M}, α\alpha, where |si|>k|s_{i}|>k
+8:
+y←siy\leftarrow s_{i}
+9:
+if ϕτ∗​(si)\phi_{\tau^{*}}(s_{i}) then
+fτ∗←fτ∗+1f_{\tau^{*}}\leftarrow f_{\tau^{*}}+1 ⊳\triangleright Increase the counter
+10:
+else
+11:
+Continue the generation
+12:
+end if
+13:
+t←t+1t\leftarrow t+1
+14:
+end while
+15:
+y←ℳ⁡(y+𝒫exit)y\leftarrow\mathcal{M}(y+\mathcal{P}_{\text{exit}}) ⊳\triangleright Infer ℳ\mathcal{M} with the early exit prompt
+16:
+return y
+Figure 9: Illustration of early-stopping based on Step-Tagging
+Appendix G Selecting the minimal number of token kk
+G.1 Ideal Early-Stopping as a proxy for the step-size
+Grounding our approach in the literature. One crucial component of our work is the formalization of the reasoning step. From the literature, we selected the definition that seems to be the most agnostic to the model, and use-cases Cao et al. (2025) (see Section 3.2). Prior research in social sciences, which we believe can be compared to mathematical reasoning, further support that a reasoning step should be self-contained: “each reasoning step eie_{i} represents a single piece of evidence contributing toward the social inference to select an answer AaA_{a} from AA” (Mathur et al., 2025)[p.3].
+Objective and Motivations. To support this claim, we are looking to produce a segmentation such that each unit clearly reflect a contribution toward the final answer. In addition, we note that this claim supports our problem setting: monitoring becomes more informative when the segmentation of the reasoning is well conducted. In our step definition, the step segmentation is controlled by a minimal number of token per step kk. To apply this claim, we should first find a way to see if steps contain one or multiple thoughts given a value of kk. This selection of kk is important since we base the rest of our analysis and work on this step definition.
+Methodology. To select optimal values of kk for the three models studied, we rely on the Ideal Early-Stopping (ℐ​ℰ​𝒮\mathcal{IES}) baseline as a signal for the quality of the step segmentation (see Section 5). First, we consider the accuracy of ℐ​ℰ​𝒮\mathcal{IES}, which reflects the point at which a correct answer first appears in the reasoning trace. When kk is set too large, reasoning steps are likely to contain multiple distinct thoughts. In such cases, correct intermediate answers may be overwritten by later steps, which can potentially reduce ℐ​ℰ​𝒮\mathcal{IES} accuracy, and thereby contradicting our claim (more than one thought per step). Second, we analyze the mean number of tokens per sample given by the ℐ​ℰ​𝒮\mathcal{IES} baseline. If kk is too large, we expect the average step length to increase, potentially erasing all efficiency gained that the ℐ​ℰ​𝒮\mathcal{IES} baseline is designed to provide. We applied our methodology on reasoning traces obtained on the MATH500 train dataset, for its diversity in problem complexity.
+Evaluation. Figure 10 showcases the accuracy of the ℐ​ℰ​𝒮\mathcal{IES} baseline (red), and its average number of tokens per sample (blue), for the three LRMs on the MATH500 train dataset, using values of kk ranging from 11 to 1,0001,000. As expected, we observe that the accuracy generally drops when kk increases. In the meantime, the minimal number of tokens of the ideal early-stopping criteria increases when kk increases.
+(a) DS-Llama8B
+(b) DS-Qwen14B
+(c) QwQ-32B
+Figure 10: Selecting optimal kk - Efficiency of ℐ​ℰ​𝒮\mathcal{IES}
+We interpret the accuracy drops when kk increases as a signal that some steps are including multiple thoughts. Indeed, our metric is by definition taking the latest solution contained in each step (if any, e.g. located at the last sentence of the step). If the steps are really small, the steps are containing a minimal number of thought (as per the model’s step segmentation when generating .\n\n). This explains why k=1k=1 obtained the highest accuracy for every models. However, kk needs to be set higher than 11 to avoid over-segmentation (see Appendix E). Now, if a step contained a correct answer with a lower value of kk, increasing kk results in adding additional reasoning text - potentially incomplete or erroneous. Then our metric would assign the outcome to the latest solution within the same step, potentially overriding the correct sub-conclusion. Figures 11 and 12 illustrate this.
+Takeaway. On the strength of these observations, we identified sweet-spots for each models, aiming to balance monitoring efficiency and supports our claims on our step-definitions. We set k=60k=60, k=30k=30, and k=100k=100 for DS-Llama8B, DS-Qwen14B, and QwQ-32B, respectively.
+Example. Figures 11 and 12 show an example of ℐ​ℰ​𝒮\mathcal{IES} traces for the sample 658658 from MATH500 train using the DS-Qwen14B with a reasoning step-split parameter kk of 3030 and 300300, respectively. We selected this example because the model initially drafted a correct answer, but overwrote it with a wrong reasoning. While the ℐ​ℰ​𝒮\mathcal{IES} algorithm returned the correct answer parsed at step 88 for the parameter k=30k=30, the same algorithm applied for a parameter k=300k=300 return an incorrect answer, and failed to early-stop. Indeed, with k=300k=300, the same step correspond now to the step 55, and include an additional self-corrected sentence leading to a different answer. This observation confirms that the model sometimes over-write/overthink its correct initial reasoning, and suggests that lower values of kk tends to lead to better segmentation of the reasoning traces. Overall, this observation comforts our observation from the previous section and our selection of kk.
+Step 1 - Okay, so I’ve got this geometry problem here. It says that line AB is parallel to line CD, and the measure of angle AXF is 118 degrees. I need to find the measure of angle FYD. Hmm, let me try to visualize this. There’s an Asymptote diagram provided, but since I can’t actually see the image, I’ll have to go off the description \n\n
+Step 2 - First, I know that when two lines are parallel, certain properties hold, like corresponding angles being equal, alternate interior angles being equal, and so on. Maybe I can use those properties here \n\n
+Step 3 - Looking at the Asymptote code, it defines points A, B, C, D, E, F, X, and Y. A, B, C, D are the main points, with AB and CD being the parallel lines. E is another point below AB, and F is above CD. Lines are drawn from E to F, which intersects AB at point X and CD at point Y. So, essentially, line EF is a transversal cutting through the two parallel lines AB and CD \n\n
+Step 4 - Given that, angle AXF is 118 degrees. Let me try to identify where that angle is located. Point A is on AB, point X is the intersection of EF and AB, and point F is on EF. So angle AXF is at point X, formed by lines AX and FX. Since AB is parallel to CD, and EF is a transversal, there might be some corresponding angles or alternate interior angles that I can use \n\n
+Step 5 - I need to find angle FYD. Point F is on EF, point Y is the intersection of EF and CD, and point D is on CD. So angle FYD is at point Y, formed by lines FY and DY. That angle is also on the transversal EF, but on the other side of the parallel lines \n\n
+Step 6 - Since AB is parallel to CD, and EF is a transversal, the corresponding angles at X and Y should be equal. So, if angle AXF is 118 degrees, then the corresponding angle at Y should also be 118 degrees. But wait, angle AXF is on the same side as angle FYD? Or is it on the opposite side? \n\n Wait, angle AXF is above AB, and angle FYD is above CD. Since AB and CD are parallel, the angles formed by the transversal EF should be corresponding. So, angle AXF and angle FYD are corresponding angles. Therefore, they should be equal. So, angle FYD should also be 118 degrees \n\n
+Step 7 - But hold on, let me double-check. When you have two parallel lines and a transversal, corresponding angles are equal. So, angle AXF is at the intersection above AB, and the corresponding angle above CD would be angle FYD. So yes, they should be equal \n\n
+Step 8 - Alternatively, I can think about the consecutive interior angles. If I consider angle AXF and the angle adjacent to it on the same side, they should add up to 180 degrees because they are consecutive interior angles. So, if angle AXF is 118 degrees, the adjacent angle on the same side would be 180 - 118 = 62 degrees \n\n
+[…]
+Step 37 - **Final Answer** 118\boxed{118} << \think >> \n\n […]
+Figure 11: Sample 658 from MATH500 train —— Solution: 62∘62^{\circ} —— k=30k=30 with DS-Qwen14B
+Step 1 - Okay, so I’ve got this geometry problem here. It says that line AB is parallel to line CD, and the measure of angle AXF is 118 degrees. I need to find the measure of angle FYD. Hmm, let me try to visualize this. There’s an Asymptote diagram provided, but since I can’t actually see the image, I’ll have to go off the description. \n\n First, I know that when two lines are parallel, certain properties hold, like corresponding angles being equal, alternate interior angles being equal, and so on. Maybe I can use those properties here \n\n
+Step 2 - Looking at the Asymptote code, it defines points A, B, C, D, E, F, X, and Y. A, B, C, D are the main points, with AB and CD being the parallel lines. E is another point below AB, and F is above CD. Lines are drawn from E to F, which intersects AB at point X and CD at point Y. So, essentially, line EF is a transversal cutting through the two parallel lines AB and CD. \n\n Given that, angle AXF is 118 degrees. Let me try to identify where that angle is located. Point A is on AB, point X is the intersection of EF and AB, and point F is on EF. So angle AXF is at point X, formed by lines AX and FX. Since AB is parallel to CD, and EF is a transversal, there might be some corresponding angles or alternate interior angles that I can use \n\n
+Step 3 - I need to find angle FYD. Point F is on EF, point Y is the intersection of EF and CD, and point D is on CD. So angle FYD is at point Y, formed by lines FY and DY. That angle is also on the transversal EF, but on the other side of the parallel lines \n\n
+Step 4 - Since AB is parallel to CD, and EF is a transversal, the corresponding angles at X and Y should be equal. So, if angle AXF is 118 degrees, then the corresponding angle at Y should also be 118 degrees. But wait, angle AXF is on the same side as angle FYD? Or is it on the opposite side? \n\n Wait, angle AXF is above AB, and angle FYD is above CD. Since AB and CD are parallel, the angles formed by the transversal EF should be corresponding. So, angle AXF and angle FYD are corresponding angles. Therefore, they should be equal. So, angle FYD should also be 118 degrees \n\n
+Step 5 - ”But hold on, let me double-check. When you have two parallel lines and a transversal, corresponding angles are equal. So, angle AXF is at the intersection above AB, and the corresponding angle above CD would be angle FYD. So yes, they should be equal.\n\n Alternatively, I can think about the consecutive interior angles. If I consider angle AXF and the angle adjacent to it on the same side, they should add up to 180 degrees because they are consecutive interior angles. So, if angle AXF is 118 degrees, the adjacent angle on the same side would be 180 - 118 = 62 degrees.\n\n But angle FYD is on the other side, so maybe it’s another corresponding angle. Wait, no, actually, angle FYD is the corresponding angle to angle AXF, so it should be equal, 118 degrees \n\n
+[…]
+Step 12 - Wait, but just to make sure, let me think about the transversal EF. At point X, we have angle AXF = 118 degrees. Since AB is parallel to CD, the corresponding angle at Y should be the same. So, angle FYD is 118 degrees. \n\n Yes, that makes sense. \n\n Alternatively, if I consider triangle FXD, but I don’t think that’s necessary here because we can solve it using just the properties of parallel lines and transversals. \n\n So, I think I’m confident that angle FYD is 118 degrees. \n\n **Final Answer** 118\boxed{118} << \think >> \n\n
+[…]
+Figure 12: Sample 658 from MATH500 train —— Solution: 62∘62^{\circ} —— k=300k=300 with DS-Qwen14B
+G.2 Semantic properties implied by the parameter kk
+Objective. To complete the previous section, we adopted a complementary approach to reinforce our selection. We examine the semantic properties of reasoning steps. We show that the choice of the segmentation parameter kk also affects the meaningfulness and coherence of each step. This ablation study has two objectives:
+1.
+We demonstrate that certain values of kk enhance the semantic meaning of individual steps, making them more self-contained and interpretable,
+2.
+An appropriate value of kk improves the accuracy of our step-tagger, since the semantic coherence impact the detection performance of step types using text classifiers.
+Methodology. To address these objectives, we selected different values of kk, namely: 1,30,100,150,200,3001,30,100,150,200,300. We then constructed their corresponding datasets by segmenting the same reasoning traces according to the different parameters kk that we selected (Section 3.2). We selected the MATH500 train dataset using the seed 4242, obtained from the DS-Qwen14B model. To access the ground-truth, we re-labeled each datasets using the same method defined in Section 5.1.
+Impact of kk on the tag distribution. Figure 13 shows that the parameter kk affects both number of steps obtained and the distribution of ground-truth labels step-types. To control this distributional effects, we considered two dataset variants by pre-processing the datasets as follows: (a) Balanced: sampling the data to achieve a 50/50 distribution of positive and negative classes, (b) Downsampling: down-sampling the datasets to obtain the same number of samples (as per the smallest dataset - i.e. k=300k=300).
+Figure 13: Step-tags distribution as per GPT-4o-mini for each values of kk - ReasonType taxonomy
+For each dataset, we trained binary BERT classifiers with identical hyperparameters (same as in Section 5.1). Similarly to our Step-Taggers, the classification task is step-type detection, where the model predicts whether a given step corresponds to a certain step type τ∗\tau^{*}. We conducted experimentation on 2 step-types: (a) Validation, (b) Exploration. While Validation is the one of the most occurrent step-type, Exploration has some interesting sematic properties, and is less frequent.
+Figure 14 and 15 shows the label distribution of the three variants on the Verification and Exploration step-type, respectively. While Downsampling enable clear comparison of performance for different values of kk - same dataset size, Balancing labels of datasets investigates the performance of the models with ideal distribution for step-type detection. In contrast, switching off the pre-processing steps preserve the natural distribution of labels, providing insights under more realistic conditions.
+Figure 14: Distribution of dataset variants - Verification step-type
+Figure 15: Distribution of dataset variants - Exploration step-type
+Evaluation. Figure 16(a) and 16(b) present the Micro-F1 and Macro-F1 of the binary BERT classifiers trained on the different dataset types for different values of kk and for the Verification and Exploration step-types, respectively. We first note that the training performed on the Exploration steps lead to higher accuracy than the one achieved on the Verification step (Macro-F1 0.8−0.970.8-0.97 vs. 0.8−0.870.8-0.87). It could be explain by the nature of the steps. The Verification steps might be more diverse, while the Exploration steps might carry more semantic meaning, making them easier to detect (specifically for the balanced dataset). For imbalanced datasets (Original and Down-sampled), it is worth noting that reporting the Macro-F1 was also important in order to access to the performance of the minority class (positive).
+(a) Verification step-type
+(b) Exploration step-type
+Figure 16: Step-Tagger performance per dataset distribution and step segmentation parameter kk
+Importantly, we observe a general trend of performance for the different configuration. The parameter kk seems to impact the performance of the classifiers. Specifically, the performance seems to decrease when kk is increase from values ranging from 3030 to 300300. For the Original Validation, the Micro-F1 drops from 0.90.9 for k=30k=30 to 0.840.84 for k=300k=300, similarly for the Macro-F1 (from 0.850.85 for k=30k=30 to 0.810.81 for k=300k=300). Surprisingly, the value k=1k=1 lead to lower performance compared to k=30k=30. We suspect that very small value of kk (such as k=1k=1) imply noisy steps. Indeed, Figure 8 in Appendix E confirms this observation. When kk is very small, a lot of noisy steps are created, and this could perturb the training.
+In addition, for both labels, the Balanced dataset allows for higher performance in term of Macro-F1. It means that classifiers are better at detecting positive classes, at the cost of the performance on the negative class (lower Micro-F1 with respect to the two other datasets). However, same effects on the values of kk can be noticed. Moreover, down-sampling the dataset seems to harm slightly the performance, especially for the Verification step-type. It indicates that limiting the dataset size reduces the diversity of training samples for lower values of kk.
+Takeaway. This ablation study supports our selection of kk. Based on the semantic properties of the steps, we found that higher values of kk lead to a loss of semantic meaning of the steps. Similarly, small values of kk implies noise in the step segmentation - which could perturb the monitoring analysis of the reasoning.
+G.3 Influence of the parameter kk on the Step-Tagging Early-Stopping criteria
+Objectives. In the two previous ablation studies, we have seen that the step segmentation parameter kk influenced the amount of information contained in each reasoning step. The following ablation study focus on assessing the impact of the parameter kk on the performance of our step-tagging early-stopping criteria. It is composed of two sections: We first evaluate the impact of the parameter kk on the constraint threshold δ\delta of our criteria (Section G.3.1), and then assess the impact of kk on the performance of the criteria (Section G.3.2).
+G.3.1 ST-ES thresholds δ\delta
+We have seen that the step segmentation parameter kk influences both size and amount of information contained in each steps. To further validate our values of kk, we are looking at its influence on the threshold δ\delta of our Step-Tagging Early-Stopping constraint (τ\tau, δ\delta), for each step-types τ\tau of our taxonomy.
+Impact on the constraint values. To assess the influence of kk on the constraint values δ\delta, we adopt a different point of view. For each value of kk, we re-used the datasets obtained from the reasoning traces of the DS-Qwen14B model on the MATH500 of the training datasets labeled by GPT-4o-mini (see Appendix G.2). For each values of k∈{1,30,100,150,200,300}k\in\{1,30,100,150,200,300\}, Figures 18 and 18 compare the Accuracy and the Average number of tokens per sample for each constraints δ∈[1,10]\delta\in[1,10] for each step-types of the taxonomy, respectively. The positions and speed of convergence will allow us to assess the impact of the kk on the constraints values δ\delta.
+Evaluation. First, we observe that lower values of kk (e.g. k∈{1,30}k\in\{1,30\}) reveal smoother trade-off for both accuracy and token count. Indeed, the curves converge less quickly to the original traces (plateau when δ→∞\delta\to\infty, tending to no-constraints i.e. the standard inference).
+In comparison, when kk grows, the curves are sharper and tends to converge faster, which offers less trade-off between accuracy and token-count. Furthermore, the curves of the different step-types becomes less distinguishable and overlaps much more than for lower values of kk. In the context of our Early-Stopping framework, these observations confirm the importance of keeping lower values of kk to enable efficient and interpretable inference through the constraints {τ,δ\tau,\delta}.
+Takeaway. This ablation study shows that higher values of kk tends to decrease the controllability of the inference using our framework.
+Figure 17: Constraint values δ\delta vs. Accuracy for each value of k∈{1,30,100,150,200,300}k\in\{1,30,100,150,200,300\} - Qwen14B on MATH500 train (1,000 samples) - Seed 42, δ∈[1,10]\delta\in[1,10]
+Figure 18: Constraint values δ\delta vs. Average Number of Tokens per sample for each value of k∈{1,30,100,150,200,300}k\in\{1,30,100,150,200,300\} - Qwen14B on MATH500 train (1,000 samples) - Seed 42, δ∈[1,10]\delta\in[1,10]
+G.3.2 Influence of the parameter kk on the ST-ES performance
+We complete this analysis with an ablation study on the influence of the step segmentation parameter kk on the calibration of the Step-Tagging Early-Stopping. We are assessing if the parameter kk affects the performance of our early-stopping framework (i.e. selecting optimal constraints).
+Methodology. To address our objective, we performed the calibration experiment presented in Section 5.3, using the datasets obtained on our previous experiment, i.e. for the values of k∈[1,30,100,150,200,300]k\in[1,30,100,150,200,300] (see Section G.2). For each value of kk, the experiment resulted in one Pareto Curve, corresponding to the most efficient constraint parameters among the set of thresholds δ\delta and step-types τ\tau. For each value of kk, we re-used the datasets obtained from the reasoning traces of the DS-Qwen14B model on the MATH500 of the training datasets labeled by GPT-4o-mini.
+Evaluation. Figure 19 presents the Pareto Curves of the Step-Tagging Early Stopping applied to DS-Qwen14B on MATH500 train, for different segmentation parameters kk. To enhance the analysis, Table 6 showcases the AUC of the Pareto curves (restricted to overlapping token ranges between curves). We can observe that the lower values of kk (i.e. 11 and 3030) lead to higher efficiency (higher accuracy and lower token-count) since their associated Pareto curves are above others for almost every levels of complexity. Table 6 confirms this observation, with k∈{1,30}k\in\{1,30\} presenting the higher AUC values.
+It is worth noting that the disparities between curves are greater when the complexity is lower. We have seen that the complexity increases the verbosity of models. Therefore, more complexity also increases the number of steps, regardless of the value kk. For this reason, more complexity increases the opportunity of early-stop, minimizing the impact of kk.
+Figure 19: Calibration of Step-Tagging Early-Stopping criteria - Comparison of Pareto Curve for each value of k∈{1,30,100,150,200,300}k\in\{1,30,100,150,200,300\} - Qwen14B on MATH500 train (1,000 samples), δ∈[1,100]\delta\in[1,100]
+kk value
+Levels
+Average across Levels
+1
+2
+3
+4
+5
+1
+456.15
+832.90
+1053.85
+1376.53
+1829.24
+1109.74
+30
+455.42
+833.33
+1053.79
+1376.66
+1811.43
+1106.13
+100
+450.06
+801.29
+1017.66
+1327.18
+1790.32
+1077.30
+150
+440.02
+774.62
+1004.62
+1304.16
+1775.65
+1059.81
+200
+436.50
+774.68
+993.03
+1277.69
+1789.72
+1054.32
+300
+421.18
+742.81
+949.12
+1192.54
+1726.99
+1006.53
+Table 6: Area Under the Curve (AUC) of the Pareto Curves - Restricted to overlapping token range between curves
+Takeaway. The parameter kk influences the performance of the Step-Tagging Early-Stopping. Lower values of kk seems to increase the performance since these values lead to finer-grained segmentation (and therefore more flexible early-stopping). However, the divergence in performance seems to reduce when the complexity of question (i.e. verbosity of the model) increases.
+G.4 Summary of takeaways
+Our ablation studies contributed to find and validate the parameter kk, minimal number of token per step, of our definition of reasoning step. From the Sections of this Appendix, we can formulate three main takeaways:
+1.
+The Ideal-Early Stopping (ℐ​ℰ​𝒮\mathcal{IES}) criteria seems to be a good signal for selecting the segmentation parameter kk. We applied this method and compared early-stopped traces from different values of kk. For the three LRMs that we selected, we observe that the ℐ​ℰ​𝒮\mathcal{IES} accuracy drops when values of kk increase. Lower values of kk seems to result in steps being more self-contained, including a minimal number of thoughts/conclusion, allowing better early-stopping performances.
+2.
+Based on the performance of sentence classifier trained on datasets with different values of kk, we found that higher values of kk lead to a loss of semantic meaning of the steps. Similarly, small values of kk implies noise in the step segmentation - which could perturb the monitoring analysis of the reasoning.
+3.
+An ablation study on the calibration process - to find the most efficient constraints per dataset and models - shows that higher values of kk tends to decrease the performance and controllability of the inference using our framework.
+For our reasoning step definition, these takeaways confirms that users needs to carefully select optimal value of kk, since this parameter has direct implication on both information contained and semantic properties of the steps.
+Appendix H Validation of the ReasonType taxonomy
+H.1 Reason-Type taxonomy for identifying reasoning behaviors
+Objective. This ablation study is looking at further validating our ReasonType taxonomy. In other words, we are investigating whether our proposed taxonomy captures meaningful distinctions in reasoning steps. We are looking to demonstrate that:
+1.
+The ReasonType taxonomy enable semantic distinction of the type of reasoning.
+2.
+Our annotation method with the GPT-4o-mini model, coupled with the ReasonType taxonomy, is a robust method to access to the ground-truth labels of the reasoning steps.
+Methodology. To address our objective, we compare the performance of BERT classifiers across Original labels (OG - from GPT-4o-mini annotation using the ReasonType taxonomy), and shuffled labels for three step-types, namely: Verification, Exploration and Self-Talk. For the shuffled labels version, we took the exact same proportion of positive labels as in Original datasets, and used random shuffle with a seed of 4242. Each experiment is run on the same training and testing dataset, i.e. the steps obtained with a segmentation parameter k=30k=30, from the MATH500 training dataset on the DS-Qwen14B model. We trained BERT classifiers following the exact same training configuration (see Section 5.1). To compare performances, we report both training loss, and classification metrics (precision and recall on both classes, along with macro and micro average.)
+Evaluation. Figure 20 shows the training loss of the Original and Shuffled versions, for the three labels. We observe that models trained on the Original labels presents significant lower losses, and are smoothly decreasing. It demonstrate that the Original datasets contains meaningful patterns between reasoning steps and their labels. In comparison, the models trained on shuffled labels present almost constant loss, relatively higher than the one from the Original labels.
+Figure 20: Training losses - ReasonType vs. Shuffled labels
+Furthermore, Figures 21(a) and 21(b) show the Precision and Recall classification metrics on the testing dataset, respectively. For Original runs, both classes (00 and 11) achieve good performance despite dataset imbalancity, with Macro average Precision and Recall lying between 0.760.76 and 0.900.90 across labels. In comparison, shuffled runs presents poor results, with models failing in predicting positive classes - Precision and Recall of class 11 between 0.000.00 and 0.060.06. Along with the training loss, theses metrics highlight that the models trained on shuffles labels cannot learn meaningful relations between steps and labels. In comparison, Original labels (from the ReasonType taxonomy) resulted in satisfying model performance, and smooth training.
+(a) Precision
+(b) Recall
+Figure 21: Precision and Recall - ReasonType vs. Shuffled labels
+Takeaway. Overall, these results comforts our finding that the ReasonType taxonomy labels enable annotation methods to results in reasoning steps carrying semantic meaning.
+H.2 Tracking step-types to design interpretable early-stopping criteria
+Objective. This ablation study is looking at motivating our Step-Tagging Early-Stopping (ST-ES) framework, as well as our taxonomy. We have seen that the ST-ES approach is an interpretable early-stopping criteria since the user can select which type of reasoning step to limit to make inference more efficient. However, we are wondering if simpler approaches such as a simple step-count is more effective. Despite having less requirements - since no step-tagging is required - only stopping the reasoning based on the number of steps generated could potentially yield to better results.
+Methodology. To assess this alternative approach is more effective, we lead the same calibration study as in Section 5.3 on the MATH500 training dataset, using the 33 selected LRMs. For clarity, we applied a common threshold across every levels of complexity of the dataset, and reported their average accuracy and token-count. To compare our taxonomy with the simple step-count approach, we present two types of runs:
+•
+ReasonType taxonomy: We performed the same experimentation for each single labels of the ReasonType taxonomy. For each tags τi∈𝒯\tau_{i}\in\mathcal{T}, we combined a threshold value δ∈[1,20]\delta\in[1,20].
+•
+Simple Step-count: The same experiment is done without the labels. To do so, we only applied simple step-count for thresholds δ∈[1,100]\delta\in[1,100].
+Evaluation. Figures 22, 23, and 24 present the experiment on the DS-Llama8B, DS-Qwen14B, and QwQ-32B models, respectively. For both types of runs, each combination of threshold and step-type results in a point (Average Number of Tokens, Accuracy). For the ReasonType taxonomy, each step-types forms a blue curve, with color gradient and different markers to differentiate the tags of the taxonomy. The same experiment with a unique label (equivalent to a simple step-count early-stopping) resulted in a unique curve, print in red.
+We observe over the three models that the red curve is almost constantly under the blue curves, in particular for the DS-Qwen14B model. Specifically, for token-count from 1,5001,500, the red curve is bellow the curves of the Problem-Restatement, Exploration, and Intuition, for the DS-Llama8B, DS-Qwen14B, and QwQ-32B models, respectively. Furthermore, for lower token-counts, the red curve is still under the blue curves of the Problem-Restatement for both DS-Llama8B, DS-Qwen14B models. Overall, it means that for a given number of tokens, implementing a stopping criteria based on the type of the steps seems to yield to higher accuracy than simply stopping the generation based on the number of steps.
+Takeaways. Beyond interpretability, this experiment shows that tracking the types of steps yields to better performance than an early-stopping criterion based on the step-count.
+Figure 22: Accuracy vs. Average number of tokens - Step-Tagging Early-Stopping curves per step-types (in blue) and simple step-count (in red) - DS-Llama8B on MATH500 train
+Figure 23: Accuracy vs. Average number of tokens - Step-Tagging Early-Stopping curves per step-types (in blue) and simple step-count (in red) - DS-Qwen14B on MATH500 train
+Figure 24: Accuracy vs. Average number of tokens - Step-Tagging Early-Stopping curves per step-types (in blue) and simple step-count (in red) - QwQ32B on MATH500 train
+H.3 Certain Step-Type are better early-stopping criteria
+Objective. In section 5.3, we observed that selecting the step-tagging early-stopping constraint (both threshold and step-types) was not trivial since it depends on models, and complexity of a given problem. This ablation study is looking at showing that certain step-types are better to apply our constraint. Specifically, we are looking to demonstrate that our taxonomy allows us to state that different step-types are leading to different efficiency trade-off.
+Methodology. Similarly to the sub-section H.2, we are showing the same experiment, but we focus on the curves resulting from the ReasonType taxonomy (in blue). We plot the same Figures, but with one distinct color and marker for each step-type to better differenciate the curves.
+Evaluation. Figure 25 present the different curves obtained applying our early-stopping framework on the labels of the ReasonType taxonomy, for the DS-Qwen14B on the train MATH500 dataset. We observe that each step-type results in curves with different lengths (token-count range), and widths (accuracy range).
+First, the Exploration curve seems to be the most efficient for moderate to high token-count range (from approximately 1,4001,400 to 3,0003,000). Indeed, the curve stands above all other curves, meaning that for constraints with the Exploration tags results in highest accuracy with equivalent token-budget.
+In contrast, other step-types such as Problem Re-statement, Verification or Definition Recall cover larger token-count range (from 500−750500-750 to 3,0003,000). They introduce more flexibility for limited token-budget, but appears less efficient when the token-count grows.
+Figures 26 and 27 present similar findings for the DS-Llama8B and QwQ-32B models, respectively.
+Takeaway. Overall, we can conclude that our taxonomy coupled to our methodology allows us to demonstrate that all reasoning step types are not equally contributing to the reasoning progression.
+Figure 25: Accuracy vs. Average number of tokens - Step-Tagging Early-Stopping curves per step-types - one color per step-type - DS-Qwen14B on MATH500 train
+Figure 26: Accuracy vs. Average number of tokens - Step-Tagging Early-Stopping curves per step-types - one color per step-type - DS-Llama8B on MATH500 train
+Figure 27: Accuracy vs. Average number of tokens - Step-Tagging Early-Stopping curves per step-types - one color per step-type - QwQ-32B on MATH500 train
+H.4 Comparison to alternative taxonomy
+Objective. In this ablation study, we assess how robust our taxonomy is for the Step-Tagging Early-Stopping criteria. To do so, we run the calibration experiment that we conducted on different alternative versions of our original taxonomy.
+Alternative Taxonomies. Our original taxonomy is wide and fine-grained, containing 13 categories of labels (excluding the placeholder label “Other”). Therefore, we reduce the number of labels in the taxonomy, and grouped similar labels at different levels of abstraction. Table 7 shows resulting the taxonomies, considering from 13,6,4,2,13,6,4,2, and 11 labels. A unique label represent the simplest form of constraint, where we obtain only a constraint on the number of steps.
+Original Taxonomy
+6-labels
+4-labels
+2-labels
+1-label
+Problem Re-Statement
+Setup
+Early Reasoning
+Early Reasoning
+Reasoning
+Context Repetition
+Definition Re-call
+Formula Substitution
+Manipulation
+Mid Reasoning
+Symbolic Transformation
+Edge Case
+Analysis
+Pattern Recognition
+Verification
+Checking
+Late Reasoning
+Late Reasoning
+Heuristic / Intuition
+Exploration
+Meta Reasoning
+Interpretation
+Self-Talk
+Final Conclusion
+End Reasoning
+End Reasoning
+Table 7: Alternative taxonomies - we regrouped labels at different levels of abstraction to observe the impact of the taxonomy on the Step-Tagging Early-Stopping criteria
+Methodology. To address our objective, we performed the calibration experiment presented in Section 5.3, using the different taxonomies (i.e. vocabulary of tags 𝒯\mathcal{T}). For each taxonomies, the experiment resulted in Pareto Curve, corresponding to the most efficient constraint parameters given a threshold δ\delta and a type-step τ\tau (lying in the taxonomy tested). For each models, we re-used the MATH500 and GSM8K training datasets labeled by GPT-4o-mini using our methodology explicated in Section 5.1. We then merged labels as in Table 7.
+The process of merging labels artificially increases the number of labels per datasets. Therefore, to encompass a wider range of early-stopping values, we performed the calibration for threshold values δ∈[1,100]\delta\in[1,100]. To evaluate the impact of downsizing the original taxonomy, we look at the position of the Pareto Curves compared to each other. The taxonomy giving the most efficient constraints is the one located at the top left (maximizing the accuracy while minimizing the number of tokens).
+Evaluation. We can note that downsized tag vocabularies outperformed our Original taxonomy for low complexity queries (e.g. 1 and 2), specifically for 1 and 2-labels taxonomies. It can be justified by the nature of the low-label taxonomies. For the purple curve, it acts like a simple step count constraint. For low-level complexity, the reasoning traces are less verbose (less tokens), meaning that it is easier to find a simple form of constraint.
+However, the Original and Label-6 taxonomy seem to perform well on higher level of complexity. For higher level of complexity, it seems that the semantic meaning of the steps plays a role in the determination of the final constraint. Nevertheless, it is worth noting that the differences observed are relatively small. Pareto Curves of Original and Label-6 are sensibly close, meaning that our approach seems to be robust to the granularity of the taxonomy.
+Takeaway. Our framework seems to be robust with regards to the taxonomy selected. Nevertheless, fine-grained taxonomies seems to lead to better performance for higher degree of complexity of questions, while simpler taxonomies might be more adapted to simpler problems (i.e. less verbose).
+Figure 28: Calibration of Step-Tagging Early-Stopping criteria - Comparison of Pareto Curve for each taxonomies - Llama8B on MATH500 train (1,000 samples)
+Figure 29: Calibration of Step-Tagging Early-Stopping criteria - Comparison of Pareto Curve for each taxonomies - Qwen14B on MATH500 train (1,000 samples)
+Figure 30: Calibration of Step-Tagging Early-Stopping criteria - Comparison of Pareto Curve for each taxonomies - QwQ-32B on MATH500 train (1,000 samples)
+H.5 Summary of takeaways
+Overall, our ablation studies validate our taxonomy. Key takeaways are the followings:
+1.
+The ReasonType taxonomy labels enable annotation methods to results in reasoning steps carrying semantic meaning.
+2.
+Beyond interpretability, tracking the types of steps using the ReasonType taxonomy yields to better performance than an early-stopping criterion based on simple step-count.
+3.
+The ReasonType taxonomy coupled to our methodology allows us to demonstrate that all reasoning step types are not equally contributing to the reasoning progression.
+4.
+Our framework seems to be robust with regards to the taxonomy selected. Nevertheless, fine-grained taxonomies - such as ReasonType - seems to lead to better performance for higher degree of complexity of questions, while simpler taxonomies might be more adapted to simpler problems (i.e. less verbose inferences).
+Appendix I Generation and reliability of the ReasonType taxonomy
+I.1 Generation of the Taxonomy
+In Section 5, we provided a high-level description of our methodology to generate a taxonomy of reasoning step. In this section, we will describe our methodology in more details.
+Methodology. Our goal in constructing the ReasonType taxonomy is to observe the behavior of LRMs and look at aggregating similar types together to follow the generation of LRMs closely. Because no taxonomy of reasoning steps exists, we used an open-ended labeling procedure: we prompted a model to generate free-form step-type labels, and manually merged common labels together. We took inspiration from previous work, who relied on the summarization and behavior detection capabilities of strong models such as the GPT-4o-mini model, as this method has proven to be effective (Galichin et al., 2025; Kuznetsov et al., 2025).
+Dataset
+Model
+# Steps
+# Unique Tags
+MATH500
+DS-Llama8B
+376
+162
+QwQ-32B
+430
+181
+Table 8: Step for taxonomy generation
+We first generated 100100 reasoning traces from the MATH500 train dataset, using DS-Llama8B and QwQ-32B, to obtain a pool of reasoning steps (2020 samples from each complexity level). We obtained a pool of 806806 reasoning steps (see Table 8). Each step is then passed to GPT-4o-mini using our Taxonomy prompt (see Figure 46 in Appendix M). We obtained an open-ended label for each step-type.
+Figure 31 presents the most frequent labels generated. We observe that, even though our prompting was open-ended (without particular instruction for the model to generate certain type of labels), some labels were obtained frequently, such as Problem Identification/Re-Statement, Substitution, or Verification. We manually inspected the labels obtained, and merged labels that seemed to have a common signification. Table 9 illustrates several examples.
+Figure 31: Most frequent labels obtained from open-end label generation (see prompt in Figure 46 in Appendix M)
+Limitations. To over-come the domain dependency, we could rely on the OpenThoughts-114k dataset. Indeed, it seems to provide a diverse set of possible behavior for the models. However, it would come at a high processing cost. While the ReasonType taxonomy might not be optimal, we showed that it reflects the different steps of the model, and offers enough consistency and granularity to train accurate classifiers for our study.
+Tags from ReasonType
+DS-Llama8B
+QwQ-32B
+Problem Re-statement / Setup
+Problem Re-statement, Problem Identification, Clarification
+Problem Re-statement, Coordinate Setup, Step-by-Step Breakdown
+Definition Recall
+Recall of Relevant Concepts, Definition Recall
+Recall, Rule Recall, Definition Explanation
+Formula Substitution
+Value Substitution, Application of Formula, Calculation
+Equation Setup, Equation Manipulation, Application of Formula
+Exploration
+Approach Exploration, Exploration of Alternatives
+Exploration
+Self-Talk
+Procedure Explanation, Plan of Action, Comparison of Options
+Confirmation, Reflection, Logical Breakdown
+Verification
+Confirmation, Verification
+Backward Calculation, Example Verification, Assumption Checking
+Final Answer
+Final Evaluation, Final Calculation
+Final Evaluation, Final Calculation
+Table 9: Example of categories from the ReasonType Taxonmy obtained by merging labels from the annotation - each set of labels were generated using our prompt and sampled reasoning steps, and we manually merged common labels to create the ReasonType taxonomy.
+I.2 Reliability of GPT-4o-mini as an annotator
+Claim. Our framework rely on the annotation capability of the GPT-4o-mini model. Since the model is large and achieved great performance on a range of tasks, we assumed that the model is able to provide us with labels of good quality. In this section, we will observe and analyse the reliability of the annotation of the steps by the GPT-4o-mini model.
+Methodology. To verify our claim, we sampled 1,0001,000 reasoning steps of DS-Qwen14B model from its inference on the MATH500 dataset. We then annotated each steps 55 times using GPT-4o-mini, and observe the agreement of each annotation. In addition, we also compared the annotation agreement between the GPT-4o-mini model, and 3 additional models: GPT-4o (a larger, closed-source model), llama-3-3-70b-instruct, and Mixtral-8x22B-Instruct-v0.1 (both open-source and smaller relatively to the two model selected). This setup allows us to assess both the internal consistency of GPT-4o-mini and its alignment with other model annotators.
+Experimental Design. We refer to self-model agreement as the Inner-model agreement (agreement between different runs of the same model on the same reasoning steps). The inner-model agreement is measured using the Fleiss’ kappa metric. Indeed, the Fleiss’ kappa measure the agreement between more than 22 annotators, making it suitable to compare many annotation trials (Moons & Vandervieren, 2025). Furthermore, we call agreement between two different model the Inter-model agreement. To compute this, we first selected the most consistent label generated across the different runs for each model, and we measured the Cohen’s Kappa (Badshah & Sajjad, 2025). For this experiment, we used the OpenAI default decoding parameters for the GPT models (temperature = 1.01.0 and top-p = 1.01.0). Same parameter was set for the other models selected.
+Models
+GPT-4o-mini
+GPT-4o
+Llama-3-3-70b
+Mixtral-8x22B
+GPT-4o-mini
+0.780
+0.601
+0.457
+0.392
+GPT-4o
+0.799
+0.445
+0.384
+Llama-3-3-70b
+0.722
+0.398
+Mixtral-8x22B
+0.587
+Table 10: Agregation metrics of the annotation process - 1,0001,000 samples reasoning steps from the DS-Qwen14B model on the MATH500 dataset - Fleiss’ kappa in bold (diagonal - inner-model aggregation) - Cohen’s kappa otherwise (inter-model aggregation)
+Internal consistency of GPT-4o-mini. The Fleiss’ Kappa score of 0.7800.780 (see Table 10 in the diagonal) indicates high agreement among multiple independent runs of GPT-4o-mini on the same reasoning steps. This demonstrates that the model produces stable and consistent annotations when prompted repeatedly. We observe that the Fleiss’ Kappa score seems to decrease as the model size becomes smaller.
+GPT-4o-mini against other models. When comparing GPT-4o-mini with other models, we observe significant agreement with GPT-4o, with a Cohen’s Kappa of 0.6010.601, and moderate agreement with smaller models (0.4570.457 with Llama70b and 0.3920.392 with Mixtral). The higher agreement with GPT-4o suggests that larger models tend to produce more stable and higher-quality annotation, while smaller models exhibits more variability.
+Takeaway. Overall, these results supports that GPT-4o-mini is a reliable annotator for reasoning steps. Indeed, for our annotation task, the model appears to be consistent accross multiple runs, and shows meaningful agreement with other strong models. The results obtained on smaller models confirms our decision of selecting GPT-4o-mini as a annotator to label the reasoning steps of LRMs.
+I.3 Generalizability of the Taxonomy
+We proved in Appendix I.2 that GPT-4o-mini is a reliable annotator model for our taxonomy and the task of tagging the steps. However, the taxonomy is generated from specific samples of specific models. We already proved to some extend that the Taxonomy is generalizable. Indeed, we obtained satisfying performance of the step-tagging classifiers on models and datasets that were not used to derive the taxonomy, namely DS-Qwen14B, and AIME, GPQA and MMLU-Pro (see Section K).
+Claim. To further validate our taxonomy, we will test its applicability to 2 additional reasoning models. Our claim is that if the annotation process from GPT-4o-mini results in accurate training of step-tagging classifiers, it means that the ReasonType taxonomy is applicable to other models, therefore generalizable.
+Methodology. To verify our claim, we inferred 2 additional models on both MATH500 and GSM8K, specifically microsoft/Phi-4-reasoning and Qwen/Qwen3-30B-A3B-Thinking-2507 since they are both reasoning models, and comes from additional providers or training methods. We then trained 44 BERT classifiers for each model and dataset. We used 500500 and 3,0003,000 samples from the MATH500 and GSM8K train datasets, respectively. We then conducted same analysis as in Appendix G.1 to determine the value of kk for our definition of steps. From Figure 32, we selected k=20k=20 and k=30k=30 for the Phi-4 and Qwen3-30B-A3B models, respectively.
+(a) Phi-4-reasoning
+(b) Qwen3-30B-A3B
+Figure 32: Selecting optimal kk - Efficiency of ℐ​ℰ​𝒮\mathcal{IES}
+Performances of the Step-Taggers. We split the resulting annotated datasets following random 80:20 train/test split. Figure 33(a) and 33(b) show the micro-F1 and macro-F1 for the Phi-4 and Qwen3-30B-A3B models on MATH500 and GSM8K, respectively. We observe satifying performances of Step-Taggers on both models. Specifically, on the Phi-4 model, we obtained between 0.70.7 to 0.980.98 and 0.630.63 to 0.870.87 macro-F1 on MATH500 and GSM8K datasets, respectively. The lower macro-F1 on Exploration can be explained by its low representation in the datasets (around 1% of labels in both datasets).
+Similarly, Qwen3-30B-A3B obtained satifying perfromance on both MATH500 and GSM8K, with 0.720.72 to 0.840.84 and 0.760.76 to 0.900.90 macro-F1, respectively. Performances of both models are comparable to results obtained on the 33 reasoning models selected for our experimentations (see Appendix Q).
+(a) Phi-4
+(b) Qwen3-30B-A3B
+Figure 33: Performance of Step-Taggers - seed 42
+Takeaways. We interpret the satisfying performances of the Step-Taggers trained on other models as further validating the applicability of our taxonomy to other models. Indeed, these models were not used to create our ReasonType taxonomy, but still resulted in good performance of Step-Taggers trained on their reasoning traces using our methodology.
+Appendix J Analysis of the cost of the ST-ES framework
+J.1 Latency analysis of the Light-weight step-tagger
+In our experimentation, we reported the number of tokens generated by the models as a proxy for the resources and latency of the inferences of the models. Indeed, we performed the experimentation offline and the number of tokens could have been computed without the need of re-running the inferences.
+Motivations. By definition, our early-stopping criteria requires an external module to perform online annotation of the generated reasoning steps. To further validate our approach, this sub-section aims to analyze the latency introduced by our lightweight step classifiers.
+Methodology. Our experiments have been performed offline. However, we have access to both standard runtime, number of tokens, and the number of tokens of the early-stopped samples. In addition, we recorded the runtime of the lightweight classifiers when annotating each steps. To allow fair comparison of the inference latency of the early-stopped samples, we need to estimate the early-stopped runtime.
+The runtime of the early-stopped samples is composed of three components:
+rST-ES=rstopped+rstep_classifier+rcompletionr_{\text{ST-ES}}=r_{\text{stopped}}+r_{\text{step\_classifier}}+r_{\text{completion}}
+(6)
+where rST-ESr_{\text{ST-ES}} is the total runtime of the early-stopped sample, rstoppedr_{\text{stopped}} is the runtime of the model generating tokens from the start to the early-stopping condition, rstep_classifierr_{\text{step\_classifier}} is the runtime of the lightweight classifier annotating each reasoning step, and rcompletionr_{\text{completion}} is the additional runtime of the model when prompted to generate its current best answer (see Early-Stopping criteria in Section 4).
+Linear Assumption. While rstep_classifierr_{\text{step\_classifier}} and rcompletionr_{\text{completion}} are accessible though our computations, we need to estimate rstoppedr_{\text{stopped}} since we ran our experimentation offline. In the literature, researchers seems to acknowledge a linear relationship between the runtime and the number of token generated: “During the AR [Auto-Regressive] decoding, output tokens are generated sequentially, conditioned on all previously generated tokens. As a result, the decoding time (i.e. inference latency) increases linearly with the decoding length.” (Oh et al., 2022). This assumption is further validated by our experimentation. Indeed, Figure 34 reports linear regressions between the number of tokens and the runtime of the three selected LRMs, on the MATH500 over the 5 seeds we used.
+(c) DS-Llama8B
+(d) DS-Qwen14B
+(e) QwQ-32B
+Figure 34: Linear relationship between number of tokens and runtime
+Estimation of rstoppedr_{\text{stopped}}. Assuming linear relationship between number of tokens generated and the runtime, we estimate rstoppedr_{\text{stopped}} by fitting a linear regression between the number of generated tokens and the observed runtime of the full runs (see Figure 34).
+rstopped≈α⋅NST-ES+βr_{\text{stopped}}\approx\alpha\cdot N_{\text{ST-ES}}+\beta
+(7)
+where NtokensN_{\text{tokens}} is the number of tokens generated in a full run. For each early-stopped samples, we predict its runtime using the regression model.
+Dataset
+Models
+rstandardr_{\text{standard}} (s)
+Config.
+rstoppedr_{\text{stopped}} (s)
+rstep classifierr_{\text{step classifier}} (s)
+rcompletionr_{\text{completion}} (s)
+rST-ESr_{\text{ST-ES}} (s)
+Speed-up (↑\uparrow)
+MATH500
+DS-Llama8B
+102.32
+ST-ES (95%)
+89.86
+0.32
+3.42
+93.59
+×\times1.09
+ST-ES (90%)
+79.99
+0.29
+3.14
+83.42
+×\times1.23
+ST-ES (85%)
+62.59
+0.21
+2.86
+65.66
+×\times1.56
+ST-ES (Router)
+70.85
+0.25
+2.99
+74.10
+×\times1.38
+DS-Qwen14B
+138.25
+ST-ES (95%)
+124.99
+0.34
+5.97
+131.30
+×\times1.05
+ST-ES (90%)
+118.92
+0.34
+5.65
+124.91
+×\times1.11
+ST-ES (85%)
+86.52
+0.24
+5.09
+91.85
+×\times1.51
+ST-ES (Router)
+97.66
+0.25
+5.16
+103.08
+×\times1.34
+QwQ-32B
+281.51
+ST-ES (95%)
+217.05
+0.18
+8.47
+225.7
+×\times1.25
+ST-ES (90%)
+199.22
+0.17
+7.63
+207.02
+×\times1.36
+ST-ES (85%)
+179.56
+0.16
+7.87
+187.59
+×\times1.50
+ST-ES (Router)
+212.6
+0.22
+7.64
+220.47
+×\times1.28
+GSM8K
+DS-Llama8B
+25.83
+ST-ES (95%)
+16.37
+0.06
+2.36
+18.79
+×\times1.37
+ST-ES (90%)
+12.60
+0.05
+2.31
+14.96
+×\times1.73
+ST-ES (85%)
+10.11
+0.04
+2.30
+12.45
+×\times2.07
+DS-Qwen14B
+27.74
+ST-ES (95%)
+17.85
+0.04
+3.67
+21.56
+×\times1.29
+ST-ES (90%)
+18.99
+0.04
+3.66
+22.69
+×\times1.22
+ST-ES (85%)
+15.86
+0.04
+3.74
+19.64
+×\times1.41
+QwQ-32B
+117.28
+ST-ES (95%)
+82.93
+0.09
+8.04
+91.06
+×\times1.29
+ST-ES (90%)
+75.23
+0.08
+8.04
+83.35
+×\times1.41
+ST-ES (85%)
+63.83
+0.06
+8.36
+72.25
+×\times1.62
+Table 11: Latency analysis of the Step-Tagging Early-Stopping criteria - For each datasets and models, we reported the average runtime per sample, across the 5 seeds. Each runtime rr is expressed in seconds. We reported the standard runtime rstandardr_{\text{standard}} corresponding to the runtime during standard inference. The runtime rST-ESr_{\text{ST-ES}} is the sum of the runtime corresponding to stopped inference (rstoppedr_{\text{stopped}}), the step classifier (rstep classifierr_{\text{step classifier}}), and the final completion (rcompletionr_{\text{completion}}). The runtime Speed-up is computed between the rST-ESr_{\text{ST-ES}} and rstandardr_{\text{standard}}. For ST-ES (Router), we also added the average runtime of the BERT Router - 0.01s
+Latency analysis. Table 11 reports the latency analysis of the experiments. The runtime analysis demonstrates a speed-up ranging from 1.09 to 2.07, meaning that the framework leads to faster model inference for every configurations, compared to the standard inference. Importantly, the Table shows a very low runtime of the step classifiers (around 0.01s per annotation steps), being two magnitudes lower than the auto-regressive generation of the models. This is because we employed BERT classifiers. It is worth noting that the final completion have more impact on the overall runtime, but is still limited compared to the model’s generation runtime since we only allowed a specific token budget (additional 100100 tokens).
+Online latency. Even though we showed that the Step-Tagging framework reduce the latency of the model’s generation, we suspect that an online implementation of the framework could result in higher latency. Indeed, although the step classification itself is fast and does not hurt the efficiency gains, our framework requires to pause the model’s generation frequently to perform step classification. To this means, this process can introduce additional latency as suggested by Yang et al. (2025). However, their findings suggest that this additional latency should be limited.
+Takeaway. This section present a latency analysis of our Step-Tagging framework. The latency introduced by the classification process of the BERT models appears to be minimal compared to the generation’s latency of the reasoning models. Future work should look at comparing runtime of offline and online implementations to validate our findings.
+J.2 Training-inference cost trade-off
+Our framework requires calibration methods to select the correct constraints, as well as training of BERT Step-Taggers to label the steps during LRMs generation. While this is a on-time exercise, these requirements implies additional computation. This section offers an analysis of the training-inference cost trade-off of our Step-Tagging Early-Stopping framework.
+Methodology. The training cost of our Step-Tagging framework includes three components:
+•
+Training inference. First, we first need to infer training samples of reasoning datasets. The resulting traces are used to train our BERT classifiers, as well as calibrating our framework (i.e. selecting the constraints).
+•
+Annotation cost. Second, we need to annotate the reasoning traces to label our dataset used to train our BERT classifiers.
+•
+Training BERT Classifiers. Finally, we need to train our BERT classifiers to then apply our framework on test samples.
+Each steps implies additional costs. To allow a fair comparison with our gains obtained by our framework, we will quantify these using the saved-runtime compared to standard inference against the token-count at inference of our ST-ES framework. We focus on the DS-Qwen14B model, and assume that same analysis would scale on other models given that same token-count saving can be achieved.
+On the size of training datasets. In our experiments on MATH500 and GSM8K, we deliberately used a larger training dataset than necessary for the Step-Tagging Early-Stopping framework to demonstrate its effectiveness (training datasets being twice the size of testing datasets). While this choice inflates the training cost, it ensures that the model performance is not limited by data availability. As shown in Appendix K, the framework can achieve comparable results using substantially smaller training datasets (10-50% of the test set size). Table 12 illustrates this.
+Dataset
+Training Samples
+Testing Samples
+% Test
+# Training Steps
+Original MATH500
+1,000
+500
+200%
+49,537
+Original GSM8K
+3,000
+1,319
+227%
+20,890
+MATH500 (*)
+150
+500
+25%
+5,865
+GSM8K (*)
+330
+1,319
+25%
+2,361
+AIME
+30
+60
+50%
+6,054
+GPQA
+40
+158
+25%
+5,373
+MMLU-Pro
+140
+1,260
+11%
+5,106
+Table 12: Percentage and number of steps train data
+To allow a fair comparison of training-inference costs across datasets, we introduced an additional training setting for MATH500 and GSM8K (annotated with *), where the size of the training dataset was reduced to same proportion as in the other datasets (25% of the test set). This setting enables us to compare the computational cost of our ST-ES framework under consistent conditions.
+MATH500 and GSM8K. Figure 35 show the cumulative Saved Runtime of the ST-ES configurations obtained compared to the standard inference baseline, against the cumulative number of inference tokens on the test MATH500 and GSM8K datasets. First, we observe that the inference of the DS-Qwen14B model, as well as the anotation of the traces by GPT-4o-mini represent a significant amount of the cumulated runtime. In comparison, the training of Step-Taggers is of lower magintude (e.g. for MATH500 - 20 minutes of training runtime for BERT vs. 5.5 hours for the Training + annotation inference runtime, see lines in red). Furthermore, the training runtime of original datasets inflates the training runtime (reaching more than 30 and 60 hours on full training datasets for GSM8K and MATH500, respectively - see lines in gray).
+When considering the smaller training datasets (* - see red lines), we observe that our ST-ES configurations almost recover the cost of training during inference compared to standard inference. Specifically, the ST-ES (85%) configurations lies above the red line after 800k and 400k inference tokens generated for the MATH500 and GSM8K datasets, respectively.
+(a) MATH500
+(b) GSM8K
+Figure 35: Training-Inference cost trade-off
+AIME. Similarly, our ST-ES framework lead to interesting training-inference trade-off on the AIME dataset. Indeed, the ST-ES (85%) configuration recovers all training cost by 300k inference token generated. We also observe that other configurations seems to scale well. Since training runtime are fixed (one time exercise), we expected consistent runtime saving when scaling the inference of our ST-ES configurations, leading to even more saved runtime.
+GPQA and MMLU-Pro. Same observation can be made on the GPQA dataset, where the ST-ES (50%) configurations almost recover all training cost by 450k inference token generated. The GPQA dataset includes much more samples than AIME, explaining why the curves appears more stable. Interestingly, the ST-ES (50%) configurations on the MMLU-Pro dataset recovers the training cost at around 750k inference token generated, and leads to more than two fold training runtime saving at full test dataset inference. This is because we selected a training dataset of size being only 11% of the test dataset size, significantly decreasing the training runtime. It demonstrates that on low resources setting, selecting a small training dataset can reduce the training cost, while still leading to high efficiency gains and maintaining the accuracy.
+(a) AIME
+(b) GPQA
+(c) MMLU-Pro
+Figure 36: Training-Inference cost trade-off
+Takeaways. Overall, we demonstrated that our Step-Tagging Early-Stopping framework can recover its one-time training and calibration cost during inference, and continues to continues to deliver additional runtime saving compared to standard inference as more inference tokens are generated. The size of the training datasets mainly impact the trade-off. In particular, we showed that the training cost can be substantially reduced - by using smaller training datasets - while retaining the performance of our framework.
+J.3 Impact of the BERT-Router performance on the ST-ES framework
+The MATH500 dataset includes 5 levels of complexity and models needs more tokens to solve harder problems, leading to different optimal Step-Tagging Early-Stopping configurations. To demonstrate the flexibility of our framework in adapting the computation based on the needs of the user, we defined the ST-ES Router configuration. Specifically, we routed inference configuration (i.e. the constraint selection) of our ST-ES framework based on the complexity level of the problem. Our router is a binary BERT Classifier trained on the MATH500 questions, predicting easy (levels {1,2}\{1,2\}) or hard problems (levels {3,4,5}\{3,4,5\}).
+Motivation. Even though we obtained satisfying performances, it remains unclear how the performance of the BERT-Router affects the inference outcomes. To mitigate this limitation, this section looks at how routing errors affects the efficiency performance of our ST-ES framework.
+Claim. We observed though our experimentation that more complex problems requires more computation (i.e. more token-count) to reach specific accuracy. Therefore, our objective by introducing the BERT-Router is to allocate more computation to more complex problems (levels {3,4,5}\{3,4,5\}), and decrease the computation for easier questions (levels {1,2}\{1,2\}). Intuitively, an inaccurate router would cut the token-count too early for the complex problems, and therefore decrease their accuracy. Conversely, an inaccurate router would allocate too much computation for easy problems, and therefore vanish any efficiency gains from our Early-Stopping framework on these problems.
+Methodology. To verify such claim, we selected the DS-Llama8B model, since we obtained the best results on the MATH500 dataset. As we conducted the same methodology on other models, we expect similar results for other models.
+(a) F1 score - Simulated BERT router predictor
+(b) All MATH500 dataset
+(c) Easy problems
+(d) Hard problems
+Figure 37: Analysis of the BERT-Router error’s propagation - DS-Llama8B (seed 42) - Router curves represents the different accuracy vs. token-count trade-off at different F1-scores of the simulated BERT-router performance. The F1-score of the BERT-router corresponds to the labels above the blue points. The red arrows represents the curves linking the blue points, as the BERT-router F1-score increases. The yellow and green stars represents the results of the ST-ES when easy and hard configuration are applied to all the points, respectively. The red star represent the performance of our original BERT-router.
+Proportional performance: First, it is worth noting that the dataset split that we defined to train the BERT-Router on easy and hard problems is imbalanced (133133 easy vs. 367367 hard problems). To ground our analysis more realistically, we introduce a proportionally accurate router, that would get prediction correct following the dataset’s distribution. Indeed, hard problems constitute roughly 73%73\% of the dataset, so a balanced router would disproportionally impact the overall metric. We defined 1111 target accuracy from the router, from 0.000.00 to 1.001.00 micro-F1, with a path of 0.100.10. Using the router’s prediction, we applied our ST-ES framework to obtain tuples of (accuracy, token-count) for each configurations. Figure 37(a) describes the strategy we adopted, along with the original router accuracy (see Section P).
+Impact of the router on the ST-ES efficiency. Figure 37 presents the impact of the BERT-Router performance on the model’s inference. Specifically, we observe how gradually more accurate router leads to more efficient inference.
+Easy problems. Figure 37(b) shows the results restraint to easy problems. First, we observe that the accuracy as well as the token-count gradually decreases as the router becomes more accurate. Indeed, when the router is inaccurate (i.e. Full Hard configuration and F1 on class 00 is 0.000.00), the router would allocate a too much computation for an easy problem. As the router becomes more accurate, the router selects more appropriate configuration for easy problems, therefore reducing the overall inference cost for easy problems. Our original BERT-router lies at the same Pass@1 level of the simulated F1-score of 0.60.6, but have a slightly higher average token-count. This makes sense with our results: on simple problems, the BERT-router obtained an F1-score of 0.60.6. However, as it is slighly over-predicting class 1, it tends to allocate Hard configuration on some easy problems, increasing its overall computations.
+Hard problems. Conversely, Figure 37(c) presents the results restraint to hard problems. In this case, we observe the opposite phenomenon. Inaccurate routers allocates small budget configurations, drastically decreasing the accuracy of the model on hard problems (more than 0.30.3 accuracy drop for the Full Easy configuration). As the router becomes more accurate, it allows more computation by allocating the Hard configuration to hard problems. Similarly, our original BERT-Router obtained scores close to Full Hard, but tends to allocate easy configuration to some hard samples.
+Overall dataset. Figure 37(d) shows the results over the full datasets. We observe similar trends as the Hard problem (Figure 37(c)). This is due for two reasons. First, the hard problems are more frequent in the dataset (around 73% of the samples), so it explains why the trends are more similar to this configuration. Second, the different of average token-count between extreme Router performance (0.00.0 vs. 1.01.0 micro-F1) is much higher on harder problems (around 500500 tokens for easy problems, vs. 1,5001,500 tokens for harder problems). Therefore, the saved tokens from the good selection of easy problems are overridden by the additional budget required to solve harder problems.
+Takeaways. Overall, we confirmed our claims: The performance of the router has a significant impact on the efficiency of our ST-ES inference. Router errors have asymmetric impact: over-allocation of computation on easy problems mainly hurts efficiency, while under-allocation of computation on hard problems hurts both accuracy and efficiency. Good selection of the configuration given the difficulty of the problems could unveiled higher efficiency gains. To further confirm our findings, it would be interesting to compare our results with a dataset including much more easy problems.
+Appendix K Further validating the Step-Tagging Early-Stopping framework
+Objective. In the main body of the paper, we tested our framework by applying it on 2 renown mathematical datasets, namely GSM8K and MATH500, and on three popular LRMs. To further validate our framework, this section seek to report additional experiments lead on three additional types of dataset: AIME, GPQA-Diamond, and MMLU-Pro (presented in Table 13).
+Generalization to harder tasks. First, we observe that GSM8K and MATH500 are two datasets that seems to be saturated. Indeed, we obtained Avg@55 ranging from 0.830.83 to 0.950.95, meaning that models are capable of solving almost every samples, even though needing a significant amount of resources. To address this phenomenon, we introduce the AIME (American Invitational Mathematics Examination) dataset, often considered as more challenging compared to the two later, which could be explained by the nature of the datasets. Indeed, Sun et al. (2025) compares existing benchmarks, and reveals that GSM8K, MATH500, and AIME datasets are of increasing level of difficulty, namely Grade School, Competition, and Olympiad, respectively.
+Generalization to other reasoning tasks. Secondly, our main analysis focuses on problem solving of Mathematical questions. To observe the applicability of our framework to other tasks, we introduce GPQA-Diamond and MMLU-Pro, two datasets containing different types of questions. First, GPQA-Diamond contains 198198 questions about Biology, Physics and Chemistry wrote by PhD students. Second, MMLU-Pro includes 12,00012,000 samples from 1414 different fields, such as Business, Philosophy, Computer Science, or History.
+Dataset
+Ref.
+Type
+# Full
+# Train used
+# Test
+AIME (22-24)
+(Project-Numina, 2025)
+Maths Olympiad
+90
+30
+60
+GPQA-Diamond
+Rein et al. (2023)
+Science (PhD-level)
+198
+40
+158
+MMLU-Pro
+Wang et al. (2024)
+Multi-Task academic
+12,000
+140
+1,260
+Table 13: Description of additional datasets - AIME: we selected AIME-22 as training and calibration dataset, and AIME-23 as well as AIME-24 as test datasets. GPQA-Diamond: we selected 2020% of the dataset as training, stratified per category of problems. MMLU-Pro: We sampled uniformly 200200 samples per categories of the original dataset to construct our dataset, and selected 5050% of the dataset as training and calibration samples, stratified per category (i.e. 5050 samples per category).
+Claims. By applying our framework to these datasets, we seek to validate the following claims:
+•
+Generalization of the framework: A satisfying performance of our framework on harder mathematics tasks, as well as on different domains would validate the good generalization of our framework and early-stopping criteria.
+•
+Validation of our taxonomy: While our taxonomy has been derived from relatively easy mathematical examples, a good performance of the step-taggers would further validate our ReasonType taxonomy in the sense that classes of the taxonomy are generalizable to harder mathematical problems, as well as other tasks than mathematical questions.
+Methodology. To proceed, we applied our framework, as well as the baseline detailed in Section 5, on the DS-Qwen-14B model (since the model obtained less pronounced results). We ran a single inference, with deterministic decoding and a seed of 4242. Results report the Pass@11 metric, and estimated runtime for the Step-Tagging configurations (as per Appendix J.1).
+Evaluation strategies. In Section 5, we mentioned that we relied on the Math-Verify evaluation tool to assess the model’s performance on Mathematical questions. For the AIME (22-24) dataset, it applies well since the questions are still in the math domain. However, for GPQA-Diamond and MMLU-Pro, the questions are more general and often recall knowledge. Therefore, Math-Verify was not applicable. For this reason, we followed the author’s guidelines of each dataset. Specifically, each sample is composed of a question including multiple possible answer (formulated as a choice of letter), and we prompted the model to deliver the best one. We then created an evaluation strategy leveraging regex parsing to obtain the solution letter from the models, as suggested by the authors of the dataset (see Appendix A.3.1. (Rein et al., 2023)).
+K.1 On harder mathematical tasks
+To determine the constraints, we first conducted a calibration study on the AIME-22 dataset. Since AIME is an Olympiad conducted over the three different years (22-24), we assumed that the difficulty and type of questions are equivalent over the three years. Therefore, we are looking to get the constraints from the 2022 version to then apply them on the AIME-23 and AIME-24 datasets.
+Calibration. As in Section 5.3, Figure 38 presents the Pass@1 vs. Token-Count for the step types τ\tau of the taxonomy, for value of δ∈[1,50]\delta\in[1,50]. First, we note that the model outputs are significantly larger, being almost 3 times the one obtained on the MATH500 dataset (12k vs. 4k). In addition, even though the dataset is small (only 3030 samples), we observe different efficiency trade-offs depending on the step types. Specifically, we can see that the Intuition and Exploration step-types lie closely to the Pareto front, especially from 6,000 token count.
+Figure 38: Early-Stopping selection using Pareto - DS-Qwen14B on AIME-22 - seed 4242
+Furthermore, we also observe that the constraint curves for each step-types converges much quicker to the accuracy of the standard run (highlighted in black cross), compared to the other datasets (see Section O). This is an important observation because it would means that our framework scales well on harder dataset (i.e. more verbose generation), giving even more opportunity for efficient analysis.
+We suspect that this is due for two reasons. First, the outputs are much larger, giving more opportunity for the model to back-track, and over-verify since the model generates more steps. Second, the dataset includes a limited number of samples, so this observation might not scale well with more samples and the accuracy is sensible to the number of samples (each sample contributes highly to the final accuracy).
+Constraint selection. From Figure 38, we selected 3 constraints, reported in Table 14.
+AIME (22-24)
+ST-ES 85%
+ST-ES 90%
+ST-ES 95%
+{τ,δ}\{\tau,\delta\}
+Intuition / 6
+Exploration / 16
+Problem Re-Statement / 25
+Table 14: Selected constraints for DS-Qwen14B on the AIME dataset
+Performance of the Step-Tagging classifiers. To implement our framework to the AIME-23 and AIME-24 datasets, we trained BERT classifiers on the selected step-types (see Table 14). To further compare the performance obtained with the other datasets, we included two additional step-types, namely Self-Talk and Verification. Figure 39 present the Micro and Macro F1 for the AIME-23 and AIME-24 datasets. Even though the training dataset was much smaller (around 5k steps from only 3030 samples of AIME-22 vs. ≈\approx40k for MATH500 and GSM8K), we still obtained satisfying results. It confirms that our taxonomy is transferable to other datasets, and that not much training data is needed to obtain performant classifiers.
+Figure 39: Performance of the Step-Taggers on AIME-23 and AIME-24 - DS-Qwen14B - seed 4242
+Evaluation of the Step-Tagging Early-Stopping framework. After training our step-taggers, we applied our framework to AIME-23 and AIME-24. Figure 40 present the average token count against the Avg@11 for the DS-Qwen14B model on the AIME-23 and AIME-24 datasets. Each plot compares the performance trade-offs between the baselines and the ST-ES criteria. Table 15 contains the detailed metrics to compare each approach, including the token-count, the runtime and the Pass@1.
+(a) DS-Qwen14B on AIME-23
+(b) DS-Qwen14B on AIME-24
+Figure 40: Number of Tokens vs. Pass@11 - 𝒫guided\mathcal{P_{\text{guided}}} Baselines and ST-ES criteria
+Config.
+AIME-23
+AIME-24
+# Tokens
+Saved (%)
+Runtime
+Speed-up (↑\uparrow)
+Pass@1
+# Tokens
+Saved (%)
+Runtime
+Speed-up (↑\uparrow)
+Pass@1
+Standard
+13765.33
+-
+781.30
+-
+0.533
+12427.33
+-
+683.29
+-
+0.433
+Basel. ℐ​ℰ​𝒮\mathcal{IES}
+12399.70
+9.92
+714.28
+1.09
+0.533
+11231.07
+9.62
+624.70
+1.09
+0.500
+Basel. 𝒫user(0)\mathcal{P}^{(0)}_{\text{user}}
+13832.03
+-0.48
+810.92
+0.96
+0.467
+11664.77
+6.13
+680.72
+1.00
+0.367
+Basel. 𝒫system(0)\mathcal{P}^{(0)}_{\text{system}}
+12919.23
+6.15
+723.38
+1.08
+0.533
+9272.7
+25.38
+455.59
+1.49
+0.467
+Basel. 𝒫system(1)\mathcal{P}^{(1)}_{\text{system}}
+11257.23
+18.22
+602.21
+1.29
+0.533
+9105.2
+26.73
+483.04
+1.41
+0.500
+Basel. 𝒫system(3)\mathcal{P}^{(3)}_{\text{system}}
+13046.93
+5.22
+756.71
+1.03
+0.500
+10224.43
+17.73
+551.29
+1.24
+0.433
+ST-ES (95%)
+10515.7
+23.61
+587.53
+1.33
+0.500
+9880.3
+20.49
+530.82
+1.29
+0.400
+ST-ES (90%)
+9218.20
+33.03
+515.78
+1.51
+0.433
+8058.67
+35.15
+425.90
+1.60
+0.367
+ST-ES (85%)
+6757.03
+50.91
+376.89
+2.07
+0.400
+5949.73
+52.12
+309.86
+2.21
+0.267
+Table 15: Performance of Step-Tagging Early stopping - DS-Qwen14B - seed 42
+Generalization to harder mathematical tasks. We observe more nuanced results on the AIME dataset than on MATH500 for the DS-Qwen14B model. First, the 𝒫guided\mathcal{P}_{\text{guided}} baselines appears much weaker on this dataset, with limited token-count savings (up to 26% over the two datasets). In comparison, the Step-Tagging approaches lead to more efficient generation, with token-count saving from 20% to 52%. Specifically, Figure 40 shows the ST-ES 95% on AIME-23 leading to same accuracy as 𝒫system(3)\mathcal{P}^{(3)}_{\text{system}} (0.5000.500), for a much lower token-count (9.29.2k vs. 1313k). Similarly, the ST-ES 90% on AIME-24 obtained same accuracy as 𝒫user(0)\mathcal{P}^{(0)}_{\text{user}} (0.3670.367), with higher token-count savings (35.1535.15% vs. 6.136.13%). For higher token-count saving, it is worth noting that the accuracy drop of the ST-ES methods is slighlty higher than other datasets (-13% and -16% for ST-ES 85% on AIME-23 and AIME-24, respectively). This can be explained by the nature of the dataset. AIME only contains 3030 samples, so the correctness of each sample highly contributes to the overall accuracy.
+Takeaway. Overall, our results confirms the applicability of our framework to harder mathematical datasets. Harder tasks such as AIME lead to the generation of much more tokens (≈12​k\approx 12k), therefore this finding is important as it could results in higher token-count saving.
+K.2 Beyond Mathematical tasks
+Calibration. Compared to the mathematical domain, GPQA and MMLU-Pro datasets requires knowledge and advanced reasoning in other fields such as Biology or Physics. Therefore, the evaluation strategy of the outputs of models is less straightforward since the usage of advanced evaluation libraries such as Math-Verify is not possible. For this reason, the authors of the benchmarks specified possible solutions in the prompt of the models, and asked the model to select the correct solution.
+Even though this method allowed the users to reach the correct performance of the model by parsing the final solution at the end of the inference, it is hardly applicable for early-stopping algorithms since it is hard to parse the current solution of the problem due to formatting issues. Indeed, the model might generate the correct solution inside its reasoning trace, but sometimes does not mention the answer letter, or does not write the correct answer in the exact same format as instructed.
+For this reason, our ℐ​ℰ​𝒮\mathcal{IES} baseline was not applicable, and we re-framed our calibration study to take this limitation into account. Instead of computing the Pareto curve using the early-stopped accuracy and token-count, we plot the token-count against the different values of δ\delta for each step-types. We then selected different step-types τ\tau presenting different behaviors and impact on the model, and targeted specific token-count saving instead of expected accuracy drop. Once the configurations selected, we then prompted back the models to express their current best answer (see Section 5).
+Calibration for GPQA-Diamond. Figure 41 shows our adapted calibration process for the GPQA-Diamond train dataset for the DS-Qwen14B model. First, we observe different profiles for each step-type curves. This is linked to the frequency of each step-types in the training inference. To compare the Step-Tagging early-stopping performance of different curve profiles, we selected three step-types, namely Self-Talk, Exploration, and Intuition. As well as being used as constraints for other datasets (see Section O), Figure 41 shows different convergence rate for these step-types. For these three different step-types, we selected constraints matching expected token-count saving, namely 50%50\%, 40%40\%, 30%30\%, and 20%20\% compared to standard inference. We refer to these configuration as ST-ES A, B, C and D, respectively.
+Figure 41: Early-Stopping selection using Token-Count - DS-Qwen14B on GPQA - seed 4242
+Constraint selection. From Figure 41, we show the constraints for the three step-types in Table 16.
+Datasets
+𝒮​𝒯​-​ℰ​𝒮τA\mathcal{ST}\text{-}\mathcal{ES}^{A}_{\tau} (50%)
+𝒮​𝒯​-​ℰ​𝒮τB\mathcal{ST}\text{-}\mathcal{ES}^{B}_{\tau} (40%)
+𝒮​𝒯​-​ℰ​𝒮τC\mathcal{ST}\text{-}\mathcal{ES}^{C}_{\tau} (30%)
+𝒮​𝒯​-​ℰ​𝒮τD\mathcal{ST}\text{-}\mathcal{ES}^{D}_{\tau} (20%)
+GPQA-Diamond
+Self-Talk / 3
+Self-Talk / 4
+Self-Talk / 6
+Self-Talk / 8
+Exploration / 4
+Exploration / 8
+Exploration / 15
+Exploration / 20
+Intuition / 6
+Intuition / 14
+Intuition / 20
+Intuition / 25
+Table 16: Selected constraints for DS-Qwen14B on the GPQA-Diamond dataset
+Calibration for MMLU-Pro. Similarly, Figure 42 shows our adapted calibration process on the MMLU-Pro train dataset for the DS-Qwen14B model. We are also observing that the token-count trade-off depends on the step-types. It is worth noting that the average standard token-count is lower for this dataset (around 7k). Moreover, the curves converge towards the standard inference more quickly than for GPQA-Diamond. In fact, all curves reach at least 50% of the token count for δ≥5\delta\geq 5, compared to δ≥10\delta\geq 10 for the GPQA dataset. For this reason, we selected lower expected token-count saving, namely 35%35\%, 30%30\%, 25%25\%, and 20%20\% compared to standard inference, and we selected same step-types as per GPQA-Diamond. We refer to these configuration as ST-ES A, B, C and D, respectively.
+Figure 42: Early-Stopping selection using Token-Count - DS-Qwen14B on MMLU-Pro - seed 4242
+Constraint selection. From Figure 42, we show the constraints for the three step-types in Table 17.
+Datasets
+𝒮​𝒯​-​ℰ​𝒮τA\mathcal{ST}\text{-}\mathcal{ES}^{A}_{\tau} (35%)
+𝒮​𝒯​-​ℰ​𝒮τB\mathcal{ST}\text{-}\mathcal{ES}^{B}_{\tau} (30%)
+𝒮​𝒯​-​ℰ​𝒮τC\mathcal{ST}\text{-}\mathcal{ES}^{C}_{\tau} (25%)
+𝒮​𝒯​-​ℰ​𝒮τD\mathcal{ST}\text{-}\mathcal{ES}^{D}_{\tau} (20%)
+MMLU-Pro
+Self-Talk / 2
+Self-Talk / 3
+Self-Talk / 4
+Self-Talk / 5
+Exploration / 1
+Exploration / 2
+Exploration / 4
+Exploration / 6
+Intuition / 3
+Intuition / 5
+Intuition / 6
+Intuition / 9
+Table 17: Selected constraints for DS-Qwen14B on the MMLU-Pro dataset
+Performance of the Step-Tagging classifiers. Once we selected our constraints, we trained our step-taggers on the training datasets. Figure 43 presents the Micro and Macro-F1 for the selected step-types to validate the generalization of our taxonomy. We observe satisfying performance of the step-taggers, specifically for Exploration and Self-Talk classes. Since the size of the training datasets are limited (≈\approx 4-5k), we suspect that larger dataset could result in more accurate classifiers. The good performance of the classifiers suggests that our ReasonType taxonomy, coupled with our annotation process, generalizes well to non-mathematical tasks.
+Figure 43: Performance of the Step-Taggers on GPQA and MMLU-Pro - DS-Qwen14B - seed 4242
+Evaluation of the Step-Tagging Early-Stopping framework. Figure 44 present the average token count against the Pass@11 for the DS-Qwen14B model on the GPQA-Diamond and MMLU-Pro datasets. Each plot compares the performance trade-offs between the baselines and the ST-ES criteria. Table 18 contains the detailed metrics to compare each approach.
+(a) DS-Qwen14B on GPQA-Diamond
+(b) DS-Qwen14B on MMLU-Pro
+Figure 44: Number of Tokens vs. Pass@11 - 𝒫guided\mathcal{P_{\text{guided}}} Baselines and ST-ES criteria
+Generalization to broader reasoning tasks. First, we observe that all ST-ES criteria and baselines configurations lies above the efficiency line in red, meaning that all achieved more efficient generation than standard inference. Regarding the GPQA-Diamond dataset, the ST-ES obtained strong performance, with configurations forming a Pareto front. Specifically, the 𝒮​𝒯​-​ℰ​𝒮τA\mathcal{ST}\text{-}\mathcal{ES}^{A}_{\tau} configurations reached around 50%50\% token-count saving with minimal Pass@1 drop compared to the standard inference (from −1.9%-1.9\% to −3.8%-3.8\% depending on the step-type). Furthermore, the ST-ES obtained stronger results than 𝒫guided\mathcal{P}_{\text{guided}} baselines. Indeed, 𝒮​𝒯​-​ℰ​𝒮Self-TalkC\mathcal{ST}\text{-}\mathcal{ES}^{C}_{\emph{\text{Self-Talk}}} and 𝒮​𝒯​-​ℰ​𝒮ExplorationB\mathcal{ST}\text{-}\mathcal{ES}^{B}_{\emph{\text{Exploration}}} obtained same token-count saving than 𝒫system(1)\mathcal{P}^{(1)}_{\text{system}} (≈35%\approx 35\%) while achieving higher accuracy (0.6030.603 and 0.6350.635 vs. 0.5710.571, respectively). Similar observation can be done for the configurations C and D of step-types Exploration and Intuition compared to the three other baselines.
+Our framework also obtained strong results on the MMLU-Pro dataset. Figure 44 shows that most ST-ES configurations lie on the Pareto front. The early-stopping criteria also generally obtained higher token-count saving than the 𝒫guided\mathcal{P}_{\text{guided}} baselines, with from 24% to 45% token-count reduction and minimal accuracy drop (less than −2.3%-2.3\% compared to standard inference).
+Config.
+GPQA-Diamond
+MMLU-Pro
+# Tokens
+Saved (%)
+Runtime
+Speed-up (↑\uparrow)
+Pass@1
+# Tokens
+Saved (%)
+Runtime
+Speed-up (↑\uparrow)
+Pass@1
+Standard
+5897.87
+-
+183.28
+-
+0.615
+2501.93
+-
+72.44
+-
+0.652
+Basel. 𝒫user(0)\mathcal{P}^{(0)}_{\text{user}}
+4801.04
+18.59
+154.78
+1.18
+0.577
+2194.10
+12.30
+63.75
+1.14
+0.665
+Basel. 𝒫system(0)\mathcal{P}^{(0)}_{\text{system}}
+4768.30
+19.15
+159.42
+1.15
+0.571
+2292.93
+8.35
+64.57
+1.12
+0.675
+Basel. 𝒫system(1)\mathcal{P}^{(1)}_{\text{system}}
+3736.18
+36.65
+133.68
+1.37
+0.539
+1705.59
+31.83
+59.86
+1.21
+0.637
+Basel. 𝒫system(3)\mathcal{P}^{(3)}_{\text{system}}
+4530.14
+23.19
+158.56
+1.16
+0.564
+1935.21
+22.65
+61.69
+1.17
+0.613
+𝒮​𝒯​-​ℰ​𝒮Self-TalkD\mathcal{ST}\text{-}\mathcal{ES}^{D}_{\emph{\text{Self-Talk}}}
+4423.66
+24.99
+128.49
+1.43
+0.603
+1835.21
+26.64
+54.28
+1.33
+0.644
+𝒮​𝒯​-​ℰ​𝒮Self-TalkC\mathcal{ST}\text{-}\mathcal{ES}^{C}_{\emph{\text{Self-Talk}}}
+3714.10
+37.02
+107.89
+1.69
+0.603
+1729.70
+30.32
+51.24
+1.41
+0.639
+𝒮​𝒯​-​ℰ​𝒮Self-TalkB\mathcal{ST}\text{-}\mathcal{ES}^{B}_{\emph{\text{Self-Talk}}}
+3071.25
+47.93
+96.39
+1.90
+0.589
+1621.66
+35.18
+48.14
+1.50
+0.633
+𝒮​𝒯​-​ℰ​𝒮Self-TalkA\mathcal{ST}\text{-}\mathcal{ES}^{A}_{\emph{\text{Self-Talk}}}
+2793.22
+52.64
+86.24
+2.13
+0.577
+1447.69
+42.14
+43.18
+1.68
+0.631
+𝒮​𝒯​-​ℰ​𝒮ExplorationD\mathcal{ST}\text{-}\mathcal{ES}^{D}_{\emph{\text{Exploration}}}
+4834.89
+18.02
+140.35
+1.31
+0.623
+1782.79
+28.74
+52.29
+1.39
+0.642
+𝒮​𝒯​-​ℰ​𝒮ExplorationC\mathcal{ST}\text{-}\mathcal{ES}^{C}_{\emph{\text{Exploration}}}
+4528.29
+23.22
+131.45
+1.39
+0.622
+1647.88
+34.14
+48.41
+1.49
+0.639
+𝒮​𝒯​-​ℰ​𝒮ExplorationB\mathcal{ST}\text{-}\mathcal{ES}^{B}_{\emph{\text{Exploration}}}
+3811.49
+35.37
+110.64
+1.66
+0.635
+1467.91
+41.33
+43.22
+1.68
+0.633
+𝒮​𝒯​-​ℰ​𝒮ExplorationA\mathcal{ST}\text{-}\mathcal{ES}^{A}_{\emph{\text{Exploration}}}
+3101.65
+47.41
+90.14
+2.03
+0.596
+1318.09
+47.32
+38.94
+1.86
+0.629
+𝒮​𝒯​-​ℰ​𝒮IntuitionD\mathcal{ST}\text{-}\mathcal{ES}^{D}_{\emph{\text{Intuition}}}
+4844.16
+17.87
+140.49
+1.30
+0.628
+1886.90
+23.99
+55.91
+1.29
+0.652
+𝒮​𝒯​-​ℰ​𝒮IntuitionC\mathcal{ST}\text{-}\mathcal{ES}^{C}_{\emph{\text{Intuition}}}
+4521.56
+23.33
+131.18
+1.39
+0.628
+1779.91
+28.29
+52.91
+1.37
+0.649
+𝒮​𝒯​-​ℰ​𝒮IntuitionB\mathcal{ST}\text{-}\mathcal{ES}^{B}_{\emph{\text{Intuition}}}
+4071.41
+30.97
+118.13
+1.55
+0.628
+1692.05
+31.84
+50.44
+1.44
+0.634
+𝒮​𝒯​-​ℰ​𝒮IntuitionA\mathcal{ST}\text{-}\mathcal{ES}^{A}_{\emph{\text{Intuition}}}
+2996.83
+49.19
+87.02
+2.11
+0.583
+1461.90
+41.11
+43.93
+1.65
+0.633
+Table 18: Performance of Step-Tagging Early stopping - DS-Qwen14B - seed 42
+Takeaways. Our Step-Tagging framework generalizes well to non-mathematical task, with satisfying performance of the step-taggers and strong efficiency gains from our early-stopping criteria on both GPQA-Diamond and MMLU-Pro datasets.
+Appendix L Why ST-ES yields to smaller gains on QwQ-32B: Evidence of more conservative reasoning
+In the Section 7, we highlighted that our ST-ES framework yields smaller efficiency gains on the QwQ-32B compared to the Deepseek models. Indeed, baselines appears stronger relatively to the ST-ES criteria, and accuracy drop is higher. We suggested two arguments to explain this phenomenon. This section will aim to provide additional materials supporting our claims.
+Objective. One of our hypothesis was that QwQ-32B is less destructive in its way of generating answers. We observe, using our ℐ​ℰ​𝒮\mathcal{IES} baseline as well as through the literature, that LRMs tends to formulate their answer early in their thinking process. However, we also observe that some models appears to be destructive: even after achieving to get the answer correct during intermediate steps, they continue generating reasoning that later overwrites or contradicts this earlier correct answer expressed (Muennighoff et al., 2025).
+This destructive behavior is precisely what created opportunities for early-exit: if the correct answer temporarily appears and is later replaced by a wrong one, early stopping can prevents the overthinking behavior and preserve the accuracy of models. If QwQ-32B is more conservative, it tends to maintains the same answer throughout the reasoning process, and therefore would benefits less of early-stopping criteria.
+Methodology. To conduct such analysis, we need to compare the accuracy of the reasoning traces at different checkpoints along each model’s reasoning trace. For each samples, we:
+1.
+Prune the reasoning trace to a fixed percentage (e.g. 10%, 20%, …\dots, 90%) of its full length.
+2.
+Evaluate whether this truncated trace already contains a correct answer.
+3.
+Filter the reasoning traces to retain the samples that are correct at this checkpoint.
+4.
+Iteratively continue the trace from the checkpoint to 100% and check whether the final output preserves or overwrites the earlier correct answer.
+Specifically, we measure how frequently a model produces a correct intermediate answer, and subsequently destroys it later in the reasoning. To visualize this, we use heatmaps. The y-axis indicates the checkpoint used for filtering - at a given percentage, we select all samples containing a correct answer. The x-axis represents the evaluation checkpoint - for the same set of filtered samples, we evaluate the correctness of their reasoning when extended to a later percentage of the total trace.
+Deepseek models are destructive. Figure 45 shows the resulting heatmaps for the three reasoning models (DS-Llama8B, DS-Qwen14B and QwQ-32B) on both MATH500 and GSM8K datasets. By construction, cells in the diagonals all have an accuracy of 1.0. In fact, this is because we filtered early-exit answers at a specific token-count percentage. Importantly, we observe darker areas above the diagonal for the Deepseek models. We interpret this observation as the Deepseek models more frequently overwriting their current answer. The darker areas represents the accuracy drops of the same filtered samples when adding more token-count. It means that when adding more thinking, the model either changes its answer, or does not express it anymore. This phenomenon is even more clearly visible on the GSM8K dataset.
+QwQ-32B is more conservative than Deepseek models. Comparing QwQ-32B to the Deepseek models, we observe that the areas above the diagonal are less dark, meaning that the model more frequently retains its original correct answer, and QwQ-32B is therefore less destructive (i.e. more conservative). As well, the evaluation of the filtered early-exit reasoning traces for the full reasoning traces (evaluation at 100% - last column of the heatmap) leads to lower accuracy for the Deepseek models than for QwQ-32B. It means that for the filtered early-exit answers, the answers that were right earlier stays until the end of the reasoning more frequently for the QwQ than for the Deepseek models. This observation aligns with results obtained in Figure 7 in Section 7.
+Takeaways. Our analysis confirms our hypothesis: QwQ-32B exhibits a more conservative reasoning process compared to the Deepseek models. Because our ST-ES framework aims to captures the correct intermediate answers before they are overwritten, a model that rarely overwrites its early answers leaves less opportunities for early-stopping intervention. This explains why ST-ES yiels smaller gains on QwQ-32B. In addition, we observe that QwQ-32B shows larger accuracy drops under our early-stopping criteria. This is because some samples may requires longer reasoning for this model, and early-stopping these traces prevents the model from reaching the correct final answer.
+(c) DS-Llama8B - MATH500
+(d) DS-Llama8B - GSM8K
+(e) DS-Qwen14B - MATH500
+(f) DS-Qwen14B - GSM8K
+(g) QwQ-32B - MATH500
+(h) QwQ-32B - GSM8K
+Figure 45: Destructive reasoning continuation - DS-Llama8B, DS-Qwen14B and QwQ-32B on MATH500 and GSM8K - seed 4242 - The y-axis indicates the checkpoint used for filtering - at a given percentage of truncation, we select all samples containing a correct answer. The x-axis represents the evaluation checkpoint - for the same set of filtered samples, we evaluate the correctness of their reasoning when extending their generation to a higher percentage of truncation.
+Appendix M Analysis of reasoning step types
+M.1 Prompts
+Figures 46 and 47 show the two prompts used on GPT-4o-mini to build the taxonomy and generate the step tags on the traces of the LRMs, respectively.
+Prompt Taxonomy
+Below is a reasoning trace of a reasoning language model, split by steps. In these examples, can you please identify the different type of steps? Suggest some reasoning-type labels for each of them.
+- Step 1: {step_1}
+- […]
+- Step t: {step_t}
+Figure 46: Prompt used to generate the Taxonomy
+Prompt Taxonomy
+input=[
+”role”: ”system”, ”content”: ”Classify the following reasoning step into one of the categories defined. Classes = {taxonomy}”,
+”role”: ”user”, ”content”: step
+],
+Figure 47: Prompt used to monitor the steps
+Section M contains an additional analysis of the reasoning steps and tags issues to complete our work.
+M.2 Statistics on the reasoning steps count and types
+Table 19 presents statistics on the number of steps and GPT-4o-mini annotation for each models on both datasets we selected. Results are averaged for the seed 42 on test datasets.
+Dataset
+Model
+# Tok. / Steps
+# Steps
+Runtime
+MATH500
+DS-Llama8B
+85.29
+44.25
+42.18
+DS-Qwen14B
+71.13
+46.92
+46.32
+QwQ-32B
+216.70
+21.15
+19.55
+GSM8K
+DS-Llama8B
+78.69
+6.83
+5.80
+DS-Qwen14B
+74.52
+7.16
+7.48
+QwQ-32B
+150.29
+13.33
+17.63
+Table 19: Avg. # of steps and annotation runtime per sample
+Step occurrence. Figure 48 presents the average number of consecutive steps of the same category. Notably, several high-frequent step types (such as Formula Substitution, Verification and Formula Substitution) tend to appear multiple times consecutively. Conversely, some steps tends to appear only once, where their average consecutive step is close to 1.
+Figure 48: Avg. # of consecutive steps of same category
+These observations support our design selection. Firstly, the sequence of repeated labels increases the robustness of the step classification and detection using our Step-Tagging module. Indeed, if a label appears multiple times in a row, local misclassifications are less likely to impact the overall framework. Secondly, the fact that certain steps tend to appear only one at a time (such as Final Conclusion, Interpretation, or Context Repetition) justifies our use of a token threshold kk for step delimitation. In fact, some categories often appear as single instances, suggesting that the step encapsulates a single type of thought.
+Reasoning patterns.
+We observe that our Step-Tagging framework allows the monitoring process to clearly follow the reasoning progression of the model. Figure 49 presents the step-types of the reasoning traces of the LRMs for a single sample of the MATH500 dataset. We selected samples that resulted in approximately the same number of steps across the models to allow a fair comparison between the models.
+Figure 49: Reasoning patterns - Sample 109 of MATH500
+Figure 50: Reasoning patterns - Sample 97 of GSM8K
+We observe a pattern in the reasoning traces. For both datasets, LRMs exhibit the same type of steps at the beginning of their generated output (e.g., Definition Recall or Problem Re-statement). Then we notice a heavy use of Verification and Formula Substitution, helping the model to find and refine its current answer. Later, we observe the appearance of transition steps such as Self-Talk or Alternative Approach Exploration, which seems to lead to different answers and increases the diversity of the model’s answers. We also observe that Final Conclusion steps appear in the middle of the reasoning traces, meaning that the model tends to draw intermediate conclusions but still pursues its reasoning, presumably because it is uncertain of the validity of the current solution.
+Visualization of reasoning step types. To further assess the quality of the annotation, we computed the t-SNE projection of BERT-encoded reasoning steps from 500 DS-Llama8B traces (see Figure 51). For clarity, we excluded the most frequent step-types, Verification and Formula Substitution, as well as Other (since it does not contain any semantic meaning). Some step types (e.g., Definition Recall, Problem Re-Statement) are dispersed, which is likely due to question-specific semantics. However, we can observe distinct semantic clusters, particularly for Interpretation, Self-Talk and Exploration. Notably, the Self-Talk cluster lies semantically close to Exploration, reflecting their conceptual overlap: internal dialogue that often prompts the model to question its assumptions, encouraging alternative approaches.
+Figure 51: t-SNE visualization of 500 Deepseek-R1 reasoning steps encoded with bert-base-nli-mean-tokens (PPL = 80).
+Example of Step-Tagging reasoning step annotation by GPT-4o-mini.
+Figure 52 present an example of reasoning trace annotated by GPT-4o-mini using our step-tags taxonomy. Figure 1 in the introduction is based on this example. This example is extracted from the DS-Qwen14B model on the sample 39 of the MATH500 dataset, using a seed of 42.
+Step 1 - Okay, so I need to find the greatest common factor (GCF) of 6432 and 132, and then increase that GCF by 11. Hmm, let me remember how to find the GCF of two numbers. I think the best way is to use the Euclidean algorithm because it’s systematic and works well for larger numbers.\n\n
+Step 2 - First, let me write down the two numbers: 6432 and 132. Since 6432 is much larger than 132, I’ll start by dividing 6432 by 132 and find the remainder. Then, I’ll repeat the process with 132 and that remainder until the remainder is zero. The last non-zero remainder will be the GCF.\n\n
+Step 3 - So, let’s divide 6432 by 132. Hmm, I need to figure out how many times 132 goes into 6432. Maybe I can simplify this division. Let me see, 132 times 50 is 6600, which is more than 6432. So, it must be a little less than 50. Let me try 48 times 132. 48 times 100 is 4800, 48 times 32 is 1536, so adding those together, 4800 + 1536 is 6336. Hmm, 6336 is less than 6432. So, 132 times 48 is 6336. Subtracting that from 6432: 6432 - 6336 is 96. So, the remainder is 96.\n\n
+Step 4 - Alright, now I need to find the GCF of 132 and 96. Let’s apply the same method. Divide 132 by 96. 96 goes into 132 once, which is 96. Subtracting, 132 - 96 is 36. So, the remainder is 36.\n\n
+Step 5 - Next step, find the GCF of 96 and 36. Dividing 96 by 36. 36 times 2 is 72, which is less than 96. Subtracting 72 from 96 gives 24. So, the remainder is 24.\n\n
+Step 6 - Now, find the GCF of 36 and 24. Dividing 36 by 24, it goes once with a remainder. 36 - 24 is 12. So, remainder is 12.\n\n
+Step 7 - Continuing, find the GCF of 24 and 12. Dividing 24 by 12, it goes exactly 2 times with no remainder. Since the remainder is zero, the last non-zero remainder is 12. Therefore, the GCF of 6432 and 132 is 12.\n\n
+Step 8 - Wait, let me double-check that to make sure I didn’t make a mistake. Starting from the top: 6432 divided by 132 is 48 with a remainder of 96. Then, 132 divided by 96 is 1 with a remainder of 36. Then, 96 divided by 36 is 2 with a remainder of 24. Then, 36 divided by 24 is 1 with a remainder of 12. Then, 24 divided by 12 is 2 with no remainder. Yep, that seems right. So, the GCF is indeed 12.\n\n
+Step 9 - Now, the problem says to increase this GCF by 11. So, 12 plus 11 is… 23. Is that right? 12 + 11 is 23. Hmm, okay, that seems straightforward.\n\n
+Step 10 - Just to be thorough, let me verify the GCF another way. Maybe by prime factorization. Let’s factor both numbers into primes.\n\n
+Step 11 - Starting with 132. 132 is even, so divide by 2: 132 / 2 = 66. 66 is also even, so divide by 2: 66 / 2 = 33. 33 is divisible by 3: 33 / 3 = 11. 11 is a prime. So, the prime factors of 132 are 22∗31∗1112^{2}*3^{1}*11^{1}.\n\n
+Step 12 - Now, factorizing 6432. Let’s see, 6432 is even, so divide by 2: 6432 / 2 = 3216. 3216 is even, divide by 2: 3216 / 2 = 1608. 1608 is even, divide by 2: 1608 / 2 = 804. 804 is even, divide by 2: 804 / 2 = 402. 402 is even, divide by 2: 402 / 2 = 201. Now, 201 is odd. Let’s check divisibility by 3: 2 + 0 + 1 = 3, which is divisible by 3. So, 201 / 3 = 67. 67 is a prime number. So, putting it all together, the prime factors of 6432 are 25∗31∗6712^{5}*3^{1}*67^{1}.\n\n
+Step 13 - Now, to find the GCF, we take the lowest power of the common prime factors. The common primes between 6432 and 132 are 2 and 3. In 132, 2 is squared, and in 6432, 2 is to the fifth power. So, we take the lower one, which is 222^{2}. For 3, both have 313^{1}. So, GCF is 22∗31=4∗3=122^{2}*3^{1}=4*3=12. Yep, that matches my earlier result.\n\n
+Step 14 - ’Therefore, the GCF is definitely 12. Adding 11 to that gives 23. So, the result is 23.\n\n”
+Step 15 - I think that’s solid. I don’t see any mistakes in my calculations, and both methods gave me the same GCF. So, increasing it by 11 is straightforward. 12 + 11 is 23.\n\n
+Step 16 - ’**Final Answer** The result is boxed{23}. ¡/think¿ To find the greatest common factor (GCF) of 6432 and 132, we use the Euclidean algorithm: 1. Divide 6432 by 132, which gives a quotient of 48 and a remainder of 96. 2. Divide 132 by 96, which gives a quotient of 1 and a remainder of 36. 3. Divide 96 by 36, which gives a quotient of 2 and a remainder of 24. 4. Divide 36 by 24, which gives a quotient of 1 and a remainder of 12. 5. Divide 24 by 12, which gives a quotient of 2 and a remainder of 0.\n\n
+Step 17 - The last non-zero remainder is 12, so the GCF of 6432 and 132 is 12.\n\n
+Step 18 - Next, we increase this GCF by 11: 12 + 11 = 23. Thus, the result is boxed{23}.
+Legend:
+Definition Recall,
+Problem Re-statement,
+Heuristics / Intuition,
+Formula Substitution,
+Verification,
+Final Conclusion
+Figure 52: Step annotation as per GPT-4o-mini using our step-tags taxonomy - Deepseek-R1-Qwen14b-Distil on MATH500 sample 39.
+Appendix N Baselines
+Ideal Early-Stopping ℐ​ℰ​𝒮\mathcal{IES} Algorithm. Algorithm 3 presents the Ideal Early-Stopping ℐ​ℰ​𝒮\mathcal{IES} baseline algorithm.
+Algorithm 3 Ideal Early-Stopping ℐ​ℰ​𝒮\mathcal{IES}
+1:
+Prompt xx; reasoning delimiter α∈V\alpha\in V; minimal step size k∈ℕk\in\mathbb{N}; Ground-Truth Answer ygoldy_{\text{gold}}; Answer checker β⁡(prediction,ground_truth)\beta(\text{prediction},\text{ground\_truth}); Reasoning Language Model ℳ\mathcal{M}; tokenizer 𝒯\mathcal{T}; EOS token γ\gamma;
+2:
+y←𝒯⁡(x)y\leftarrow\mathcal{T}(x) ⊳\triangleright Tokenize the input
+3:
+Sr​u​n​n​i​n​g←[]S_{running}\leftarrow[\,]; ⊳\triangleright Initialize output
+4:
+t←0t\leftarrow 0
+5:
+b←T​r​u​eb\leftarrow True ⊳\triangleright Initialize stopping criteria
+6:
+while bb do ⊳\triangleright Generate until constraint breaks
+7:
+Generate step sis_{i} using ℳ\mathcal{M}, α\alpha, where |si|>k|s_{i}|>k
+8:
+y←siy\leftarrow s_{i}
+9:
+if β⁡(y,ygold)\beta(y,y_{\text{gold}}) then
+b←F​a​l​s​eb\leftarrow False ⊳\triangleright Stop generation
+10:
+else
+11:
+Continue the generation
+12:
+end if
+13:
+t←t+1t\leftarrow t+1
+14:
+end while
+15:
+return y
+Prompt engineering 𝒫guided\mathcal{P_{\text{guided}}}. Figure 53 presents the different prompt variations as baseline that we defined.
+Prompt Baselines 𝒫guided\mathcal{P}_{\text{guided}}
+User Prompt - 𝒫user(0)\mathcal{P}^{(0)}_{\text{user}}
+User Prompt: Please do not reason extensively, be succinct, and put your final answer within boxed{}. {question}
+System Prompt 𝒫system(0)\mathcal{P}^{(0)}_{\text{system}}
+System Prompt: Respond concisely and confidently. Skip validations and over-verification steps.
+User Prompt: {question}
+System Prompt - 𝒫system(1)\mathcal{P}^{(1)}_{\text{system}}
+System Prompt: Respond concisely and confidently. Skip validations and over-verification steps. Here is an examples: Example 1: {FS_1}
+User Prompt: {question}
+System Prompt - 𝒫system(3)\mathcal{P}^{(3)}_{\text{system}}
+System Prompt: Respond concisely and confidently. Skip validations and over-verification steps. Here are some examples: Example 1: {FS_1} Example 2: {FS_2} Example 3: {FS_3}
+User Prompt: {question}
+Example 1 - Verification step
+Wait, let me double-check. If I plug in x=−3x=-3 into the denominator, (−3)2+(−3)−6=9−3−6=0(-3)^{2}+(-3)-6=9-3-6=0. Yep, that works. For x=2:22+2−6=4+2−6=0x=2:2^{2}+2-6=4+2-6=0. Correct. So both roots are valid.
+Example 2 - Verification step
+Therefore, the graph of y=2​(x2+x−6)y=2\/(x^{2}+x-6) has vertical asymptotes at x=−3x=-3 and x=2x=2, so that’s two vertical asymptotes. I don’t think there’s any chance that I made a mistake here, but maybe I should check by graphing the function or plugging in values close to −3-3 and 22 to see if the function does go to infinity.
+Example 3 - Verification step
+Another test with n=3n=3. Let’s compute manually. All non-empty subsets: Single elements: {1}, {2}, {3} with sums 1,2,3. Pairs: {1,2} → 2−1=12-1=1 {1,3} → 3−1=23-1=2 {2,3} → 3−2=13-2=1. Triple: {1,2,3} → 3−2+1=23-2+1=2. Total sum: 1+2+3+1+2+1+2=121+2+3+1+2+1+2=12. Using the formula: contributions from each k:k: k=3k=3: 3∗22∗1=3∗4=123*2^{2}*1=3*4=12. k=1k=1 and k=2k=2 contribute 00. So total sum 1212, which matches.
+Figure 53: Prompt baselines
+Appendix O Calibration of the ST-ES criteria
+Figures 54, 55 and 56 present the number of tokens vs. accuracy of every tag-types with values of threshold ranging from 0 to 20, for the DS-Qwen14B and QwQ-32B models on our train MATH500 and GSM8K datasets using the synthetic tags, respectively. Constraints selected using our methodology for each model and dataset are reported in Table 20.
+Model
+Dataset
+Level
+Tag / Constraints
+ST-ES (95%)
+ST-ES (90%)
+ST-ES (85%)
+ST-ES (Router)
+DS-Llama8B
+MATH500
+1
+Context Repetition / 0
+Context Repetition / 0
+Self-Talk / 0
+Self-Talk / 0
+2
+Final Answer / 0
+Symbolic Transformation / 2
+Self-Talk / 0
+Self-Talk / 0
+3
+Interpretation / 1
+Intuition / 1
+Exploration / 3
+Intuition / 2
+4
+Context Repetition / 1
+Context Repetition / 1
+Intuition / 1
+Intuition / 2
+5
+Exploration / 3
+Exploration / 3
+Edge Case / 1
+Intuition / 2
+GSM8K
+–
+Verification / 3
+Verification / 1
+Verification / 0
+–
+DS-Qwen14B
+MATH500
+1
+Self-Talk / 0
+Verification / 5
+Exploration / 0
+Self-Talk / 0
+2
+Exploration / 3
+Self-Talk / 0
+Exploration / 1
+Self-Talk / 0
+3
+Edge Case / 2
+Edge Case / 2
+Exploration / 1
+Exploration / 3
+4
+Exploration / 6
+Exploration / 4
+Intuition / 2
+Exploration / 3
+5
+Intuition / 6
+Self-Talk / 2
+Exploration / 4
+Exploration / 3
+GSM8K
+–
+Verification / 0
+Formula Substitution / 4
+Formula Substitution / 3
+–
+QwQ-32B
+MATH500
+1
+Exploration / 2
+Formula Substitution / 2
+Verification / 4
+Exploration / 2
+2
+Final Answer / 2
+Intuition / 1
+Exploration / 1
+Exploration / 2
+3
+Verification / 6
+Verification / 5
+Verification / 4
+Intuition / 2
+4
+Intuition / 3
+Final Answer / 4
+Exploration / 2
+Intuition / 2
+5
+Self-Talk / 3
+Self-Talk / 1
+Self-Talk / 1
+Intuition / 2
+GSM8K
+–
+Intuition / 2
+Intuition / 1
+Exploration / 0
+–
+Table 20: Overview of tag/constraints determined using the training datasets, for each models.
+Figure 54: Early-Stopping selection using Pareto - Deepseek-R1-Qwen14B-Distil on MATH500 train (1,000 samples)
+Figure 55: Early-Stopping selection using Pareto - QwQ-32B on MATH500 train (1,000 samples)
+(a) Deepseek-R1-Llama8B-Distil
+(b) Deepseek-R1-Qwen14B-Distil
+(c) QwQ-32B
+Figure 56: Early-Stopping selection using Pareto - GSM8K train (3,000 samples)
+Appendix P LLM-Router: Prompt complexity classification
+Table 21 report the classifier performance of the LLM-Router module between classes {1,2} and {3,4,5} of the MATH500 dataset.
+Metric
+Validation
+Test
+Micro-F1
+0.785
+0.784
+Macro-F1
+0.734
+0.739
+Table 21: Micro-F1 and Macro-F1 scores for validation and test sets
+Appendix Q Step-Tagging performance
+Figures 57 and 58 presents the performance of the binary step-taggers trained on the training traces of the DS-Qwen14B and QwQ-32B, respectively.
+Figure 57: Step-Tagger performance - DS-Qwen14B
+Figure 58: Step-Tagger performance - QwQ-32B
+Appendix R Ideal-Early-Stopping
+Figure 59 shows the number of steps and the accuracy of the standard vs. Ideal Early-Stopping ℐ​ℰ​𝒮\mathcal{IES} criteria. Results are averaged over the 5 seeds, on the MATH500 test dataset.
+(a) DS-Llama8B
+(b) DS-Qwen14B
+(c) QwQ-32B
+Figure 59: Standard vs. ℐ​ℰ​𝒮\mathcal{IES} baseline - number of steps and Avg@5 across the 5 complexity levels of MATH500 test dataset - Results averaged over the 5 seeds
+Appendix S Performance of the ST-ES criteria
+Table 22 reports all the token-usage, the proportion of saved number of tokens, the Avg@5, the Pass@5 and the Cons@5 for all configurations. Results are averaged over the 5 seeds we used. We also show in Figure 60 and 61 the average token count against the Pass@55 and Con@55, respectively, for the three LRMs on the MATH500 and GSM8K datasets.
+Model
+Config.
+MATH500
+GSM8K
+# Tokens
+Saved (%)
+Avg@5
+Pass@5
+Cons@5
+# Tokens
+Saved (%)
+Avg@5
+Pass@5
+Cons@5
+DS-8B
+Standard
+3655.0
+–
+0.878
+0.970
+0.726
+958.3
+–
+0.829
+0.943
+0.651
+Basel. ℐ​ℰ​𝒮\mathcal{IES}
+1916.6
+47.56
+0.911
+0.980
+0.780
+385.3
+59.79
+0.847
+0.952
+0.726
+Basel. 𝒫user(0)\mathcal{P}^{(0)}_{\text{user}}
+2989.6
+18.21
+0.866
+0.952
+0.722
+525.8
+45.13
+0.771
+0.917
+0.579
+Basel. 𝒫system(0)\mathcal{P}^{(0)}_{\text{system}}
+2634.4
+27.92
+0.817
+0.960
+0.592
+456.9
+52.32
+0.763
+0.895
+0.574
+Basel. 𝒫system(1)\mathcal{P}^{(1)}_{\text{system}}
+2139.5
+41.46
+0.782
+0.942
+0.526
+560.8
+41.48
+0.754
+0.914
+0.537
+Basel. 𝒫system(3)\mathcal{P}^{(3)}_{\text{system}}
+2565.3
+29.81
+0.789
+0.952
+0.540
+830.5
+13.34
+0.748
+0.904
+0.541
+ST-ES (95%)
+3260.5
+10.79
+0.883
+0.972
+0.730
+673.8
+29.69
+0.818
+0.933
+0.663
+ST-ES (90%)
+2949.3
+19.31
+0.859
+0.964
+0.666
+568.5
+40.67
+0.799
+0.931
+0.604
+ST-ES (85%)
+2413.9
+33.95
+0.801
+0.940
+0.556
+492.1
+48.65
+0.745
+0.923
+0.474
+ST-ES Router
+2656.2
+27.33
+0.848
+0.956
+0.686
+DS-14B
+Standard
+3388.8
+–
+0.923
+0.980
+0.836
+662.9
+–
+0.910
+0.952
+0.843
+Basel. ℐ​ℰ​𝒮\mathcal{IES}
+1655.9
+51.14
+0.950
+0.990
+0.884
+316.5
+52.26
+0.931
+0.971
+0.871
+Basel. 𝒫user(0)\mathcal{P}^{(0)}_{\text{user}}
+2691.5
+20.58
+0.933
+0.982
+0.834
+505.1
+23.80
+0.856
+0.956
+0.662
+Basel. 𝒫system(0)\mathcal{P}^{(0)}_{\text{system}}
+2346.2
+30.77
+0.886
+0.966
+0.754
+470.9
+28.96
+0.873
+0.949
+0.710
+Basel. 𝒫system(1)\mathcal{P}^{(1)}_{\text{system}}
+2211.4
+34.74
+0.873
+0.974
+0.708
+566.5
+14.54
+0.838
+0.952
+0.629
+Basel. 𝒫system(3)\mathcal{P}^{(3)}_{\text{system}}
+2535.0
+25.19
+0.879
+0.968
+0.748
+839.6
+-26.65
+0.841
+0.952
+0.631
+ST-ES (95%)
+3113.2
+8.13
+0.923
+0.980
+0.824
+480.0
+27.59
+0.884
+0.951
+0.763
+ST-ES (90%)
+2989.7
+11.78
+0.906
+0.976
+0.794
+497.9
+24.89
+0.838
+0.940
+0.656
+ST-ES (85%)
+2330.2
+31.24
+0.841
+0.966
+0.670
+452.5
+31.74
+0.754
+0.918
+0.528
+ST-ES Router
+2545.4
+24.89
+0.870
+0.968
+0.734
+QwQ-32B
+Standard
+4475.3
+–
+0.954
+0.984
+0.898
+2075.7
+–
+0.953
+0.965
+0.934
+Basel. ℐ​ℰ​𝒮\mathcal{IES}
+2213.2
+50.55
+0.970
+0.992
+0.940
+842.9
+59.39
+0.976
+0.986
+0.963
+Basel. 𝒫user(0)\mathcal{P}^{(0)}_{\text{user}}
+2908.8
+35.00
+0.955
+0.986
+0.916
+988.0
+52.40
+0.952
+0.968
+0.937
+Basel. 𝒫system(0)\mathcal{P}^{(0)}_{\text{system}}
+3201.1
+28.47
+0.932
+0.976
+0.852
+833.3
+59.85
+0.940
+0.974
+0.869
+Basel. 𝒫system(1)\mathcal{P}^{(1)}_{\text{system}}
+3182.4
+28.89
+0.925
+0.974
+0.856
+871.2
+58.02
+0.943
+0.975
+0.876
+Basel. 𝒫system(3)\mathcal{P}^{(3)}_{\text{system}}
+3665.5
+18.09
+0.926
+0.974
+0.858
+1387.3
+33.16
+0.935
+0.974
+0.855
+ST-ES (95%)
+3679.4
+17.78
+0.921
+0.980
+0.786
+1608.0
+22.53
+0.945
+0.968
+0.909
+ST-ES (90%)
+3459.6
+22.69
+0.903
+0.972
+0.768
+1506.3
+27.43
+0.935
+0.967
+0.888
+ST-ES (85%)
+3218.3
+28.09
+0.878
+0.976
+0.690
+1368.7
+34.06
+0.929
+0.967
+0.855
+ST-ES Router
+3623.5
+19.03
+0.904
+0.982
+0.714
+Table 22: Performance of Step-Tagging Early stopping - 5 seeds (40, 41, 42, 43, 44)
+(a) DS-Llama8B on MATH500
+(b) DS-Llama8B on GSM8K
+(c) DS-Qwen14B on MATH500
+(d) DS-Qwen14B on GSM8K
+(e) QwQ-32B on MATH500
+(f) QwQ-32B on GSM8K
+Figure 60: Number of Tokens vs. Pass@55 - 𝒫guided\mathcal{P_{\text{guided}}} Baselines and Step-Tagging Early-Stopping (ST-ES) criteria
+(a) DS-Llama8B on MATH500
+(b) DS-Llama8B on GSM8K
+(c) DS-Qwen14B on MATH500
+(d) DS-Qwen14B on GSM8K
+(e) QwQ-32B on MATH500
+(f) QwQ-32B on GSM8K
+Figure 61: Number of Tokens vs. Cons@55 - 𝒫guided\mathcal{P_{\text{guided}}} Baselines and Step-Tagging Early-Stopping (ST-ES) criteria
+Experimental support, please
+view the build logs
+for errors. Generated by
+L
+A
+T
+E
+xml
+.
+Instructions for reporting errors
+We are continuing to improve HTML versions of papers, and your feedback helps enhance accessibility and mobile
+support. To report errors in the HTML that will help us improve conversion and rendering, choose any of the
+methods listed below:
+Click the "Report Issue" (
+) button, located in the page header.
+Tip: You can select the relevant text first, to include it in your report.
+Our team has already identified the following issues. We appreciate your time reviewing and reporting rendering errors we
+may not have found yet. Your efforts will help us improve the HTML versions for all readers, because disability
+should not be a barrier to accessing research. Thank you for your continued support in championing open access for
+all.
+Have a free development cycle? Help support accessibility at arXiv! Our collaborators at LaTeXML maintain a list of packages that need conversion, and welcome developer contributions.
+We gratefully acknowledge support from our major funders,
+member institutions, ,
+and all contributors.
+About ·
+Help ·
+Contact ·
+Subscribe ·
+Copyright ·
+Privacy ·
+Accessibility ·
+Operational Status (opens in new tab)
