@@ -1,12 +1,18 @@
 # 2025 Weekly Research Index
 
 > Coverage: 2025-W01～2025-W52
-> Calendar Window: 2024-12-30～2025-12-28
+> Archived ISO Calendar Window: 2024-12-30～2025-12-28
 > Backfilled: 2026-07-31
 > Weekly Rebuild Started: 2026-08-17
 > Research Mode: Retrospective Discovery and Evidence Rebuild
 > Archived 2026-08 Status: `Paused after 2025-W41 Reclosure — Next Forward Week: 2025-W42`
 > Archived Books Integration: `Deferred — existing decisions are legacy/provisional input`
+
+## 当前验收（2026-12-08）
+
+本轮补齐 [2025-W01](./2025-W01/README.md) 至 [2025-W17](./2025-W17/README.md) 的 17 份 V3 周报，完整来源窗口为北京时间 2024-12-29～2025-04-26。逐周核验路径、标题、实际窗口和 §6；119 份已验收 Daily 的所属窗口逐日对齐，原候选日期不迁移，不重复抓取每日来源组。源缺口与恢复条件留在各周 §5，候选、Books 决定和独立复核见各周 §3–4、§6。
+
+[W18](./2025-W18/README.md) 至 [W52](./2025-W52/README.md) 保留既有验收。**2025-W01～W52 共 52/52 份通过当前结构校验，且均有独立复核通过记录**，按现合同的周日至周六窗口连续覆盖 2024-12-29～2025-12-27。2025-12-28～12-31 由已验收的 [2026-W01](../../2026/weekly/2026-W01/README.md) 完整跨年窗覆盖，不额外计入 2025 周报数量。下方旧制窗口、候选与状态仅供追溯，不作为本次验收结论。
 
 ## 2026-12-02 缺失 Weekly 检查
 

@@ -92,6 +92,8 @@ Gradient accumulation 必须完整送到实际 optimizer owner：CPU offload 不
 
 这需要 accumulation/transfer 完成证据、全局计数、版本及 matched loss/gradient 检查；修复也可能改变通信、CPU/GPU 状态与性能成本。作者定点纠正 DeepSpeed 0.18.9/OpenRLHF 0.9.10 的 SFT→RL 对照，ID/OOD 结果并不统一，不证明所有 mixed-policy 训练劣于单一路线。梯度 owner 或 loss 分母未核清时，保持原结果隔离、回退已验证训练链，不拿坏 baseline 决定算法优劣。
 
+分母已算出，不代表 loss 真用了它。[Transformers v4.48.0](https://github.com/huggingface/transformers/blob/v4.48.0/src/transformers/trainer.py#L3674-L3717) 的 Trainer 在模型支持 loss kwargs 的分支漏传累积窗口的有效项计数；[v4.48.1](https://github.com/huggingface/transformers/blob/v4.48.1/src/transformers/trainer.py#L3674-L3714) 恢复传递，并只在模型不接收该类参数且没有自定义 loss 时由 Trainer 按累积步数缩放。检查要追到实际消费者：forward 接收 `**kwargs` 不等于 loss 读了计数，因果移位和 mask 后参与交叉熵求和的标签也必须与分母来自同一批有效位置。只有各 micro-batch 本应等权时，平均它们的 loss 才等价于目标；正确按全局分母归一的路径不应再重复缩放。验收用同一训练样本、不同有效长度的 micro-batch 对齐单步梯度和参数更新，声明计数是否跨 rank 汇总，不能只看 loss 曲线。<!-- source-family:SF-2025-TRANSFORMERS-35651 -->
+
 联合训练多个 track 时，这个分母还必须属于具体目标，而不是属于整份 batch。语言 track 若采用 token mean，就应按本次 optimizer step 的全局有效 token 数 `N` 计量；图像 track 或 sequence mean 则可以继续按样本计量。在实际梯度会跨 `D` 个参与者取平均、一个 micro 已返回其 `n` 个有效 token 的均值时，乘数应为 `D*n/N`，才能恢复目标的全局 token mean；这里的 `D` 是实际梯度平均域，不必等于整个 job 的 GPU 数。误选 expert 子域、把 sample share 当 token share，都会悄悄改变目标。旧 sequence-weighted 分支并非错误，只是不能继续贴上 token-mean 的标签。<!-- source-family:SF-UNIRL-PR-566 -->
 
 `N=0` 又是另一种状态，不能通过除零修补掩盖参与语义：空 response 跳过反传可能留下 `None` gradient，全 mask 后以零 scale 反传则可能留下零 tensor；二者不自动具有相同的 optimizer/moment 更新行为，另一 image track 仍可继续 step。应分别记录 track 的有效计数、梯度参与和 step，再按同一 reduction 域汇报 loss；把 rank0 日志改为全局 loss 后，旧新曲线不能直接当算法改善。[UniRL 的定点修复](https://github.com/Tencent-Hunyuan/UniRL/pull/566)支持这组差额，其公开验证主要是作者 CPU/Gloo 检查，并未验证 GPU、EP8 mesh 或端到端训练。额外 count/loss collective 与 host 计数读取仍付费；域身份或空分支执行无法确认时，应保留已验证的单 track/明确 sequence-weighted 配方，而不是从修复合并推导任意并行配置已正确。
@@ -411,6 +413,8 @@ Ring、Tree 和 recursive doubling 默认由 endpoints 交换并归约 partial r
 [Collective-capable NoC 的受限设计对照](https://arxiv.org/html/2603.26438v1)以资源复用换 router 面积，但单个 wide router 只能合并两个输入，二维路径的第三个输入会降低吞吐，core 与 fabric 对同一 FPU 的争用也需调度。RTL primitive 测量与两种 GEMM 的解析性能/能耗估计是不同证据，不是实硅、完整模型或跨 GPU 训练加速。端口、同步、buffer、算术仲裁及数值归约顺序均有成本；group编码、operator/精度或工作量失配时，保留普通unicast/endpoint归约与已验collective路径，不能把通信移入fabric当无条件减少关键路径。<!-- source-family:SF-2026-ARXIV-2603-26438 -->
 
 NCCL 的 CollNet 是“collective-capable network 如何进入 NCCL”的算法与插件接口，SHARP 是可以实现该能力的一种 InfiniBand fabric。两者不是同义词：`CollNetChain` 让节点内 ranks 沿 chain 汇聚到 network head，控制面较简单但串行深度可能成为瓶颈；`CollNetDirect` 让本地 peers 与多个 heads 建立更直接的 fan-in/fan-out，以更多连接、arity、NVSwitch/NIC topology 和 buffer 约束换并行带宽。NVLS 又是节点内 NVLink SHARP 路径，不应与跨节点 InfiniBand SHARP 混为一层。
+
+选中了 CollNet，还要单独确认本次 collective 的发送和接收缓冲是否都能注册。[NCCL 2.21.5 的受限分支](https://github.com/NVIDIA/nccl/blob/v2.21.5-1/src/enqueue.cc#L683-L714)只在 CollNetDirect 或 CollNetChain、通信组满足注册资格且归约未落入排除的包装时尝试；在该版本的这条注册支路，任一节点有多个 rank 就不尝试注册。启用时可先尝试本地注册，发送侧未取得就不试接收；若有一侧未取得，只在启用 graph 注册的持久计划中再尝试。两侧都成功才用注册缓冲，否则保留普通缓冲路径，不换通信组或改变操作的结果归属。验收时分别记录实际算法与双侧注册结果，并计注册、复用和回退成本；不能由支持 SHARP 推用户缓冲一定可直达、无拷贝或端到端更快。<!-- source-family:SF-2024-NCCL-2-21-5-COLLNET-BUFFER -->
 
 同一层次还要分开 operation 与 algorithm。调用 ReduceScatter 已经确定参与 group、输入分区和每个 rank 应得到的结果，NCCL 只在合法实现中选择 Ring、Tree、CollNet、PAT、NVLS 等数据流；它不会因为某个矩阵“看起来不大”就擅自缩小 process group，也不必永远把它映射成一个物理大环。如果 payload 太小而 participants 太多，`alpha`、同步和 topology 成本确实可能高于 local compute；正确修复是重新选择 parallel degree、process-group scope、bucket/chunk 与允许的 algorithm，而不是把 ReduceScatter 语义本身当成 Ring。
 
@@ -839,6 +843,8 @@ aggregation/DP、Byzantine policy 与 held-out evaluation。
 <!-- source-family:SF-2025-ARXIV-2511-13198 -->
 
 Packed sequence中的document若彼此被mask隔开，CP也不必默认交换每个位置的完整KV。可先让短document尽量完整留在同一worker，只对被拆开的document发送其他query真正需要的prefix；再把这些片段压成连续buffer，避免逐doc小拷贝。划分同时满足每worker等token的非Attention成本与Attention最大负载，过长document仍用PerDoc切分，较短部分才走WholeDoc。它用doc边界、prefix metadata、packing与启发规划换较少通信，不改变原mask或反向梯度归属。[FlashCP受限对照](https://arxiv.org/html/2606.08476v1#S3)仅在单节点八H100与sampled packed序列/head配置中测时，heuristic仍落后ILP，不证明跨节点完整收敛或全局最优。无独立docmask、单doc占主导、计划来不及或净费用反退时，保普通PerDoc/Ring-CP与原同步/梯度验收。<!-- source-family:SF-2026-ARXIV-2606-08476 -->
+
+即使每个 rank 分到同样多的 token，实际 mask 也可能让其中一部分 chunk 看到更多 K/V。[MagiAttention v1.0.0 的固定分派](https://github.com/SandAI-org/MagiAttention/blob/v1.0.0/magi_attention/meta/solver/dispatch_solver.py#L769-L832)在固定大小的 chunk 数能被 rank 数整除时，以可见 query-key 对数估计 Attention 工作，从重到轻放进当前估算负载最低且未满的桶，仍给每个 rank 相同 chunk 数来约束非 Attention 工作。这只改变计算分派，不更改 mask 或梯度归属；面积不等通信字节或实际 GPU 时间，贪心也不保证最优。重排、索引和通信计划计入整步开销，并核验输出与梯度；净收益不合时保留连续分片或原 CP 路径。<!-- source-family:SF-2025-MAGIATTENTION-100-DISPATCH -->
 
 通信分块也不必同时规定Attention的计算任务大小。保留细粒度KV搬运后，可把已经完整写入、尚未分派的连续逻辑KV区间合成一个compute任务，跨越通信块或数据owner；任务领取时冻结区间，后到数据留给后续任务。每个Q–KV交互仍须恰好覆盖一次，局部输出要连同softmax归一统计合并，目标只在全部贡献齐备后完成；“已收到地址”不等数据可消费。[LiquidCP的受限训练分支](https://arxiv.org/html/2611.04401v1)以提交后的ready前缀、partial合并锁与独立完成计数维持这条依赖链，改变的是任务与通信边界，不是把局部Attention直接平均或取消同步。
 
@@ -1304,6 +1310,8 @@ buffer ownership and completion
 
 同样 1 GB，单个大 collective 与每层数百个小 collective 的性能影响不同。
 
+多个 communicator 共用一块设备时，本地发起顺序和跨 rank 的 collective 匹配是两件事。[NCCL 2.26.2](https://docs.nvidia.com/deeplearning/nccl/archives/nccl_2262/release-notes/rel_2-26-2.html#key-features-and-enhancements) 可显式开启按 host 提交顺序约束本地 launch 的模式，默认关闭；检测 host 线程向同一设备竞发是另一项机制，默认开启。两者都不校验或修复各 rank 上不相容的操作、通信组或顺序，也不意味着底层通信重叠或改变 QoS。应用仍须验证跨 rank 匹配；本地并发或次序尚未验证时，保留显式一致的发起顺序。<!-- source-family:SF-2025-NCCL-2-26-2 -->
+
 多种通信共享资源时，单独重叠某个MoE层也可能把等待推到整块Transformer的另一处。一个受限分支把MHA、gate、expert和dispatch/combine共同拆成microbatch依赖链，在串行通信池中先运行就绪A2A，再把已经就绪的gradient AllReduce切成小块填入通信间隙；已开始的通信不被抢占。这样调的是不同类型任务的关键路径，不改变各collective的参与组或完整梯度归约责任；所有microbatch累积和必要通信完成后，才能更新对应weights。<!-- source-family:SF-2025-ARXIV-2510-00207 -->
 
 [FlowMoE的精确v1](https://arxiv.org/html/2510.00207v1#S3)把chunk大小作为额外旋钮：更小块增加可插入机会，也增加启动/调度开销，零启动成本下的理想下界不是实机最优。其FP32、3090/2080Ti与两种网络的受限对照支持这条分支；A2A长期占满通信资源时已无可填间隙，小microbatch也可能损失计算效率。Profiling/tuning、buffer、重排和完整收敛验收都付费，拓扑/负载变化后重测；重叠不足或净step收益不成立时保留原bucket、已验静态顺序与较少切分，不由局部迭代倍数签发通用训练加速或bitwise等价。
@@ -1321,6 +1329,10 @@ TP collective 高频且延迟敏感，通常优先放在节点内高速互联；
 - Failure domain 与 elastic replacement。
 
 数学上合法的 rank grid 可能把最频繁 collective 放到最慢链路，造成 GPU 大量等待。
+
+能把通信组映射到快链路，还得先让进程在约定的 Store 汇合。以 PyTorch v2.4.0 为例，[`tcp://` 和 `env://` rendezvous](https://github.com/pytorch/pytorch/blob/v2.4.0/torch/distributed/rendezvous.py#L62-L65)按 URL `use_libuv`、环境变量 `USE_LIBUV`、默认启用 libuv 的顺序选择；若复用 agent 的 Store，worker 只连接已有服务端。配置选中了 libuv，不表示它能接管调用方预先绑定端口的监听文件描述符：[直接构造 `TCPStore`](https://github.com/pytorch/pytorch/blob/v2.4.0/torch/csrc/distributed/c10d/TCPStore.cpp#L285-L310)时，libuv 拒绝 `master_listen_fd`，依赖该 FD 的启动器要显式传 `use_libuv=False`，保留旧后端，不会自动回退。先核验启动和建组，再查实际 rank 落点与 collective；启动耗时不能替代 NCCL 吞吐或训练步耗时。<!-- source-family:SF-2024-PYTORCH-2-4-TCPSTORE-LIBUV -->
+
+因此要分两次检查：提交前判断计划中的通信组应落在哪些快链路上，初始化后再核对实际 rank 落点。例如为 rank 0–3 分配同一台主机，进程组正常启动，只证明这些进程互相可达，并不证明启动器照计划放置。可汇集进程报告的 rank 与 hostname，由 rank 0 对照预期 host block 后向所有 rank 广播结果，发现差异时记账或按策略终止。[RankGuard 的原型](https://arxiv.org/abs/2612.06664v1)验证的是这个已初始化的主机映射；若还要检查本地设备、rail 或实际分组成员，就需要采集各自的身份，不能由 hostname 推出。进程组本身无法初始化时，此后置检查不会运行，仍需启动器日志和超时诊断。<!-- source-family:SF-2026-ARXIV-2612-06664 -->
 
 去中心化训练还要共同选择“谁与谁混合”和“每轮链路给它多少容量”，而不只把既定collective映射到设备：对固定无向图，把非负对称双随机mixing的共识收缩代理、逻辑边数与node/link/port资源放入同一建图问题，再比较更多邻居减少的迭代数是否抵消更慢的单轮。[BA-Topo的有限分支](https://arxiv.org/html/2512.07536v1#S4)采用整数/谱约束分裂与局部求解；资源使用等式、整数度数、连通性及各副本残差仍须验收，返回一个数值解不证任意预算可行或全局最优。共识谱代理也不直接等训练到同质量的时间，固定图条件不能转给异步、动态带宽或任意LLM。实测单卡/链路常数校准出的多节点时间仍是模拟估算，有限CIFAR对照有更差稀疏度/目标口径，不充作真实多机端到端提速。全部容量测量、初始化/建图与PSD/稀疏求解、拓扑分发/恢复状态、逐轮通信和独立同质量回归均付费，短任务还须摊销准备费。图可行性、质量或净预算不合时，保已验证的固定mixing、较保守连接或同步collective，不由较小谱半径、少边或求解器收敛批准无损扩展与生产SLO。
 <!-- source-family:SF-2025-ARXIV-2512-07536 -->
@@ -2531,7 +2543,17 @@ DP 扩展样本吞吐，TP 切 layer 内算子，PP 切深度，CP 切序列，E
 
 ## Review notes
 
+- `SF-2024-PYTORCH-2-4-TCPSTORE-LIBUV`：[W30 确版证据](../../papers/2024/weekly/2024-W30/_sources/EVIDENCE.md#作者补证与-books-判断)、[agent Store 分支](https://github.com/pytorch/pytorch/blob/v2.4.0/torch/distributed/rendezvous.py#L179-L187)、[Python 构造参数](https://github.com/pytorch/pytorch/blob/v2.4.0/torch/csrc/distributed/c10d/init.cpp#L1408-L1446)与[旧后端接管 FD](https://github.com/pytorch/pytorch/blob/v2.4.0/torch/csrc/distributed/c10d/TCPStoreBackend.cpp#L605-L611)。仅取启动协同及监听 FD 的兼容边界，不归因 collective 布局、通信吞吐或训练步性能；未运行确版回归。
+
+- `SF-2024-NCCL-2-21-5-COLLNET-BUFFER`：[2024-W14 分发与确版证据](../../papers/2024/weekly/2024-W14/README.md#4-证据与知识整合)；[初始化资格](https://github.com/NVIDIA/nccl/blob/v2.21.5-1/src/init.cc#L1188-L1206)、[双侧注册与普通缓冲反侧](https://github.com/NVIDIA/nccl/blob/v2.21.5-1/src/enqueue.cc#L683-L714)。只取算法选择与用户缓冲注册分责，不推任意拓扑、NVLS、无拷贝或净性能。
+
+- `SF-2025-MAGIATTENTION-100-DISPATCH` — [v1.0.0 solver](https://github.com/SandAI-org/MagiAttention/blob/v1.0.0/magi_attention/meta/solver/dispatch_solver.py#L769-L832) 与[作者负载说明](https://sandai-org.github.io/MagiAttention/blog/#comp-load-balance)；限整除时等 chunk 数的 mask 面积贪心，不推最优或整步净速，不涉及 v1.1.x LSE/梯度语义。未跑训练，独立写后见 [W17](../../papers/2025/weekly/2025-W17/README.md#6-复核)。
+
+- `SF-2025-TRANSFORMERS-35651` — [W04 版本对照](../../papers/2025/weekly/2025-W04/_sources/EVIDENCE.md#v4480--v4481-trainer-深入)、[#35651](https://github.com/huggingface/transformers/pull/35651)与 [v4.48.1 loss](https://github.com/huggingface/transformers/blob/v4.48.1/src/transformers/loss/loss_utils.py#L23-L46)。只采累积分母的传递、消费及 shift/mask 边界；不证明任意模型或多 rank 路径均正确。未运行训练或回归，独立写后复核另记。
+
 - [Comet v1](https://arxiv.org/html/2502.19811v1#S3.SS1) §3.1–3.2、§5，只采用两侧按消费者依赖选切分轴；8×H100/NVLink 前向对照不作为完整训练证据，未复现。见 [2025-03-01 Daily](../../papers/2025/03/01/README.md)。
+
+- `SF-2025-NCCL-2-26-2` — [W11](../../papers/2025/weekly/2025-W11/README.md)；[NCCL 2.26.2 Release Notes](https://docs.nvidia.com/deeplearning/nccl/archives/nccl_2262/release-notes/rel_2-26-2.html#key-features-and-enhancements) L121–129。仅采同设备 launch 顺序与竞发诊断的各自默认值；QoS 独立，不推跨 rank 活性或并行。未运行分布式/NCCL 实验，独立 POST 见 W11。
 
 - `SF-2025-ARXIV-2508-15706` — Daily 2025-08-23（窗 08-22 BJT），[正文](#sparselo-co-outer-momentum)；[SparseLoCo v1 §3.3](https://arxiv.org/html/2508.15706v1#S3.SS3)、[表 2](https://arxiv.org/html/2508.15706v1#S4.T2)、[表 4](https://arxiv.org/html/2508.15706v1#S4.T4)。只采低位发送扣账与外动量不独立叠加；保同密度 Nesterov 反侧、压得过稀的反侧及完整训练费用。不用单消息或另组 WAN 样本证明净速。未核实现或复现。[独立 PRE](../../papers/2025/08/_sources/daily-20250823/INDEPENDENT_BOOKS_PRE_20261123.md)及[非作者实际 POST](../../papers/2025/08/_sources/daily-20250823/INDEPENDENT_EVIDENCE_POST_20261123.md)通过，非日级验收。
 

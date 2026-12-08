@@ -155,6 +155,8 @@ telemetry 或 deterministic collective tests。Ring buffer 有 overhead，timeou
 或 teardown 仍可能丢数据，离线分析也增加反馈延迟。小作业或可稳定复现的错误可继续用普通日志和显式
 assertion；官方 fleet 比例不能外推成任意集群的 root-cause 先验。
 
+超时后的历史快照与运行中的健康查询回答不同问题。[NCCL 2.24.3 的 RAS](https://docs.nvidia.com/deeplearning/nccl/archives/nccl_2243/user-guide/docs/troubleshooting/ras.html)在通信初始化时为每个进程启动观测线程，通过 bootstrap 的带外网络交换存活信息，并在查询时汇总 communicator 状态；训练未退出时即可查看哪些进程没有响应。一次 collective 计数不一致可能只是采样时各 rank 未到同一位置；同一 communicator 的计数在多次查询间持续不前进，才是值得调查的停滞线索。该通道返回当前视图，不是各 rank 的因果历史；查询慢或缺项不证明根因或恢复成功。仍需按 group、sequence 和设备身份对齐 Flight Recorder、系统日志与网络观测，并分别验收重启及 checkpoint 恢复。
+
 ## 本章在知识树中的位置
 
 Metrics 说明“多少、是否异常”，Logs 说明“发生了什么”。下一章 Trace 将这些局部事件组织成跨 Gateway、runtime、model 与 tool 的请求因果路径。
@@ -183,6 +185,7 @@ Logging 把系统状态转换、错误和政策决策保留下来。可靠日志
 - NIST Privacy Framework: https://www.nist.gov/privacy-framework
 - PyTorch Flight Recorder（collective timeout 的 participant-local failure snapshot）:
   https://pytorch.org/blog/flight-recorder-debugging-tools-for-collectives/
+- [2025-W02 NCCL 2.24.3 RAS](../../papers/2025/weekly/2025-W02/README.md#6-复核) — Principle of Operation、RAS Queries 和 Sample Output；采用在线聚合与 rank-local 冻结历史的分责。单次 MISMATCH 不判停滞，迟到或缺失的读数不判根因；未复现，不采用性能、安全或自动恢复主张。主执行者独立写前及写后复核通过。
 
 - `SF-2025-ARXIV-2512-04474` — Daily2025-12-06补Dec05；R122 exact-v1§3–6/T1–6/源例标准充分层复用，2+1+2=5；仅离线source/LLM模板→在线regex/fallback gap深入。保uid固定0仍列startsWith分支非feasible证明、源码revision/第三方异常支持、Hadoop2.12s慢Drain.117/无BTE切片更好、生产相关非因果与全费；未核全prompt/production附件/代码复现，不扩AIOps应用。完整PRE/实际SAVE/selfread/solePOST以后到层。
 

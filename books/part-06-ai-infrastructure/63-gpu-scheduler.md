@@ -257,6 +257,8 @@ production fairness guarantee。
 
 这里的 atomic commit 指本次组级调度决策，不是多节点启动的原子事务。[1.36 的官方说明](https://kubernetes.io/blog/2026/05/13/kubernetes-v1-36-advancing-workload-aware-scheduling/)中，满足 `minCount` 后，可调度成员一起进入 binding，额外不可调度成员仍可留在队列；后续组尝试失败也不会自动撤销已经绑定的成员。[Scheduling Framework](https://kubernetes.io/docs/concepts/scheduling-eviction/scheduling-framework/)又明确 binding cycles 可以并发且会失败。因此“gang 已放行”不证明镜像启动、driver prepare 或训练 world 已全部就绪；workload controller 仍须按真实成员状态协调超时、重试与恢复，不能把调度原子性升级为运行时 all-or-nothing。
 
+抢占让出全局配额，不保证让出任务需要的拓扑域。[Kueue v0.11.0](https://github.com/kubernetes-sigs/kueue/blob/v0.11.0/pkg/scheduler/scheduler.go#L462-L485)在启用拓扑感知、分配走抢占且任务要求拓扑或队列只接受拓扑感知任务时，会在快照中模拟移除已选目标，重新计算放置，再恢复原占用。无目标时另按空集群假设推算预留需求，防止后续低优先级任务先占；这不是实际清空集群。验收应分别核配额、各域余量和真实 Pod 落点，不能把模拟放置当成已驱逐、原子预留或已绑定。<!-- source-family:SF-2025-KUEUE-4418 -->
+
 ## 从固定 Job Shape 到 Elastic Configuration Portfolio
 
 传统 scheduler 接收一个固定 GPU request，只决定放在哪里；但 training/inference job 可能存在多个合法配置，
@@ -300,6 +302,8 @@ Kubernetes 1.34 的 core DRA APIs 升为 stable `resource.k8s.io/v1`，说明设
 `ResourceSlice` 广告设备属性，scheduler 选择 allocation，kubelet/driver 再完成 node-local
 prepare。这里的核心收益是 **request 与具体 device identity 解耦**，而不是 GA 自动意味着
 所有 GPU sharing 能力稳定。
+
+此前 v1.33 beta 的 [structured parameters](https://kubernetes.io/blog/2025/04/23/kubernetes-v1-33-release/#structured-parameter-support) 已把设备广告的连续性与分配恢复分开。`ResourceSlice` 切分的是 driver/pool 的设备清单，不是设备身份或分配记录；需要完整视图的消费者按 pool 取最高 generation，再核该 generation 的分片是否达到声明数量，不把部分更新当成完整可分配清单。驱动滚更不必删除再创建这些广告对象，但齐套检查不是跨对象原子快照，广告可见也不等 `ResourceClaim` 分配、节点 prepare 或工作负载可一并恢复。进入 1.34，核心 API 的稳定也不改变这些责任边界。<!-- source-family:SF-2025-KUBERNETES-133-DRA -->
 
 同一版本的扩展恰好说明稳定级别必须拆开：
 
@@ -432,6 +436,10 @@ GPU scheduler 最初按卡数和显存做 placement；异构 accelerator、MIG�
 GPU scheduler 的任务不是简单填满设备，而是在设备/拓扑硬约束下形成可执行 workload，并维持长期公平与可接受抢占成本。上例还留下一个不能由逐 Pod 打分回答的问题：8 个训练成员已具备各自候选，怎样在不押注剩余成员一定能放下的情况下推进整组？[第 64 章](64-volcano.md)以 Volcano 的 PodGroup、Queue、actions 和 plugins 说明这个决策如何落地。
 
 ## Review notes
+
+- `SF-2025-KUBERNETES-133-DRA` — [v1.33.0 ResourceSlice/ResourcePool](https://github.com/kubernetes/kubernetes/blob/v1.33.0/staging/src/k8s.io/api/resource/v1beta2/types.go#L41-L57) 与 [1.33 官博](https://kubernetes.io/blog/2025/04/23/kubernetes-v1-33-release/#structured-parameter-support)；限 beta 广告对象、完整视图和滚更，不推 claim/prepare 恢复或其他 gate。未跑集群，独立写后见 [W17](../../papers/2025/weekly/2025-W17/README.md#6-复核)。
+
+- `SF-2025-KUEUE-4418`：[W12 确版证据](../../papers/2025/weekly/2025-W12/_sources/EVIDENCE.md#kueue-v0110拓扑感知抢占与快照)、[#4171](https://github.com/kubernetes-sigs/kueue/pull/4171.diff)与 [#4418](https://github.com/kubernetes-sigs/kueue/pull/4418.diff)。仅采模拟占用和放置复算，不认定已驱逐、已绑定或线性化提交；未运行调度回归。
 
 - `SF-2026-AI2-IMPACTFUL-GPU-SCHEDULING` — [Ai2 原文，2026-10-09](https://allenai.org/blog/impactful-scheduling)，Budgets、Fair-share、Scheduling contract、Results/Challenges。只采用预算内保护/记账与机会回填分账、按需求封顶的交付率；真实观察、人工构造模拟和恢复成本不可混为单个线上收益，未复现。
 

@@ -8,7 +8,7 @@
 
 ## 1. 结论
 
-本窗保留 35 个材料家族：13 项标准审阅，22 项因评分、已证实的知识差额、发布/正确性变化或重要修订做定点深入。10 项已写入 9 个现有章节，3 项已有覆盖，22 项仅报告。三个共同的设计判断：工具语义上可裁的历史未必值得立即裁掉；原始 KV 前缀命中不等于派生稀疏索引已经可用；目标验证公式不变也不能代替实际路径的数值回放。两项论文日期/实质修订分歧及部分机构目录缺口已隔离，不以它们支撑这些判断。
+本窗保留 34 个材料家族：13 项标准审阅，21 项因评分、已证实的知识差额、发布/正确性变化或重要修订做定点深入。9 项已写入 8 个现有章节，3 项已有覆盖，22 项仅报告。两个共同的设计判断：工具语义上可裁的历史未必值得立即裁掉；目标验证公式不变也不能代替实际路径的数值回放。两项论文日期/实质修订分歧及部分机构目录缺口已隔离，不以它们支撑这些判断。
 
 ## 2. 来源覆盖
 
@@ -45,7 +45,6 @@
 | [Kimi Code 当日 canary](https://github.com/MoonshotAI/kimi-code/releases/tag/%40moonshot-ai/kimi-code%402.8.0-canary.20261123144244-c0e9faf) | 2026-11-23 | journal 分开原始工具参数与执行对象；MCP 子进程随实际使用权而不是元数据访问生存；2 + 2 + 2 = 6 | 深入完成 | 仅报告：公开 canary 的实现修订，不证明缓存收益或生产安全。 |
 | [GLM-5.4](https://www.zhipuai.cn/zh/research/164) | 2026-11-23 | 以两次共享层前向换计算深度，按轮分摊全局索引/KV 与局部状态，而非直接加倍持久缓存；2 + 3 + 2 = 7 | 深入完成 | 整合：`MODEL-TRANSFORMER-LAYER` [Ch17 固定上下文与逐轮状态分责](../../../../books/part-02-model/17-transformer-layer.md#固定上下文与逐轮状态分责)。 |
 | [Contexture](https://arxiv.org/html/2611.26980v1) | 2026-11-23 | 工具覆盖关系决定可删资格，在线 KV 驻留决定什么时候向模型提交裁剪；3 + 2 + 2 = 7 | 深入完成 | 整合：`AGENT-CONTEXT` [Ch75 Context Identity 与 Cache](../../../../books/part-07-agent/75-context.md#context-identity-与-cache)。 |
-| [LongCat Recall Sparse Attention](https://arxiv.org/html/2611.27233v1) | 2026-11-23 | 在 token Top-K 之前也限制搜索成本；让原始 KV、已发布桶索引、共享成员页有不同驻留身份；3 + 2 + 2 = 7 | 深入完成 | 整合：`INFER-KV-CACHE` [Ch45 Structured knowledge 与物理读取计划](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md#structured-knowledge-只有进入-physical-access-plan-才改变-kv-成本)。 |
 | [Vega-Fafnir](https://arxiv.org/pdf/2611.27554v1) | 2026-11-23 | 从单步 logit 近似推进到验证宽度和 KV 写入路径共同决定回放身份；3 + 2 + 2 = 7 | 深入完成 | 整合：`INFER-SPECULATIVE-DECODING` [Ch48 数值回放](../../../../books/part-05-inference-system/48-speculative-decoding.md#lossless-verification-是分布契约)。 |
 | [Weave](https://arxiv.org/html/2611.27765v1) | 2026-11-23 | MoE 路由结果既决定每卡通信/计算比，也改变常驻 CTA 内不同时点的 warp 角色；3 + 2 + 2 = 7 | 深入完成 | 整合：`INFER-TENSORRT-LLM` [Ch49 常驻执行器](../../../../books/part-05-inference-system/49-tensorrt-llm.md#从逐-kernel-launch-到-persistent-executor)。 |
 | [Reinforcement Learning Unlearns Corrupted SFT Reasoning](https://arxiv.org/html/2611.26756v1) | 2026-11-23 | 单模型固定 clean GRPO 对照将坏 SFT 的性能损失与后续可恢复性分开；2 + 1 + 2 = 5 | 标准完成 | 仅报告：单模型/合成扰动/单数学任务不支持普遍推理解释。 |
@@ -103,10 +102,6 @@
 ### [Contexture](https://arxiv.org/html/2611.26980v1)
 
 精确 v1 §5.2–5.6：保留 harness 的完整记录；tracker 用后继工具操作标注已被覆盖的片段、经宽限期取得裁剪资格。actuator 检查删点后的驻留前缀：冷裁剪不损失可复用后缀；有后缀命中时，通常在池有压力、重算费用相对节省合算才提交；超窗另有策略。保留原前缀，裁剪后缀重新 prefill，原缓存靠正常回收而不是同步释放。§6.1–6.4 的负载回放固定轨迹，行为回归另测，完整在线对照只覆盖一个模型、harness 与任务配对。错误覆盖、异步坐标漂移及混合模型回到更早的 recurrent checkpoint 都能提高实际费用；不能把执行视图裁剪视为原日志删除或等价生成。
-
-### [LongCat Recall Sparse Attention](https://arxiv.org/html/2611.27233v1)
-
-精确 v1 §3–5：对可见键按时间桶增量索引，桶内用限容量方向组打包整组页、按多个组中心筛页，选中成员与 sink、滑窗、可见但未完成索引的位置共同精排。异步索引只有发布后才可消费；原始 KV 前缀命中不等于桶索引 ready。完整桶复用可跳过构建；重建后经内容和位置映射比对共享成员页只能省重复驻留。§6 对 H20/SGLang 的有限模型与任务做同 Top-K 预算对照；近似召回与 task 质量不能互签，建索引、保留额外页和 rebuild 都入账。前缀保留派生索引会挤压原始池，不能以保存更多为普遍最优。
 
 ### [Vega-Fafnir](https://arxiv.org/pdf/2611.27554v1)
 
@@ -229,6 +224,8 @@ v1 §3.2、§4、§5、附录 E.3：在同一次 causal prefill 追加若干 lea
 复核者：`/root/nov24_day_audit`（非作者）；Books 写后分别由 `/root/nov24_cn`、`/root/nov24_evidence_audit`、`/root/nov24_arxiv_tail` 核对。
 结论：通过
 
-独立首批及日级复核覆盖 35 个入选家族的日期、准入、必要证据与处置，并核 12 页 arXiv 来源记录，其中实证复查 9 页的总条数；未声称重新逐页枚举 896 个原始身份。负项按主题及理由抽取 3 个普通案例，再定点核 MemT、DCA、VeOmni 合并和日界分歧等高信号。补出 OpenAI ChatGPT 系统卡；更正 Sarvam 发布与评估修订的归属、llama.cpp 的发派与适用型号、Isonomy 的补实验、DICE 的概率对照和 PRISM 的度量定义。没有把未披露原件或明确停止项当负命中。
+独立首批及日级复核覆盖保留的 34 个入选家族的日期、准入、必要证据与处置，并核 12 页 arXiv 来源记录，其中实证复查 9 页的总条数；未声称重新逐页枚举 896 个原始身份。负项按主题及理由抽取 3 个普通案例，再定点核 MemT、DCA、VeOmni 合并和日界分歧等高信号。补出 OpenAI ChatGPT 系统卡；更正 Sarvam 发布与评估修订的归属、llama.cpp 的发派与适用型号、Isonomy 的补实验、DICE 的概率对照和 PRISM 的度量定义。没有把未披露原件或明确停止项当负命中。
 
-10 个 Books 增量逐项核对了实际落盘、相邻论述和限制，修正了 Contexture 的持续过滤、Weave 角色切换、Vega 的 argmax、CTRL 的续跑版本，以及 Skill-JEPA 和 QueryLM 的评价口径。未复现实验。V3、内部链接及空白检查通过；安排内独立复核已完成，定时运行未做跨模型第二意见。
+9 个保留的 Books 增量逐项核对了实际落盘、相邻论述和限制，修正了 Contexture 的持续过滤、Weave 角色切换、Vega 的 argmax、CTRL 的续跑版本，以及 Skill-JEPA 和 QueryLM 的评价口径。未复现实验。V3、内部链接及空白检查通过；安排内独立复核已完成，定时运行未做跨模型第二意见。
+
+2026-12-08 更新：原验收的 35 项中 1 项后来被官方撤回，依合同移除入选、评分及对应正文正证；其余 34 项的归属与原验收不变。撤回依据见[当日来源记录](../../12/_sources/daily-20261208/ARXIV_MODELS.md#已关闭的撤回行政更新及归口)。

@@ -62,7 +62,11 @@ Registry model version
 
 Controller 健康不等于某份desired state已经收敛，更不证明模型logits正确。需要先核对该service revision的协调结果，再由发布gate检查artifact digest、tokenizer/config、runtime conversion与golden-input regression；控制进程健康、服务可达和模型行为是三层证据。
 
-当模型文件专供一个服务使用时，随服务回收持久卷能减少残留。若多个 InferenceService 共用一个预热缓存，最后一个服务暂时消失只是消费者变化。KServe v0.15.1 的 [#4390](https://github.com/kserve/kserve/pull/4390)移除了控制器根据这条信号删除共享 PVC／PV 的分支。缓存由独立的生命周期管理承担留存、容量和回收义务，服务仍须在接入时验证自己引用的资产。[#4398](https://github.com/kserve/kserve/pull/4398)在存储 URI 匹配后继续检查显式指定的节点组是否属于该 ModelCache，未指定时取缓存的首个节点组。测试验证未匹配时不注入缓存标签和 PVC 注解。上线还要核实际挂载和模型版本。共享卷增长需要容量上限与回收策略，节点组或版本对不上时，可回到已经验证的专用模型加载路径，重新走存储到发布的验收。
+当模型文件专供一个服务使用时，随服务回收持久卷能减少残留。若多个 InferenceService 共用一个预热缓存，最后一个服务暂时消失只是消费者变化。KServe v0.15.1 的 [#4390](https://github.com/kserve/kserve/pull/4390)移除了控制器根据这条信号删除共享 PVC／PV 的分支。缓存由独立的生命周期管理承担留存、容量和回收义务，服务仍须在接入时验证自己引用的资产。
+
+共享卷先要匹配正确的源资产。[KServe v0.15.0](https://github.com/kserve/kserve/blob/v0.15.0/pkg/apis/serving/v1alpha1/local_model_cache_types.go#L67-L82) 把 rc1 的裸字符串前缀改成路径边界判断：双方各去掉一个尾斜杠后，只接受相同 URI 或由 `/` 分隔的子路径，不会把相邻名称当成同一源。匹配只决定能否引用该缓存；实际挂载和制品版本仍须独立核验。
+
+[#4398](https://github.com/kserve/kserve/pull/4398)在存储 URI 匹配后继续检查显式指定的节点组是否属于该 ModelCache，未指定时取缓存的首个节点组。测试验证未匹配时不注入缓存标签和 PVC 注解。上线还要核实际挂载和模型版本。共享卷增长需要容量上限与回收策略，节点组或版本对不上时，可回到已经验证的专用模型加载路径，重新走存储到发布的验收。
 
 ## Readiness 不是进程存活
 
@@ -216,6 +220,8 @@ KServe 把模型服务从手工容器变成可协调、可版本化的 desired s
 ## Review notes
 
 本章与第 53 章做了明确分工：第 53 章拥有 LLMInferenceService topology 与 EPP 路径，本章拥有通用 serving lifecycle、Runtime abstraction 和发布契约。
+
+- W14：[#4326](https://github.com/kserve/kserve/pull/4326) 定点核对 v0.15.0-rc1、稳定版 `MatchStorageURI` 与测试；只采用缓存路径判据，不外推为 URI 正规化、认证、租户隔离或就绪。未运行集群。
 
 历史归档审计（2026-10-13）：依赖预测图只补服务组合与发布身份的论证。官方 InferenceGraph overview（页面版本 0.20）核验 Sequence/Switch/Ensemble/Splitter、原输入与 `$response` 的传值边界；不声称支持任意 DAG join、自动版本固化或离线 exactly-once。样本对齐、节点 commit、deadline 与版本化映射为工程设计要求，未实现或部署图执行器。
 

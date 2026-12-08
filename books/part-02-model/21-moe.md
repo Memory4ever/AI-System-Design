@@ -168,9 +168,11 @@ capacity ~= capacity_factor * N * k / E
 
 接着前面的 `E=4,k=2`，假设本轮 `N=8`，共有16次 assignments，平均每 expert 为4。若实际 count 是 `[8,4,3,1]`，容量取5仍会让第一个 expert 溢出3次；其余 experts 有空位，并不自动把这3次变成等价计算。Drop 会删除相应 expert 贡献，reroute 会改用另一个函数，dropless 则保留全部贡献但必须承担热点的真实内存与执行量。Padding 是把较短 batch 补到某个执行形状，不是扩大语义容量或免除 overflow 的办法。
 
-## Expert Parallelism 为什么需要 All-to-All
+<a id="expert-parallelism-为什么需要-all-to-all"></a>
 
-Experts 分布在不同 GPU 上时，本地 token 未必选择本地 expert。系统必须按 destination 重新排列并发送 tokens：
+## Expert Parallelism 如何派发并恢复 Token
+
+Experts 分布在不同 GPU 上时，本地 token 未必选择本地 expert。系统必须把每条路由交给拥有目标 expert 的设备，但 All-to-All 不是唯一的通信方式；按 destination 排列并发送是其中一条路径：
 
 ```text
 local token states
@@ -180,6 +182,8 @@ local token states
 -> All-to-All return
 -> restore original token order
 ```
+
+另一条路径先把 token 与路由信息汇集到并行组内，各 rank 只筛选落到本地 expert 的分配；专家计算后，按原 token 索引累加局部贡献，再 reduce-scatter 回 token 原分片。对 Top-K 的多路分配，应先用对应权重加权再合并。Megatron Core 0.5.0 的确版 wheel 在启用 sequence parallel 或 EP>1 的分支给出这个例子。相较按目标做 All-to-All，这条路径要容纳组范围的 token 副本和合并缓冲，仍须支付排序、通信与热点专家的成本。两条路径按组规模、活跃分配与物理拓扑比较数据量、缓冲和长尾，不能从 collective 名字推断吞吐。
 
 逻辑上，dispatch 输入可看作 `[N,d_model]` token states 和 `[N,k]` routes。物理上需要 grouped GEMM、padding 或动态 shape 来处理每个 expert 的不同 token count。
 
@@ -710,6 +714,8 @@ state versioning、drift detection、admission guard 与 rollback 同时存在�
 上面的 population cutoff 仍由一个外部 Router 为所有 experts 生成分数，只是把 batch 内排序改成可因果执行的阈值比较。若 Router 的小投影难以表达各 expert 自己的适用条件，还可以让每个 expert 从输入的低秩内部 gate 计算激活强度，加可学习的 expert-local bias，再与全局阈值比较；这使选择不必经过中心 Softmax/Top-K，且每个 token 的激活数可随内容变化。它改变的是**选择信号的所有权**，不是取消了路由、预算或执行计划：训练仍要用可微代理和辅助损失控制 token/expert 负载，全局阈值仍指定密度，executor 仍需处理动态 fanout、空路由、热 expert 与容量峰值。<!-- source-family:SF-2026-ARXIV-2604-00801 -->
 
 自激活减少中心排序的同步路径，却增加各 expert gate 的计算、密度反馈和训练稳定性约束；阈值在推理期移动还可能让质量与计算量在不同任务上异向变化。固定 Top-K 保证每 token 工作量，在严格 HBM/尾延迟预算或旧 Router 已充分校准时仍更可预测；按总体分布维护的 cutoff 也比逐 expert 内生 gate 更容易审计。现有受限证据来自从头训练、OpenWebText、最大约 0.8B 参数和九项英语 benchmark；作者的 Expert Parallel 性能模型/小尺度测试不能证明 frontier MoE 或生产 serving 的端到端收益。<!-- source-family:SF-2026-ARXIV-2604-00801 -->
+
+专家自己给分，也可以保留集中式 Top-K。[AoE](https://arxiv.org/html/2501.13074v1#S3.SS2) 让每个 token 先经过所有专家的低维投影，按投影范数选出 `k` 个专家，只有入选者复用已有投影并完成后段。固定的是后段的工作量：选前的薄投影仍是稠密计算，中间激活也占空间。论文所报最高约为传统 MoE 训练吞吐的 97%，且占用更多内存；这是作者在同层顺序执行专家的实现中所得，不能代替跨设备专家并行或线上推理对照。若选前工作及驻留成本超预算，原独立 Router 先选后算仍合理。<!-- source-family:SF-2025-ARXIV-2501-13074 -->
 
 ### 选择支持集与输出贡献权重分别控制
 
@@ -1377,6 +1383,10 @@ MoE 把 Dense MLP 改造成条件计算：Router 为每个 token 选择少数 ex
 参数容量的扩展到此回到同一个判断：被选中的容量是否在质量与执行约束内真正有用。第 22 章转向另一条正交轴——序列容量，把 Position、Attention 与 KV Cache 的约束放在一起，而不是在 MoE 后再增加一个算子。
 
 ## Review notes
+
+- Megatron Core 0.5.0，[2024-W09](../../papers/2024/weekly/2024-W09/_sources/EVIDENCE.md#megatron-core)：核 02-26 的 CP310 Linux x86-64 wheel SHA-256、`moe_layer.py` L55–80、`token_dispatcher.py` L100–160/196–235；仅采 gather、本地筛选、加权 scatter-add 与 reduce-scatter 的分支。不以 03-23 Release 回填，未运行或比较性能。
+
+- `SF-2025-ARXIV-2501-13074`： [精确 v1](https://arxiv.org/html/2501.13074v1#S3.SS2) §3.2 算法 2、§4.1 表 5；只采选前薄投影、选后复用及顺序专家训练对照，不外推 EP 或推理吞吐，未复现。
 
 - `SF-2025-ARXIV-2501-11873` — [Daily 2025-01-22](../../papers/2025/01/22/README.md)：1 月 21 日作者公告的全批硬选择计数与本地软概率；[原论文 v1 §3、§4.4](https://arxiv.org/html/2501.11873v1#S3)支撑梯度累积近似和局部延迟反侧。不把厂商配置下的时间差当通用吞吐；未复现实验。
 

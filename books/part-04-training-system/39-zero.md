@@ -277,6 +277,8 @@ pointer lifetime 和 checkpoint compatibility。规则 shape、普通 optimizer 
 
 <!-- source-family:SF-2026-ARXIV-2601-19362 -->
 
+点对点交接状态不一定保留同步更新语义。[Cyclic DP 的 ZeRO-DP 映射](https://arxiv.org/html/2403.08837v1#S4.SS4)错开各副本的微批，同一时片每个 stage 只由一个 GPU 计算，状态只交给下一位消费者，不必同时发给所有副本。[其更新规则](https://arxiv.org/html/2403.08837v1#S3.SS2)中，CDP-v1 用前一版完整权重求本步使用的梯度；CDP-v2 按既定顺序让后续微批对已更新并交接的 stage 使用当前版本，其余仍用前一版。两者都不等价于在当前完整权重上求梯度的同步 DP。[视觉模型的延迟梯度模拟与激活估算](https://arxiv.org/html/2403.08837v1#S5)显示，CDP-v1 初期训练损失更高；激活峰值来自单次前后向测量后的时序外推，不是多机 LLM 实测。验收应分别核对各 stage 实际消费的参数版本、激活峰值和完整步耗时，并以相同质量目标比较训练结果；不能接受梯度滞后时，保留同步分片路径。<!-- source-family:SF-2024-ARXIV-2403-08837 -->
+
 ## FSDP 与 ZeRO 的关系
 
 ZeRO 是消除 DP model-state redundancy 的分阶段思想；FSDP 是围绕 fully sharded parameters/gradients/optimizer states 组织 module lifecycle 的实现家族。
@@ -456,6 +458,8 @@ ZeRO 逐步分片 optimizer states、gradients 和 parameters，消除标准 DP 
 分片的正确性先绑定参数坐标。只有属于同一模型 shard、同一次更新的相应 ranks 才能共同分担这份状态；[第40章](./40-megatron.md)要把它和 TP 坐标、PP stage、批次及硬件拓扑放到同一个计划里。
 
 ## Review notes
+
+- `SF-2024-ARXIV-2403-08837`：HAL v1 在 2024-03-13 先公开，arXiv exact-v1 §§3.2、4.4、5 同族。只采点对点交接与延迟梯度的联合条件，区别于 ODC 通信异步但优化同步；激活估算、视觉任务限制及初期优化反例保留。[2024-W11 证据与验收](../../papers/2024/weekly/2024-W11/README.md)。
 
 - `SF-2025-ARXIV-2507-03305` — Daily2025-07-09窗July8；exact-v1 III～V/表II/图7～10，2+2+2=6，仅host内部工作集分层/AIC链路争用gap局部深入。H10080GB PCIe×2/Xeon6780E、单512GB与双256GB不同AIC；单GPU7B97～99%、单GPU12B88～96%、双GPU86～99%，均为单AIC相对DRAM的各负载范围，不采统一零损失或单独卡数因果。未核实现/训练质量复现，PRE/SAVE/自读/POST以本日实际记录为准。
 

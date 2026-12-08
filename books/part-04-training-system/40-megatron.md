@@ -71,6 +71,8 @@ total GPUs = 4 * 4 * 2 * 2 = 64
 
 这个乘积只描述一种正交布局。MoE、expert tensor parallel、virtual pipeline 或 distributed optimizer replicas 可能引入额外 group 约束，不能把公式当作所有配置的唯一 rank generator。
 
+[Megatron Core 0.10.0 的 decoder](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.10.0/megatron/core/parallel_state.py#L632-L668) 在同一批物理 ranks 上给非专家与专家参数分别构造坐标。专家 TP 可不同，专家 CP 固定为 1，专家 DP 用同一 decoder world size 除以 `专家 TP × EP × PP`；必须整除，且两个布局生成的 PP 组必须相同。因此要按当前参数所属布局选择权重、梯度和路由的通信组，相同的 rank 或张量形状不替代逻辑分片身份。改布局还要复核通信和 checkpoint 映射；若不满足这些约束，应保留已验布局。<!-- source-family:SF-2025-MEGATRON-CORE-0-10-0 -->
+
 ## Transformer 为什么适合规则化并行
 
 Transformer 重复堆叠 Attention 与 MLP：

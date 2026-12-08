@@ -450,6 +450,8 @@ MLP也会产生共享扰动，但不能直接沿用上面的Attention-only定理
 
 <!-- source-family:SF-2025-ARXIV-2510-14614 -->
 
+去掉夹在中间的 Attention 后，一串 FFN 残差仍然串行：后一个 FFN 读到已经被前一个改写的状态。[FFN Fusion v1](https://arxiv.org/html/2503.18908v1#S3) 用融合组最后一层的归一化处理共同入口，让各 FFN 保留各自权重并行求增量，再求和写回一次。拼接权重只与这份并行求和等价，不等于原串行函数，也不是删掉同样多的 FFN。这样保留计算分支，却可能缩短张量并行的串行归约路径；更宽的算子也占用显存。受测 Puzzle-49B 的并行组在相近时延收益时比删层组更能保留测得质量，但加大融合范围或纳入敏感的末层仍可退步；蒸馏恢复要另计训练。253B 分组还受单 GPU 显存限制。应把分组、显存、同步和训练预算绑定到质量与时延对照；不满足条件时保留串行或较小并组。<!-- source-family:SF-2025-ARXIV-2503-18908 -->
+
 若不再把每个位置固定为一对Attention与MLP，还可以把两类模块的数量和排列列成有限搜索菜单：先让小宽深候选在便宜的token操作任务上训练，用代理分数筛选，再将候选结构聚合、扩展到目标规模后重新训练。[Composer的受限结构对照](https://arxiv.org/html/2510.00379v1#S3)提供这条离线设计分支，不是将已有checkpoint免费重排或删层。代理排序未必跨任务/规模保持，逐层取众数可能产生未测的新组合，stack/stretch也不能凭参数比率自动保住实际层数与预算；每次交接都需核具体结构、数据和训练身份。部分任务仍会反退，random-weight时延与已训质量不组成同一模型的Pareto，更少Attention/KV也不保证完整训练或Serving更省。候选/超参搜索、聚合扩展、目标重训和独立质量/运行回归均付费；代理、结构或净预算不合时，保留标准交替、已验固定比例与邻规模实测，不从局部最优签发通用Attention/MLP配方。<!-- source-family:SF-2025-ARXIV-2510-00379 -->
 
 搜索目标也可以由参数量换成目标设备上的 latency：先为候选算子、深宽和长度建立 device lookup table，再用短训语言损失筛选质量，在固定 latency 预算内选择 hybrid block 排列。小 batch 可能更受层数和串行深度影响，大 batch 则更受算子吞吐影响，因此同参数的质量前沿不必等于同设备、同 batch 的执行前沿。[受限 hybrid 小模型研究](https://arxiv.org/html/2511.18890v1#S3)支持这条离线选择分支，不是将任意 checkpoint 免费改造成新结构；设备、kernel、长度或执行方式改变后，原 LUT 和排名都须重验。<!-- source-family:SF-2025-ARXIV-2511-18890 -->
@@ -567,6 +569,8 @@ Pooling、BOS幅度、归一化和相似性不变性都限定诊断看得见什�
 干预参照也可以来自同输入的另一个checkpoint，而不是零值或固定均值：让pretrained前缀产生指定层activation，再交给finetuned后缀继续，逐层比较原模型、微调模型与拼接路径。[受限跨checkpoint对照](https://arxiv.org/html/2510.12229v1#S3)测的是这份替换对指定行为差的影响，不由差额消失定位唯一bias存储，也不能由一个intentionality标签恢复推出全部旧能力或公平性。前后模型、输入/层位、token对齐与读出协议须共同保存，跨模型状态分布失配本身也可能改变输出；80个scenario的随机温度重复不是同数量独立人类。双模型求值、activation驻留/拼接、层扫和独立旧任务回归均付费；语境、状态兼容或效用不稳时保各原checkpoint与普通干预对照，只将拼接用于有限诊断，不据其批准无损去偏、剪层或部署安全。
 
 <!-- source-family:SF-2025-ARXIV-2510-12229 -->
+
+拼接也可以不只是诊断，而是定义一个新的静态模型。若已有多个同基座、接口相容的 checkpoint，可以在重复列出的有序父块中选出冻结块构成固定串行路径，并为跨父块连接搜索激活缩放。它不改块内权重，不是按输入动态选层，也不能用标量解决 hidden width 或 tokenizer 不相容。[Sakana 的有限对照](https://arxiv.org/html/2403.13187v1#S3.SS2)里，组合方案相对仅混合权重的模型增至约 10B，日语数学分数上升而通用日语均分下降；路径、搜索预算和整个输出模型的行为及推理成本都应重新验收。没有净收益时保留原 checkpoint 或同架构权重混合，不把“父块冻结”当成无损或低成本保证。<!-- source-family:SF-2024-ARXIV-2403-13187 -->
 
 若目标是替换而非直接删除，压缩单位还可从连续整层拆成非连续的Attention与FFN子模块，分别拟合其写入残差；先替换前一类，再按改变后的激活选择后一类，能显式容纳两者冗余与可拟合性的差异。低rank Attention bypass与共享输入basis的FFN bypass仍要执行和保存，并不重现原算子的内部依赖。[受限替换对照](https://arxiv.org/html/2606.02559v1#S5)中，mask后最不伤的排序不一定给出替换后的最佳质量，部分模型也弱于连续替换基线；校准、basis/rank、替换mask及完整新旧任务回归均计费，净参数/MAC与真实Decode收益分别验收。拟合失配或关键切片退步时，保留完整子模块、保守连续替换与原模型，不从局部低影响批准无损压缩。<!-- source-family:SF-2026-ARXIV-2606-02559 -->
 
@@ -1191,6 +1195,8 @@ Pre-Norm 与 Post-Norm 的差异不只是代码顺序，而是梯度路径设计
 
 ## Review notes
 
+- `SF-2024-ARXIV-2403-13187`：固定 [论文 v1 §3–4](https://arxiv.org/html/2403.13187v1#S3)；只采冻结父块的静态有序组装与跨父块尺度的联合条件，保留规模变化和任务反退，不外推异构接口、动态路由或通用质量。[2024-W12 原件与周审](../../papers/2024/weekly/2024-W12/README.md)。
+
 - `SF-2025-ARXIV-2504-07866`：2025-04-11 公开首版，[Eq. 1、Fig. 7–8/Table 5](https://arxiv.org/html/2504.07866v1#S5.SS4)；深度缩放的是分支输出 Norm 的可学习初始增益，13B 与 94 层 1.6B 对照分别回答整套 DSSN 相对 Pre-Norm 的变化与去除因子的局部影响。未核实际训练实现、独立复现、模型来源或 NPU 整栈性能，不采用 TinyInit 与 MFU 归因。
 
 - `SF-2026-ARXIV-2611-20331`，Daily11-18窗Nov17；exact-v1 §2.2/2.3、§3.1/3.3、§4必要，2+1+2=5，仅learned normalization-state改变计算图的具名差额深入。保scaleclamp/biasfree、rowMLP固定maxlen/和非1、直接Pythia崩溃/域外反退、14–70M有限重训和未测hardware；不采大LLM等价/无损/GPU或芯片百分比，未核代码/硬件/复现。PRE/SAVE/POST以后到实际记录为准。
@@ -1480,3 +1486,5 @@ Primary-source 校验入口：
 - `SF-2026-ARXIV-2611-18274` — Daily2026-11-17；exact-v1§3–4/B/C1–2/A2Jury/E必要，2+2+2=6。仅固定层跨tokenallocation/历史gate及rate消费差额深入，不重复depthclockPID；只detox/一般emotion/utility。保linearinterior/局部稳定、fixedbias-v重校、expectedrate非硬cap、CFP-vPI随机化/时序、fearutility与FLOP非wall及全费，不采规避/攻击目标或通用安全稳定。未核全部proof/D模板/图像素/代码复现；PRE/SAVE/fullselfread/同solePOST仅后到真实层，不预I。
 
 - `SF-2026-ARXIV-2607-27656` — Daily 2026-08-01 补 07-31 北京时间；[v1](https://arxiv.org/html/2607.27656v1) Eq.2–5、主表 1–3 及附表 18/20，2+1+2=5。只采用输入锚点和偏差初态的分责、阈值零更新；受测无偏置共享块也可保零，不将消融收益归给 mask。WikiText-103 更深可退；C4 的 136.5M、50k 步对照中，调优的加法注入在深度 8 的困惑度略低。不采普遍收敛、早停或净加速；未核实现或复现。
+
+- `SF-2025-ARXIV-2503-18908` — [W13](../../papers/2025/weekly/2025-W13/README.md#4-证据与知识整合)；[精确 v1](https://arxiv.org/html/2503.18908v1) §3 Eq.4–5/Thm.3.1、§4.2、§5.1–5.3 表 4–5/图 5。拼接只等价于共用末层归一化后的并行和；保留 Puzzle-49B 删层、敏感末层和蒸馏对照及 253B 显存分组条件。未核运行或复现，不授原模型等价、通用净加速或质量保持；写后独立复核另记。

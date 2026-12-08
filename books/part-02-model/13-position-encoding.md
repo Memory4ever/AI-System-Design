@@ -379,6 +379,8 @@ Mask 首先约束可见性，它不直接提供一张可控的距离编码表。
 
 因此位置 owner 必须区分三件事：理想算子的排列对称、具体 precision/reduction order 的数值行为，以及模型可稳定使用的位置输入。仅观察到舍入使输出不同，不能证明模型已学会主客体或距离；尚未建立可验证的顺序机制时，仍应保留训练与推理一致的显式位置编码。前面的位置方案也要在实际精度下接受这份检查。<!-- source-family:SF-2026-ARXIV-2601-16450 -->
 
+位置误差可先出现在相位生成，而不只发生在旋转后的 Q/K。混合精度下，只把频率和位置张量转成 FP32，不保证随后矩阵乘法仍在 FP32 执行。Transformers v4.38.2 的 Llama/Gemma 路径在关闭 autocast 的局部计算中生成相位及 sin/cos，最后才把二者转回模型输入 dtype。验收时分开查相位计算和返回后的低精度旋转；前者修复不能消除后者的舍入，也不证明长上下文任务质量。
+
 RoPE 有一个直接的数值检验：把同一段 Q/K 的位置编号共同平移，保持相对距离与 mask 不变，再比较 attention logits。精确运算的结果应一致；旋转和存储为有限精度后，即便先用较高精度算旋转，再把 Q/K 转回 BF16，舍入仍可能使相同位差出现不同分数。[受限长上下文对照](https://arxiv.org/html/2411.13476v1#S2.SS2)中差异在首 token 作为 key 时更突出，随受测长度增长。Packed training 若按文档重置编号，首位更一致，但短文档更少覆盖较大的旋转角度；固定一个共享起点、让其它编号连续是一种折中，它同时改变连接的可见性，不是让误差消失。诊断时先固定 mask 检查数值，再分别比较编号与可见性；不满足模型、数据或短任务验收时，保留原有位置和隔离规则。<!-- source-family:SF-2024-ARXIV-2411-13476 -->
 
 ### ALiBi 的有限精度窗口
@@ -488,6 +490,8 @@ Learned 与 sinusoidal absolute encoding 在输入端加入位置，relative rep
 位置与 mask 决定一项分数如何受位置影响、这条边能不能参加竞争；它们没有决定读回的内容。[Ch14 Self Attention](./14-self-attention.md) 将把可见的分数按行归一化，再用所得权重读取 Value，得到新的上下文表示。
 
 ## Review notes
+
+- Transformers v4.38.2，[2024-W09](../../papers/2024/weekly/2024-W09/README.md)：[确版 Llama](https://github.com/huggingface/transformers/blob/v4.38.2/src/transformers/models/llama/modeling_llama.py#L134-L146)、[Gemma](https://github.com/huggingface/transformers/blob/v4.38.2/src/transformers/models/gemma/modeling_gemma.py#L110-L122) 和 [#29285](https://github.com/huggingface/transformers/pull/29285/files)；旧版已有 FP32 操作数。只采 autocast 区域与返回 dtype 的边界，未跑数值或质量回归。
 
 - SF-2025-ARXIV-2511-17388 — Daily2025-11-25补Nov24；2+2+2=6，exact-v1 §2–4.1/4.3/6必要，仅输入增量累计相位/状态身份差额深入，不采用未闭RFF等价/variance或普遍rotate+gate必要性。保370M/35B/context4096/五lr-holdout选择、部分反退/高lr尖峰/gate-norm联动、B200B1局部吞吐与未测length-extrapolation/全费；未核代码/复现。完整PRE/POST仅本日实际层。
 

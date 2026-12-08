@@ -246,6 +246,8 @@ o&=\sum_g e^{\ell_g-\ell}o_g.
 
 每段的权重是它占全局 softmax 分母的比例，不是 `1/段数`；因此不能直接平均各段已经归一化的输出。实际 kernel 可以保存最大值及缩放后的累计量，再用 online softmax 稳定合并；无合法位置的段跳过，不把未使用 slots 算进分母。[PAT §7 的 per-query/head merge](https://arxiv.org/html/2511.22333v1#S7)采用这一类分段统计。不同 query 即便共享同一份 K/V，也有各自的 scores 和分母，下面的共享加载不能共享这些输出统计。
 
+跳过一段空 KV，与一个有效 query 的所有段都空，是两种情况。后者没有可供上述公式归一化的项，仍须按照接口完成输出，而不能被调度器漏掉。[FlashInfer 0.2.2 的 MLA 路径](https://github.com/flashinfer-ai/flashinfer/pull/868.patch)为零长 KV 安排一次零跨度工作，不把占位当有效 token；测试仍比较输出向量，却明确跳过空行的 LSE 对比。调度、向量写回和辅助统计量应分别验收：消费者若要继续合并这份统计，必须另有空行约定和验证，不能从输出向量通过推断 LSE 也正确。<!-- source-family:SF-2025-FLASHINFER-868 -->
+
 共享prefix还可以从少存KV推进到跨query少加载KV：按共同leading physical blocks构forest，把多个query共享的块放进同一tile，再为各query保存自己的max、LSE和value partial，最后以online-softmax统计合并。[PAT的受限分支](https://arxiv.org/html/2511.22333v1)共享的是加载与排程，不是query-dependent输出，不能平均已归一结果。数值等价仍要求每query的完整合法KV恰好覆盖、mask/position正确且sharing identity成立；相同block ID不批准跨model升级或allocator复用后的语义共享。Lazy update只在blocktable未变时复用schedule，读写完成、回收和新assignment仍需runtime同步；离线tile profile与启发式split/merge也不授全局最优。Tree build/update、编译/profile、CPU维护、多stream争用、FP32 partial/merge与全部prefill/decode均费，平均schedule可被重叠不保证每次免费或尾SLO。低prefix、小batch、不支持架构或净预算失配时，保原paged kernel、私有suffix/已验shared读取和完整正确性回归，不由较高cachehit、kernel倍率或短trace均值批准全流量无损净速。
 <!-- source-family:SF-2025-ARXIV-2511-22333 -->
 
@@ -306,6 +308,8 @@ A、B、C 不必排在连续的物理地址上；各自只按逻辑位置读写�
 分页为更多请求留出了状态空间，却没有缩短 B 自己的五轮依赖。下一章转向这条仍在的串行压力：能否借助一段便宜草稿，用一次 target forward 验证多个位置？
 
 ## Review notes
+
+- `SF-2025-FLASHINFER-868`：[W09](../../papers/2025/weekly/2025-W09/README.md#flashinfer-022--022post1)；[#868 固定补丁](https://github.com/flashinfer-ai/flashinfer/pull/868.patch)。仅采零跨度的调度与向量回归，不认定各后端的空 LSE 相同或已通过；未运行回归。
 
 - `SF-2025-ARXIV-2512-09427` — Daily2025-12-12补Dec11；exact-v1 §4.2–4.5/5–7标准审阅，2+2+2=6。唯一Ch47预测长度/动态桶/large-reserve连续分配替代分支，保原HBM paging、漂移/拷贝/双驻留与全部费用；无same-stack paging对照、精度/长度/并发/SLO/不确定性披露不全，不采宣传倍数或所有LPDDR结论，未核代码/运行/复现。PRE/SAVE/实际POST以本日REPAIR/REVIEW为准。
 

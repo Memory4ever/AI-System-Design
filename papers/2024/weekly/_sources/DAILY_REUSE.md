@@ -1,0 +1,648 @@
+# 2024 Weekly：Daily 复用入口
+
+364 份既有 Daily 按 2024 年 `W01`～`W52` 实际窗口逐一核对路径、标题、V3 元数据、状态、§6 和 `validate_research.py`。各周日汇编前的七份 Daily 已有独立签收；本表只复用该签收，不替代周频来源、跨日去重、Books 比差及周级独立复核。
+
+同一来源的状态分布来自对应报告 §2；`检查` 是已有段落所明示的检查范围，不推目录全覆盖。局部受阻的具体身份、日期证据和恢复条件仍以对应 Daily 的 §2、§5 和回执为准。按需列仅表示日级实际列出的记录，`未触发` 不算已触发；周新增触发独立核验。混元维持用户暂停，不复查或替采。
+
+## 2024-W01
+
+来源窗 2023-12-31～2024-01-06；对应 Daily：[01-01](../../01/01/README.md)、[01-02](../../01/02/README.md)、[01-03](../../01/03/README.md)、[01-04](../../01/04/README.md)、[01-05](../../01/05/README.md)、[01-06](../../01/06/README.md)、[01-07](../../01/07/README.md)。
+
+- 检查 4 / 受阻 3：OPENAI。
+- 检查 1 / 受阻 6：ANTHROPIC。
+- 受阻 7：GOOGLE-AI、META-AI、MOONSHOT、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 检查 7：QWEN、ARXIV。
+- 受阻 5 / 检查 2：DEEPSEEK。
+- 受阻 6 / 不适用 1：TENCENT-HUNYUAN。
+- 受阻 6 / 检查 1：ZAI。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 受阻 3；SRC-LLAMA-CPP 检查 3。
+
+## 2024-W02
+
+来源窗 2024-01-07～2024-01-13；对应 Daily：[01-08](../../01/08/README.md)、[01-09](../../01/09/README.md)、[01-10](../../01/10/README.md)、[01-11](../../01/11/README.md)、[01-12](../../01/12/README.md)、[01-13](../../01/13/README.md)、[01-14](../../01/14/README.md)。
+
+- 检查 7：OPENAI、ARXIV。
+- 受阻 4 / 检查 3：ANTHROPIC。
+- 受阻 7：GOOGLE-AI、MOONSHOT、ZAI、BYTEDANCE-SEED、MINIMAX。
+- 受阻 6 / 检查 1：META-AI、DEEPSEEK、BAIDU-ERNIE。
+- 检查 6 / 受阻 1：QWEN。
+- 受阻 6 / 不适用 1：TENCENT-HUNYUAN。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 3；SRC-OPENREVIEW 受阻 2；SRC-STANFORD-CRFM 检查 1；SRC-TENSORRT-LLM 受阻 1；SRC-LM-EVAL-HARNESS 检查 1。
+
+## 2024-W03
+
+来源窗 2024-01-14～2024-01-20；对应 Daily：[01-15](../../01/15/README.md)、[01-16](../../01/16/README.md)、[01-17](../../01/17/README.md)、[01-18](../../01/18/README.md)、[01-19](../../01/19/README.md)、[01-20](../../01/20/README.md)、[01-21](../../01/21/README.md)。
+
+- 检查 7：OPENAI、ARXIV。
+- 检查 5 / 受阻 2：ANTHROPIC。
+- 受阻 7：GOOGLE-AI、DEEPSEEK、MOONSHOT、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 受阻 4 / 检查 3：META-AI。
+- 检查 6 / 受阻 1：QWEN。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 受阻 2；SRC-LLAMA-CPP 检查 1。
+
+## 2024-W04
+
+来源窗 2024-01-21～2024-01-27；对应 Daily：[01-22](../../01/22/README.md)、[01-23](../../01/23/README.md)、[01-24](../../01/24/README.md)、[01-25](../../01/25/README.md)、[01-26](../../01/26/README.md)、[01-27](../../01/27/README.md)、[01-28](../../01/28/README.md)。
+
+- 检查 7：OPENAI、QWEN、ARXIV。
+- 受阻 3 / 检查 4：ANTHROPIC。
+- 受阻 6 / 检查 1：GOOGLE-AI。
+- 受阻 5 / 检查 2：META-AI。
+- 受阻 7：DEEPSEEK、MOONSHOT、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 受阻 4 / 不适用 3：TENCENT-HUNYUAN。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 3；SRC-OPENREVIEW 受阻 3 / 检查 2。
+
+## 2024-W05
+
+来源窗 2024-01-28～2024-02-03；对应 Daily：[01-29](../../01/29/README.md)、[01-30](../../01/30/README.md)、[01-31](../../01/31/README.md)、[02-01](../../02/01/README.md)、[02-02](../../02/02/README.md)、[02-03](../../02/03/README.md)、[02-04](../../02/04/README.md)。
+
+- 检查 7：OPENAI、ANTHROPIC、QWEN、ARXIV。
+- 受阻 7：GOOGLE-AI、ZAI、MINIMAX。
+- 受阻 6 / 检查 1：META-AI、DEEPSEEK、MOONSHOT、BYTEDANCE-SEED、BAIDU-ERNIE。
+- 受阻 6 / 不适用 1：TENCENT-HUNYUAN。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 受阻 4；SRC-LLAMA-CPP 检查 1。
+
+## 2024-W06
+
+来源窗 2024-02-04～2024-02-10；对应 Daily：[02-05](../../02/05/README.md)、[02-06](../../02/06/README.md)、[02-07](../../02/07/README.md)、[02-08](../../02/08/README.md)、[02-09](../../02/09/README.md)、[02-10](../../02/10/README.md)、[02-11](../../02/11/README.md)。
+
+- 检查 4 / 受阻 3：OPENAI。
+- 受阻 1 / 检查 6：ANTHROPIC。
+- 受阻 7：GOOGLE-AI、DEEPSEEK、MOONSHOT、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 受阻 6 / 检查 1：META-AI。
+- 检查 7：QWEN、ARXIV。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 3；SRC-OPENREVIEW 受阻 4 / 检查 1。
+
+## 2024-W07
+
+来源窗 2024-02-11～2024-02-17；对应 Daily：[02-12](../../02/12/README.md)、[02-13](../../02/13/README.md)、[02-14](../../02/14/README.md)、[02-15](../../02/15/README.md)、[02-16](../../02/16/README.md)、[02-17](../../02/17/README.md)、[02-18](../../02/18/README.md)。
+
+- 检查 4 / 受阻 3：OPENAI。
+- 受阻 5 / 检查 2：ANTHROPIC。
+- 受阻 7：GOOGLE-AI、DEEPSEEK、MOONSHOT、TENCENT-HUNYUAN、ZAI、BAIDU-ERNIE、MINIMAX。
+- 受阻 6 / 检查 1：META-AI。
+- 检查 7：QWEN、ARXIV。
+- 检查 1 / 受阻 6：BYTEDANCE-SEED。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 4；SRC-OPENREVIEW 受阻 3。
+
+## 2024-W08
+
+来源窗 2024-02-18～2024-02-24；对应 Daily：[02-19](../../02/19/README.md)、[02-20](../../02/20/README.md)、[02-21](../../02/21/README.md)、[02-22](../../02/22/README.md)、[02-23](../../02/23/README.md)、[02-24](../../02/24/README.md)、[02-25](../../02/25/README.md)。
+
+- 检查 6 / 受阻 1：OPENAI。
+- 受阻 5 / 检查 2：ANTHROPIC。
+- 受阻 6 / 检查 1：GOOGLE-AI、META-AI。
+- 检查 7：QWEN、ARXIV。
+- 受阻 7：DEEPSEEK、MOONSHOT、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 5；SRC-OPENREVIEW 受阻 3。
+
+## 2024-W09
+
+来源窗 2024-02-25～2024-03-02；对应 Daily：[02-26](../../02/26/README.md)、[02-27](../../02/27/README.md)、[02-28](../../02/28/README.md)、[02-29](../../02/29/README.md)、[03-01](../../03/01/README.md)、[03-02](../../03/02/README.md)、[03-03](../../03/03/README.md)。
+
+- 检查 7：OPENAI、QWEN、ARXIV。
+- 受阻 3 / 检查 4：ANTHROPIC。
+- 受阻 6 / 检查 1：GOOGLE-AI、META-AI、MOONSHOT、BYTEDANCE-SEED、MINIMAX。
+- 受阻 4 / 检查 3：DEEPSEEK。
+- 受阻 7：TENCENT-HUNYUAN。
+- 受阻 5 / 检查 2：ZAI、BAIDU-ERNIE。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 4；SRC-OPENREVIEW 受阻 5 / 未触发 1；SRC-USENIX 检查 2；SRC-TENSORRT-LLM 未触发 1。
+
+## 2024-W10
+
+来源窗 2024-03-03～2024-03-09；对应 Daily：[03-04](../../03/04/README.md)、[03-05](../../03/05/README.md)、[03-06](../../03/06/README.md)、[03-07](../../03/07/README.md)、[03-08](../../03/08/README.md)、[03-09](../../03/09/README.md)、[03-10](../../03/10/README.md)。
+
+- 检查 7：OPENAI、ANTHROPIC、GOOGLE-AI、META-AI、QWEN、DEEPSEEK、ARXIV。
+- 检查 5 / 受阻 2：MOONSHOT、MINIMAX。
+- 受阻 7：TENCENT-HUNYUAN。
+- 检查 6 / 受阻 1：ZAI、BAIDU-ERNIE。
+- 受阻 6 / 检查 1：BYTEDANCE-SEED。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 6；SRC-OPENREVIEW 受阻 1 / 检查 2；SRC-LM-EVAL-HARNESS 检查 1。
+
+## 2024-W11
+
+来源窗 2024-03-10～2024-03-16；对应 Daily：[03-11](../../03/11/README.md)、[03-12](../../03/12/README.md)、[03-13](../../03/13/README.md)、[03-14](../../03/14/README.md)、[03-15](../../03/15/README.md)、[03-16](../../03/16/README.md)、[03-17](../../03/17/README.md)。
+
+- 检查 7：OPENAI、GOOGLE-AI、QWEN、ARXIV。
+- 检查 6 / 受阻 1：ANTHROPIC、META-AI。
+- 检查 4 / 受阻 3：DEEPSEEK。
+- 受阻 6 / 检查 1：MOONSHOT、ZAI、BYTEDANCE-SEED、MINIMAX。
+- 受阻 7：TENCENT-HUNYUAN。
+- 检查 2 / 受阻 5：BAIDU-ERNIE。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 2；SRC-OPENREVIEW 未触发 1 / 受阻 1；SRC-MLSYS 检查 1。
+
+## 2024-W12
+
+来源窗 2024-03-17～2024-03-23；对应 Daily：[03-18](../../03/18/README.md)、[03-19](../../03/19/README.md)、[03-20](../../03/20/README.md)、[03-21](../../03/21/README.md)、[03-22](../../03/22/README.md)、[03-23](../../03/23/README.md)、[03-24](../../03/24/README.md)。
+
+- 检查 6 / 受阻 1：OPENAI。
+- 检查 5 / 受阻 2：ANTHROPIC、DEEPSEEK。
+- 检查 7：GOOGLE-AI、META-AI、QWEN、ARXIV。
+- 检查 2 / 受阻 5：MOONSHOT。
+- 受阻 7：TENCENT-HUNYUAN、BYTEDANCE-SEED。
+- 检查 3 / 受阻 4：ZAI、BAIDU-ERNIE、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 2；SRC-OPENREVIEW 受阻 3；SRC-TENSORRT-LLM 检查 1；SRC-USENIX 检查 1。
+
+## 2024-W13
+
+来源窗 2024-03-24～2024-03-30；对应 Daily：[03-25](../../03/25/README.md)、[03-26](../../03/26/README.md)、[03-27](../../03/27/README.md)、[03-28](../../03/28/README.md)、[03-29](../../03/29/README.md)、[03-30](../../03/30/README.md)、[03-31](../../03/31/README.md)。
+
+- 检查 7：OPENAI、ANTHROPIC、QWEN、ARXIV。
+- 检查 5 / 受阻 2：GOOGLE-AI、DEEPSEEK。
+- 检查 6 / 受阻 1：META-AI。
+- 受阻 7：MOONSHOT、TENCENT-HUNYUAN、BYTEDANCE-SEED、MINIMAX。
+- 受阻 5 / 检查 2：ZAI。
+- 检查 2 / 受阻 5：BAIDU-ERNIE。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 3；SRC-MLCOMMONS 未触发 2 / 检查 2；SRC-OPENREVIEW 受阻 3；SRC-TENSORRT-LLM 检查 1。
+
+## 2024-W14
+
+来源窗 2024-03-31～2024-04-06；对应 Daily：[04-01](../../04/01/README.md)、[04-02](../../04/02/README.md)、[04-03](../../04/03/README.md)、[04-04](../../04/04/README.md)、[04-05](../../04/05/README.md)、[04-06](../../04/06/README.md)、[04-07](../../04/07/README.md)。
+
+- 检查 7：OPENAI、ANTHROPIC、GOOGLE-AI、META-AI、ARXIV。
+- 检查 5 / 受阻 2：QWEN。
+- 受阻 5 / 检查 2：DEEPSEEK、ZAI。
+- 受阻 7：MOONSHOT、TENCENT-HUNYUAN、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-MLCOMMONS 检查 1；SRC-OPENREVIEW 检查 1；SRC-TENSORRT-LLM 检查 1；SRC-LLAMA-CPP 检查 2。
+
+## 2024-W15
+
+来源窗 2024-04-07～2024-04-13；对应 Daily：[04-08](../../04/08/README.md)、[04-09](../../04/09/README.md)、[04-10](../../04/10/README.md)、[04-11](../../04/11/README.md)、[04-12](../../04/12/README.md)、[04-13](../../04/13/README.md)、[04-14](../../04/14/README.md)。
+
+- 检查 7：OPENAI、GOOGLE-AI、META-AI、QWEN、ARXIV。
+- 检查 5 / 受阻 2：ANTHROPIC。
+- 受阻 7：DEEPSEEK、MOONSHOT、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 3；SRC-TENSORRT-LLM 检查 1；SRC-OPENREVIEW 检查 1；SRC-JAX 检查 1。
+
+## 2024-W16
+
+来源窗 2024-04-14～2024-04-20；对应 Daily：[04-15](../../04/15/README.md)、[04-16](../../04/16/README.md)、[04-17](../../04/17/README.md)、[04-18](../../04/18/README.md)、[04-19](../../04/19/README.md)、[04-20](../../04/20/README.md)、[04-21](../../04/21/README.md)。
+
+- 检查 7：OPENAI、GOOGLE-AI、META-AI、QWEN、ARXIV。
+- 检查 4 / 受阻 3：ANTHROPIC。
+- 受阻 6 / 检查 1：DEEPSEEK、MOONSHOT、ZAI、BAIDU-ERNIE、MINIMAX。
+- 受阻 4 / 不适用 3：TENCENT-HUNYUAN。
+- 受阻 7：BYTEDANCE-SEED。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 受阻 1 / 检查 1；SRC-JAX 检查 1；SRC-OPENREVIEW 受阻 1 / 未触发 1。
+
+## 2024-W17
+
+来源窗 2024-04-21～2024-04-27；对应 Daily：[04-22](../../04/22/README.md)、[04-23](../../04/23/README.md)、[04-24](../../04/24/README.md)、[04-25](../../04/25/README.md)、[04-26](../../04/26/README.md)、[04-27](../../04/27/README.md)、[04-28](../../04/28/README.md)。
+
+- 检查 7：OPENAI、GOOGLE-AI、META-AI、ARXIV。
+- 检查 4 / 受阻 3：ANTHROPIC。
+- 检查 6 / 受阻 1：QWEN。
+- 受阻 7：DEEPSEEK、MOONSHOT、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 受阻 6 / 不适用 1：TENCENT-HUNYUAN。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 1；SRC-OPENREVIEW 未触发 1 / 受阻 1。
+
+## 2024-W18
+
+来源窗 2024-04-28～2024-05-04；对应 Daily：[04-29](../../04/29/README.md)、[04-30](../../04/30/README.md)、[05-01](../../05/01/README.md)、[05-02](../../05/02/README.md)、[05-03](../../05/03/README.md)、[05-04](../../05/04/README.md)、[05-05](../../05/05/README.md)。
+
+- 检查 4 / 受阻 3：OPENAI。
+- 检查 6 / 受阻 1：ANTHROPIC。
+- 检查 3 / 受阻 4：GOOGLE-AI。
+- 检查 2 / 受阻 5：META-AI。
+- 检查 7：QWEN、ARXIV。
+- 受阻 3 / 检查 4：DEEPSEEK。
+- 受阻 6 / 检查 1：MOONSHOT。
+- 受阻 7：TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、MINIMAX。
+- 受阻 5 / 检查 2：BAIDU-ERNIE。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-TENSORRT-LLM 检查 2；SRC-LLAMA-CPP 检查 1；SRC-MLSYS 检查 2；SRC-OPENREVIEW 未触发 2。
+
+## 2024-W19
+
+来源窗 2024-05-05～2024-05-11；对应 Daily：[05-06](../../05/06/README.md)、[05-07](../../05/07/README.md)、[05-08](../../05/08/README.md)、[05-09](../../05/09/README.md)、[05-10](../../05/10/README.md)、[05-11](../../05/11/README.md)、[05-12](../../05/12/README.md)。
+
+- 检查 6 / 受阻 1：OPENAI。
+- 检查 5 / 受阻 2：ANTHROPIC、DEEPSEEK。
+- 检查 3 / 受阻 4：GOOGLE-AI。
+- 检查 4 / 受阻 3：META-AI、MOONSHOT、BAIDU-ERNIE。
+- 检查 7：QWEN、ARXIV。
+- 受阻 7：TENCENT-HUNYUAN、BYTEDANCE-SEED、MINIMAX。
+- 受阻 6 / 检查 1：ZAI。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 受阻 2；SRC-MLSYS 检查 2。
+
+## 2024-W20
+
+来源窗 2024-05-12～2024-05-18；对应 Daily：[05-13](../../05/13/README.md)、[05-14](../../05/14/README.md)、[05-15](../../05/15/README.md)、[05-16](../../05/16/README.md)、[05-17](../../05/17/README.md)、[05-18](../../05/18/README.md)、[05-19](../../05/19/README.md)。
+
+- 受阻 3 / 检查 4：OPENAI。
+- 受阻 2 / 检查 5：ANTHROPIC。
+- 受阻 6 / 检查 1：GOOGLE-AI、ZAI。
+- 受阻 4 / 检查 3：META-AI、MOONSHOT、BAIDU-ERNIE。
+- 检查 7：QWEN、ARXIV。
+- 检查 5 / 受阻 2：DEEPSEEK。
+- 受阻 7：TENCENT-HUNYUAN、BYTEDANCE-SEED、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-MLSYS 检查 4；SRC-MLCOMMONS 检查 1。
+
+## 2024-W21
+
+来源窗 2024-05-19～2024-05-25；对应 Daily：[05-20](../../05/20/README.md)、[05-21](../../05/21/README.md)、[05-22](../../05/22/README.md)、[05-23](../../05/23/README.md)、[05-24](../../05/24/README.md)、[05-25](../../05/25/README.md)、[05-26](../../05/26/README.md)。
+
+- 受阻 3 / 检查 4：OPENAI。
+- 检查 5 / 受阻 2：ANTHROPIC。
+- 受阻 5 / 检查 2：GOOGLE-AI、META-AI、MOONSHOT、BAIDU-ERNIE。
+- 检查 7：QWEN、DEEPSEEK、ARXIV。
+- 受阻 7：TENCENT-HUNYUAN、BYTEDANCE-SEED、MINIMAX。
+- 受阻 6 / 检查 1：ZAI。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：无。
+
+## 2024-W22
+
+来源窗 2024-05-26～2024-06-01；对应 Daily：[05-27](../../05/27/README.md)、[05-28](../../05/28/README.md)、[05-29](../../05/29/README.md)、[05-30](../../05/30/README.md)、[05-31](../../05/31/README.md)、[06-01](../../06/01/README.md)、[06-02](../../06/02/README.md)。
+
+- 受阻 5 / 检查 2：OPENAI、ANTHROPIC。
+- 受阻 4 / 检查 3：GOOGLE-AI、BAIDU-ERNIE。
+- 受阻 6 / 检查 1：META-AI、MOONSHOT。
+- 检查 7：QWEN、DEEPSEEK。
+- 受阻 7：TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 检查 6 / 受阻 1：ARXIV。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 1 / 受阻 1。
+
+## 2024-W23
+
+来源窗 2024-06-02～2024-06-08；对应 Daily：[06-03](../../06/03/README.md)、[06-04](../../06/04/README.md)、[06-05](../../06/05/README.md)、[06-06](../../06/06/README.md)、[06-07](../../06/07/README.md)、[06-08](../../06/08/README.md)、[06-09](../../06/09/README.md)。
+
+- 检查 3 / 受阻 4：OPENAI、GOOGLE-AI。
+- 受阻 7：ANTHROPIC、META-AI、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、MINIMAX。
+- 检查 5 / 受阻 2：QWEN、DEEPSEEK。
+- 检查 1 / 受阻 6：MOONSHOT、BAIDU-ERNIE。
+- 不适用 7：XIAOMI-MIMO。
+- 检查 7：ARXIV。
+- 日级已列非每日来源：SRC-KSERVE 检查 1；SRC-OPENREVIEW 未触发 3。
+
+## 2024-W24
+
+来源窗 2024-06-09～2024-06-15；对应 Daily：[06-10](../../06/10/README.md)、[06-11](../../06/11/README.md)、[06-12](../../06/12/README.md)、[06-13](../../06/13/README.md)、[06-14](../../06/14/README.md)、[06-15](../../06/15/README.md)、[06-16](../../06/16/README.md)。
+
+- 受阻 5 / 检查 2：OPENAI。
+- 受阻 7：ANTHROPIC、GOOGLE-AI、META-AI、MOONSHOT、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 检查 7：QWEN、ARXIV。
+- 检查 3 / 受阻 4：DEEPSEEK。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：无。
+
+## 2024-W25
+
+来源窗 2024-06-16～2024-06-22；对应 Daily：[06-17](../../06/17/README.md)、[06-18](../../06/18/README.md)、[06-19](../../06/19/README.md)、[06-20](../../06/20/README.md)、[06-21](../../06/21/README.md)、[06-22](../../06/22/README.md)、[06-23](../../06/23/README.md)。
+
+- 受阻 6 / 检查 1：OPENAI。
+- 受阻 7：ANTHROPIC、GOOGLE-AI、META-AI、MOONSHOT、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 检查 7：QWEN、ARXIV。
+- 受阻 5 / 检查 2：DEEPSEEK。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-LLAMA-CPP 检查 1。
+
+## 2024-W26
+
+来源窗 2024-06-23～2024-06-29；对应 Daily：[06-24](../../06/24/README.md)、[06-25](../../06/25/README.md)、[06-26](../../06/26/README.md)、[06-27](../../06/27/README.md)、[06-28](../../06/28/README.md)、[06-29](../../06/29/README.md)、[06-30](../../06/30/README.md)。
+
+- 受阻 7：OPENAI、GOOGLE-AI、META-AI、DEEPSEEK、MOONSHOT、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 受阻 6 / 检查 1：ANTHROPIC。
+- 检查 7：QWEN、ARXIV。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 受阻 1。
+
+## 2024-W27
+
+来源窗 2024-06-30～2024-07-06；对应 Daily：[07-01](../../07/01/README.md)、[07-02](../../07/02/README.md)、[07-03](../../07/03/README.md)、[07-04](../../07/04/README.md)、[07-05](../../07/05/README.md)、[07-06](../../07/06/README.md)、[07-07](../../07/07/README.md)。
+
+- 检查 7：OPENAI、QWEN。
+- 检查 2 / 受阻 5：ANTHROPIC。
+- 受阻 7：GOOGLE-AI、META-AI、ZAI、BYTEDANCE-SEED、MINIMAX。
+- 检查 6 / 受阻 1：DEEPSEEK、MOONSHOT、ARXIV。
+- 受阻 6 / 不适用 1：TENCENT-HUNYUAN。
+- 检查 5 / 受阻 2：BAIDU-ERNIE。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 2。
+
+## 2024-W28
+
+来源窗 2024-07-07～2024-07-13；对应 Daily：[07-08](../../07/08/README.md)、[07-09](../../07/09/README.md)、[07-10](../../07/10/README.md)、[07-11](../../07/11/README.md)、[07-12](../../07/12/README.md)、[07-13](../../07/13/README.md)、[07-14](../../07/14/README.md)。
+
+- 检查 7：OPENAI、QWEN、ARXIV。
+- 受阻 4 / 检查 3：ANTHROPIC。
+- 受阻 5 / 检查 2：GOOGLE-AI。
+- 受阻 6 / 检查 1：META-AI、ZAI、BYTEDANCE-SEED、MINIMAX。
+- 检查 6 / 受阻 1：DEEPSEEK、MOONSHOT。
+- 受阻 5 / 不适用 2：TENCENT-HUNYUAN。
+- 检查 3 / 受阻 4：BAIDU-ERNIE。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 2 / 检查 1；SRC-USENIX 检查 4。
+
+## 2024-W29
+
+来源窗 2024-07-14～2024-07-20；对应 Daily：[07-15](../../07/15/README.md)、[07-16](../../07/16/README.md)、[07-17](../../07/17/README.md)、[07-18](../../07/18/README.md)、[07-19](../../07/19/README.md)、[07-20](../../07/20/README.md)、[07-21](../../07/21/README.md)。
+
+- 检查 7：OPENAI、QWEN、ARXIV。
+- 受阻 3 / 检查 4：ANTHROPIC。
+- 受阻 1 / 检查 6：GOOGLE-AI。
+- 受阻 6 / 检查 1：META-AI。
+- 检查 4 / 受阻 3：DEEPSEEK、MOONSHOT。
+- 受阻 7：TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、MINIMAX。
+- 检查 1 / 受阻 6：BAIDU-ERNIE。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 2 / 受阻 1 / 检查 1；SRC-STANFORD-CRFM 检查 1。
+
+## 2024-W30
+
+来源窗 2024-07-21～2024-07-27；对应 Daily：[07-22](../../07/22/README.md)、[07-23](../../07/23/README.md)、[07-24](../../07/24/README.md)、[07-25](../../07/25/README.md)、[07-26](../../07/26/README.md)、[07-27](../../07/27/README.md)、[07-28](../../07/28/README.md)。
+
+- 检查 7：OPENAI、GOOGLE-AI、QWEN、ARXIV。
+- 检查 3 / 受阻 4：ANTHROPIC。
+- 检查 6 / 受阻 1：META-AI、DEEPSEEK。
+- 检查 5 / 受阻 2：MOONSHOT。
+- 受阻 6 / 不适用 1：TENCENT-HUNYUAN。
+- 受阻 7：ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 受阻 5 / 检查 1；SRC-STANFORD-CRFM 检查 1；SRC-USENIX 检查 1；SRC-LLAMA-CPP 检查 1。
+
+## 2024-W31
+
+来源窗 2024-07-28～2024-08-03；对应 Daily：[07-29](../../07/29/README.md)、[07-30](../../07/30/README.md)、[07-31](../../07/31/README.md)、[08-01](../../08/01/README.md)、[08-02](../../08/02/README.md)、[08-03](../../08/03/README.md)、[08-04](../../08/04/README.md)。
+
+- 检查 7：OPENAI、GOOGLE-AI、META-AI、QWEN、DEEPSEEK、MOONSHOT、ARXIV。
+- 受阻 3 / 检查 4：ANTHROPIC、BYTEDANCE-SEED。
+- 受阻 7：TENCENT-HUNYUAN。
+- 受阻 5 / 检查 2：ZAI。
+- 受阻 6 / 检查 1：BAIDU-ERNIE、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 1；SRC-LLAMA-CPP 检查 2；SRC-TENSORRT-LLM 检查 1；SRC-LM-EVAL-HARNESS 检查 2。
+
+## 2024-W32
+
+来源窗 2024-08-04～2024-08-10；对应 Daily：[08-05](../../08/05/README.md)、[08-06](../../08/06/README.md)、[08-07](../../08/07/README.md)、[08-08](../../08/08/README.md)、[08-09](../../08/09/README.md)、[08-10](../../08/10/README.md)、[08-11](../../08/11/README.md)。
+
+- 检查 7：OPENAI、META-AI、QWEN、DEEPSEEK、MOONSHOT、ARXIV。
+- 受阻 5 / 检查 2：ANTHROPIC、ZAI、BAIDU-ERNIE、MINIMAX。
+- 检查 6 / 受阻 1：GOOGLE-AI。
+- 受阻 7：TENCENT-HUNYUAN。
+- 受阻 6 / 检查 1：BYTEDANCE-SEED。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 1。
+
+## 2024-W33
+
+来源窗 2024-08-11～2024-08-17；对应 Daily：[08-12](../../08/12/README.md)、[08-13](../../08/13/README.md)、[08-14](../../08/14/README.md)、[08-15](../../08/15/README.md)、[08-16](../../08/16/README.md)、[08-17](../../08/17/README.md)、[08-18](../../08/18/README.md)。
+
+- 检查 7：OPENAI、META-AI、QWEN、MOONSHOT、ARXIV。
+- 检查 2 / 受阻 5：ANTHROPIC、ZAI、BAIDU-ERNIE、MINIMAX。
+- 受阻 3 / 检查 4：GOOGLE-AI。
+- 检查 5 / 受阻 2：DEEPSEEK。
+- 受阻 7：TENCENT-HUNYUAN、BYTEDANCE-SEED。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 2 / 受阻 2；SRC-MLCOMMONS 未触发 1；SRC-LLAMA-CPP 检查 1。
+
+## 2024-W34
+
+来源窗 2024-08-18～2024-08-24；对应 Daily：[08-19](../../08/19/README.md)、[08-20](../../08/20/README.md)、[08-21](../../08/21/README.md)、[08-22](../../08/22/README.md)、[08-23](../../08/23/README.md)、[08-24](../../08/24/README.md)、[08-25](../../08/25/README.md)。
+
+- 检查 7：OPENAI、META-AI、QWEN、DEEPSEEK、MOONSHOT。
+- 受阻 5 / 检查 2：ANTHROPIC、GOOGLE-AI、BAIDU-ERNIE。
+- 受阻 7：TENCENT-HUNYUAN、BYTEDANCE-SEED、MINIMAX。
+- 受阻 6 / 检查 1：ZAI。
+- 不适用 7：XIAOMI-MIMO。
+- 检查 4 / 受阻 3：ARXIV。
+- 日级已列非每日来源：SRC-MLSYS 检查 1；SRC-OPENREVIEW 未触发 1。
+
+## 2024-W35
+
+来源窗 2024-08-25～2024-08-31；对应 Daily：[08-26](../../08/26/README.md)、[08-27](../../08/27/README.md)、[08-28](../../08/28/README.md)、[08-29](../../08/29/README.md)、[08-30](../../08/30/README.md)、[08-31](../../08/31/README.md)、[09-01](../../09/01/README.md)。
+
+- 检查 7：OPENAI、QWEN。
+- 受阻 6 / 检查 1：ANTHROPIC、ZAI。
+- 受阻 7：GOOGLE-AI、TENCENT-HUNYUAN、BYTEDANCE-SEED、MINIMAX。
+- 检查 2 / 受阻 5：META-AI。
+- 检查 6 / 受阻 1：DEEPSEEK、ARXIV。
+- 检查 5 / 受阻 2：MOONSHOT。
+- 受阻 4 / 检查 3：BAIDU-ERNIE。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-MLCOMMONS 未触发 2 / 检查 1；SRC-TENSORRT-LLM 未触发 1 / 检查 1；SRC-OPENREVIEW 未触发 1。
+
+## 2024-W36
+
+来源窗 2024-09-01～2024-09-07；对应 Daily：[09-02](../../09/02/README.md)、[09-03](../../09/03/README.md)、[09-04](../../09/04/README.md)、[09-05](../../09/05/README.md)、[09-06](../../09/06/README.md)、[09-07](../../09/07/README.md)、[09-08](../../09/08/README.md)。
+
+- 检查 5 / 受阻 2：OPENAI、ANTHROPIC、DEEPSEEK。
+- 受阻 7：GOOGLE-AI、META-AI、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 检查 7：QWEN、ARXIV。
+- 检查 3 / 受阻 4：MOONSHOT。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 检查 1 / 未触发 2 / 受阻 1；SRC-LLAMA-CPP 检查 1。
+
+## 2024-W37
+
+来源窗 2024-09-08～2024-09-14；对应 Daily：[09-09](../../09/09/README.md)、[09-10](../../09/10/README.md)、[09-11](../../09/11/README.md)、[09-12](../../09/12/README.md)、[09-13](../../09/13/README.md)、[09-14](../../09/14/README.md)、[09-15](../../09/15/README.md)。
+
+- 检查 6 / 受阻 1：OPENAI。
+- 检查 3 / 受阻 4：ANTHROPIC。
+- 受阻 7：GOOGLE-AI、META-AI、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 检查 7：QWEN、DEEPSEEK、ARXIV。
+- 检查 5 / 受阻 2：MOONSHOT。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-TENSORRT-LLM 检查 1；SRC-OPENREVIEW 未触发 1。
+
+## 2024-W38
+
+来源窗 2024-09-15～2024-09-21；对应 Daily：[09-16](../../09/16/README.md)、[09-17](../../09/17/README.md)、[09-18](../../09/18/README.md)、[09-19](../../09/19/README.md)、[09-20](../../09/20/README.md)、[09-21](../../09/21/README.md)、[09-22](../../09/22/README.md)。
+
+- 检查 2 / 受阻 5：OPENAI、ANTHROPIC、MOONSHOT。
+- 受阻 7：GOOGLE-AI、META-AI、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 检查 7：QWEN、DEEPSEEK、ARXIV。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 2 / 受阻 1。
+
+## 2024-W39
+
+来源窗 2024-09-22～2024-09-28；对应 Daily：[09-23](../../09/23/README.md)、[09-24](../../09/24/README.md)、[09-25](../../09/25/README.md)、[09-26](../../09/26/README.md)、[09-27](../../09/27/README.md)、[09-28](../../09/28/README.md)、[09-29](../../09/29/README.md)。
+
+- 受阻 7：OPENAI、ANTHROPIC、GOOGLE-AI、META-AI、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 检查 7：QWEN、DEEPSEEK、ARXIV。
+- 受阻 4 / 检查 3：MOONSHOT。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 2。
+
+## 2024-W40
+
+来源窗 2024-09-29～2024-10-05；对应 Daily：[09-30](../../09/30/README.md)、[10-01](../../10/01/README.md)、[10-02](../../10/02/README.md)、[10-03](../../10/03/README.md)、[10-04](../../10/04/README.md)、[10-05](../../10/05/README.md)、[10-06](../../10/06/README.md)。
+
+- 受阻 6 / 检查 1：OPENAI、META-AI。
+- 受阻 7：ANTHROPIC、GOOGLE-AI、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 检查 5 / 受阻 2：QWEN、DEEPSEEK。
+- 检查 6 / 受阻 1：MOONSHOT。
+- 不适用 7：XIAOMI-MIMO。
+- 检查 7：ARXIV。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 1 / 受阻 1。
+
+## 2024-W41
+
+来源窗 2024-10-06～2024-10-12；对应 Daily：[10-07](../../10/07/README.md)、[10-08](../../10/08/README.md)、[10-09](../../10/09/README.md)、[10-10](../../10/10/README.md)、[10-11](../../10/11/README.md)、[10-12](../../10/12/README.md)、[10-13](../../10/13/README.md)。
+
+- 受阻 6 / 检查 1：OPENAI、META-AI。
+- 受阻 7：ANTHROPIC、GOOGLE-AI、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 检查 5 / 受阻 2：QWEN、DEEPSEEK、ARXIV。
+- 检查 7：MOONSHOT。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 受阻 1 / 未触发 1。
+
+## 2024-W42
+
+来源窗 2024-10-13～2024-10-19；对应 Daily：[10-14](../../10/14/README.md)、[10-15](../../10/15/README.md)、[10-16](../../10/16/README.md)、[10-17](../../10/17/README.md)、[10-18](../../10/18/README.md)、[10-19](../../10/19/README.md)、[10-20](../../10/20/README.md)。
+
+- 检查 3 / 受阻 4：OPENAI、ARXIV。
+- 受阻 7：ANTHROPIC、GOOGLE-AI、META-AI、TENCENT-HUNYUAN、ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 受阻 5 / 检查 2：QWEN。
+- 受阻 6 / 检查 1：DEEPSEEK。
+- 检查 7：MOONSHOT。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 4 / 受阻 1。
+
+## 2024-W43
+
+来源窗 2024-10-20～2024-10-26；对应 Daily：[10-21](../../10/21/README.md)、[10-22](../../10/22/README.md)、[10-23](../../10/23/README.md)、[10-24](../../10/24/README.md)、[10-25](../../10/25/README.md)、[10-26](../../10/26/README.md)、[10-27](../../10/27/README.md)。
+
+- 检查 3 / 受阻 4：OPENAI。
+- 受阻 4 / 检查 3：ANTHROPIC。
+- 受阻 5 / 检查 2：GOOGLE-AI、META-AI。
+- 受阻 3 / 检查 4：QWEN、DEEPSEEK。
+- 检查 6 / 受阻 1：MOONSHOT。
+- 受阻 7：TENCENT-HUNYUAN。
+- 受阻 6 / 检查 1：ZAI、BYTEDANCE-SEED、BAIDU-ERNIE、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 检查 7：ARXIV。
+- 日级已列非每日来源：SRC-LM-EVAL-HARNESS 检查 1；SRC-OPENREVIEW 未触发 2。
+
+## 2024-W44
+
+来源窗 2024-10-27～2024-11-02；对应 Daily：[10-28](../../10/28/README.md)、[10-29](../../10/29/README.md)、[10-30](../../10/30/README.md)、[10-31](../../10/31/README.md)、[11-01](../../11/01/README.md)、[11-02](../../11/02/README.md)、[11-03](../../11/03/README.md)。
+
+- 检查 5 / 受阻 2：OPENAI。
+- 检查 4 / 受阻 3：ANTHROPIC、MOONSHOT。
+- 检查 3 / 受阻 4：GOOGLE-AI、META-AI。
+- 检查 6 / 受阻 1：QWEN、DEEPSEEK。
+- 受阻 7：TENCENT-HUNYUAN、BAIDU-ERNIE、MINIMAX。
+- 检查 2 / 受阻 5：ZAI。
+- 受阻 4 / 检查 3：BYTEDANCE-SEED。
+- 不适用 7：XIAOMI-MIMO。
+- 检查 7：ARXIV。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 1 / 受阻 2 / 检查 1。
+
+## 2024-W45
+
+来源窗 2024-11-03～2024-11-09；对应 Daily：[11-04](../../11/04/README.md)、[11-05](../../11/05/README.md)、[11-06](../../11/06/README.md)、[11-07](../../11/07/README.md)、[11-08](../../11/08/README.md)、[11-09](../../11/09/README.md)、[11-10](../../11/10/README.md)。
+
+- 检查 6 / 受阻 1：OPENAI、ANTHROPIC、DEEPSEEK、BYTEDANCE-SEED。
+- 受阻 4 / 检查 3：GOOGLE-AI。
+- 受阻 3 / 检查 4：META-AI、MOONSHOT。
+- 检查 7：QWEN、ARXIV。
+- 受阻 7：TENCENT-HUNYUAN、BAIDU-ERNIE。
+- 受阻 5 / 检查 2：ZAI、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 受阻 2 / 检查 2。
+
+## 2024-W46
+
+来源窗 2024-11-10～2024-11-16；对应 Daily：[11-11](../../11/11/README.md)、[11-12](../../11/12/README.md)、[11-13](../../11/13/README.md)、[11-14](../../11/14/README.md)、[11-15](../../11/15/README.md)、[11-16](../../11/16/README.md)、[11-17](../../11/17/README.md)。
+
+- 检查 7：OPENAI、QWEN、BYTEDANCE-SEED。
+- 受阻 3 / 检查 4：ANTHROPIC。
+- 受阻 4 / 检查 3：GOOGLE-AI、ZAI、MINIMAX。
+- 检查 5 / 受阻 2：META-AI。
+- 检查 6 / 受阻 1：DEEPSEEK、MOONSHOT、ARXIV。
+- 受阻 7：TENCENT-HUNYUAN。
+- 受阻 2 / 检查 5：BAIDU-ERNIE。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 检查 4。
+
+## 2024-W47
+
+来源窗 2024-11-17～2024-11-23；对应 Daily：[11-18](../../11/18/README.md)、[11-19](../../11/19/README.md)、[11-20](../../11/20/README.md)、[11-21](../../11/21/README.md)、[11-22](../../11/22/README.md)、[11-23](../../11/23/README.md)、[11-24](../../11/24/README.md)。
+
+- 检查 7：OPENAI、QWEN、BYTEDANCE-SEED、ARXIV。
+- 受阻 2 / 检查 5：ANTHROPIC、MOONSHOT、BAIDU-ERNIE。
+- 受阻 4 / 检查 3：GOOGLE-AI。
+- 检查 5 / 受阻 2：META-AI、DEEPSEEK。
+- 受阻 7：TENCENT-HUNYUAN。
+- 受阻 6 / 检查 1：ZAI、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 检查 4。
+
+## 2024-W48
+
+来源窗 2024-11-24～2024-11-30；对应 Daily：[11-25](../../11/25/README.md)、[11-26](../../11/26/README.md)、[11-27](../../11/27/README.md)、[11-28](../../11/28/README.md)、[11-29](../../11/29/README.md)、[11-30](../../11/30/README.md)、[12-01](../../12/01/README.md)。
+
+- 检查 7：OPENAI、ANTHROPIC、QWEN、ARXIV。
+- 检查 4 / 受阻 3：GOOGLE-AI。
+- 受阻 2 / 检查 5：META-AI。
+- 检查 6 / 受阻 1：DEEPSEEK、MOONSHOT、BAIDU-ERNIE。
+- 受阻 7：TENCENT-HUNYUAN。
+- 受阻 5 / 检查 2：ZAI。
+- 受阻 1 / 检查 6：BYTEDANCE-SEED。
+- 不适用 7：XIAOMI-MIMO。
+- 受阻 6 / 检查 1：MINIMAX。
+- 日级已列非每日来源：SRC-OPENREVIEW 检查 2 / 受阻 1。
+
+## 2024-W49
+
+来源窗 2024-12-01～2024-12-07；对应 Daily：[12-02](../../12/02/README.md)、[12-03](../../12/03/README.md)、[12-04](../../12/04/README.md)、[12-05](../../12/05/README.md)、[12-06](../../12/06/README.md)、[12-07](../../12/07/README.md)、[12-08](../../12/08/README.md)。
+
+- 检查 7：OPENAI、ANTHROPIC、QWEN、MOONSHOT、BYTEDANCE-SEED、ARXIV。
+- 检查 5 / 受阻 2：GOOGLE-AI。
+- 检查 6 / 受阻 1：META-AI、DEEPSEEK、BAIDU-ERNIE。
+- 受阻 7：TENCENT-HUNYUAN、ZAI、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 1。
+
+## 2024-W50
+
+来源窗 2024-12-08～2024-12-14；对应 Daily：[12-09](../../12/09/README.md)、[12-10](../../12/10/README.md)、[12-11](../../12/11/README.md)、[12-12](../../12/12/README.md)、[12-13](../../12/13/README.md)、[12-14](../../12/14/README.md)、[12-15](../../12/15/README.md)。
+
+- 检查 7：OPENAI、ANTHROPIC、GOOGLE-AI、QWEN、DEEPSEEK、BYTEDANCE-SEED、ARXIV。
+- 检查 4 / 受阻 3：META-AI、BAIDU-ERNIE。
+- 检查 6 / 受阻 1：MOONSHOT。
+- 受阻 7：TENCENT-HUNYUAN、ZAI、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 受阻 3 / 检查 4。
+
+## 2024-W51
+
+来源窗 2024-12-15～2024-12-21；对应 Daily：[12-16](../../12/16/README.md)、[12-17](../../12/17/README.md)、[12-18](../../12/18/README.md)、[12-19](../../12/19/README.md)、[12-20](../../12/20/README.md)、[12-21](../../12/21/README.md)、[12-22](../../12/22/README.md)。
+
+- 检查 7：OPENAI、ANTHROPIC、GOOGLE-AI、META-AI、QWEN、DEEPSEEK、MOONSHOT、BYTEDANCE-SEED、BAIDU-ERNIE。
+- 受阻 7：TENCENT-HUNYUAN、ZAI、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 检查 6 / 受阻 1：ARXIV。
+- 日级已列非每日来源：SRC-OPENREVIEW 受阻 2 / 检查 2 / 未触发 3；SRC-TENSORRT-LLM 未触发 1 / 检查 2。
+
+## 2024-W52
+
+来源窗 2024-12-22～2024-12-28；对应 Daily：[12-23](../../12/23/README.md)、[12-24](../../12/24/README.md)、[12-25](../../12/25/README.md)、[12-26](../../12/26/README.md)、[12-27](../../12/27/README.md)、[12-28](../../12/28/README.md)、[12-29](../../12/29/README.md)。
+
+- 检查 7：OPENAI、ANTHROPIC、GOOGLE-AI、META-AI、QWEN、DEEPSEEK、MOONSHOT、BYTEDANCE-SEED、BAIDU-ERNIE、ARXIV。
+- 受阻 7：TENCENT-HUNYUAN、ZAI、MINIMAX。
+- 不适用 7：XIAOMI-MIMO。
+- 日级已列非每日来源：SRC-OPENREVIEW 未触发 7；SRC-VLLM 检查 1。

@@ -83,6 +83,8 @@ Gate 应自动读取 evidence，人工只处理风险判断与例外。把所有
 
 制品通过digest检查，还不等于冷启动能在节点资源预算内完成：大模型镜像的并行range下载可让先到chunk在heap等待前序，网络越快反而积累越大的有序重组队列。一个受限替代先预分配layer文件，让chunk按offset直接落盘，再分别读取完整文件核compressed digest与解压后的DiffID；它把等待集移出daemon heap，却增加读取、磁盘暂存和校验并发。[DBPP的受限对照](https://arxiv.org/html/2607.05596v1#S4)支持在local NVMe与密集读取的OCI镜像上换取较低daemon RSS，不证明全主机内存有固定上界，慢盘、少量访问或小镜像也未必有利。两种digest资格都通过后才将产物接入可启动路径，是采用时必须保持的边界；下载完成、解压开始和runtime ready不能混成一个状态。Serial per-layer解压、registry限流、页缓存/临时磁盘及额外CPU仍计费，局部pull时间相近也不签服务冷启动SLO；预算或完整性不合时，保普通pull、预热或适合稀疏访问的lazy loading，并以真实ready/failure证据决定放量。<!-- source-family:SF-2026-ARXIV-2607-05596 -->
 
+镜像能启动之外，还可用已验证的编译产物减少冷启动工作，但产物能导入不等目标执行已命中。[PyTorch 2.7.0](https://github.com/pytorch/pytorch/blob/v2.7.0/torch/compiler/__init__.py#L399-L428)可导出已登记的 Inductor、Autotune、AOTAutograd 和 PGO 条目；导入本地缓存后，执行端仍须按相容版本、cache key 和实际编译条件消费。这不是模型、优化器、进程组或运行状态的快照。验收应分别观察制品加载、目标路径的实际命中和首次请求就绪时间；不兼容或未命中时保留原冷编译路径。制品下载、装入和回退编译都计入预算，不由导入成功推导冷启动 SLO。<!-- source-family:SF-2025-PYTORCH-270-CACHE -->
+
 ## Progressive Delivery
 
 常见策略：
@@ -311,6 +313,8 @@ Production readiness 是持续运行的证据与控制闭环，不是上线前�
 ## Review notes
 
 ### Review notes
+
+- `SF-2025-PYTORCH-270-CACHE` — [v2.7.0 compiler API](https://github.com/pytorch/pytorch/blob/v2.7.0/torch/compiler/__init__.py#L399-L428) 与 [cache 类型/条目](https://github.com/pytorch/pytorch/blob/v2.7.0/torch/compiler/_cache.py#L21-L105)；限制品资格和实际命中分责，不推状态恢复或性能。未跑冷启动，独立写后见 [W17](../../papers/2025/weekly/2025-W17/README.md#6-复核)。
 
 - `SF-2026-ARXIV-2606-22013` — primary `arXiv:2606.22013v1`；exact-v1 URL=`https://arxiv.org/html/2606.22013v1`；Method=`https://arxiv.org/html/2606.22013v1 — §2 System Design and Methodology; §2.2 Load Testing Strategies; §2.3 Health Assessment Engine`；Evaluation=`https://arxiv.org/html/2606.22013v1 — §3 Experimental Methodology; §4 Results`；Non-proof=`https://arxiv.org/html/2606.22013v1 — §5 Discussion; Threats to Validity`。
 

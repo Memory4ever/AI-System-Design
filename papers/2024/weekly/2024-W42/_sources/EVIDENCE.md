@@ -1,0 +1,21 @@
+# W42：发行家族、实际 Daily 和候选交接
+
+## 日级复用
+
+分别核验 [10-14](../../../10/14/README.md#6-复核)、[10-15](../../../10/15/README.md#6-复核)、[10-16](../../../10/16/README.md#6-复核)、[10-17](../../../10/17/README.md#6-复核)、[10-18](../../../10/18/README.md#6-复核)、[10-19](../../../10/19/README.md#6-复核)、[10-20](../../../10/20/README.md#6-复核) 的路径、标题、V3、北京时间 10-13～19 逐日窗口与独立通过。10-18 日报的 KG-ICL/TransAgent 止于验证、DPE 早稿止于 403；其余登记四次未触发。只续各 §5 的实际恢复条件，不换入口。
+
+[10-17 日报](../../../10/17/README.md#4-证据与知识整合)已据 10-16 官博和 8B 固定工件核 Ministral 3B/8B；32768 与公告标称 128K 属不同路径，3B 401 保停。周报只查 vLLM 消费分支，不重取或重列模型。已验 Liger、Anthropic SDK 和其他正文保持原归属。
+
+## 窗内对象及限定
+
+- **vLLM。** [0.6.3](https://github.com/vllm-project/vllm/releases/tag/v0.6.3) UTC 10-14 20:20:28，BJT 10-15；[post1](https://github.com/vllm-project/vllm/releases/tag/v0.6.3.post1) UTC 10-17 17:26:12，BJT 10-18，同族。[初版接口](https://github.com/vllm-project/vllm/blob/v0.6.3/vllm/core/interfaces.py#L25-L43)仍能选 v1 / v2，post1 [#8704](https://github.com/vllm-project/vllm/pull/8704.diff)实际移除旧实现并将自注意力路径固定为 [SelfAttnBlockSpaceManager](https://github.com/vllm-project/vllm/blob/v0.6.3.post1/vllm/core/interfaces.py#L25-L41)，placeholder 另留。不是“v2 首次发布”，也不能以 CLI 名字承诺旧支仍可回退。[#9414](https://github.com/vllm-project/vllm/pull/9414.diff)只证消费端识别按层 window 列表，并在这条不使用滑窗的兼容实现按最小非空窗口约束导出长度；不能从模型类别注册或 list 解析推完整交错窗口执行。
+- **PyTorch。** [2.5.0 官方发布](https://github.com/pytorch/pytorch/releases/tag/v2.5.0) UTC 10-17 16:26:53，BJT 10-18；包首件 10-17T14:44:26Z 为北京 10-17。确版 [FlexAttention](https://github.com/pytorch/pytorch/blob/v2.5.0/torch/nn/attention/flex_attention.py#L785-L813)从布尔 `mask_mod` 建 BlockMask，[HOP 两条调用](https://github.com/pytorch/pytorch/blob/v2.5.0/torch/nn/attention/flex_attention.py#L1014-L1048)分别传入 `score_mod` 和 `block_mask.as_tuple()`。仅改 `score_mod` 的返回值不能证明不访问该块。博客明示 Prototype，不用新 API 证明任意布局、梯度或等速。Compile Autograd 的官博说明不进入本次机制结论，不由此宣布任意 hook 或跨图 break 全捕获。
+- **SGLang。** 当窗 10-19 wheel 0.3.4 SHA-256 `587f58158d399168d064368eea24c1e30918f2b591c9ebc6a6404402ee00ce43`，与窗前 0.3.3 `983f90f9a81482d976eb27e03e8b309383e2b765e58ff43199db6ac6d849af3c` 比较有 71 条 Python 路径差异，本次所引 `double_sparsity_backend.py` 在 0.3.3 未出现。入口 `model_runner.py` L103–115/493–513 将显式 double sparsity 配置接到 Triton backend。[0.3.4 官方 wheel](https://files.pythonhosted.org/packages/92/f6/5c75aaa14de91810e53818f74d8d803fc6d991c57fcef21170c24272494f/sglang-0.3.4-py3-none-any.whl)内 `srt/layers/attention/double_sparsity_backend.py` L117–121/200–274：CUDA Graph 入口拒绝；decode 中任一行短于 heavy-token 数量，或本批最大长度不足阈值，则整批走稠密路径；否则调稀疏 decode。上下文长度不是逐请求无条件启用的许可，代码不证明保存的 KV 被永久压缩。A 未列该版正式 GitHub 对象，只以可下载工件入候选，不补造发布时钟。
+- **KServe 代表排除。** [0.14.0](https://github.com/kserve/kserve/releases/tag/v0.14.0) 10-16 正式发布。与 [10-03 RC1](https://github.com/kserve/kserve/releases/tag/v0.14.0-rc1) 对照，`pkg/controller/v1alpha1/localmodel/controller.go` 完整 SHA-256 同为 `c632b5d4182bbe9b6ecf442dd65845dfc434069f197b707709656f0de5f03828`，两版皆在 L203 写出 `NodeDownloadPending`；API 类型也有同一枚举。RC0 的同路径不可取不作相反证据。只限这条相关 controller/状态，不能以 stable 重收此机制；多节点 API 不是 2025 后端实现。
+- **Triton 代表排除。** 3.1.0 10-15 有具体 PyPI 分发；[3.0.0](https://github.com/triton-lang/triton/blob/v3.0.0/python/triton/language/core.py#L1602-L1626)与[3.1.0](https://github.com/triton-lang/triton/blob/v3.1.0/python/triton/language/core.py#L1602-L1626)的 `core.py` 同一 SHA-256 `71330f394e584b0df29595d49f6ac8ac0c5503db9147090dc58ad888cebac7be`，descriptor load/store 不是新增。不推整个编译器没有变更；尚缺其它具名差额的同期证据，不以裸 tag 指向提交定公开日。
+
+## Books 与接收点
+
+- vLLM 只留报告：[Ch47 的 KV 管理](../../../../../books/part-05-inference-system/47-pagedattention.md)与 [Ch50 的运行版本/实际执行](../../../../../books/part-05-inference-system/50-vllm.md)已分责。作者回读两条补丁及 post1 的确版工厂；#8704 是旧路径移除而非重写 PagedAttention，模型出厂窗口继承 10-17 日报，不以 #9414 的保守兼容限制取代。候选仍交整周非作者定点复核。
+- PyTorch 已整合 `INFER-TENSORRT-LLM` [Ch49](../../../../../books/part-05-inference-system/49-tensorrt-llm.md)：独立 PRE 实读 v2.5.0 的块构造和 HOP 两类入参，作者仅在 SPLAT 段后写一个自然段及一条 Review note。作者和非作者分别从盘上回读新增、两段完整相邻正文、末注；独立 POST 通过。按复核建议把首句改为“索引怎样编码之外”，作者再次回读；其余技术内容、相邻段及其他已有改动未动。未运行历史测试。
+- SGLang 只留版本实例，[Ch45](../../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md)已有稀疏访问、物理驻留、上下文资格与回退。非作者重取官方 0.3.4 wheel 并校验 SHA，实读 `min_seq_len < heavy_token_num` 或 `max_seq_len < threshold` 时整批稠密，不据此推等价、硬件收益或服务性能。

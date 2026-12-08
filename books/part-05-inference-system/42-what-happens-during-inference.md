@@ -110,6 +110,8 @@ WAITING / PREFILLING / DECODING
 
 当取消恰好与副本分配并发，等待分配的调用已经结束，副本却可能刚刚收到任务。路由器只取消等待对象会漏掉这个迟到的执行。[Ray Serve 的回归修复](https://github.com/ray-project/ray/pull/52591)在分配任务结束时再次检查取消状态。如果外层等待已取消、内层仍成功返回副本结果，就向该结果补发取消。测试用受控的迟到分配确认取消能传到模拟副本。计算停止和设备资源释放仍由实际执行层确认。保留这种晚到清理要多追踪一次分配结果的寿命，在没有跨执行层确认的实现里，路由器只能报告取消已请求。<!-- source-family:SF-2025-RAY-2-46-0 -->
 
+应用层合批还要区分单请求的等待与整个批的执行。[Ray Serve 2.42.0](https://github.com/ray-project/ray/blob/ray-2.42.0/python/ray/serve/batching.py#L289)收齐一批后、调用批函数前滤去已取消的请求；若没有剩余请求，就不启动这次批调用。进入共享执行后，[副本的取消分支](https://github.com/ray-project/ray/blob/ray-2.42.0/python/ray/serve/_private/replica.py#L1635)不因单请求取消就主动终止批方法尚未结束的输入接收任务，因为共享工作可能还需要输入。不同时间点的取消有不同回执；应分别验批前全取消、部分取消和在途批仍有请求的情况。保留接收或等待执行方确认也有资源成本，但不能以客户端断连推断共享批或设备已停，更不能据此提前回收。<!-- source-family:SF-2025-RAY-50054 -->
+
 有重试的服务还须区分 logical call、一次客户端 attempt 与真正进入 engine 的 execution。某次 attempt 超时或断开，只表示该 subscriber 不再等待，不必自动结束仍能被同一 call 的重试接回的 execution；反过来，engine 接到 abort 也不能收回已发出的 GPU step。若每次超时都创建新 execution，重试会把同一批长 Prefill 一再付费，即使客户端新 call 的到达率已经回落，服务仍可能停在无法及时交付的状态。请求侧的 `TIMED_OUT`、engine 的终止确认和物理资源回收因此是不同事件，不能用一条断连回执同时证明。<!-- source-family:SF-2026-ARXIV-2611-08684 -->
 
 [受限 overload 对照](https://arxiv.org/html/2611.08684v1#S6)比较两条恢复分支：拒绝部分重试以减少新执行，或让同 call 的重试附到尚存的执行。后者先查 live execution，再只对确需创建者收取 retry budget，可避免预算误拒无需新增 GPU 工作的重连；它也要求稳定 call identity、能找到原 execution 的代理状态与明确保留/清理边界。立即传播最后一个 subscriber 的断连会使重连无处可接，而延迟清理又会增加无人等待的工作与驻留。单 GPU、合成 open-loop 的恢复可伴迟到或丢失，所测 deferral 从未真正触发清理，不能把十秒或低于容量的创建率当充分恢复保证；按 timely 与完整交付目标选择 shedding、有限保留或原串行重试，并独立验证真实终止、清理及多副本路由。
@@ -418,6 +420,8 @@ LLM Serving 的基本对象不是一次函数调用，而是携带 token progres
 下一章从全局状态机进入第一段 GPU 主路径：Prefill 如何把 prompt 转换成初始 logits 和可供后续 Decode 使用的 KV state。
 
 ## Review notes
+
+- `SF-2025-RAY-50054`：[2025-W06](../../papers/2025/weekly/2025-W06/README.md#ray-2420)与 [#50054](https://github.com/ray-project/ray/pull/50054)。确版仅核批前清理及批方法取消分支，不把接收未取消推出共享执行已经/必定停止，未复现。
 
 - `SF-2026-OPENAI-GPT-LIVE-ENGINEERING` — Daily 2026-08-04 补 Aug03；[官方工程正文](https://openai.com/index/continuous-voice-interaction-with-gpt-live/) *Keeping the (stateful) conversation going*。仅采用旧实例持续服务、旁路重建新 prefix、运行重叠、ready 后切换；交付权、容量成本与回退为系统推论。未采用具体协议、同步、故障回退算法或可量化 SLO；未运行或复现部署。
 

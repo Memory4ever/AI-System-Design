@@ -488,6 +488,10 @@ Length-aware 分组也可以只改变同一 iteration 内的 attention 执行，
 
 [PersistentKV v1 的受限调度对照](https://arxiv.org/html/2606.26666v1)在 RTX3060、FP16、固定 GQA/page shape 与合成 8K–64K traces 中，冻结校准参数后只测一份 held-out seed；这是 attention harness 的同步 wall time，不是完整模型或生产 SLO。单次 FlashInfer kernel 仍更快，B4 的 merge/launch 成本不能摊薄，CUDA graph 与 atomic fused merge 也未解决，故保留原 kernel fallback；B1/B8 的局部收益不授权普遍替换。结构 launch 计数不是硬件 occupancy 实测，profile、metadata、全部 merge 与质量检查都付费；GPU、形状或流量变化后重新校准，无净收益时执行原整批 native-paged 路径。<!-- source-family:SF-2026-ARXIV-2606-26666 -->
 
+不论选择哪条拆分路径，试算的任务数都要和实际工作表对得上。[FlashInfer 0.2.0.post2 的 prefill 修正](https://github.com/flashinfer-ai/flashinfer/pull/728.diff)中，KV 为空但仍有 query tile 的请求，每个 query tile 仍需一个 KV 占位任务。旧试算把空 KV 算成零块，因而低估展开后的 batch；修正只给试算中的 KV 长度加下界，使空行计数与任务构造一致。占位不增加可读的 KV，kernel 仍按真实长度限定读取。验收要把空 KV 行和极端长短请求放在同一批，分别核对试算块数、实际任务数与 workspace；其他 backend 的空行规则须单独确认。<!-- source-family:SF-2025-FLASHINFER-728 -->
+
+工作表分开，并不要求 GPU 分开启动两个 kernel。[FlashInfer 0.2.4 的 POD](https://github.com/flashinfer-ai/flashinfer/blob/v0.2.4/flashinfer/pod.py) 把单条 Prefill 的 Q/K/V 和一批 Decode 的 Q 与 paged KV 交给同一个 kernel，分别返回两侧输出。它只执行上层已经排定的工作，不决定请求准入或 KV 槽位，也不合并两侧状态。[当版构建差分](https://github.com/flashinfer-ai/flashinfer/pull/956.diff)暂去掉 POD 的 AOT binding 和相关 CUDA 源文件的预编译，Python 仍保留按 URI 的 JIT 分派；这既不等于完全不可用，也不承诺给定制品和环境必能编译。应分别核对任务形状、实际构建路径和完整请求的 TTFT、TPOT；前提不满足时仍可用独立 kernel 和原调度方式，不用合并一次调用代替收益验证。<!-- source-family:SF-2025-FLASHINFER-024-POD -->
+
 ### 从固定 Workload 隔离到 SLO 约束的 Co-serving
 
 为峰值流量预留的 inference GPU 在低谷期会留下计算余量。最稳妥的旧方案是把 inference 与 fine-tuning 放在不同设备：状态和故障边界清楚，tail latency 容易解释，在容量充足或 SLO 极严时仍应优先。约束变化出现在 GPU 稀缺、流量突发且持续需要 LoRA adaptation 的环境；粗粒度 time-slicing、MIG 或独立 batch 无法跟随 sub-second request fluctuation。
@@ -512,6 +516,8 @@ observed inference load
 单个 engine 内安排好一轮，并不表示集群知道该把请求送往哪里。下面三类控制读取相近的负载证据，却拥有不同时间尺度和提交权限。
 
 本节先看异构与全局负载，再把 prefix 的计算收益与迁移/驻留成本放回同一选择。一个可用的 router 应比较“新增请求以后”的队列与状态，而不是只看路由前的空闲数；目标 endpoint 最终仍可因容量、状态未就绪或 SLO 风险拒绝提案。
+
+入口回压和副本并发还应分别记账。[Ray Serve 2.10.0 的 Router](https://github.com/ray-project/ray/blob/ray-2.10.0/python/ray/serve/_private/router.py#L451-L493)可以给一个调用方的待分配请求设限，计数覆盖解析上游依赖、挑副本到派发，退出该分配流程就归还；请求随后仍可能占用副本的执行额度。默认不限；局部限额只控制这部分积压，不给全局并发、排队时限或 SLO 作保证。验收时分别看派发前阻塞、拒绝、派发后在跑与完成；否则下降的入口积压可能只是把工作移到了副本。<!-- source-family:SF-2024-RAY-2-10-0-ROUTER-BACKPRESSURE -->
 
 Routing 选择已有 endpoints，考虑 queue、KV locality、adapter 与 topology；placement 决定 model workers/parallel groups 位于哪些 GPUs/nodes；autoscaling 根据较慢时间尺度的 demand 改变 endpoint 数量。
 
@@ -1600,6 +1606,8 @@ shadow/canary 校准，并在误差超界时回退保守 capacity、aging/FIFO �
 
 <!-- source-family:SF-GAIATRACE-VIDUR-AGENT -->
 
+还要区分**复现共享关系**与**复现运行顺序**。若初始状态和完整块的访问次序固定，且替换策略连同其比较和同分处理在一致重命名所有块标签后保持等变，则共同前缀可用匿名块标签表达，并保留串行命中结果。改成并发后，较长请求可能在另一条请求申请缓存时仍持有页，使后者被延迟或拒绝；客户端提交时间不能决定这个时序。把命中完整块数分别除以已接纳并服务请求、所有到达请求的完整块总数，另报拒绝率，避免把留在样本中的高命中误读为整体改善。[固定轨迹与并发模拟对照](https://arxiv.org/abs/2612.07778v1)支持这些边界；模拟器的准入次序不是实际 serving engine 的准入日志。<!-- source-family:SF-2026-ARXIV-2612-07778 -->
+
 ### 把 Context Transformation 变成可提交的 Best-effort Work
 
 Agent context 的 offload、summarization 或 sub-agent isolation 常在达到 hard threshold 后同步执行。它们改变
@@ -1803,6 +1811,8 @@ Admission 时按预测长度给请求排序，在分布稳定时是便宜的基�
 长度预测和profile是控制器输入，不是未来工作量或SLO的oracle；同样的生成吞吐，也可能因长请求尚未完成而不能及时回收KV。原评价用模拟的约85%输出桶预测准确率、缓存权重与指定A100/H100和trace，只支持条件性的容量估计/缓冲机制，不能外推任意网络或生产尾延迟。应共同保存长度桶、预测误差、阶段profile、当前队列与真实释放事件，计入profiling、预留GPU、启动和全部排队成本；漂移、KV/网络瓶颈或Decode干扰失配时，保固定分池、保守reservation和明确等待/拒绝，再由实际完成重验容量，而不是由token-rate名称批准无违约扩容。<!-- source-family:SF-2025-ARXIV-2512-03416 -->
 
 控制器提出实例数之后，缩容还要决定何时停止接流量、何时真正回收资源。立即终止在负载平稳、预测余量充足时简洁，但误判后须重新加载并预热。[HeteroScale 的可撤销缩容](https://arxiv.org/html/2508.19559v1#S3.SS6)先将实例从服务发现移除、保留运行，观察 SLO 后才终止。若观察到性能退化，可以重新纳入发现。预调度在同一轮从拓扑树虚拟扣减新分配，也等下一轮按真实集群状态重建容量才重新计入已释放资源。这样做需要支付保留实例的 GPU、权重与观察期成本；发现状态、在途请求与实际释放仍须分别确认。作者在有限模型流量下比较扩缩容信号，子集群的实施细节未展开。负载或拓扑误判、请求排空与释放信号不可核实时，沿保守留池及显式交接执行。<!-- source-family:SF-2025-ARXIV-2508-19559 -->
+
+副本不再接流量，不等于它的指标历史会自动释放。按查询做窗口裁剪对仍活跃的副本简单，但退场后若再无读者，旧记录可能留下。[Ray Serve 2.20.0 的 handle 侧采样修补](https://github.com/ray-project/ray/pull/44877)在写入周期按回看窗回收过期样本和不再刷新的 key；仍有在途请求的副本可以继续采样。用副本反复增减的测试分别核对退场记录、仍有在途请求的记录和清理工作量，不把周期清扫当成硬内存上限，也不据此推断扩缩容策略或指标含义改变。<!-- source-family:SF-2024-RAY-44877 -->
 
 ### 目标权重也属于慢时标控制状态
 
@@ -2073,6 +2083,12 @@ Part V 最终把 inference 还原为一个受状态与约束驱动的调度系�
 这也给出了向[第 57 章 AI Platform](../part-06-ai-infrastructure/57-what-is-ai-platform.md)的交接：毫秒级的 request、token 与 KV 决策留在服务执行域，平台稳定模型产物、租户、资源和服务版本的身份，并用 evidence 驱动准入、回滚与容量治理。它们通过合同相连，而不是把所有时间尺度塞进一个全局队列。
 
 ## Review notes
+
+- `SF-2024-RAY-2-10-0-ROUTER-BACKPRESSURE`：固定 [local queue guard](https://github.com/ray-project/ray/blob/ray-2.10.0/python/ray/serve/_private/router.py#L87-L116) 和 [分配路径](https://github.com/ray-project/ray/blob/ray-2.10.0/python/ray/serve/_private/router.py#L451-L493)；只采用待分配计数的作用域和归还时点，不推全局配额、默认限流或尾延迟。[2024-W12 原件与周审](../../papers/2024/weekly/2024-W12/README.md)。
+
+- `SF-2024-RAY-44877` — [W18 确版证据](../../papers/2024/weekly/2024-W18/_sources/FIRST_PASS.md#首批校准与代表排除)、[Ray 2.20.0 记录入口](https://github.com/ray-project/ray/blob/ray-2.20.0/python/ray/serve/_private/router.py#L267-L289)及[回收函数](https://github.com/ray-project/ray/blob/ray-2.20.0/python/ray/serve/_private/metrics_utils.py#L139-L166)。只采用 handle 侧写入周期与退场副本历史的回收边界；不推控制器决策、硬内存上限或性能收益。未运行历史回归。
+
+- `SF-2025-FLASHINFER-728` — [W05](../../papers/2025/weekly/2025-W05/README.md#4-证据与知识整合)；[精确 diff](https://github.com/flashinfer-ai/flashinfer/pull/728.diff)、[`v0.2.0.post2` 试算](https://github.com/flashinfer-ai/flashinfer/blob/v0.2.0.post2/include/flashinfer/attention/scheduler.cuh#L98-L108)、[任务构造](https://github.com/flashinfer-ai/flashinfer/blob/v0.2.0.post2/include/flashinfer/attention/scheduler.cuh#L504-L535)及[paged prefill 区间](https://github.com/flashinfer-ai/flashinfer/blob/v0.2.0.post2/include/flashinfer/attention/prefill.cuh#L1858-L1866)。采纳空 KV 的占位计数与读取边界；不推广到其他 backend、decode 或性能收益。仅静态核对，未运行 GPU 或混批实验；写后独立复核另记。
 
 - `SF-2025-ARXIV-2501-14312` — [Daily 2025-01-28](../../papers/2025/01/28/README.md)，[精确 v1](https://arxiv.org/html/2501.14312v1#S4) §3–4/算法 1/定理 4.1、§6。只采用单 worker 上的客户额度与前缀排序分责；不推广为跨副本合同、墙钟公平或通用性能，未复现。
 
@@ -2676,3 +2692,5 @@ Primary-source 校验入口：
 - `SF-2026-ARXIV-2609-04774` — Daily 2026-09-08（补 09-07），[exact-v1](https://arxiv.org/html/2609.04774v1) §5.2–7.2、§8、§9.1–9.4，2+2+2=6，仅固定 Prefill GPU 池的跨时间尺度重组、pending KV 重校与跨 CP degree 复制差额深入。保同预算回放、预建组、排空和非瓶颈 Decode；缓存消融是复制与回收整体，未核代码或复现，不授逐请求或生产 SLO。独立复核见本日记录。
 
 - `SF-2026-ARXIV-2609-38386` — Daily 2026-10-02（补 10-01），[exact-v1](https://arxiv.org/html/2609.38386v1) §3–4、§5.1/Table 1、§6、§9，3+2+2=7。只吸收 mixed prefill 反馈时钟错配的反证；保合成 16,384/256 token、1 请求/s、单 A100 BF16 0.6B、三组配对、P99 TTFT 反退与 8B/32B/双卡未泛化。完成事件反馈是待验设计，未运行实现或复现，不授生产、端侧或通用 SLO。独立写后判断见本日复核。
+
+- `SF-2025-FLASHINFER-024-POD` — [W13](../../papers/2025/weekly/2025-W13/README.md#4-证据与知识整合)；[`v0.2.4 pod.py`](https://github.com/flashinfer-ai/flashinfer/blob/v0.2.4/flashinfer/pod.py) 的 plan、run 和 URI 分派，[#956](https://github.com/flashinfer-ai/flashinfer/pull/956.diff) 撤 AOT binding/build。只采 kernel 执行与上层准入/槽位分责；源码 03-29、PyPI 首件 03-30，不混作同日可用性。未运行 JIT/GPU 或混批，不授默认开启、兼容性或性能；写后独立复核另记。

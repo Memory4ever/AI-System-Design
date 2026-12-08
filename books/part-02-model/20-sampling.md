@@ -197,6 +197,8 @@ raw logits
 
 所以 `seed` 是生成配置的一部分，不是跨系统字节级复现保证。
 
+采样接口升级还会改变谁提供随机数、谁处理失败。以 [FlashInfer v0.2.3 的兼容性变更](https://github.com/flashinfer-ai/flashinfer/pull/912)为例，与 v0.2.2 系列相比，受影响的 Top-k、Top-p 等入口不再从调用者提供的 uniform 张量读随机数，而是接收可选的 `torch.Generator`；原先随 token ID 返回的逐行 `success` 也不再由这些入口返回。迁移时要分别核对输出分布、固定执行条件下的重放、不同请求间随机数的消费关系，以及原失败回退由谁负责。固定 `seed` 或拿到结果 token ID 不足以替代这些验收；未验证时保留已验实现。<!-- source-family:SF-2025-FLASHINFER-PYPI-0-2-3 -->
+
 ## EOS、停止条件和最大长度
 
 选中 token 后还不能无条件进入下一轮：输出可能已经完成，也可能需要由系统预算强制终止。停止规则因此与候选选择一起定义生成行为。

@@ -1,0 +1,45 @@
+# W10 发布物、提交与边界
+
+UTC 与北京时间分列；wheel 时钟只证明该文件可取，合并时钟只证明该变更进入对应分支，不互相替代。官方 GitHub release 页读取实际 `relative-time[datetime]`，不是把浏览器渲染的日期当北京日期。只读源码、patch 或归档，不安装、不跑 GPU/集群，也不尝试重现安全问题。
+
+## SGLang
+
+从 PyPI exact JSON 选 `py3-none-any.whl`，在内存验 SHA-256，再按 zip member 名称与解压字节比较 `sglang/`；忽略时间戳、打包元数据与文件排序。复核者可用下列 JSON 中 `urls[].url` 与 `digests.sha256` 重做。目录内字节差异给的是实现证据，不证明每项在 wheel 日期首次公开。
+
+| 版本 | UTC wheel 上传 | SHA-256 | `sglang/` 文件 |
+| --- | --- | --- | ---: |
+| [0.4.3.post2](https://pypi.org/pypi/sglang/0.4.3.post2/json) | 02-17 18:48:53.251675 | `8264f0ca1c28bc1e254fd555cfede5a37360f3bf490b3cf663335bfb65c7edd4` | 437 |
+| [0.4.3.post3](https://pypi.org/pypi/sglang/0.4.3.post3/json) | 03-06 01:26:36.282373 | `9614f6143466001d872f4c6b45105e4bbb33f008be6802cb90452d112107222f` | 471 |
+| [0.4.3.post4](https://pypi.org/pypi/sglang/0.4.3.post4/json) | 03-06 20:50:47.902462 | `64b43542f1ac64f760aab0baaed02591a3d2b548ed80b46676cb65070ce5cddb` | 471 |
+
+- **post2 → post3（北京 03-06）**：新增 `srt/mem_cache/hiradix_cache.py`、`srt/constrained/llguidance_backend.py`、`srt/entrypoints/verl_engine.py`、`srt/layers/attention/flashinfer_mla_backend.py` 等，分别涉及缓存放置、约束后端、rollout 接入与 attention 后端，不当同一性能结果。[#2693](https://github.com/sgl-project/sglang/pull/2693) 的 HiCache 实现 02-24 已合并，评论还公开了当时的 MLA 初始化限制，不能写首创或 MLA 全支持。[#3852](https://github.com/sgl-project/sglang/pull/3852) 可见 02-25 已开始公开的 SGLang/verl 接入；不从 wheel 文件或独立的 [lm-eval backend](https://github.com/EleutherAI/lm-evaluation-harness/pull/2703.diff) 推训练质量/线上收益。公开 [#3211](https://github.com/sgl-project/sglang/pull/3211) 新增可用于分层缓存的工作负载形态，不能替代真实流量的命中和有效节省。
+- **post3 → post4（北京 03-07）**：仅 16 个 `sglang/` 文件内容变动，无成员增删；主要落在 `srt/{managers,model_executor,layers/attention,speculative,metrics}` 等。具体核 `server_args.py` 移除 `prefill_only_one_req` 字段/CLI 与 EAGLE 默认强制单请求；`eagle_utils.py` 的 extend 循环补逐请求推进 offset；`build_eagle_tree.py` 单层时生成空 parent 维度；Triton replay 显式传实际 batch size。合并 [#3986](https://github.com/sgl-project/sglang/pull/3986)、[#4134 固定 diff](https://github.com/sgl-project/sglang/pull/4134.diff) 是原实现线索；不把所有 wheel hunks 归因于一个 PR。EAGLE 路径仍关闭 overlap schedule 与 graph padding，不能据多请求准备能力外推其兼容性、EAGLE-3 已发或净加速。
+- **测量口径**：post4 `io_struct.py → tokenizer_manager.py → metrics/collector.py` 多传 `cached_tokens`，增加 Prometheus counter；它是累计 prompt token 计数，不是唯一 token 量、命中请求比例、缓存净价值或字节吞吐。详查需在同标签/同工作负载拿同一分母的增量，并验对 TTFT、回取流量的影响。
+
+## 周源版本切片
+
+官方相邻发布、具名主线点或包记录，以工程关注切片为界；不是全量 commit、issue、平台 wheel 或下架 release 的审计。读 PyPI 包历史 JSON，按所有 artifact 的 `upload_time_iso_8601` 过滤窗口；`torch, deepspeed, verl, vllm, triton, flashinfer-python, transformers, ray` 该面没有当窗上传记录；这没有否定各项目预发行和主线差额。
+
+| 来源 | 实查停止点（或定点实现） |
+| --- | --- |
+| PyTorch | [2.6.0](https://github.com/pytorch/pytorch/releases/tag/v2.6.0) 01-29 UTC、[2.7.0](https://github.com/pytorch/pytorch/releases/tag/v2.7.0) 04-23 UTC；[c3b05c4 #148806](https://github.com/pytorch/pytorch/commit/c3b05c4a2767e23738d202fdf3330fdbea017297) 当窗兼容两个 Triton specialization 名称，不等 PyTorch release 或新编译机制。 |
+| Megatron-LM | [main 03-08 BJT](https://github.com/NVIDIA/Megatron-LM/commit/b1efb3c7126ef7615e8c333432d76e08038e17ff) 停在 textgen broadcast 合并；`MoE in:title is:pr merged:2025-03-02..2025-03-08` 官方搜索 0；[core_v0.12.0](https://github.com/NVIDIA/Megatron-LM/releases/tag/core_v0.12.0) 在 05-06 UTC。该范围不证明所有并行主题零变化。 |
+| DeepSpeed | [0.16.4](https://github.com/deepspeedai/DeepSpeed/releases/tag/v0.16.4) 02-20 UTC、[0.16.5](https://github.com/deepspeedai/DeepSpeed/releases/tag/v0.16.5) 03-27 UTC；[窗末 main](https://github.com/deepspeedai/DeepSpeed/commit/c1acd49cdf99278b2d600c60ca58653146d5f53b) 是 Gaudi2 CI 镜像升级。 |
+| verl | [v0.2](https://github.com/verl-project/verl/releases/tag/v0.2) 02-15 UTC、[v0.3.0.post1](https://github.com/verl-project/verl/releases/tag/v0.3.0.post1) 04-02 UTC；[f8acd90 #322](https://github.com/verl-project/verl/commit/f8acd9017b4db4eead1f34beb39fce9c39143194) 03-08 只修 rollout-only `optim_config=None`；与 SGLang #3852 单独分账。 |
+| vLLM | [0.7.3](https://github.com/vllm-project/vllm/releases/tag/v0.7.3) 02-20 UTC、[0.8.0](https://github.com/vllm-project/vllm/releases/tag/v0.8.0) 03-18 UTC；窗口内 KServe 包装引用旧 0.7.3，不是 vLLM 当窗新版本；`scheduler` 合并标题切片零项，不证明普通提交无。 |
+| Triton | [3.2.0 tag](https://github.com/triton-lang/triton/releases/tag/v3.2.0) 01-22 UTC、[3.3.0 tag](https://github.com/triton-lang/triton/releases/tag/v3.3.0) 04-09 UTC；[Hopper #6130 的 diff](https://github.com/triton-lang/triton/pull/6130.diff) 另于 03-08 BJT。[AMD #6033](https://github.com/triton-lang/triton/pull/6033) 合并 `2025-03-04T21:17:41Z`；[diff](https://github.com/triton-lang/triton/pull/6033.diff) 的 `composeSharedLayoutForOperand` 和 `loop-pipeline-hip.mlir` 支持独立处理，不把 FP8 scaled-dot pipeline 算为 Hopper 分支。 |
+| FlashInfer | [0.2.2](https://github.com/flashinfer-ai/flashinfer/releases/tag/v0.2.2) 02-23 UTC、[0.2.3](https://github.com/flashinfer-ai/flashinfer/releases/tag/v0.2.3) 03-11 UTC；[#921 diff](https://github.com/flashinfer-ai/flashinfer/pull/921.diff) 当窗合入 row stride。 |
+| NCCL | [2.25.1-1](https://github.com/NVIDIA/nccl/releases/tag/v2.25.1-1) 01-27 UTC、[2.26.2-1](https://github.com/NVIDIA/nccl/releases/tag/v2.26.2-1) 03-12 UTC；当窗官方 commit 查询空（仅缺省分支），无本窗具名 collective 新事件。 |
+| Transformers | [4.49.0](https://github.com/huggingface/transformers/releases/tag/v4.49.0) 02-17 UTC、[4.50.0](https://github.com/huggingface/transformers/releases/tag/v4.50.0) 03-21 UTC；[94ae1ba](https://github.com/huggingface/transformers/commit/94ae1ba5b55e79ba766582de8a199d8ccf24a021) 窗末是 XPU 对 PyTorch 新版去除 ipex 依赖的探测。 |
+| KServe | [releases p3](https://github.com/kserve/kserve/releases?page=3) 与 [rc0](https://github.com/kserve/kserve/releases/tag/v0.15.0-rc0)→[rc1](https://github.com/kserve/kserve/releases/tag/v0.15.0-rc1)→[stable](https://github.com/kserve/kserve/releases/tag/v0.15.0)；rc1 release `2025-03-07T16:01:32Z`，北京 03-08 00:01:32。多节点推理 [#3972](https://github.com/kserve/kserve/pull/3972) 已列 rc0，rc1 是 Helm 部署配套，不当新能力；vLLM 0.7.3、[#4177](https://github.com/kserve/kserve/pull/4177.diff) embedding 分路以及 [#4282](https://github.com/kserve/kserve/pull/4282.diff) reasoning parser 是 rc1 差额，不借用 03-31 stable。 |
+| Ray | [2.43.0](https://github.com/ray-project/ray/releases/tag/ray-2.43.0) 02-27 UTC、[2.44.0](https://github.com/ray-project/ray/releases/tag/ray-2.44.0) 03-21 UTC；[窗末 main](https://github.com/ray-project/ray/commit/11e886c673e7b15a9a0c9aad5deddbf0373ad090) 是 telemetry tests 整理。 |
+| MCP | [2024-11-05](https://github.com/modelcontextprotocol/modelcontextprotocol/releases/tag/2024-11-05)、[2025-03-26](https://github.com/modelcontextprotocol/modelcontextprotocol/releases/tag/2025-03-26)；按合并日期只见 [#172](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/172) 修 `SetLevelRequest` 文档，不是授权或执行语义变更。 |
+
+## 实际触发
+
+- [lm-eval 0.4.8](https://github.com/EleutherAI/lm-evaluation-harness/releases/tag/v0.4.8)：release UTC 03-05 07:49:46；[PyPI](https://pypi.org/pypi/lm-eval/0.4.8/json) UTC 03-05 03:04:12.109155；均为 03-05 BJT。[确版适配器](https://raw.githubusercontent.com/EleutherAI/lm-evaluation-harness/v0.4.8/lm_eval/models/sglang_causallms.py) 与 [#2703 测试/差分](https://github.com/EleutherAI/lm-evaluation-harness/pull/2703.diff) 共同核到 distinct generation、loglikelihood、rolling 三条请求路径；不运行模型。
+- [JAX 0.5.2](https://docs.jax.dev/en/latest/changelog.html#jax-0-5-2-march-4-2025) 文档标题 03-04；[GitHub release](https://github.com/jax-ml/jax/releases/tag/jax-v0.5.2) `2025-03-05T02:36:02Z`、[PyPI](https://pypi.org/pypi/jax/0.5.2/json) `2025-03-05T02:35:59.322994Z`；区分文档日期和确时钟。Metrics/tpu-info patch 不提高为新并行机制。
+- [TensorRT-LLM 开发公告与差分](../../../03/05/README.md#4-证据与知识整合) 已验收；[PyPI 0.18.0.dev2025030400](https://pypi.org/pypi/tensorrt-llm/0.18.0.dev2025030400/json) UTC 03-05 03:39:31.004474 是包，不能由名称或日期认定 #2849 的精确实现；[0.18.0](https://github.com/NVIDIA/TensorRT-LLM/releases/tag/v0.18.0) stable 在 04-02 UTC。
+- [Gateway Inference v0.2.0-rc.1](https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/tag/v0.2.0-rc.1) `2025-03-06T02:08:38Z`；[v0.2.0 GA](https://github.com/kubernetes-sigs/gateway-api-inference-extension/releases/tag/v0.2.0) `2025-03-13T21:31:52Z`，不是同窗。正式库 [#398](https://github.com/kubernetes-sigs/gateway-api-inference-extension/pull/398.diff)、[#405](https://github.com/kubernetes-sigs/gateway-api-inference-extension/pull/405.diff)、[#446](https://github.com/kubernetes-sigs/gateway-api-inference-extension/pull/446.diff) 核明确版 CRD/API 新旧断点与接受/引用解析条件。窗内 [#458](https://github.com/kubernetes-sigs/gateway-api-inference-extension/pull/458) 是另一次 body-route 集成测试，不能倒填在 RC。
+- [ONNX Runtime v1.21.0](https://github.com/microsoft/onnxruntime/releases/tag/v1.21.0) `2025-03-08T05:33:03Z`，早有 [RC 发帖](https://github.com/microsoft/onnxruntime/issues/23885)；只核运行时 EP 变更及 [#23098](https://github.com/microsoft/onnxruntime/pull/23098.diff) 线程池同步，不把核心 release 说明概览中列的 GenAI 产品点当成同一 Python wheel 的可用性证据。
+- [llama.cpp #12254](https://github.com/ggml-org/llama.cpp/commit/7ab364390f92b0b8d83f69821a536b424838f3f8) UTC 03-07 18:54:30 当窗 infill 终止调整；定点仅看到窄修，不能把 03-10 的 [b4860](https://github.com/ggml-org/llama.cpp/releases/tag/b4860) / [b4861](https://github.com/ggml-org/llama.cpp/releases/tag/b4861) 或第三方 fork 量化更新合并入窗。

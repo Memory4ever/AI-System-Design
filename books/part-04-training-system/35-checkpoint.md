@@ -569,6 +569,8 @@ Tier policy 必须拥有 save acknowledgment、replica validity、promotion、re
 
 上式默认各位置描述相容的参数角色。同一训练轨迹或共同基座能提供较清楚的对应关系，但不能保证变化互补；独立预训练则连内部坐标都未必对齐。先检查坐标，再讨论哪些增量值得保留，能避免把“tensor shape 相同”误当成“对应知识可以相加”。
 
+若两个多模态模型部分模块有可核对的共同预训练来源，但其余结构不同，可以固定交付架构，只在角色对应的参数上插值；即使源于重复模块，也要核对角色，找不到对应就保留目标参数。[AdaMMS 首版](https://arxiv.org/html/2503.23733v1#S3)在少量无标签输入上比较相邻插值系数的回答变化，提名较稳定的候选；稳定也可能是共同错答，论文还复用了测试输入子集，不能把选参结果当独立验收。作者对照中 OCRBench 或 TextVQA 仍可低于原模型，换交付方向也不能假定效果对称。应计入参数映射与多候选推理，用另留数据复核新旧能力；回归不过就保留原已通过的模型。
+
 独立预训的两份权重即使shape相同，也未必处在适合直接平均的内部坐标系。可先限定并验证不改变各端点函数的重参数化，再用校准loss搜索较低损失的插值路径；[受限dual-matching分支](https://arxiv.org/html/2606.23607v1#S3)让两端同时调整，而非固定一端作唯一target。Head/FFN permutation与连续QK/OV或residual变换各有资格，Norm数值、RoPE及tokenizer/维度兼容不能由抽象对称继承。端点函数保持也不保证中间平均模型相同，离散采样低barrier更非全部任务或连续路径证书，部分大模型仍有高barrier。双checkpoint、匹配/梯度、数据与所有路径/能力回归均计费；坐标、质量或预算不合时，保原checkpoint、普通同base merge或不合并，不由“同basin”命名批准免费能力聚合和发布。<!-- source-family:SF-2026-ARXIV-2606-23607 -->
 
 融合两个从共同 base 出发的 task vectors，还可能需要任务不对称的筛选，而不只是统一平均。在受限 reasoning/task 合并分支中，分别用各自 calibration 数据的梯度幅度，选择 reasoning 向量的低梯度位置与任务向量的高梯度位置，再从双方集合都去掉 overlap，按缩放系数加回共同 base。这个 mask 是模型、loss 与校准数据依赖的转换 proposal；不同选择方向和交集排除不证明推理或安全知识已被定位到独立地址，也不保证参数互不重叠就没有行为干扰。[有限模型与mask消融](https://arxiv.org/html/2601.05560v1)支持该受测分支，同时提醒低攻击成功率可能来自输出崩溃；因此目标 artifact 要同时再验任务效用、reasoning、输出完整性和安全，而不继承源模型成绩。梯度采集、筛选与发布矩阵都有成本；共同 base 不同、校准迁移或回归未过时，保留源 artifact、原合并方法或不合并。
@@ -769,6 +771,8 @@ Checkpoint 是训练系统的状态事务。模型参数只是其中一部分；
 分片、异步保存与分层存储提高可扩展性，也引入 commit、reshard、backpressure、failure-domain placement 和验证问题。只有经过严格 restore test，并为数值表示、graph rewrite、kernel/hardware capability 和行为证据建立明确的 artifact contract，checkpoint 才能从故障恢复机制成为可发布模型资产。
 
 ## Review notes
+
+- W14 AdaMMS：[v1 §3、Algorithm 1、Tables 4–5 / §6](https://arxiv.org/html/2503.23733v1) 只采用单向映射与相邻候选提名，保测试输入依赖和任务反退；不采凸性或网格 oracle 的通用保证。未复现。
 
 - `SF-2025-ARXIV-2508-03513`：Daily 2025-08-07，v1 §2.3–3.2、§4.2–4.3，2+2+2=6。仅采用每卡频次、集群事件间隔和作业回滚风险的分母区别；保缺测、聚集与无作业归因，不采表中冲突百分比或动态保存收益。见[复核记录](../../papers/2025/08/_sources/daily-20250807/REVIEW_20261122_5.md)。
 

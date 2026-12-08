@@ -66,6 +66,8 @@ Transport 负责 framing 与连接。当前常见：
 
 Transport 加密或 OAuth 只回答连接身份的一部分，不证明 tool action 符合当前用户业务授权。
 
+对接历史实现时，先核传输代际，再核协议协商。[2024-11-05](https://modelcontextprotocol.io/specification/2024-11-05/basic/transports#http-with-sse) 的 HTTP+SSE 分开接收服务端消息的 SSE 地址和发送消息的 POST 地址；[2025-03-26](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports#streamable-http) 改为单一 MCP endpoint。客户端要能处理 POST 请求返回 JSON 或 SSE；对同一地址的 GET，服务端可开 SSE，也可用 405 表示不提供常驻流。传输断开不应视为取消业务请求；要取消，应显式发送协议通知。续传是可选的消息恢复能力，不保证工具副作用恰好一次。这些是对应 revision 的契约：传输支持、已协商的能力和实际业务授权仍要分别核对，不能只看 SDK 版本或连接成功。<!-- source-family:SF-2025-MCP-2025-03-26 -->
+
 ## Server Primitives
 
 当前规范的 server features：
@@ -270,6 +272,8 @@ deprecation 不会让既有部署的信任边界自动消失。Host 仍需要决
 - recursion/step 限制。
 
 否则一个看似数据 server 可以诱导额外模型调用或收集敏感 prompt。
+
+迁移既有部署时，握手宣告与 Host 实际能处理的请求要分开测。[Python SDK 1.3.0](https://github.com/modelcontextprotocol/python-sdk/blob/v1.3.0/src/mcp/client/session.py#L27-L97) 即使未显式配置 sampling 或 roots 回调，也会装入缺省拒绝处理器；初始化因此仍可宣告相应 capability，到收到请求才返回不支持。这个行为只指该 SDK 确版。分别检查有回调和无回调的行为，并让 Host 单独做业务授权；不能从握手字段推断处理一定能成功或本次已获授权。<!-- source-family:SF-2025-MCP-PYTHON-SDK-1-3-0 -->
 
 ## 物理能力不能被压平成同一种 Tool
 
@@ -550,3 +554,5 @@ request contract。协议字段只写稳定抽象；SDK 默认行为与 fleet ad
 - `SF-2026-ARXIV-2611-03662` — Daily2026-11-05窗Nov04，2+2+2=6；消费nov05_source_slice exactv1 III–VI/I–II首次必要及S24实际owner/完整PRE。只旧2025-11-25 spec/Python1.26/TS1.29的wire-default/schema-prose/outerguard与SDK负例互补；不替新request协议或当前fleet签判断。保83候选→32 SDK-specific records、server两metadata路径/active多数reject与lookup非危害、成本recall/维护者补丁确认ND，全部裁决/回归费用保；无攻击recipe/实现复现。solePRE基础类型措辞收窄后窄SAVE，自读/actualPOST以后到真实记录为准。
 
 - `SF-2026-ARXIV-2607-05744` — Daily2026-07-09补Jul08；2+3+2=7，exact-v1 III–X及A必要深入，仅approvalview-v精确consumer表示的对象差额。保model-free wire定义、8目录/25手写benign/共享harness三library非独立ASR、条件renderer与未核shippingclient/spec全费；不采通用TAG解码/攻击成功或协议缺陷率，未执行payload/外部代码/复现。PRE/root窄位/SAVE/actualPOST以后到真实层为准。
+
+- `SF-2025-MCP-2025-03-26` — [W13](../../papers/2025/weekly/2025-W13/README.md#4-证据与知识整合)；[旧 Transport](https://modelcontextprotocol.io/specification/2024-11-05/basic/transports)、[2025-03-26 Transport](https://modelcontextprotocol.io/specification/2025-03-26/basic/transports) 与 [Lifecycle](https://modelcontextprotocol.io/specification/2025-03-26/basic/lifecycle)。固定两代 endpoint、GET 405、断连与通知取消、可选恢复；不授副作用幂等或业务授权，不以 SDK 1.6.0 倒证支持。未实测互通；独立写后待查。

@@ -335,6 +335,8 @@ TP checkpoint shard 必须记录 global tensor shape、partition dimension 和 r
 
 Conversion 后应使用固定 inputs 比较 logits/loss，而不只验证 tensor shape 能加载。
 
+最终每张卡只持有一片，不代表启动时装得下。[Transformers v4.50.0 的装载路径](https://github.com/huggingface/transformers/blob/v4.50.0/src/transformers/modeling_utils.py#L747-L815)对未量化的 safetensors 先取参数切片句柄；有 TP 设备网格时，把句柄交给分片和分发逻辑，无网格时则在普通分支取完整参数。把分片提前可以避免先装完整模型再切，但仍要计未切参数、转换与临时缓冲，不能由此推出零拷贝或稳态 HBM 收益。验收分别看 rank 的装载峰值，核对参数 key、shape、dtype 和分片位置，再用固定输入比数值。<!-- source-family:SF-2025-TRANSFORMERS-35996 -->
+
 ## 工程验证
 
 一个 TP 配置至少验证：
@@ -392,6 +394,8 @@ Tensor Parallel 通过 column/row decomposition 把一个 operator 分配给多�
 TP 直接降低单层参数与计算压力，也把 collective 放进每层关键路径。Head divisibility、GQA、local GEMM、topology 和 checkpoint layout 共同决定它能否从 capacity 方案变成高效训练方案。
 
 ## Review notes
+
+- `SF-2025-TRANSFORMERS-35996`：[W12 两版对照](../../papers/2025/weekly/2025-W12/_sources/EVIDENCE.md#transformers-v4500装载算出的-tp-布局何时落地)与 [#35996](https://github.com/huggingface/transformers/pull/35996.diff)。只采 exact tag 的装载顺序与临时峰值边界，未运行加载或 GPU 回归。
 
 - `SF-2026-ARXIV-2609-13846` — Daily 2026-09-16 补 09-15；[exact-v1](https://arxiv.org/html/2609.13846v1) §2–5/Table 1、3/§7。仅用延后 residual 改变模型函数、FFN/KV 同置影响适配，以及 neurons-only 反侧。四 rank 单卡模拟、WikiText-2 的有限 KL/PPL 和训练步数不能签发真实网络性能，未复现。
 

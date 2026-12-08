@@ -1,0 +1,25 @@
+# W09 精确证据与版本反证
+
+主线已独立校准 Ray、FlashInfer、IMPRESS、GeminiFS、Anthropic 的首批准入和 METR 同核排除。JAX 被要求用固定 tag 重证，以下是作者的实现对读；两项 FAST 正式版新增实验是校准后发现的同家族修订，需要单独复核。不作 §6 签收。
+
+## JAX 0.5.0 → 0.5.1：静态追踪而非现代说明回填
+
+1. [0.5.0 config L1063](https://github.com/jax-ml/jax/blob/jax-v0.5.0/jax/_src/config.py#L1063-L1068) 的 `jax_sharding_in_types` 默认 `False`；[ArrayImpl 抽象化](https://github.com/jax-ml/jax/blob/jax-v0.5.0/jax/_src/array.py#L1030-L1038) 只在开关打开且为 NamedSharding 时复制规范化 sharding 至 aval；[ShapedArray hash/eq](https://github.com/jax-ml/jax/blob/jax-v0.5.0/jax/_src/core.py#L1713-L1759) 不是从未有这一维，而是默认关。两版 `_infer_params_cached` 均已接收 `in_avals`，见 [旧调用](https://github.com/jax-ml/jax/blob/jax-v0.5.0/jax/_src/pjit.py#L703-L741) 和 [新调用](https://github.com/jax-ml/jax/blob/jax-v0.5.1/jax/_src/pjit.py#L683-L745)。
+2. 0.5.1 的 [ArrayImpl 映射](https://github.com/jax-ml/jax/blob/jax-v0.5.1/jax/_src/array.py#L1103-L1105) 到 [core 建立 aval](https://github.com/jax-ml/jax/blob/jax-v0.5.1/jax/_src/core.py#L1497-L1529) 不再经 0.5.0 的开关，NamedSharding 规范化为 abstract mesh/spec；其他 sharding 直接拿原 aval，不把每种具体设备位置无条件塞入 Python tracing cache。[新 `ShapedArray` hash/eq](https://github.com/jax-ml/jax/blob/jax-v0.5.1/jax/_src/core.py#L1836-L1877) 明确比较该维。相同 shape/dtype/weak type、一张 CPU 卡的普通数组与非空单设备 Named mesh 数组，在新默认配置下可形成不同的 abstract key；这不是物理布局改变，也不是生产重编译率。仅作静态反例，未运行两版本。
+3. 对读 [旧测试](https://github.com/jax-ml/jax/blob/jax-v0.5.0/tests/pjit_test.py#L2196-L2203) / [新测试](https://github.com/jax-ml/jax/blob/jax-v0.5.1/tests/pjit_test.py#L2213-L2220)：两者都在同类单设备输入测 C++ cache，不是跨 Named 类型的 Python retrace 测试。另有两版各自已有的 [0.5.0](https://github.com/jax-ml/jax/blob/jax-v0.5.0/tests/pjit_test.py#L3980-L4002) / [0.5.1](https://github.com/jax-ml/jax/blob/jax-v0.5.1/tests/pjit_test.py#L3987-L4008) 跨设备下游 lowering miss 测试，不能替代本次上游追踪变化。[0.5.1 确版 CHANGELOG](https://github.com/jax-ml/jax/blob/jax-v0.5.1/CHANGELOG.md#L17-L38) 无现代文档那条 Breaking changes；现代文档只作定位，不能当 02-25 当时声明。
+4. Gloo 单独核对：[0.5.0 `none`](https://github.com/jax-ml/jax/blob/jax-v0.5.0/jax/_src/xla_bridge.py#L101-L116) 与 [0.5.1 分布式初始化条件](https://github.com/jax-ml/jax/blob/jax-v0.5.1/jax/_src/xla_bridge.py#L238-L269)。只有分布式 client 存在且未显式给 collectives 时才走隐式选择，旧版已有可显式选择的 Gloo，故是 CPU 多进程默认连接行为变化，不是新 collective 算法、自动初始化或 GPU 行为。保留为同次兼容注记，不为替代候选单列。
+
+## FlashInfer：空历史与分段中间状态
+
+- [0.2.2 空 KV diff #868](https://github.com/flashinfer-ai/flashinfer/pull/868.patch) 保留 `q_len > 0, kv_len = 0` 的一次调度占位，不令零长 KV 伪造位置。`test_batch_mla_page_attention` 的测试组合将零 KV 与多 batch、query 长度、head 数和 causal 配对；直接算出的 `o_ref` 仍比较 `o`，但明确跳过 `kv_len == 0` 的 LSE 比较。这不是「空 LSE 与所有后端一致」的证据。 [#887](https://github.com/flashinfer-ai/flashinfer/pull/887.patch) 引入 SM90 FA3-style MLA 的 plan/run，分页间接依赖 `kv_indptr`、`kv_indices`、`kv_len` 和 ckv/kpe 的页 stride。
+- [post1 #898](https://github.com/flashinfer-ai/flashinfer/pull/898.patch) 把 merge offset、indptr 等读取从 cluster 索引改到 CTA 索引并分发各自的范围，同时改变 split 对齐；[#900](https://github.com/flashinfer-ai/flashinfer/pull/900.patch) 把 `partial_o` 从 `float*` 改为 `DTypeO*`，`partial_lse` 仍为 `float*`，片段写回做显式类型转换，不能说整个 softmax 都改成 FP16 或证明无误差。确版两个版本另见 [发行证据](WEEKLY_DISCOVERY.md#确版与初筛候选)。把 CTA、workspace 和数值边界分账，不使用未同条件的 PR 性能图，也未运行 CUDA 用例。
+
+## Ray 2.43.0：固定源码消解后来接口误读
+
+[固定 `python/ray/data/llm.py`](https://github.com/ray-project/ray/blob/ray-2.43.0/python/ray/data/llm.py#L30-L158) 确有两个 config 和批处理入口，文件是 `llm.py`，不是后来同名目录；[`build_llm_processor` 及导出](https://github.com/ray-project/ray/blob/ray-2.43.0/python/ray/data/llm.py#L159-L238) 绑定批处理构建。走 endpoint 时模型生命周期由远端服务管，不是 Data 复制出的 worker。[官方 2.43 Serve 文档](https://docs.ray.io/en/releases-2.43.0/serve/llm/overview.html#key-components) 将 `VLLMService` 的实际 engine 与 `LLMRouter` 的在线入口分开，deployment 可以单独部署或组合。两端都用 vLLM 或 OpenAI 兼容协议不是共享 KV 或支持相同完成/重试语义的实现证据。GitHub release 和 PyPI 同日不同钟；两项都是 α，无 matched load test、兼容承诺或运行复现。
+
+## FAST’25：camera-ready 与窗前版本逐篇对读
+
+- **Mooncake：提议只复核 FAST 重要修订。** 窗前 [arXiv v3](https://arxiv.org/html/2407.00079v3#S8.SS1.SSS3) 真实 trace 的 10P+10D 对 20 vLLM，比较同一 TTFT/TBT 约束下的可处理请求，已有 PD 与 cache-aware 调度；不能倒置成正式版第一次发明。窗内 [FAST camera-ready §5.3.2 / Fig.10](https://www.usenix.org/system/files/fast25-qin.pdf#page=12) 另设 10 个 prefill 节点、每节点 3M-token 容量、固定输出为 1，比较仅本地缓存（已做 prefix-aware routing）和可跨节点共享及主动迁移的 global cache；同一图分出命中与 prefill GPU 计算时间，优势依 trace，且不计完整 decode 或网络交付成本。这个是新增控制对照，不用总 SLO 提升数字代替；正式版另有 §5.4.2 传输成本反侧，尚未在 W09 采用。作者日期字段为 `2025-02-25T00:00:00-08:00`，按公开 proceedings 的 02-25 出版日，不是 exact wall time。待主线加批次校准，早期论文不新计。
+- **FusionANNS：提议只复核 FAST 新基线。** [2024 v1 §§5–6/Fig.9–11](https://arxiv.org/html/2409.16576v1#S6) 已有多级索引、启发重排、重复 I/O 去除与原始 SPANN/DiskANN/RUMMY；新正式稿未发明这三件事。[FAST §5.1/Fig.9](https://www.usenix.org/system/files/fast25-tian-bing.pdf#page=10) 用同等 Recall@10 的测试新增 SPANN-GPU 和 DiskANN-GPU 并对线程峰值施加延迟限制，单纯把 distance 搬上 GPU 的变体不及原生 CPU 版，作者解释数据动抵消了计算收益。这是与「因为多一张 GPU 才更快」相关的新增反面基线，不是 PCIe 微观归因已控制，也非端到端 RAG 证据。待主线加批次校准，只读新对照与可归因范围。
+- **LeapGNN：保留重复排除。** [窗前 HopGNN v2 §5、§7.2–7.9](https://arxiv.org/html/2409.00657v2#S5) 与 [FAST 正式稿](https://www.usenix.org/system/files/fast25-chen-weijian-leap.pdf) 跨版本核同一作者、micrograph/model migration、pre-gather、merge 三联；以 P³ 为对照的 4.2× 首要结果和大图、NeutronStar 对照、精度观察均已有对应节。正式版改名，所核核心未找到跨阈值新机制或新对照；不称逐字等同。

@@ -21,6 +21,8 @@
 
 - [Personal AI Capability：产品命题与验证任务](./PERSONAL_AI_CAPABILITY.md)：记录 Agentic 时代的 Capability Intelligence 产品方向、关键假设、MVP 和验证清单。
 
+- [OPF 后训练与 PII 网关性能验证](./OPF_POST_TRAINING.md)：数据和基线、后训练、盲测、性能及决策门禁。
+
 已有 Books、聊天回答、实验或工作经验不自动折算为 Level。只有重新对照以下 Gate 并留下可定位证据后，
 才能更新 `current_level`。
 

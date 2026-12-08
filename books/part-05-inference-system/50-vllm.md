@@ -143,6 +143,8 @@ API server receives request
 
 即使缓存身份相同，也要区分仅要求续写和还要求返回 prompt logprobs 的请求。已有六个位置的 K/V 能供后续位置读取，却不等于已算出并保留了可评分输入位置的 log probability；这个版本的首个输入 token 返回 `None`。[vLLM v0.8.0 的历史实现](https://github.com/vllm-project/vllm/blob/v0.8.0/vllm/v1/core/kv_cache_manager.py#L91-L139)在全局启用前缀缓存时，仍让请求 prompt logprobs 的读路径返回零已算位置，由 scheduler 重新安排这些位置的工作，可以多轮完成。若另有同一输入和模型身份下可核的分数产物，是否可以复用它是另一份接口判断。批预算和首响应延迟也应按实际需要新算的范围计；不从全局开关或历史 tag 推出每种请求都会命中，更不把读旁路说成禁止写缓存。<!-- source-family:SF-2025-VLLM-V0-8-0 -->
 
+命中后能否消费和缓存能否按预算淘汰，是两件事。[vLLM v0.8.1 的多模态预处理缓存](https://github.com/vllm-project/vllm/blob/v0.8.1/vllm/multimodal/processing.py#L854-L893)显式拆开包装对象及字段，按张量叶的 `nbytes` 给 LRU 计费。只数包装对象会把实际很大的结果记成小条目，名义预算就不能约束缓存内容。验收要分别核对嵌套结果的逻辑大小、淘汰和实际进程驻留；逻辑字节数不等于 RSS，这里也不是 GPU KV block 的预算。<!-- source-family:SF-2025-VLLM-15114 -->
+
 取消也遵守同一分工：API 已不再发送响应，不代表 in-flight kernel 已停止读取。逻辑上终止请求以后，仍需等设备依赖完成才能回收相关 block 和输入 buffer，否则新请求可能复用旧工作仍在访问的地址。第45～47章给出状态与页的细节，本章负责把释放条件接回整个请求循环。
 
 换一个分支：6 个旧位置逻辑上命中，但 KV 仍在远端，尚未成为本地可读前缀。即使 2 个目标位置的空间已预留，scheduler 也只能准备后续计划；还不能派发依赖未完成载入的模型读取。若请求在等待时取消，应撤掉尚未执行的工作，并把已交给异步消费者的引用留到完成。这样就能从「首 token 迟到」沿三本账定位：是状态未就绪，是执行没有发生，还是结果未提交。首次顺读可先到[背压和失败边界](#failure-与-backpressure)与[小结](#小结)；需要共享或更换 KV 的情形，再看下面的复用合同。
@@ -251,6 +253,8 @@ boundary 与 observability 就成为正确性协议，而不再只是性能参�
 首 token 延迟、恢复行为、隔离边界和对象存储成本。
 
 单机上还有一个与请求级 KV block 分配不同的启动约束：CUDA Graph 要先看到稳定的缓存地址，物理缓存若按捕获前的估算一次分完，就要用保守留白吸收后续 graph、workspace 和临时峰值；共享 GPU 或暖机路径不足以覆盖运行负载时，这份留白仍有价值。[vLLM v0.34.0 的 extensible KV cache](https://github.com/vllm-project/vllm/pull/56492) 在支持的 CUDA/ROCm 路径上先保留虚拟地址范围，仅映射暖机实际触及与捕获所需的页；暖机记录临时峰值，捕获后按可用显存扣除峰值预留与余量，由各 worker 可兑现的 block 数[定容量并提交到原址](https://github.com/vllm-project/vllm/blob/v0.34.0/vllm/v1/engine/core.py#L380-L420)，再供 scheduler 和 connector 使用。这是初始化定容，不是随请求自动伸缩，也不是另一套 KV layout 或逻辑 block 分配算法。共享 GPU 仍应保留显式利用率上限，净收益不足可关闭新路径；默认开启时不支持的组合会回到旧 sizing，显式强制启用不支持的组合则会在启动时拒绝。作者的 GB200 对照在相同显式 `0.92` 下容量反而略减，发行说明也报告部分高并发模型的 TPOT 上升，不能由更大的默认池推出普遍加速或不会 OOM。
+
+启动定容还要核对服务声明的最长序列能否落在各 worker 都能兑现的缓存容量内。[vLLM v0.2.7 的初始化](https://github.com/vllm-project/vllm/blob/v0.2.7/vllm/engine/llm_engine.py#L259-L298)让各 worker 先估可分配的 GPU block，再取最小值；本版在配置的 `max_model_len` 超过「最少 block 数 × 每 block 的 token 数」时拒绝启动，CPU swap 不计入这条比较。通过比较只表示没有触发这一拒绝，实际分配和暖机仍须完成，也不替代运行时并发、请求长度和模型有效上下文的验证。无法兑现时，先查预算最紧的 worker，再复核对外的长度配置，不能把各卡容量相加来承诺服务长度。<!-- source-family:SF-2024-VLLM-0-2-7 -->
 
 分层状态继续扩展后，release unit 也不能只写成“KV backend 版本”。同一 request 的 cache layout、tier
 policy、Pipeline connector handshake、scheduler accounting、frontend/parser 与 input validation 必须解析到
@@ -419,6 +423,8 @@ vLLM 将 request lifecycle、token scheduling、KV block ownership 和 GPU execu
 第51章继续比较另一种 runtime 抽象：当请求之间存在可复用的程序结构和 prefix tree 时，scheduler 还可以利用哪些信息。
 
 ## Review notes
+
+- `SF-2025-VLLM-15114`：[W12 确版对照](../../papers/2025/weekly/2025-W12/_sources/EVIDENCE.md#vllm-v081预处理结果的容量记账)与 [#15114](https://github.com/vllm-project/vllm/pull/15114.diff)。只采 wrapper 解包、张量叶和 LRU 逻辑计量；未运行淘汰、RSS 或 GPU 回归。
 
 - `SF-2026-ARXIV-2611-05150` — Daily2026-11-05补Nov04；exact-v1 §1–6必要，2+2+2=6，缓存/数值正确性受影响域深入。仅live-plane覆盖、同batch数值与变batch身份、position-noise不等GPU冷/热bitexact；保87/1319反转、小样本/packed质量界、TTFT/TPOT与PD错误处理不matched、Poisson失败与全部费用，不授普遍加速/质量保证。未核实现/复现。root R1准入/R3必要与actualowner窄PRE通过；nov05_daily_author实际SAVE后自读，sole actualPOST待root，不预本日完成。
 

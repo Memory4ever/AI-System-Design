@@ -420,6 +420,8 @@ Attention 的 selector state，是在静态稀疏与逐 token 重路由之间增
 
 ### 从固定访问图到可训练选择器：同时约束语义与硬件
 
+选块分辨率与矩阵执行的复用粒度可以分开。若粗块只是为了让一组 query head 复用同一份 KV，缩小块会同时伤到这种复用；但若主 attention 本身已由更多 query head 共享 KV，资源不足的那一侧就变成如何稳定地给细块打分。[MiniMax MSA2 的组件论文](https://arxiv.org/abs/2612.07395v1)另设稀疏索引头，按跨索引头可比较的分数给 16-token 块排序，主 attention 再读取所选 KV；索引器的表示与主 attention 的 KV 不互作真值。论文与较早模型报告中的两层前瞻也不是细粒度本身的收益：前瞻减少等待，错误选块却会漏读，索引计算和训练端的代价仍需单算。组件 attention kernel 的 TFLOP/s 不能换算成服务吞吐或通用正确性。<!-- source-family:SF-2026-ARXIV-2612-07395 -->
+
 固定块连接容易排布 kernel，却不能根据当前 query 改写可达集合。动态选择也不一定要另训一个 router：[MoBA 原报告 §2.2–2.3](https://github.com/MoonshotAI/MoBA/blob/28458cc7909e1f15f4a66e7112b9123a63002e7d/MoBA_Tech_Report.pdf)先用每个已结束块的 key 均值和当前 query 打分，再读取排名靠前块的原始 KV；当前块单独做 causal attention，避免块均值让 query 间接看到未来。远处各块与当前块共享同一个 softmax 分母，精确的是**选中支集内**的 attention，不是完整历史上的 dense 结果。由于没有独立的门控参数，full 与 sparse 路径可以共享模型参数，并在训练阶段或层之间混用；参数兼容不等于训练外直接替换后仍有相同质量。
 
 块越大，打分和搬运越容易批量化，但稀有相关 key 更容易被块均值稀释；细块改善选择分辨率，也增加候选评分和调度。作者在匹配训练的长度外推中观察到长尾仍可退化，单 attention kernel 的收益也不能用来批准压缩 KV 驻留或推断服务 SLO。这里选择的是**本次读取**，不是永久删除历史；当关键证据的覆盖或小批量净成本不达标，仍保留更宽的读取预算或 dense 路径。<!-- source-family:SF-2025-ARXIV-2502-13189 -->

@@ -84,6 +84,10 @@ batch 变成 512，training recipe 已经改变。Runtime 能自动推导某些�
 
 例如两份micro-batch各有2和6个有效Token，其平均loss不能简单各占一半；若目标是全局Token平均，就应按`2/8`和`6/8`加权，或累计loss总和后除以8。样本数公式只说明如何组成batch，不能替代目标的有效Token分母。单卡reference与分布式配置应比较同一人口的一步梯度/更新，而不只是两条下降趋势相似的loss曲线。
 
+即使 loss 分母正确，梯度还可能在通信路径上被重复缩放。普通参数和 MoE 专家参数可以属于不同的 Data Parallel 组；混合桶若已在入口按每个参数所属的组完成归一化，下层通信 helper 就不应再除一次。[DeepSpeed v0.13.1 的 ZeRO-1/2 修补](https://github.com/deepspeedai/DeepSpeed/pull/4957.patch)在启用 `reduce_scatter` 的这条路径上保留了入口的 `group world size / sequence parallel size` 除数，取消两个 helper 调用的重复除法，不改变 collective 本身。归约照常返回也可能给出偏小的梯度；做单步对照时，应检查归约后、optimizer 消费前的梯度幅度，不能只看 loss 或通信是否成功。<!-- source-family:SF-2024-DEEPSPEED-4957 -->
+
+跳过一次梯度归约，也要重新核对谁负责 loss 的累积缩放。[DeepSpeed v0.16.0 的 `no_sync()`](https://github.com/deepspeedai/DeepSpeed/blob/v0.16.0/deepspeed/runtime/engine.py#L1986-L2024)不支持依赖归约来做梯度分片的 ZeRO-2/3，也禁止嵌套及在窗口内调用 [`step()`](https://github.com/deepspeedai/DeepSpeed/blob/v0.16.0/deepspeed/runtime/engine.py#L2204-L2209)。这一版的 backward 只有在 `do_gradient_reduction` 为真、梯度累积步数大于 1、且 `scale_wrt_gas` 生效时，才自动按累积步数缩放 loss；`no_sync()` 会关闭第一个条件，不能再假定这条自动缩放仍在。改动归约时序时，要在同一有效 token 分母下，用已验同步路径对照一次更新的梯度幅度，而不是只看 loss 或通信次数。<!-- source-family:SF-2024-DEEPSPEED-6675 -->
+
 固定了一次更新的样本和 loss 分母，仍可以选择何时归约梯度。每次 backward 就归约，能尽早释放未分片的梯度；当同一次更新必须做多次 backward 时，却可能为每次归约付出通信与调度开销。[DeepSpeed v0.19.2 的合并归约](https://github.com/deepspeedai/DeepSpeed/blob/v0.19.2/docs/code-docs/source/training.rst#coalesced-gradient-reduction)在支持的 ZeRO-2/3 路径让各 rank 暂存完整的本地未归约梯度，退出窗口时一起归约；ZeRO-1 本就到累积边界才归约，减少的是反复准备 bucket，不是再少一次通信。它不改变 optimizer 更新或全局 token 分母，但容量预算要计窗口内的本地梯度，不能只按稳态分片估算。不能把同一个累积窗口拆给多个上下文或在窗口内调用 `step()`；若现有执行后端不支持或显存余量不足，保留逐次归约，再用单步更新和实测峰值验收。
 
 <!-- source-family:SF-2026-DEEPSPEED-0-19-2-COALESCED-GRAD-REDUCTION -->
@@ -112,7 +116,13 @@ DeepSpeed config 中 bucket、prefetch、persistence 和 reuse-distance 类选�
 
 即便各 rank 已约定同一参数，也要区分消费者的真实形状与 collective 的传输形状。假设一个参数有 13 个元素，由两个 rank 分片；ZeRO 可以给每片 7 个槽，补齐末片后按等长分片收集到 14 个槽，再切回真实长度并恢复形状。[DeepSpeed v0.18.0 的 DeepCompile 路径](https://github.com/deepspeedai/DeepSpeed/blob/v0.18.0/csrc/compile/z3.cpp#L66-L163)在注册时交流由逻辑形状推导的补齐长度，NCCL 发起时仍读取本地连续分片的实际元素数。因此还须核实际分片、取参顺序和消费视图；各 rank 预期长度一致只证这一点。补齐缓冲区和注册通信也占资源。若路径或数值核验失败，应回到已验证的普通 ZeRO 取参路径。<!-- source-family:SF-2025-DEEPSPEED-0-18-0 -->
 
+另一条取参路径让各 rank 把本地分片写进全尺寸缓冲的各自区间，其余位置留零，再以 SUM 拼出完整参数，而不是对重复的权重取平均。只有写入区间不相交、通信完成后才读结果，SUM 才等价于这次拼装。[DeepSpeed v0.14.3 的可选多参数路径](https://github.com/deepspeedai/DeepSpeed/blob/v0.14.3/deepspeed/runtime/zero/partition_parameters.py#L1282-L1300)复制整个补齐分片，却按逻辑长度推进下一参数的起点：上例的第 14 个槽会落入下一参数的范围，即使总缓冲足够也不能放行。基址应沿对齐后的长度推进；布局或数值无法核实时保留 all-gather，分别核算通信、缓冲和拼装成本。<!-- source-family:SF-2024-DEEPSPEED-5420 -->
+
+当一个 leaf 下的小参数成组取用时，也可以把一部分缓冲管理移到组边界。[DeepSpeed v0.16.3 的受限快路径](https://github.com/deepspeedai/DeepSpeed/blob/v0.16.3/deepspeed/runtime/zero/partitioned_param_coordinator.py#L314-L339)对启用了 module granularity threshold 的 leaf 减少逐参数依赖记录和内存反馈事件；它仍等待 all-gather，并按后端需要建立消费流的等待依赖。用于拼装的临时分片不能因省掉局部事件就提前释放；整个 leaf 的工作集也不再按原细粒度拆开以缓解内存压力。是否采用，要同时检查设备等待、瞬态峰值和取参、释放的正确性；若显存吃紧、依赖未核清或无净收益，保留原细粒度路径。这和多个并发消费者是否会重复发起 gather 是两个问题。<!-- source-family:SF-2025-DEEPSPEED-6694 -->
+
 设定了工作集，还要规定并发消费者到达时谁负责把它取齐。单条执行路径中，hook 可直接发起 gather；但 ZeRO-3 的 leaf module 若返回多个张量，反向传播可能在多个线程上触发同一 leaf 的 hook。如果它们同时查改在途记录，一个可能撞上另一个尚未完成的状态迁移。DeepSpeed [v0.18.6 的修复](https://github.com/deepspeedai/DeepSpeed/pull/7825)按 leaf 身份登记一次在途取参：首个线程负责进入取参路径，同一 leaf 上撞到这次在途操作的线程在锁外等待，不再重复取参。这是在单进程内合并同一工作集的并发请求，不改变分片归属，也不把其它 leaf 的取参一并串行化。结束信号在异常路径也会触发，因此不能把“等待结束”解释为参数必然就绪，更不能据此证明跨 rank 故障恢复。<!-- source-family:SF-2026-DEEPSPEED-0-18-6 -->
+
+取齐参数之后，还要决定何时提交反向梯度。若同一数据并行组的 rank 在一个已显式标记的 ZeRO-3 leaf 内选到不同专家，只靠各参数收到本地梯度时的钩子，可能让各 rank 提交不同的归约序列。[DeepSpeed v0.13.2](https://github.com/deepspeedai/DeepSpeed/blob/v0.13.2/deepspeed/runtime/zero/stage3.py#L1135-L1197)等该 leaf 已登记的需梯度输入都收到反向回调，再逐参数调用既有归约路径；此时本 rank 的 `param.grad` 若为 `None`，就以零参与，不抹掉其它 rank 的贡献。有需梯度输出却没有需梯度输入时，该版显式报错。延后提交可能增加未归约梯度的瞬时驻留；验收应分开比对跨 rank 的归约顺序、单步梯度和峰值。这不是把整组压成一次 collective，也不保证任意动态图安全。<!-- source-family:SF-2024-DEEPSPEED-5008 -->
 
 ## External Parameter Access 为什么危险
 
@@ -215,9 +225,15 @@ replicated states cause OOM
 
 ZeRO++ 探索量化与分层 communication。任何通信压缩都必须验证：额外 compute、数值影响、network topology 和目标 model scale。不能把论文中的特定 speedup 写进通用配置承诺。
 
+次级参数分片不仅要拷对，还要等它写完再取。[DeepSpeed v0.13.5 的 ZeRO++ 修复](https://github.com/deepspeedai/DeepSpeed/pull/5216.diff)按未填充的参数长度计算尾片实际拷贝量，并在拷贝后临时同步当前 accelerator stream，避免后续 all-gather 过早读取。尾部有效元素与消费端何时可读要分别检查；这个本地等待不是全局 barrier，也不规定跨 rank 的顺序，等待时间要计入整步成本。<!-- source-family:SF-2024-DEEPSPEED-5216 -->
+
+通信压缩还可能引入跨训练步的状态，而不只是换一种编码。[DeepSpeed v0.16.2 的可选 LoCo 路径](https://github.com/deepspeedai/DeepSpeed/pull/6730.diff)在多节点的量化梯度通信中分别保留节点内、节点间的误差缓冲：量化前加回旧反馈，再用本轮量化重建的误差更新缓冲。这个 ZeRO-3 步骤检测到训练数值溢出时，会删除已有的两份误差缓冲；未溢出但 loss scale 改变时，只调整已有缓冲的量化 scale。同一多节点路径未启用 LoCo 时仍用原量化归约。启用也不覆盖全部梯度：一维张量，或元素数不能被全局 rank 数的两倍整除的张量，仍走 reduce-scatter。比较时要把缓冲驻留、编解码和溢出后的数值回归计入整步成本；低位通信不保证同质量净提速，也不意味着现有 checkpoint 已保存反馈状态。<!-- source-family:SF-2024-DEEPSPEED-6730 -->
+
 ## Checkpoint 不只是 `save_checkpoint()` 成功
 
 DeepSpeed/ZeRO checkpoint 可能包含每 rank model/optimizer shards 与 client state。完整恢复还要保存第 35 章定义的 scheduler、RNG、data cursor、step 和 config identity。
+
+保存 ZeRO-1/2 的扁平分片时，不能假定只有最后一片含填充。若真实长度为 `N`，当前 rank 的分片从 `L` 开始、宽度为 `P`，则该 rank 应去掉 `min(P, max(0, L+P-N))` 个槽。例如 5 个元素分到 4 个各有 2 槽的 rank，后两片分别要去掉 1 槽和 2 槽。[DeepSpeed v0.16.4](https://github.com/deepspeedai/DeepSpeed/blob/v0.16.4/deepspeed/runtime/zero/stage_1_and_2.py#L2110-L2181) 在导出扁平张量和优化器状态时消费这个本地量。恢复仍须核对保存的布局和真实长度；新版本的保存路径不会修复已写出的旧文件。<!-- source-family:SF-2025-DEEPSPEED-6974 -->
 
 Stage 3 的普通 model `state_dict` 不一定代表完整 consolidated weights。需要区分：
 
@@ -380,7 +396,17 @@ DeepSpeed 把 ZeRO、mixed precision、offload、optimizer、communication 和 c
 
 ## Review notes
 
+- `SF-2024-DEEPSPEED-6675` — [W48 确版证据](../../papers/2024/weekly/2024-W48/_sources/EVIDENCE.md#精确候选)、[#6675 补丁](https://github.com/deepspeedai/DeepSpeed/pull/6675.diff)及 [v0.16.0 backward 缩放门槛](https://github.com/deepspeedai/DeepSpeed/blob/v0.16.0/deepspeed/runtime/engine.py#L2017-L2024)。仅取该版本 `no_sync()` 的支持范围、窗口和 GAS loss 缩放条件，不套到其它框架或后续合并归约；未运行历史回归。
+
+- `SF-2024-DEEPSPEED-5420` — [W24 确版证据](../../papers/2024/weekly/2024-W24/_sources/EVIDENCE.md#deepspeed)、[#5420](https://github.com/deepspeedai/DeepSpeed/pull/5420)及[晚出的步长修正 #8158](https://github.com/deepspeedai/DeepSpeed/pull/8158)。仅取默认关闭的 ZeRO-3 多参数非量化、无次级分片分支的拼装及补齐边界；晚修不回填本版，不采用吞吐或训练正确性承诺，未运行历史回归。
+
+- `SF-2024-DEEPSPEED-4957` — [2024-W04 确版证据](../../papers/2024/weekly/2024-W04/_sources/EVIDENCE.md#deepspeed)。仅采用混合 MoE 梯度桶入口与归约 helper 的缩放分工。无 ZeRO-3 泛化，不涉及训练收敛或 GPU 性能；未运行历史回归。
+
+- `SF-2025-DEEPSPEED-6694` — [W04 版本对照](../../papers/2025/weekly/2025-W04/_sources/EVIDENCE.md#deepspeed-0163-精确实现)、[v0.16.3 coordinator](https://github.com/deepspeedai/DeepSpeed/blob/v0.16.3/deepspeed/runtime/zero/partitioned_param_coordinator.py#L314-L339)与[缓冲处理](https://github.com/deepspeedai/DeepSpeed/blob/v0.16.3/deepspeed/runtime/zero/partition_parameters.py#L676-L722)。只采一次 leaf gather 内依赖与缓冲管理的粒度变化；不推广到其他后端、并发 hook 或吞吐收益。未运行 GPU 回归，独立写后复核另记。
+
 - `SF-2026-DEEPSPEED-0-18-6` — [v0.18.6 官方发行](https://github.com/deepspeedai/DeepSpeed/releases/tag/v0.18.6)、[#7825 与回归测试](https://github.com/deepspeedai/DeepSpeed/pull/7825)、[该 tag 的取参实现](https://github.com/deepspeedai/DeepSpeed/blob/v0.18.6/deepspeed/runtime/zero/partitioned_param_coordinator.py)。仅吸收 leaf 反向路径中并发 hook 的在途取参分工；不采用任何速度、全局线程安全或错误传播保证。PR 先合并，W07 只记正式版本交付；未运行回归。
+
+- `SF-2024-DEEPSPEED-5008` — [v0.13.2 确版 Stage3](https://github.com/deepspeedai/DeepSpeed/blob/v0.13.2/deepspeed/runtime/zero/stage3.py#L1135-L1197)、[#5008](https://github.com/deepspeedai/DeepSpeed/pull/5008.diff)、[#5074](https://github.com/deepspeedai/DeepSpeed/pull/5074.diff)。只采显式 ZeRO-3 leaf 的反向归约参与及无可挂钩输入的报错条件；不改取参、缩放或次级分片结论。读了回归源码，未运行。
 
 - `SF-2025-ARXIV-2511-14124` — Cicero，Daily2025-11-20补Nov19BJT；[10Cache exact-v1](https://arxiv.org/html/2511.14124v1) §2.2–2.3/3/Alg1–4/4.1–4.2.10/T2–8必要，2+1+2=5，仅size-class pool与hook进度差额深入。保静态图/size耗尽、async完成与完整reserve/取整未闭、base反退、hit率非训练倍速、准备非零费及单卡人口，不授无碎片最优recipe/收敛或生产SLO。未核图像素/代码/复现；PRE/SAVE/fullselfread/solePOST仅本日canonical真实后到层。
 
@@ -396,3 +422,7 @@ Primary-source / official documentation 校验入口：
 - Guanhua Wang et al., "ZeRO++: Extremely Efficient Collective Communication for Giant Model Training", 2023: https://arxiv.org/abs/2306.10209
 
 - `SF-2025-ARXIV-2509-02480` — Noether，Daily2025-09-04补Sep3；[exact-v1](https://arxiv.org/html/2509.02480v1) §3–5/Eq1/Alg1/Table1–2必要，2+2+2=6，仅optimizer-subgroup虚拟tier/并发/cache/转换分责。保reorder独立条件、精度/异步owner、额外PFS与8iteration/weakscale/质量未知、全费/单tier退路；不采准确分配器、任意optimizer无损、故障checkpoint或普遍成本倍率。未核图像/源码/长训练或复现。Ohm§88必要Source/评分/具体gap/逐字PRE通过，root已协调本指定一自然段/独立marker/本人末注；已按批准稿真实保存，Ohm§99一次真实非writer完整新增/完整直接两侧/本人注POST通过，按root既协调本指定窄位即时生效释放；不预整日DAY。
+
+- `SF-2024-DEEPSPEED-5216` — [2024-W10 证据账](../../papers/2024/weekly/2024-W10/_sources/EVIDENCE.md#写后交接)、[#5216](https://github.com/deepspeedai/DeepSpeed/pull/5216.diff)。仅取次级分片尾部有效长度与当前流临时等待两个条件；未运行历史 GPU 回归，独立写后复核通过。
+
+- `SF-2024-DEEPSPEED-6730`（DeepSpeed v0.16.2）— [2024-W51](../../papers/2024/weekly/2024-W51/README.md)、[#6730](https://github.com/deepspeedai/DeepSpeed/pull/6730.diff)、[ZeRO-3 溢出与缩放](https://github.com/deepspeedai/DeepSpeed/blob/v0.16.2/deepspeed/runtime/zero/stage3.py#L2018-L2053)、[逐张量回退和两级反馈](https://github.com/deepspeedai/DeepSpeed/blob/v0.16.2/deepspeed/runtime/comm/coalesced_collectives.py#L90-L151)。仅取确版多节点量化梯度分支、反馈失效与缩放边界；非 LoCo 论文首发，未运行、未验 checkpoint 恢复或性能。

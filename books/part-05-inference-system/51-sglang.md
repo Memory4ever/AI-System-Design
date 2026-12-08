@@ -112,6 +112,8 @@ KV block 已被回收一样，属于 correctness failure 而不是一次普通 c
 
 清空缓存前要确认哪些请求仍可能持有旧树节点。串行路径用等待队列和当前运行批次判断空闲；运行时启用流水、重叠或 Prefill/Decode 分离后，上一批、当前批、待消费的重叠结果和各段微批也可能延长旧节点的寿命。[SGLang 0.5.4.post2 的清理门](https://github.com/sgl-project/sglang/pull/12107)将这些状态纳入检查，并按角色检查 Prefill 的引导及在途队列、Decode 的预分配和传输队列。释放引用时沿节点回溯，根节点身份的断言用于报出旧树混用。该检查仅覆盖调度器已知状态，额外后端的完成事件和迟到回调仍须核实。无法确认旧引用均已退出时，应延后清理并等待有明确完成边界的停机。<!-- source-family:SF-2025-SGLANG-0-5-4-POST2 -->
 
+训练与 rollout 交替使用同一块 GPU 时，恢复显存占用不等于恢复在途请求。[SGLang 0.4.1.post6 的固定实现](https://github.com/sgl-project/sglang/blob/b3e99dfb2292ee9de83ca1a29800dff900da19af/python/sglang/srt/managers/scheduler.py#L1556-L1568)在 release 时保存模型的 `named_buffers`、暂停受管理的显存，再尝试清理缓存；该调用路径不检查 `flush_cache()` 的返回值，不能把 release 返回当作已排空或已清理。Resume 恢复受管理的显存占用并写回缓冲区值；[同版测试](https://github.com/sgl-project/sglang/blob/b3e99dfb2292ee9de83ca1a29800dff900da19af/test/srt/test_release_memory_occupation.py#L62-L80)还显式重载同一模型的参数后才重新生成，不证明旧 KV 或在途请求可续跑。应用侧应先停接并确认在途消费结束，再分别验收显存占用、模型状态和新请求生成；不能确认时保留独立资源或显式重建引擎。
+
 批处理聚合多个请求时，缓存键必须和被缓存值的生产范围一致。分块 Prefill 逐请求切出媒体项，再为该切片计算 embedding。如果用整批媒体项摘要查找和写入，每次循环会用同一个键对应不同请求的结果。[SGLang 0.5.5.post1 的修正](https://github.com/sgl-project/sglang/pull/12984)改用本请求切片中按顺序排列的媒体项 hash，再组合并查找。该处差分确认了请求范围和顺序。如果系统要跨模型、预处理配置或表示版本共用这一缓存，还应把决定 embedding 的条件纳入兼容性检查。无法确认缓存值与计算输入一致时，按当前请求重算。<!-- source-family:SF-2025-SGLANG-0-5-5-POST -->
 
 ### 持久布局与恢复粒度
@@ -315,6 +317,8 @@ recipe keys + framework-owned keys + target-engine live schema
 
 <!-- source-family:SF-2026-UNIRL-SGLANG-SERVER-ARGS -->
 
+配置传到 engine 后，还要核对它实际选出的同步组。采样结果应在处理同一请求、持有同一逻辑 token 的 attention 副本组内同步，而不是默认整个模型 TP 组都在处理同一批请求。[SGLang 0.4.2 的 #3062 修复](https://github.com/sgl-project/sglang/pull/3062.diff)在启用 `enable_dp_attention` 时，把这条采样同步路径的组改为 attention TP 组；普通 TP 路径不因这处修复而改变。验收时应分别核对两种配置下的实际组成员和 token 对齐，不能只看 collective 是否成功，也不能从这处差分推断其他 DP attention 路径都已验证。
+
 ### 一个 Release 可能同时改变三种不同 Ownership
 
 Runtime release 的功能表不能直接变成一条演进线。以 SGLang v0.5.10 为版本化案例：piecewise CUDA Graph
@@ -388,6 +392,8 @@ SGLang 展示了 runtime 可以利用比“独立请求”更丰富的结构：t
 下一章将视角从单个 Serving engine 提升到分布式 inference runtime：多个 engine pools、KV transfer、routing 与 autoscaling 怎样形成系统级 control loop。
 
 ## Review notes
+
+- [2025-W03](../../papers/2025/weekly/2025-W03/README.md#6-复核)／[2025-W05](../../papers/2025/weekly/2025-W05/_sources/HANDOFF.md)：采用 `b3e99df` 的显存与缓冲区交接边界，以及 #3062 的 DP attention 采样同步组修正。主执行者已读回正文，两者仅据固定源码与测试定义，未运行测试，不把读回复核当整周验收。
 
 - `SF-2025-LLAMACPP-GPTOSS-RESPONSE-FORMAT` — [Daily 2025-08-24](../../papers/2025/08/24/README.md)，[#15494 合入](https://github.com/ggml-org/llama.cpp/commit/32732f2459a598606055f0403f0e4ec148d06d68) 与 [b6248](https://github.com/ggml-org/llama.cpp/releases/tag/b6248)。仅采用消息包络和 final schema 作用域分离；保 tools 组合未验及单例边界。未运行复现。
 

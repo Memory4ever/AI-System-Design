@@ -887,6 +887,8 @@ offload 或 recomputation 仍是合理分支；policy/model/workload revision �
 
 额外 probe 会增加计算和延迟，未来 query 也不可完全预知。校准失效或模态/任务漂移时，应扩大保留集或回退 full KV；有限模型实验不能提供通用稀疏比例。
 
+如果后续层还没生成视觉 KV，可以更早减少写入。[Trimmed Llama](https://arxiv.org/html/2504.00557v1#S3)完整执行首次视觉 cross-attention，沿当前语言序列汇总每个 head 对视觉条目的分数，再把各 head 的 top-k 取并集。这个集合裁的是后续跨模态层投影前的视觉特征，不是在所有层的 KV 已物化后再裁。各 head 选中的条目可能重叠，也可能不同，单头上限不是实际保留比例。首层全量读取、打分和索引仍要付费；应实测视觉特征保留量、后续驻留和任务质量，不能从 backbone 首 token 的局部计时推服务尾延迟或任意视频帧的适用性。关键细节丢失时回退完整视觉特征与 FullKV。
+
 流式音视频还有一层预算偏差：视觉 token 数量占优，不代表音频对后续问题较不重要。统一排名容易让数量多的模态挤掉另一侧；一种受限分支先分别维护 audio/visual KV，再用当前 chunk 的 Attention importance 与 hidden-state redundancy 提议淘汰，并在小规模视频校准集上冻结逐层、逐模态预算。Selector 拥有保留索引，预算策略拥有两侧容量；当前 chunk 的低扰动不证明未知未来 Query 无需被删信息。<!-- source-family:SF-2026-ARXIV-2606-07577 -->
 
 这种分权支付额外 hidden-state 驻留、相似度计算与校准成本；给音频更多容量也会挤压视觉，不能只有“多模态更均衡”的单向收益。[OmniMem v1 §3–5/7](https://arxiv.org/html/2606.07577v1)的比例消融呈现任务间取舍，Qwen2.5-Omni 的一个 Contextual 分项也低于 HERMES。预算微调另用训练数据与梯度截断，不能把联合收益全归于 training-free 淘汰；不存在稳定校准或任务需要精确回看时，统一保守预算、扩大 cache 与 FullKV 仍应保留。
@@ -916,10 +918,6 @@ Access plan 必须绑定 model、prompt / tokenization、KV layout、knowledge r
 
 索引也可以组织“哪些历史Key曾被相似query读取”，而不只压缩Key本身。先取prefix末端若干query作为centroid，按各自top-Key建立倒排集合；新query先找centroid、合并去重其候选，再用当前query精排到实际读取预算，随后以新映射按FIFO更新索引。[受限query-centroid分支](https://arxiv.org/html/2512.15550v1#S3)将大部分KV留在CPU，GPU保sink/recent窗口，分别计算两部分attention再合并；因此这是近似选区与分层执行，不是删除未选历史或恢复exact FullKV。相邻query相似不普遍保证top-k相同，候选漏召回也不能靠精排救回；centroid版本、head/位置映射、去重集合、两侧归一合并和更新完成要共同绑定。构建与FIFO更新、CPU精排/驻留、传输及merge均计费，更多候选会换取更多延迟；长输出漂移、漏读或净质量/费用不合时，扩大读取或回FullKV，不从更大可容纳batch批准同比吞吐和服务SLO。
 <!-- source-family:SF-2025-ARXIV-2512-15550 -->
-
-若逐 token 候选仍要从整个可见前缀选出，省下了 Attention，却未必省掉选择成本。另一条路线把历史分成可独立增量维护的时间桶，在每桶内将方向相近的 Key 放进限容量组，把整组打包成页；以多个组中心筛页，再将页内成员与滑窗、sink 及尚未入索引的可见尾部共同精排。这里近似的是候选搜索，最终预算内的位置仍须回到原始 KV；派生索引只读到已发布的桶边界，未完成索引不能让合法位置静默消失。
-
-这新增了两种不同的复用合同。[LRSA 的受限实现](https://arxiv.org/html/2611.27233v1#S5) 在原始 KV 前缀完全覆盖一桶、索引身份兼容且记录仍有效时，才取得桶引用与完成依赖，跳过构建；若必须重建，装配后比对键、scale 和位置映射，可以共享相等的成员页，却不能省掉本次构建。请求结束后选择释放索引，或让 prefix cache 继续持有并支付驻留成本。作者 H20/SGLang 的同 Top-K 对照仍依赖该索引与任务分布，不能把 Attention 局部收益当 FullKV 质量或生产 SLO。上下文短、复用低或索引挤压 KV 时，直接扫描或请求级索引仍有意义。<!-- source-family:SF-2026-ARXIV-2611-27233 -->
 
 当选择器自身扫描完整 head 的成本已经很高，可在校准集上衡量 RoPE 耦合维度对与完整 query–key 排名的一致性，保留低维频率子空间先提出 token 索引，再 gather 选中 row，以完整维度计算最终 attention。子空间分数只拥有 ranking proposal，不能替代 attention weights，也不能拆散 RoPE 维度对；跨层/head 可共用索引字典，但不意味着各项使用相同索引。纯计算变体仍驻留完整 KV，分层内存变体则在 GPU 保留 dominant Key 部分、在 CPU 保存其余 Key 与 Value，选择后才补给所需 row，两者不可用同一容量口径比较。Cache manager 还须验证 row/head、pair、校准配置与布局身份；校准、selector、gather/传输和误选都会付费。[受限频率选择对照](https://arxiv.org/html/2602.03152v1)不证明 exact attention 或完整质量等价，短序列、相关性漂移、误选或搬运成本过高时，应回退 dense FullKV。<!-- source-family:SF-2026-ARXIV-2602-03152 -->
 
@@ -1660,6 +1658,8 @@ Offload 只在 transfer cost 小于 recomputation 或 SLO 损失时有价值。�
 CPU与GPU共享统一主存时，搬到CPU并不扩展物理容量，冷层可以改用磁盘，但读取单位也必须服从存储的块I/O：保存完整KV于disk，仅把离线校准的跨head低秩K索引留在内存，用前层hidden近似后层query，按跨head分数选连续token组，再预取这些组的完整KV。[一条受限disk分支](https://arxiv.org/html/2511.11907v1#S3)因此区分“选谁”的压缩索引与attention实际消费的KV，不能把索引低rank当完整历史已经无损参与计算。尚未凑满组的新tail需另留rolling buffer，已取回的热点组则由reuse buffer和映射表重用；两者生命周期不同，尾部未见与重复磁盘读取是不同失败。组变大可改善I/O却损质量，低秩/近似query也会选错，完整副本存在不等当前稀疏attention与dense等价；模型/校准projection、组与位置、buffer/layout和取回完成状态须共同绑定。Orin上NVMe/eMMC的有限decode对照不授所有存储、TTFT或服务SLO，较大batch/理想内存baseline也不能替相同质量与总预算比较。离线SVD/选参、索引预测、双buffer、磁盘写读和质量回归均计费；选择支持、I/O摊销或质量不合时，保更多驻留/较小组、完整读取或原重算路径，不由低KV驻留和平均吞吐批准无损与净加速。
 <!-- source-family:SF-2025-ARXIV-2511-11907 -->
 
+也可以不常驻一份低秩索引，而在读前先花一点 I/O 探测。[IMPRESS](https://www.usenix.org/system/files/fast25-chen-weijian-impress.pdf#page=8)先读本层少数注意力头的 Key，用当前 query 比较它们选出的重要位置；一致性较高才共用一组位置，否则逐头确定读集。后者仍是选择性读取，不会恢复成完整 attention。探测选错要付质量成本，探测不成要付先读与后续逐头选择的费用。作者在 PIQA 固定保留比例的对照中，降低共享阈值少读了 Key，准确率却从 79.1% 降到 77.5%。即使 SSD 上还存有完整副本，也应另验本轮真的读到哪些位置，并把块读取、重排与实际等待同完整读取或重算的基线比较。<!-- source-family:SF-2025-USENIX-IMPRESS -->
+
 如果冷端不仅能存储，还能原地聚合，就可以只把加权结果送回 GPU，不必取回选中的 Value 行。[HCAttention v1 §3.2](https://arxiv.org/html/2507.19823v1#S3.SS2)在 GPU 用压缩 K 为全部候选打分并做近似 softmax，再按累计概率质量选出本步读集；CPU 收到位置和权重后，从实际驻留的完整 V 中按同一层、头和位置读取并加权求和，不对选中项重做 softmax。本步少读不等于永久删除或物理回收，也不保证精确注意力；新 V 写入可读后才能发布对应位置，旧行须等在途读取结束才可回收。总账仍含全候选评分与排序、双向传输及等待、冷端容量与随机读取；短上下文、读集过大或漏选重要位置时，保留本地 dense 或已验的分层读取，不以可容纳的长度证明质量或净加速。 <!-- source-family:SF-2025-ARXIV-2507-19823 -->
 
 如果完整历史已经留在 SSD，仍要决定让数据过总线，还是让计算靠近数据。如果改由 CPU 聚合，磁盘上的冷 KV 仍需先到主机；[INF² 的受限实现](https://arxiv.org/html/2502.09921v1#S4)把冷数据对应的注意力交给与 SSD 直连的 FPGA，主机侧主要发 Query、收聚合结果，不逐步拉回整段历史。新生成的 KV 先留在主机缓冲区，当轮就参与后续注意力；凑够一批再写回 SSD。这样可把写等待移出部分关键路径，但尚未落盘的尾段还须跨链路供设备读取，不能漏算或重复。需要验位置与可见性、尾缓冲容量、批写和读取争用；作者的长前缀批推理对照不保证短请求或全 GPU 路径也更快。设备不可得、尾段过大或请求优先低延迟时，原有主机聚合或全 GPU 仍是合理对照。<!-- source-family:SF-2025-ARXIV-2502-09921 -->
@@ -2388,6 +2388,10 @@ KV Cache 是 LLM Serving 的核心状态契约：它以显存换取历史 comput
 每个 active request 都拥有随进度演化的 state，runtime 必须管理 allocation、sharing、transfer、protection 和 release。下一章讨论 Continuous Batching：请求长度和结束时间不同，scheduler 怎样在每一轮重新组合这些携带状态的请求。
 
 ## Review notes
+
+- W14 Trimmed Llama：[v1 §3、§5 / 表 1–2](https://arxiv.org/html/2504.00557v1#S3)。只采用首层分头提名取并集及后层投影前裁特征；不等于淘汰全层 KV，不授固定保留率或 p95。未复现。
+
+- `SF-2025-USENIX-IMPRESS`：[W09](../../papers/2025/weekly/2025-W09/README.md#impress)；[FAST’25 §4.3、Fig. 11](https://www.usenix.org/system/files/fast25-chen-weijian-impress.pdf#page=8)支持探测头的读成本及逐头回退。仅采用固定保留比例的 PIQA 反侧，不外推数据集、实现与生产 SLO；未复现。
 
 - `SF-2025-ARXIV-2508-15212` — Daily 2025-08-23（窗 08-22 BJT），[正文](#spark-key-channel-reconstruction)；[SparK v1 §§4.2–4.3](https://arxiv.org/html/2508.15212v1#S4.SS2)、[表 2](https://arxiv.org/html/2508.15212v1#S4.T2)、[附录 E](https://arxiv.org/html/2508.15212v1#A5)。只采同一 token 位置上的直接窄点积与统计补值之别，保同 token 预算非等字节及 TTFT/短输入反侧。未核实现或复现。[独立 PRE](../../papers/2025/08/_sources/daily-20250823/INDEPENDENT_BOOKS_PRE_20261123.md)及[非作者实际 POST](../../papers/2025/08/_sources/daily-20250823/INDEPENDENT_EVIDENCE_POST_20261123.md)通过，非日级验收。
 

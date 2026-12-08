@@ -512,6 +512,8 @@ Resource manager 拥有容量、配额和运行资源状态，Workflow 仍拥有
 
 外部调用的配额等待还应与worker执行容量分开：仅限制worker并发，既不能联合约束请求数与token预算，也可能让退避任务占满slot。可在provider调用前对同一资源scope的多种额度作原子准入；不足时返回重试等待量，让workflow把timer持久化并释放worker，唤醒后重新竞争同一共享bucket，而不是持slot睡眠。执行后按实际usage调整预记账，但未知输出成本下，已扣估计量不等真实用量受限；上界预留更保守，也会占用可用容量。[受限Backpressure原型](https://arxiv.org/html/2611.02926v1)将这一接口实现于共享Valkey与durable workflow，仍依赖已知且scope一致、没有绕行消费者的配额模型；其状态服务故障会fail-open直通上游，届时不能继续承诺限额或公平。原子状态访问、热点扫描、durable history与timer、usage回执和失败重试都付费；较少429也可伴吞吐下降或低优先级等待增长，不能由mock负载签发真实provider配额安全与端到端SLO。<!-- source-family:SF-2026-ARXIV-2611-02926 -->
 
+等待另一个任务时，还要问它是否得先取得**同一种**执行名额。若两个父任务各占一个名额再等各自的前台子任务，同池两个名额都用完时，子任务无法运行，父任务也无法退出。[Qwen Code 的可选限制](https://github.com/QwenLM/qwen-code/pull/19289)保留父任务的等待状态，却把这段实际等待排除在活跃名额之外，让子任务可准入；另一方面，[已恢复但尚未被驱动的 Turn](https://github.com/QwenLM/qwen-code/pull/19313)仍可能占容量，必须能显式处置。若系统要保证严格同时执行上限，还得设计并验证父任务恢复时如何重获名额。这不是该实现承诺的新租约，更不证明释放 CPU、内存或所有工具配额。<!-- source-family:SF-2026-QWEN-CODE-19289 -->
+
 资源策略还可以先在同一修复轨迹上支付短probe，再冻结一组联合预算：用有gold/test支持的初始尝试估计任务状态，按固定阈值一起选择证据输入、JSON操作上限与便宜precheck或完整verification，而不是让三项各自独立放宽。这份probe产生后续控制提案，不拥有任务真值，操作格式正确也不等修复正确。[EcoScratch的受限对照](https://arxiv.org/html/2603.29624v1)支持此联合接口，单trajectory/缺重复CI、provider漂移和严格验证的质量/费用差额仍须保留；host-only能耗与fallback估计也不包含remote推理。Gold/probe、证据制备、模型、所有precheck/full check和恢复均计费，固定/text-only仍是便宜分支。Probe不完备、阈值漂移或验证不可靠时，回退固定预算、原证据与完整独立验收，不让估计较省或syntactic patch自签成功。<!-- source-family:SF-2026-ARXIV-2603-29624 -->
 
 ### Logical Plan 与 Physical Schedule 必须分别验收

@@ -2233,6 +2233,8 @@ Loss spike 或 NaN 可能来自：
 
 训练平台的价值，是把模型信号、数据身份与系统信号放在同一条 timeline 上。
 
+这条时间线也要区分**压力下的稳定性**与**正常日程下的收敛**。[OLMo 2 v1 §3.2、Fig. 4](https://arxiv.org/html/2501.00656v1#S3.SS2)主要通过缩短 warmup 让异常较早出现；更换初始化后，受测的梯度范数尖峰分数从 0.40 降到 0.03，但作者同时报告收敛略慢。峰值减少不等于在相同预算下更快达到目标损失，后者应按计划使用的训练日程另验。若同时改动多个环节，还应保留基线、单项和联合对照：[§3.3.2、Fig. 7](https://arxiv.org/html/2501.00656v1#S3.SS3)在 Attention 和 MLP 分支写回 residual stream 前做归一化，并对 Q/K 做 RMSNorm；两个改动单用都没有取得理想效果，联合时尖峰分数才在该对照中从 0.108 降到 0.069。两组数来自不同实验，不能合算收益，也不能把尖峰分数当通用停训阈值。<!-- source-family:SF-2025-ARXIV-2501-00656 -->
+
 ### Activation Pattern 可以预警训练状态，但不能单独控制 Optimizer
 
 loss 与 accuracy 从训练外部观察结果，常在层内结构已经恶化后才出现明显信号。逐层 activation statistic 可以作为 label-free early sensor，提前提出 schedule、regularization 或暂停建议；optimizer controller 与 held-out evidence 仍拥有 commit authority。它用统计与校准开销换更早可见性，也可能把坏的稳定点误判为健康，架构变化还会使阈值失效。因此应先 shadow 运行，并与 loss、gradient、checkpoint recovery 和外部任务联合判断。exact-v1 只支持“activation 可补充训练状态”，不支持一个通用阈值、自动调参最优或单指标 early stopping。

@@ -89,6 +89,8 @@ raw signal -> modality encoder -> projected features -> language backbone
 
 连接器只能传递 producer 已留下的信息，因此要先问 encoder 在训练时被要求保留什么。重构目标要求 decoder 从表示恢复输入信号；采用遮挡训练时，再由可见部分的表示预测被遮挡部分，不能把这种训练方式当作重构的唯一含义。对齐目标要求表示接近配对文字或 teacher（提供训练目标的模型）的输出；若采用对比目标，则还通过非配对样本约束表示不能全部挤到同一点。这些目标不必保留相同差别。冻结 teacher 只是固定目标生成函数，不会使它的错误或预训练来源消失。下文的 probe 指另训一个受限读出器检查某项信息能否被取出；它的成功与实际语言消费者会不会使用该信息，仍要分开测量。
 
+比较视觉自监督与图文监督时，先固定图像来源，再问目标差异能否在同一种读出中看见。[Web-DINO 的对照](https://arxiv.org/html/2504.01017v1#S3.SS1)让两种方法使用同一 MC-2B 的 20 亿张图像、对应的 ViT 规模和 224 像素输入，再接相同的视觉问答适配流程。Web-DINO 在侧重视觉感知的问答中有优势，但 OCR 与图表问答仍可能落后于 CLIP，不能用一个均分选定所有任务的 encoder。纯视觉预训练没有语言标签，不等于图像里没有文字，也不等于下游读出不使用语言。两种预训练各有自己的配方，相同图像来源不是相同 FLOPs；换数据或读出后，仍须重验各项能力。
+
 感知encoder的预训练目标也可分阶段承担不同责任：先用冻结语义teacher对齐可见区域，同时由有条件像素decoder预测被遮patch的噪声，再以第一阶段初始化的冻结target监督更大遮挡下的latent预测。[InternVideo-Next的受限分支](https://arxiv.org/html/2512.01342v1#S3)把encoder、predictor和decoder分开，却不由decoder表达力或固定target证明表征无捷径、拥有真实因果和World Model dynamics；逐patch分布也不是联合完整图像保证。所谓video-only仍可依赖图文/文本预训资产，训练随机noise step不等每batch完整采样。Teacher/target checkpoint、mask来源、两阶段目标与下游probe/connector须分别绑定，标签action recall、首帧框tracking和另训跨模态检索不能互代能力。全部先验/teacher、两阶段及probe/适配和独立空间/时间/语言回归均计费；target、消费支持或净质量失配时，保原encoder、较窄单阶段/已验目标与任务监督，不由冻结、平均分或重构图批准无损、交互世界知识和全域最低费。<!-- source-family:SF-2025-ARXIV-2512-01342 -->
 
 像素重建也可作为encoder预训的有竞争力分支，但须同时看decoder容量、mask尺度和训练人口：较深decoder、块状遮挡与多CLS改变重建分工，按loss和颜色熵再筛数据又改变被学分布。[Pixio的受限对照](https://arxiv.org/html/2512.15715v1)不证明pixel目标天然最无偏，也不从更大decoder推导encoder内部唯一分工；过大decoder或mask仍可退。应共同保存原预训/筛选模型、输入人口、decoder/mask及teacher-student蒸馏资产，再验各consumer；与不同数据、规模和蒸馏史的模型排名不隔离pixel目标因果。未闭loss归一不补精确采样概率，深度、分割及控制切片也非全胜。全部原始预训、全库筛选、大teacher/蒸馏和下游head选择/独立回归均付费；数据、目标或净质量不合时保原encoder、可信单阶段监督与专用读出，不由少人工或均分批准无偏表示、真实几何和行动安全。
@@ -327,6 +329,8 @@ encoder、projector 与独立 image decoder 分阶段训练时，modality bounda
 
 这不使新坐标严格可逆、独立或语义唯一，[受限音频实验](https://arxiv.org/html/2507.07867v1#S3)中原音质及部分下游指标仍退步。19.1M新模块的短训练也不含每variant另训diffusion的全部费用。原codec、re-encoder、通道顺序与consumer须共同绑定，全部适配/生成训练和音质回归均付费；重构或下游失配时保原latent与较弱辅助目标，不由decorrelation或有序前缀批准任意无损截断。 <!-- source-family:SF-2025-ARXIV-2507-07867 -->
 
+如果消费者希望旋转或缩放直接作用在 latent 上，重构合格仍不足：先变换图像再编码，不一定等于先编码再变换 latent 网格。直接拉近这两份编码，又可能让几乎不随输入变化的表示也取得小误差。[EQ-VAE 的受限方案](https://arxiv.org/html/2502.09509v1#S3)让变换后的 latent 经 decoder 重建同样变换后的图像，使训练仍须保住内容，但只隐式鼓励等变。应绑定变换、网格插值、codec 及下游生成器，分验普通重构、变换重构和生成质量。结果不保证任意变换精确可交换，也不免训练、插值或适配成本；原重构或下游质量退步时保留原 codec 或较弱约束。<!-- source-family:SF-2025-ARXIV-2502-09509 -->
+
 连续检索表示也可由同一多模态序列读取，而不先把全图、区域和文字各自压成向量再拼接：将image、text、规范化box和文字形式坐标交错输入VLM，加task instruction后取末token embedding，用成对候选的对比目标适配。[受限交错检索分支](https://arxiv.org/html/2512.11490v1#S3)让区域或位置条件在编码时被消费，却不让bbox成为新增像素、latlon文字成为连续地理度量，也不保证每种字段都被正确使用。字段来源/单位、图像预处理、序列位置、task、encoder/adapter与候选库应共同绑定。<!-- source-family:SF-2025-ARXIV-2512-11490 -->
 
 统一ranking还会改变原任务：固定答案池的VQA不等自由回答，给定region候选的RefExp不等开放定位，候选坐标检索也不等真实导航。原有限21任务含域内训练支持、预先merge与新LoRA及多项专用模型胜出的切片，不能由平均rank归因early fusion普遍优越；tokenizer/checkpoint叙述未齐亦不补执行schema。全部标注/候选制备、预训与适配、编码/索引和独立域外/区域回归都付费；字段、候选覆盖或总质量预算不合时，保专用encoder、显式区域读口和原任务输出，不由单embedding批准全模态充分、真实空间理解与净低时延。
@@ -523,6 +527,8 @@ VQ索引的码费还可以由当前内容的sideinformation预测，而不只用
 离散表也可以只产生训练目标，而不作为部署codec：teacher读取完整点云、student只读masked patches，在线聚类以count/sum的EMA维护centroids，再让两端对同一表产生soft assignment，用masked KL训练student；低频codes按最近teacher features维护。[PointGAC的受限分支](https://arxiv.org/html/2507.04801v1)把目标分布生产与重建解码分开，code身份是移动的表示簇，不是GT语义类或原点云可逆索引。应共同保存teacher/表版本、温度与mask、计数/维护时钟和student消费者；几何分段及OT patch的总质量/空segment未闭时不补精确均分recipe，更多codes也不授永不塌缩。单加online codebook的局部对照低于原baseline，maintenance与几何patch共同改变目标支持，不能把整套收益独归动态表。几何预处理、OT、完整teacher/8192表搜索与维护、decoder及有标签下游训练/voting回归全费；目标漂移、数值支持或净质量失配时保连续teacher targets、固定已验表/原patch与独立下游验收，不由高usage批准通用几何语义和免费表示。
 
 <!-- source-family:SF-2025-ARXIV-2507-04801 -->
+
+共用簇的含义，也不要求 teacher 和 student 用同一个头产生读数。teacher 读取完整图像的 patch，student 的预测头读取被遮盖位置的 query；直接把后者头的 EMA 作用到 teacher patch，仍会面对不同的输入分布。[CAPI 的受限 MIM 对照](https://arxiv.org/html/2502.08769v1#S3)在 teacher 特征上单独训练在线聚类，产出同一簇空间中的软目标，student 再学预测这些标签。应分别验目标分布、冻结特征的下游读出和额外前向及聚类成本；所测的差额不证明所有 EMA teacher 都不稳定，若独立聚类没有净收益，原共享头或直接连续目标仍是合理对照。<!-- source-family:SF-2025-ARXIV-2502-08769 -->
 
 #### 量化之前的条件计算
 
@@ -5247,6 +5253,8 @@ Part II 给出通用 Transformer 组件；本章定义各模态的表示保留�
 如果把多模态简化为“更多输入类型”，系统会在数据、缓存、计费和验证阶段重新付出隐藏成本。真正统一的不是所有信号的物理性质，而是它们进入模型前后都有清楚的身份、损失边界和可验证接口。
 
 ## Review notes
+
+- W14 Web-DINO：[v1 §2.3、§3.1 / 图 3](https://arxiv.org/html/2504.01017v1#S3.SS1)。只采用同图像来源、对应规模与固定读出的有限对照；保 Vision-Centric 与 OCR/Chart 差异，不授等 FLOPs 或普遍替代。未复现。
 
 - [UniTok v1](https://arxiv.org/html/2502.20321v1) §3、§4 Tables 1、5–7，只采用先消融量化瓶颈、再判断目标取舍的方法；保初始化与重建/理解评测口径差异，不证明训练目标无冲突。见 [2025-03-01 Daily](../../papers/2025/03/01/README.md)，未复现。
 

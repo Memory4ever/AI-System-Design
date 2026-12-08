@@ -143,6 +143,8 @@ Schedule选择还要联合片上驻留与带宽：复用较少region可以减少
 
 若一个已给定的稀疏 Attention mask 在每一行都有规律，编译器不必逐个保存非零项的列坐标。以列号 `0, 2, 4, 6` 为例，映射 `c/2` 把它们排成压紧后的 `0, 1, 2, 3`；换成 `0, 2, 4, 5` 就不能用同一条仿射关系。[SPLAT 的 ACSR 格式](https://arxiv.org/html/2407.16847v1#S5)先逐行验这项条件，通过才以缩放、平移与非零数复原地址，将列索引元数据从 `O(nnz)` 降为 `O(rows)`，不把实际非零值、Q/K/V 或 KV Cache 一并压小。随后才为同一 mask 选择采样点积的 tiling、稀疏乘法的遍历范围与数据布局；布局转换、mask 分析、JIT 和浮点回归都要计入成本。作者的 [A100 对照](https://arxiv.org/html/2407.16847v1#S10)只覆盖选定的模式和形状，较高密度下，缩短遍历范围所需的整数寻址本身也可能拖慢。行不规则时，保能表达原 mask 的 CSR、已验块稀疏或带同一 mask 的 dense 路径；即使格式合法，仍须按真实负载决定是否值得换核。<!-- source-family:SF-2024-ARXIV-2407-16847 -->
 
+索引怎样编码之外，还要分清哪些连接允许参与计算，以及参与后的分数怎样改写。[PyTorch v2.5.0 的 FlexAttention 原型](https://github.com/pytorch/pytorch/blob/v2.5.0/torch/nn/attention/flex_attention.py#L785-L813)让 `create_block_mask(mask_mod)` 从布尔连接规则生成块掩码，而 [attention 调用](https://github.com/pytorch/pytorch/blob/v2.5.0/torch/nn/attention/flex_attention.py#L1014-L1048)分别传入 `score_mod` 和块掩码。全遮蔽的块才有跳过的资格；只在分数函数里返回负无穷，不表示执行器已经免读该块，部分遮蔽的块仍须保留逐位置规则。把块构造与动态重建的代价单独记账，再核读集、分数语义和实际访存；若编译路径不能保持这些条件，就用保留同样掩码与分数变换的已验路径。<!-- source-family:SF-2024-PYTORCH-2-5-FLEXATTENTION -->
+
 稀疏算子的计算语义也可以先写成带间接索引的稠密收缩，而不为每种稀疏操作重新手写kernel：稀疏metadata给出从逻辑坐标到payload位置的映射，gather取得参与的值，einsum表达归约，scatter把贡献交还输出。[一条受限编译分支](https://arxiv.org/html/2510.17505v1#S3)据此复用已有dense优化与自动微分，同时以索引、符号化broadcast和lazy物化避免把所有逻辑零值展开；它并没有把任意格式变成相同地址合同，示范GroupCOO及支持的算子仍限定可表达域。重复索引的累积、scatter冲突、输出归约和梯度消费必须按真实语义验收，较少手写代码不证明任意稀疏算子正确。格式转换、metadata、编译、数据搬运与实际kernel都计费，首次编译远长于单次执行时还要检查能否摊销；局部RTX3090算子结果不等完整模型或服务SLO。格式、数值、AD或净费用失配时，保留成熟稀疏库、专用kernel与原dense路径，不由统一表达签发所有shape的速度或无额外成本。
 
 <!-- source-family:SF-2025-ARXIV-2510-17505 -->
@@ -212,6 +214,8 @@ Transformer产物还须另保跨调用KV与position/reset合同：activation可�
 含fallback的端侧图还可先缩小委派region，把控制流保为顺序单位，再按依赖分层，将可并行分支交给各自arena；每个arena内按liveness复用空间，跨分支仅在不并发的层级交接。[受限分支运行时](https://arxiv.org/html/2512.11532v1#S3)用估计峰值和当前可用内存贪心选择并发，其余继续顺序；branch-local resize缩小动态shape的影响域，却不证明未知最大shape、外部alias和其他进程占用都被完整控制。依赖、委派/backend、shape范围、buffer lifetime与并发集合须进入同一计划。<!-- source-family:SF-2025-ARXIV-2512-11532 -->
 
 分支arena和并发增加同时驻留，也可能让短文本更慢或能耗更高；空闲内存余量不是OOM证书，保原图/权重也不自动保证跨backend数值相同。Offload必须共同结算launch、加速计算和双向transfer，不能从正文/附录不一致的简化阈值补通用recipe。原三Android设备/五模型和有限计时只支持受测依赖/容量取舍，不把min/max当P95，也不把不同arena/runtime口径合成普遍memory下降。分析/partition、全部arena/线程、搬运同步和数值/能耗回归均付费；容量、依赖或净质量费用失配时，保较大静态region、顺序fallback与成熟planner，不由更多并行批准无race、低能耗及服务SLO。
+
+编译产物能否装载，还取决于它依赖的二进制接口。[PyTorch 2.6 的 AOTInductor ABI-compatible mode（Beta）](https://pytorch.org/blog/pytorch2-6/#beta-aotinductor-abi-compatible-mode-code-generation)让生成的 `model.so` 经小型 C shim 调用 LibTorch，而不直接依赖其 C++ 对象布局。该 [C 接口](https://github.com/pytorch/pytorch/blob/v2.6.0/torch/csrc/inductor/aoti_torch/c/shim.h)使用不透明句柄和调用方显式检查的错误码，不向调用方抛异常；签名有变化时新增版本化入口并保留旧符号的签名。这缩小了需要维持兼容的运行库接口，不保证换 GPU 架构、CUDA 版本或自定义算子后同一产物仍可用。交付时仍须绑定目标环境并回归装载与输出；不兼容时保留匹配的运行库，或为新目标重编译。
 
 ### 静态图可以固定接口，而不必固定每个 Adapter 值
 
@@ -3142,6 +3146,8 @@ Diffusion workload 进一步暴露跨 step 的 tensor lifetime。template-static
 逐算子选择局部最快 layout，在单 operator 或转换很少时简单有效；dataflow graph 中相邻算子偏好的 layout 不同时，局部最优会累积 conversion cost。Build owner 应把 operator execution、tensor layout 与 conversion edge 组成全局 plan，并把 solver optimality 与 cost-model accuracy 分开验收：求解器已优化声明目标却在线上落后，说明估价或 workload identity 错了，不能继续调搜索器掩盖。全局求解用编译时间、profile revision 与动态 shape 适配换取更少转换；图很小或 workload 漂移快时，局部 heuristic 仍合理。`arXiv:2608.21555v1` 只支持其困难性结果、bounded-treewidth exact algorithm、MaxSAT 近似与作者生产编译器 workload，不证明任意后端都获益。
 <!-- source-family:SF-2026-ARXIV-2608-21555 -->
 
+布局计划先要保住写入的身份，才有资格比较转换成本。为满足 stride 约束而复制只读输入，通常只改变成本；如果算子会改写输入，调用方却仍持有原引用，把写入留在临时副本上就会改变结果。[PyTorch v2.4.1 的 Inductor 修正](https://github.com/pytorch/pytorch/pull/133452)只在特定自定义算子固定 stride 的降低路径中，按 schema 跳过该约束对可写参数的重排。这不证明任意别名都能保住，也不允许忽略后端的布局要求。验收要看原引用及其别名实际观察到什么；若做不到，保留已验布局计划，或显式交还更新后的状态，而不要静默写到副本。<!-- source-family:SF-2024-PYTORCH-133452 -->
+
 同一权重在两个使用阶段也不必采用同一布局。[Elk 的受限芯片模型](https://arxiv.org/html/2507.11506v1#S4.SS3)先以少副本的布局将待用数据预取到分布式 SRAM，执行前再经核间互连分发到本地计算布局，避免提前长期占用全部副本空间。计划要核预取和当前算子的存活区间、消费前的分发完成及共享链路争用；延迟预取虽节省驻留，却可能让算子等待。默认预取时直接布成计算布局仍是可比基线。IPU-POD4 没有 HBM，片外 HBM 时序由台架模拟；该结果支持拆分布局与计算预算的做法，不给其他芯片签发实机加速。<!-- source-family:SF-2025-ARXIV-2507-11506 -->
 
 
@@ -3378,6 +3384,8 @@ serving throughput；只有 artifact 进入真实 graph、memory plan、batching
 ## 验证执行计划：数值、接口与状态分别负责
 
 搜索产生的是待接纳的程序，不是已经批准的优化。数值比较回答输出是否满足给定参考；接口检查回答真实 shape、stride、别名和 buffer 能否安全进入 kernel；状态与并发检查回答后续调用及硬件交错是否仍遵守同一合同。它们可以互补，不能互相替代。
+
+用户自定义 kernel 被捕获进图，不等于编译器已经知道它会改写哪些输入。[PyTorch v2.3.0 的 Triton 包装器](https://github.com/pytorch/pytorch/blob/v2.3.0/torch/_higher_order_ops/triton_kernel_wrap.py#L719-L767)先分析写入的张量参数；分析失败时，把所有 Tensor 输入都视为可能被改写。对应 functional 路径在调用原 kernel 前对这些参数做保 stride 克隆，再返回改写后的值。这把未知写入的代价留在复制和临时内存里；只有确认后端确实消去这些复制，才能从预算中扣除。验收仍要对照原调用的输入写入和别名行为，尤其是互为视图的实参；捕获成功既不证明别名正确，也不证明零拷贝。<!-- source-family:SF-2024-PYTORCH-2-3-TRITON-MUTATION -->
 
 ### 先声明数值参考、合法输出与可重放要求
 
@@ -3992,6 +4000,14 @@ Quantization 只有与明确的 graph mapping、可用 kernels 和目标硬件�
 下一章转向 vLLM，观察另一个历史起点：如果首先把 KV allocation 与 scheduler 视为核心，完整 Serving engine 会怎样组织。
 
 ## Review notes
+
+- `SF-2024-PYTORCH-2-5-FLEXATTENTION` — [W42 确版证据](../../papers/2024/weekly/2024-W42/_sources/EVIDENCE.md#窗内对象及限定)、[块掩码构造](https://github.com/pytorch/pytorch/blob/v2.5.0/torch/nn/attention/flex_attention.py#L785-L813)及[两类 HOP 入参](https://github.com/pytorch/pytorch/blob/v2.5.0/torch/nn/attention/flex_attention.py#L1014-L1048)。只采用 2.5.0 原型的块跳过资格与逐分数改写分责，不推任意后端支持、实际省下的访存量或性能，未执行测试。
+
+- `SF-2024-PYTORCH-133452` — [W36 确版证据](../../papers/2024/weekly/2024-W36/_sources/EVIDENCE.md#核心候选反侧)、[#133452 补丁与 CPU 回归](https://github.com/pytorch/pytorch/pull/133452.diff)。限特定 Inductor fixed-stride 自定义算子 lowering 对 schema 可写参数跳过该布局约束；不推广为通用 alias 保证或后端可放弃布局合同，未运行历史测试。
+
+- [2025-W05](../../papers/2025/weekly/2025-W05/_sources/HANDOFF.md)：只采用 PyTorch 2.6 Beta 及同版 `shim.h` 支持的 AOT C ABI 边界，不作 TensorRT-LLM 实现或跨目标兼容声明。主执行者已核写前与实际正文；未运行装载测试。
+
+- `SF-2024-PYTORCH-2-3-TRITON-MUTATION` — [v2.3.0 官方发行](https://github.com/pytorch/pytorch/releases/tag/v2.3.0)、[TTIR 写入分析失败退路](https://github.com/pytorch/pytorch/blob/v2.3.0/torch/_higher_order_ops/triton_kernel_wrap.py#L579-L638)、[functionalization 与 CompositeExplicitAutograd](https://github.com/pytorch/pytorch/blob/v2.3.0/torch/_higher_order_ops/triton_kernel_wrap.py#L719-L767)。只采可能写入的参数集合及隔离成本；不采所有别名／后端正确、零复制、无 graph break 或加速保证。未运行历史测试。
 
 - `SF-2025-ARXIV-2501-13484` — [Daily 2025-01-25](../../papers/2025/01/25/README.md)，[精确 v1](https://arxiv.org/html/2501.13484v1#S4) §4.1、附录 A.3 与 §5 表 1–2。采用校准协方差对角化与 scan 内误差诊断的分工；不把视觉/语言分数外推为低位无损或生产加速，未复现。
 
