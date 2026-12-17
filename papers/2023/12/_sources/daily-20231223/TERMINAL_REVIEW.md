@@ -1,0 +1,7 @@
+# 2023-12-23 整日独立复核
+
+复核者：Bernoulli，非日报作者。窗口为北京时间 12-22，UTC `[2023-12-21 16:00, 2023-12-22 16:00)`。
+
+- **来源实取。** 独立重放 [15:47:34Z arXiv 原榜](https://web.archive.org/web/20231222154734id_/https://arxiv.org/list/cs/new) 得 HTTP 200，SHA-256 `49b300f46bec3a5e6b6b57db453478a99db090823aad956869c3899c2ce48b32`，与所存载荷一致。复算所存早、晚实榜的有序 `(序号, ID)` 清单一致，都是 Fri 22 的 293 New、48 Cross、213 Replace。独立早侧远端 retry 超时，未把超时当阴性；核的是已存早榜与本次实取晚榜。867 DOI 登记仅是辅助发现集；同时核主题同义词与榜段边界，不命名为 554/867 篇全文覆盖。独立重放 [17:30:22Z OpenAI Research](https://web.archive.org/web/20231221173022id_/https://openai.com/research) 得 HTTP 200，50,433 字节 gzip，解压 334,384 字节、SHA-256 `ba02e03f361efe3a9f7ab0886ecd4c2db5e1f034f2600b4bdaaad4ce69a4e4b5`；真实 `Research index`，存在 Weak-to-Strong 旧链接。只界定可枚举目录，窗口右侧快照不作为日内快照。
+- **抽样与边界。** 直接从晚榜核七个普通排除锚点和当期题摘：#5/#215 为受限交通模拟/工业编程，#124 为专用定位域迁移，#11 为所测视觉网络训练切片，#212 为推荐摘要概念；Cross #294 是旧 ASR 方法，#338 是零售模拟。另核五个具名 Replace 榜位并比较[版本记录](SCREENING.md#五条具名替换的确版核对)和最终处置：#399/#492/#539/#543 不把说明或非实质差重计，#532 有[独立确版](REVISION_REVIEW_CSD.md)，只入递归接口/本轮 token 长度修订，不以 SWI 认证实测延迟或 exact。沿用已独核的 TinySAM/Fairy 早稿与 #637 兼容差额；定点看 AppAgent 及 VideoPoet 的早正文与范围理由、Google 年度汇编的边界，未把窄取与抽样写成全部 Replace 或全部机构历史归档。受阻机构只在同期具名原件或可枚举目录恢复，混元未访问。
+- **落稿与 Books。** §3/4 有 25 个不重的同名同链接家族（23 个 v1 事件、1 个工程变更、1 个修订），均记本窗。逐条对照[七项独立回执](CALIBRATION_SEVEN_VISION_SPEECH.md)，不重读七篇：LLM-ST 时间与翻译的三把尺、DreamTuner 的双反侧、AYG 的运动前景和单独加训、Paint3D 只收 T1、LiDAR-LLM 的 T2 缺同量尺基线、HD-Painter 的同窗合并及 T2 反向、NPCD 的早占位和非同条件 FID 都保留。沿用此前独立候选证据，核 Typhoon 不采倍率、#637 不写 deadline 修复。Books 决定为五项已有覆盖、二十项仅报告，所指 Ch81/66/23/24 保各自验收约束，本日无 Books 修改、无实际写后待办。

@@ -587,6 +587,8 @@ Qwen3.5-9B、MVTL 与三项 video-QA full-system evaluation；baseline 的 prepr
 
 [Intern-Decision 的有限对照](https://arxiv.org/html/2610.22131v1)支持这种 typed-decision 读出分工，不认证开放 schema、一般 GUI 行动或纯接口带来的全部准确率收益；其固定短输入、单卡延迟也不包含 planner、network、browser 或饱和并发。候选映射、decision 训练、全部输入 prefill、校准和独立一致性检查都付费；字段强依赖、候选不可枚举或跨字段约束未通过时，保留原 typed generation 与逐步反馈。serializer 只负责记录，不接管 executor 的权限和 effect gate。
 
+**按实际请求形态校准阈值。** 单独判一道题和把它与其他题打包，不应默认沿用同一阈值。[Decision 2 的迁移说明](https://aistudio.google.com/docs/decisions-api#calibration-migration)指出，即使问题间不交叉注意，增减同批问题仍可带来分数偏移；升级还可能改变置信度所表达的量。先按实际部署的题型、打包方式和置信度定义复测，重点看阈值两侧和 abstain 是否翻转。校准不明时，保留已验配置或明确拒绝给分；通过阈值仍不等于授权工具执行。<!-- source-family:SF-2026-GOOGLE-DECISION-2 -->
+
 将重复工具决策压成一次typed读出时，还要问收益来自接口、训练，还是候选先验。[一项同next-hop的受限消融](https://arxiv.org/html/2610.25985v1)固定probe与训练，只把全目录换成node-conditioned选项便回收大部分收益；使用相同node信息而不遍历图与图声明候选近似持平，因此不能由动作图存在宣称学会了规划。经微调的较大模型也接近typed encoder，较强准确率不是接口自身证明，轻量读出在所测batch1模型读出上主要保计算成本优势。选项包含日志动作、top1跟随日志与真实任务完成须分验；原记录缺少tool-result正文，teacher-forced agreement不能评价新动作后果，按不同state key得到的modal agreement也不是同分母的绝对信息上界。应保存状态rendering、候选构造、训练和校准身份，计入语义编目、全部输入、lookup与升级后的模型/工具费用；状态别名、未知动作或置信门失准时保留更完整计划与observation、原工具Agent或独立执行验证，不从毫秒级读出或小段高置信命中批准整体替代。<!-- source-family:SF-2026-ARXIV-2610-25985 -->
 
 有限选择也可以发生在host已经决定当前leaf任务之后，而不接管整份计划。[LeafSkill的受限分支](https://arxiv.org/html/2610.32412v1)先检索task–action templates，再枚举当前接口的admissible action strings，按typed对象与任务中的具体身份绑定；小selector读取当前leaf、局部观察、合法动作及这一request的候选描述，选择打乱的局部ID或abstain，resolve后再检查合法集合。不允许自由生成命令，空集合、旧映射或未知ID则把同一未改node交回host；分解、恢复与完成仍由host拥有。有限合法性不证明动作符合意图、环境真实或用户授权，检查与effect之间也仍须原executor管理。Selector不看全祖先计划，兼容增库只免固定skill标签重训，不会自动添加新grammar、binder或action语义。绕过部分binding的all-negative OOD对照只有很低fallback，说明不能让学到的abstain代确定性资格；更大library虽在共同成功子集节省更多host tokens，整体成功却可下降，不把不显著当等价。九个交叉run配对复用三次重复，不是九份独立任务；双成功host费还须与全任务成功、失败和小selector开销分报，异tokenizer不能相加作净价。全部来源轨迹、抽取/索引、selector训练、绑定/选择、hostfallback与升级回归均计费。合法集、对象身份或意图支持不足时，保原host和重新观察/澄清，不以更少大模型调用或候选命中批准计划完成与副作用。
@@ -1166,6 +1168,8 @@ schema/version 与权限检查通过后，结果才能注入模型状态。它�
 在调用已经获准的前提下，仍要决定它完成时**谁可以往生成中的上下文写结果**。[AsyncLM](https://arxiv.org/html/2412.07017v1#S5)让执行器提交带调用 ID 的完成事件，生成约束禁止模型自己产生同类事件；运行时把结果放入队列，等模型离开参数块等不可打断区间，再追加到上下文，由下一解码步消费。这样模型可以在等待时生成其他独立内容；所有后续工作都依赖未返回的结果时，就暂停而不是假装已完成，KV 是否继续驻留另按等待与恢复成本决定。
 
 这改变的是交付工具观察的时机，不是调用权限、外部写入提交或用户已经看到的 token。API 若不能在连续解码中追加可信结果，可以重开会话模拟，但会重新付首 token 等待，不能假定旧 KV 自动接续。原对照中异步也会降低部分模型的调用正确率；应分别核事件身份、参数边界、结果到达与真正消费的时延，以及被浪费的工作。调用依赖密集、接口不支持或质量退步时，保留串行观察再生成。<!-- source-family:SF-2024-ARXIV-2412-07017 -->
+
+不支持向同一次解码追加事件，也不必把慢工具变成串行阻塞。应用可以先答复“该调用仍在运行”，让模型继续独立工作，再在后续请求里用原调用 ID 交付进度或终态；若已无独立工作，模型只能请求等待，而不是把 pending 当空结果。[Claude Messages 的异步工具接口](https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools)体现了这种跨请求分支：API 不代替应用持有真实任务、超时或清理状态；由托管服务持有工具循环是另一种部署分工。额外 API 往返有成本，收到终态消息也不证明外部效果已提交或支持幂等。没有可靠的调用对应关系、终态对账或实际并发收益时，仍可用一次调用结束后再生成。<!-- source-family:SF-2026-ANTHROPIC-ASYNC-TOOLS -->
 
 可撤销的状态变化不等于可撤回的观察：投机搜索即使最终弃用，参数、目的地和调用元数据也可能已被外部服务保存。因此应在出界前按observer决定改写参数、转可信本地替身、延后或阻断，并让日志、重试队列、cache与telemetry经过同一中介。它依赖完整中介、标签正确和变换守约；原型标签可靠性不足、远端planner仍在信任边界内，不能签发绝对隐私保证。额外调用、误阻断和替身质量都进入代价；无法建立这些条件时保留不投机的串行路径，而非只在commit后清理。 [issue-time机制与限制](https://arxiv.org/html/2606.02483v1#S4) <!-- source-family:SF-2026-ARXIV-2606-02483 -->
 

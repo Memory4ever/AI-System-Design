@@ -139,6 +139,8 @@ R requests:     X [R, d] * W [d, 4d]
 
 请求 batching 之外，single-query Attention 自身也可能缺少足够并行 tiles：batch 与 KV-head 数很小时，按历史长度禁止 sequence split 的阈值可能使设备闲置，即使该历史并不长。一条[Hopper 上的局部 FA3 decode 分支](https://arxiv.org/html/2604.00028v1)在 query length=1、四个 key-block、低 tile 供给的受测形状上放宽 split，较短或已饱和形状保持原路径；它增加并行工作，同时增加分块统计与合并成本，不减少完整 Attention 的数学工作。metadata 预计算后才有清楚的 kernel 收益，将它放回完整路径后改善很小，因此历史长度、batch、KV heads、tile 预算、metadata 与合并必须共同作为 guard 和成本身份。纯 BF16 kernel 对照不授任意 short-context、完整 TPOT 或服务 SLO；实际请求无净收益、shape 越界或数值验收失败时保留原 kernel 配置。<!-- source-family:SF-2026-ARXIV-2604-00028 -->
 
+分出足够的 tiles 之后，还有一个归并选择：常规路径按局部最大值稳定地算，再按最大值校正各块量纲；也可让同一个 query 的各块预先使用**同一参考常数**，各自累加加权 value 和权重和，最后相加相除。参考常数在分子、分母中抵消，所以在精确算术里没有改变 Attention；省的是跨块协调指数尺度，不是最终归约。[FlashDecoding++ v1 §3](https://arxiv.org/html/2311.01282v1#S3)把这个选择绑定到有限精度的数值区间：任一有效 score 越界就回退稳定路径，重算该行；作者也因实测范围较宽而没在 OPT-6.7B 使用这条分支。单个 score 落在区间的比例不能当请求回退率。采用时以实际 dtype、累计误差和请求形状验收结果，并把检查、重算和尾延迟算进预算；无法证明数值边界或净收益时保留稳定归并。<!-- source-family:SF-2023-ARXIV-2311-01282 -->
+
 历史 KV 已沿序列分到多张卡、每个请求每步却只产生少量 Query 时，选择就从卡内 tiles 变为**跨卡传什么**。让 K/V 留在各自设备，把 Query 交给持有分片的卡，再把各卡的局部输出按其 softmax 归一统计统一尺度后归并。分片必须恰好覆盖本步可见历史，不能平均各卡的归一化输出；这在精确算术下仍是同一个 Attention，不代表不同归约顺序在有限精度下逐位相同。与让 K/V 绕环相比，这个方案仍读取和保存所有历史，省的是反复跨慢链路搬运历史分片；新增的是 Query 分发、每步 collective 的启动与等待。[Tree Attention v1 的受限对照](https://arxiv.org/html/2408.04093v1#S6)使用单个 BF16 Attention block，不能替完整服务签收 TPOT。历史可放在单卡、跨卡消息太小而同步占主导，或大量 Query 可把 KV 搬运与计算重叠时，单卡分块或原有搬运路径仍应保留为对照。<!-- source-family:SF-2024-ARXIV-2408-04093 -->
 
 低比特还会把单请求瓶颈从读权重推向同步，而不必等到权重全部进入缓存。多NUMA CPU把权重放在读取线程所属节点后，逐算子全局barrier仍会让快线程等待慢线程及节点leader；因此“没有跨节点reduction”并不保证更快。将head与FFN中间维按节点分开，可以用少量partial-sum reduction换取更局部的数据流和较少leader串行量化，但收益不能只归因于barrier数量：等待谁、每线程工作怎样分割，以及KV放置，都属于同一decode执行计划。

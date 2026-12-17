@@ -1,0 +1,8 @@
+# 2023-11-01 Daily：BARFI 定点补证
+
+本次只处理 #344，不重跑其他日期或来源。归档窗口为北京 2023-10-31。
+
+- **身份与时间。** 使用[当日同期官方榜单实播](https://web.archive.org/web/20231031040902id_/https://arxiv.org/list/cs/new) New #344 和[精确 v1 条目](https://arxiv.org/abs/2310.19007v1)。10-29 是提交，后续 v2 不替代所见 v1。[OpenReview 官方题名查询](https://api2.openreview.net/notes/search?term=Behavior%20Alignment%20via%20Reward%20Function%20Optimization&source=forum&limit=8) 返回同题 PfpAQuyZCB，`readers:[everyone]`，`odate=1698949756607` 为 11-02T18:29:16.607Z（北京 11-03）；`pdate=1695326016932` 为录用标记。[OpenReview 的字段说明](https://docs.openreview.net/getting-started/frequently-asked-questions/how-do-i-locate-the-date-a-submission-is-made-public)明确区分两者。[NeurIPS 正式索引](https://proceedings.neurips.cc/paper_files/paper/2023/hash/a5357781c204d4412e44ed9cbcdb08d5-Abstract-Conference.html)用于归并机构稿，不以录用时间、当前索引或年度字段反推当时公开。
+- **标准审阅 2+2+2=6。** [v1 §§2–3、Property 1 与 Appendix A](https://arxiv.org/html/2310.19007v1#S3) 固定状态潜势及折扣，有限轨迹末项取零；望远镜和把塑形回报化为原回报减当前状态潜势。该状态量不依赖当前采样动作，乘 score 的条件期望消去，因此同一个 `γ`-dropped 梯度估计器的期望不变；这不替它消除估计偏差。单步标量反例只证明方差可增加，不是所有塑形都会减慢，也不适用于会残留与动作有关末项的情况。[§§4、6](https://arxiv.org/html/2310.19007v1#S6) 的双层方法在内层学混合信号与折扣、外层用原任务回报选它，假设内层收敛到固定点；CartPole/MountainCar 等对照虽展示错误启发的代价，不认证开放域奖励、LLM 偏好或训练速度。
+- **Books 决定。** [Ch32 `TRAIN-PPO`](../../../../../books/part-04-training-system/32-ppo.md) 已解释当前动作独立的 baseline 消去与方差变化；本篇新信息是具体控制设置下的塑形视角、有限反例和双层设计，因此作为报告证据，不把一般控制对照拼接到 PPO 或 RLHF 主链。Ch31 的人类偏好目标与后续 Ch33 的分组优势不由此更改。
+- **独立复核（hist1101_check）：单项通过。** 回放的档号及 New #344、DataCite `findable` 登记同日与官方 OpenReview 公开字段分别核验。有限时域末项是折扣后的末状态势，随机停止时即使已知非零终点常数也不能自行消去。Table 1 的动作相关扩展不检验 Property 1；HalfCheetah 在部分成本下的对照没有配平额外优化算力，不用于 LLM。这条验收不覆盖整天或其他材料。

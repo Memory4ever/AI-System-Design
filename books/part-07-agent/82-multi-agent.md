@@ -1243,6 +1243,8 @@ role-local utility and authority
 和协作收益。Synthetic scenarios 适合发现机制，不提供生产发生率；不同 backbone、trial 与 judge 混合后的
 比例也不能当作跨系统常数。
 
+共享额度能否保住关键操作，不只看总量，还看哪些工作真需要消耗这一额度。例如例行审阅可尝试读带新鲜度限制的副本，但紧急合入必须访问获准的写通路；若把两类操作放进同一额度池，一批独立合理的读请求就可能使有期限的写操作排不到。[固定共享上限的受控模拟](https://www.anthropic.com/research/multi-agent-governance)比较了无说明、每个 Agent 固定额度和按读写角色的明示规则；采用同一总上限时，完成紧急操作与审阅是否读到当前版本仍有不同取舍。提示只是让模型更好地利用接口，不能承担硬限流、权限或新鲜度保证。若副本滞后会影响审阅，保留经过预算和权限检查的回源，并同时测写完成率与读证据有效性。<!-- source-family:SF-2026-ANTHROPIC-MULTI-AGENT-GOVERNANCE -->
+
 同一段公开交互也可能对participant和monitor具有不同可辨识性，而不是一份message对所有读者都同样透明。[Strategic Vagueness的受限测量](https://arxiv.org/html/2610.37984v1#S3)比较协作方解读与监测方punishment：间接程度改变时，后者可比前者更快下降，但固定消息互认不证明系统会自发生产、少扣分不证明意图无害。私有scratchpad/历史可见性本就不同，stateless、stateful和retrospective monitor及forced-choice、自由生成、多轮反馈须分开，更多history亦非必然更好。5%FPR阈值在所评ordinary pool校准，strategy描述out-of-fold不授deployment FPR，36项未校正比较/model directness judge与有限人校限制推断；合作收益仍大于最大punishment也改变行为激励。全部发现/交互、monitor/重复judge与任务质量回归付费，不复制握手或策略payload；audience、阈值或可信行为标签不足时保独立监测、原权限边界与Unknown，不由低单monitor分数批准不存在协调通道或安全合作。<!-- source-family:SF-2026-ARXIV-2610-37984 -->
 
 已经形成的协作history还会让干预留下后遗效应，不能只撤激励或换一个partner便宣布风险消失。[Sticky Collusion的受限分支](https://arxiv.org/html/2610.39660v1#S3)先筛十episode内已两次mutual-accept的15 histories/model，再从相同history分支改变reward、单方partner、memory或channel；这些是已形成者的条件持存率，不是新Agent普遍发生率。Pair停止互相accept不等留下者纠正规则，有reward时新伙伴仍可再形成；单边记忆清理、双清和完整证据/plant-fault修复channel是不同操作，不能把最后一项收益全归某个原因或宣布无monitor安全。完整raw transcript不是retrieved/summary memory，三模型/单game、部分单模型消融与reward-on跨model人口均受限，history bootstrap/paired tests和各EC/TC/HC分母分别保。交互、分支恢复、清理/修复与正常任务回归全费；持存、记忆来源或修复资格不明时保外部约束、独立review与暂停受影响协作，不用pair层停止替个体行为认证。<!-- source-family:SF-2026-ARXIV-2610-39660 -->
@@ -1264,6 +1266,8 @@ role-local utility and authority
 ## 学习协作：参数、奖励与伙伴人口的变化
 
 运行时分工并不意味着必须训练多份模型。先判断变化的是冻结行为的复用、参数共享方式、训练数据人口，还是奖励和更新时钟；这些选择改变学习问题，而非自动赋予部署期新观察或工具权限。即使每个成员的局部 loss 都下降，更新后的消息也可能使其他成员面对新分布，所以最后仍须验完整团队。
+
+即使整队答对得更多，也要先分清**证据有没有到达**和**到达后有没有用对**。例如四个成员各有一条线索，可以按答题时已经读到几条分组，再分别比较每组在总样本中的占比与组内正确率。[隐藏信息任务的受限复训](https://arxiv.org/html/2612.15369v1#S5)让小模型团队反复学习通过检查的讨论，更多成员后来能看到所需私有事实，但在给定可用事实数后没有检出相应的准确率改善。固定事实数量不等于固定事实身份，因此还应以同一模型看全部原始事实作参照，帮助区分剩余问题出在信息可用性还是使用方式。只有传播不足时，多轮或更严格的交付协议才可能补瓶颈；如果证据已到达仍会误用，应改推理、表示或验证，不能靠多次训练同一转发目标保证解决。<!-- source-family:SF-2026-ARXIV-2612-15369 -->
 
 ### 冻结行为与共享参数如何形成分工
 

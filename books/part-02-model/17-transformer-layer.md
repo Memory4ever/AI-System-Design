@@ -188,6 +188,10 @@ context mixing -> feature transformation
 
 这是一种稳定主流设计，不是唯一可能顺序。并行 Attention/MLP、sandwich blocks 或其他变体也存在。本章不构建架构目录，因为无论顺序如何，仍要分析 token mixing、position-wise computation、residual path 和 normalization。
 
+同一层的依赖也允许另一种执行顺序。按整条序列先算 Attention 再调 MLP，容易组装成大矩阵运算，但会同时展开整窗的 FFN 中间激活。改按 query 块执行时，当前块读完 mask 允许的 K/V 并完成归一化，就能做自己的残差和逐位置 MLP，无需等其他 query 块完成。这保持每个 query 的可见集合，又缩短宽度为 `d_ff` 的中间激活需要驻留的时间。总的训练峰值还取决于反向要保存什么、何时重算，以及块有多大。[逐块 Attention 与 FFN 的执行顺序](https://arxiv.org/html/2305.19370v1#S3)。
+
+块较小时，并行度与重算开销会改变取舍。作者在 8 GPU 的 1B GPT 训练对照中，逐块路径在 2K 长度慢于仅优化 Attention 的对照，在 8K 长度略快。最大可训练长度、相同长度的吞吐和反向峰值应分别验收。短序列已能容纳整窗激活时，常规的整序列调度仍可利用较大的矩阵运算。[训练吞吐对照](https://arxiv.org/html/2305.19370v1#S5.T4)。
+
 ## Layer 堆叠后发生什么
 
 设第 `l` 层输入为 `X_l`：
@@ -491,6 +495,8 @@ MLP也会产生共享扰动，但不能直接沿用上面的Attention-only定理
 
 抑制某些方向有利，仍以任务信息主要留在保留子空间为前提：有用信号若在被压低方向，也会损失。有限 encoder 分类、人工类不平衡与句子噪声对照不能证明大规模生成模型普遍稳定或更快；全序列 temporal projection 还必须另证 causal prefix invariance。coarse solve/QR、额外参数、迭代、多尺度与训练调参都纳入训练和部署预算，学习到的 oblique operator 要检查条件数与放大而不自签平滑。算子、held-out 质量、因果性或完整费用未通过时，保留标准 residual/Norm 和原 Attention/MLP，不将启发式训练曲线当普遍收敛保证。
 <!-- source-family:SF-2026-ARXIV-2603-09815 -->
+
+如果预算约束的是整个已训练模型的**层间状态宽度**，还可以让未保留的坐标从运行时消失。在 [TCSP 的受限构造](https://arxiv.org/html/2308.16475v1#S4) 中，先从多个层的校准激活学习同一个正交子空间，再将读侧和写侧的投影折进 Attention、MLP 等权重，让残差在窄坐标中交接；不像粗子空间修正那样每层回到完整形状，也没有一份更宽的残差供之后恢复旧坐标。完整空间的正交变换与保留部分坐标不是同一操作，BERT 的 LayerNorm 在窄状态上还需作近似。BERT 的问答消融里直接删宽度明显退化，恢复质量依赖下游微调；校准、适配、实际 kernel 与未见任务都要验，少坐标不等原函数或服务延迟不变。质量或部署不合时，保留原残差宽度或只收缩内部计算。<!-- source-family:SF-2023-ARXIV-2308-16475 -->
 
 若要同时改变多个行为属性，把若干steering方向直接相加会相互抵消或偏向较大分量；另一条分支先由对比activation构造共同低维子空间，再按当前token的属性gate形成目标，在该平面旋转当前表示并保垂直分量。[受限多属性对照](https://arxiv.org/html/2606.22357v1#S4)的纯旋转保单token范数，不证明跨样本距离、非目标语义或全模型函数不变；可选additive boost是另一操作，加入后不能再沿用范数守恒。原文符号乘积为正可能包含两项退步，平均改善属性比例也不等全部属性同时成功，因此不能用这些汇总指标签联合无损。对比数据/子空间校准、每token投影与独立属性/连贯性回归均付费，gate、目标支持或质量失配时，保较弱单属性干预、原Residual/Norm与独立输出检查，不由正交或training-free批准免费解耦与行为安全。<!-- source-family:SF-2026-ARXIV-2606-22357 -->
 

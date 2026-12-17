@@ -1483,15 +1483,17 @@ importance ratio，却把这些失效点分别落到四个机制上：
 - `Clip-Higher` 解耦上下 clipping 边界，为低概率正优势 token 的概率上升留下更大空间；它增加 exploration
   余量，也减弱了原对称 trust region 的保守性。
 - `Dynamic Sampling` 持续补采并过滤全对、全错的零优势 group，使每批保留 mixed-outcome prompts；它提高
-  有效梯度密度，也让训练分布变成由当前 policy 难度动态选择的隐式 curriculum。
+  有效梯度密度，改变实际保留的题目分布；但保留率不能直接当作更新权重。
 - `Token-Level Policy Gradient Loss` 跨 batch 内所有有效 tokens 归一化，而不是先对每条 response 求均值；
   它避免长 response 的每个 token 被系统性降权，也会让长序列在总更新中占据更大权重。
 - `Overlong Reward Shaping` 区分内容错误与因 generation budget 截断，采用过滤或软惩罚降低边界噪声；它
   稳定了长度边界附近的信号，也把长度先验显式写进 reward specification。
 
 这四项合起来是一套 large-scale long-CoT RL recipe，不是“证明 GRPO 已被全面替代”的单一新定理。它没有
-修复 verifier correctness、base policy coverage 或 deployment Evaluation；动态补样、长度 shaping 与
-token reduction 还会改变实际优化的数据分布和目标权重。
+修复 verifier correctness、base policy coverage 或 deployment Evaluation；长度 shaping 与 token reduction
+也会改变实际优化的数据分布和目标权重。补采样的影响要与这两项分开核算。
+
+例如，固定同一策略与题目人口，二元奖励下全对、全错的组在组均值中心化估计器中本来就给零更新。那么某题若只有一半的组非零，留到更新端的条件梯度平均反而是原无条件梯度的两倍。两项相乘，不能从“中等难度的题留得更多”推出它获得更大的相对梯度权重。[保留率与条件更新的分解](https://arxiv.org/html/2612.14065v1)证明在独立重新抽题、只过滤零组并聚合同一组估计器时，期望更新只差所有题共享的缩放；这一缩放随策略而变，也可能改变更新相对 KL 的权重。这既不消除底层估计器的偏差，也不覆盖按有效 token 重归一、重用旧策略轨迹或额外筛组。比较两种 recipe 时，先分别记录生成预算、零组率、保留组的条件更新，再看实际分母和任务回归。<!-- source-family:SF-2026-ARXIV-2612-14065 -->
 
 动态补采还可以先给下一轮安排一个有界生成计划，而不等本轮不断追加：用上一轮全对或全错组所占比例 `u` 提议 `1/(1-u)` 的扩张系数，经EMA平滑后预分配rollout，再选择有正负差分的组。一条[受限多模态训练分支](https://arxiv.org/html/2507.01006v1#S5.SS3)另结合离线与在线难度分层调整prompt比例；前者决定生成多少，后者决定生成哪些，均不是改变GRPO的advantage定义。历史比例会随policy、verifier和domain mixture失效，EMA也不保证下一轮有效batch；`u=1`、分层映射和平衡选择缺少闭合保护时，不能照录为完整recipe。生成、保留groups、有效tokens与optimizer exposure应分别结算，不能由更易并行的计划推出相同总预算下更优。该研究同时改变多项训练配置，未独立识别EMA收益；全部预评估、失败/丢弃rollout、判分与调参都有费用。比例陈旧、稀有题被排除或独立质量回归时，保留固定有界预算、原mixed-group补采和随机覆盖，不让更平滑的采样曲线替最终能力验收。
 <!-- source-family:SF-2025-ARXIV-2507-01006 -->

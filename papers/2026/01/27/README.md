@@ -10,11 +10,11 @@
 
 ## 1. 结论
 
-2026-10-08 增量补查只处理 1 月 26 日北京时间完整自然日遗漏，原报告完成结论属于上一轮有效研究，不代替本轮验收。已保存[原报告基线](_sources/supplement-original-20261008.md)，14 每日入口及四类有限 arXiv 主题已实际补查；37个具名完整题摘分为23新增候选、11贡献前关闭及3日期保留，另1医疗维修标题明确范围外不计完整AB。新23项必要 exact-v1 审阅与root逐项独核完成（5深入/18标准），Books=4整合+1具体已有覆盖+18仅报告；连同原37，当前60家族、17深入/43标准、8整合/5已有/47仅报告。四处增量正文为Ch12查找无冲突与学习质量分账、Ch33 best-turn效用与同history动作组、Ch66 data-withheld负控制/过滤人口、Ch77社区derived prototype/维护周期，root实际source/PRE/正文完整邻接/末注POST通过。root已实际完成六部分DAY独立验收并授予通过，本轮完成。截断接口、空搜索、动态目录失败及日期/子命题争议不授零事件或全源正面覆盖；原37行和原§4连续正文保留，下文原结论只属于上一轮。
+2026-10-08 增量补查只处理 1 月 26 日北京时间完整自然日遗漏，原报告完成结论属于上一轮有效研究，不代替本轮验收。已保存[原报告基线](_sources/supplement-original-20261008.md)，14 每日入口及四类有限 arXiv 主题已实际补查；37个具名完整题摘分为23新增候选、11贡献前关闭及3日期保留，另1医疗维修标题明确范围外不计完整AB。新23项必要 exact-v1 审阅与root逐项独核完成（5深入/18标准），Books=4整合+1具体已有覆盖+18仅报告；当时连同原37共有60家族；撤回后当前59家族、17深入/42标准、8整合/5已有/46仅报告。四处增量正文为Ch12查找无冲突与学习质量分账、Ch33 best-turn效用与同history动作组、Ch66 data-withheld负控制/过滤人口、Ch77社区derived prototype/维护周期，root实际source/PRE/正文完整邻接/末注POST通过。root已实际完成六部分DAY独立验收并授予通过，本轮完成。截断接口、空搜索、动态目录失败及日期/子命题争议不授零事件或全源正面覆盖；原37行和原§4连续正文保留，下文原结论只属于上一轮。
 
 本日有三类需要分账的增量：理想Attention对称性不能直接移植有限浮点实现；checkpoint异构状态语义与byte movement分离仍须captureepoch/背压/restore；Agent与多模态评价应区分信息接口、几何合法与真实执行。其余局部机制与反侧按各自配置保留，不合并为普遍性能或安全结论。
 
-发现采用有限主题查询、官方目录片段和必要精确事件恢复，不把103条模型查询或全年目录当候选/全文队列。本日冻结候选37唯一家族（36篇arXiv精确v1＋Kimi CLI0.88）；原作者36项必要审阅和独立重开LogitMatch共37/37，独立必要证据37/37，日级语义验收通过。已有具体贡献关闭4项及LongCat早正文去重，另4项必要日期隔离，不冒正面候选。Books已实际整合4项/4文件（MODEL-POSITION-ENCODING、MULTIMODAL-GENERATIVE-PARADIGMS、INFER-SGLANG、TRAIN-SFT），具体已有覆盖4项（TRAIN-CHECKPOINT、AGENT-MEMORY、PLATFORM-EVALUATION-SYSTEM、AGENT-PLANNING）；其余29项仅报告，逐项具体采用对象/长期差额已核；不把报告-only当book写入。
+发现采用有限主题查询、官方目录片段和必要精确事件恢复，不把103条模型查询或全年目录当候选/全文队列。原验收冻结候选37唯一家族（36篇arXiv精确v1＋Kimi CLI0.88）；原作者36项必要审阅和独立重开LogitMatch共37/37，独立必要证据37/37，日级语义验收通过。已有具体贡献关闭4项及LongCat早正文去重，另4项必要日期隔离，不冒正面候选。Books已实际整合4项/4文件（MODEL-POSITION-ENCODING、MULTIMODAL-GENERATIVE-PARADIGMS、INFER-SGLANG、TRAIN-SFT），具体已有覆盖4项（TRAIN-CHECKPOINT、AGENT-MEMORY、PLATFORM-EVALUATION-SYSTEM、AGENT-PLANNING）；其余29项仅报告，逐项具体采用对象/长期差额已核；不把报告-only当book写入。
 
 Ch13实际22/31/33–35行修正了无条件的排列等变解释，root必要原源与写后衔接POST通过。没有运行论文代码、复现实验或验证GPU/生产行为。外部目录/日期保留不支持无遗漏、Coverage通过或正面安全保证；四处整合均获非作者实际必要源→正文/邻接POST；没有普通可执行待办。
 
@@ -45,11 +45,11 @@ Ch13实际22/31/33–35行修正了无条件的排列等变解释，root必要�
 
 ## 3. 候选与判断
 
-原37项arXiv公开时间保留下述上一轮**推定区间**2026-01-26T09:00:00+08:00～2026-01-26T10:43:00+08:00，完全落原窗，非逐篇精确公开时刻。[官方availability](https://info.arxiv.org/help/availability.html)本批标准Sunday20:00 Eastern对应下界Jan26T01Z，exact-v1提交在Friday14:00 Eastern cutoff前；各DataCite created为上界（最大Jan26T02:42:29Z），共同端点向下一分钟保守扩至10:43。每项原始history、created精度/时区保存在identity-ID.json；上一轮新增6项在[identity-extra.json](_sources/identity-extra.json)。created不能当精确public时刻；早正文LongCat与跨截止上界两项已另隔离。当前精确abs/事件页没有影响采用命题的撤回/删除提示，不为证明无标记遍历全史。
+原37项arXiv公开时间保留下述上一轮**推定区间**2026-01-26T09:00:00+08:00～2026-01-26T10:43:00+08:00，完全落原窗，非逐篇精确公开时刻。[官方availability](https://info.arxiv.org/help/availability.html)本批标准Sunday20:00 Eastern对应下界Jan26T01Z，exact-v1提交在Friday14:00 Eastern cutoff前；各DataCite created为上界（最大Jan26T02:42:29Z），共同端点向下一分钟保守扩至10:43。每项原始history、created精度/时区保存在identity-ID.json；上一轮新增6项在[identity-extra.json](_sources/identity-extra.json)。created不能当精确public时刻；早正文LongCat与跨截止上界两项已另隔离。原验收时精确 abs/事件页没有影响采用命题的撤回/删除提示；本次更正见 §5，不为证明无标记遍历全史。
 
-表中后23项为本轮具名增量审阅集合，只按补充自然日检查，不改原37行；准入、必要证据与Books逐项处置已获root实际独核，最后六部分DAY已获root实际独立验收通过。全部采用exact-v1，不将API latest后改内容投射Jan26。新增公开日依[官方final-ID公告规则与必要上下界合取](_sources/supplement-date-policy-20261008.md)，原字段见[20项身份](_sources/supplement-date-bounds-20261008.jsonl)、[四项补字段](_sources/supplement-additional-date-bounds-20261008.jsonl)、[RRC字段](_sources/supplement-rrc-date-bounds-20261008.jsonl)与[EvoConfig字段](_sources/supplement-evoconfig-date-bounds-20261008.jsonl)；registered、Submitted或单独一般排期均不证明public。
+原补查为 23 项具名增量；撤回后表中末尾 22 项仍有效，只按补充自然日检查，不改原37行；准入、必要证据与Books逐项处置已获root实际独核，最后六部分DAY已获root实际独立验收通过。全部采用exact-v1，不将API latest后改内容投射Jan26。新增公开日依[官方final-ID公告规则与必要上下界合取](_sources/supplement-date-policy-20261008.md)，原字段见[20项身份](_sources/supplement-date-bounds-20261008.jsonl)、[四项补字段](_sources/supplement-additional-date-bounds-20261008.jsonl)、[RRC字段](_sources/supplement-rrc-date-bounds-20261008.jsonl)与[EvoConfig字段](_sources/supplement-evoconfig-date-bounds-20261008.jsonl)；registered、Submitted或单独一般排期均不证明public。
 
-新增23项准入、必要证据与Books逐项处置已获root独核。排除抽检重开EvoConfig的独立诊断/只读工具接口，Jan26日期已核、标准6仅报告；2601.17112的局部质量/结构反侧亦撤销粗关闭，但公开界限跨Jan26–27，已获root日期终态保留通过，不列确定候选。不会因外部日期保留/子命题不采用而删除已成立的受限贡献。最终分母为原37+新增23=60，root最后整体DAY实际验收通过。
+新增23项准入、必要证据与Books逐项处置已获root独核。排除抽检重开EvoConfig的独立诊断/只读工具接口，Jan26日期已核、标准6仅报告；2601.17112的局部质量/结构反侧亦撤销粗关闭，但公开界限跨Jan26–27，已获root日期终态保留通过，不列确定候选。不会因外部日期保留/子命题不采用而删除已成立的受限贡献。原验收分母为原37+增量23=60，当时整体验收通过；撤回后原37+有效增量22=59。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -90,7 +90,6 @@ Ch13实际22/31/33–35行修正了无条件的排列等变解释，root必要�
 | [Graph-Anchored Knowledge Indexing for Retrieval-Augmented Generation](https://arxiv.org/html/2601.16462v1) | 2026-01-26T09:00:00+08:00 ～ 2026-01-26T10:43:00+08:00 | graph压缩便于迭代检索可能丢答案信息→graphonly退化需rawfallback→索引增长不等answer收益；2 + 1 + 2 = 5 | 标准完成 | 仅报告：graph-index迭代检索是已有RAG证据选择/原文回退的实现recipe；graphonly丢答案信息是此压缩配置的反侧，不新增事实owner或支持真值。抽图/调用成本未全披露，exact-v1不借v2扩机制。 |
 | [Towards a Theoretical Understanding to the Generalization of RLHF](https://arxiv.org/html/2601.16403v1) | 2026-01-26T09:00:00+08:00 ～ 2026-01-26T10:43:00+08:00 | empiricalRLHF优化好不自动population好→featurecoverage/conditioning控制stationary与bestiterate界→部署解释必须暴露coverage假设；2 + 1 + 3 = 6 | 标准完成 | 仅报告：coverage/conditioning给knownreward、linearfeatures与Boltzmannreference的population/优化界；新增的是这些假设下的理论context，不是learnedRM训练或lastiterate部署算法，stationary/bestiterate不得互代。 |
 | [Kimi CLI0.88](https://github.com/MoonshotAI/kimi-cli/releases/tag/0.88) | 2026-01-26T21:10:05+08:00 | 应用session误注入protocolheader→PR681去runtime.session.id默认注入→传输会话身份不能混同应用会话；2 + 1 + 2 = 5 | 深入完成 | 仅报告：受限实现兼容case，Ch83已承载version/sessionhandle/backend身份分离；非规范新机制或所有server保证 |
-| [SALAD: Achieve High-Sparsity Attention via Efficient Linear Attention Tuning for Video Diffusion Transformer](https://arxiv.org/html/2601.16515v1) | 2026-01-26 | 稀疏率不等加速→并行linear分支与gate补质量→检验端到端质量/费用；2 + 2 + 2 = 6 | 标准完成 | 仅报告：hybrid attention的受限视频验证，未建立通用替代条件。 |
 | [SWE-Pruner: Self-Adaptive Context Pruning for Coding Agents](https://arxiv.org/html/2601.16746v1) | 2026-01-26 | 固定PPL裁剪破坏代码→goal-conditioned完整行选择→需保留hint缺失回退；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：AGENT-CONTEXT [Ch75](../../../../books/part-07-agent/75-context.md#从-generic-compression-到-goal-conditioned-structured-pruning)374–389目标/完整行、hint身份与bypass/raw回退，root实际核通过。 |
 | [A Collision-Free Hot-Tier Extension for Engram-Style Conditional Memory: A Controlled Study of Training Dynamics](https://arxiv.org/html/2601.16531v1) | 2026-01-26 | hash碰撞可干扰→静态无冲突hot-tier受限对照→查找正确性不等学习收益；2 + 2 + 2 = 6 | 深入完成 | 整合：MODEL-EMBEDDING [Ch12](../../../../books/part-02-model/12-embedding.md#从-token-row-到-hashed-n-gram-capacity)294–296及自身末注，root实际POST通过。 |
 | [TL-GRPO: Turn-Level RL for Reasoning-Guided Iterative Optimization](https://arxiv.org/html/2601.16480v1) | 2026-01-26 | best-turn效用非累计return→同history内动作组比较→需显式目标/人口与探索代价；2 + 2 + 2 = 6 | 深入完成 | 整合：TRAIN-GRPO [Ch33](../../../../books/part-04-training-system/33-grpo.md#hierarchy-of-groups-必须成为-trajectory-identity)1553–1555 best-turn utility与同history动作credit，两段已写，root实际必要source/PRE及窄修后POST通过。 |
@@ -268,9 +267,7 @@ published_at=2026-01-26T13:10:05Z，created_at=13:01:13Z不替代release发布�
 
 以下为本轮增量必要证据，原本节以上连续正文保持。
 
-### [SALAD: Achieve High-Sparsity Attention via Efficient Linear Attention Tuning for Video Diffusion Transformer](https://arxiv.org/html/2601.16515v1)
 
-v1 §3–5/Table1/消融（blocks27–96、114–128）共享QKV，稀疏分支与ReLU linear分支经零初始化投影和input gate合成，LoRA调Q/K/V/O。Wan2.1-1.3B、480p/77frames、2000 Mixkit视频/1600steps/batch8条件下，Table1 Spatial90%给1.72×而TopK90%仅1.04×；sparsity本身不是执行成本。单卡batch1硬件/precision为Not Disclosed，20.6GPUh是finetuning成本，不是线上费用。Gate-detach消融可比，不能把效果只归动态gate；§5.2 prose与Table1数值、A.3排序措辞冲突不采用。保留受限质量/执行取舍，不授无损或最优balance；未建立当前Attention owner新增通用成立条件，仅报告。 必要原件：[exact-v1 核心](_sources/supplement-core-2601.16515v1-20261008.json)。
 
 ### [SWE-Pruner: Self-Adaptive Context Pruning for Coding Agents](https://arxiv.org/html/2601.16746v1)
 
@@ -362,11 +359,13 @@ v1 §3.2–3.3/4–6/limits（[blocks37–49/52–88/98–99](_sources/supplemen
 
 ## 5. 缺口与下一步
 
+2026-12-10 撤回更正：补充窗口的一篇仅报告预印本已被作者正式撤回，从候选表和采用证据中撤除，没有 Books 依赖。原验收记录保留其历史范围；有效补充候选为 22（5 深入、17 标准；4 整合、1 已有、17 仅报告），加原窗 37，累计 59，其他候选、日期和书稿判断不变。见[本次发现的原始撤回记录](../../12/_sources/daily-20261210/ARXIV_MODELS.md#撤回与修订排除)。
+
 本轮作者扫描、准入处理、必要证据与Books写入普通待办0；新增23项已逐项获得root必要原源与具体处置独核，四处正文/完整邻接及自身末注POST通过。root六部分DAY独立验收已通过，完成态已同步，普通可执行工作0。具名来源/日期/子命题终态限制依下段保留，不采用上一轮完成声明或机器校验代替本轮语义验收。
 
 本轮source终态保留：§2逐行所列OpenAI/Anthropic/Google/Meta/Qwen/Moonshot/Hunyuan/ZAI/Seed/ERNIE的目标历史目录，以及arXiv三个相关月标题片段未恢复；已有限首查/定点恢复/停止，不能用于正面Coverage或零事件。接受各源Jan26主线官方事件片段/明确日期正文、或相应arXiv官方标题片段后只重开该入口，不扩全年/90天。Seed与三晚final-ID潜在项依下段单一日期请求，不重复索取。
 
-不采用子命题同样终态隔离：RRC2601.16555v1 Table4的refinement质量平均/方向冲突、SALAD2601.16515v1 prose与Table1的数字及A.3排序措辞、Calibration2601.16907v1的all-order严格不变、Domain-RL2601.16419v1的JS/KL普遍优越均不用于Books或性能/质量保证；各项必要原件已读，不以未采用子命题否定受限贡献。只接受同事件正式勘误或定义/分母/假设明确对齐后定点重开相应命题，不为了消除争议遍历新版差分。
+不采用子命题同样终态隔离：RRC2601.16555v1 Table4的refinement质量平均/方向冲突、Calibration2601.16907v1的all-order严格不变、Domain-RL2601.16419v1的JS/KL普遍优越均不用于Books或性能/质量保证；各项必要原件已读，不以未采用子命题否定受限贡献。只接受同事件正式勘误或定义/分母/假设明确对齐后定点重开相应命题，不为了消除争议遍历新版差分。
 
 新增日期终态保留：Lost in Simulation [2601.17087v1](https://arxiv.org/abs/2601.17087v1) 的真人/模拟用户评价反侧、Boltzmann-GPT [2601.17094v1](https://arxiv.org/abs/2601.17094v1) 的 DBM latent→adapter→冻结语言模型机制，以及 Low-Rank Tensor Approximation [2601.17112v1](https://arxiv.org/html/2601.17112v1) 的cproduct tensorization/单FFN与双FFN质量反转不能因局部/领域实例或资源预算未披露关闭。17112原粗关闭亦撤销，root定点实际v1§6.5–6.6/Table5–7识别局部结构取舍；但三项final-ID公告下界Jan26与DataCite created上界Jan27跨补充自然日，v1 Updated不单独证明首公开日期。保留[前两项v1題摘](_sources/supplement-reopened-v1-abstract-20261008.jsonl)、[前两項日期](_sources/supplement-reopened-date-bounds-20261008.jsonl)、[17112精确题摘](_sources/supplement-evo-tensor-v1-abstract-20261008.jsonl)及[17112字段](_sources/supplement-tensor-date-bounds-20261008.jsonl)，不列确定候选、不记零、不移动到另日报；接受当期官方公告批次或Jan26已公开作者正文后只重开这些身份，日期当前终态已经root通过并停止无关全文。
 
@@ -388,13 +387,13 @@ Seed paper API 将 [Visual Generation Unlocks Human-Like Reasoning through Multi
 
 本轮增量复核者：root（非本轮报告作者）。本轮结论：通过；root实际完成全部23项必要primary source、4整合owner PRE/POST、1具体Existing、分层排除/3跨日日期保留，以及本轮全部六部分DAY（含旧有效§6尾部恢复读取）。本轮完成，普通可执行工作0。37完整题摘先按8潜在/代表关闭、第二19题摘校准，后定点恢复RRC/Semantic及ResAgent/Domain-RL；不是宽库存逐篇排除。新23=5深入+18标准，root逐项实际读取精确v1必要方法、关键对照/评价和直接限制；已有覆盖1项SWE-Pruner具体Ch75；4整合为Ch12/33/66/77各两段与自身末注，source/PRE/实际正文完整邻接POST通过。纠正Engram100M数据集/82M训练token、TL-GRPO方案约束非一般best-turn限制、DSGym人工检查先于shortcut过滤；其余18仅报告限定population/代理/费用，不把局部验证视作普遍production机制。RRC refutes含未证/不可验证、γ非校准且不重试高置信错误，Table4质量平均冲突隔离；Semantic阶段分母/阈值/质量未验已近结论。17087/17094/17112完整v1题摘与跨日字段亦实际独核，撤销粗关闭后日期隔离，不进入确定分母。EvoConfig定点只读诊断界限及Jan26日期已核；其余11关闭按来源/理由分层校准，不声称全部宽列表审阅；下文仅保留上一轮有效复核。
 
-本轮最终机器与保护检查：60候选（原37+新增23）、17深入/43标准，Books8整合/5具体已有/47仅报告；原37行逐字及原§4连续正文对照通过，158个本地引用缺0、候选表连续，完成态V3与本日/四owner限定unstaged/cached diff-check通过。没有stage、commit、push或改其他日/索引/State；共享Books其他并发差额不归本轮，不声称实验复现或全源无遗漏。
+2026-10-08 原机器与保护检查：当时60候选（原37+新增23）、17深入/43标准，Books8整合/5具体已有/47仅报告；原37行逐字及原§4连续正文对照通过，158个本地引用缺0、候选表连续，完成态V3与本日/四owner限定unstaged/cached diff-check通过。没有stage、commit、push或改其他日/索引/State；共享Books其他并发差额不归本轮，不声称实验复现或全源无遗漏。
 
 复核者：root与/root/jan27_gate（均非报告作者；jan27_gate后续撰写的Ch24/51/29新段由root非作者POST，不自验）。
 
 结论：通过
 
-本日37=12深入完成+25标准完成，Books=4整合+4已有覆盖+29仅报告；普通可执行尾部0，终态保留项不支持正面Coverage/Evidence/Books或无遗漏声明。root首批八项有效必要源核与Ch13写后POST复用，jan27_gate实际重读当前合同/本日停点，按最终主张核其余27篇exact-v1 HTML blocks的必要机制、对照/评价条件与直接反侧，以及Kimi0.88正式release字段、PR681实际9行patch和2025-06-18官方transport规范；另定点重开LogitMatch，双方实际v1必要机制/评价/反侧完成，合计37家族必要证据覆盖，但不是全文/所有附件重审。
+原验收时37=12深入完成+25标准完成，Books=4整合+4已有覆盖+29仅报告；普通可执行尾部0，终态保留项不支持正面Coverage/Evidence/Books或无遗漏声明。root首批八项有效必要源核与Ch13写后POST复用，jan27_gate实际重读当前合同/本日停点，按最终主张核其余27篇exact-v1 HTML blocks的必要机制、对照/评价条件与直接反侧，以及Kimi0.88正式release字段、PR681实际9行patch和2025-06-18官方transport规范；另定点重开LogitMatch，双方实际v1必要机制/评价/反侧完成，合计37家族必要证据覆盖，但不是全文/所有附件重审。
 
 日期层实际核29份采用identity与identity-extra中6项原字段；加16946单项原字段后所有36篇submitted都在Jan23T19Z前，最大created为Jan26T02:42:29Z，官方Sunday20EST与共同保守10:43BJT端点一致。17111/17086仍跨截止而非自动窗外，LongCat实际旧PDF第1/9/10页足以支持早body关闭。来源层实际核模型6页103条、系统1页6条、多模态2页38条到尾和14日级来源/按需触发行完整，不把宽库存变逐篇队列；机构有限历史目录夹窗/停止范围与Hunyuan两次有限browser失败复用root实际独立检查；只能支持发现范围与停止限制，缺段仍隔离，不授完整历史召回。
 

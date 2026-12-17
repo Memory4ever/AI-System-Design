@@ -1,0 +1,8 @@
+# 2023-12-28 Daily：Qwen 多节点微调发布独立准入
+
+复核者：Codex `01a25b22-0d3a-7032-a3dc-dc7be61cbeec`，非本日报作者。仅校准本项，不核 ChatGLM3，不签日报 §6。
+
+- **准入一项，按默认分支的明确发布事件。** [Qwen #859](https://github.com/QwenLM/Qwen/pull/859) 官方合并时钟为 2023-12-27T03:15:38Z（BJT 11:15:38，属 12-28 日报来源窗）。[GH Archive 同时段](https://data.gharchive.org/2023-12-27-3.json.gz) 的 PR 关闭事件 `34421837877`、公开 main PushEvent `34421838051` 交叉确认：推送时刻 03:15:40Z，head 为 `35023b6`，同次包含 `174cbde`。不把脚本 patch 的 12-25 作者日期或更早的 PR 活动当 main 发布，也不声称本窗才首次有人看到原型。
+- [启动脚本确版补丁 `174cbde`](https://github.com/QwenLM/Qwen/commit/174cbde243d8d8aa90911576c92837b5acb08509.patch) 在 full、LoRA、QLoRA 三个 DeepSpeed launcher 将固定单节点值改为读取节点数、节点 rank 和 rendezvous 地址/端口；从本节点可见 GPU 数取 `nproc_per_node`，仍由使用者在每个节点配置并启动，复用既有 `torchrun` 和训练入口，不新增 LoRA 更新法、拓扑发现或调度器。以 `TRAIN-DISTRIBUTED-TRAINING` 为相关 owner，准入命题是确版发布的启动配置与资源/拓扑口径。
+- **可执行反侧：注释的默认行为不成立。** [合入版 LoRA 脚本](https://github.com/QwenLM/Qwen/blob/35023b6f2a932bde6ed27f21ec03164ccf09a25f/finetune/finetune_lora_ds.sh#L12-L24) 三个脚本在这份 patch 都写 `${MASTER_ADDR:localhost}`，是 Bash 子串展开，不是带连字符的默认值展开。独立宿主 Bash 只运行该赋值：未设置变量输出空串，显式设置 `192.0.2.7` 则保留地址；原脚本仍将它拼成 `--master_addr` 参数，不把未设置时视作安全回退，也没运行训练。各节点 rank、可见 GPU 数、地址可达及兼容性仍须另验；不能由脚本共有推出异构节点、全参或 QLoRA 实跑通过。
+- [文档确版补丁 `35023b6`](https://github.com/QwenLM/Qwen/commit/35023b6f2a932bde6ed27f21ec03164ccf09a25f.patch) 添加 Qwen-7B LoRA 两节点、每节点两张 A100-SXM4-80G 的 profiling 行（CUDA 11.8、PyTorch 2.0、FlashAttention 2；文档报 batch 1、梯积 8）；原脚本的 `per_device_train_batch_size` 为 2、默认配置 ZeRO-2，可覆盖 DeepSpeed 配置，不能把脚本默认当该测量确版命令。1024 token 的多节点为 84.9G / 5.17 s/it，单卡 LoRA 为 21.5G / 2.8 s/it；节点、GPU 数、有效全局 batch 和显存统计口径不得当成等量。没有同节点四卡基线或同拓扑 ZeRO-2/3 对照，也没给训练到同等质量。ZeRO-3 通信警告是作者配置建议，表中的 72B 四卡 ZeRO-3 是单节点、另一容量点，不支持多节点全面禁用或定量归因。接受作者按具体版本深入审查；不推出吞吐、收敛、生产扩展或新 Books 机制。

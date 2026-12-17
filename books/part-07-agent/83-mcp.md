@@ -185,6 +185,8 @@ Server 自述的 tool annotations 和 descriptions 不能作为唯一信任依�
 MCP 或其他 Agent gateway 不能把连接成功当作统一授权。每次调用应同时绑定 user persona、service persona、credential owner、delegation scope、审计主体与 offboarding 生命周期；服务凭据只能代表被授权的服务能力，不能自动继承用户全部权限。身份分层增加凭据管理和撤销复杂度，却让跨工具调用、人员离职与服务替换仍可追责；任何一层身份不完整时都应拒绝或降级为只读。
 <!-- source-family: arxiv:2608.10760v1; semantic-body-binding: gateway-user-service-persona-and-credential-ownership -->
 
+无人值守任务没有当前用户可委托时，也不必把同一个高权限服务账号交给所有 Agent。可以由受信运行平台为具体 workload 出具短期身份声明，目标资源的授权服务核对平台与该主体，再按自身策略决定是否签发窄权限 token；平台声明了想要的 scope，不等那个资源已批准。[WAG 草案 `-02`](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02)与[厂商 beta 的连接约定](https://platform.claude.com/docs/en/managed-agents/workload-authorization-grants)给出具体边界：共享目标凭据配置不等共享 Agent 身份，但该 beta 同一 Agent 与凭据下的多个 session 可共用 access token，不能把 session 日志当独立主体。认证之后仍须单独检查动作权限和实际副作用；没有受信 issuer、资源端不支持或兑换失败时，工具不获得权限。固定服务账号在低风险、主体稳定又不需细分撤销时仍较简单，beta 不证明所有 MCP 服务可互操作。<!-- source-family:SF-2026-ANTHROPIC-WAG-BETA -->
+
 协议可连接，不代表 application 已实现安全调用。MCP app 还要分别拥有 configuration、SDK/transport、enable/disable、credential、logging、blocking approval 与 effect commit；使用常见 SDK 或记录调用日志，只能证明连接与观测存在，不能推出执行前有人类监督。Host 负责 principal 与 policy，app/runtime 负责把 approval 放在不可逆 effect 之前，server 只执行收到的已授权调用。
 
 Blocking approval 能缩小误操作，却增加交互延迟、疲劳和无人值守任务的停顿；低风险只读工具可以由 policy 预授权，高风险或跨域写操作在 approval 缺失时必须 fail closed。对公开 GitHub MCPApps 的快照研究只支持 configuration、SDK/client communication、enable/disable、logging 与 blocking approval 这些观察维度经常分离，不代表全部生产生态的采用比例，也不能把 taxonomy 当安全认证；credential 与 effect commit 的责任边界来自本章既有 Host 和执行边界推导，而不是该研究的实证结论。

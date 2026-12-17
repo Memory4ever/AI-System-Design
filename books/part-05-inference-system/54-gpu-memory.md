@@ -318,6 +318,8 @@ MoE精度还要分开resident账与decode读率账：容量向所有expert收费
 
 纯 W4A4 用更复杂的 intra-SM mapping 换高 batch 吞吐；低 batch、不同 GPU 或 kernel 未覆盖时，FP16、W4A16、W4A8 或 mixed fallback 仍合理。作者观察到 A100 在 batch≥64 才恢复优势，说明 benchmark batch 不能被误写为并发 SLO。Ch54 拥有 precision-residency identity，[Ch49](49-tensorrt-llm.md) 拥有 runtime integration，[Ch46](46-continuous-batching.md) 拥有 continuous batching，[Ch56](56-inference-scheduling.md) 拥有跨时间尺度的请求调度。
 
+即使固定 batch 和 kernel，同一块权重能否留在 L2 仍会改变低比特收益。单个矩阵反复执行，适合隔离 tile 或累加器搬运成本；真实 Decode 则在重用它之前先经过多层不同权重。若中间读入的字节把权重逐出，两种精度便要按各自在该工作集下的流量重新比较。可先测单算子热跑，再按实际层序重放权重工作集，最后回到引擎分开测算子时间与请求延迟。[Blackwell 的受限对照](https://arxiv.org/html/2612.19167v1#S6)发现，以独立清缓存的开销抵扣计时不能重现这条路径；固定 SM 频率也不等于只固定算力，受测 B200 的 L2 带宽随之变化。重放和 profiling 增加验证成本，仍不能替代目标负载的质量和 SLO 验收；权重本来常驻缓存时，热跑仍有价值，不用它单独预测全模型加速。<!-- source-family:SF-2026-ARXIV-2612-19167 -->
+
 #### Recurrent State 的量化误差会递归反馈
 
 权重通常量化一次后重复读取，KV state 也多为写入后只读；recurrent state 却会经历 quantize、read、update、write 的循环，当前误差会成为下一步输入。它的 precision identity 因此要同时约束单步 error energy 与误差随时间的 decay / amplification，而不能沿用静态张量的平均量化误差。低比特状态仍可节省带宽，但必须在目标序列长度上验证稳定性，并保留高精度重置或 checkpoint。
@@ -475,6 +477,8 @@ CPU/SSD/off-node cache 扩大总容量，却加入 transfer latency、bandwidth 
 统一内存机器则有不同的直接路径：把 expert 存成与执行后端量化布局一致的连续 record，miss 时直接读入预分配、GPU 随后原地消费的 buffer，可省一份额外用户态 staging，却不等同物理 GDS。[DeepInfer-Mac 的受限机制](https://arxiv.org/html/2610.36564v1)将异形 record 计入同一逻辑容量预算，并据 slot 数约束 Prefill expert batch；dense 权重、KV、临时数组和 OS 仍在预算之外。容量准入又必须认识 lazy GPU 生命周期：同一临界区同时保护 request group 的 hits 与 misses，lease 释放后仍可能转交给 GPU pin；保护最多两个旧组，并仅在给下一 demand group 留足 free/evictable slot 时接纳 optional reads。其容量证明依赖单 compute thread、每组大小与旧 pin 数等条件，只说明下一 demand 不会因已准入 optional read 无槽可用、live buffer 不被过早覆盖，不证明 SSD 时延、任意并发或全进程内存上界。
 
 驻留 expert 的计算可与 miss 读取重叠，既有 next-layer 预测与 demand-first、低优先级插入则继续用于抢先读；它们不是这里新发明的缓存原理，错误预测仍消耗读带宽、污染未锁旧项，已发 I/O 也不会瞬时取消。更重要的是，原文修正后的 allocator 只给出 record 容量 audit，其余历史 timing 使用旧 allocator，不能把新版容量约束与旧速度拼成严格预算下的净收益。单序列 M4/24GB/内部 SSD、混合低比特有损 checkpoint 的可执行性，不保证原模型质量；冷请求与 warmed decode、采样 footprint 与真实峰值也须分开。转换、冷启动、全部必要/推测读写及磨损、额外驻留和质量回归均计费；模型或布局变化、预算不足与预测失配时，保留拒绝过小预算、减少 optional reads 和按需加载的分支，不由“能装下”签发交互延迟保证。<!-- source-family:SF-2026-ARXIV-2610-36564 -->
+
+可淘汰不等于值得淘汰。若专家按层循环被访问，而快层放不下完整一轮的工作集，仅按最近使用反而可能先淘汰下一轮最早再用的专家。[修订后的受限对照](https://arxiv.org/html/2610.36564v2#S6)先沿用 lease/pin 筛出允许覆盖的槽，再按当前层到下次访问的距离和衰减访问频率估计哪个候选最晚再用。这只改变可淘汰集合内的排序，不让预测器越过对活跃 buffer 的保护。作者的第二台设备实验只覆盖同一转换 checkpoint、单序列、相同提示、LRU 预热四个 token 和同长的 teacher-forced Decode 段；路由分布漂移或实际收益被预取和排队吃掉时，保留简单 LRU/按需读取并独立验收完整请求。<!-- source-family:SF-2026-ARXIV-2610-36564 -->
 
 远端命中还须与当前设备的重算速度比较。若 `n` 个 token 的 KV 读取近似为 `T0+ns/B`，重算为 `n/R`，其中 `s` 是每 token 字节、`B` 是有效带宽、`R` 是实际 prefill token rate，则先须 `B>sR`，有限带宽下还须 `n>RT0/(1−sR/B)`；`n>RT0` 只是必要下限。这是需按后端、并发与长度校准的局部模型，不是恒定参数保证。[受限远端 KV 研究](https://arxiv.org/html/2610.21500v1)中最快远取的 median 仍慢于重算，容量收益、均值与尾部因此要分别验收；异步路径又改变了实际命中人口，不能将组合改善全归异步。Host/网络、队列、额外服务副本和失败回重算均付费，短前缀、拥塞或收益不足时直接重算仍合理。<!-- source-family:SF-2026-ARXIV-2610-21500 -->
 
@@ -645,6 +649,8 @@ Storage-backed MoE 通常只能等 router 决定后按需加载 expert；specula
 
 量化和 offload 通常仍假定压缩后存在一个可容纳模型的预算；当模型始终大于可驻留内存时，存储读取进入每 token 关键路径。利用相邻 token 的稀疏激活局部性，只预取新出现的权重行，可以把 OS demand paging 改为模型感知的 delta movement。收益依赖预测准确率、NVMe 延迟和 buffer 命中率；预测器成本、误取放大和缺页回退必须与权重精度一起计入执行计划。
 <!-- source-family: arxiv:2608.22643v1; semantic-body-binding: storage-backed-delta-weight-prefetch -->
+
+即使选出同一批权重，「读多少字节」也不等于「读得多快」。[LLM in a Flash 的受限对照](https://arxiv.org/html/2312.11514v1#S3.SS2)把同一 FFN 神经元在上、下投影中的两段权重相邻存放，凑成较大的连续读取；在作者使用 OPT 6.7B、16-bit 权重和 M1 Max 的 I/O 对照中，两种布局按表中精度报告的搬运量相近，I/O 耗时却不同。若再把经常共同激活的不同神经元绑成包，同一个热门邻居可能被多个包重复加载，反而扩大实际读取量。选哪些权重和怎样布局应分别消融，计入读取粒度、重复字节、DRAM 整理和预测错误；收益只够覆盖少数访问模式时，不必抛弃简单顺序布局或普通 offload。<!-- source-family:SF-2023-ARXIV-2312-11514 -->
 
 ### Expert 是另一种按需物化单位
 

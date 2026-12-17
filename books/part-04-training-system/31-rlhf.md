@@ -928,6 +928,8 @@ Policy的KL与对环境风险的建模还应分开：在有限horizon、全观�
 
 惩罚施加在哪些样本上，以及相对哪个 reference 测量，也可以分别变化。一条生成模型训练分支先在同一 batch 内比较优化 proxy 与辅助评分器的 win-rate，把相对分歧较高的样本选为 KL 惩罚人口；这只是 ensemble-relative 排序，不是校准的人类真值，也不等于删去这些训练样本。若 reference 达到阈值或固定周期后 hard-reset 到当前 policy，下一次 KL 已使用新锚点，局部约束不能签发距最初 base 的累计移动界。[有限图像训练对照](https://arxiv.org/html/2512.24138v1)里部分所谓 unseen 指标同时参与辅助 gate，不能拿它们独立认证无 reward hacking。训练身份因此应同时保存 selected population、anchor version 与 reset 条件，另付辅助评分、特征比较和独立人口评价的成本；评分器失配或累计行为漂移未受控时，回冻结 reference、统一惩罚或暂停更新，而不是继续追自身 instrument 的高分。<!-- source-family:SF-2026-ARXIV-2512-24138 -->
 
+参考模型也可以只参与选训练样本，而不进入反传目标。[RAFT 的 v3 对照](https://arxiv.org/pdf/2304.06767v3#page=10)先为同一提示生成一组候选，计算每条候选在当前模型与参考模型下的 log 概率差，把它作为扣项改写奖励排序，然后只对选中的响应做普通的监督学习。这个 log 比只是某一个序列的值，不是整个输出分布的 KL；参考模型在这里改变的是监督数据，不是给 SFT 的梯度加一个 KL 项。候选数、参考版本和奖励影响谁入选，前向评分和造数也都计费。原文的固定候选数对照中，较小参考漂移伴随较低奖励，不能由排序规则保证实际更新幅度；需要按训练目标持续约束偏离时，仍应使用相应的显式参考约束并独立评价。<!-- source-family:SF-2023-ARXIV-2304-06767 -->
+
 限制离开 reference 的分布距离，与限制 proxy objective 在参数邻域内的尖锐变化，是两个不同控制对象。一条受限分支惩罚训练目标的梯度范数，以沿梯度方向的参数扰动和两次梯度差近似其更新，尝试偏向更平的 reward maxima；它不是让模型回到原输出分布，也不使 proxy reward 自动变成真值。[原版本的理论与直接控制](https://arxiv.org/html/2602.18037v1#S3)需要连续 Gaussian action、平滑 proxy、true reward 的 Lipschitz 等条件，离散 LM 只提供有限实验外推，不授防止 reward hacking 的普遍保证。实际 LM 实现只扰动部分 transformer 参数、clip 并复用原采样 actions，没有重要性修正，因而不当作无偏 policy-gradient 算法；扰动、额外 backward、LR/regularization 搜索和独立评分仍计费。较强 RM 下 reference reset 也可更好，judge reward 与规则 accuracy 不必同向；flatness、质量或费用未通过时保留冻结 reference、KL/已验 reset 与暂停更新，不让更小梯度范数签发安全或事实性。<!-- source-family:SF-2026-ARXIV-2602-18037 -->
 
 给工具调用降本时，还要先问“无工具答对”是否足以证明工具可省：在低原生能力的选择题里，偶发猜对若使同组正确tool轨迹受成本惩罚，就会推动更少调用、更多native尝试与更多偶发成功，形成自增强的误抑制。一个有限翻译训练对照因此只在整组8条里至少6条无工具且正确、并仍有正确tool样本时才施成本；它改变的是惩罚资格，不是把success count变成校准的能力证明。原文的初始binomial只覆盖前一计数事件，缺少correcttool条件，不能直接当实际触发概率；judge/fluency标签和policy相关样本也限制识别。相同训练人口中，未加gate的多种惩罚与有限强度对照均损伤reward，仍不推出所有任务或超参都必然崩塌。应同时保存组大小、两类正确人口、标签来源和cost规则，计入全部采样、翻译/评分与独立质量回归；能力证据或质量不齐时撤成本压力、保已知有用工具与原策略，不由较少调用签发等能力或安全。 [受限原件](https://arxiv.org/html/2606.06835v1)。<!-- source-family:SF-2026-ARXIV-2606-06835 -->
@@ -1020,6 +1022,8 @@ Binary verifier 还暴露了更基础的退化：reward 只区分 valid/invalid 
 内层若只能近似求解，还需要随外层收紧误差；有限轮模型训练和评委偏好分数没有核实这一条件。每轮要为双侧比较、内层更新及验证支付采样与计算，还须区分旧参考、当前锚点和评估所依据的偏好。需要守住相对原模型的漂移时，原固定参考仍合理；只有可信证据表明需要处理成环偏好，且能分别验证近似误差和独立行为回归时，才有理由改用移动锚点。<!-- source-family:SF-2024-ARXIV-2410-23223 -->
 
 不求每轮双侧均衡，也可以先固定本轮对手，再更新策略。[DNO 的实践分支](https://arxiv.org/html/2404.03715v1#S4)对同题从当前策略批量采样，可混入教师答案；用两两比较估计候选对这批对手的胜率，再用间隔较大的成对样本，相对本轮快照更新。一个答案的训练信号会随对手池变化，不是永久的点式奖励。采样、比较与筛选增加成本，也可能放大评委偏差或漏掉少见反例；理论分析中的精确条件不能转给有限对比训练。不具备可信比较、只能做静态数据训练或偏好近似可传递时，仍保留固定参考和已校准的原方案。<!-- source-family:SF-2024-ARXIV-2404-03715 -->
+
+即使两套对手策略和混合权重不变，归一化的单位也会改变实际抽到的回答。[Nash-LHF 的逐 token 采样](https://arxiv.org/html/2312.00886v1#S7.SS1)在每个已生成前缀上，用当前策略和固定参考分别打分，混合 logits 后做词表 softmax。整条回答的几何混合则先给每条完整回答加权，再用同一全局分母归一。逐 token 分母的乘积会随前缀变化，所以两种方法一般得到不同的对手分布，进而改变同一候选收到的偏好信号。实验应记录两份策略的版本、混合权重和归一化单位，并计入两套策略的求值成本。如果目标要求按整答分布比较，就要独立核对采样是否符合该目标，不能把表格策略的收敛保证交给逐 token 的实现。 <!-- source-family:SF-2023-ARXIV-2312-00886 -->
 
 排序与成环偏好也可以由共享backbone的两条输出共同拟合：一条给clipped标量差，另一条给unit-norm向量间的反对称bilinear分数，并由prompt控制后者尺度；对同一pair作分类监督，而不是先强迫全部偏好压成一个排序。Self-play消费时还可先加重标量、压低循环分量，再逐步回到两者相加的目标。[HRC的受限对照](https://arxiv.org/html/2605.17342v1#S4)支持这个可试接口，但unit norm不等zero mean，实测向量均值非零，因此两支未被认证为真实、唯一或正交的人类偏好因素；schedule趋训练proxy也不证明真实oracle误差趋零或policy到达Nash。删除gating、clipping或unitnorm的部分设置反而更好，GPT同family判分与单人校准亦有限。Reward训练、self-play采样、多iteration及独立人评都付费；代理、调度或任务回归时保留静态混合、已验pairwise分支和标量reward，不由理论分解或较高winrate签发普遍对齐与安全。<!-- source-family:SF-2026-ARXIV-2605-17342 -->
 
@@ -1250,6 +1254,10 @@ prefix-conditioned expected harm
 
 ### Process Reward 必须携带有限证据强度
 
+当答案容易核验、只需从有限候选中选出一个结果时，终局反馈的标注接口很简单。但答对的候选也可能含有错误推导，而答错的候选只提供了整条轨迹失败的信号。若标注者能结合给定前缀核验当前步骤，可以逐步标注并在首个错误处停止，将错误位置也交给奖励模型学习。[PRM800K 的数学实验](https://arxiv.org/html/2305.20050v1#S2.SS6)对每个候选做一次评分器前向，读取各步分数，再以各步正确概率的乘积对整条解答排序。步骤切分、首错后的未标注范围和聚合规则因此都属于评分接口。
+
+在固定 GPT-4 系列生成器的候选上，作者用 500 道留出的 MATH 题评估，Best-of-1860 下过程评分、终局评分与多数票分别选对 78.2%、72.4% 和 69.6%。两种评分器的大规模训练数据使用了不同采样策略和规模。同数据的小模型对照使用大 PRM 产生合成标签，补充了对监督粒度的证据，仍需为向新域迁移重验标签可靠性。选优要承担全部候选的生成和评分成本；若要判断训练后的策略是否也更强，应另做相同生成预算的策略评估。过程标签难以可靠取得时，可继续用可核验的终答和固定预算做选优。[同候选对照及控制条件](https://arxiv.org/html/2305.20050v1#S3)。
+
 例如两个 prefix 都得到 `.5` 的续写通过率，其中一个来自 `1/2` 次成功，另一个来自 `50/100` 次成功。均值相同，却不能在相同独立采样假设下把它们当作同样精确的测量；换 continuation policy 或 verifier 后，即使计数不变，原测量人口也已经改变。
 
 但样本充分只解决估计精度，不解决估计对象是否正确。从错误的中间步骤出发，续写模型可能回头修正或碰巧得到正确终答；从正确步骤出发，它也可能在后面走错。因此，续写通过率适合估计“用这个策略继续还有多大机会解对”，不能直接充当“这一步目前是否正确”的标签。[数学 PRM 的受限对照](https://arxiv.org/html/2501.07301v1#S3)用一条实际步骤的评审信号和一条续写终答信号共同筛训练轨迹：两者认定的错误位置一致才保留。这样可以削弱其中一条信号独有的噪声，但两者可能同错，分歧样本也可能恰好是稀缺的难例；还要支付全部续写、逐步判分和人工抽核的成本。目标只是按可核终答选候选时，续写估值或终答评分仍是合理的基线。
@@ -1327,6 +1335,8 @@ joint audio-video diffusion 使用一个 global advantage，容易混合不一�
 On-policy distillation 若逐 token 追 teacher，却用 sequence-level reward 判断成败，局部 imitation signal 可能强化最终任务无关的早期动作。Reward-compatible temporal credit 应把终局 evidence 沿可解释 horizon 分配回 student trajectory，并记录 teacher policy、rollout revision 与 mixing rule；它是普通 token KD 的条件分支，不是无条件替代。<!-- source-family:SF-2026-ARXIV-2609-16937 -->
 
 更长 credit horizon 增加方差和归因偏差，过强 mixing 又会抹去 token-level 学习。环境 reward 稀疏或 attribution 不稳时，应回退 sequence-level filtering、短 horizon 或独立 verifier；理论与作者实验不给出通用 mixing 系数。
+
+还要分清**在哪一步教**与**在那一步教什么**。例如学生先用了错误的单位、后面三步都沿这个错误计算；把四处与教师的分歧都当独立错误，可能重复花计算教一个上游决定。可在同一学生前缀上只替换一个步骤，用成对的续写与同一终局验证器估计这次替换是否挽回结果，再把实际蒸馏监督留在原学生轨迹的相应状态，修好的分支仅提供位置证据。[CD-OPD 的定点对照](https://arxiv.org/html/2612.08461v1)用共享随机性减少成对估计噪声，并训练小读出器摊薄探测开销。它找到的是对所用替换、续写和验证器有效的候选位置，不是已证明的全局根因；多个错误相互依赖时，修任一步都可能不救终局。选择器迁移失败或任务缺可靠验证时，保多位置或全轨迹监督，并把校准与探测成本算回净预算。<!-- source-family:SF-2026-ARXIV-2612-08461 -->
 
 ### 在线 Credit 需要显式的时序状态
 
@@ -1545,6 +1555,9 @@ Set-level feedback 避免伪造隐藏标签，却牺牲集合内部 attribution�
 <!-- source-family:SF-2026-ARXIV-2606-20482 -->
 
 ### Weak-to-Strong 不能只用 Capacity Mismatch 解释
+
+要说弱监督让学生进步，先问它超过了哪条参考线。[早期的弱到强实验](https://arxiv.org/html/2312.09390v1#S3)分别测弱教师、用弱标签训练的强学生、以及同一强基座用真实标签训练时的表现。超过教师只是追回了部分差距，第三条也是特定任务与训练协议的参考，不是模型的理论能力上限。原实验中，分类、棋题首着和私有问答偏好有不同走势；仅靠弱标签训练的偏好判分器通常只追回一小部分，并可能在不到一轮训练时先改善后退步。拿真实测试标签事后挑的最佳 checkpoint 不是可部署停点，这个实验也没有验证判分器用于策略 RL 的结果。只适合用独立偏好或任务数据验证进步，保未适配与真标签对照，并分别结算弱标签生成、重新训练和回归费用；没有可靠评价时不以学生超过弱教师批准替换奖励或部署。
+<!-- source-family:SF-2023-ARXIV-2312-09390 -->
 
 较强 student 从较弱 teacher 的反馈中超过 teacher，常被解释为 student capacity 足以恢复 teacher 没有表达的知识。这个解释可能成立，却不是必要条件：在线性 logistic regression 与 approximate ellipticity 等明确假设下，weak-to-strong 可以在较广的 student-teacher 组合中出现，并不要求 capacity mismatch。<!-- semantic-body-binding:SF-2026-ARXIV-2605-05742 -->
 
@@ -1821,6 +1834,8 @@ off-policy reuse 的许可证。短 Context、同一 engine 或数值差异远�
 
 数值失配与策略陈旧还应分别测量：同一 token 的训练新概率相对 rollout 概率，可以拆成同版双 engine 的比值与训练新旧版本的比值；前者即使权重同版也未必为一。token-level surrogate 与整序列 reward 目标在相同策略点的梯度对应，只是局部论证，长度归一、clipping 和截断权重会另外改变更新。对 MoE 重放旧 training route，主要约束更新后的路由陈旧；重放实际 inference route，还可减小双 engine 路由差，却可能从第一批起就把自然新策略改成固定旧路由的另一目标。重放不是对原目标精确无偏的许可证。<!-- source-family:SF-2025-ARXIV-2512-01374 -->
 
+**用同权重对照定位双引擎失配。** 固定一个前缀，从 rollout 实际的归一化分布 $p$ 抽取 token，再用训练引擎在同版参数下得到重算分布 $q$。若日志分别来自这两个分布，则 $\mathbb{E}_{y\sim p}[\log q(y)-\log p(y)]=-D_{\mathrm{KL}}(p\|q)\le 0$；在条件固定、估计量方差有限时增加有效样本可以降低噪声，不会消除分布差。如果 $q$ 把 $p$ 可采出的 token 置零，差异甚至为负无穷。要把差异归到数值执行路径，必须先对齐 tokenizer、前缀、温度、候选过滤和重归一化；从过滤后的分布抽样却拿两份未过滤 logits 计算概率时，不能套用这个符号判断。另一个问题是评估人群是否换了：[MiniMax 的专家—学生蒸馏监测](https://www.minimax.io/blog/m4-rl-mopd)与上述同权重对照不同，说明应分开跟踪推理 token、工具调用等固定桶和各桶权重；不同结构的 rollout 占比变化，会移动总均值，即使桶内误差都在下降。它不是训练与生成的通用误差阈值，也不能把 teacher/student 或策略陈旧造成的差异归给 kernel。<!-- source-family:SF-2026-MINIMAX-M4-RL-MOPD -->
+
 [受限 FP8 rollout/BF16 training 的同步 MoE 对照](https://arxiv.org/html/2512.01374v1#S4)中，更低的双 engine KL 没有保证更高任务分：on-policy 的 inference-route replay 没有增益，更新复用程度较小时 training-route replay 较好，较大时另一选择才更稳。它支持按失配来源和复用程度选择，而不证明某个 replay 或 clipping 对所有 RL 都必要、充分或达到模型能力极限。应共同保存两路概率、路由来源/版本、实际优化目标、组与长度分母、截断及每批更新数，并独立验自然部署路由下的质量；route 留存/传送、双 engine 求分、全部 rollout/训练和多预算回归均付费。目标偏差、支持或质量不合时，保较少复用、普通同步更新和原已验校正，不由 KL 更小或曲线更稳批准无偏、全局收敛和生产异步保证。
 
 量化不能只作为独立 kernel 优化：RL loop 会让 rollout logits、reward score 与 update gradient 的误差经不同路径累积。数值 owner 应分别记录 rollout distribution drift、reward-ranking flip 与 optimizer update deviation，再决定哪些张量可用 MXFP4、哪些必须保留更高精度。低精度换吞吐和显存，却新增跨阶段误差耦合；一旦 verifier pass、KL 或 held-out capability 超出误差预算，应回退局部高精度，而不是只看训练 loss。
@@ -1985,6 +2000,9 @@ RLHF 把相对偏好拟合为 reward，再在 reference policy 约束下优化�
 
 ## Review notes
 
+- `SF-2023-ARXIV-2312-00886` — [Daily 2023-12-06](../../papers/2023/12/06/README.md)，来源窗 12-05 BJT。[v1 §6、§7.1](https://arxiv.org/html/2312.00886v1#S7.SS1) 只支持整答与逐前缀归一化的对手采样区别；不采用 v1 的采样 KL 写法，不外推收敛、真实人类偏好或通用效果。未复现代码。独立写前、实际写后见当日报告。
+
+- `SF-2023-ARXIV-2312-09390` — [同期原件](https://web.archive.org/web/20231214191222id_/https://cdn.openai.com/papers/weak-to-strong-generalization.pdf)，[精确文本 §§3–6](https://arxiv.org/html/2312.09390v1#S3)，[Daily 2023-12-16](../../papers/2023/12/16/README.md)。只采三条参考、弱偏好训练反侧和独立评价；不外推到策略 RL、模型能力上限或生产安全。未复现。
 - `SF-2025-ARXIV-2501-13011` — [Daily 2025-01-24](../../papers/2025/01/24/README.md)，[MONA 精确 v1](https://arxiv.org/html/2501.13011v1#S3) §§3.1–3.4、4.2–4.4、6，采用信用窗口与监督前视的分离及其受限反例，不采用有害行为细节或一般安全保证，未复现。
 
 - `SF-2025-ARXIV-2501-07301` — [Daily 2025-01-15](../../papers/2025/01/15/README.md)，[精确 v1](https://arxiv.org/html/2501.07301v1#S3) §2–4.2：只采用续写值与当前步骤正确性的区分、错误位置共识准入和双重验收。保留有正确终答的错误轨迹、末步分布诊断、候选与标注人口限制；未复现，写后复核见日报 §6。

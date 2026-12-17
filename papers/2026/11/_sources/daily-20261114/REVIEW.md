@@ -78,6 +78,8 @@ reader实际从RAW_hydrogensafety.gz经系统PDFKit读取原PDF物理p3–8、54
 
 ## R13 GC-MoE SM120必要层
 
+**历史快照，不可援引：** [v2](https://arxiv.org/abs/2611.16219v2)整篇撤回，以下原审阅不再授予证据或 Books 资格。
+
 实际读16219精确v1 §4.1–4.3/4.5/4.7/5.1–5.4/6.1–6.5及结论Limitations；嵌套scale、dispatch、PTX重写说明已补读。6分标准必要通过：FP4 weight A/FP8 activation B、packed scale byte immediates与same-arrival barrier，programmatic release非数据ready、各role residency显式检查、epoch equality/double buffer受same-order和tail rendezvous约束，均与EVIDENCE一致。
 
 8×RTX PRO5000/PCIe、同prequantized inputs/routes、10warm/30timed×100replay及max-rank median限定operator microbench；不支持完整模型quality/serving SLO。1.522/1.387均值不能隐藏GLM full-capacity对Cake约1.017近tie；relay CTA挤compute、compiler行为重验、hand-derived geometry、multi-node未测保持原文反侧。0.976左右vsBF16量化误差与0.99999976跨operator一致性不可混写无损，带宽/FLOPS为latency派生不是独立量测。无代码/本地GPU执行声明。可做具体Books比较，不授本次实现兼容或生产保证。

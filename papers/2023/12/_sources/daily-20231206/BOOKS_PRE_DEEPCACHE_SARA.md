@@ -1,0 +1,6 @@
+# 2023-12-06 Daily：DeepCache / SARA-RT 独立证据及写前
+
+主对话，非本日报作者。核 2023-12-05 BJT [§4 两项](../../06/README.md#4-证据与知识整合)；首次公开准入沿现有回执。写前通过以下两个窄机制，不把性能表直接搬进书。须由非写者检查实际稿。
+
+- **DeepCache / `MULTIMODAL-GENERATIVE-PARADIGMS`：** [v1 §§3.2–3.3、4.2–4.4、5、T3/5/6](https://arxiv.org/html/2312.00858v1#S3)利用 U-Net skip 结构，在锚点缓存指定深层分支结果；中间步仍重算对应浅路径，融合后交原时间步更新。512、50 PLMS 步、间距 5 的 PartiPrompts T3 是吞吐 0.230→0.494、CLIP 29.51→29.46；附录 T13 的不同模式分数不逐格等同，不取跨表数字。T5 的 9.74 属将正确缓存换零的诊断，T6 同样 **10 次全模型求值** 时 13.36 vs 10.38，不能将两表数值混成同一次对照。深分支占比、间隔与失真决定价值，不是训练免改就无额外状态或质量无损。现 [Ch24 cache 节](../../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md#cache-误差是沿生成轨迹演化的状态)首段已有减步/减每步之分，适合在 Block Caching 前用两句落下早期 U-Net 实现：只缓存深层、浅层仍随当前输入变化、旧少步仍为可比退路。不要新增独立 catalogue 段。
+- **SARA-RT / `MULTIMODAL-EMBODIED-VLA`：** [v1 §§II-C、III、IV-B/TI](https://arxiv.org/html/2312.01990v1#S4.SS2)将已经训好的机器人 transformer 局部改成可分解注意力，再用任务数据做适配；RT-2 的具体选择是 PaLI-X 的视觉 ViT，不试融合器。相同单帧/旧 tokenizer/196 tokens 的对照给 TPU 控制器 forward 53.2→45.7 ms；换动作表示加三帧是另一个设定，不给它扣成同架构收益。§III 的表示条件不授 ReLU 变体精确 softmax 或动作不变。现 [Ch26](../../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md#提前退出须区分视觉前缀动作专家和去噪步数)已讨论选视觉/专家/去噪削多少深度，窄增量为不改外部动作接口时在视觉子链**换计算语义并重新训练**，区别于删层、精确 kernel 或改变动作契约。只保研究协议内的质量/成本，明确失配回原模型，并独立验动作切片与整闭环 deadline；不采实机动作实现和安全保证。

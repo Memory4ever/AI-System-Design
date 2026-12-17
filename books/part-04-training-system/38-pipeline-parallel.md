@@ -342,6 +342,8 @@ boundary bytes
 
 平均切 `L/p` 层只是初始估算。实际 partition 需要 profile per-layer cost，并为 embedding/loss 等特殊模块留出预算。
 
+只用等成本的 Transformer 层做流水压测，会跳过真实模型的特殊 stage。完整模型应纳入 embedding、末端词表投影、各 stage 的副本数与同步开销，并在目标链路时延下重新比较时序。[SWARM 修订版的完整模型对照](https://arxiv.org/html/2301.11913v2#S4.SS2)在 16 个 V100-PCIe worker 上加入共享层、embedding 和只做词表投影的末端 stage。该配置中，注入额外链路时延后，随机连线的流水比 GPipe 和 1F1B 用时更短，同机架无注入时排序反转，ZeRO-Offload 在两种条件下的前后向用时都较短。表中的前后向时间与梯度归约分开列出，部署时需把两者放回同一训练步并验收目标质量。链路稳定、stage 费用已知时，固定流水仍易于安排和验证。<!-- source-family:SF-2023-ARXIV-2301-11913 -->
+
 如果编码器或专家本来有互不依赖的分支，把所有 stage 排成一条链会引入额外等待。[GraphPipe 的受限做法](https://arxiv.org/html/2406.17145v1)保留由算子依赖构成的阶段图，将各 stage 放到互不重叠的设备组。静态计划沿依赖边安排前向和反向，独立分支可重叠执行，合流处等待所需输入。这样可以消除线性化引入的串行等待，跨边传输和激活仍占容量。需用实际算子时延、共享链路与最晚消费时间共同比较。模型接近线性、分支负载偏斜或静态计划很快过期时，顺序切分仍易部署和验证。 <!-- source-family:SF-2024-ARXIV-2406-17145 -->
 
 词表很大时，末端的输出投影和 loss 可能比再分一两层 Transformer 更值得单独切分。词表较小、末端有余量时，让末端 stage 消费完整 hidden 就最简单；同一 stage 内的 vocab TP 也不改其它流水阶段。[词表沿 pipeline 并行的受限方案](https://arxiv.org/html/2411.05288v1#S5)把不同词表段放到多个已有流水设备，并在最后一层 Transformer 的 forward 与 backward 之间安排输出层必要的前向和 hidden 梯度 passes。各段先处理自己的 logits 和正规化统计，再汇总全词表 softmax 所需的量与传回 hidden 的梯度，不能以局部 softmax 代替全词表损失。能延期的是不再为该 microbatch 的上游反向所需的权重梯度，仍须在更新前完成。
@@ -391,6 +393,8 @@ boundary bytes
 
 Input embedding 和 output projection 可能 weight-tied，却位于第一和最后 stage。系统需要在初始化、gradient reduction、optimizer step 和 checkpoint 中维持同一逻辑参数。
 
+如果维持这份共享参数的梯度归约要经过慢链路，也可以从训练开始就不绑定：首段输入嵌入和末段输出投影各有一套独立参数。[Persimmon-8B 的设计说明](https://www.adept.ai/blog/persimmon-8b/#model-details)明确用这个取舍避开跨 stage 的共享梯度同步，并没有省掉末段词表投影。代价是保存两份独立逻辑参数及其训练和 checkpoint 状态；常规 TP/DP 归约仍由原并行布局决定。拆绑改变了模型参数化，不是纯调度操作；没有等条件的绑定与拆绑对照，不能把系统吞吐归因于拆绑，模型质量、逐卡驻留和推理成本也须重新验收。<!-- source-family:SF-2023-ADEPT-PERSIMMON-8B -->
+
 类似的跨 stage shared parameters、skip connections 或 multimodal branches 都会破坏简单链式假设。Pipeline framework 必须显式表达这些依赖，不能仅按 layer index 推断。
 
 ## PP、TP 与 DP 怎样组合
@@ -426,6 +430,8 @@ PP 也不会自动提高模型质量。它只改变同一 forward/backward graph
 固定stage映射的全线停止，也可在每个stage仍有可信参数副本时缩小为局部流恢复：为microbatch保留源/目标、实际经过的路径与所用activation和gradient，前向失联时另选下一stage的存活节点，反向缺段时从仍存活的前驱重做所缺forward，再接已保存的下游gradient。[受限flow分支](https://arxiv.org/html/2509.21221v1#S5)据此避免总是重做整条pipeline，但超时只形成故障怀疑，新节点必须取得同一stage/迭代的参数，聚合与下一轮接纳仍需共同更新边界；这些约束不等于已经证明任意消息重复或丢失下的exactly-once与同SGD轨迹。它用冗余stage容量、路径/中间态驻留、探测协调与部分重算换较小停顿，局部路由cost也只是代理，不提供全局最优或真实WAN预算保证。任一stage已无可信副本、参数/批次身份不合或恢复支持不足时，仍应停止并回committed checkpoint；不把fail-stop恢复延伸为恶意worker安全或任意故障可继续。
 
 <!-- source-family:SF-2025-ARXIV-2509-21221 -->
+
+若剩余节点已无法维持原 stage 映射，但仍保有完整且一致的训练状态，可以改用预先生成、逻辑等价而切层不同的流水模板。[Oobleck v1 §5–6](https://arxiv.org/html/2309.08125v1#S5)从存活副本按层补齐缺失状态，再为新拓扑分配微批；恢复更新前，参数和优化器状态必须对齐到同一逻辑步。模板覆盖依赖同质节点、模板支持的可用节点规模和足够的完整副本；要容忍最多 `f` 个节点同时失效，至少需要 `f+1` 个逻辑副本。保持原 global batch 还要求[在新布局下能按整数个微批分配](https://arxiv.org/html/2309.08125v1#S4.SS2.SSS2)，不保证保住在途工作或复现原训练轨迹。副本冗余、状态拷贝、模板重配和重算都要计入成本；状态不齐或新布局不满足恢复条件时，停止并回退到一致的持久 checkpoint。<!-- source-family:SF-2023-ARXIV-2309-08125 -->
 
 Stage 仍在线也不等于计算正确：不可信 worker 可以返回形状合法却被扰动的 activation 或 gradient。一个受限分支在 forward/backward 的 stage 边界设置可信 verifier，以诚实 warm-up 建立统计基线，再用 EMA 与幅度、范数、符号或分布变化形成异常 sensor。被标记的样本不更新基线；上游异常可能污染后续 stage，因而 cascade 处理应暂停受污染统计的更新，不能把每个下游报警都归因为该 worker 作恶。它补充的是边界观测与隔离反馈，不改变 pipeline 的依赖语义。
 

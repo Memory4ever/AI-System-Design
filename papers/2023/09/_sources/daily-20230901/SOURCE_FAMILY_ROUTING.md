@@ -1,0 +1,31 @@
+# 09-01 作者侧 Source Family 路由
+
+仅用于 [2023-09-01 Daily](../../01/README.md) 的北京时间 2023-08-31 窗。原有 33 家族、其证据及 §6 不动；主会话授权将 #117/#124 两项写入报告 §3–4，另由主会话独立复核。下文细化旧 PRE 的范围、记录本窗额外线索，不是独立复核或 Books 写入许可。窗外事件只在本页登记，不去对应日期写档。
+
+## 四个既有 PRE 的只读对照
+
+| Source Family / ROADMAP owner | 现有书稿实际覆盖 | 本轮建议与最小后续 |
+| --- | --- | --- |
+| `SF-2023-ARXIV-2308-16137` LM-Infinite [v1 §4.1–4.2、Fig. 2、§5.3/Fig. 4](https://arxiv.org/html/2308.16137v1#S4)，`MODEL-LONG-CONTEXT` | [Ch22 位置有效性](../../../../../books/part-02-model/22-long-context.md#共同前提先验证目标距离上的位置有效性)约 236–238 行：SelfExtend 保持原读取集合、分组远距、共同 softmax；CoPE 已讲距离上界饱和，但保持可见集合。[Context Anchor](../../../../../books/part-02-model/22-long-context.md#context-anchor-从-passive-sink-演进为独立状态轨道)约 375 行：StreamingLLM 已讲不更新基座、首段加近窗、淘汰中段、按当前缓存槽重映射 RoPE／ALiBi，以及被淘汰证据不能直接回读。 | **不建议按旧 PRE 加整段。** 只剩一个位置算子对照：给同一首段／近窗可见集合，LM-Infinite 对超界首段配对用 `min(d,L_pretrain)`，近窗仍用原距离，共同归一；紧凑槽重排则按缓存槽重建有效距离。二者不是同一种位置规则。若需要留历史证据，只在 StreamingLLM 位置重映射句后加一句有源对照，不在 SelfExtend 和 Ch13 再铺一次。Fig. 4 支持较慢的 passkey 退化，不是回读已丢中的直接保证，更不是 SLO。 |
+| `SF-2023-ARXIV-2304-06767` RAFT [父版 v2](https://arxiv.org/pdf/2304.06767v2)／[v3 Eq. 5、Table 6](https://arxiv.org/pdf/2304.06767v3)，`TRAIN-RLHF` | [Ch31 目标扩展](../../../../../books/part-04-training-system/31-rlhf.md#目标扩展奖励对象参考分布与多样性)约 921–929 行：InfAlign 改参考分位训练信号；BOND 先定义胜者分布、再训练且 backward KL 进入目标；选 KL 人口段则筛选在哪些样本上计惩罚，并不删掉监督候选。旁边的 reward–KL 前沿也不是候选选择执行。 | **保留窄 PRE。** 若独立复核通过，放在约 929 行“惩罚施加在哪些样本上”段之后、参数邻域平坦性段之前。只补“打分时读参考 vs. 更新时约束”：v3 从每个候选 reward 扣其 current/reference 样本 log 比，排序筛出监督样本，再对入选项做普通 likelihood SFT。保留参考／当前前向及造数开销，Table 6 的较小漂移伴随 reward 代价。不得把样本 log 比当全分布 KL，或据 Eq. 3–4 的符号歧义补出精确最优性。 |
+| `SF-2023-ARXIV-2308-15812` Peering Through Preferences [v1 §4–5、Tables 3–4、Fig. 3](https://arxiv.org/html/2308.15812v1#S5)，`TRAIN-RLHF` | [Ch31 Preference data](../../../../../books/part-04-training-system/31-rlhf.md#preference-data-的难点不只是数量)约 180–194 行已要求候选策略、比较人口、标注 rubric、disagreement 和平局等有身份，并接长度反事实。[Ch66 不同测量算子](../../../../../books/part-06-ai-infrastructure/66-evaluation-system.md#rubric-与-pairwise-preference-是不同测量算子)约 3284 行已明确绝对分与成对偏好不可互换；约 893 行的合法合同敏感性段已要求同一预测换 scorer；约 3255 行已把标注 rubric 的变化和训练后独立评价分开。 | **一般规则已有覆盖；只保留原实验交叉作为可选交叉引用。** 同一 SFT 生成的 64 个候选与同一 DaVinci-003 参照，换训练 RM 的标注协议，再换终评协议；两种 Bo64 的增量次序在作者的人工评价中随协议翻转，评分侧差距小。若要保留历史例，只在 Ch31 清单之后、长度偏置之前加一句并指向 Ch66，不在 Ch66 同时写入。同一候选组不等同一被选答，非两套 PPO 策略；协议分歧含平局，不能等同方向全反转。 |
+| `SF-2023-ARXIV-2308-15975` RoboTAP [v1 §III-B–C、Tables III–IV、App. C](https://arxiv.org/html/2308.15975v1#S3)，`MULTIMODAL-EMBODIED-VLA` | [Ch26 几何表示与动作读口](../../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md#几何先验如何进入表示监督与动作读口)约 394、447 行已有跟踪监督分布、低带宽关键点输入、遮挡及独立 controller 回退；[Fast-Slow](../../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md#fast-slow-vla把慢语义状态与快控制拆成有界陈旧的异步闭环)已有慢状态新鲜度、视觉条件刷新与控制权限；Ch25 约 1215 行分开轨迹／像素质量和闭环动作。 | **保留 observation producer 的窄 PRE，调整旧写点。** 放在 447 行二维关键点接口的 source-family 标记后、几何 token 压缩前；不插在约 3840 行语言几何工具与对象失效之间。只补“离线双向细化不直接在线用；因果 depthwise 细化只用已到帧，核宽 3 要为每个相关层留最近两步输入状态；当前点与目标点交给独立视觉伺服”。App. C 的约 245K 浮点值/点只属作者实现，不能替代端到端时间预算、遮挡质量或动作安全认证。 |
+
+## 报告 33 项之外的定点线索
+
+归属证据：本窗 [CV 原榜](raw/arxiv-cs.CV-new-20230831051206.html.gz) 的 `Replacements for Thu, 31 Aug 23` 给 #77、#97、#117、#124 当窗；精确版历史与后档匹配。#117/#124 在原 33 项之外追加，作者证据已写，独立复核是普通待办，不待外部原件。其余线索的处置未变。
+
+| 原件 | 本次处置和独立最小范围 |
+| --- | --- |
+| CV Replace #117，`SF-2022-ARXIV-2209-14624` [Global Magnitude Pruning v1](https://arxiv.org/pdf/2209.14624v1) → [v2](https://arxiv.org/pdf/2209.14624v2) | **仅按重要修订入表，待主会话独立核。** [版本史](https://arxiv.org/abs/2209.14624v2) v2 提交 UTC 08-30 08:01:22；归属以本页所链原榜为准。PDF 为 11／13 页，SHA-256 前 12 位 `7fd52e9fd661`／`84ab085ae9e1`。复核最小集：v1 §IV-C/Table VIII、v2 §III-B/Algorithm 1、§IV-C/Table VII 和附录 B/Fig. 4。旧的 MobileNet-V2 层坍塌反例及 FastGRNN 不重报；本次新增的是 MobileNet-V1/ImageNet 的最低保留量扫描。保底占用全局预算，实务上应在声明的预算下扫这一量，但不把 Fig. 4 的局部峰值升为通用百分比。按 `INFER-TENSORRT-LLM` Ch49 的逻辑稀疏／真实执行分账，只报告，不改书。 |
+| CV Replace #124，`SF-2023-ARXIV-2307-09829` [频率捷径 v1](https://arxiv.org/pdf/2307.09829v1) → [v2](https://arxiv.org/pdf/2307.09829v2) | **仅按重要修订入表，待主会话独立核。** [版本史](https://arxiv.org/abs/2307.09829v2) v2 提交 UTC 08-30 10:19:02；归属以本页所链原榜为准。PDF 为 10／17 页，SHA-256 前 12 位 `e75f6c290f4c`／`76f75f97a40d`。复核最小集：v1 §3.2–4 的 CNN/Tables 2–3，v2 §3.2 频图定义、跨架构测试/Table 3。对一个指定类别用同一频图处理整个测试集，TPR/FPR 属其有效条件；ViT-B 没有未过滤行，不报变化量，也不把被诱发的读数解释为两架构习得同一机制。按 `PLATFORM-EVALUATION-SYSTEM` [Ch66 的线索干预约 1764 行](../../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) 只报告，不改书。 |
+| CV Replace #97，[SegViTv2 v1](https://arxiv.org/pdf/2306.06289v1) → [v2](https://arxiv.org/pdf/2306.06289v2) | **不拟作重要修订。** 两版均已有 ATM、EQD/QU、冻结骨干持续分割；Table 7 的两条 Shrunk++ 为 47.9/69.3 与 49.9/74.6（mIoU/GFLOPs），Table 11 的作者两组整体 mIoU 仍为 49.09／47.70；变化处补解释，不用期刊接受说明重复记机制。 |
+| CV Replace #77，[Human Motion Diffusion v2](https://arxiv.org/html/2303.01418v2) → [v3](https://arxiv.org/html/2303.01418v3) | **不拟作重要修订。** 两个固定 HTML 确认版印，把版本号／版印日期归一后全文相同：DoubleTake、ComMDM、DiffusionBlending 的正文、表格、图注与图资源相对路径未变。未逐图核编码字节，不把 PDF 体积变化认成实验差。 |
+| CS 当窗 #6，[RemFX v1](https://arxiv.org/abs/2308.16177v1) | **不拟入池。** 原始完整摘要的真实增量是按音效检测结果接起专用恢复器，多个效果时仍困难。证据限音效逆向处理的五类效果和四类来源；单模型比较不能直接支持通用多模态模型路由、表示或执行设计。不是因使用局部数据才排除。 |
+| [RoboTAP v2](https://arxiv.org/abs/2308.15975v2)、[MMVP v2](https://arxiv.org/abs/2308.16154v2) | **日期排除，不动当前 v1。** 两版分别在 UTC 08-31 15:29:44、00:51:45 提交，但 [次批 CS 官方回放](raw/arxiv-cs-new-20230901120742.html)明确列在 `Replacements for Fri, 1 Sep 23` 的 #513、#516。只登记该事件为 BJT 09-01（对应 09-02 日报来源窗）；不等同于批准该日收修订，也不打开或修改那份日报。 |
+
+## 续接和外部边界
+
+- 旧 [CL／LG／AI 分页止点](SCREENING.md#cllgai-原分页止点)不因 CV 找出具名修订而消失；取回官方日期段／原始邮件才补相应源。本轮不会重复相同 archive 请求或把 313 行变成处理队列。
+- Jais 补核 [阿布扎比媒体办公室 08-30 说明](https://www.mediaoffice.abudhabi/en/technology/g42-subsidiary-inception-releases-arabic-language-open-source-ai-model-jais-to-accelerate-innovation-in-the-arab-world/)只有公开发布及部分模型数据口径，没有白皮书正文或可用原链接。inception-mbzuai 与 core42 两命名空间的 base/chat 官方 commit 端点均返回 HTTP 401。对原 PDF 回放请求字节段 1048576–2097151，在 www 与裸域两个 10-04 回放之间重定向，未取得 `206` 或可拼接字节；只保留上轮确得的截断稿，不提升其证据等级。缺口还是一份有可信窗前出处的完整白皮书或同命题的作者原文，可比数据配比／对照；CLIP 早稿与 SyViC 配置沿用既有精确重开条件。
+- 作者回执仅交接。先请非作者核两条新增修订的版间增量，对原 33 按原 §5 继续；Books 方面先核 RAFT 和 RoboTAP 这两个真实窄点，另两项可选择交叉引用或不写。若 owner 决定落书，再协调唯一写点及另一人 POST；本页没有 PRE 批准或整日结论。

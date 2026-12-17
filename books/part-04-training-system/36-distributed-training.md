@@ -732,6 +732,8 @@ Administrative boundary 把不可跨越的数据/状态所有权显式化，type
 
 <!-- source-family:SF-2026-ARXIV-2605-21103 -->
 
+反过来，协议也不必为两个逻辑更新分别发送两份张量。[SCAFFOLD Option II 的消冗例](https://arxiv.org/html/2308.08165v1#S4)中，各参与方使用同轮全局控制向量 `c`、共同本地步长 `eta_l` 和步数 `K` 时，服务器用收到的未压缩控制增量 `delta` 重建模型增量 `-eta_l * K * (delta + c)`。两条逻辑更新的归约契约仍不同：模型增量按当轮参与者平均；全局控制增量按全体客户端归一，未参与者不贡献新增量。这只少传一份等形的上行向量，不删客户端控制状态、不省下行，也不保证有损压缩得到相同轨迹。更新规则、轮次或本地步长不再匹配时，保留显式双向量，或在验证新恢复等式后再修改协议。<!-- source-family:SF-2023-ARXIV-2308-08165 -->
+
 联邦共享对象还可以是本地前向的选择约束，而不只是待平均的参数：客户端按层汇总相同位置的 token-block 重要度，server 为其中一部分给出必留或禁留锚，其余名额仍由各端按本地分数填满。[SMELL 的受限分支](https://arxiv.org/html/2611.19349v1#S3.SS3)由此把共同输入支持与局部适配分开，但位置相同不保证不同文本语义可比，必留/禁留比例还须与本地容量共同可行。训练时用过共同锚，也不意味着评价时应继续强制它；开关评价 mask 会改变模型读到的状态，须作为不同消费路径验收。重要度可导出并不提供隐私证书，较小 update payload 也不免去预测器、多次前向或恢复费用。统计上传、锚选择/广播、全部本地适配与独立各端质量回归均计费；坐标、容量或净质量失配时，保本地选择、原 dense 前向与已验聚合，不由部分共识、少分配内存或单次压缩批准无损训练和生产省费。<!-- source-family:SF-2026-ARXIV-2611-19349 -->
 
 Shared state 的边界还可以落在 adapter 内部，而不把‘本地训练’等同‘本地私有参数’：视觉与文本各保留自己的 down/up projection，中间一份低维投影跨模态共用；每个 client 本地更新全部这些参数，每轮却只上传并聚合共享投影。[受限多模态联邦分支](https://arxiv.org/html/2507.05394v1#S4)由此分开可写支集、通信支集与本地持久状态，不能误写成共享投影只在 server 更新。各端私有坐标不同，聚合后仍须分别验 local/base/novel 类别，所有 domain 都参与训练的结果不认证未见 domain 泛化；少上传矩阵也不提供 DP 或免去本地前后向/驻留。共同基座、层位、投影 shape、round/参与集合及私有状态必须绑定，全部训练/同步与各端回归计费；共享空间、异质性或净效用失配时，保冻结表示上的 head、显式本地 adapter 或原已验聚合，不由较小 payload 批准无损个性化与全局收敛。
@@ -1284,6 +1286,8 @@ gradient event
 
 <!-- source-family:SF-2026-ARXIV-2605-16184 -->
 
+二阶状态也可以**保持同步，但分散所有权**。[Distributed Shampoo v1](https://arxiv.org/html/2309.06497v1#S4.SS1)保留数据并行的梯度同步，用同步后的梯度让块 owner 维护自己的 Kronecker 因子、逆根与预条件计算。各 rank 先 AllGather 本步的**搜索方向**，再各自更新参数副本。因此不同于 Ch39 ZeRO-1 中 owner 更新后同步**新参数**，也没有把二阶因子本身逐步广播。缩小方向交换的通信组可以改变拓扑成本，但要在组间重复因子状态和计算；按缓冲需求分配块也不等于按求根时间负载均衡。选型须合计状态、通信缓冲和方向精度，并分别验实际步时与达同等质量的训练时间；分块失衡或通信抵消收益时保留同步本地方案或已验的状态分片路径。<!-- source-family:SF-2023-ARXIV-2309-06497 -->
+
 ## 并行策略怎样消费通信原语
 
 单卡主要受 compute 与 memory hierarchy 约束；多卡还要跨 NVLink/NVSwitch、PCIe 或网络 fabric 传输。
@@ -1333,6 +1337,8 @@ TP collective 高频且延迟敏感，通常优先放在节点内高速互联；
 能把通信组映射到快链路，还得先让进程在约定的 Store 汇合。以 PyTorch v2.4.0 为例，[`tcp://` 和 `env://` rendezvous](https://github.com/pytorch/pytorch/blob/v2.4.0/torch/distributed/rendezvous.py#L62-L65)按 URL `use_libuv`、环境变量 `USE_LIBUV`、默认启用 libuv 的顺序选择；若复用 agent 的 Store，worker 只连接已有服务端。配置选中了 libuv，不表示它能接管调用方预先绑定端口的监听文件描述符：[直接构造 `TCPStore`](https://github.com/pytorch/pytorch/blob/v2.4.0/torch/csrc/distributed/c10d/TCPStore.cpp#L285-L310)时，libuv 拒绝 `master_listen_fd`，依赖该 FD 的启动器要显式传 `use_libuv=False`，保留旧后端，不会自动回退。先核验启动和建组，再查实际 rank 落点与 collective；启动耗时不能替代 NCCL 吞吐或训练步耗时。<!-- source-family:SF-2024-PYTORCH-2-4-TCPSTORE-LIBUV -->
 
 因此要分两次检查：提交前判断计划中的通信组应落在哪些快链路上，初始化后再核对实际 rank 落点。例如为 rank 0–3 分配同一台主机，进程组正常启动，只证明这些进程互相可达，并不证明启动器照计划放置。可汇集进程报告的 rank 与 hostname，由 rank 0 对照预期 host block 后向所有 rank 广播结果，发现差异时记账或按策略终止。[RankGuard 的原型](https://arxiv.org/abs/2612.06664v1)验证的是这个已初始化的主机映射；若还要检查本地设备、rail 或实际分组成员，就需要采集各自的身份，不能由 hostname 推出。进程组本身无法初始化时，此后置检查不会运行，仍需启动器日志和超时诊断。<!-- source-family:SF-2026-ARXIV-2612-06664 -->
+
+核对 rank 落点之后，还要避免让通信 trace 回答它没记录的事。若在同一个融合缓冲区里互换两个等长梯度片段，collective 次序、字节数与提交时间仍可能不变；一次长等待也可能出在本 rank 数据未就绪，不能由等待区间推出网卡当时是否传输。要查字节归属，应另记录 producer 的事件代次、被复用 buffer 的这一次分配身份和覆盖区间；要查链路进展，应接上实际传输遥测。[受限的真实捕获和合成对照](https://arxiv.org/html/2612.11497v1)检验了这些推断边界，没有从原 trace 找回真实操作数，也不把丰富的 synthetic 记录当成生产采集已经实现。只需算大小与顺序时，继续用便宜的原 trace。<!-- source-family:SF-2026-ARXIV-2612-11497 -->
 
 去中心化训练还要共同选择“谁与谁混合”和“每轮链路给它多少容量”，而不只把既定collective映射到设备：对固定无向图，把非负对称双随机mixing的共识收缩代理、逻辑边数与node/link/port资源放入同一建图问题，再比较更多邻居减少的迭代数是否抵消更慢的单轮。[BA-Topo的有限分支](https://arxiv.org/html/2512.07536v1#S4)采用整数/谱约束分裂与局部求解；资源使用等式、整数度数、连通性及各副本残差仍须验收，返回一个数值解不证任意预算可行或全局最优。共识谱代理也不直接等训练到同质量的时间，固定图条件不能转给异步、动态带宽或任意LLM。实测单卡/链路常数校准出的多节点时间仍是模拟估算，有限CIFAR对照有更差稀疏度/目标口径，不充作真实多机端到端提速。全部容量测量、初始化/建图与PSD/稀疏求解、拓扑分发/恢复状态、逐轮通信和独立同质量回归均付费，短任务还须摊销准备费。图可行性、质量或净预算不合时，保已验证的固定mixing、较保守连接或同步collective，不由较小谱半径、少边或求解器收敛批准无损扩展与生产SLO。
 <!-- source-family:SF-2025-ARXIV-2512-07536 -->
@@ -2060,6 +2066,8 @@ theta_next = theta + eta_out * delta
 压缩反馈还可围绕一份server共识的momentum估计组织，而不让各节点独立适配后再作模型gossip：master先用旧global估计的归一方向推进参数，worker在相应新点或transport点更新本地momentum，再只压缩新估计相对旧本地重建的差值，累加到本地与平均global重建。[受限normalized EF21分支](https://arxiv.org/html/2511.14501v1)将这个反馈时钟与不需预知problem常数的时变schedule结合；压缩对象、重建状态和归一更新不能交换次序，也不能把有偏compressor当作丢误差后仍等价的普通SGD。不同momentum用单梯度、外推、同样本双梯度或HVP换取不同误差控制，因而参数、momentum、本地/global反馈、schedule和oracle身份须共同恢复。
 
 不需预知常数仍以smooth/lowerbound、α-contractive压缩及具体噪声/二阶条件为前提；原方差条件围绕global梯度，不能简化成任意异质性下只有局部采样噪声。γ0仍要选择，条件界仍含平滑/噪声/压缩与初态常数；作者定理度量γ加权随机历史点的expected gradient norm，不认证最后输出或每步质量。本次未独立验证全套有限T常数，已见证明求和/下标与RHM描述口径差异不补成通用执行recipe。单GPU模拟10client的CIFAR10对照实际又经grid选constant步长，η按epoch，不能改名为实测免调参或真实通信净速；HVP方法较高best-epoch质量也付更长time-to-best。全部梯度/HVP与反传图、旧权重/momentum/反馈驻留、TopK值/索引、聚合广播、网格与独立质量回归都计费。零范数处理、异质条件、oracle或净费用不合时，保普通SGDM/已调步长、较弱压缩或完整同步梯度，不由理论阶或parameter-agnostic名称批准生产训练SLO。<!-- source-family:SF-2025-ARXIV-2511-14501 -->
+
+[EControl](https://arxiv.org/html/2311.05645v1#S5) 把未送出的累积误差 `e` 与由已送增量维护的本地梯度重建 `h` 分开。同一条压缩增量更新两者，重建本身已带回一部分误差信息，故投入下一次压缩的残差增益 `η` 不能默认全量；文中的分析让它随压缩器的收缩参数缩放，步长和初态也有约束。[附录 C](https://arxiv.org/html/2311.05645v1#A3) 的两个工作节点、三维强凸二次目标与 Top-1 对照中，满量回灌在零初始化 `h` 时发散，先用本地初始梯度构造 `h` 的对照则收敛。这只说明反馈增益与初态会改变稳定性；它既不是下一章 TP 在层内重组局部结果的等价性问题，也没有验证 LLM 训练的通信净收益。<!-- source-family:SF-2023-ARXIV-2311-05645 -->
 
 降低gossip频率也不只是把原通信调用每隔H步执行一次：在H步本地更新之后，用旧起点参数作共识纠偏，与从本地起点到邻居更新后参数构造outer pseudo-gradient，是两种优化轨迹。[受限预训练对照](https://arxiv.org/html/2606.11081v1#S3)将后一接口与随机对称peer交换结合，说明inner/outer optimizer、pre/post-local状态和通信图须共同定义，不能让延迟混合的派生baseline继承原每步算法名称。随机稀疏图减少每轮邻居数，仍支付拓扑协调、共识误差与本地漂移；减少慢worker的localsteps也改变其数据曝光，不授同步Adam等价、任意异步或故障恢复。百M模型的同token对照仍有质量差额，70B利用率只是模拟，SGD条件下的界不证明实际AdamW/Nesterov全部配置。内外moments、H、peer schedule与数据进度共同恢复并结算调参/通信费用；混合或质量失配时缩短local interval、加密交换或保留DiLoCo/同步完整collective，不由少peer与估算墙钟签发无损扩展。<!-- source-family:SF-2026-ARXIV-2606-11081 -->
 

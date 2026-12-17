@@ -1,0 +1,7 @@
+# 2023-12-15 Daily：SViT 修订与两项独立代表处置
+
+非作者 Goodall；来源窗 BJT 2023-12-14。本回执不替整日复核，不重复主对话已核的四篇，也不改 Books。
+
+- **R492 SViT，重要修订仅报告。** [父版](https://arxiv.org/html/2306.07050v2) Fig.7 是逐层注意力示例，已披露重激活的方向与固定配置表；[v3 PDF](https://arxiv.org/pdf/2306.07050v3) 与 [v3 HTML](https://arxiv.org/html/2306.07050v3#S4.SS3) 均把新增 Fig.7 剪枝扫描放在 **§4.3（非 §5.1）**。SViT-S 基准 0.7，补 0.5/0.6/0.8/0.9，较低是保留更少；0.6/0.5 的 AP 反侧及末三块 0.216/0.125 是本文配置，不能当实测平均被剪比例或对所有 ViT 的规律。Fig.5(b) 空间示例在 v2 已有，不作新增。T5 明示检测/实例分割的单 A100、batch=1 及 backbone/整网分账；不要借旧 T5 的常用工作点作当窗新增或跨设计延迟担保，亦不混入分类大 batch。日报不重评分、不写 Books。
+- **CogVLM #185，日期关清但不采。** 独立从 [12-14 15Z GH Archive](https://data.gharchive.org/2023-12-14-15.json.gz) 流读 `34174111355`，为 `THUDM/CogVLM` public `PullRequestEvent` `opened`，`15:11:54Z` 即 BJT 23:11:54。独立取[事件确切 base→head 补丁](https://github.com/zai-org/CogVLM/compare/4d53d99aa3bfdb8d6c4f7ee7138ecffe3b17de88...76b44c7a2e6c12a15d1a525a1e7cffe200447142.patch)，SHA-256 `d073b49f93e12ac4772b29ff2c92691d2640f6ca864c50cd5cde96e7f867c25f`。六文件全属 composite demo；静态上同步生成在后台启动之前，不能把“用了线程”写成非阻塞整链或新模型接口/生产调度。未执行；不使用后来的版本。此件是代表排除，不再是「公开态不可得」，其它机构目录缺口不受影响。
+- **H3T，早工件正证，不重计机制。** [10-28 12Z GH Archive](https://data.gharchive.org/2023-10-28-12.json.gz) 独立实取 `32918130554`，public `PushEvent` `12:41:03Z`，OpenBMB/BMTrain `refs/heads/h3t`、head `77218bcd0767f5d3f4b0bc3f09d7c4925c0930eb`；[确切 README](https://raw.githubusercontent.com/OpenBMB/BMTrain/77218bcd0767f5d3f4b0bc3f09d7c4925c0930eb/README.md) 已载 ZeRO、重算、卸载和内存上限下的候选方案搜索。正面证明该同族机制已公开，不能证明当时会刊表全已公开；会期也不代会刊原件的公开时间。仅随本窗可定时且独立新增的会刊/海报对照重开，不回写 Books 或收旧性能。

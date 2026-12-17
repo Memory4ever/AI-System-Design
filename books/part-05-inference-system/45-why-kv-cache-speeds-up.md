@@ -364,6 +364,8 @@ prefix KV 从单机 cache 扩为共享服务后，命中率不再是唯一目标
 
 <!-- source-family:SF-2026-ARXIV-2607-22648 -->
 
+共享不一定要复制物理页。在同一个同步推进的 DP-Attention 实例内，[CoKV](https://arxiv.org/html/2612.23532v1)按前缀的页把 KV 数据分给不同 owner，复制的是查找目录；哪个 rank 获得本轮执行任务，不必决定它以后由谁保存这些页。这样可以减少多份重复前缀，又比整条会话只归一个 rank 更容易分散读取；代价是每层收发、等慢 rank 和目录同步。选型时在同一精度和前缀负载上对照本地缓存、按会话归属和按页归属，分别比较可容纳的不同前缀、跨 rank 流量与低负载尾延迟。论文的单节点高速互联结果不认证跨节点存储或生产 SLO；短前缀、局部性强或集体通信代价占主导时，本地优先仍合理。<!-- source-family:SF-2026-ARXIV-2612-23532 -->
+
 ### Object-store KV Reuse 需要 Layerwise Object Identity
 
 本地 prefix cache 命中时延最低；跨节点复用进入 object storage 后，若按完整请求一次性下载，会让 TTFT 被最慢对象和共享带宽主导。更细路径按 layer 消费顺序组织 KV object 与传输，在 GPU 计算当前层时预取后续层，并由共享 scheduler 分配带宽。
@@ -633,6 +635,10 @@ RoPE、dtype 和 layout 外，还必须保存 event role、source lineage、mate
 
 三者可以组合，但不能用一种动作的结果给另一种授予正确性。尤其要区分“当前 query 已知的单次读取”与“未来 query 未知时对共享历史作不可逆保留决定”；前者的选择结果不能冒充后者的未来效用真值。
 
+甚至不改变读哪些行，也能改变这些行被读几次。CPU 上一个前缀命中后，后缀注意力还要消费历史 KV；若同一组的多个 query 分块先后从共享缓存取同一段，命中没有消除这段重复传输。[TileKV 的 AMX 实现](https://arxiv.org/html/2612.12029v1)把共享历史的 query 组织在一起，每段 KV 在内核中复用；窄块可以直接消费 INT8，较宽块仍有转换，但不必每用一次都重转。它再用预测的 KV 读取时间约束这一轮批量，把注意力读取和 token 数的预算分开。收益要分缓存容不下时避免重算、全命中时片上数据重用、以及 TPOT 下仍能服务的负载三笔；首轮等待可能变长，不能用过载时的 goodput 倍数宣称每个 token 加速。<!-- source-family:SF-2026-ARXIV-2612-12029 -->
+
+当前 query 已知时，可以先少读每条 K，再决定哪些历史条目值得完整读取。[SparQ 的受限实现](https://arxiv.org/html/2312.04985v1#S3)按当前 query 的幅度选一组坐标，用少数 K 列给全历史粗排，再读取高分条目及保底近邻的完整 K/V；没读的部分用 V 的均值近似，不能当成精确结果。历史仍保留，若 K 为列扫描与行读取各存一份，反而增加驻留和写入。应同时验粗排覆盖、尾部任务质量、真正传输量与端到端时延；字节比不替布局开销或质量回归。<!-- source-family:SF-2023-ARXIV-2312-04985 -->
+
 稀疏读未选中的 KV 页仍可保留；可以给最近若干步存下近似 attention 输出，不要求当步补回所有未读页。若后续步骤已为自己取回此前未覆盖的页，可对窗内旧位置做补算并重投影，更新供后续续写使用的后层 KV。[RetroAttention 的受限实现](https://arxiv.org/html/2508.09001v1#S3.SS3)需绑定页去重与位置、层以及写回窗口；同一历史位置的 Query 会随跨层重投影更新，合并不同更新时刻的部分结果只是近似，不等恢复精确的原因果计算。不会更改已交付文本，也不能把改写过的缓存当跨请求可共享的原始状态。短窗输出缓存、掩码、补算、写回和读取冲突均计入真实费用；质量或净收益不稳时，保常规稀疏读、更多原 KV 或原密集路径，不以有效暴露推低显存和生产延迟保证。
 
 <!-- source-family:SF-2025-ARXIV-2508-09001 -->
@@ -842,6 +848,8 @@ offload 或 recomputation 仍是合理分支；policy/model/workload revision �
 静态 region 身份仍不足以解释 Agent 反复替换、删除和 fork 历史的物理缓存。Harness 可按程序顺序记录 message 变异，到 inference 边界用实际 prompt 格式和 tokenizer 映射 KV；中间 message 改变时，即使后续文字未变，其 prefix-dependent 版本也须失效。Fork 共享物理 prefix，却保留各 context 独立的生命周期；page 按所有 live 引用中最高 priority 保留，只有引用均失效且在途消费结束才回收。一次性 context 可绕过持久 admission，明确 expired 版本先 reclaim，不能把不再被某个 parent 使用当成全局已死。
 
 剩余待复用 context 仍需要便宜的次序预测。刚挂起者常在等 tool 或 subagent，较旧者可能先恢复，因此可只在这一状态内尝试 MRU，而非全局推翻 LRU；pin 也只是容量竞争中的相对优先级。[KVTether 的受控 trace replay](https://arxiv.org/html/2609.39819v1)支持该分支，无 lifetime 时 MRU 反而会退步。随机 prompt 与记录等待的评价不证明真实任务质量，价格估算也不是账单；事件映射、通知、跨 context 引用与长 prefix 定位都付费。版本或顺序无法可靠映射时，应保留普通 cache/recompute 和保守回收，不让 reuse 启发式越过实际引用与在途消费的 fence。<!-- source-family:SF-2026-ARXIV-2609-39819 -->
+
+当 workflow 在工具调用前已经生成一段各次返回都会依赖的 KV，host 看到的最后访问时间无法区分“还会返回”和“永远结束”。[Interlace 的受限分支](https://arxiv.org/html/2612.20381v1#S4)为每个 workflow generation 发布不可变的整页初始来源；返回时只恢复设备缺失且可由这份来源覆盖的范围，不承诺备份后来长出的全部 KV。调用方的结束事件只允许缓存开始判断退役：其他 owner 和在途复制都退出后，才可回收。这不替代普通的准入、驱逐或 miss 后重算。若结束事件丢失，保守持有会占用 host 容量；若恢复链路赶不上返回需求，留住历史也不一定满足时限。作者的拆分对照表明，受测配置中的收益依赖设备确实 miss、host 容得下活跃集合、恢复足够快，并且引擎还有时间处理冷请求。设备本就能留住历史或结束身份不可核验时，普通前缀缓存与重算仍是合理基线。<!-- source-family:SF-2026-ARXIV-2612-20381 -->
 
 #### 离线未来标签可以训练 Ranking，但不能成为在线效用真值
 
@@ -1655,6 +1663,8 @@ PD 分离中固定 codec 在某些 model、layer、length 或网络状态下有�
 
 Offload 只在 transfer cost 小于 recomputation 或 SLO 损失时有价值。更大的远端容量不会自动变成更高性能。
 
+回迁完成也不代表历史 KV 在 HBM 里排成一段。[Pensieve 的早期跨轮设计](https://arxiv.org/html/2312.05516v1#S4.SS4)保留原位置与槽位的映射，让一轮新增的多个 query 位置直接读取分散的历史 K/V，免去先拷一份连续前缀。这里的「多个 query」指同一请求内多个新增位置，不是 MQA 的共享头。每层仍须等待所需数据就绪，已丢的历史仍要重算，并保持新增位置的因果可见关系。低负荷、有足够 HBM 时，纯 GPU 保留在作者对照中也能接近；只有按实际跨轮间隔把回迁、索引读取、缺失重算和等待同算，才能判断是否值得扩到冷层。<!-- source-family:SF-2023-ARXIV-2312-05516 -->
+
 CPU与GPU共享统一主存时，搬到CPU并不扩展物理容量，冷层可以改用磁盘，但读取单位也必须服从存储的块I/O：保存完整KV于disk，仅把离线校准的跨head低秩K索引留在内存，用前层hidden近似后层query，按跨head分数选连续token组，再预取这些组的完整KV。[一条受限disk分支](https://arxiv.org/html/2511.11907v1#S3)因此区分“选谁”的压缩索引与attention实际消费的KV，不能把索引低rank当完整历史已经无损参与计算。尚未凑满组的新tail需另留rolling buffer，已取回的热点组则由reuse buffer和映射表重用；两者生命周期不同，尾部未见与重复磁盘读取是不同失败。组变大可改善I/O却损质量，低秩/近似query也会选错，完整副本存在不等当前稀疏attention与dense等价；模型/校准projection、组与位置、buffer/layout和取回完成状态须共同绑定。Orin上NVMe/eMMC的有限decode对照不授所有存储、TTFT或服务SLO，较大batch/理想内存baseline也不能替相同质量与总预算比较。离线SVD/选参、索引预测、双buffer、磁盘写读和质量回归均计费；选择支持、I/O摊销或质量不合时，保更多驻留/较小组、完整读取或原重算路径，不由低KV驻留和平均吞吐批准无损与净加速。
 <!-- source-family:SF-2025-ARXIV-2511-11907 -->
 
@@ -2184,6 +2194,8 @@ River-LLM 的 Exit River 是最后一类的实验性实例，并在作者的 1B/
 coupling，早退还可能累积语义误差。Fixed depth 在 kernel simplicity、稳定 latency 或 KV correctness 优先时继续
 成立；任何 early-exit runtime 都必须先证明 cache state 完整，再谈算力节省。
 
+还可以缩短 token 的交付路径，却不省掉较深层的 forward。[EE-LLM 的流水分支](https://arxiv.org/html/2312.04916v1#S5.SS2)从浅层出口选出下一个 token 并发回前段；当前 token 继续运行完整后段，为未来的查询补齐逐层 KV。这样能重叠的是当前 token 的深层工作与下一个 token 的浅层工作；下一 token 到达需要前序 KV 的层时，仍必须等正确版本就绪。浅层选出的 token 也没有被深层重新采样。若瓶颈移到传递、尾层排队或质量回归，固定深度或有验证的重算仍应保留；不由早交付宣称算力减少或深浅输出同分布。<!-- source-family:SF-2023-ARXIV-2312-04916 -->
+
 ### 双向更新会撤销“共享 Prefix 永远不可变”的前提
 
 <!-- source-family:SF-2026-ARXIV-2606-07571 -->
@@ -2223,6 +2235,8 @@ Diffusion LM 的周期性全序列重算与局部 token 更新又改变了 KV �
 ## 把近似收益收束为可验证的状态合同
 
 前面的分支分别改变了保留集合、表示精度、物理位置或状态更新规则。最后要把它们重新收束到同一条验收链：身份匹配与引用安全是读取的前提，近似误差门决定是否允许走近似路径，任务及证据评价决定这条路径对声明 workload 是否有用。前两者不能替代第三者；平均任务分数也不能反过来证明某个 cache revision 合法。
+
+实现这一合同不能只换 attention kernel。以按 head 淘汰 KV 为例，写入时要登记可追踪的位置，读取前要选出可消费的条目，计算后才能用观察量更新策略；打上淘汰标志也不代表 allocator 已经可以复用原物理块。[KVCC 的受限编译路径](https://arxiv.org/html/2612.16243v1#S3)把策略描述里的读写依赖映射到 prefill 前、KV 写入、attention 消费和 forward 之后的钩子，并让运行时与缓存布局、回收路径协调。这样可以减少为每种策略维护独立引擎分支的工作，但并未消除版本耦合：部分路径运行时替换引擎方法，换引擎版本仍须测调用时序、在途读者和释放条件。钩子不全或时序不能核实时，保留已验证的原生路径；同一策略的论文精度或节省不能证明移植后的缓存安全。<!-- source-family:SF-2026-ARXIV-2612-16243 -->
 
 ### 压缩率不是常数：Response Spectrum 决定风险下界
 

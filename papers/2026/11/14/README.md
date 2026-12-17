@@ -10,9 +10,9 @@
 
 本窗最值得保留的是四处责任边界：执行参数布局并不决定 optimizer 更新粒度（Ch39）；改变专家驻留和搬运不必改模型路由（Ch54）；阶段就绪也不代表此刻可开工，短时预测的更紧截止请求同样可能被不可抢占工作阻挡（Ch56）；日志里有完整事件也不等于它已经进入派生状态（Ch81）。四处均有实际书稿落点与写后独核；不由局部原型或软件回归推任意硬件、硬实时或 exactly-once。
 
-这批证据也说明量测对象不能混用：SubGPU 的配置前沿是模拟、Cairn 的两服务器为同一物理机的 VM、GC-MoE 的微基准不是完整 serving；Host KV 的恢复可改善中位数却使尾部变差，MoE 布局下统计质量在种子波动内也不等逐位相同。比较时应匹配实际 workload 和状态边界，而不是比较论文中各自最好的倍率。
+这批证据也说明量测对象不能混用：SubGPU 的配置前沿是模拟、Cairn 的两服务器为同一物理机的 VM；Host KV 的恢复可改善中位数却使尾部变差，MoE 布局下统计质量在种子波动内也不等逐位相同。比较时应匹配实际 workload 和状态边界，而不是比较论文中各自最好的倍率。
 
-117 个窗内家族已到达相应证据深度（111 个 arXiv，6 个机构／公开代码事件；109 项标准、8 项定点深入）；Books 4 项整合、28 项已有具体覆盖、85 项限证据留报告。12 分类的 887 个去重标题是导航，不是 887 项逐篇审阅；已判贡献的排除项和有界安全不采用留在原记录，精确日期与来源限制单独隔离，不能支撑全渠道无遗漏。当日已通过独立日级复核。
+116 个窗内家族已到达相应证据深度（110 个 arXiv，6 个机构／公开代码事件；108 项标准、8 项定点深入）；Books 4 项整合、28 项已有具体覆盖、84 项限证据留报告。12 分类的 887 个去重标题是导航，不是 887 项逐篇审阅；已判贡献的排除项和有界安全不采用留在原记录，精确日期与来源限制单独隔离，不能支撑全渠道无遗漏。当日已通过独立日级复核。
 
 ## 2. 来源覆盖
 
@@ -45,7 +45,6 @@ arXiv 公开日期使用封存官方 Fri 13 Nov 公告组，不用首次提交�
 | [PACER: GPU Excursion Management for ML Workloads](https://arxiv.org/abs/2611.17206) | 2026-11-13 | 把短 kernel 的供电瞬态与较慢固件 cap 分开；2+2+2=6 | 标准完成 | 仅报告：固定 MI300X 固件画像的诊断证据有用，不把硬件快路、按阶段分 cap 和单机调频推广成新的通用策略 |
 | [SS-HSDP: Efficient and Flexible Sharded Data Parallelism via Runtime-Update Decoupling](https://arxiv.org/abs/2611.16467) | 2026-11-13 | 执行态参数布局和 optimizer 的更新单元分开；2+2+2=6 | 深入完成 | 整合：`TRAIN-ZERO`，[Ch39 对应论点](../../../../books/part-04-training-system/39-zero.md#分片粒度还要满足optimizer与参数结构) |
 | [MegaOps: A Kernel Overlapping Framework with PyTorch-like Modularity and Megakernel Performance](https://arxiv.org/abs/2611.16248) | 2026-11-13 | 用可消费数据 tile 细化跨 kernel 的同步；2+2+2=6 | 标准完成 | 仅报告：保 CUDA 版本和调度进展依赖、专业 baseline 反退：不能把 semaphore 试验升成可移植执行保证 |
-| [GC-MoE on SM120: Overlapping Expert-Parallel Token Dispatch with Warp-Level FP8xFP4 Block-Scaled MMA on Consumer Blackwell](https://arxiv.org/abs/2611.16219) | 2026-11-13 | SM120 重排 dispatch 与本地低比特矩阵计算；2+2+2=6 | 标准完成 | 仅报告：仅落实到这代设备的 operator，实现配置、epoch 驻留与 8 卡微测单列，未形成可归一跨 backend 的模型服务结论 |
 | [Fast Serverless LLM Cold Starts by Sharing and Prewarming Startup Work](https://arxiv.org/abs/2611.16180) | 2026-11-13 | 把不可变 engine artifact 的共享与进程模板预热分开；2+2+2=6 | 标准完成 | 仅报告：同 host 双 VM 已发布 cache 和 CUDA 前模板是具体实验路线；process-local capture 及首写后退不支持平台无冷启假设 |
 | [Recompute or Restore? Host-Tier KV for Multi-Model Agent Workflows on a Static-Graph NPU Serving Stack](https://arxiv.org/abs/2611.15126) | 2026-11-13 | 把同步 KV 搬运占用的时间纳入恢复与重算选择；2+2+2=6 | 标准完成 | 已有覆盖：`INFER-KV-CACHE`，[Ch45 对应论点](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md#恢复旧-prefix-要同时安排依赖前沿与批次带宽) |
 | [SubGPU Pipelining: Intra-GPU Fine-Grained Spatial Parallelism for LLM Inference](https://arxiv.org/abs/2611.14904) | 2026-11-13 | 把图切分、独占 SM 配额和微批联合选择；2+2+2=6 | 标准完成 | 仅报告：模拟前沿与单卡通信仿真只支持配置探索，证据没有改变对多设备真实通信能力的判断 |
@@ -181,12 +180,6 @@ arXiv 公开日期使用封存官方 Fri 13 Nov 公告组，不用首次提交�
 [精确 v1](https://arxiv.org/html/2611.16248v1)，独核 [R14](../_sources/daily-20261114/REVIEW.md#r14-megaops必要层)。精确 v1：用 tile semaphore 表达进展而非硬绑 producer CTA，依赖 mapping/target 和 peer 可运行。五 run offline 与专用 baseline 放在同对照，AR/AGRS 小 batch 反退保留，不把观察到的调度顺序承诺为所有 CUDA 环境无死锁。
 
 **仅报告。** 保 CUDA 版本和调度进展依赖、专业 baseline 反退：不能把 semaphore 试验升成可移植执行保证。
-
-### [GC-MoE on SM120: Overlapping Expert-Parallel Token Dispatch with Warp-Level FP8xFP4 Block-Scaled MMA on Consumer Blackwell](https://arxiv.org/abs/2611.16219)
-
-[精确 v1](https://arxiv.org/html/2611.16219v1)，独核 [R13](../_sources/daily-20261114/REVIEW.md#r13-gc-moe-sm120必要层)。精确 v1：SM120 warp MMA、packed scale 与三角色/Green Context 可按 operator 消费。8×RTX PRO 5000 的实验不证整模型、跨拓扑或 BF16 语义一致；residency、epoch、量化误差保留。
-
-**仅报告。** 仅落实到这代设备的 operator，实现配置、epoch 驻留与 8 卡微测单列，未形成可归一跨 backend 的模型服务结论。
 
 ### [Fast Serverless LLM Cold Starts by Sharing and Prewarming Startup Work](https://arxiv.org/abs/2611.16180)
 
@@ -870,6 +863,8 @@ arXiv 公开日期使用封存官方 Fri 13 Nov 公告组，不用首次提交�
 
 本窗可继续执行的普通待办为零。外部终态保留项仅用于注明限制；不用于正面证据、Books、来源无遗漏或性能/安全保证。各项的定点重开条件如下：
 
+- 2026-12-16 定点更正：[2611.16219v2](https://arxiv.org/abs/2611.16219v2)为作者整篇撤回。现从候选、评分和正面证据移除，未发现 Books 依赖；旧筛选和复核只作历史记录。仅有正式重新公开的可核版本才恢复采用判断。
+
 - **[2611.15291](https://arxiv.org/abs/2611.15291)**：本日 arXiv v1 明指 [TGiJpGVPNA](https://openreview.net/forum?id=TGiJpGVPNA)，论坛 challenge／官方 API 403。需要可读官方同身份版本首次公开日期、与 arXiv 正文同版关系或 Nov13 具名差额；只重开 R40 日期与依赖的准入，不因 arXiv 公告组推全球首公开。
 - **[Gemini 4 Hydrogen 的技术报告](https://blog.google/innovation-and-ai/models-and-research/gemini-models/introducing-gemini-4-hydrogen/)**：官方网页的产品发布字段映射 Nov13，但当前页 Nov16 更新，Safety and Security Report 只标月份；官方 Model Card 是不同材料。需目标日版本化报告、可验证首发记录，或同日官方可读快照及其同版本报告；只重开 R20 的历史正文资格。产品规格与普通 Orchestrator 描述不作为技术候选。
 - **[2611.15479](https://arxiv.org/abs/2611.15479)**：可记录“模型适配后保护属性仍须重验”的防御问题，但当前材料不支持可独立采用的安全治理结论。不采用危险能力获得的实现，不评分、不进 Books；只在有独立安全可用的治理或防御评价证据时，重开 R49 的有限采用判断。
@@ -883,4 +878,4 @@ arXiv 公开日期使用封存官方 Fri 13 Nov 公告组，不用首次提交�
 
 结论：通过
 
-[R56 日级复核](../_sources/daily-20261114/REVIEW.md#r56-日级-day-通过待完成态真实读回)实际核 14 个每日来源与 1 个具名按需入口的查询范围、停止位置与缺口；核 117 个窗内家族的日期、去重、证据条件及 Books 处置，保留安全信号和分批复核的代表性排除，不把 887 个宽导航标题冒充逐篇证据。R9 实际复读 Ch39／Ch54，R52 复读 Ch81，R54 复读 Ch56。稿件已删除缺完整比较条件的倍率，保留方向与反侧；精确资格、覆盖和安全限制按 §5 隔离。V3 与限定 `git diff --check` 通过，仅证明可判定的一致性。
+[R56 日级复核](../_sources/daily-20261114/REVIEW.md#r56-日级-day-通过待完成态真实读回)实际核 14 个每日来源与 1 个具名按需入口的查询范围、停止位置与缺口；原验收核 117 个窗内家族的日期、去重、证据条件及 Books 处置，保留安全信号和分批复核的代表性排除，不把 887 个宽导航标题冒充逐篇证据。R9 实际复读 Ch39／Ch54，R52 复读 Ch81，R54 复读 Ch56。稿件已删除缺完整比较条件的倍率，保留方向与反侧；精确资格、覆盖和安全限制按 §5 隔离。V3 与限定 `git diff --check` 通过，仅证明可判定的一致性。 本页后来仅撤下一项完整作者撤回的证据；其余结论未重跑或迁移日期。

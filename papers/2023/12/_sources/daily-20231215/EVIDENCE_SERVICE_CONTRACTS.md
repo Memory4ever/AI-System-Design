@@ -1,0 +1,6 @@
+# 2023-12-15：部署文档和 Imagen 2 独立核对
+
+窗口为北京时间 12-14。非作者只复核两项历史交付原件，不代 §6，也不签配置运行。
+
+- **Qwen #804**：[公开 PR](https://github.com/QwenLM/Qwen/pull/804)的合入字段实取 `2023-12-14T09:15:46Z`＝BJT `17:15:46`；[真实补丁](https://github.com/QwenLM/Qwen/commit/b7eb73d6ec4dca4dd1433033ef731b1eb88bd053.patch)只改 README 英/中/日三份。父版已介绍 GPTQ 和 KV cache 量化；新版新增此部署路线的 INT4 引擎分支及 FastChat 调用示例，INT8 仍标以后支持。作为工件/安装路径兼容说明 `2+1+2=5`，仅报告；既有 Ch50 的模型→引擎兼容分责足以容纳，不称上游普遍缺能力、fork 当日创建、输出等价或已证性能。未安装运行代码。
+- **Imagen 2 @005**：[原发布](https://cloud.google.com/blog/products/ai-machine-learning/imagen-2-on-vertex-ai-is-now-generally-available)工件时间已在独立校准确认为 BJT `12-14 07:00:02`。[官方版本日志](https://docs.cloud.google.com/vertex-ai/docs/core-release-notes#December_13_2023)的 12-13 地方日记录描述 `imagegeneration@005` 作为默认生成任务版本，同公告的供应权限则限 allowlist。原正文只说集成实验水印以生成和识别 Imagen 输出；[2023-08-29 原 SynthID](https://deepmind.google/blog/identifying-ai-generated-images-with-synthid/)早已有同服务受限入口。[2024-04-09 官方日志](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/release-notes#April_09_2024)才明确 v006 默认水印与 `seed` 约束，与 [4 月云公告](https://cloud.google.com/blog/products/ai-machine-learning/google-cloud-gemini-image-2-and-mlops-updates)对照。此次仅收供应权限和接口组合，不重计水印技术、默认必加、识别精度、跨模型产地或安全效果。作为版本化交付 `2+1+2=5` 可仅报告，不写 Ch24 或平台安全章；若按收录时已有同版发布则只作当日目录 corroboration。未运行服务。

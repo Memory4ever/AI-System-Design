@@ -1,0 +1,5 @@
+# 2023-12-16：Weak-to-Strong 独立证据与写前
+
+- 当期 BJT 12-15。非作者实取 [原发布页](https://web.archive.org/web/20231214180754id_/https://openai.com/research/weak-to-strong-generalization)，原回放响应需要 gzip 解码，得到标题 `Weak-to-strong generalization`；[被捕获的作者 PDF](https://web.archive.org/web/20231214191222id_/https://cdn.openai.com/papers/weak-to-strong-generalization.pdf) SHA-256 `b24b8ccb4d650a6676976f94fc9c4a103468c1980e7ec8b3ddc3a666fffdaba9` 独立同作者一致，两捕获分别是 BJT 当天 02:07:54 / 03:12:22，界定最迟可见，不是发布时间秒数。后来的 arXiv 公告不重计初稿。
+- [对应正文 v1](https://arxiv.org/html/2312.09390v1#S3) §§3–4.3 Fig. 2–6、§5.1.1/Fig. 7、§5.2.2/Fig. 10、§6.1 和附 A.2–A.3：同测评以弱教师、弱标签训练后的强学生及同强基座真标签训练为三条参考线；PGR 只在具有合理非零基差时解释为相对此实验参考差的比例，不是模型能力上限。分类、棋题首着、私有对话成对偏好评价是不同目标。直接弱标签对所测 RM 通常仅追回约 10%，较大差距时持出真标签准确率可在一轮前先升后降。以被标注真实结果回选最优步是事后 oracle，不作可部署停点；棋题有不及同基座零样本的切片，预训练已含棋谱且中间模型付额外训练。预训练支持、弱标签与真实评价之间的差别不可由弱教师性能断言，RM 未运行 policy RL，不声称对齐安全。
+- `3+2+3=8`；唯一 `TRAIN-RLHF` Ch31 “Weak-to-Strong 不能只用 Capacity Mismatch 解释”原文已有理论反证和错误切片，没有先建立三条实验参考与真实偏好反侧，只局部增加这个基线及停点判据。保原独立偏好标签和当前策略行为评价，计算标签与重训费用；不在 Ch66 重写、不提供新 reward 标准。主对话协调写入，需另一非写作者实际读正文、两侧及末注。未运行原模型或用私有数据复现。

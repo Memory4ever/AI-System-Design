@@ -157,6 +157,8 @@ PPL = exp(L)
 
 基础目标已经给出明确的概率语义。增加目标时先问改变了哪项约束：可见的条件、被预测的位置与事件，还是这些位置的权重和梯度路径。前两项改变“要求模型学会什么”，后一项改变“哪些信号更容易推动更新”；单纯增加 labels、teacher 或训练时计算，不能直接推出更强能力或更低总成本。
 
+如果压力来自词表投影，先区分**重新组织同一个损失的计算**与**更换训练目标**。设一张卡有 `K` 个监督位置（不是 `K` 个不同词），隐藏宽度为 `d`，词表有 `V` 个词。全词表交叉熵要为每个位置打 `V` 个分，投影工作量约为 `O(KVd)`；[一种批内对比目标](https://arxiv.org/html/2309.08351v1#S3)让输出与正确 token 的输入 embedding 匹配，并在这张卡的 `K` 个目标位置内比较，点积工作量变为 `O(K²d)`。只有当 `K<V`，这个工作量比较才有下降空间；它不保证整步提速，也不再优化原来的全词表概率。训练时不做词表投影，不等于部署不需要 token 读出：论文的因果模型直接用输入 embedding 的转置读出表现较差，另对模型及词表预测头做了微调。应把批内负例、读出适配和下游生成质量都纳入成本和验收，不能用预训练显存差直接批准端到端变更。 <!-- source-family:SF-2023-ARXIV-2309-08351 -->
+
 当同一因果主干还要监督若干未来位置时，新增预测头首先改变的是词表级中间量的驻留。若各预测头只依赖共享主干的隐状态，可在主干前向后依次执行一个头的前向和反向，释放该头的词表 logits 及临时梯度，累加共享输出投影的参数梯度与主干接口梯度，最后再用合计梯度反传主干。[独立预测头的执行对照](https://arxiv.org/html/2404.19737v1#S2)中，按单位置计，这部分驻留从约 `O(nV+d)` 降为 `O(V+d)`，其中 `n` 是预测头数、`V` 是词表大小、`d` 是隐状态宽度。参数、主干激活和分片通信仍另计。附录 C 表 S5 的 0.3B 四头配置耗时为单头的 1.22 倍，原实现损失了部分 FSDP 层权重通信与计算重叠。应以相同训练预算分别核对峰值显存、通信重叠和目标任务质量，质量或总成本回归时可保留普通 next-token 目标或经验证的融合执行。
 
 <!-- source-family:SF-2024-ARXIV-2404-19737 -->
@@ -188,6 +190,8 @@ PPL = exp(L)
 
 遮蔽率相同也不意味着每个token得到相同监督：可以先按语料频率为token排序，再在当前序列内调整各位置的mask概率，并把平均概率拉回同一目标。一条[受限频率遮蔽分支](https://arxiv.org/html/2509.05056v1)用这种方式改变稀有词的预测曝光，而不是增加输入token；但按token身份改变前向破坏过程后，原diffusion目标的hazard与loss权重仍须重新核验，仅保持平均mask比例不能认证同一NELBO。频率也不是真实语义重要性，普通MLM伪似然的局部收益不代表完整去噪生成质量，部分任务仍会反退。应共同保存频率语料、tokenizer、位置概率、time schedule、loss权重与评价backend，统计、训练和下游适配全部计费，相同epoch或平均mask率不等相同有效监督与总计算。低频支持、目标推导或独立生成/任务回归失配时，保留uniform MLM、原已验证MDLM目标与普通训练，不由较低局部伪似然或单项语法收益推成普遍数据效率。
 <!-- source-family:SF-2025-ARXIV-2509-05056 -->
+
+中段补全（Fill-in-the-Middle，FIM）不一定要把因果注意力改成双向。以 `return s.[空缺]()` 为例，设前缀 `P = return s.`、后缀 `S = ()`、缺失中段 `M = strip`。一种[基础做法](https://arxiv.org/html/2207.14255v1#S3)是在一部分训练样本中用边界标记把原顺序 `[P][M][S]` 改成 `[P][S][M]`。省略标记，普通顺序分解为 `p(P) p(M | P) p(S | P,M)`，重排后是 `p(P) p(S | P) p(M | P,S)`。模型仍按实际输入顺序作 next-token prediction，只是生成中段时前后缀都已在历史里。推理只生成缺段不意味着训练时只算缺段损失。若 packing 把前后缀与中段拆到不同训练窗口，名义 FIM 比例不等于有效条件覆盖；应分开验证中段补全和普通续写，不能用一个 perplexity 或榜分覆盖两者。[2023 年 Code Llama 首发](https://about.fb.com/news/2023/08/code-llama-ai-for-coding/)是采用实例，不是该重排方法的首发。<!-- source-family:SF-2022-ARXIV-2207-14255 -->
 
 掩码的选择还可以以可推断的程序单元为条件，而不只按token频率或随机span抽样。[一条受限function-aware FIM分支](https://arxiv.org/html/2607.12463v1#S2)先从AST提call与同class的sibling关系，以代码复杂度和周围caller/callee、signature/doc等线索共同打分，偏向既非机械复制、又能从剩余上下文恢复的目标；这些是手工proxy，不是实际互信息或可学性证书。联合遮蔽相连函数时须按joint mask重新计算可见支持，否则被一同隐藏的函数会为彼此虚增inferability。Rationale与候选body可以由只见maskedfile的teacher生成，原body仅供另一次过滤，不进入该target；同family过滤仍非独立功能验证。固定target数的局部对照区分目标选择、CoT来源与mask粒度，但不自动匹配token或完整mid/posttraining费用，额外训练后再做同一agentic适配的收益也不是FIM-only已获Agent能力。静态解析、teacher/filter、全部训练与更长交互回归都付费；Python模块化、上下文支持或原指令能力不合时，保随机/单函数FIM、普通NTP与原posttraining，并以外部tests验最终能力，不由结构评分或更长推理批准正确、普遍迁移和免费训练。<!-- source-family:SF-2026-ARXIV-2607-12463 -->
 
@@ -573,6 +577,8 @@ old weights + optimizer moments
 ```
 
 它用已有训练计算换取延后容量决策，却新增短期 loss shock、parallel-layout migration 与可复现性风险。从头训练在目标形状已知、稳定性优先时仍是清晰基线；“函数近似不变”也不证明 optimizer trajectory 连续。
+
+补零不一定能保住原模型的输出，因为分母也可能随宽度变化。[Transformer 扩容的条件性构造](https://arxiv.org/html/2308.06103v1#S3.SS4)中，若 mask、旧投影和位置处理保持不变，每头 Q/K 从宽度 `k` 扩为 `k'` 时，将新增 K 坐标置零、旧 K 乘 `√(k'/k)`，可抵消点积分母从 `√k` 到 `√k'` 的变化。残差宽度从 `h` 改为 `h'` 时，若新坐标都为零、旧 RMS 非零，在该文不加 epsilon 的 RMSNorm 定义下，旧 gain 乘 `√(h/h')` 才保持旧坐标读出。这只证明相应步骤在初始化一刻的数学等价；固定非零 epsilon、改用 LayerNorm 或改变原位置坐标时不能照搬，也不承诺逐位一致、后续梯度轨道或总训练费用。实际模型应在迁移完其他状态后做同输入前向回归，失败就保留原 checkpoint 或改用受控过渡。<!-- source-family:SF-2023-ARXIV-2308-06103 -->
 
 如果目标是保持已有轨道，而非立即使用新增容量，扩容还存在条件性的等价 continuation 分支。对无 bias 的 MLP 作整数倍宽度复制、按输入复制倍数缩放权重，并联动 SGD learning rate 的输入/输出倍数，可以在相同数据与随机条件下保持函数更新；换成带状态 optimizer 时，迁移还必须匹配 update 的齐次条件。一阶 momentum/exp_avg 随梯度尺度变化，exp_avg_sq 按其平方变化，learning rate、decay 与 epsilon 也要相容。只复制权重或部分 buffers 不构成这份等价合同；条件不满足时，原有 reset、rewarm 与回归 canary 仍合理。
 
@@ -1464,6 +1470,11 @@ B_global = B_micro * gradient_accumulation_steps * data_parallel_degree
 
 这个乘法只给样本数量；要复现前述 token-mean 目标，还须正确累积各 micro-batch 的分子和分母。若两份 micro-batch 分别有 2 与 6 个有效 tokens，简单平均两份 mean loss，会让前者每 token 获得 `1/4` 权重、后者每 token 只获 `1/12`；真正的八 token 均值应各为 `1/8`。在参数保持不变的一次累积周期内，可先累加 loss sums 再除以总有效数，或给两份 means 分别乘 `2/8`、`6/8`；多 rank 时还要配合实际 sum/mean collective 约定。梯度相同的累积也不等同于在中间执行多次带状态 optimizer step。
 
+如果梯度缓冲也成为峰值瓶颈，可以在反传时让优化器提前消费该层梯度。设一次更新由 `M` 份等权 micro-batch 构成，`g_i` 是第 `i` 份梯度乘以 `1/M` 后的贡献。普通 Adam 在步末以 `Σg_i` 更新一阶矩，以 `(Σg_i)²` 更新逐元素二阶矩。AdamA 仍以 `Σg_i` 更新一阶矩，二阶矩改用 `Σ(g_i²)`，因此每层的临时梯度在贡献计入后即可释放，参数更新依然在整批结束时进行。同号梯度的交叉项原会增大平方，异号梯度的交叉项则会减小平方。去掉这些项后，重新切分 micro-batch 可以改变步长，即使有效 batch 和一阶矩不变。
+
+这一取舍须联合实测显存、吞吐与训练质量。AdamA 的首版只在自己的 BERT 和视觉负载上比较这些量，附录的界无法确认任意训练轨迹。分布式变体在步末同步两份矩统计，归约次数和总字节应分别核算。常规 token 加权、裁剪和溢出检查也要按实际消费顺序验证。需要保留已有二阶统计或完整梯度时，继续使用普通梯度累积。[AdamA v1 算法 1～2、§3.3 与 §4](https://arxiv.org/html/2305.19982v1#S3)。
+<!-- source-family:SF-2023-ARXIV-2305-19982 -->
+
 这个 batch mean 还有跨 step 的权重含义。每一步按自己的有效 token 数归一，在 counts 相近时简单稳定；length grouping 让不同 step 的有效 count 明显变化后，均匀累积 batch means 会让不同 token 获得不同的总体优化权重。比较长度课程时，因而要同时固定或记录 token exposure、batch composition、loss normalization 与预算，不能把最早一个 epoch 的改善只归因于短到长的顺序。固定归一量可以作为隔离 weighting 的诊断，但不是默认更优的训练目标。
 
 [受控 speech-token 实验](https://arxiv.org/html/2609.25890v1)在匹配 exposure 后发现部分顺序收益减弱，支持这四种因素分账；AdamW 的历史状态与非线性归一又使梯度尺度不能直接换算成同比例参数更新。证据限受测 speech tokenizer、小模型、八个训练 seeds 与具体预算，不证明文本大模型通用课程。改变 weighting 会引入目标分布和超参数重校准成本；有效 counts 稳定、原 token-weighted 目标已经验证时，既有 masked mean 和普通 shuffled batches 继续成立。
@@ -1699,6 +1710,8 @@ clipping_fraction_l
 overflow_or_underflow_l
 held_out_delta by layer/group ablation
 ```
+
+如果使用 AdamW 的某层长期更新偏小，先检查去耦 weight decay 之外的梯度更新项 `m_hat / (sqrt(v_hat) + eps)`。按层看 `eps / (sqrt(v_hat) + eps)` 的逐坐标分布，并与同一步实测的参数更新幅度对照，单独记录 weight decay 项的幅度，以免把衰减误认成梯度驱动的更新；梯度 RMS 偏小只是线索，不等于 epsilon 已主导分母。[一组高学习率压力试验](https://arxiv.org/html/2309.14322v1#S3.SS4)里，减小 epsilon 的分支改善了 loss，增大的分支则发散停训。要验证是不是这个原因，从同一 checkpoint（含 optimizer state）出发，固定数据顺序、学习率、精度和 weight decay，保留原 epsilon 作对照，只改 epsilon，分别验实际更新和 held-out loss；证据不足就保留原设置，不把试验值当默认值。<!-- source-family:SF-2023-ARXIV-2309-14322 -->
 
 #### 动态逐层控制带来的新状态
 
@@ -2099,6 +2112,8 @@ data quality and mixture
 
 若目标是在一份共享权重里寻找多个可交付的子网，预算分配还可以先只给最小搜索空间，再逐步开放包含原空间的更大空间。这使小网先学共同参数，晚开的宽层或通道则继承已经训练的部分，并获得自己较少的更新机会。[GrowTAS 的受限对照](https://arxiv.org/html/2512.12296v1#S3)还可最后冻结最小空间实际消费的权重，只补较大子网的其余部分；这并非先淘汰小网、也不是各子网都得到相同的训练预算。晚开放可改善小配置却损大配置，额外补训也不是同固定总步数的对照。应分别记录候选空间、实际共享权重与统计、各阶段曝光和独立选择/最终回归；固定轮数不意味着总算量或硬件延迟一致。共同训练、规模切换、进化搜索与额外训费都计。小网、较大配置或交付预算不合时，保原均匀抽样、独立训练及按实机需求选择，不能由同一个 checkpoint 宣称全尺寸最佳。<!-- source-family:SF-2025-ARXIV-2512-12296 -->
 
+如果新增训练数据分批到达，架构选择的时点也会改变。[GrowCLIP 的受限对照](https://arxiv.org/pdf/2308.11331v1)不是在固定语料上逐步开放同一搜索空间，而是在下一批数据到来后，基于上一阶段权重初始化超网，再重选图文双塔及共享层容量；继承部分权重不等于继承优化器状态。验收应保留固定架构续训、相同最终架构从头训练两条基线，并累计各阶段的超网训练、结构搜索和子网训练费用。论文的同分比较和追求更高分的比较给出不同成本取舍，不能把某个工作点的节省推广到任意数据到达节奏。若数据增加后原架构仍能守住质量和训练预算，固定架构续训依然合理。<!-- source-family:SF-2023-ARXIV-2308-11331 -->
+
 多尺寸压缩还要分开 child initialization 与 teacher identity。一个 cascade 分支从 parent 剪枝后做 short-context continual distillation，再以这份 short checkpoint 初始化更小 child；当前尺寸的 long-context continuation 是独立交付分支，不成为下一尺寸的默认 parent。各尺寸仍可使用同一原始大 teacher，不能把链式初始化误写成逐代换 teacher。这样数据顺序、短/长上下文预算与 parent checkpoint 都进入 lineage，而不只登记最终模型尺寸。<!-- source-family:SF-2026-ARXIV-2601-08584 -->
 
 受限配方证明这条交付路径可用，不证明 cascade 总 compute 优于 one-shot pruning 或从头训练；完整 parent、追加 tokens 与 FLOPs 未作匹配。Teacher 越强也不必在每个阶段越好：预训练蒸馏与后训练中观察到不同的 teacher 选择反例，不能把单项能力排名当成通用教师效用。需要按训练阶段、目标数据与预算验证 teacher/student 配对；长上下文恢复失效、父模型成本无法承担或质量回归时，保留固定 teacher、直接训练较小 dense 或更保守的压缩路径。
@@ -2233,13 +2248,15 @@ Loss spike 或 NaN 可能来自：
 
 训练平台的价值，是把模型信号、数据身份与系统信号放在同一条 timeline 上。
 
+诊断阈值也依赖实际更新规则。普通梯度下降在同一局部二次模型里的曲率检查不能直接套给先做扰动、再求梯度的 SAM。[一项单步分析](https://arxiv.org/pdf/2309.12488v1#page=3)假设当前梯度非零、局部 Hessian 半正定，且同一二次模型覆盖相关点：在梯度的每个曲率方向，扰动会额外放大用于更新的分量，放大量随该方向的曲率和扰动半径增大、随当前梯度范数增大而减小。因此即使学习率和最大曲率相同，两步的下降余量也可能不同；梯度恰好对齐主方向时，才可把相应界读成精确的局部符号分界。记录这些量时应绑定批次、学习率与额外梯度求值；局部非降不等于整次训练发散，也不能据此规定随机 SAM、AdamW 或生产作业的停训阈值。<!-- source-family:SF-2023-ARXIV-2309-12488 -->
+
 这条时间线也要区分**压力下的稳定性**与**正常日程下的收敛**。[OLMo 2 v1 §3.2、Fig. 4](https://arxiv.org/html/2501.00656v1#S3.SS2)主要通过缩短 warmup 让异常较早出现；更换初始化后，受测的梯度范数尖峰分数从 0.40 降到 0.03，但作者同时报告收敛略慢。峰值减少不等于在相同预算下更快达到目标损失，后者应按计划使用的训练日程另验。若同时改动多个环节，还应保留基线、单项和联合对照：[§3.3.2、Fig. 7](https://arxiv.org/html/2501.00656v1#S3.SS3)在 Attention 和 MLP 分支写回 residual stream 前做归一化，并对 Q/K 做 RMSNorm；两个改动单用都没有取得理想效果，联合时尖峰分数才在该对照中从 0.108 降到 0.069。两组数来自不同实验，不能合算收益，也不能把尖峰分数当通用停训阈值。<!-- source-family:SF-2025-ARXIV-2501-00656 -->
 
-### Activation Pattern 可以预警训练状态，但不能单独控制 Optimizer
+即使已经压小残差支路写回，浅层梯度仍可能出现尖峰：在 [Spike No More 的受限 Pre-LN 对照](https://arxiv.org/html/2312.16903v1#S3)里，固定深度相关的残差初始化之后，浅层 LayerNorm 的输入尺度过小仍会放大反向梯度。保持前向不变、只衰减传回 embedding 参数的梯度，和先改变 embedding 输出、再交给浅层 LayerNorm，是两种不同的干预。排查时应同时对齐各层的残差写回幅度、归一化输入尺度与梯度，再固定训练日程分别改一项。原实验中，低学习率下有未改 embedding 的小模型困惑度反而更低；因此尖峰变少只说明稳定性的一面，不能替代同预算下的收敛与任务回归。<!-- source-family:SF-2023-ARXIV-2312-16903 -->
 
-loss 与 accuracy 从训练外部观察结果，常在层内结构已经恶化后才出现明显信号。逐层 activation statistic 可以作为 label-free early sensor，提前提出 schedule、regularization 或暂停建议；optimizer controller 与 held-out evidence 仍拥有 commit authority。它用统计与校准开销换更早可见性，也可能把坏的稳定点误判为健康，架构变化还会使阈值失效。因此应先 shadow 运行，并与 loss、gradient、checkpoint recovery 和外部任务联合判断。exact-v1 只支持“activation 可补充训练状态”，不支持一个通用阈值、自动调参最优或单指标 early stopping。
+### 激活方向可以帮助定位异常，但不能单独控制 Optimizer
 
-<!-- semantic-body-binding:SF-2026-ARXIV-2605-11570 -->
+loss 和 gradient norm 能提示异常，却不能单独定位是哪一层的输入出了问题。要进一步定位，不妨加一个只观察、不控制的传感器：比较异常前后同一层的激活幅值与方向，再结合未受影响的层和正常训练作对照。只有独立验证了预警的提前量、误报率和干预效果，才有依据考虑让读数参与控制；否则它只帮助排查。
 
 激活的幅值之外，还可记录它相对权重主方向的分布：对固定投影的每个row输入`h`，计算它与该权重主左奇异向量`u1`的cosine，并保留同一batch的signed分布，而不是只报一个norm。[这条受限方向诊断](https://arxiv.org/html/2510.04202v1#S3)的测量身份还包括层/token人口、权重布局、snapshot和方向估计：`u1`可整体翻号，跨step须固定朝向或比较对全局翻号不变的单侧质量；谱gap小或重根会使主方向旋转，近零输入也须有明确规则。多数同号只说明落在同一半空间，不等表示已近共线；即使完全对齐，有限ReLU反例仍可在下一步降低谱norm，不能把读数当必炸定理。原两个诱发故障中先按异常norm选层再回看方向，尚非预注册的跨层误报率、统一提前量或干预恢复试验；应与loss/gradient、幅值和正常run同看，另验报警及控制动作。保存activation、power iteration/SVD、跨分片通信、谱误差与阈值校准均付费，离线估计不等零负担。方向身份、正常人口或阈值未校准时保原监控、稳定checkpoint与独立数值对照，不让单侧分布自行取得停训或改learning rate权限。<!-- source-family:SF-2025-ARXIV-2510-04202 -->
 
@@ -2407,6 +2424,8 @@ general pretraining
 objective、token/compute budget、merge/retention policy 及出口 evaluation。定向数据能提高目标能力，也会
 造成通用能力回退、污染或难度过滤器过拟合；因此需要与继续通用 pretraining、直接 SFT/RL 做 compute-
 matched 对照，并保留 restoration 分支。目标分布小、demonstration 可信时直接 SFT 仍更便宜。
+
+接入新模态时，出口还要分开验三件事：单个视觉输入能否答对、能否利用上下文里的视觉示例、原来的纯文本能力有没有回退。冻结语言主干、只训练投影适合先验证接入；若单图通过但示例用不起来，再对比视觉预训练阶段更新主干，而不是一开始就假定必须全量更新。[VILA 的受限对照](https://arxiv.org/html/2312.07533v1#S3)固定 Transformer 投影且两侧 SFT 均更新语言模型，零样本综合分同为 66.8，四样本综合分为 57.6 和 68.8；个别零样本任务反退，综合分也混合了准确率与 CIDEr。视觉数据配比和文本恢复需另设对照：交织和拆成图文对同时改变了配对与文字保留，不能把差额全归顺序。分别记录语料、可训练部分、后续 SFT 与三路回归；若收益不抵训练或原能力回退，保留已验证的冻结接入或原文本路径。<!-- source-family:SF-2023-ARXIV-2312-07533 -->
 
 混合比例还必须与引入时机一起记录：总训练长度固定时，更早混入专用数据也增加了它的累计曝光量，不能把收益全部归于某个“可塑性窗口”。[一组小模型midtraining对照](https://arxiv.org/html/2510.14865v1#S6)在代码任务中显示时机与比例交互、错配领域收益有限；其纯专用继续预训练还为避免重复数据采用不同起点，因此不提供比例本身的独立因果结论。设计阶段应共同冻结入口checkpoint、混合起点/权重、各来源累计tokens与后续SFT预算，再分别测目标质量及原分布保持；更低C4 loss只是所测遗忘代理，不认证全部能力。混合搜索、继续训练与多路回归均付费，目标或保留能力退步时可缩短/减弱专用阶段，保留直接SFT与原通用续训，而不是靠晚期加量承诺恢复。
 

@@ -1,0 +1,16 @@
+# 2023-12-13 独立修订回执：R935 / R968
+
+仅非作者增量核，不重评分，不签本日，不涉及 R1070。北京时间来源窗 2023-12-12，UTC `[2023-12-11T16:00:00Z, 2023-12-12T16:00:00Z)`。[05:11:04Z](https://web.archive.org/web/20231212051104id_/https://arxiv.org/list/cs/new)与[15:51:55Z](https://web.archive.org/web/20231212155155id_/https://arxiv.org/list/cs/new)两份实际原榜在 Tue, 12 Dec 23 的 **Replacements** 均列 #935 `2307.05695` 与 #968 `2308.12050`。四个 abs、精确 HTML 和 PDF 均 HTTP 200；以下政策只认本窗 arXiv 修订公告，不将版本提交日或会议收录当公开日。
+
+## R935 ReLoRA v3→v4：规模与失败模式实质追加，仅报告
+
+- **身份和时钟**：[v3](https://arxiv.org/abs/2307.05695v3)提交 2023-08-15 16:41:13Z，[v4](https://arxiv.org/abs/2307.05695v4)提交 12-10 16:21:29Z（北京时间 12-11 00:21:29），公告按上面的 Replace。当前 [NeurIPS WANT 稿](https://openreview.net/pdf?id=iifVZTrqDb#page=7)和 [ICLR 刊本](https://proceedings.iclr.cc/paper_files/paper/2024/file/d6fdc308a3b0f017f16059e5888f3346-Paper-Conference.pdf#page=7)也载大模型计时；OpenReview 当前论坛实取跳验证、直链 PDF 403，截至 12-12 的相应论坛/PDF exact CDX 无记录，未拿到可定日的早期附件。不称 v4 差额在所有渠道首次公开；如果取得早于本窗且含同数同反侧的作者稿，只去重新增内容，不改这条 arXiv 公告。
+- **已有**：[v3 §§3–5、Tables 2–3](https://arxiv.org/pdf/2307.05695v3#page=3)已包含先全秩 warm start、周期合入低秩更新并重置因子、按幅度部分清 Adam 状态并重新暖学习率。60M–350M PPL 与 130M 消融原数进入 v4 Tables 2/6；只做 restart 和 optimizer reset、不做 jagged scheduler 的发散是旧反例，不重计。350M 下游评价在 v3 Appendix A 就有，v4 Table 3 扩至八项且重列分数，不把整块当新增、也不拿四项与八项均值直比。
+- **新增与反侧**：[v4 §4.1 Fig.5、Tables 4–5](https://arxiv.org/html/2307.05695v4#S4.T4)新增 C4 1.3B、30K 步/23.1B token 带全秩参照。取 Table 4 终点：全秩 16.83、LoRA + Warm Start 18.23、ReLoRA 17.27 PPL；§4.1 正文另写 17.24，不拼接。1.3B 最佳配置称 10K 全秩 warm start（约 1/3），高频 Online 方案把合并与 optimizer reset 频率分开，反而在 250M@15K（27.66→29.31）与 1.3B@25K（17.36→17.80）双输常规 ReLoRA；不能从可累计更高秩推更频繁就更好。
+- **成本口径**：[v4 §4.1 和 Table 7](https://arxiv.org/html/2307.05695v4#S4.T7)给 8×A100 含 warm start 的墙钟 86 h 对全秩 93.5 h；同 microbatch 给显存 27.8→22.3 GB，实测提速部分来自可放入两倍 microbatch。另报的 440 A100-hours 和省 56 不能与含 warm start 的墙钟换算为同一分母；低端卡外推和表中 throughput 比只作辅助，不沿用摘要的 9–40% 通用倍率。建议把规模、阶段成本和 Online 反例记为同家族修订；Ch30/Ch28 仅供定位，不把固定 rank 当普适结论，不改共享书。
+
+## R968 Offline Alignment v1→v2：数据协议与工时纠正，仅报告
+
+- **身份和时钟**：[v1](https://arxiv.org/abs/2308.12050v1)提交 2023-08-23 10:41:07Z，[v2](https://arxiv.org/abs/2308.12050v2)提交 12-10 03:27:10Z（北京时间 12-10 11:27:10），公告按 Replace。现有[匿名 OpenReview 稿](https://openreview.net/pdf?id=7Cd1yLazppV#page=7)也载 65/730；论坛实取跳验证、直链 PDF 403、截至 12-12 的两路径 exact CDX 无记录，索引没有足够时钟可覆盖这次 arXiv 公告。
+- **评估不继承为新实验**：[v1 pp.4–7](https://arxiv.org/pdf/2308.12050v1#page=4)至 [v2 §§3–5](https://arxiv.org/html/2308.12050v2#S3)，MLE with Filtering→FA、DT→CA 属重命名，仍是按 RM 分过滤/加权/给生成加分数条件，Eq.4–6 对应，不是新 RL objective。两版 Table 2 GPT-4 评分逐格相同（CA/旧 DT 对 PPO：Vicuna 7.65/7.42，MT-Bench 6.47/6.62，平均 7.06/7.02）。图柱数字也一致，但人工段由 v1 的 100 prompts（称去掉代码和数学）改称 v2 的 160 prompts，文字由 DT 略优改为 CA≈PPO；仅报告口径冲突和 helpfulness 的局部可比，不声称已证新增人工重复实验、通用对齐质量或真实性。
+- **实际修订**：[v1 Table 3 与 §Training Performance Analysis](https://arxiv.org/pdf/2308.12050v1#page=7)→[v2 §§4.5–4.6、5.3 / Table 3](https://arxiv.org/html/2308.12050v2#S5.T3)：对应 FA/RWR/CA/PPO 从 52.5/89/90/730 改为 27.5/64/65/730 A100-hours。v1 约 100k 离线混合样本明列 33.3k 由 SFT 生成、66.6k 取已有数据；v2 明列约 100k 从 SFT/RM 数据均匀抽样再由 RM 打分，删除 33.3k 现场生成份额的说明，v2 表注仍把离线预处理（举生成及 RM 打分）计入。应并列记此分母差异，不猜 25 小时差额的逐步骤来源，也不称 v2 全工作流不需要生成。PPO 同表仍 730，作者配置是 8B GPT、bf16、多节点 NeMo、100k PPO 生成，离线与 PPO 的 TP/生成/角色占用不同，且 PPO profiling 未做异步生成优化。65/730≈8.9% 只属这份 A100 工时口径，不是墙钟或通用 11 倍。Ch31 仅报告成本订正，不重复采用原机制或替换别日已写。

@@ -567,6 +567,8 @@ N-step ratio 在单 token 与完整 prefix 累乘之间选择一个有限 horizo
 
 ### 比率形状、投影与自适应半径
 
+裁剪也可以作用在两条完整回答的相对概率上。只有终局偏好的任务中，普通 PPO 用训练得到的 value 为单条回答估优势；它仍适合需要逐步信用的场景，但[成对偏好只识别同一提示下的奖励差](34-dpo.md#从-reward-difference-到-policy-difference)，不会教 critic 如何对齐每道题的奖励零点。[受限的成对在线分支](https://arxiv.org/html/2310.00212v1#S4.SS2)从同一旧策略为同一提示独立采两条回答，把奖励差乘上两条回答的新旧完整序列概率比之积，作为停止梯度的权重；被优化的是当前两条回答的对数概率差。联合裁剪在旧策略的对数概率差两侧设置范围，并在原项和裁剪项之间取小；不约束任一回答的实际概率，也不等同于逐条计算组内标准化优势。同题两条奖励共同加上常数时，固定样本的更新不变；奖励缩放、复杂多步反馈和真实偏好并不享有同样保证。免训练 critic 不免成对 rollout、奖励求值、长序列概率比的方差和独立质量回归；作者的摘要与问答对照中，裁剪改善部分奖励—KL 取舍也可能压低最终代理奖励。两条轨迹的行为概率不可信、反馈必须沿步归因或配对成本不合时，保留普通 PPO 与已校准的 value。<!-- source-family:SF-2023-ARXIV-2310-00212 -->
+
 若确实希望限制更新比率，另一条分支是先构造已归一的目标 policy，再拟合它，而不把 clipped surrogate 当投影。[BRRL/BPO 的有限定义](https://arxiv.org/html/2604.18578v1)用旧 policy 加权的 soft median 中心化真实 action value，经有界 tanh 得到目标比率，再用加权 TV 型目标拟合；归一依赖这个中心条件，普通组 median/std 不自动满足它。理想目标的界不等于参数网络拟合后的硬界，旧 occupancy、value 误差、覆盖和优化残差也不能消失；它与 PPO 的逐样本 min-surrogate 不是只差常数的同一函数，例如正 advantage、比率低于下界时，原 PPO 仍有增大概率的梯度。有限控制与小模型实验有收益及反退，不把 group 近似继承为任意多轮单调改进。目标估计、拟合、rollout 与回归均有成本；归一、覆盖或预算不成立时，保留普通 PPO/可靠 value 与独立结果验收，不由 bounded-target 名称认证实际 trust region。<!-- source-family:SF-2026-ARXIV-2604-18578 -->
 
 若policy与表示共同更新，trust-region对象还应包含被改写的输入映射，而不只约束旧feature上的action head：辅助reward/transition学习可以改善表示，却同时改变实际策略；可把相应局部预测误差纳入受clip约束的utility参照。[受限联合表示分支](https://arxiv.org/html/2510.12312v1#S4)的改进结论依赖有限状态动作、full-support采样/初策略和精确优化等条件，world-model读出还另需Lipschitz与分布支持，不能把数值PPO自动变成普遍单调策略。仅某子网用GroupSort不证明完整平均策略满足所有条件，低transition loss也不认证imagined planning，后者局部median仍可更差。Encoder/辅助模型、采样policy/occupancy、误差与clip须共同保存，全部环境、辅助训练/前向和独立行为回归均付费。覆盖、误差或旧能力失配时保冻结表示/普通PPO与真实rollout，不能只加aux-loss就继承旧trust region、安全或改进证书。

@@ -13,7 +13,7 @@
 
 ## 1. 结论
 
-原163＋本次新增18＝当前181个候选家族。新增18项均完成必要证据审阅和独立复核，落实16处最小 Books 整合/修正，另2项具体已有覆盖；不是将343个标题路由或715个宽命中转为候选/全文队列。原163项的日期、评分、行序与连续旧§4保持，不重原有效证据或原88次书稿结果。
+补查验收时原163＋新增18＝181个候选家族。新增18项均完成必要证据审阅和独立复核，落实16处最小 Books 整合/修正，另2项具体已有覆盖；不是将343个标题路由或715个宽命中转为候选/全文队列。12-10 确认一项原候选正式撤回后，现有 180 个候选家族；其他候选的日期、评分和归属不变。
 
 本轮主要增量是评价时适配的计分/重置身份、组件必要性与任务特异性、非共线 scaling 实验、低比特训练的同质量终点，以及持久状态/工具/图记忆在真实执行前的分层边界。Flow loss、学习停止分数、可见视频 QA 和模拟“同伴共识”均只是有条件的测量或提案，不成为无遗忘、动作安全、内部真值或生产保证。作者局部实验、配置缺披露、反退与完整费用均近文保留；未核代码或复现。
 
@@ -43,6 +43,8 @@
 ### 范围与历史分母
 
 原838身份/163 retained等统计只属于原审阅，保留而不拼成本次“当日命中数”。新增18源于具体约束→增量→设计选择链，准入经root首批及后续实际校准；局部/负面结果未按旧generic理由排除。09735官方withdrawal/substantive errors已实际独核，仅保最小排除原件，不评分、不入表或Books；AI pointer、NeuralSet等具体关闭依据在原始记录，未把机构/应用/benchmark标签当统一门槛。
+
+12-10 arXiv 正式撤回事件的[最小排除依据](../../12/_sources/daily-20261211/ARXIV_MODELS.md#排除与去重)不参与原窗口计分；已撤销对应的候选和书稿采用，不影响相邻证据。
 
 ## 3. 候选与判断
 
@@ -135,7 +137,6 @@
 | [Hindsight Hint Distillation: Scaffolded Reasoning for SWE Agents from CoT-free Answers](https://arxiv.org/html/2605.11556v1) | 2026-05-13T08:00:00+08:00 | Hindsight Hint Distillation 从当前 Agent 失败 rollout 生成针对性 hint，再蒸馏成功轨迹，改变 agentic SFT 的数据生成闭环。；3 + 2 + 3 = 8 | 深入完成 | 整合：已写入待终审，`TRAIN-SFT` → [Rollout-conditioned Distillation 应按证据归因，而不是整段照抄](../../../../books/part-04-training-system/29-sft.md) |
 | [When Looking Is Not Enough: Visual Attention Structure Reveals Hallucination in MLLMs](https://arxiv.org/html/2605.11559v1) | 2026-05-13T08:00:00+08:00 | attention-spectrum sensor 将多模态幻觉检测与 decoding correction 绑定到可观测的视觉注意力结构。；2 + 2 + 2 = 6 | 深入完成 | 整合：已写入待终审，`MULTIMODAL-REPRESENTATION` → [任务贡献与当前可靠性不能共用一个 Gate](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md) |
 | [RIO: Flexible Real-Time Robot I/O for Cross-Embodiment Robot Learning](https://arxiv.org/html/2605.11564v1) | 2026-05-13T08:00:00+08:00 | Despite recent efforts to collect multi-task, multi-embodiment datasets, to design recipes for training Vision-Language-Action models (VLAs), and to showcase these models on different robot platforms, generalist cross-embodiment robot capabilities remains a largely elusive ideal.；3 + 2 + 3 = 8 | 深入完成 | 已有覆盖：正文已承载，`MULTIMODAL-EMBODIED-VLA` → [State ownership 与 freshness](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) |
-| [OUI as a Structural Observable: Towards an Activation-Centric View of Neural Network Training](https://arxiv.org/html/2605.11570v1) | 2026-05-13T08:00:00+08:00 | loss/accuracy 只能从训练外部看到结果，无法及早定位层内结构是否进入坏区间；OUI 把 activation pattern 作为 label-free early observable。；2 + 2 + 2 = 6 | 深入完成 | 整合：已写入待终审，`TRAIN-PRETRAINING` → [训练稳定性是多层系统问题](../../../../books/part-04-training-system/28-pretraining.md) |
 | [BitLM: Unlocking Multi-Token Language Generation with Bitwise Continuous Diffusion](https://arxiv.org/html/2605.11577v1) | 2026-05-13T08:00:00+08:00 | We propose BitLM, a language model that represents each token as a fixed-length binary code and employs a lightweight diffusion head to denoise multiple tokens in parallel within each block.；3 + 2 + 3 = 8 | 深入完成 | 已有覆盖：正文已承载，`MULTIMODAL-GENERATIVE-PARADIGMS` → [Editable tokens 与 commit boundary](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md) |
 | [Ada-MK: Adaptive MegaKernel Optimization via Automated DAG-based Search for LLM Inference](https://arxiv.org/html/2605.11581v1) | 2026-05-13T08:00:00+08:00 | However, existing MegaKernel implementations face a fundamental tension between portability and efficiency on resource-constrained GPUs such as NVIDIA Ada: hand-tuned solutions are tightly coupled to specific architectures and lack portability, while auto-compiled approaches introduce runtime dynamic scheduling whose branch penalties are unacceptable…；3 + 2 + 3 = 8 | 深入完成 | 整合：已写入待终审，`INFER-TENSORRT-LLM` → [从逐 Kernel Launch 到 Persistent Executor](../../../../books/part-05-inference-system/49-tensorrt-llm.md) |
 | [SoK: Unlearnability and Unlearning for Model Dememorization](https://arxiv.org/html/2605.11592v1) | 2026-05-13T08:00:00+08:00 | unlearnability 与 unlearning 共享 shallow dememorization 风险且会相互干扰，单阶段遗忘分数不能证明 knowledge withholding。；3 + 3 + 3 = 9 | 深入完成 | 整合：已写入待终审，`PLATFORM-SECURITY` → [Unlearning 必须分开参数擦除与推理拒答](../../../../books/part-06-ai-infrastructure/72-security.md) |
@@ -1561,32 +1562,6 @@ Books Decision=`No Change — Existing Coverage`。当前 Books 已有 binding �
 <!-- review:SF-RIO-FLEXIBLE-REAL-TIME-ROBOT-I-O-FOR-CROSS-EMBODIMENT-ROBOT-LEARNING:end -->
 
 **Books 对读：** `MULTIMODAL-EMBODIED-VLA` → `books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md` 的“State ownership 与 freshness”。books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md 的‘State ownership 与 freshness’已承载该材料改变的状态、控制权或证据边界；对读时保留旧方案、失败路径与共存条件，不以论文名称替代机制。 新证据增量：Despite recent efforts to collect multi-task, multi-embodiment datasets, to design recipes for training Vision-Language-Action models (VLAs), and to showcase these models on different robot platforms, generalist cross-embodiment robot capabilities remains a largely elusive ideal. 判定：**No Change — Existing Coverage**。
-
-### [OUI as a Structural Observable: Towards an Activation-Centric View of Neural Network Training](https://arxiv.org/html/2605.11570v1)
-
-**准入：** loss/accuracy 只能从训练外部看到结果，无法及早定位层内结构是否进入坏区间；OUI 把 activation pattern 作为 label-free early observable。
-
-<!-- review:SF-2026-ARXIV-2605-11570:start -->
-#### OUI as a Structural Observable: Towards an Activation-Centric View of Neural Network Training
-
-**问题与旧基线。** loss/accuracy 只能从训练外部看到结果，无法及早定位层内结构是否进入坏区间；OUI 把 activation pattern 作为 label-free early observable。 旧方案在该约束不存在、任务较短或额外控制成本超过收益时仍成立。
-
-**Method / ownership。** §2–§4 汇总 OUI 在 supervised weight decay、PPO learning-rate regime 与 layer-wise weight-decay control 中的定义和使用。 activation statistic 是早期 sensor，只能提出 schedule/regularization 调整；optimizer controller 与 held-out evidence 保留 commit authority。
-
-**Evaluation contract。** 论文是跨既有实验的结构性综合：覆盖 supervised、PPO actor–critic 和 online control，但没有新增统一 benchmark 或因果消融。 V3=6（2+2+2）。未披露的 model、hardware、precision、length、batch、concurrency、SLO 或 evaluator 均为 `Not Disclosed`。
-
-**Counterevidence / limitations。** 这是 activation-centric position/synthesis evidence；不同网络、activation 与 scale 的可迁移阈值未建立，OUI 与最终泛化的因果关系未证明。
-
-**Trade-off / failure / fallback。** 可提早预警，但增加逐层统计和校准；activation 稳定可能是假稳态，sensor 还可能被 architecture change 破坏。 OUI 未校准时继续以 loss、gradient、held-out 与 checkpoint recovery 联合判断，先 shadow 观察再允许控制器动作。
-
-**Artifact。** Not Disclosed。
-
-<!-- claim:SF-2026-ARXIV-2605-11570:start -->exact-v1 支持：支持‘activation 可作为补充训练状态’的假设，不支持单一 OUI 阈值、普适 early stopping 或自动调参最优性。 未证明项不得外推为跨模型、跨部署或 production guarantee。<!-- claim:SF-2026-ARXIV-2605-11570:end -->
-
-Books Decision=`Integrate — Applied`；等待独立 post-write review。
-<!-- review:SF-2026-ARXIV-2605-11570:end -->
-
-**Books 对读：** `TRAIN-PRETRAINING` → `books/part-04-training-system/28-pretraining.md` 的“训练稳定性是多层系统问题”。现有正文是相邻基线，但尚未完整承载该证据增量。 新证据增量：loss/accuracy 只能从训练外部看到结果，无法及早定位层内结构是否进入坏区间；OUI 把 activation pattern 作为 label-free early observable。 判定：**Integrate — Applied; independent post-write review pending**。
 
 ### [BitLM: Unlocking Multi-Token Language Generation with Bitwise Continuous Diffusion](https://arxiv.org/html/2605.11577v1)
 

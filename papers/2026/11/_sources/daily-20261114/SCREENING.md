@@ -19,7 +19,7 @@ Hunyuan既有CUA Stop未解除：未请求目录、未换路径绕行，单独�
 | 2611.17206 PACER | 短kernel受粗粒度电源管理影响 → 电功率excursion与硬件/固件抑制机制 → GPU性能抖动归因不能仅看跨卡静态差异 |
 | 2611.16467 SS-HSDP | runtime布局与优化器更新单元耦合 → 分离runtime/update参数、shared views与层级sharding → Muon等矩阵优化器不必绑定执行布局 |
 | 2611.16248 MegaOps | kernel依赖施加全kernel barrier → streams间tile级同步保留模块组合 → 并发不必等同整体megakernel融合 |
-| 2611.16219 GC-MoE SM120 | SM90/100的通信计算融合不能直接迁移SM120 → warp MMA/FP8xFP4及stream dispatch重构 → PCIe SM120的expert-parallel执行路线 |
+| [2611.16219v2](https://arxiv.org/abs/2611.16219v2) | 2026-12-16 确认作者整篇撤回，原入选作废、不评分、不进入 Books。 |
 | 2611.16180 Cairn | serverless冷启不止load weights → 共享engine artifacts与warm template → 冷启优化分解需含编译与runtime setup |
 | 2611.15126 Host KV | host cache恢复和模型执行争用同线程 → NPU上同步恢复的SLO及P99反侧 → 容量收益与调度成本联合决定restore/recompute |
 | 2611.14904 SubGPU | memory-bound decode资源bursty → 不交叠SM池的空间阶段流水 → 把算子切分/SM配额/microbatch联立，不将模拟前沿当多卡实测 |

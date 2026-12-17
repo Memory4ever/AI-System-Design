@@ -1,0 +1,31 @@
+# 2023-12-11 Daily：首批发现与准入校准
+
+来源窗为北京 2023-12-10，即 UTC [2023-12-09T16:00:00Z, 2023-12-10T16:00:00Z)。2026-12-09 22:09 +08:00 检查。仅记录当窗事件或归属反例；未用 Catchup、暂停入口或旧 Weekly 候选。
+
+| 首批处置 | 原始入口与实际依据 | 拟判断 |
+| --- | --- | --- |
+| 拟准入，纠错需深入 | [llama.cpp #4396 原始 PR](https://api.github.com/repos/ggml-org/llama.cpp/pulls/4396) `merged_at=2023-12-09T21:29:27Z`（北京 12-10 05:29:27）；[精确合入差异](https://github.com/ggml-org/llama.cpp/commit/e18f7345a300920e234f732077bda660cc6cda9c) | 原以为词表字符串可以替代 tokenizer 的 piece 转换；CodeLlama/SentencePiece 空白恢复使这个假设不成立，过滤与接收两处恢复转换。需要重审结构化生成的 grammar 消费哪一层表示，而不是把「回退」标签本身当贡献。拟 3+2+2=7；候选 owner `INFER-SGLANG`，待校准后比对实际章节论点。 |
+| 排除：回放旧榜非当窗 | [arXiv CS 回放请求](https://web.archive.org/web/20231210120000id_/https://arxiv.org/list/cs/new)返回的主栏实际标为 Fri, 8 Dec 23。 | 周末页面存在不表示当日有公告；先核精确回放与栏目边界，不以旧标题做新候选。 |
+| 排除：邻日作者发布 | [Mixtral of experts](https://mistral.ai/news/mixtral-of-experts/)作者页标 2023-12-11。 | 这是有技术内容的独立发布事件，不因发现于本窗扫描而纳入 12-10；权重工件和后来的技术报告另有各自事件身份。待真实归属日独立发现。 |
+
+## 首批入口与停止位置
+
+- [2023-08-03 arXiv 官方文档](https://github.com/arXiv/arxiv-docs/blob/5f9f48f0258fb8d961674381e3e532062b1c6ea4/source/help/availability.md)：2023 年节假日表 12 月只列 25、27；周日至周四美东 20:00 公告，最终标识在公告时分配。12-10 美东周日晚公告若照表发生是北京 12-11 09:00，不在本窗。日程不证明不存在非例行事件。
+- [DataCite 当窗 arxiv.content 登记](https://api.datacite.org/dois?client-id=arxiv.content&query=registered:%5B2023-12-09T16:00:00Z%20TO%202023-12-10T15:59:59.999Z%5D&page%5Bsize%5D=2) 返回 `total=0,totalPages=0`；[arXiv OAI UTC 12-10 CS](https://oaipmh.arxiv.org/oai?verb=ListRecords&metadataPrefix=arXivRaw&from=2023-12-10&until=2023-12-10&set=cs)返回 `noRecordsMatch`。两者分别只查该登记集合及 UTC 元数据日，不能替代历史公开原榜。
+- [llama.cpp 主线提交查询](https://api.github.com/repos/ggml-org/llama.cpp/commits?since=2023-12-09T16:00:00Z&until=2023-12-10T15:59:59Z&per_page=100)返回一条 e18f7345a300920e234f732077bda660cc6cda9c，对应上述唯一家族。
+
+## 完成的当窗边界检查
+
+- [CS 回放 CDX](https://web.archive.org/cdx/search/cdx?url=arxiv.org%2Flist%2Fcs%2Fnew&matchType=exact&from=20231210&to=20231210&output=json&filter=statuscode:200)定位 [05:03:22Z](https://web.archive.org/web/20231210050322id_/https://arxiv.org/list/cs/new)和[右界前 15:45:06Z](https://web.archive.org/web/20231210154506id_/https://arxiv.org/list/cs/new)。两个真实响应均 HTTP 200，1,290,823 bytes，SHA-256 相同 `077bfa5acc144cc420160d54aeadbd8fb0410af8a46ddce4585249d13e14fb8b`，三栏均 Fri, 8 Dec 23，实际 384 New / 40 Cross / 212 Replace，显示 1–636，无后页。包含约定 12 个 CS 分类；全部是窗外榜单，不建立逐篇筛选队列。[相邻实际公告原榜](https://web.archive.org/web/20231211045947id_/https://arxiv.org/list/cs/new)为 Mon, 11 Dec 23，289/34/188，是不同窗口；这里只验证页眉和边界，不借候选。[DataCite 相邻查询阳性对照](https://api.datacite.org/dois?client-id=arxiv.content&query=registered:%5B2023-12-10T16:00:00Z%20TO%202023-12-11T15:59:59.999Z%5D&page%5Bsize%5D=2)实际返回 687 条、344 页；首两条 `2312.04766` 与 `2312.04735` 的登记均在 12-11 02:20Z 左右。阳性对照不代公开日核验。
+- [Google 当月博客](https://research.google/blog/2023/12/)可见当日 [Google at NeurIPS 2023](https://research.google/blog/google-at-neurips-2023/)，作者正文是展台安排、参会说明和论文汇总，不发布统一的新训练/推理机制；不把该页链接日期赋给各论文。当期 [DeepMind p7](https://deepmind.google/research/publications/page/7/)/[p8](https://deepmind.google/research/publications/page/8/)的 12-10 段低界 12-09：范围内代表项 Hummingbird、被动学主动因果策略与 FLD 各有 [2306.01667](https://arxiv.org/abs/2306.01667)、[2305.16183](https://arxiv.org/abs/2305.16183)、[2302.04440](https://arxiv.org/abs/2302.04440) 的早期同核心正文。跨模态 ICL、agent 测试时干预、生成模型的训练近邻记忆均可能是长期机制，但作者索引的会议日期没有把同一贡献重发为新论文。语义分割 Jaccard 调参只增特定 dense vision 指标；LambdaBeam 标题/场景为高阶程序合成，未涉及基础模型系统的新证据。未关联合作者页面全量历年论文。
+- 已触发 [NeurIPS 2023/OpenReview](https://openreview.net/group?id=NeurIPS.cc%2F2023%2FConference)定点查上面这一释放线索；[官方日程](https://neurips.cc/Conferences/2023/Dates)的首批教程在 12-11 15:00Z，[会议主页](https://neurips.cc/Conferences/2023)“Dec 10 through Dec 16”只证会期。[Hummingbird 正式摘要](https://papers.neurips.cc/paper_files/paper/2023/hash/c94a632545000531f0b47000e9caa5b6-Abstract-Conference.html)与旧 arXiv 的核心机制相同。未恢复当窗可定日的公开纸面释放记录，现有证据不支持把全部大会稿日期设成 12-10。
+- [OpenAI RSS](https://openai.com/news/rss.xml)逐条时区转换；12-05 至 12-12 没有可见条目，邻日 12-13 16:00 北京为新闻合作，现 RSS 不是历史 Research 全集。[Meta 工程月档](https://engineering.fb.com/2023/12/) Dec 6 和 Dec 19 之间无正文，[现研究页](https://ai.meta.com/research/)不是逐日历史目录。[Anthropic Research](https://www.anthropic.com/research)是可见精选项，没有可按 12-10 过滤的同期清单。
+- [Qwen p9](https://qwenlm.github.io/page/9/)可见真实博客日期跨 2024-01-23 到 2022；[Qwen](https://api.github.com/repos/QwenLM/Qwen/commits?since=2023-12-09T16:00:00Z&until=2023-12-10T15:59:59Z&per_page=100)、[Qwen-VL](https://api.github.com/repos/QwenLM/Qwen-VL/commits?since=2023-12-09T16:00:00Z&until=2023-12-10T15:59:59Z&per_page=100)、[DeepSeek-LLM](https://api.github.com/repos/deepseek-ai/DeepSeek-LLM/commits?since=2023-12-09T16:00:00Z&until=2023-12-10T15:59:59Z&per_page=100)、[ChatGLM3](https://api.github.com/repos/zai-org/ChatGLM3/commits?since=2023-12-09T16:00:00Z&until=2023-12-10T15:59:59Z&per_page=100)、[ERNIE](https://api.github.com/repos/PaddlePaddle/ERNIE/commits?since=2023-12-09T16:00:00Z&until=2023-12-10T15:59:59Z&per_page=100)实际均 HTTP 200 `[]`，无后页；限定为这些公开主线提交，不是历次独立公告。
+- [Seed 2023 API](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2023&count=20&page_token=0&order_desc=true)返回声明 `total=12`、`has_more=false` 但无实体列表；不能记零。 [MiniMax 中文列表第 9 页](https://www.minimaxi.com/api/news?page=9&locale=zh) `hasMore=false`，五条中最早 2024-10-23。 [Kimi 平台博客](https://platform.kimi.com/blog)和[智谱研究页](https://www.zhipuai.cn/zh/research)未提供可定日的同期目录。[文心技术博客入口](https://ernie.baidu.com/blog/zh/)当前为新模型落地页。混元按授权暂停不访问。
+
+恢复点：首批拟准入及排除等待非作者校准。此作者会话无 `send_input`；桌面发送接口明确禁止发往 native ancestor，需主线程从本文件接续安排，再深化 #4396。
+
+## 机构日期定点补核
+
+- [Seed 2023 接口](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2023&count=20&page_token=0&order_desc=true)实查论文与博客，分别请求 `x-tt-locale: US`/`CN`，正文年份 2023、页 0、size 20、正/倒序各一遍，均 HTTP 200、`has_more=false`；US 论文实返 11/12，CN 论文声明 12 但无实体，博客 US/CN 各 `total=0` 且无实体（仅该接口，不证历史技术发布全集）。US 两个最近名字/字段是 Vista-LLaMA（ID 52，`PublishDate=1702310400000`，目录归北京 12-12）与 PixelLM（ID 51，北京 12-04）。缺失的一条 US 和 CN 未返实体均保留缺口，只在取到带身份、时间的可见实体或具名同期原件时按日重开。
+- [千帆 2023 年 12 月平台变更日志](https://ai.baidu.com/ai-doc/WENXINWORKSHOP/Dlfmc9dxj#2023%E5%B9%B412%E6%9C%88)查看 12-08、12-13、12-15 的日期边界：未列北京 12-10 的独立项目变化，不迁入 12-13 安全字段或 12-15 的介绍视频。这只约束平台日志，不补齐 ERNIE 研究档。

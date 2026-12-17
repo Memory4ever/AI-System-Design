@@ -49,6 +49,8 @@ Zero copy需边界/ownership对齐，scale relayout仍必要；first gradient wr
 
 ## 2611.16219 GC-MoE SM120 — 标准必要层，待独核
 
+**历史快照，不可援引：** [v2](https://arxiv.org/abs/2611.16219v2)已整篇撤回，以下分数、证据和拟采用全部作废。
+
 评分2+2+2=6；v1 Nov13列表。读§3/4.1–4.2/4.3的swap与scale小节、4.5 batched-pull、5.1–5.3、6.1–6.5/limitations，支持采用主命题不声称所有rewrite/optimizations已实现核验。
 SM120把FP4weights置register A、FP8activation B做warp MMA，scale packed-word byte immediate直接选；data/scale同arrival barrier，no tmem/twoCTA/cluster multicast路线不能直迁SM90。三role为dispatch/compute/finalize，两Green contexts default dispatch6SM；programmatic edge只让consumer入场，per-expert ready才是真data依赖。grid residency按实际threads/dynamicSMEM验，不合拒graph以免gridwide rendezvous死锁。epoch equality+doublebuffer与尾rendezvous假设same-order calls，不能解读无同步。relay copiers占computeCTA并可在HBM-bound负载侵蚀收益。
 8RTXPRO5000 72GB PCIe，GC0.6/FlashInfer0.7.3/ptxas13.2.78；GLM5.2 H6144/I2048/E256/k8，DSV4.1 H5120/I2304/E384/k6；同prequantized FP8E4M3/MXFP4与routes，capacity256/rank，SwiGLU clamp10；10warm windows/30timed×100replays，maxrank的per-rankmedian。仅MoE operator microbench，无整model quality/tokenSLO。18point mean speedup对DSL1.522、Cake1.387；GLM batch256对Cake仅1.017（约18us）因HBM权重stream饱和；fusedshared mean1.388且大batch优势缩。effective bandwidth/FLOPS由latency派生非独立测量。

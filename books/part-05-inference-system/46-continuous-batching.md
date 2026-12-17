@@ -66,7 +66,11 @@ Scheduler 先从 running 和 waiting 中选本轮 work，runner 再据此打包�
 
 第 1 轮还有 6 个未用 token，却没有第三个在途名额，C 只能等。第 2 轮 A 已提交完成，名额可以给 C；但和 B 同轮时只剩 7 个 token，不能把 C 的 12 个 prompt token 一次送进去。第 3 轮才处理 C 的最后一个 prompt 位置，从它的 logits 得到 `c1`；第 4 轮输入 `c1` 才写入 `c1` 对应的输出位置的 K/V。这就是第45章状态游标在 batch 中的用法。若 A 的页尚不能安全复用、其他可用页也不足以支持第 2 轮 B 与 C 的计划，C 即使有名额，也只能减少 chunk 或继续等。若还有请求 D 在等，C 第 4 轮完成后，D 可在页与 token 预算允许时于第 5 轮继续补位。
 
-这样排不必让 B 等一整段 C 的 Prefill，但 B 在混合轮里仍可能受较长 chunk 影响。C 的排队时间与 B 的输出间隔是两项指标，不能用「每轮都选中了 B」来证明后一项达标。同轮混合不可用时，也可以在轮次边界用独立 Prefill batch 接入 C，以下实现是一个对照。
+这样排不必让 B 等一整段 C 的 Prefill，但 B 在混合轮里仍可能受较长 chunk 影响。C 的排队时间与 B 的输出间隔是两项指标，不能用「每轮都选中了 B」来证明后一项达标。
+
+如果换成[早期 Sarathi 的单块策略](https://arxiv.org/html/2308.16369v1#S4.SS3)，每个混合轮先放一个 Prefill chunk，再用其余请求槽带上 Decode；两种 token 共用线性层的权重计算路径，Attention 仍按请求与阶段分别处理。在简化模型中，令 `P` 为可调度的 Prefill token 总量，`C_chunk` 为每块 token 数，`B_slots` 为每轮的请求槽数。如果恰好整分且 Decode 请求始终就绪，`P / C_chunk` 个混合轮最多附带 `(P / C_chunk) × (B_slots - 1)` 个 Decode token。这里一个槽只推进该请求的一步，不能用一条请求的多个未来 token 把空槽填满。上一例有两个槽和两个 Prefill chunk，因此只有两步 Decode 能随 C 混入，并不覆盖 B 的剩余生成。
+
+块变小能提供更多混合机会，却可能让矩阵变窄并增加历史 KV 重读；反过来，如果没有足够的 Decode 工作，腾出的请求槽也不会自动产生收益。这是受就绪请求、token 预算、可写页与模型形状约束的机会数，不是 TTFT 或 TPOT 预测。[原文配比实验与限制](https://arxiv.org/html/2308.16369v1#S5.SS1.SSS3)也把纯批、调整分块与混合批视为不同负载下的选择；调优时应核输出间隔和排队，不把混合批增加的边际时间当作单请求 Decode 延迟。下面用独立 Prefill batch 的实现作为对照。<!-- source-family:SF-2023-ARXIV-2308-16369 -->
 
 ## nano-vLLM：机制与具体 Policy 的分界
 
@@ -185,6 +189,8 @@ iteration 6: F B E D   # F 补位
 
 按 adapter 分组容易验证，但请求分散到多个组时更难填满 batch。若后端能按 token 行执行对应的低秩增量，可合并这些组，但要承担行到 adapter 的映射、驻留与 kernel 布局成本，见[第 50 章](50-vllm.md#dynamic-lora-进入-runtime-后改变了什么)。合批和缓存复用仍是两道独立检查：b4406 在 slot 更换 adapter 时清空其[已缓存 token 的记录](https://github.com/ggml-org/llama.cpp/blob/0da5d860266c6928b8c9408efbd264ae59fedda6/examples/server/server.cpp#L1896-L1903)，不以文本相同复用旧状态；跨 adapter KV 的身份和近似条件由[第 45 章](45-why-kv-cache-speeds-up.md#跨-adapter-复用要分开语义近似与物理共享)承载。这是特定执行路径的实现证据，不是性能测量，也不要求所有后端按相同方式拆组。下面的情况进一步允许请求写入模型状态，除了读哪份权重，还要限制更新提交到哪里。
 
+同基座的增量也不一定是低秩 adapter。若已经拿到全参微调的权重，可以对相对同一基座的差值另做量化或稀疏化。[DeltaZip 的受限分支](https://arxiv.org/html/2312.05215v1#S4.SS3)可以合批计算公共基座，再逐模型计算压缩差值并加到对应请求的输出；也可先把差值展开并加回权重，省去运行时混合 kernel，但增加加载与驻留。此处必须分别验差值压缩造成的质量回退、实际解包/组批成本和完整生成：作者原型中，长输出由 attention 主导时两种服务方式的差距缩小。相同基座只允许共享公共计算，不能混用差值或已有 KV。<!-- source-family:SF-2023-ARXIV-2312-05215 -->
+
 ### 请求内可写参数必须保持私有
 
 Continuous batching 通常假设每步只读 model state、只写 request-owned KV/token cursor；只要 request state 不混淆，任意兼容请求都可拼入同一 iteration。Test-time training 一类生成路径会在请求过程中更新私有参数或适配状态，此时调度键还必须包含 state owner、version、phase 与本步 READ/WRITE effect。只有 effect 兼容的请求才能共批，每次更新也只能提交到对应 request 的状态对象，不能因共享 kernel 把一个请求的学习结果泄漏给另一个请求。
@@ -298,7 +304,11 @@ Decode
 
 ## 从机制演进到系统设计
 
-Continuous Batching 的调度量子最初是 autoregressive token iteration；block diffusion 等生成范式把它改成 denoise cycle，完成 block 后可立即回收 slot，并在不同 denoising state 间重新 packing。scheduler 必须同时约束 token、memory 与 provisional-state budget，而不是只数 active requests。
+Continuous Batching 的调度量子最初是 autoregressive token iteration；block diffusion 等生成范式要在 denoise cycle 之间保留尚未定稿的状态。一个 block 完成后，计算位置可以用来处理下一个 block；请求 slot 何时可归还、KV 页何时可收回，则另看调度和引用边界。scheduler 必须同时约束 token、memory 与 provisional-state budget，而不是只数 active requests。
+
+调度更细，不等于让 host 更频繁改批。[ChronoServe](https://arxiv.org/html/2612.21600v1#S4)让 GPU 在预先租用的页和固定形状的区间内推进：块已收敛，才把当前结果确认为已完成，下一块仍是临时状态。Host 在区间边界处理请求进出和资源回收；需要特殊停止规则时走显式回退。这把常见块转换移出 host 往返，但会为预租页、设备状态表和异常切换付费；完成块也不等于已经把输出交给客户端。<!-- source-family:SF-2026-ARXIV-2612-21600 -->
+
+循环模型在一个 token 内反复运行部分层，遇到的是另一类变化：请求的深度分岔，同时影响下一波执行和能读的 KV。[LoopServe](https://arxiv.org/html/2612.20507v1#S4)仍保留外层按 token 组织请求，host 的 Control Core 是唯一 Step State 写入者，共同发布退出决定、下一波计划，以及按 loop step 和 token 定位的 KV 映射。设备可以执行预发计划，并不取得第二份提交权。相比每个 token 固定深度，这能更早腾出不再需要继续计算的位置，却增加波次编排、KV 映射和跨深度同步；提前退出是否等价，也要在实际执行模式下另验。两种设计都把“谁能推进”与“谁拥有可回收资源”分开，不能用同一个块边界替代两者。<!-- source-family:SF-2026-ARXIV-2612-20507 -->
 
 更细的 slot reuse 提高 occupancy，却增加异质状态对齐、临时结果与 commit boundary。denoise state 不兼容、质量合同不清或 batch 重排成本过高时，应回到同阶段 batching 或普通 AR iteration；determinism 与 preemption 仍需独立验证。
 

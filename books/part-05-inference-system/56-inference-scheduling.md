@@ -206,6 +206,8 @@ request-level average 的加权 latency 与 tail percentile 是不同约束；�
 只按瞬时显存 footprint 准入，会忽略长会话占用时间并把后续请求推入不可恢复的排队。应把 footprint 与预计 residency 联合为 session capacity commitment，在不确定性过大时限流或降级；训练数据 mixture 与 freshness 仍由训练系统拥有，推理调度只消费其运行时影响。更保守的 admission 降低峰值利用率，却保护尾延迟、租户公平和恢复空间。
 <!-- source-family: arxiv:2608.11152v1; semantic-body-binding: session-admission-footprint-times-residency-commitment -->
 
+队列也不必对首轮和续轮做同一种承诺。若一条新会话只是排队等首 token，它还没贡献可复用历史；把新会话长时间留在入口队列，会在流量回落后仍留下首轮积压，后到会话也要等前面的首轮腾位。一个做法是在首轮预测整段会话的平均 KV 需求并留波动余量，容量不足就立即拒绝；一旦接纳，则把续轮留在已承诺的池内。[同引擎过载对照](https://arxiv.org/html/2612.11196v1)把这个边界与无界停放及短超时区分开。这样用首轮拒绝和保守余量换续轮进展；拒绝必须进入端到端分母，客户端重试也要受约束。它预防新的积压，不保证修复已经退化的工作集；负载漂移或会话估计错时，仍要靠下面的恢复措施。<!-- source-family:SF-2026-ARXIV-2612-11196 -->
+
 Session寿命还可能是服务拥塞的结果，而非可外生固定的输入：调用变慢使tool等待期间仍可能复用prefix的会话更久存活，持续到达扩大工作集，cache miss与重算再压低departure，恢复原到达率也未必回到健康状态。[受限闭环回放与干预](https://arxiv.org/html/2611.02543v1#S5)以真实删除残留burst和仿真相同post-state只改后续到达支持这条反馈；流体双交点依经验命中曲线与平均context/toolgap，17个cache-first全命中仍误报8个decode-first，不是通用稳定性定理。因而可先在gateway停住新session，把tool期和已驻留人口计入admission，再由runtime确认实际页占用；持续到达超过departure峰值仍须扩容或拒绝。原型真实采用arrival-order/current-context，预计peak预留与size优先完整策略只在模拟，不能把它们的倍率拼成已部署收益；预测误差、无resident时超预算head例外和有限越队也不提供硬容量/等待界。Memory lending只借cache容量，hybrid层状态须完成后可读、decode可回收且失败重算，不是借出decode算力。受测Qwen3.6 FP8/SGLang、H200/H100 trace回放的goodput包含gateway等待与被拒人口；H100的ITL违例模拟0.5%却实测13.6%，composition模拟收益也高估，故不作生产SLO。Profile、预测/排队、状态传输/同步、失败重算及完整质量尾部回归均付费；负载或profile失配时保FIFO、保守concurrency/实际context准入与扩容退路，不由高cache命中或模拟cliff批准服务承诺。<!-- source-family:SF-2026-ARXIV-2611-02543 -->
 
 预防过载与从已退化状态恢复，还需要不同的控制对象。触发burst已经结束，不代表已接纳会话的工作集会自行缩小；只挡住新session，仍可能让原有会话持续互相驱逐prefix并重算。[受限配对恢复实验](https://arxiv.org/html/2611.13412v1#S6)中，按容量暂停部分已接纳会话比只限新到达更可靠；暂停发生在turn边界，不中断正在执行的turn，也不是撤销工具副作用。需求估计可保守双计共享prefix，不能当实际物理页占用或严格稳定性证明；原文也没有逐block eviction测量来独证反馈的每一环。Park后仍有排队、KV保留或重算及恢复公平性费用，不能把较快离开退化区写成所有任务更早完成。新负载或状态估计失配时，保守限流、较低active-session额度、扩容或拒绝仍须保留，不让cache命中率单项认证恢复。
@@ -384,6 +386,8 @@ Age 只计等待多久，不能区分新请求逼近 TTFT 上限与已运行请�
 
 当资源不足时，调度器还必须定义 preemption 语义。被暂停请求的 KV 是保留、swap、offload 还是释放后 recompute，会决定恢复延迟、显存回收速度和公平性。Preemption policy 因而是 memory policy，不只是队列优先级。
 
+如果资源不是暂时让给别的请求，而是将在云方指定的时刻被撤回，解码和搬迁就共享同一个截止时间。收到撤回通知后，[SpotServe v1 §4.1–4.2](https://arxiv.org/html/2311.15566v1#S4)先从撤回前的剩余时间扣除估计搬迁耗时，只安排能在余额内完成并提交的完整解码迭代。低估解码耗时或搬迁耗时，可能让执行错过最迟可搬迁时点；高估搬迁耗时则会提前停下解码，少提交原本来得及完成的进度。若余量只够产生很少的 token，或请求到达稀疏，直接重路由可能比为这点进度付出搬迁代价更合算。KV 转移失败时，退回在健康实例上重算；如果某个必需权重分片的所有副本也已丢失，就必须从存储冷读该分片。
+
 有了可恢复的 KV 状态，才有资格比较两个开工条件：等到有足够容量完成请求，还是先用现有空间生成，必要时驱逐并重算。前者省恢复费，却可能让本可执行的请求空等；后者有机会缩短首 token 等待，却可能拉长后续 token 间隔。[InferMax 的受限对照](https://arxiv.org/html/2411.07447v1#S4.SS5)在内存紧张的单卡负载中用已知输出长度做离线搜索，观察到短输入可从先开工获益，长输入的重算费用则能使结论反转。附录的小规模 vLLM 实验另行观察到部分趋势，不等于在线能知道输出长度，也不证明存在通用的长度阈值或生产收益。比较时须共同计入排队、重算、两段延迟和长请求被反复推迟的风险；恢复成本高或尾部无法兑现时，应保留更保守的准入。<!-- source-family:SF-2024-ARXIV-2411-07447 -->
 
 恢复本身也不能被算成新的服务进度：若刚换回或重算的长请求立即再次成为抢占对象，调度器可能不断支付恢复费而没有输出。可在restore开始前给予短期保护，直到实际生成声明数量的新tokens才释放，并另用age把久等请求变为eligible；[Stint的受限实现](https://arxiv.org/html/2611.20106v1#S5)以此把恢复工作与fresh progress分开。Age门限不是等待上界，保护又会推迟其他请求；host snapshot碎片、有限scatter段数和剩长预测都会改变实际可恢复集合与费用。有限BF16长推理重放中，最坏停顿降低同时median gap、TTFT和pooled tail ITL可变坏，固定输出重放也不检验生成质量；不能把单一最大间隔改善当全人口公平或硬TBT保证。预测训练、host backing、搬移和全部恢复均计费；短输出、无抢占、状态或尾部取舍不合时，保简单FCFS、recompute或原已验offload，不把reload完成当服务已交付。<!-- source-family:SF-2026-ARXIV-2611-20106 -->
@@ -523,6 +527,8 @@ Routing 选择已有 endpoints，考虑 queue、KV locality、adapter 与 topolo
 
 把三者混成“调度”会导致错误控制。例如 EPP 把请求路由到某 Pod，不能替代 Kubernetes GPU scheduler 为 Pod 找节点；engine scheduler 让 token 进入下一 iteration，也不能创建新 GPU capacity。
 
+但扩缩容看到的忙闲，并不只由请求量决定。对一次性、不可抢占的 DNN 请求，设备空闲时立刻派发能缩短当前等候；若每批的固定开销很大，连发小批却可能先把设备跑满、再耗尽达标吞吐。[一种有界等待策略](https://arxiv.org/html/2308.07470v1#S4.SS3)先从最紧的完成期限扣掉网络预算，再减去多接一个请求时的批执行估计，得到等下一项的最晚时点。批已足够大、估计不稳或期限逼近时，保留立即派发当前可行批的选择；允许短等不等于占住设备，估计也不保证按时完成。弱合批的 BERT 工作点几乎没有收益；[容量信号对照](https://arxiv.org/html/2308.07470v1#S5.SS3)来自模拟 GPU 和指定到达过程，不是流式 LLM 扩缩阈值。验容量应共同看批大小、全请求尾延迟和拒绝、达标吞吐及设备忙闲，并把等待、测量、传输与副本重配置计入成本。<!-- source-family:SF-2023-ARXIV-2308-07470 -->
+
 ### Heterogeneous Offload 必须同时预算 Preemption 与 State Transfer
 
 固定放置在同构 GPU 上最容易预测；设备异构或显存紧张后，offload 可扩大可服务集合，但 scheduler 必须拥有算子/权重 residency、迁移时间与 preemption checkpoint，不能只按空闲容量路由。收益是提高利用率，代价是迁移抖动、恢复状态和尾延迟；SLO 紧或迁移成本不可测时回退静态 placement。<!-- source-family:SF-2026-ARXIV-2605-19593 --> exact-v1 §3–5 只验证其异构设置，§6 不支持通用 offload 阈值。
@@ -571,6 +577,8 @@ JIT-load 一个 DistilBERT partition，按 1:1 依赖流式传递并压缩 paylo
 
 <!-- source-family:SF-2026-ARXIV-2604-21072 -->
 
+固定流水线也不必让每个阶段长得一样。同构、高带宽时，等层数和等 TP 度是容易校准的起点；在固定异构 GPU 池中，它们却可能让某个阶段装不下，或者让较慢的计算组限制整条流水线。[HexGen](https://arxiv.org/html/2311.11514v1#S3)允许不同 PP stage 选择不同层数、GPU 型号和 TP 度，但同一 TP 组内仍是同型号 GPU、等分张量；阶段之间由各组的 leader 交接激活，再由接收组广播。作者在同一异构池和同一副本分配搜索方法下比较允许与禁止这种不对称布局，只说明在该配置和请求条件下，放宽阶段约束可以找到更好的计划。选型仍要逐卡验权重、KV 和工作区，核对最慢组、跨阶段流量和端到端 SLO；若画像或执行引擎不支持计划，就保留已验证的对称布局，仍不达标则不部署。能装载、能满足 SLO、能迁移在途请求是三个不同的结论。<!-- source-family:SF-2023-ARXIV-2311-11514 -->
+
 放置计划与请求路径还可以使用不同的更新尺度：先把连续layer段及其副本放到容量允许的节点，再把每个layer副本视为DAG节点，按当前计算/链路画像为新请求选一条顺序完整的路径，并在该session内固定。一条[受限去中心推理分支](https://arxiv.org/html/2509.26182v1#S3)用这种分责避免每次到达都重做全局放置；周期目录只是快照，不能认证负载永远最新。路径上的权重revision、layer坐标、精度与请求KV/position仍须相容，重新公布副本或为后续请求重选路径，不等已迁移在途KV或恢复失联session；这些一致性与恢复是执行要求，不是最短路算法自带的证明。副本驻留、画像/DHT流量、路径搜索、跨网队列和重放置都付费，snapshot代价最短也不保证突发负载下最优。目录失效、状态不相容或恢复证据不足时，保留固定同构pipeline、静态亲和及明确失败/重试边界，不把规划耗时或有限异构测试倍率当完整生成SLO。
 
 <!-- source-family:SF-2025-ARXIV-2509-26182 -->
@@ -600,6 +608,8 @@ vPod 类抽象可以绑定 NPU generation、数量、interconnect、memory、par
 固定 Prefill GPU 池内，即使路由能选对已有 worker，持续变化的长短请求比例也可能让池中没有足够的合适并行度。高 context parallel (CP) degree 缩短大请求的计算路径，却占用更多卡；同样长的输入若能复用较多前缀，也未必需要高 degree。[Vertumnus 的受限设计](https://arxiv.org/html/2609.04774v1#S5)因此按请求联合估排队、该 worker 的前缀复用后服务时间和额外 GPU 秒；在更慢的时间尺度上，才根据多窗需求把一组大 worker 拆成两个小 worker，或反向合并，不增加池内 GPU。先移除准入、迁走排队请求、让进行中的 Prefill 按旧拓扑排空；只有各 rank 和控制面切到新版本才重新接单。物理 KV 仍驻留并不等于新 layout 能读：缺块在首次复用时从有效副本补齐，没有有效副本就重算。跨 degree 的复制还可把瞬时排队从偏好估计中移除，按缺失块能减少多少服务时间计需求；这与实际命中次数是两个信号，不应把拥堵造成的路由直接当长期复用需求。
 
 [同后端对照](https://arxiv.org/html/2609.04774v1#S9)分别测了固定 worker 组合下的复制与回收整体收益，以及长短请求比例变化时的重组成本。重组仍需排空和首次缺块补齐，配置切换不等于切换零成本；采样回放、预建通信组、同一模型和非瓶颈 Decode 约束了结果，输入 token 加权达标率也不是按请求达标率。画像失准、复制不合算或负载变化快过重组时保留已验固定池、常规路由与缺失重算。<!-- source-family:SF-2026-ARXIV-2609-04774 -->
+
+即使两个副本都有所需前缀，估计剩余 token 总数也相同，等到首 token 的时间仍可能不同：活跃请求的长短、所在阶段及分块形状决定了下一轮如何争用服务，而总数抹掉了这些差异。[ServiceDebt 的受限对照](https://arxiv.org/html/2612.15521v1#S3)先用匹配前缀和总量的探针复现这种差异，再用活跃请求集合预测额外等待，将其与新请求的未缓存工作分别估计。工程上要把预测器与模型、调度实现、负载和队列遥测一同校准；结果不证明任何负载下都有收益，也不是准入保证。样本外或状态遥测过旧时，回退到可验证的 token pressure 近似，并继续独立测首 token 尾延迟。<!-- source-family:SF-2026-ARXIV-2612-15521 -->
 
 ### Cache Reuse 不能越权承诺 Accelerator Deadline
 
@@ -688,6 +698,8 @@ MoE serving 不能在假定资源已就绪后只优化单次 all-to-all：expert
 固定 tensor parallel degree 简化部署，却会在请求长度、模型 tier 与设备压力变化时产生资源浪费。runtime 可以把 TP degree 与 prefill/decode split、batch 和 placement 联合选择，前提是 KV/state transfer、communicator rebuild 与切换成本都进入计划。收益是按请求形态调整并行度；代价是 reconfiguration、碎片和更难预测的尾延迟，证据不足时回退固定实例。
 
 边缘多模型场景进一步要求优化系统级 deadline risk，而非逐模型平均吞吐。scheduler 要同时考虑 model choice、early exit、batch 与剩余 slack，并在超载时执行可解释降级。预测失准或关键请求不能降级时，保守 reservation 仍优于激进复用。
+
+提前**回包**也不一定提前**停止计算**。[Apparate 的受限做法](https://arxiv.org/html/2312.05385v1#S3.SS2)在浅层分类结果过阈值时先回给用户，但让当前 batch 继续经过完整模型；末层结果留作同请求参照，用来检查早出阈值是否随流量漂移。用户等待可能缩短，GPU 工作量却没有随回包结束，还得支付早出头和监控。这里测到的是与原模型的一致性，不是对真实标签的正确率。调度器应分开记录回包时间和资源释放时间；若目标是实际释放算力、请求不能接受误差，或旧模型不适合作参照，就不能把这条路径当成计算早停。<!-- source-family:SF-2023-ARXIV-2312-05385 -->
 
 #### DP↔TP 切换是带版本的在线状态转换
 
@@ -1322,6 +1334,8 @@ Stage能执行之前，还可能先串行支付加载库、host weights、GPU we
 各资源队列内部保持 FCFS，再以动态优先级让轻量交互请求越过重请求；等待时间进入有上界的 aging 项，却不构成任意过载下重请求不可饥饿的证明。Class 只是一种 scheduling hint，不得改变 modality pipeline 或 request correctness；profile drift、误分类、aging 参数与多队列 starvation 都必须可观测。它用交互 TTFT 换取顺序语义和大请求尾延迟，离线吞吐、单一模态或严格 arrival-order 场景仍适合 FCFS/chunked prefill。<!-- source-family:SF-2026-ARXIV-2603-26498 -->
 
 [RPS-Serve 的 vLLM 0.8.4、单 A100 对照](https://arxiv.org/html/2603.26498v1)中，直接按模态分级会误伤部分大请求；按资源分级能改善所测混合流的轻请求响应，却仍让较重请求承担延迟，在小 KV 预算下尤其明显。其 SLO 按无竞争 E2E 时间的倍数定义，不是固定生产期限；§3.1–3.7 的设计与 §4.1–4.4 的有限 request mix、memory pressure 不证明任意模态比例或生产负载同样改善。隔离 profiling、模型校准、重排/抢占与全部完成请求都计费；分布漂移、重请求公平性或总 goodput 不合格时，保留统一队列、保守 admission/EDF、rate limit 或物理隔离，不由轻请求 TTFT 批准全人口服务保证。<!-- source-family:SF-2026-ARXIV-2603-26498 -->
+
+若应用明确允许省略某些模态，并为任务设定最低质量要求，调度器才可把通过该任务验证的模态组合作为不同执行计划，而不只是调整原请求的顺序。[MOSEL v1 的有限对照](https://arxiv.org/html/2310.18481v1#S4)按模型、输入组合和批量估计准确率与耗时；后续任务面临超时时，可以为队列中尚未执行的前序任务选择更快的合格计划，不能据此从在途请求静默移除输入。这和[第23章](../part-03-multimodal-world-models/23-multimodal-representation.md)按问题判断需读何种证据不同：这里只在应用允许的候选内分配队列时间。验证集准确率不保证逐请求质量；验收时以全部到达请求统计准时完成、拒绝和丢弃，另以有输出的请求统计准确率。任务、模型、模态或负载变化时要复测，低并发也不能假定优化耗时可被重叠。没有授权、质量证据不足或估计失配时，保留完整输入，改用显式 admission、保守排队或资源隔离。<!-- source-family:SF-2023-ARXIV-2310-18481 -->
 
 MoE 进一步让 stage 内的权重也具有稀疏生命周期。所有 experts 常驻 GPU 在热度稳定、冷启动昂贵时最直接；长尾 experts 大量闲置后，可以把 expert 映射为弹性实例，让 dense shared path 保持常驻，而 scheduler 根据 router heat、instance readiness、weight movement 与 cold-start budget 决定稀疏路径放置。Router 仍拥有 token→expert 语义，elastic controller 只拥有实例生命周期和 placement；回收降低 idle cost，却把冷启动和跨节点传输带入 token critical path。高且稳定的 expert 利用率、网络较弱或 tail SLO 严格时，常驻 expert 仍更可靠。`arXiv:2603.06350v1` 的边界仅为 §3.2 Architecture and Workflow、§6 Evaluation 与 §8 Conclusion 所披露的 serverless workload。<!-- source-family:SF-2026-ARXIV-2603-06350 -->
 

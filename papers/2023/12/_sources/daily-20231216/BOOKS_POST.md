@@ -1,0 +1,6 @@
+# 2023-12-16 Daily：两项 Books 独立写后复核
+
+- 复核人：12-16 日报非作者复核对话，未参与两章改写。对照[写前批准](BOOKS_PRE.md)、实际保存的工作树与直接前后段、精确 v1 原件；不代替整日报 §6。
+- **Ch25 / `MULTIMODAL-WORLD-MODELS`：返修后写后通过。** [Imagined rollout](../../../../../books/part-03-multimodal-world-models/25-multimodal-world-models.md#imagined-rollout) 的实际书段已改为汇总“动作减去该状态下的策略均值”与目标残差分布比较，且明确不证明联合轨迹正确。与 [PolyGRAD v1](https://arxiv.org/pdf/2312.08533v1) §5.1/Fig. 3 一致：跨生成样本汇总 `a − μ(s)`，不是未条件化的动作边际，也不是逐状态认证。§4.2/Algorithm 2 的状态与动作职责、Walker2d 低方差失配、§5.2/Fig. 5 的 HalfCheetah 自回归扩散更准和 Fig. 4 墙钟与同动作状态误差分验均保留。复读相邻段：动作历史分支仍保先前状态误差与短递推/真实反馈；后接 WATO 仍区分未来状态参照、冻结 dynamics 与真实可达性。初次暂缓的口径问题已闭合。
+- **Ch49 / `INFER-TENSORRT-LLM`：写后通过。** [从表示压缩到可执行路径](../../../../../books/part-05-inference-system/49-tensorrt-llm.md#从表示压缩到可执行路径) 新增一段，与 [ZeroQuant(4+2) v1](https://arxiv.org/pdf/2312.08583v1) §5.1–5.3 的 4/2 打包、Eq. 5 和 Fig. 1 一致：正规数由偏置 3 换 15 得 `2^-12`，可将 `2^12` 补偿折入静态 scale；指数为零的次正规编码保专门处理，不以正规数式批准所有码。FP6 是存储，乘法走 FP16；未声称 TensorRT-LLM 有该 FP6 实现。Fig. 2/App. B 只支持原 A100-40GB/CUDA 11.8 的 FFN 核对照（原文 1.36× 是相对于同一 FP6 核无 bias shift），质量试验另计。相邻段仍保原高精度执行，及反量化、launch、未融合访存和未量化算子的成本，未按局部核去掉请求验收或替换后文位平面部分和。
+- `source-family:SF-2023-ARXIV-2312-08533`、`source-family:SF-2023-ARXIV-2312-08583` 各在 `books/` 唯一实际出现。两章 staged、unstaged 和相对 `HEAD` 的 scoped `git diff --check` 均通过；Ch49 有与此两段无关的既有暂存内容，两段自身未暂存，复核未触碰 index。未运行模型或 kernel；不授数值逐位等价、服务 SLO 或全日验收。

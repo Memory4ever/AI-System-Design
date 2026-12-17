@@ -1,0 +1,7 @@
+# 2023-12-07：#344 WhisBERT 正文、首公开线索与独立判断
+
+独立于日报作者定点核对，不替代整日复核。来源窗 BJT 2023-12-06。
+
+- **日期与身份。** [实际日榜 04:32:53Z](https://web.archive.org/web/20231206043253id_/https://arxiv.org/list/cs/new#item344) New #344 为 `2312.02931`；[arXiv v1](https://arxiv.org/html/2312.02931v1) 对应 2023-12-05 提交，而非公开。实取 [DataCite](https://api.datacite.org/dois/10.48550/arXiv.2312.02931) `arxiv.content` / `findable` / `registered=2023-12-06T02:31:19.000Z`，与同期名义 01:00Z 和两个实榜共同支持 12-06 BJT 的 arXiv 公告。[ACL 书目](https://aclanthology.org/2023.conll-babylm.21/)只到 2023-12；[会稿](https://aclanthology.org/2023.conll-babylm.21.pdf)首页的 12-06/07 是会期；[Crossref](https://api.crossref.org/works/10.18653/v1/2023.conll-babylm.21)实返 `created=2023-12-10T21:58:19Z`、`published/issued=[[2023]]`，不证明会稿公开日。[活动原页](https://babylm.github.io/archive_2023.html)只有通用投稿和接受时点；作者仓当前可见，但制品 metadata API 403，不能猜历史可见时刻。两个正文同一核心、同 Table 1/Fig.1，按已证 arXiv 事件只记一个家族，不下全球首发结论；仅取得可定时且更早的同核心公开正文才重开归属。
+- **证据。** 两个版本 §§2–5 对照相同的文本 encoder 单独训练与额外音频流、单模态与多模态联合目标；People's Speech 英语转录 100M 词及配对音频，从头训练音频 encoder。正式 Table 1 五轮后 text-only 在 17 项有 12 项优于 MM（NPI licensing 64.77 对 55.12%，但 ellipsis 83.14 对 88.68%）；Fig.1 早期则报告 MM 在 11/17 项领先，不能把第一轮的方向当最终结果。同为 100M 文本词不等量的总输入、目标数或 FLOPs；语音对齐噪声、从头音频训练及有限调参未解耦，不推所有模态、语言、训练预算或负迁移的唯一成因。作者导言泛称多数优于文本基线，采用与检查点对应的具体表图，不复述为最终通用领先。
+- **判断。** 增加输入不等于同预算语言建模更好；这个早晚工作点反转是有限但有意义的对照，建议 `2 + 1 + 3 = 6`、标准完成、仅报告，非通用的模态配比或训练预算处方。Ch23 已有训练目标、对齐与单模态验证界面，不由本项单独改书。

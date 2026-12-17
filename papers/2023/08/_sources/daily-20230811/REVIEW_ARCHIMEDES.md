@@ -1,0 +1,40 @@
+# 2023-08-11：Archimedes 分范围复核
+
+结论：**未到日级通过条件，不签 §6**。只读核 [日报 §§2–6](../../11/README.md) 和 [当日发现记录](DISCOVERY.md)，来源窗为北京时间 2023-08-10，UTC `[2023-08-09T16:00:00Z,2023-08-10T16:00:00Z)`。我曾实际写入首批八项的 §3/4、OpenAI 产品/RSS 与早期来源、#85 和原修订筛查、Cross #332/#343 首拟及 #334/#345/#347 初筛。下文这些范围只作作者侧复点，先前独立准入不作写后签收。Euler 新增九项的确版正文、其日期深化和实际 Books 判断由我独立核查；#332/#343 的首拟不在这份独立回执内。以下新增取证和处置建议也不由我自签。无 Books 写入或 POST；不改候选既有日期。
+
+## 原八项：技术复点，不作独立签收
+
+| 家族 | 确版证据、差额与 Books |
+| --- | --- |
+| #68 [Shepherd v1](https://arxiv.org/html/2308.04592v1) | §§2–5、表 3/4：GPT-4 对 ChatGPT 的 PIQA/TruthfulQA 胜率 66/48%，人评同两项是 43/52%；不是修订后的答案分母。保留仅报告，可给表号以防把两种方向混读。 |
+| #69 [QAF v1](https://arxiv.org/pdf/2308.04595v1) | §§3–4、表 1：同 ResNet18 分解压缩率 2，W8/A32 的逐张量 MinMax 下 CPD 0.1%、CPD-EPC 66.5%；表 2 另测 ADMM 投影网格，图 4 比位宽/压缩率。不是拆分后低位 kernel 测量，保留仅报告。 |
+| #142 [JEN-1 v1](https://arxiv.org/html/2308.04729v1#S4.SS3) | **修 §4 条件口径**：文本生成以完整掩码及空音频条件占位，文字仍是条件，可用双向或单向模式；双向补全遮中间，单向续写遮右侧。不要把无已知音频称为“无条件生成”。表 2/3 是文生音乐指标及逐项加组件，保留仅报告。 |
+| #189 [CLEVA v1](https://arxiv.org/pdf/2308.04813v1#page=5) | §§4.1–4.2、§6：轮换抽样是平台协议；§6 评了 23 模型、从池中抽 6.43%，未展示同模型跨轮的污染下降或分数变化；部分指标人数更窄。明确区分设计和实证，Ch66「第一个不变量」已覆盖评估对象及数据、协议绑定。 |
+| #256 [x-LLaMA v1](https://arxiv.org/html/2308.04948v1#S6) | **修 §4 表 3**：LLaMA-7B 中文 XQUAD，英文 Alpaca 单用 28%；英文＋中文 Alpaca 56%；在同一双语基线上加英→中 71%、加中→英 41%。现文把 56% 误写成加英→中，且删了中文 Alpaca；只采目标侧监督的任务内差别，不授参数语义对齐、等资源或仅报告以外结论。 |
+| #281 [diffusion v1](https://arxiv.org/abs/2308.05021v1) | **同步 §3/4 确版题名**为 `Do Diffusion Models Suffer Error Propagation? Theoretical Analysis and Consistency Regularization`，不换 URL 或日期。§§4.2–4.3/定理 4.1、附录 B 的 MMD、KL 与余项确须分开；论文假设任意输入下的噪声预测服从标准高斯，经验只能给近似证据。§7.4 图 4 是平均单训练步时耗与 FID，不能签真实分布、任意采样器或推理成本；Ch24 条件历史不等单样本迭代，保留仅报告。 |
+| #310 [LayoutLLM-T2I v1](https://arxiv.org/html/2308.05095v1) | **修 §4 引文定位为 §§4–5**（§3 是 LDM 预备知识）。布局与物体条件进入后级去噪，表 2 是布局、表 3 是 COCO 派生图像测试，不把二者混成布局可靠性或交付加速；保留仅报告。 |
+| #406 [EcoOptiGen v2](https://arxiv.org/html/2303.04673v2#S4.SS5) | Replacement 当批归期，不能用三月 v1 DOI；[v1 §§3/4.4](https://arxiv.org/html/2303.04673v1#S4.SS4) 已把模型视为待调项、做不同模型对照。**窄化 §3**为 v2 新增 GPT-3.5 Turbo/GPT-4 的分难度预算对照；MATH 代数 L2–5，逐题多数投票与先前任一回答命中不同。图 4 比未调 GPT-4，低级有相同或更高推理预算，高级调 GPT-4 的点更廉价；不把点价当调参总费或通用胜负。保留重要修订、仅报告。 |
+
+## 新增九项：对非本人确版正文的局部独立回执
+
+| 家族 | 精确证据、允许范围与 Books |
+| --- | --- |
+| #25 [3D Scene Diffusion v1](https://arxiv.org/pdf/2308.04468v1#page=6) | 通过。§5.1 先在场景内按关系平均、再汇总 45 个条件，标签基线与加边/关系为 44/67%。对象标签与图卷积分支可区分，输出是带标签框；不审定任意文本建图、几何或延迟，Ch24 不另开路线。 |
+| #56 [From Fake to Real v1](https://arxiv.org/pdf/2308.04553v1#page=3) | 通过。§3 式 1–2 区分合并集与来源条件化，先合成后真实训练避开同批的真伪联合捷径；图 2 为各类别最差组再平均，图 3 可叠加训练干预，非同总费或无偏证明。Ch27 已有数据来源、阶段和配比的独立责任。 |
+| #100 [Which Tokens v1](https://arxiv.org/pdf/2308.04657v1#page=4) | 通过，建议把保留率写成 **每个 reduction stage 的局部 `r`**，不是末级累计保留率。§§3.3/4、表 1 与附录 C 给出 4/7/10 位置、Top-K 的 36%/83% 和低预算/容量反侧；§§5.5/6 不签速度或下游保真。Ch23 固定预算下的选择与合并足够，局部对照留日报。 |
+| #151 [SAfER v1](https://arxiv.org/pdf/2308.04753v1#page=6) | 通过。表 3 是实际剪掉 20% 神经元、十次平均、无剪后微调；表 4 同平均 W4/A8 分配中 PowerQuant 73.070/63.408/41.426 的正反例成立，AdaRound 均匀 73.978 并非普输。Ch49/54 不从 CNN 局部质量升格为运行时证据；未取故障复现做法。 |
+| #153 [Open Information Retriever v1](https://arxiv.org/pdf/2308.04756v1#page=4) | 通过。§3/图 2 候选事件要回链知识库；表 2 双方向跨域有 55.1 对 36.7 R@5 和 72.9 对 74.2 R@20；表 3 的 54.6→61.0 不与表 2 混算，§6 明确监督过滤、无 reader。Ch76「多查询的价值取决于互补覆盖」已有分路、证据与独立核验；不新增。 |
+| #197 [Seeing in Flowing v1](https://arxiv.org/pdf/2308.04828v1#page=7) | 通过。§3、表 1 去多模态通信后比整套提示与手写，不是运动特征单因素；表 6 K-400 训练后迁移，HMDB 的 50.1±5.4 对 48.6±0.6 为三划分统计。表 3 增量参数/算术非墙钟，Ch23 不提升成通用视频 grounding。 |
+| #219 [Decorrelating neurons v1](https://arxiv.org/pdf/2308.04870v1#page=5) | 通过。§3 确系每批平均**绝对**激活选大网 0.5% 与全末层，最小生成树用 `1-|corr|`；表 1/2 的 T2 vs C 为 .036、T1 vs C 为 .159，且网 0 两者均小退。Ch4 留作局部训练证据，不以跨架构平均宣称净成本或因果。stat.ML 不重计。 |
+| #332 [GLM gradient flow v1](https://arxiv.org/pdf/2308.04921v1#page=8) | 确版正文通过，首拟不自签。定理 2.3 式 17–18 是在相应假设、零损失极限下的 Bregman 解选择；定理 2.6 的恒等 link/内部可行点、PL 与逆曲率下界、轨迹有界是不同层。建议把“需要有界才收敛”精确写作“在定理假设下，有界足以收敛至零损失极限；式 20 另给充分有界条件”。Ch4 不新增离散或深网处方。 |
+| #343 [AudioSep v1](https://arxiv.org/html/2308.05037v1) | 确版正文通过，首拟不自签。§III 文本调制分离与 2022 LASS-Net 任务去重；表 III 的 MUSIC/ESC-50 SDRi 排序翻转，Voicebank 16 kHz 的 SSNR 反侧 8.95/9.35，表 V 的文字比例只切有相应配对的训练数据。Ch23「声学内容、音素与多源条件接口」已含文本条件/FiLM 与目标波形独立验收，不改。首公开新证据见下。 |
+
+## 来源停点、排除与真正剩余
+
+- **榜单与时钟。** 实读两份 [CS 当批](https://web.archive.org/web/20230810021829id_/https://arxiv.org/list/cs/new)本地回放，SHA-256 一致，New/Cross/Replacement 各 313/35/169；逐一对上 16 个 v1 ID 及 #406 Replacement，16 个同一 DOI 的 `findable/registered` 均实返北京时间 08-10、与 [DISCOVERY](DISCOVERY.md) 时刻吻合，不将登记写成上线钟。另读 [stat.ML](https://web.archive.org/web/20230811104404id_/https://arxiv.org/list/stat.ML/recent) Thu 组 7 条，#219 和 #297 共两条同 CS 去重；DC/CV 独立整组不足，不把 CS 内标签或邻日回放当覆盖，不 Catchup。
+- **AudioSep 时钟进一步收敛。** [项目 API](https://api.github.com/repos/Audio-AGI/Separate-Anything-You-Describe) 创建为 08-09 14:42:41Z；[14Z 公共流](https://data.gharchive.org/2023-08-09-14.json.gz) ID `31005693194` 在 14:42:43Z 只创建仓库，无 ref/head。15Z 全小时无该组织匹配；[16Z 公共流](https://data.gharchive.org/2023-08-09-16.json.gz) 的项目 push `31008154703` 为 16:09:10Z，分支、前驱和头可定；从首提交到该 push 的头，同一 PDF blob 均为 `9ec53589e3e04b02180d8a342e6900ef1489c421`。首提交 15:46:45Z 并非公开时钟；16:57:10Z PublicEvent 属代码仓，不是项目页部署。维持本窗口可证同稿，不凭仓创建/快照缺失排除全部早期渠道；只以窗起前同稿可读的正面证据重开。
+- **代表排除。** #85 [七月 ICML 节目](https://icml.cc/virtual/2023/workshop/21479)同名同作者，当前 OpenReview PDF/论坛给验证页，复用原来已读全文的首批准入记录，不冒称重取或推 PPT/上传时刻。#334 眼动/阅读、#345 医学分割、#347 抽象球箱相对 #332/#343 缺通用系统差额（本人初筛，只技术复点）。#86 代理不等效度、#195 复合指标无权重归因、#254 通用接入不证明可比，具代表性；#238 的网络仿真没有 AI 负载，#297 的读域机制实在但仅落在暂缓科学算子。#381/#387 仅回对身份和防御性排除边界，不取攻击或漏洞复现。#466 v2→3、#496 v2→3 的确版 PDF 抽取差分只见版本戳；#514 v1→2 是相关工作改述/排版，主对照未见差分。**#472 不应在这组排除内。**
+- **普通剩余 1：RetNet #472 正文纠错。** Replacement 组与 [v4 版本记录](https://arxiv.org/abs/2307.08621v4)相合（提交 08-09 08:53:08Z，不作公告钟）。[v3 §2.1 式 7](https://arxiv.org/pdf/2307.08621v3#page=4) 块内 KV 写入未乘衰减，[v4 同式](https://arxiv.org/pdf/2307.08621v4#page=4) 加了到块尾的相对衰减；同 §2.1 式 6 展开，长度 2 的新块贡献为 `γ k₀ᵀv₀ + k₁ᵀv₁`，不是两项等权。v4 图 4 仍印未加权写入，不当可执行规范；[8 月 4 日的作者代码](https://github.com/microsoft/torchscale/blob/0b1f113985a0339bc322b0c7df91be0f745cb311/torchscale/component/multiscale_retention.py#L144)已在写块态时乘块内 mask 最后一行，说明本日是文档更正，不是代码首发，也不签归一化/有限精度等价或新性能。请作者从排除转到窄的“重要修订、仅报告”，不重复评分或迁原稿；[Ch22](../../../../../books/part-02-model/22-long-context.md#ssm把累加器推广为有动态的状态)已具转移连乘、块内末态增量与跨块 scan，不需要重复 owner。
+- **普通剩余 2：PaddleNLP 已有同窗静态工件，不等模型 release。** 实读 develop 七条日志及三项具名父差分：[#6678](https://github.com/PaddlePaddle/PaddleNLP/commit/8398a5f74ae29d0b854ffa0e75cec1038bc91de6) 于北京 08-10 14:06:12 合并，LoRA/Prefix 两个 `save_pretrained` 的合并 TP 分片默认从 False 改 True，Trainer 路径强制 True；不是将 adapter 合入基座，也未验重载/任意 TP 度兼容。[#6675](https://github.com/PaddlePaddle/PaddleNLP/commit/f59274ac8f0e4789545d15b6ab8bb09d00b99910) 的 ERNIE-3.5-SE 非生成 eval 分支确实去掉二次切片，不能推出所有历史分数改变；[#6673](https://github.com/PaddlePaddle/PaddleNLP/commit/40bbcb797e4c63b5ddd667f6f47f35c73165b866) 秒差错标 ms，不作性能数据。[v2.6.0](https://github.com/PaddlePaddle/PaddleNLP/releases/tag/v2.6.0) 的正式包/说明是另一个更晚事件，不能回填。建议 #6678 至少做兼容合同窄工件处置（仅报告），#6675 同批判实际正确性边界，#6673 延续排除；§2 拆“已检查公共代码/受阻同期 ERNIE 发布”，不能把前三项的**普通可执行判断**当外部受阻。
+- **机构入口抽查。** FAIR [08-10 目录项](https://ai.meta.com/research/publications/make-an-animation-large-scale-text-conditional-3d-human-motion-generation/)与 [五月 v1](https://arxiv.org/abs/2305.09662v1)同为图片伪姿态预训、动捕时序微调；不重计。Anthropic [官方技术页](https://www.anthropic.com/research/influence-functions)确标 08-08；News/Google 博文夹窗不代同期 Research/Pubs。Qwen 本地 Git 19 条（8 merge/11 非 merge），两次 notebook 更新只核同文件和静态授权边界，不运行；#163 静态加载/版本改变，依赖文件到次日才入主线。另实取 Qwen 首代 base/chat 的现行官方模型 API，返回历史最早都在 09-24，不能作为八月模型工件完整范围；无新正证据。Ch78 已覆盖提案/授权/执行。Moonshot 的 master 起于 10-23，ChatGLM2 main 的 07-31/08-25 夹窗属各自分支。DeepSeek 补 [官方模型 API](https://huggingface.co/api/models?author=deepseek-ai&sort=createdAt&direction=1&limit=3) 的可用路径，最早现存目标为 deepseek-coder-6.7b-base（2023-10-23T16:15:39Z）；不等机构历史零发布。Seed 2023 目录边界和 MiMo 项目年代只沿用已审范围，不冒称所有机构站史；MiniMax 双语精确 CDX 原保留不升级。配套官方旧研究目录／同期可定日原件或带正确头尾的 DC/CV 当批回放才重开；混元未访问。
+- **完成条件。** 作者实际落盘纠错、RetNet/静态工件处置，同时保留真正站史外部边界。不是再跑 517 条。需另一位非作者核我原八项确版正文、#85/旧具名修订筛查、我写的 OpenAI RSS 与 Cross 首拟/排除，以及本回执新发现的 #472/#6678 和新增来源证据；我可对非本人作者改写做对应窄复核，但不签自己的证据或整日。无机器校验替代语义；本回执不声称运行复现。

@@ -295,6 +295,8 @@ production quality, latency, and cost
 
 参数量 `N` 也不是统一的能力或 compute 单位。Dense 模型每个 token 激活大部分参数；MoE 可以增加总参数容量而只激活部分专家；parameter sharing、低精度和不同 Attention 结构会改变每 token compute 与 memory。
 
+在静态稀疏模型中，还要分开名义矩阵宽度、最终非零权重数和真实执行成本：两份模型可以留下同样多的非零权重，却从不同宽度的稠密模型剪来。固定最终非零权重数和同口径训练预算，可以比较不同稀疏度下的验证损失；按稠密执行计费的估算、理想稀疏 FLOPs 与实测墙钟应分开。[ViT/JFT-4B 和 T5/C4 的有限对照](https://arxiv.org/html/2309.08520v1#S3.SS3)显示，增加静态稀疏度不总有同样回报，T5 的结构化 `1:4` 相比 `2:4` 几乎没有额外收益。反过来，在相同验证损失下比预算，若稠密 checkpoint 已存在，应比较当前稀疏化增量；若要重新制备，则须计入稠密预训练。[原文 Table 4](https://arxiv.org/html/2309.08520v1#S4.SS2)的 ViT 等验证损失数据量比较会随这笔账反转，其中从零训练的用量来自拟合。结论不替代另一个模型族、硬件或动态 MoE 路由的实测。 <!-- source-family:SF-2023-ARXIV-2309-08520 -->
+
 后训练更不能简单并入 pretraining scaling。SFT、preference optimization、RL、tool feedback 和 inference-time compute 可能用较少额外 token 显著改变行为，但它们优化的目标和成本结构不同。基础模型 loss 低，为能力提供更好底座，不保证后训练后的可用性排序完全相同。
 
 同样，训练 compute-optimal 不等于生命周期成本最优。更大的模型即使训练 loss 更低，可能在长期 Serving 中产生更高 GPU、latency 和 energy 成本。若模型要被调用数十亿次，推理成本可能反过来支持“训练更多、部署更小”的选择。

@@ -1370,6 +1370,8 @@ quality/diversity selection 和 held-out evaluator 仍由 Workflow 拥有。这�
 
 Harness 搜索还可以在蒸馏前成为有验收边界的 teacher-system 生产阶段：记录 candidate 的 trigger；未触发路径逐步对照 parent，触发路径另作配对验收，通过后冻结 harness，再收严格成功轨迹训练 student，并让它在同一 harness 部署。[TinyAstral 的受限分支](https://arxiv.org/html/2610.41216v1)因此把 harness 接受、teacher 身份、数据筛选与 student 消费分开，不把同时改变脚手架、数据和模型的总差额归给固定系统里的单个模型。
 
+触发路径的配对比较可以落在一个具体边界：从第一次满足 trigger **之前**的同一段可重放前缀分叉，再分别启用和禁用候选响应，比较后续终局。否则从不同前缀得到的差异可能来自先前工具状态或模型选择，而不是新响应。把用于提出候选的状态、留出的准入状态和最终测试分开，因为在同一批回放上反复挑选策略仍会过拟合。[ASSAY 的可重放环境对照](https://arxiv.org/html/2612.17171v1)支持这种验收分工；只保存对话或工具返回、不能恢复相关环境状态时，不能把两次运行当成严格配对。<!-- source-family:SF-2026-ARXIV-2612-17171 -->
+
 有限 paired selection 不自动解决全部多重测试或 safety，工具 result/code 重放也不等完整物理状态恢复；teacher 标注与终局成功仍需真实 evaluator。候选失败/重试、全部控制分支、数据收集、student 训练及同 harness 回归都计费。Trigger、恢复身份或部署接口失配时，保固定 parent harness、可信成功数据和原 student，不让能自改代码或更小模型批准开放执行与物理回滚。<!-- source-family:SF-2026-ARXIV-2610-41216 -->
 
 另一个分支把复杂任务编译成 deterministic recursive spine：程序负责分块、递归、聚合、停止和资源上限，

@@ -14,7 +14,7 @@
 
 **Books：** 纳入本次
 
-**Books Gate：** 原小时窗Passed（53项Applied/128项No Change）有效；补充窗口47项实际整合均非作者POST通过、窄lease释放，9具体已有覆盖/4仅报告/10中心争议安全终态；独立六部分DAY通过（SUP R43）。此为书稿落实和安全终态，不签隔离主张的正面Evidence或历史缺段Coverage。
+**Books Gate：** 原小时窗Passed（53项Applied/128项No Change）有效；补充窗口47项实际整合均非作者POST通过、窄lease释放，9具体已有覆盖/4仅报告/9中心争议安全终态；独立六部分DAY通过（SUP R43）。此为书稿落实和安全终态，不签隔离主张的正面Evidence或历史缺段Coverage。
 
 **检查时间：** 2026-10-16T19:27:21+08:00
 
@@ -22,7 +22,7 @@
 
 ## 1. 结论
 
-**本轮补查：** 只处理May04北京时间自然日，十四每日源按§2有限入口与停止位处理，不宣称完整历史目录或互联网无遗漏。确定新增70个唯一家族：68个arXiv精确v1与Kimi事故报告/OpenAI工程文；全部已逐项取得必要审阅与Books处置，47项在24个唯一owner真实整合、9项具体已有覆盖、4项仅报告、10项中心争议隔离。后者不是正面Evidence通过；00503首次正文资格及五项跨日日期线索另列§5，不入70。原181加本次70合251＝100整合/137已有覆盖/4仅报告/10暂缓，但旧181仅保留其有效层，不由本轮重新签验。
+**本轮补查：** 只处理May04北京时间自然日，十四每日源按§2有限入口与停止位处理，不宣称完整历史目录或互联网无遗漏。确定新增69个唯一家族：67个arXiv精确v1与Kimi事故报告/OpenAI工程文；全部已逐项取得必要审阅与Books处置，47项在24个唯一owner真实整合、9项具体已有覆盖、4项仅报告、9项中心争议隔离。后者不是正面Evidence通过；00503首次正文资格及五项跨日日期线索另列§5，不计新增。原181加本次69合250＝100整合/137已有覆盖/4仅报告/9暂缓，但旧181仅保留其有效层，不由本轮重新签验。
 
 关键差额包括媒体首包归属与soft/hard会话分责、学习目标/部署消费者与预算人口分开、ordinal生成的均值—jump-rate接口，以及tool/规划/上下文的具体验收条件。局部对照、近似目标和作者自报不能升级为普遍性能、安全或复现保证。准入校准纠正了以任务/benchmark/小模型硬排的旧理由；同时保留00435官方撤下排除、00503已知早稿资格和多项中心数学/身份反证，不因深审费时删候选。完整原件/查询/分批独核在[本日唯一SUP](../_sources/daily-20260505/SUP_SOURCES_20261016.md)；独立六部分DAY及保存完成态FINAL均已通过，研究与Books待办为0；不再开启下一日期。
 
@@ -53,7 +53,7 @@
 | SRC-BAIDU-ERNIE | 官方Blog第一页10项，May09/Apr30夹窗，下一页已在Nov2025以下 | 已检查 | 限技术blog窗口，无新增主线 |
 | SRC-XIAOMI-MIMO | Paper完整8项June29/March13夹窗；Blog15cards/More不显示日期且HTML无日期恢复 | 受阻 | Paper slice已查；Blog历史日期分支隔离 |
 | SRC-MINIMAX | EN完整可见列表May26/Mar18夹窗、中文May25/Apr27夹窗；AgentTechBlog当前3条Sep19/Sep22/Oct8 | 已检查 | AgentTechBlog May04历史分支未恢复，不与EN/中文合成全源零 |
-| SRC-ARXIV | May04BJT registered窗口主线同义query185/249各1页无next（两数未合并为当日新论文）；官方cs.LG月首52标题有限后备至00398；相关/含混全AB并具名校准；不按Submitted/90天catchup | 已检查 | 68确定家族逐项合界/必要Source已处置；00503首次正文资格、五跨日线索隔离，月列表非day证明；无全825/全月逐项队列 |
+| SRC-ARXIV | May04BJT registered窗口主线同义query185/249各1页无next（两数未合并为当日新论文）；官方cs.LG月首52标题有限后备至00398；相关/含混全AB并具名校准；不按Submitted/90天catchup | 已检查 | 67确定家族逐项合界/必要Source已处置；00503首次正文资格、五跨日线索隔离，月列表非day证明；无全825/全月逐项队列 |
 
 下表是原小时窗口历史来源证据，保留其有效范围，不代替上述新增补窗检查：
 
@@ -77,7 +77,7 @@
 
 ## 3. 候选与判断
 
-本轮确定新增70个唯一材料家族＝68个arXiv精确v1＋Kimi事故报告＋OpenAI官方工程文；47实际整合、9具体已有覆盖、4仅报告、10中心争议隔离。00503及五个跨日资格线索不计确定候选，撤下00435排除不评分。原181行完整保留，不搬移归属或重评分。
+本轮确定新增69个唯一材料家族＝67个arXiv精确v1＋Kimi事故报告＋OpenAI官方工程文；47实际整合、9具体已有覆盖、4仅报告、9中心争议隔离。00503及五个跨日资格线索不计确定候选，官方撤下项排除不评分。原181行完整保留，不搬移归属或重评分。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -98,7 +98,6 @@
 | [Embodied Interpretability: Linking Causal Understanding to Generalization in Vision-Language-Action Models](https://arxiv.org/html/2605.00321v1) | 2026-05-04 | coalitional context敏感度与generalization作有限诊断；2+1+2=5 | 标准完成 | 已有覆盖：`MULTIMODAL-EMBODIED-VLA` / [Ch26 gaze proxy/视觉masking因果边界约80–108行](../../../../Books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) |
 | [Rethinking LLM Ensembling from the Perspective of Mixture Models](https://arxiv.org/html/2605.00419v1) | 2026-05-04 | 同prefix随机选component可等价probability mixture采样；2+2+2=6 | 深入完成 | 整合：`MODEL-SAMPLING` / [20-sampling](../../../../Books/part-02-model/20-sampling.md)，正文约336行；非作者实际POST见§6 |
 | [RTPrune: Reading-Twice Inspired Token Pruning for Efficient DeepSeek-OCR Inference](https://arxiv.org/html/2605.00392v1) | 2026-05-04 | 先读norm/attention代理再动态token压缩；2+1+2=5 | 深入完成 | 整合：`MULTIMODAL-REPRESENTATION` / [23-multimodal-representation](../../../../Books/part-03-multimodal-world-models/23-multimodal-representation.md)，正文约704行；非作者实际POST见§6 |
-| [Borrowed Geometry: Computational Reuse of Frozen Text-Pretrained Transformer Weights Across Modalities](https://arxiv.org/html/2605.00333v1) | 2026-05-04 | 冻结text-pretrained权重跨模态重用的provenance资格；2+1+2=5 | 争议 | 暂缓：中心争议，具体未决与重开条件见§4/§5，不进Books |
 | [Persistent Visual Memory: SustainingPerception for Deep Generation in LVLMs](https://arxiv.org/html/2605.00814v1) | 2026-05-04 | 独立视觉K/V分母让text query重读原图；2+2+2=6 | 深入完成 | 整合：`MULTIMODAL-REPRESENTATION` / [23-multimodal-representation](../../../../Books/part-03-multimodal-world-models/23-multimodal-representation.md)，正文约689行；非作者实际POST见§6 |
 | [ResRL: Boosting LLM Reasoning via Negative Sample Projection Residual Reinforcement Learning](https://arxiv.org/html/2605.00380v1) | 2026-05-04 | 成功token子空间的negative residual重权loss；2+1+2=5 | 深入完成 | 整合：`TRAIN-GRPO` / [33-grpo](../../../../Books/part-04-training-system/33-grpo.md)，正文约263行；非作者实际POST见§6 |
 | [STARE: Step-wise Temporal Alignment and Red-teaming Engine for Multi-modal Toxicity Attack](https://arxiv.org/html/2605.00699v1) | 2026-05-04 | STARE阶段敏感度Eq6对称z的奇函数标量期望为0；2+2+2=6 | 争议 | 暂缓：中心争议，具体未决与重开条件见§4/§5，不进Books |
@@ -2078,9 +2077,7 @@ May04官方工程全文的增量是UDP入口缩端口后仍需fleet首包owner�
 
 采用精确v1；先读norm/attention代理再动态token压缩；保dense小字/多栏退步、OT/selection全费，不把代理当因果必要性。 必要机制、评价条件与直接反侧的实际位置及证据权限见[唯一SUP A8](../_sources/daily-20260505/SUP_SOURCES_20261016.md)，不以题摘代正文。整合：`MULTIMODAL-REPRESENTATION` / [23-multimodal-representation](../../../../Books/part-03-multimodal-world-models/23-multimodal-representation.md)正文约704行；实际写后记录见§6。
 
-### [Borrowed Geometry: Computational Reuse of Frozen Text-Pretrained Transformer Weights Across Modalities](https://arxiv.org/html/2605.00333v1)
 
-采用精确v1；冻结text-pretrained权重跨模态重用的provenance资格；Gemma4官方多模态训练信息与纯文本中心前提冲突。 必要机制、评价条件与直接反侧的实际位置及证据权限见[唯一SUP R21](../_sources/daily-20260505/SUP_SOURCES_20261016.md)，不以题摘代正文。暂缓：中心争议，具体未决与重开条件见§4及§5，不进Books。中心命题隔离，不作正面Evidence通过；仅在SUP具名修订/必要实现或定义到达时定点重开。
 
 ### [Persistent Visual Memory: SustainingPerception for Deep Generation in LVLMs](https://arxiv.org/html/2605.00814v1)
 
@@ -2294,9 +2291,9 @@ May04官方工程全文的增量是UDP入口缩端口后仍需fleet首包owner�
 
 - **本轮普通待办：** 无。独立六部分DAY及保存完成态FINAL均已通过；研究、Source、具体owner和Books实际写入/非作者POST待办均0。当前日闭合后由root保存checkpoint并暂停，不新开日期、Live或Weekly。下列仅为已隔离保留项，不支持正面Coverage/Evidence或无遗漏断言。
 - **历史目录范围：** §2明确的OpenAI/Anthropic/Google/Meta/Moonshot/MiMo Blog/MiniMax AgentTechBlog历史分支未完整恢复。已有实际原入口、动态恢复/API或定点搜索的范围各自成立；未恢复分支不支持正面Coverage、零命中/无遗漏。仅当带本窗日期的官方历史索引、快照或具名原事件到达时重开对应分支，不重扫arXiv或所有仓库issues。Qwen当前API40已处理，不仍以动态空页冒外部穷尽。
-- **日期资格：** [00064](https://arxiv.org/abs/2605.00064v1)、[00055](https://arxiv.org/abs/2605.00055v1)、[00012](https://arxiv.org/abs/2605.00012v1)、[00052](https://arxiv.org/abs/2605.00052v1)及[00082](https://arxiv.org/abs/2605.00082v1)的Submitted/registered可能公开区间跨北京时间日。abs/月表/定点搜索已有限尝试，缺直接day公告或带可核日期的首正文，不能用Updated/created/月份/相邻ID截进May04；只在该具体日期原证到达时重开，不先评分、计入70或采用其性能/安全。
+- **日期资格：** [00064](https://arxiv.org/abs/2605.00064v1)、[00055](https://arxiv.org/abs/2605.00055v1)、[00012](https://arxiv.org/abs/2605.00012v1)、[00052](https://arxiv.org/abs/2605.00052v1)及[00082](https://arxiv.org/abs/2605.00082v1)的Submitted/registered可能公开区间跨北京时间日。abs/月表/定点搜索已有限尝试，缺直接day公告或带可核日期的首正文，不能用Updated/created/月份/相邻ID截进May04；只在该具体日期原证到达时重开，不先评分或计入当前候选或采用其性能/安全。
 - **已知早稿信号：** [00503 EOSTok](https://arxiv.org/abs/2605.00503v1)的May04 arXiv公告合界有效，但Seed1654当前目录标May01且链接/更新在July，既不证明May01已可读全文，也不能由May04公告否认早稿。H18已定点核本日原件并复用May02相同有限恢复失败；技术必要Source保留，但不列确定当窗/Books。只待May01完整作者稿/存档，或能解决此已知线索的官方版本说明；不迁旧May02日期/评分。
-- **十项中心争议，均不进Books、不作正面Evidence/性能或安全保证：** [00200](https://arxiv.org/html/2605.00200v1)待student-correct到grader-correct的fusion/标签转换（必要附件410）；[00224](https://arxiv.org/html/2605.00224v1)待匹配Eq9的Gibbs目标及确切模型配置；[00265](https://arxiv.org/html/2605.00265v1)待KL sign、query结构可得性与gate边界；[00333](https://arxiv.org/html/2605.00333v1)待纯文本训练provenance与官方model card冲突解决；[00400](https://arxiv.org/html/2605.00400v1)待非空perfect-baseline的IRS零分母定义/可复算图；[00414](https://arxiv.org/html/2605.00414v1)待generator variation、合法轨迹耦合与Bellman依赖证明；[00644](https://arxiv.org/html/2605.00644v1)待双KL generator更新符号与实际目标一致；[00662](https://arxiv.org/pdf/2605.00662v1)待phase/amplitude与完整attention等价条件；[00699](https://arxiv.org/html/2605.00699v1)待非奇函数零期望的实际敏感度估计量及质量匹配干预；[00733](https://arxiv.org/html/2605.00733v1)待不含forget的anchor/初始化与遗忘桥接。支持与反证、精确式/节及可接受替代原件分别在唯一SUP对应A/R/H段；只重开受影响命题，不遍历全部后版/附件。
+- **九项中心争议，均不进Books、不作正面Evidence/性能或安全保证：** [00200](https://arxiv.org/html/2605.00200v1)待student-correct到grader-correct的fusion/标签转换（必要附件410）；[00224](https://arxiv.org/html/2605.00224v1)待匹配Eq9的Gibbs目标及确切模型配置；[00265](https://arxiv.org/html/2605.00265v1)待KL sign、query结构可得性与gate边界；[00400](https://arxiv.org/html/2605.00400v1)待非空perfect-baseline的IRS零分母定义/可复算图；[00414](https://arxiv.org/html/2605.00414v1)待generator variation、合法轨迹耦合与Bellman依赖证明；[00644](https://arxiv.org/html/2605.00644v1)待双KL generator更新符号与实际目标一致；[00662](https://arxiv.org/pdf/2605.00662v1)待phase/amplitude与完整attention等价条件；[00699](https://arxiv.org/html/2605.00699v1)待非奇函数零期望的实际敏感度估计量及质量匹配干预；[00733](https://arxiv.org/html/2605.00733v1)待不含forget的anchor/初始化与遗忘桥接。支持与反证、精确式/节及可接受替代原件分别在唯一SUP对应A/R/H段；只重开受影响命题，不遍历全部后版/附件。
 - **有限采用项的未采强主张：** 00741的统计分母/p值与强不变性、00754的打印正则与当前main差额、00445的优化recipe等仍按§4/对应SUP隔离；具体NC或窄段写入不签这些强主张正确。若要采用，须原式/实验身份或实现勘误与匹配验证，不因已覆盖一般纪律而吞掉反证。
 
 窗外恢复线索（不阻塞本窗）：[00087 DeGenTWeb](https://arxiv.org/abs/2605.00087v1)作者CV指向的preprint release实际May01 02:08:20Z公开，同题/四作者/完整摘要的PDF已取并核，故不是May04首次正文；仅交May02真实归属日定点恢复，不在本轮启动该日。下列旧缺口处置仅属于原小时窗口，保留有效历史依据：
@@ -2309,6 +2306,8 @@ May04官方工程全文的增量是UDP入口缩端口后仍需fleet首包owner�
 ## 6. 复核
 
 本轮复核者：`root`、`supp_may05_reader`与`may05_source_tail`均为非报告作者；分批准入/必要Source/日期/具体owner及写后检查记录在[唯一SUP R1–R42、H01–H22、C1–C27](../_sources/daily-20260505/SUP_SOURCES_20261016.md)。root已对47项实际正文、完整局部邻接及本人注执行非writer POST并释放所有窄位；没有用PRE替POST。范围包括全部70拟入选，00435撤下、00796安全线索等必要core排除及具名负侧校准；无关项分层样本与未检查范围见R6/R9/R10/R17/R25，不称全825或旧181重验。
+
+2026-12-09 更正：原验收时的 70 个补充候选中，1 项后来被作者正式撤回；移除正式入选与争议待办，保留原审阅的历史记录。它从未用作正面证据或进入 Books，其他材料与归属不变。见[本次原始撤回记录](../../12/_sources/daily-20261209/ARXIV_MODELS.md#撤回与改判)。
 
 本轮复核者：`supp_may05_reader`；结论：六部分DAY及保存完成态FINAL均通过，实际记录见唯一SUP R43/R44。实际全读本轮六部分、70新候选行/70证据段及全部C层真实POST，复用逐项有效Source，不重授旧181或全附件审阅；14个分层具名负侧样本及撤下信号的实际范围见R43。R44另实际读回保存后完成状态、Books Gate、§1/5/6及A22并通过完成态V3与限定diff-check；此处仅行政同步既成结果。作者及reader独立机器自检：当前V3报告校验通过；原181整行各一次、原窗口及连续旧§4逐字保留；559处本地引用/70个唯一目标无缺失；47整合owner/唯一正文marker无缺失或重复；限定README/Books及唯一SUP的whitespace检查无告警。另运行通用窗口测试42项，41通过、1失败：`FrozenV3CandidateDateTests.test_renamed_event_cannot_inherit_old_date`仍要求同URL改标题报错，与当前工具说明允许精确URL/旧日期不变时纠正标题的口径不一致；未改共享校验器或测试，也不称全测试通过。以上机器检查不替代语义验收。下方原小时窗独核完整保留，不替本轮签通过。
 

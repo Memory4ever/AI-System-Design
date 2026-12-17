@@ -471,6 +471,8 @@ Kairos 的作者实现基于 vLLM 0.18.1，在 A100、DeepSeek-v2-Lite、bursty 
 
 若 Attention 从长历史读取大量 KV，而其余算子仍需要较强的计算能力，可以长期为这两类工作分配不同设备。[Lamina v1 §5](https://arxiv.org/html/2405.01814v1#S5)让内存设备保存请求 KV 并计算 Attention，计算副本保存权重并交替运行 Attention 之间的模型片段。固定错峰让每批请求保持原计算副本，Attention 期间副本等待，控制较简单。旋转错峰则让同一批的下一片段交给另一计算副本，让多个 batch 交错使用共享内存设备池，KV 继续留在该池。能否填满空档取决于各片段的耗时能否配平，以及送回 Attention 结果和交接残差等上下文所需的通信能否重叠。作者用同型 A100 划分两类角色测原型和链路，低价内存设备的经济性来自估计。小 batch 时轮转会增加等待和传输的相对负担，片段失衡或链路不足时可保固定错峰或恢复共驻。<!-- source-family:SF-2024-ARXIV-2405-01814 -->
 
+对于已有 token 级稀疏注意力的模型，还有一种切分：Decode 继续执行本步计算，但不必把所有历史 KV 都占在 Decode 侧。[UnifiedKV 的受限实现](https://arxiv.org/html/2612.15197v1#S4)用同一 NVLink 域内的 Prefill 余量 HBM 存冷历史，热点才整页晋升；Decode 按本步选择结果只拉需要的冷 token，并在两条读取分支的贡献上合并 Attention 统计量。这里共享的是可读容量，不是把 Prefill 与 Decode 混回一个迭代队列，也没有删除逻辑历史。在流量变化时，若借出的 HBM、带宽或计算会压低 Prefill 自己的达标率，就要先限借或退回独立池。原型只在受测的原生稀疏模型、同域链路及调度配置下报告收益，不能移植成跨机网络或 dense Attention 的结论。<!-- source-family:SF-2026-ARXIV-2612-15197 -->
+
 ### Precision、布局与参数身份分别验收
 
 阶段差异也可能进入 precision policy。统一高精度最易验证，却放弃新硬件的低精度吞吐；全流程低精度最简单，
