@@ -10,6 +10,20 @@
 - **DeepSeek Coder：** [同期默认分支](https://api.github.com/repos/deepseek-ai/DeepSeek-Coder/commits?since=2023-11-05T16:00:00Z&until=2023-11-06T15:59:59Z&per_page=100)识别 10 个包含 merge 的同步事件；[从最早相关父提交至最晚的 compare patch](https://github.com/deepseek-ai/DeepSeek-Coder/compare/0f4739607f69%5E...aa162969d898.patch)真实返回八个非 merge patch，GitHub 差分只有 README 文字及链接等轻量变更，无新权重或训练/推理实现。仅关闭该仓可见差量；旧官网和其它发布渠道仍需同期具名证据。
 - **Seed：** 同一 [论文 API](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2023&count=20&page_token=0&order_desc=true) 分别请求 US/CN：都声明 12 和无下页，US 返回 11 中文/英文条目数据，CN 无实体。[博客 API](https://seed.bytedance.com/api/get_article_list_v2?article_type=2&publish_year=2023&count=20&page_token=0&order_desc=true) US/CN 都声明 0 且无下页。返条在 10-20 SALMONN 和 11-18 Make Pixels Dance 之间无条目，但目录缺档继续保留，不作零。
 
+## 仓历史补取
+
+GitHub REST 限流后用同一官方仓的提交历史页面复取，HTTP 200，读实际嵌入的 `commitGroups`、`refInfo` 并按同一 UTC 半开窗重切。页面可能显示相邻时区边界条目，不能直接把结果行当窗内；commit clock 也不是首次公开可见时钟。
+
+| 入口 | 可复核的实际响应和限制 |
+| --- | --- |
+| [Cookbook master](https://github.com/MoonshotAI/MoonshotAI-Cookbook/commits/master/?since=2023-11-05T16%3A00%3A00Z&until=2023-11-06T15%3A59%3A59Z) | `commitGroups=[]`。只关闭仓默认分支切片，非 Kimi 旧官网。 |
+| [Paddle ERNIE release/v1.5](https://github.com/PaddlePaddle/ERNIE/commits/release/v1.5/?since=2023-11-05T16%3A00%3A00Z&until=2023-11-06T15%3A59%3A59Z) | `commitGroups=[]`。只关闭仓默认分支切片，非旧博客或其它分支。 |
+| [CogVLM main](https://github.com/zai-org/CogVLM/commits/main/?since=2023-11-05T16%3A00%3A00Z&until=2023-11-06T15%3A59%3A59Z) | 只显示 README 提交 `9fb5ff2388b41c54790064eba39b45bce89103ff`（11-05 22:21:58 +08:00），属窗前。 |
+| [ChatGLM3 main](https://github.com/zai-org/ChatGLM3/commits/main/?since=2023-11-05T16%3A00%3A00Z&until=2023-11-06T15%3A59%3A59Z) | 北京 11-06：10:21:38 的 [#167 merge](https://github.com/THUDM/ChatGLM3/commit/775ebe2e729ded42fd85bad0db8d79233b684c2a.patch) 的可读差量是 `openai_api.py` 的 Pydantic 兼容补丁；16:55:01 的 [c92acc1](https://github.com/THUDM/ChatGLM3/commit/c92acc1d8992e9b20d810cb53dc00822611950e1.patch) 改 finetune demo 脚本，23:12:43 的 [#187 merge](https://github.com/THUDM/ChatGLM3/commit/cb7b166fd5a99ee07e3a6cebc0fa71384b4fea09.patch) 返回同一修改，不另计机制。#147 北京 11-07 00:26:50，不属于本窗。只关闭可读主线差量。 |
+| [ResponsibleNLP main](https://github.com/facebookresearch/ResponsibleNLP/commits/main/?since=2023-11-05T16%3A00%3A00Z&until=2023-11-06T15%3A59%3A59Z) | `commitGroups=[]`，不当作 ROBBIE 官方文章发布时间。[官页](https://ai.meta.com/research/publications/robbie-robust-bias-evaluation-of-large-generative-language-models/)没有可用精确时区见证，[具名 OpenReview note](https://openreview.net/forum?id=ktzudN7JmJ)的 `odate=1701459722002` 是窗后；仅重开具时钟的当时 FAIR 正文发布。 |
+
+Seed 复取纠正快照范围：US 论文 `count=20,page_token=0` 本次为 11/11、无下一页；`count=1` 为 1/11，`has_more=true,next_page_token=1`，与旧 12/11 声明不同。CN 论文、US/CN 博客两种页长均返回 0、无下页。完整 US 页实际相邻 ID 16 SALMONN（北京 10-20）和 ID 24 Make Pixels Dance（北京 11-18），本窗不命中；新响应不追认旧缺项不存在。需同期可复查目录或具名官方原件才重开当时覆盖，不反复拉取无历史存档的现目录。
+
 ## Yi-200K 精确制品：送非作者校准
 
 - [普通 Yi-34B 仓内历史答复 JSON](https://huggingface.co/api/models/01-ai/Yi-34B/discussions/6)的 03:15:18Z、03:16:03Z 回复分别说当天才发长版、常规 6B/34B 仍是已说明的 4K/32K；这是公开讨论，不将作者身份未确的发言当唯一日期证据。作者 [Yi-34B 固定模型卡](https://huggingface.co/01-ai/Yi-34B/commit/80f75edf9fcd53ccdd1f3229fcbf30d6f0a90467)历史版本明确列两支 11-06；某些 [34B-200K 当期卡](https://huggingface.co/01-ai/Yi-34B-200K/commit/af77fb5c971390b04c4d5f28049bf5e67369ad71)已写 11-05，保留这个冲突，不解释为已经证实的特定时区。

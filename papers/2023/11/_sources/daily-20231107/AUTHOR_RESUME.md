@@ -1,0 +1,29 @@
+# 2023-11-07｜作者补查与交接
+
+窗口不变：北京时间 2023-11-06，UTC `[2023-11-05T16:00Z, 2023-11-06T16:00Z)`。复算[全 CS 原榜](raw/arxiv-cs-20231106151404.html.gz)解压 SHA-256 `5a25725a31207d01911a73f179c49aeb6d562db4bda51045e830d9d397fe924f`：New #1–227、Cross #228–273、Replace #274–456。延续[发现](DISCOVERY.md)、[独立校准](CALIBRATION.md)、[二批原文](SECOND_EVIDENCE.md)与[修订对读](REVISION_REVIEW.md)，只回复核有贡献、归属或书稿判断差异的材料；旧候选日不动。本页是作者证据，不是独立复核。
+
+## 具名早稿和精确版本
+
+以 [OpenReview 官方日期含义](https://docs.openreview.net/getting-started/frequently-asked-questions/how-do-i-locate-the-date-a-submission-is-made-public)和[官方公开题名索引](https://api2.openreview.net/notes/search)匹配精确 note ID、`readers`、`odate`、`mdate` 与附件。下表数字为官方字段的 Unix 毫秒；`odate` 是 note 对公众开放，不能给明显后改的 PDF 反推日期；`pdate` 不作公开时钟。论坛页和部分附件仍有验证页；没有绕开它，也没有把 Proceedings 的当前 PDF 当作已存档的历史附件。
+
+| 榜位与 [原榜](DISCOVERY.md#时间与检索) | 核实内容与本窗处置 |
+| --- | --- |
+| New #34 [SeqMatch](https://openreview.net/forum?id=c9fXCzR5fK) | `odate=1698949704098`，`mdate=1698949704110`，北京 11-03，早于本窗；同一公开摘要已有序贯子集匹配。[Proceedings §4.3](https://proceedings.neurips.cc/paper_files/paper/2023/file/d553f0e0abb80e2a60328d634583bd2e-Paper-Conference.pdf#page=6)与 arXiv 的阶段内优化与旧子集固定一致，旧子集仍可参与计算。没有证实独立当窗增量，撤下本轮未验收的拟入行，保留二批准入技术回执；若发现历史附件与 v1 的具体方法或同条件评测差额，只重开该差额。 |
+| New #37 [Shallow Transformers](https://openreview.net/forum?id=8ZveVHfmIE) | `1698949696564 / 1698949696581`（`odate / mdate`），北京 11-03；公开摘要和[正式 PDF](https://proceedings.neurips.cc/paper_files/paper/2023/file/a3cf318fbeec1126da21e9185ae9908c-Paper-Conference.pdf)都含浅层 encoder-only、He/LeCun 与平方过参的条件收敛。该命题不作新增；只有历史附件表明 arXiv v1 新增可分离证明条件或有意义的反侧才重开。 |
+| New #168 [Simplifying Transformer Blocks](https://openreview.net/forum?id=RtDok9eS3s) | `1697213872796 / 1713568440564`，note 北京 10-14 已公开，但现附件明显后改。只保留早稿身份，不把现有附件的去组件反侧和速度表提前赋日。需当时公开 PDF/固定公开修订相对 v1 的具体对照。 |
+| New #58 [RTP](https://openreview.net/forum?id=csbLkdJbDA) | `odate` 缺失，`pdate=1698908400000`，`mdate=1744216452133`；现有附件标 arXiv v1，不解决公众可见日。[既有 PRE](BOOKS-REVIEW.md)已分出旧机制/容量图与此篇驻留分账、吞吐对照；等待历史公众可读同版，或具时钟且含同对照的同期正文，再决定归属和 Ch37。原日报已记录的 arXiv v1 事件留原日期并继续受阻；不传导给 Books。 |
+| New #118 [Point Diffusion](https://openreview.net/forum?id=k8U8ZijXHh)、#128 [Diffusion Generalization](https://openreview.net/forum?id=hCUG1MCFk5)、#133 [FETV](https://openreview.net/forum?id=yWpY5I3XyX) | 分别 `1698949712232 / 1704964355095`、`1698949749359 / 1705027578432`、`1698953816143 / 1703649870002`，论文 note 均早于窗口，现附件均后改。保留[已有 v1 证据回执](CALIBRATION.md#第二批确版校准)，不先收为当窗增量。只重开：#118 历史 PDF 的对应 Table 2/3 与渲染条件；#128 历史 Theorem 1/2 和假设；#133 历史 619 prompts、样本级评估人口与 FETV/UMT 结果表。需绑定窗前可读附件或具日原件，不能以当前 Proceedings 或仓创建时间补齐。 |
+| New #206 [Conan](https://openreview.net/forum?id=bo5oIoL95U) | `1698949692084 / 1698949692097`，北京 11-03，具名摘要已有迭代视频问答。同日 [v1 Tables 3–4](https://arxiv.org/html/2311.02018v1)的 oracle 观察与 standard/iterative 是不同可见信息条件；Flamingo-Mini 三个口径分别 66.3/69.0/66.1（按表列顺序），没有任意长视频收益保证。早稿正文仍受验证；仅在比对其具体对照后，才重开超出旧机制的差额，不入本窗候选。 |
+| Replace #305 [Blame Game](https://openreview.net/forum?id=1RVUxlrFJZ) | `odate=1701459768456`（北京 12-02），不是 `pdate=1696709286311`。同表 OpenReview 早发疑点已解除。[v2](https://arxiv.org/pdf/2212.09146v2)有旧诊断，对读新增 [v3 Table 9](https://arxiv.org/html/2212.09146v3#A4.T9)：相同已知取回数条件按 gold 齐备分组，54/290 对 17/50。只收这项条件频率，不计算重复分，不作独立因果归因。实读 Ch76 “先拆开证据交付、实际消费与评价人口”及相邻充分性与 oracle 比较，已覆盖核心诊断，故不写 Books；请独立核日期处置和正文口径。 |
+| Replace #327 [Locality of Experience](https://openreview.net/forum?id=rcXXNFVlEn)、#328 [DIN-SQL](https://openreview.net/forum?id=p53QDxSIc5) | `odate / mdate` 分别 `1698949760083 / 1698949760096`、`1698949751949 / 1698949752020`。#327 [v2](https://arxiv.org/html/2304.03843v2)已有合成分布下的局部条件机制，[v3](https://arxiv.org/html/2304.03843v3)新增可判的附录 F 架构比较、G Monte Carlo 样本数；现 Proceedings 有同论文，早期附件无法独立校验，只有旧附件的 F/G 内容差异能重开，不重报机制。#328 [v2](https://arxiv.org/html/2304.11015v2)到 [v3](https://arxiv.org/html/2304.11015v3)确有 BIRD dev/test；[同题论坛公开附件的 Table 3](https://openreview.net/pdf?id=p53QDxSIc5#page=9)已有同样的 test EX 55.9、VES 59.44；note 已在窗前公开且 `mdate` 与 `odate` 同秒。排除重复增量，不把 execution accuracy 和 valid efficiency score 混为同一指标。 |
+| Replace #340 [MixAlign](https://arxiv.org/abs/2305.13669v2) | arXiv 提交史 v2 为 11-03 17:40:21Z，只作提交见证；11-06 同期 Replace #340 是采用事件。[v1 §4](https://arxiv.org/html/2305.13669v1#S4)已有 FuzzyQA 和两路对齐，[v2 §§5.2–5.3](https://arxiv.org/html/2305.13669v2#S5)增了 1,173 个表格样本的噪声变化、消融与问询成本代理 Fig. 6/Appendix A.2。另有 [Findings 2024](https://aclanthology.org/2024.findings-acl.121/)和同族 OpenReview 后期稿，不把后稿回填到 2023。采用相邻版新增条件对照，不宣称发现全球精确首发。实读 Ch74 的缺规格、用户侧信息成本和模拟 Oracle 相邻段，Ch76 的补检/澄清边界不另立 owner；已有覆盖，只属报告证据，送非作者核实。 |
+
+## PPTC 的旧制品与评测差额
+
+[GH Archive 公开事件原小时](https://data.gharchive.org/2023-10-30-5.json.gz)全流筛选 `repo.name=gydpku/PPTC`：`PushEvent` ID `32937107519`、`public=true`、`created_at=2023-10-30T05:27:19Z`、`refs/heads/main` 的 head 为 `5d56c1681cc621fbc78454756369e6e416d967aa`。读取[该 head 的固定 README](https://github.com/gydpku/PPTC/blob/5d56c1681cc621fbc78454756369e6e416d967aa/README.md)：已公开 PPTX 属性和相对位置、turn/session 分账与 3+6 个模型结果入口。这补上原独立回执所缺的旧制品公开见证，排除机制与单纯复述仓实验；不假设公开事件能给后来编辑的正文定时钟。v1 的 ToT 编辑会话 4.0、token 增加仍可作为技术反侧，不冒认独立首发；只在能核旧结果附件及 ToT 对照的差额时重开，无 Books 改动。
+
+## 有界扫描与复核交接
+
+Cross 的 46 个题名复扫；#231 [ICIL](https://arxiv.org/abs/2311.01489v1)只作多环境控制／模仿边界核对，不当作 VLA 或部署中不变性的证据；#248 [变化带宽 KRR](https://arxiv.org/abs/2311.01762v1)的调度结论限平移不变核，不直接改变 Transformer 训练判断；#254 [稀疏编码](https://arxiv.org/abs/2311.01888v1)是指定 Laplace prior、线性解码及 Gaussian 观测的解析 ELBO，不前移到通用 VAE。#267 [Adam](https://arxiv.org/pdf/2311.02000v1)读 Theorem 1/Corollary 2 及条件讨论，高概率结论依赖光滑非凸目标、affine-variance 噪声、训练步数相关设置，不给通用步长或模型规模保证。[DataCite](https://api.datacite.org/dois/10.48550/arxiv.2311.02000)登记 02:17:18Z 佐证同日 arXiv 事件，不以 Cross 推全球首发；窄数学条件不形成此轮全链训练决策，不入 Books。仅抽任务相关题摘、命中原文和关键相邻版，不声称读遍当日材料或复现实验。
+
+复用 AFPQ 的独立实际 POST，作者未碰 Books。#368 DDPG 梯度仍只作报告；不嫁接到 Ch31/32 的 PPO/GRPO。独立复核优先看新增正文是否与二批原文回执一致、#305 的新日期及既有覆盖、上述日期翻转及剩余值不值得继续、机构补取与原始边界；无需重跑已通过的旧样本或已证写后。

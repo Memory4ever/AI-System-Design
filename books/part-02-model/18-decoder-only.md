@@ -394,6 +394,9 @@ explicit token trace
 
 中间状态也可以不由decoder逐步生成再回灌：在question后预先放入固定special-token blocks，一次前向计算这段latent workspace，再自回归生成最终answer。为了让这些位置承担计算，先为各block附显式推理步骤readout，并用block-causal mask禁止后续memory读取这些teacher-forced文字；再切换为各block预测同一final answer，固定部署预算与最终readout。[RiM的受限机制](https://arxiv.org/html/2605.30343v1#S3)改变了中间计算的输入/监督接口，不证明人类式记忆、无限推理深度或latent faithfulness；一次Prefill仍支付额外位置的attention、KV和全部层计算。任一block答对的oracle覆盖不等固定最终block已实现，16次选点split也不是16次独立训练。全部trace制备、两阶段适配/优化器重置、mask实现、选点和answer生成均计费，单请求实测接近direct-answer不授并发SLO；任务、mask、预算或独立outcome不合时，保显式CoT、已验recurrent latent或直接回答，不因不可见步骤更少取消审计。<!-- source-family:SF-2026-ARXIV-2605-30343 -->
 
+<a id="pause-tokens-fixed-workspace"></a>
+预置位置也可以不带显式中间步骤标签。[Pause Tokens v1 §3.1–3.2、§5.2](https://arxiv.org/html/2310.02226v1#S3.SS1)在从预训练引入占位的分支中让占位参与前向，但当下一词的目标是占位符时不计该项损失；下游微调与推理把固定数量的占位附在输入末尾，从最后一个占位读首个答案 token 的分布，微调只监督答案。是否从预训练就引入是对照条件，不能把固定工作位置读成测试时动态算力预算，也不需要模型自行生成占位。部署须把适配 checkpoint、占位 token ID、数量和首答读出位置一起版本化，并计入适配训练及线上额外的 Prefill、KV 与首答延迟。原受测适配分支直接去掉占位可明显退步；预算或质量不合时，回到单独验证过的普通 checkpoint 和普通首答路径，不把同一适配 checkpoint 静默改成零占位。<!-- source-family:SF-2023-ARXIV-2310-02226 -->
+
 冻结主模型也不意味着中间输入状态必须固定：可以在问题后放一块latent embedding，把它作为每个请求自己的搜索变量，反复扰动候选、以冻结模型的输出分数评价，再将选中的状态交给最终文本decoder。[这条受限输入状态优化分支](https://arxiv.org/html/2510.04182v1#S3)不同于学习通用latent transition，也不是对答案token policy更新模型权重；候选状态、评分位置/函数、搜索分布及最终readout须分开验收。Top-k负log概率的均值只是这些概率几何均值的变换，不能不看符号和k就叫“更高确定性”，更不认证正确答案；在causal模型中，若评分仍读附加latent之前的prompt位置，还根本不能感知该latent，故位置索引必须实际闭合后才可复用优化recipe。单probe随机更新、最佳分数选态与最后一步也不是同一提交规则，短步的一阶方向分析不保证有限步或有噪搜索改善结果。每题所有prompt/latent前向、词表读出、状态历史、调参选择与最终生成均计费，少可见token不表示较低总时延；原有限任务亦有质量反退。评分资格、位置、预算或独立outcome不合时，保未调latent、普通显式CoT与外部verifier，不由自评分更大、状态不可见或权重冻结批准正确性、推理忠实或通用省费。<!-- source-family:SF-2025-ARXIV-2510-04182 -->
 
 因此显式 CoT 在高风险审计、工具副作用和需要逐步验证时仍然合理；latent reasoning 更适合中间步骤冗长、可由独立 outcome verifier 检查且 token latency 占主导的受控任务。二者是不同 observability / efficiency contract，而不是后一种对前一种的线性替代。

@@ -281,6 +281,8 @@ In-switch 计算可以减少端点流量和热点等待，却引入硬件专用�
 
 序列分片也不一定意味着所有参数仍有同样的复制范围。[LSS 的位置表例子](https://arxiv.org/pdf/2311.02382v1#page=7)里，同一序列的两个 rank 使用相同的普通权重，却持有可学习绝对位置表的不同全局行：普通权重要汇总两段 token 的梯度，两个位置分片不能按相同的本地下标相加。另一数据副本若持有相同的全局位置行，这些行的梯度仍须彼此汇总。归约前应按全局参数身份确定分组，并使局部 loss 的有效 token 分母与归约的 sum/mean 约定一致；如果位置表实际在各 rank 复制，就按复制参数处理，不能把这个例子套到没有这张表的 RoPE 上。<!-- source-family:SF-2023-ARXIV-2311-02382 -->
 
+切好 token 后，还要决定外层 activation checkpoint 留在哪。若只留 Transformer 层输入，为反传重建后续激活时，就可能重跑整次 attention 前向，再付一次跨 rank 通信。[LightSeq 首版 §3.3](https://arxiv.org/html/2310.03294v1#S3.SS3)在前向保存分布式 attention 输出和逐 query 的 softmax 归一化统计量（log-sum-exp），省掉这次外层完整前向回放及其通信；它不保存整个注意力矩阵，attention backward 仍要重算各块贡献，并取所需的远端 K/V。Table 3 在单节点 8 张 A100、batch size 1 下比较 Hugging Face 的层级保存与作者方案：每卡 2K token 时端到端耗时从 1.29 增至 1.36 秒，每卡 32K 时从 76.38 降到 58.46 秒。应在相同 attention、mask、拓扑与序长下比较额外激活驻留、仍暴露的通信和完整训练步耗时；显存不够或实测不划算时，保留原 checkpoint 边界。<!-- source-family:SF-2023-ARXIV-2310-03294 -->
+
 即使所有输入都是文本，等分 token 也不等于等分有效计算。单条长度为 8 的因果序列中，位置 `i` 从 0 开始，第 `i` 个 query 有 `i+1` 个可见 key。两个 rank 各持连续的四个 query，合法 query-key 对分别为 10 和 26；若按奇偶分配位置，则变为 16 和 20，总数仍是 36。在按轮传 KV 的实现里，提前算完的 rank 仍须等同轮较慢的 rank；能跳过整块已屏蔽的 tile，才有机会把位置重排变成少算，而不是只把工作换一张卡。
 
 [Striped Attention 的受限对照](https://arxiv.org/pdf/2311.09431v1#page=4)沿用环传，但每个 rank 拿原位置对 rank 数取模得到的一组 token；重排时对齐位置 ID 与训练目标，mask 仍以原全局顺序决定可见性。原文 Figure 6 的 1B 模型和 262,144-token 训练在 8 张 A100 80GB、`(2,4)` mesh 上从 1,118 到 1,581 tokens/s；大部分算术采用 BF16，GPU 核心 attention 的矩阵乘为 TF32。§3.2 的最小 GPU block 因 tile 粒度没有节省计算。这不减少合法注意力对数，也不自动减少 KV 传输量。实际选择还应核重排、输出/目标对齐、tile 与拓扑；短序列或不能跳过足够 tile 时，保留连续切分。<!-- source-family:SF-2023-ARXIV-2311-09431 -->

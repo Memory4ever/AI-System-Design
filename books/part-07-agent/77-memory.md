@@ -2306,6 +2306,8 @@ diagnosed faulty memories
 → regenerated answer + auditable new memory version
 ```
 
+这里的关键分辨率是 **claim 的充分支持集合**，不是「谁写了这一条摘要」。例如 A、B 各自能证明第一句，第二句却要合并 A 与 B 才能成立；撤回 B 后应保留第一句并停止依据第二句行动。如果两句只剩一个不可拆的摘要和一个写入者 ID，整删会误删，整留又会残留。[三种现有记忆实现的受限对照](https://arxiv.org/html/2612.28144v1#S4)在有标注真值的两源案例中观察到这两类原生检索错误；另对 Mem0 注入数据集给定的支持集时，混合记录不能拆分仍可能残留。写入时保留断言级来源和可重建材料、撤回时重算或隔离受影响的派生记录，会增加存储和回放成本。支持身份不明时先撤下混合视图，再从仍授权的原始来源重建，不能用检索未命中当全库已清除，或假定系统能自行识别任意隐含依赖。<!-- source-family:SF-2026-ARXIV-2612-28144 -->
+
 这仍不等于撤销外部世界。已经发送的邮件、支付或部署需要 resettable sandbox、幂等接口或第 81 章的
 compensation/reconciliation。相关论文只在 150 个 controlled cases 与 50 个改造后的 LongMemEval-V2
 procedural cases 上验证，而且使用已诊断 fault identifiers；它证明的是给定 fault localization 后的选择性

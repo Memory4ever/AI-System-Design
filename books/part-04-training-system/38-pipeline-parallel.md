@@ -186,6 +186,8 @@ Interleaving 不是免费把 bubble 归零；收益依赖 micro-batch、virtual 
 
 一项 exact-v1 实验在单节点 H800 PCIe / RTX 5880 Ada、短序列 `seq=256`、`microbatch=1` 的细粒度场景演示这种组合合同，并报告额外峰值显存与 setup 成本。其完整 step 收益混合了 split/full-backward、捕获与 gradient placement 等变化；只有局部消融能隔离其中一项，不能外推成“CUDA Graph 单项普遍加速”或长序列、多节点的训练结论。论文描述了实现和附属报告，但本次未核实可访问的代码 artifact，亦未独立复现。
 
+当同一份未分片权重同时服务多个在途 micro-batch，**本次 `dW` 应以什么精度产生**和**谁把它累加到旧梯度**也要分别绑定。假设 A 的 forward 先开始、B 随后修改共享 `weight.grad_dtype`，等 A 的 `dW` 被调度，重读共享字段已不一定得到 A 的决定。[PyTorch 对 FSDP2 与 PP 的实现说明](https://docs.pytorch.org/devlogs/distributed/2026-12-14-weight-and-gradient-dtypes-fsdp2-pp/#5-custom-kernels-reading-grad_dtype-and-fusing-wgrad)要求需要按目标精度产出梯度的自定义算子在 forward 保存该读值；`None` 表示按计算精度产出、由后段按约定扩位，不是缺失记录。再看累加：完整 backward 若由 `AccumulateGrad` 写回，可配合约定复用旧缓冲；但 weight-only 的 `autograd.grad` 返回梯度而不调用它，必须由流水线另行加到旧和。如果算子仍清掉 `weight.grad`、等原累加器接回缓冲，就可能丢掉 A 之前已积累的贡献。TorchTitan 因此对带独立 weight-only 动作的调度关掉这条原地融合，并不禁止拆分反向。这样的回退可能增加梯度暂存或累加开销；当完整反向仍保留原累加责任时，也无需舍弃已验证的融合路径。<!-- source-family:SF-2026-PYTORCH-FSDP2-PP-WGRAD -->
+
 上述 split-backward 仍可保持同步 optimizer step；下一节讨论跨更新边界的异步参数版本问题。
 
 <!-- source-family:SF-2026-ARXIV-2609-23536 -->

@@ -145,6 +145,8 @@ API server receives request
 
 命中后能否消费和缓存能否按预算淘汰，是两件事。[vLLM v0.8.1 的多模态预处理缓存](https://github.com/vllm-project/vllm/blob/v0.8.1/vllm/multimodal/processing.py#L854-L893)显式拆开包装对象及字段，按张量叶的 `nbytes` 给 LRU 计费。只数包装对象会把实际很大的结果记成小条目，名义预算就不能约束缓存内容。验收要分别核对嵌套结果的逻辑大小、淘汰和实际进程驻留；逻辑字节数不等于 RSS，这里也不是 GPU KV block 的预算。<!-- source-family:SF-2025-VLLM-15114 -->
 
+完整保存 token 序列也未必足以重建请求。如果模型只输出普通文本，抢占后用原输入与已生成 token 重新 prefill，可以重建这条路径需要的状态；但在[Molmo 3 的 vLLM-Omni 移植实例](https://allenai.org/blog/molmo3-vllm)里，相同的定位 token 可能伴随不同的区域 ID，后续输入嵌入会同时读这个 ID 和图像特征。引擎丢掉 K/V 后重放时，若只保留文本 token，就不能恢复原先选中的区域。该实现把 grounding 的选择历史、图像映射和特征按请求持有，而不是按当步 batch 行号持有：下一步 batch 重排不改变它们的归属，抢占重放可找回已选 ID。定位或 mask 交付所需的输出载荷另按请求返回，不宜误当注意力 K/V 或把 mask 图当作重放输入。状态越丰富，驻留、迁移与清理成本越高；此实现默认将大张量放在 CPU，也提供单独的 GPU cache group 计费，但不能据此认定启用了 prefix caching、流水线并行、推测解码、beam search 或完整图编译。这些能力在该移植的报告中明确未支持；不依赖额外侧状态的文本路径仍可用简单的 token 重放。<!-- source-family:SF-2026-AI2-MOLMO3-VLLM-PORT -->
+
 取消也遵守同一分工：API 已不再发送响应，不代表 in-flight kernel 已停止读取。逻辑上终止请求以后，仍需等设备依赖完成才能回收相关 block 和输入 buffer，否则新请求可能复用旧工作仍在访问的地址。第45～47章给出状态与页的细节，本章负责把释放条件接回整个请求循环。
 
 换一个分支：6 个旧位置逻辑上命中，但 KV 仍在远端，尚未成为本地可读前缀。即使 2 个目标位置的空间已预留，scheduler 也只能准备后续计划；还不能派发依赖未完成载入的模型读取。若请求在等待时取消，应撤掉尚未执行的工作，并把已交给异步消费者的引用留到完成。这样就能从「首 token 迟到」沿三本账定位：是状态未就绪，是执行没有发生，还是结果未提交。首次顺读可先到[背压和失败边界](#failure-与-backpressure)与[小结](#小结)；需要共享或更换 KV 的情形，再看下面的复用合同。
@@ -203,6 +205,8 @@ Multi-adapter batching 也不是把任意 adapters 无成本混入同一 batch�
 adapter working set 都会影响 batch efficiency。动态 adapter 提高共享 base 的
 资产密度，但把第 30、35 章的 lineage 与隔离要求带进 scheduler；是否 merge
 应由 workload、变体数量、更新频率和 SLO 共同决定。
+
+这也决定了性能对照测的是什么。原生 adapter 混批、预先合并的完整权重副本和只跑主干的替代基线，并不服务同一类请求。比较前应固定引擎版本、实际加载的权重、活跃 adapter 槽位和显存分配；数有效完成而不是 HTTP 回包，两侧用相同的 streaming 首 token 口径。[受限的基线复跑](https://arxiv.org/html/2612.25800v1#S4)发现，早期引擎的显存计账一变，共卡 worker 就可能起不来或返回空响应；改齐 streaming 改变的是基线日志中的达标率，不推翻原论文的吞吐比较。只有声明的执行路径已核实、实际工作和统计分母可比，才谈调度收益归因；单卡合成 adapter 的槽位敏感性也不是默认参数推荐。<!-- source-family:SF-2026-ARXIV-2612-25800 -->
 
 ## 循环深度模型的状态与精确性
 

@@ -678,6 +678,10 @@ Expert 数量均衡也不保证低频类别有足够的可学容量。可给每�
 <!-- body-source:SF-2026-ARXIV-2606-22325 -->
 把 MoE collapse 从单一 load-balance 指标提升为 routing dynamics：多种平衡正则最终可进入相似退化吸引域，必须同时观察 expert specialization、token flow 与训练阶段。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；结论受模型规模、数据和 router family 限制；观测到共同吸引域不证明所有 MoE 必然 collapse。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
 
+反过来也不能由 dispatch 正常推出专家已学到有用功能。若浅层一组专家持续收到 token，先固定 checkpoint、输入和测量协议，只把这些层的 routed 输出置零，保留 shared expert、Attention 和残差：如果目标任务几乎不变，再去找功能贡献与学习信号的断点，不能单凭路由次数继续加强均衡。[一组早层 MoE 的受限对照](https://arxiv.org/html/2612.17604v1#S2)在受测的 60B、180B 预训练配方中，以前缀层消融在 MMLU／MMLU-Pro 上检出这种情况；60B 的更深层仍有贡献，因此不能由浅层结果批准全模型删专家。
+
+这也给出了比直接改路由更有分辨率的干预。作者在训练初期用同一个语言模型头对首个 MoE block 的中间表示预测下一 token，之后撤去这条局部监督；仅从 Attention 分支接入的对照也能改善，辅助梯度并未直接流入 expert。这说明至少在受测配方里应同时检查上游表征与反传路径，而不是把所有弱专家都判为容量分派故障。辅助训练要付额外的 head 前反向成本，也不能从少数任务或拟合训练算力比推断线上加速。功能消融已有贡献或系统瓶颈确为 dispatch 时，原损失与负载控制仍可保留；缺少匹配对照时不把辅助损失设成默认。<!-- source-family:SF-2026-ARXIV-2612-17604 -->
+
 ### Routing Information 是选择性代理，不是生产阈值
 
 把 router 看成从输入到 expert identity 的随机信道，可以把选择信息量与 expert bank 可达到的 distortion 分开：路由携带的信息越少，控制、索引和潜在通信越容易压缩，但可区分的 expert path 也越少，任务损失下界随之收紧。这个视角补充了 load balance，却不能替代真实 token、capacity、placement 与 collective 测量；information estimator 只提供 workload-specific 选择性信号，scheduler 仍拥有执行决策权。
@@ -1245,6 +1249,8 @@ epoch dispatch。它用 calibration、量化误差和更复杂的 artifact 组�
 预算必须同时向共享投影与expert-specific矩阵收费，固定宽度后才分rank，离散取整后的实际参数量也应随artifact发布；按频率给宽度或把秩误差当任务价值，都不能替这份重构与质量证据。校准长尾不足时用组统计/随机补样是fallback，不是原expert行为已覆盖。作者受测Qwen/DeepSeek的强压缩点有质量收益，但Mixtral较激进点仍落后其他压缩分支，分组更多也增加执行成本；吞吐表未闭完整长度/batch/并发等服务条件，不能从少参数或比较压缩实现的倍率批准同质量Serving提速。统计采集、分组重启、谱分解、双轴搜索、重建与全部任务回归均计费；组内结构不相容、宽度或rank受限、稀有任务退化或执行费不合时，保留独立权重、单轴压缩、较温和预算与原router。<!-- source-family:SF-2026-ARXIV-2610-32009 -->
 
 压缩 artifact 还可以合并 expert 参数，而不只是减少其rank或裁 runtime routes。一条[受限 merge 分支](https://arxiv.org/html/2604.04356v1#S4)以routing加权的activation与weights共同匹配神经元permutation，保护clustercentroids后吸收较低saliency的experts；前层改变后，再重算后层calibration，避免把旧统计当当前输入。被合并expert的参数信息不等原function无损保留，routerfrequency也不认证稀有任务重要度；calibration mix会改变MC/生成前沿，许多singleton保留了不能安全合并的分支。匹配、逐层重校准、重建artifact与完整任务回归均付费，不代表runtime自动少算或最优全模型压缩。长尾、对齐或质量失配时，保留独立experts、较温和rank/precision压缩与原router，不让平均activation批准删除能力。<!-- source-family:SF-2026-ARXIV-2604-04356 -->
+
+静态合并时也要区分 router 的逻辑 ID 和物理权重：若 ID 7、11 都指向同一组新权重，驻留的独立权重少了一份，原路由头仍可以输出这两个位置，派发不因此自动变少。[M-SMoE 的受限实例](https://arxiv.org/html/2310.01334v1#A1.SS2)在离线对齐专家并按校准路由合并，再让原 router 的组内 ID 共用代表专家；作者在 Switch / SQuAD 的 BF16 对照中，合并前后延迟接近。要进一步减少路由或派发工作，必须另改相应控制路径并重新验收质量和执行成本；在合并后加低秩与结构稀疏残差压缩，是可独立比较的第二步。<!-- source-family:SF-2023-ARXIV-2310-01334 -->
 
 若合并权重还要随在线任务混合变化，静态校准就延伸为“提出候选—物化合并模型—取得反馈—更新下一次选择”的循环，而不是给每个token多加一条router。[一条受限在线分支](https://arxiv.org/html/2509.19781v1)用任务比例加权各任务reward，在连续权重空间的树区域内取候选，再用Top-B保留与归一化限制参与的experts；不知道当前task标签仍需要可用的分布估计和可信反馈，accuracy也不会自动免除真值成本。这里必须绑定实际执行的权重与反馈所属区域：例如区域[0.4,0.6]²内的(0.5,0.5)，Top-1归一后成为区域外的(1,0)，投影前可行不等执行后仍属同一leaf，不能直接沿用该leaf的计数和置信解释。原文打印的归一假设与regret推导也未闭合，因此这里只采用这项执行点/反馈身份边界，不把bandit标签当最优或长期稳定证明。任务分布估计、候选搜索与预测器更新、权重物化/驻留、必要正规化微调和新旧任务回归均计费；反馈不足、分布漂移或净质量/费用不合时，保留静态合并、原router与独立experts，不用平均收益批准未经验收的动态合并。
 

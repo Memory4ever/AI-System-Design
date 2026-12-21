@@ -60,6 +60,11 @@
 
 **作者停点：** 复用[独立回执](./CALIBRATION.md)已覆盖的 11 个第二批入选、#137、六具名修订及 Claude 2.1，不重抓完整快照。下节记录本轮只处理的四项；机构目录及整日验收另由主对话负责，本页不授终态。
 
+## OpenAI 真实目录 API 与定点补检
+
+- 取回[同期 Research HTML](https://web.archive.org/web/20231121002357id_/https://openai.com/research/)正文解压 331,354 B；不执行远程代码，仅检查引用和实际路由。同期 [Research bundle](https://web.archive.org/web/20231121002357id_/https://openai.com/_nuxt/Research.1ccfe14c.js)、[分页 bundle](https://web.archive.org/web/20231121002358id_/https://openai.com/_nuxt/useResourceIndexData.dc2ced4d.js) 与 [entry bundle](https://web.archive.org/web/20231121002357id_/https://openai.com/_nuxt/entry.b64d388a.js) 证实页面的 `?page=n` 调用 Twill 的 `/api/v1/research-publications`，`page[number]`、`page[size]` 和降序 publicationDate/createdAt 参数，而不是路径式静态分页。
+- [实际 API 原始 CDX](https://web.archive.org/cdx/search/cdx?url=openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net%2Fapi%2Fv1%2Fresearch-publications%2A&from=20231120&to=20231122&output=json&filter=statuscode:200) 25 行加表头，从中取北京时间 11-21 的 7 个不同响应摘要。[第 1 页（UTC 00:23:59）](https://web.archive.org/web/20231121002359id_/https://openaicom-api-bdcpf8c6d2e9atf6.z01.azurefd.net/api/v1/research-publications?include=media%2Ctopics%2Cmodels%2Ccontent-types%2Cresearch-publication-links&sort=-publicationDate%2C-createdAt&filter%5Bpublished%5D=true&page%5Bsize%5D=20&page%5Bnumber%5D=1) HTTP 200，实际解析 273,821 B、166 项中的 20 项、9 页，日期范围 2022-05-28～2023-10-03，与页面载荷同。00:21:56 的默认 4 条列表与其首四项（10-03、09-25、08-01、07-06）一致；00:22:17 的 Responsible AI 关联条目为四个旧项（最近 08-01）。当窗 00:21:56、13:43:24、00:22:23 的 announcements、announcements/product、culture-and-careers 切片都实返空 `data` 和 `total=0`，只证这些请求。DALL·E 3 slug 的 07:48:11 捕获回放 503；其发布日在两个目录响应均为 10-03。CDX 无 `page[number]≥2` 的捕获；这些快照不代全天的完整研究发布时间或者未入 CMS 的研究。只用后段真实捕获、可枚举原档或明确带日的技术正文重开。
+
 ## 具名第二批作者处置
 
 - **#32 [Value FULCRA v1](https://arxiv.org/html/2311.10766v1#S3.SS3)，按评价证据排除。** 上榜是 5k 条目与多维价值标签的 v1，不把 [2024 年 NAACL 的 20k 版](https://aclanthology.org/2024.naacl-long.486/) 倒填。v1 §3.3 先让三名人工和 GPT-4 各从头标注 200 条，再让同三名人工看机器标签后修改；不同提示下约 0.65/0.72 分别是细、粗两层标签的一致性，同提示两轮 >80% 是另一对照。看标签后的人工一致性升高没有盲法或顺序配平，不能分离共享锚点与独立真值；三名心理学背景标注者也不是目标人群。可记录标签协议，不采用「等同人评」或基于此采纳对齐机制；不转述敏感例子。
@@ -142,7 +147,24 @@
 
 **复核入口。** 上批 3 个 New 与 5 个 Replace 的日报同步由主对话处理，#560/#228 仍为正面证据隔离的日期保留项。此批只交 #773/#816/#832/#898/#956 五个拟列及 #798/#905 两个有版差的排除做非作者校准；七个原具名相邻版待办已有作者处置。其余只沿上述 New/Cross 具名项或 #421 原条件重开，不以宽榜或整段替换作为待办，也不声明日级已验收。
 
+## 后到归属与四项相邻版
+
+以下替换前文 FIIG/Bures/PaRa 的暂定处置，不是新增同一家族。#421 FIIG 与 Cross #643 Bures 的非匿名论坛题名回执确认晚于原榜日期，#117 PaRaFormer 以确版随机初始化对照收窄，三项实际落稿已由[非作者回核](CALIBRATION.md#三条实际落稿与-56-增量复核)。OpenAI 某 slug 作者先回放 503、非作者后取 200 `data:null`，该结果只关闭一个回放请求的可取性，不补研究正文本身。
+
+| 榜位 / 确版 | 差额和当前处置 |
+| --- | --- |
+| #762 [LDT v1](https://arxiv.org/html/2302.05507v1)→[v2](https://arxiv.org/html/2302.05507v2#S5.SS3) | v1 已有辅助预测与 5 个环境结果，v2 新 Table 5 及大约 60k 扩展人口。OpenReview 同题 `PDAflvlxYY` 的 `odate=1697213872796`（北京 10-14），当前附件同表。实际 note 详情、`/notes/edits?noteId=`、指定 Revision invitation 和固定哈希附件均遇 403；当前附件和现题摘不锁定早稿。只隔离同表差额，不再请求已知公开日。 |
+| #819 [LABDet v1](https://arxiv.org/src/2305.13302v1)→[v2](https://arxiv.org/src/2305.13302v2) | v1 `acl2023.tex` 已有冻结表示、六语言训练/语料模板对照及英语 BERT 相关 `r=.59`。v2 `emnlp2023.tex` 展开模板和讨论，仍 `r=.59`，显著性门槛改写、Wikipedia/mC4 平均 `r=.97→.98`，未得到因果干预、独立部署行为或新增可转移系统机制。限定题目和探针口径，不纳入实质修订。 |
+| #854 [Waypoint v1](https://arxiv.org/src/2306.14069v1)→[v2](https://arxiv.org/src/2306.14069v2) | 两版已含无／人工／学习子目标 AntMaze 消融，v2 正文引用旧附录不是新增结果。实际增量是 `neurips_2023.tex:table:delayed` 三个终点奖励任务，5 个种子；Hopper 的 DT 107.3±3.5，WT 有/无动作历史 103.9±3.0/104.2±2.4，收益非一致。[同题 NeurIPS 论坛](https://openreview.net/forum?id=BYywOFbRFz) `odate=1698949730411`（北京 11-03），当前同族会议版有 D.4，固定哈希与 ID PDF 都 403。只保留该表时点缺口，不用当前会议版给 11-03 补日期或宣布当窗。 |
+| #881 [CG-Eval v2](https://arxiv.org/pdf/2308.04823v2)→[v3](https://arxiv.org/pdf/2308.04823v3#page=7) | 两份 PDF 真读，v3 §4.8/Fig.2 首次出现 55 学科抽样的 1,100 回答专家对照（τ≈.614）；v2 已有 Gscore 与模型分表。官方 [版本史](https://arxiv.org/abs/2308.04823)仅作版本身份，11-21 归属来自 Replace #881。OpenReview 精确题名查询无同题；没有为泛搜索扩大日期假设。新表仅报告，待非作者核现在正文；不采专科题例。 |
+| #987 [SVT v1](https://arxiv.org/src/2311.01310v1)→[v2](https://arxiv.org/src/2311.01310v2) | 逐版对照活动 `neurips_2023_arxiv_version_final.tex`（排除注释表）：SVT-H-S 22.0M/3.9 GFLOP/84.2 ImageNet，A100 单样本 14.7 ms 对 GFNet-H-S 14.3 ms，频带混合消融也两版已有；该组可说明 FLOP 和延迟不同，但不是 v2 新结论，不纳入。 |
+
 ## 当窗机构目录与仓库续查
+
+### 末核的两个追加修订
+
+- #953 PELA：[v2 Tables 4–5](https://arxiv.org/html/2310.10700v2#S4.T4)相对于 [v1 同表](https://arxiv.org/html/2310.10700v1#S4.T4)替换 ToMe 工作点并新增 VQA；[11-12 固定树](https://github.com/guoyang9/PELA/tree/1aa58707392c0626fc2aa3b60c0e977a1abe2f2e)和[11-15 固定树](https://github.com/guoyang9/PELA/tree/6bda0a2ef7820047f4cb07aac6299c17e278bd05)均由 GH Archive 的公开推送定时。旧树只含实现和论文入口，不含所采新对照。仅以本窗原榜 v2 定表格，不重计早制品；详情见[非作者核验](CALIBRATION.md#有实质差额的漏筛修订)及日报 §4。
+- #860 DragonDiffusion：[v2 §4 Table 1](https://arxiv.org/html/2307.02421v2#S4.T1)较 [v1](https://arxiv.org/html/2307.02421v1)新增点误差与准备/推理两账，但 [10-14 公开 note](https://openreview.net/forum?id=OEL4FJMg1b)的旧固定附件受访问限制，现附件有同表且曾更新，不能回填。只隔离该差额；能定时重开研究结果时才作为具名版本处理，不能移动既有日期。
 
 - **OpenAI。** [20231121002357Z 的 Research 载荷](https://web.archive.org/web/20231121002357id_/https://openai.com/research/_payload.js)实读解压正文 202,353 B，SHA-256 `a480a72a22c9edcedfbb9523f89cd252dff0c0869edecdb2c813ef898db60e18`。用文字字段解析而非执行远程脚本，20 个 `publicationDate` 在 2022-05-28～2023-10-03，目录总 166；源窗北京时间 11-21，不将一次请求当全集。页 2 的路径式载荷同期精确 CDX 空，查询参数页和其他有效分页应按同期原页确认，不用首页冒充。
 - **Anthropic、DeepMind、FAIR。** `www.anthropic.com/research` 和 `deepmind.google/discover/blog/` 查 11-20～22 UTC exact CDX，前者空，后者唯一在 11-22 13:23:31Z（下一报告窗），不能关闭本窗 Google。同范围旧 FAIR 有多个 200，实取[窗内 08:10:25Z](https://web.archive.org/web/20231121081025id_/https://research.facebook.com/) 81,515 B、SHA-256 `78de891f7aee6d3cbb90516a3f45874f43a82610fc75e0751cee707d46de6647`，六张旧精选卡及三个精选新闻，不是同期全文列表。新主机 `ai.meta.com/research/` 同范围唯一 11-22 00:52:40Z，已在目标窗右界之后。

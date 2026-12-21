@@ -44,6 +44,8 @@ query x
 
 因此要保留三份不同对象。令 `D_K(x)` 是 query `x` 的初检候选，`E(x)` 是经权限、来源与适用条件检查后选出的证据，`C(x)` 是序列化、去重及预算裁剪后真正送给 reader 的内容；答案生成读取的是 `p_theta(y | x, C(x))`，而不是尚未进入窗口的整个 corpus。`D_K` 中包含正确文档，只证明它仍有机会被采用；`E` 足够也不证明 `C` 保住了必要 span，更不证明 reader 的每个 claim 都受这些 span 支持。
 
+即使送入 reader 的 `C(x)` 不变，生成时间也取决于解码各层实际读取多少证据。对已编码的 passages，[FiD 的受限对照](https://arxiv.org/pdf/2310.13682v1)用解码中的 cross-attention 选出后续层继续读取的 encoder tokens；这既不改变索引、检索和输入 packing，也不等于驱逐 decoder 自注意力的 KV。每题已检索 100 个 passages、单加速器、batch 1、beam 4 时，MS MARCO 上 FiD-Base 在作者 2% 质量下降界内的 62.2% 时延降幅来自过滤和 CALM 层早退的组合，不是过滤单项或全请求收益。另一个按质量选参的 ELI5 测试对照中，仅过滤虽提高 ROUGE-L，却让 F1 从 31.46 降至 30.32。应结算检索、编码、token 选择与 gather、解码及支持证据和终答的独立回归；关键证据易丢、质量或净收益不稳时，保留同一 `C(x)` 的完整读取。<!-- source-family:SF-2023-ARXIV-2310-13682 -->
+
 这个区分直接决定排查顺序：原文是否被正确入库、初检是否找到、准入是否排错、packing 是否保全、生成是否忠实。对示例，拟议说明中的“30 秒”应回指当前适用的原文版本与位置，并能说明旧版为何不适用。版本不明时按可用授权回读原文，缺读取权限就保留未确认状态，而不是以更高相似度代替核验。即使证据完整，也只回答了“该写什么”，尚未回答“谁能写”和“是否已写”。下面先讨论库的规模与表示为何也受这条证据路径约束。
 
 ### 扩库与缩库都必须回到指定 Reader 的净收益
@@ -2091,6 +2093,8 @@ Soft reward target 比 noisy hard argmax 更能保留 action 间差异，但 que
 也可能记住 domain lexical cue。多套 index 会增加显存、更新、删除与 authorization 一致性成本；oracle gap、
 P95 latency、index footprint 与 downstream answer quality 必须一起记录。语料单一、成本敏感或路由样本不足时，
 固定 hybrid retrieval 仍更可维护。
+
+只看 query 的路由也需要定义谁提供训练标签。[SKR](https://arxiv.org/pdf/2310.05002v1)对同一问题和 reader 分别跑直接回答与检索后回答：直接答对标作不必检索，直接错而检索后对才标作需要检索，两路都错的题不用于这套监督。因此标签表示特定配置下观测到的任务结果，不是模型真正知道什么的证明；换 reader、索引、检索策略或答案验收器后应重做对照。线上验收须保留训练中被丢掉的双错样本，并比较固定检索、固定直答和有预算的路由；覆盖或收益不稳时回到已验固定策略，而不是让模型自信地跳过证据。<!-- source-family:SF-2023-ARXIV-2310-05002 -->
 
 只改变读取数量时，也不能把问题hop数直接当所需文档数：一个hop可能跨多个chunk，同一文档也可能提供多步支持，Top-k前缀还受retriever排序与reader位置偏好影响。[Dynamic RAG的受限反侧](https://arxiv.org/html/2512.14313v1#S4)中，即使用真实hop标签决定k，也可弱于固定五份context；这首先说明预算proxy失配，不只是classifier还不准。另用LLM重排固定候选并把相关项置末，是增加费用和改变consumer的另一分支，不由少最终context推出净延迟降低。应共同保存query/hop来源、原召回与截取集合、排序/位置、reader与完整答案，分验召回、充分性和最终质量；GT retriever/reranker仍是oracle。分类训练、全部检索/重排、生成与独立支持回归均计费；题型、分块或净质量预算失配时，保固定较完整context、已验排序与充分性检查，不由更准难度标签批准证据齐全、事实正确或免费动态检索。<!-- source-family:SF-2025-ARXIV-2512-14313 -->
 

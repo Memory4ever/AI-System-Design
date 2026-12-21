@@ -2,15 +2,15 @@
 
 **规范：** V3
 **窗口：** 2023-11-02 ～ 2023-11-02
-**状态：** 进行中
+**状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-12-12T11:21:46+08:00
+**检查时间：** 2026-12-19T18:17:00+08:00
 
 ## 1. 结论
 
-已有两条受限对照：合成图内的高准确率不能替代对真实图的迁移测试；视频检索中，单帧预算下 query 引导优于去冗余聚类，增加帧预算后方向却反转，减少交互帧也不免除全部预采帧编码。DeepSeek-Coder 的同期仓库披露了项目级代码与 16K FIM 接口，其实际作用仍须与后续论文和独立评测分开。
+本窗的三个反例都要求分开验收目标：合成图域内的高准确率不能替代真实图迁移；视频检索的单帧与多帧选法不同，减少交互帧不等省掉预采帧编码；同一音频扩散模型增加 DDPM 步数虽改善无条件 FAD，却让两种编辑的 FAD 变差。另有一次确版表格删去两个反向项，不能据修订表复算正文的总体胜数。DeepSeek-Coder 与 ChatGLM3 分别只采仓库公开与初提案，不代模型端点首次可用或上线验证。
 
-完整 cs/new 原榜已恢复，510 是全 CS 的未筛分区行数，不是入选数。§3 暂列 19 个唯一家族：17 项完成标准或深入审阅，其中原表七项和新入表五项有独立原件核查；后五项尚待非作者核落稿。另两项保留原 arXiv 公开日期，但同核心早稿可能在前，不作本窗正面证据。剩余候选、排除和机构覆盖还需复核，尚未签收整日，也未修改 Books。
+完整 cs/new 510 行是全 CS 各分区原始行数，不是主题审阅或候选数。§3 列 27 个唯一家族：25 项采用，原有两项因同核心早稿可见性未定而保留原 arXiv 事件日期，不作本窗正面证据。其余外部归属缺口不计入 27 项。AGRAF 的 Ch36 窄段已经落稿并通过独立写后；其余复核与归属保留分别见 §6 和 §5。
 
 ## 2. 来源覆盖
 
@@ -21,15 +21,15 @@
 | SRC-GOOGLE-AI | [Google Research 11 月博客档](https://research.google/blog/2023/11/)只命中 11-02 [COSP/USP 解读](https://research.google/blog/zero-shot-adaptive-prompting-of-large-language-models/)，方法与图证已见旧原件；[DeepMind 两具名条目](../_sources/daily-20231103/DISCOVERY.md#机构旧档与-chatglm3-原始提案)定点回到 1 月、5 月 arXiv | 受阻 | 当前机构页不等于历史目录；仍缺 11-02 Publications 同期目录或具名研究发布原件，不重收同方法 |
 | SRC-META-AI | [FAIR Research](https://ai.meta.com/research/)和旧站同路径 11-01～04 exact CDX；只有 [11-04 北京时间快照](https://web.archive.org/web/20231103180658id_/https://ai.meta.com/research/)可作邻接定位 | 受阻 | 缺覆盖 11-02 的同期目录或具名研究原件，不能用后窗快照反推零 |
 | SRC-QWEN | [官方 Blog](https://qwenlm.github.io/blog/)、[主仓近窗](https://github.com/QwenLM/Qwen/commits/main/?since=2023-11-01&until=2023-11-03)无落窗 commit group；对读[云栖议程](https://www.alibabacloud.com/en/apsara-conference/apsara-conference-2023?_p_lc=1)和 [10-31 首发](https://www.alibabacloud.com/en/press-room/alibaba-cloud-launches-tongyi-qianwen-2?_p_lc=1) | 受阻 | Qwen 2.0 首发不在本窗；未恢复同期完整模型卡目录或当日 API 变化日志，不能从主仓或议程推零 |
-| SRC-DEEPSEEK | [同期 Git 主干](https://github.com/deepseek-ai/DeepSeek-Coder/commits/main/?since=2023-11-01&until=2023-11-03)有 6 条 BJT Git 时钟，固定初稿 `a4ba628d`、确切 [33B 卡](https://huggingface.co/deepseek-ai/deepseek-coder-33b-base/blob/fd806a62233f6e2c36dd2026e958c970ad948b76/README.md)，并核同期 `PublicEvent` 与公开 issue | 未完成 | 已证仓库披露，单个权重对外可见事件与独立公告仍待点查 |
+| SRC-DEEPSEEK | [同期主干](https://github.com/deepseek-ai/DeepSeek-Coder/commits/main/?since=2023-11-01&until=2023-11-03)、固定初稿 `a4ba628d`、[33B 卡](https://huggingface.co/deepseek-ai/deepseek-coder-33b-base/blob/fd806a62233f6e2c36dd2026e958c970ad948b76/README.md)及公开事件证仓稿；[端点及制品补检](../_sources/daily-20231103/DISCOVERY.md#12-19-续查修订差额定点找钟与制品覆盖)未恢复同期权重可见性 | 受阻 | 仅权重、端点及独立公告缺档，不否定仓稿；用本窗官方发布记录或具名制品的同期可用记录恢复 |
 | SRC-MOONSHOT | [Kimi Blog](https://platform.kimi.com/blog)和现行仓当窗点查；官方 Blog 11-01～04 exact CDX 空 | 受阻 | 缺 11-02 原始公告或同期目录，本窗不称零 |
 | SRC-TENCENT-HUNYUAN | 按用户指令继续暂停 | 受阻 | 授权边界；只在明确解除暂停后恢复，不据此声明覆盖。 |
-| SRC-ZAI | [官方 Research](https://www.zhipuai.cn/zh/research)和[主干近窗](https://github.com/zai-org/ChatGLM3/commits/main/?since=2023-11-01&until=2023-11-03)有 13 条本窗 Git 时钟；#118 此窗合并，#131/#140 [公开提案 head 已核](../_sources/daily-20231103/DISCOVERY.md#机构旧档与-chatglm3-原始提案) | 受阻 | #118 首提案已在前窗，后两项不算本窗合并；技术选择待独立，Research 需要同期目录或直接发布 |
+| SRC-ZAI | [官方 Research](https://www.zhipuai.cn/zh/research)与[主干近窗](https://github.com/zai-org/ChatGLM3/commits/main/?since=2023-11-01&until=2023-11-03)有 13 条本窗 Git 时钟；#118 首提案与 merge 同 10 个 blob，#131/#140 分别是初提案与文档澄清，见[确版记录](../_sources/daily-20231103/DISCOVERY.md#12-19-作者续查待独立校准的确版判断) | 受阻 | 已定公开提案，不倒填后来合并；Research 历史目录或具名本窗直接发布仍缺 |
 | SRC-BYTEDANCE-SEED | [2023 论文接口](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2023&count=20&page_token=0&order_desc=true) 的 11 个具名实体逐条按北京时间筛，无 11-02；[正反序、单条页复核](../_sources/daily-20231103/DISCOVERY.md#日源差额与榜题补检) | 受阻 | `total=12`；定位为倒序位置 0／正序位置 11 无实体；不把排序位置当第 12 项日期 |
 | SRC-BAIDU-ERNIE | [ERNIE 技术 Blog](https://ernie.baidu.com/blog/zh/)及 [PaddlePaddle/ERNIE 近窗](https://github.com/PaddlePaddle/ERNIE/commits/main/?since=2023-11-01&until=2023-11-03)无落窗提交组；[官方季度信息](https://ir.baidu.com/news-releases/news-release-details/baidu-announces-third-quarter-2023-results)回指 4.0 的 10 月发布 | 受阻 | 确定既有 4.0 不重复；仍缺同期技术档或 API 变更新增原件 |
 | SRC-XIAOMI-MIMO | [MiMo 官方模型/技术报告](https://github.com/XiaomiMiMo/MiMo)首批日期 2025 | 不适用 | 不外推至 2023 其他小米研究 |
 | SRC-MINIMAX | [官方 Research Blog](https://www.minimax.io/blog)与旧中文 blog 11-01～04 exact CDX 空；官方语音模型回顾只给 2023 年 11 月服务月份 | 受阻 | 不能落到 11-02，须带该日的原公告、目录或对应模型原件 |
-| SRC-ARXIV | [同期 cs/new 原榜](https://web.archive.org/web/20231102010932id_/https://arxiv.org/list/cs/new)显示 11-02，单页 510 行；另份完整回放及三分组在[发现记录](../_sources/daily-20231103/DISCOVERY.md) | 未完成 | 原榜已完整恢复；主题题摘、早稿与修订对照继续 |
+| SRC-ARXIV | [同期 cs/new 原榜](https://web.archive.org/web/20231102010932id_/https://arxiv.org/list/cs/new)显示 11-02；单页主题题名查漏到 New #262、Cross #301、Replace #510，具名材料读完整相关题摘、核早稿或比较确版；另核 Cross 两项的原分类 New，见[发现记录](../_sources/daily-20231103/DISCOVERY.md#12-19-作者续查待独立校准的确版判断) | 已检查 | 只验证原榜和约定主题。具名前稿公开权限或正文差额作为 §5 保留项，不将宽榜条数当审阅或无遗漏证明 |
 | 表外：[01.AI](https://github.com/01-ai/Yi) | 两款 Base 的官方发布日期与同期固定作者卡相符；核两个 HF 权重树与模型配置，见 [Yi 发布核查](../_sources/daily-20231103/DISCOVERY.md#yi-两款基座发布核查) | 已检查 | 日级发布不等于逐端点开放时间；厂商分数不能证明非尺度的技术增量，未收后续 200K 制品 |
 
 ## 3. 候选与判断
@@ -55,6 +55,14 @@
 | [A Systematic Comparison of Syllogistic Reasoning in Humans and Language Models](https://arxiv.org/pdf/2311.00445v1#page=5) | 2023-11-02 | 同一形式评价里总体逻辑准确与变量在命题中的排列偏好并未同步改善；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md#自适应出题同时改变测试人口反馈权限与停止规则) 已要求分验语义、形式和输入呈现；本次保留不同扰动的历史反例。 |
 | [Text Rendering Strategies for Pixel Language Models](https://arxiv.org/html/2311.00522v1#S5.T2) | 2023-11-02 | 在同参数像素语言模型上改变字符渲染边界，比较句级结果与词级结果，并核训练、微调错配；2 + 2 + 2 = 6 | 标准完成 | 仅报告：受限 PIXEL/Vision Transformer 路径，不能据此推广任意字形或替换通用 tokenizer。 |
 | [Explicit Morphological Knowledge Improves Pre-training of Language Models for Hebrew](https://arxiv.org/html/2311.00658v1#S5) | 2023-11-02 | 在词表大小受控的希伯来语预训练里观察任务分歧，并以词表扩大解释可追回的部分差距；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：`MODEL-TOKENIZER` [Ch11](../../../../books/part-02-model/11-tokenizer.md#在固定id下改变训练切分与允许发射集合) 已将形态边界、原文曝光、训练阶段和下游表现分开。 |
+| [Controllable Music Production with Diffusion Models and Guidance Gradients](https://arxiv.org/html/2311.00613v1#S4.T1) | 2023-11-02 | 固定音频模型和 DDPM，比更多步在无条件生成与两项编辑上的 FAD 反向；2 + 1 + 2 = 5 | 标准完成 | 仅报告：评价反例只限受测音频编辑，不用无条件 FAD 选编辑预算。 |
+| [State-space Models with Layer-wise Nonlinearity are Universal Approximators with Exponential Decaying Memory](https://arxiv.org/html/2309.13414v3#S2.SS3) | 2023-11-02 | 重要修订 v3：补衰减量测口径、重复数与近似证明的条件；不重复评分 | 深入完成 | 已有覆盖：`MODEL-LONG-CONTEXT` [Ch22](../../../../books/part-02-model/22-long-context.md#ssm把累加器推广为有动态的状态) 分开核响应和可寻址回读；不采用非严格谱界推出指数遗忘。 |
+| [Enhancing the Spatial Awareness Capability of Multi-Modal Large Language Model](https://arxiv.org/html/2310.20357v2#Sx4.T6) | 2023-11-02 | 重要修订 v2：删除两条反向评价切片，保留原胜数叙述；不重复评分 | 深入完成 | 已有覆盖：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md#自适应出题同时改变测试人口反馈权限与停止规则) 要求保留原与排除人口，不把修订表当重测。 |
+| [ChatGLM3：Add finetuning demo code，初提案 #131](https://github.com/zai-org/ChatGLM3/pull/131) | 2023-11-02 | 多轮示教把可见工具返回与要监督的输出分开，明确 predictor/target 对齐；2 + 2 + 1 = 5 | 标准完成 | 已有覆盖：`TRAIN-SFT` [Ch29](../../../../books/part-04-training-system/29-sft.md#一个-loss-mask-小例子) 的 shift、角色可见性与监督政策；不称同日合并或上线。 |
+| [Asynchronous SGD on Graphs: a Unified Framework for Asynchronous Decentralized and Federated Optimization](https://arxiv.org/pdf/2311.00465v1#page=4) | 2023-11-02 | 从每步混合放宽到有限窗口混合，分别约束同质与异质目标的参与；2 + 2 + 3 = 7 | 深入完成 | 整合：`TRAIN-DISTRIBUTED-TRAINING` [Ch36](../../../../books/part-04-training-system/36-distributed-training.md#降低同步频率先定义局部更新再定义聚合)新增窗口混合与参与概率分责，独立写后通过。 |
+| [AMSP: Super-Scaling LLM Training via Advanced Model States Partitioning](https://arxiv.org/html/2311.00257v1#S5.SS3) | 2023-11-02 | 分开选三类训练状态的分片域，在同硬件网络对照里随集群规模改变配置优劣；2 + 2 + 3 = 7 | 深入完成 | 已有覆盖：`TRAIN-ZERO` [Ch39](../../../../books/part-04-training-system/39-zero.md#zero-移动-communication-瓶颈) 已分状态、域、驻留和同步代价；不采用未闭的初版成本式。 |
+| [Optimal Budgeted Rejection Sampling for Generative Models](https://arxiv.org/pdf/2311.00460v1#page=4) | 2023-11-02 | 在固定期望提议预算下比较接受后分布，并对照把该分布用于训练的正反结果；2 + 2 + 2 = 6 | 标准完成 | 仅报告：有条件的最优性及 GAN 反例，不推固定延迟、无偏或其它生成架构收益。 |
+| [ChatCoder: Chat-based Refine Requirement Improves LLMs' Code Generation](https://arxiv.org/html/2311.00272v1#S4.T3) | 2023-11-02 | 拆开自动猜测规范与人工确认规范，在同代码生成器上见相反效果；2 + 2 + 2 = 6 | 标准完成 | 仅报告：候选只是题集里的人类校对反例，不推广到安全、完备规格或线上收益。 |
 
 ## 4. 证据与知识整合
 
@@ -80,7 +88,7 @@
 
 ### [DeepSeek-Coder：同期项目披露](https://github.com/deepseek-ai/DeepSeek-Coder/tree/a4ba628dfdc2e56f1fd6cdd86df103ce4d3df73e)
 
-公开事件索引出现同仓 `PublicEvent` 于 `2023-11-02T14:48:15Z`、`14:58:20Z`；[开发者同期 issue #3](https://github.com/deepseek-ai/DeepSeek-Coder/issues/3)提供本窗交叉边界。原始 [初稿 README](https://raw.githubusercontent.com/deepseek-ai/DeepSeek-Coder/a4ba628dfdc2e56f1fd6cdd86df103ce4d3df73e/README.md)和确版 33B 卡能定位项目级语料、原公开的 16K 与填中目标。本次仅收仓库披露与可查接口，不宣称所有 checkpoint 同时首次公开或模型在 16K 的有效能力。与 2024 论文实验不合并。
+公开事件索引出现同仓 `PublicEvent` 于 `2023-11-02T14:48:15Z`、`14:58:20Z`；[开发者同期 issue #3](https://github.com/deepseek-ai/DeepSeek-Coder/issues/3)提供本窗交叉边界。原始 [初稿 README](https://raw.githubusercontent.com/deepseek-ai/DeepSeek-Coder/a4ba628dfdc2e56f1fd6cdd86df103ce4d3df73e/README.md)把依赖文件排序、仓级去重、初训 4K 后续训 16K 和填中接口分别列出，确版 33B 卡是另一个制品证据。示例有缺口两侧的条件，不等于标准单向续写；这里只采仓稿披露及接口，不把示例当等预算质量比较，也不宣称所有 checkpoint 同时首次公开或 16K 的有效能力。与 2024 论文实验不合并。
 
 ### [YaRN: Efficient Context Window Extension of Large Language Models](https://arxiv.org/abs/2309.00071v2)
 
@@ -134,23 +142,58 @@ v1 §§3–4 用注意力最大概率或熵做短窗参照，再调长窗的内�
 
 确版 §§4–5、表 2、图 1/附录 E：希伯来语 BERT 在相同 32K 词表上，先做形态分割再 WordPiece，NEMO token NER F1 `82.99→86.43`，HeQ F1 `58.55→54.69`。扩到 64K 后普通基线可追回、个别任务反超；更换切分还会改变序列和预算内的原文曝光，且外部预处理会引入错误与额外成本。该历史对照与 Ch11 的分项验收一致，不因一次形态划分准确或 NER 上升推断预训练和各类 QA 都获益。
 
+### [Controllable Music Production with Diffusion Models and Guidance Gradients](https://arxiv.org/html/2311.00613v1#S4.T1)
+
+v1 §4 表 1 固定 FMA 的 44.1kHz stereo、1B latent 模型与 DDPM；50→500 步时无条件 FAD `1.10→0.72`，infill/regeneration 的 FAD 分别 `0.39→0.55`、`0.42→0.49`，regeneration 的 mel 重建距离反而 `2.30→1.72`。FAD 对的是训练集参考统计，mel 距离与盲偏好是另两种量尺；步数不等墙钟，另付 VAE 与条件求值。不据此推广到别的 sampler、音频分布或线上速度。Ch24 已分开条件改写、允许更新的范围与各自的产物验证；本例只留报告。
+
+### [State-space Models with Layer-wise Nonlinearity are Universal Approximators with Exponential Decaying Memory](https://arxiv.org/html/2309.13414v3#S2.SS3)
+
+对 [v2](https://arxiv.org/html/2309.13414v2) 的真正差额是 v3 §2.3 在线性情形用卷积核解释阶跃响应导数、补有限差分口径，图 5 声明 100 次重复，附录 B.4 补连续外函数在紧致条件下的逼近衔接。随机 S4 与朴素 SSM 的比较及衰减命题已在旧稿；两版 Thm. 3.13 的按字面特征值界不足以推出严格指数衰减，附录可积连续核不代该离散条件。Ch22 已有固定距离响应与真正回读的分界；不以更慢衰减、固定状态或通用逼近推出历史可定位与真实任务胜出。
+
+### [Enhancing the Spatial Awareness Capability of Multi-Modal Large Language Model](https://arxiv.org/html/2310.20357v2#Sx4.T6)
+
+对比 [v1 表 6](https://arxiv.org/html/2310.20357v1#Sx4.T6)，v2 将 11 个已印切片减为 9 个，共同列数值不变；删去的 RK/ROKG 两列中，同 BLIP-2-12B 加作者几何和场景辅助分别 `38.9→35.1`、`5.2→5.0`。两版均称 16 中胜 10，两版表都不足以复算该分母。这里只判断反侧可见性，不推作者动机、实验已重测或机制普遍有效。Ch66 已要求保留原人口、选后分母及排除记录，不新增书段。
+
+### [ChatGLM3：Add finetuning demo code，初提案 #131](https://github.com/zai-org/ChatGLM3/pull/131)
+
+[当日公开 opened 对应 head](https://github.com/zai-org/ChatGLM3/blob/7559fe2fffee4bfe34a24e5d930af36a54753a52/finetune_demo/preprocess_utils.py)在 `format_conversation` 给系统/用户与工具观察分配不监督的预测位置，工具请求示范可进入目标；`MultiTurnDataset` 把预测位 mask 转成目标 mask，段边界由前一位置标记决定，不能以当前 token 角色直接归纳所有标签。可读的条件不是要模型生成的事实，截断和补齐也不代表多轮质量或真实工具权限已验证。11-02 公提案、11-04 才合并，未跑代码或训练；Ch29 已有相同训练约束。
+
+### [Asynchronous SGD on Graphs: a Unified Framework for Asynchronous Decentralized and Federated Optimization](https://arxiv.org/pdf/2311.00465v1#page=4)
+
+[原分类数学 New #89](https://web.archive.org/web/20231102014028id_/https://arxiv.org/list/math/new) 与同日 CS Cross #290 是同一 v1。§2.2 式 (3) 允许两次梯度完成之间没有通信，但 §3 Assumption 2 要窗口内的通信乘积向平均收缩；异质分支还约束参与时序与目标权重，同质 smooth 分支有最大计算延迟项。§5 的 loss-network 结果带真实时延上界假设，且其证明注明借自旧稿；只采窗口混合、步间独立和边际参与率匹配目标权重的条件，不用迭代数背书跨机吞吐、无条件收敛或 LLM 训练。
+
+已在 [Ch36 本地更新与聚合](../../../../books/part-04-training-system/36-distributed-training.md#降低同步频率先定义局部更新再定义聚合)的 `2604.09970` 固定连通 gossip 段之后、`2511.14501` 的服务端反馈段之前加一短段。已有论点能分共识与本地状态，但未解释单次无通信、只在窗口混合的资格以及混合不代参与公正。独立核原件和假设 2–4 后由 Noether 落稿，Codex / root 对实际相邻正文作写后复核，见 §6。
+
+### [AMSP: Super-Scaling LLM Training via Advanced Model States Partitioning](https://arxiv.org/html/2311.00257v1#S5.SS3)
+
+v1 §4.3 按权重、梯度和 optimizer 的消费关系先筛掉不对齐的分片，再按显存与跨节点通信的代理代价选配置。Table 6/Fig.13 固定 LLaMA-6.7B、每卡 micro-batch 4、A100 80GB 和 800Gbps：`(1,1,DP)` 在 64 卡较 `(8,8,DP)` 高约 6%，到 128/256 卡后者胜出；512 卡则 `(1,1,8)` 最优。微批梯度归约移近不等全局边界通信消失。§4.3 的 `Comm_G` 使用 `shard_P`，而同节表 3 有 `P` 复制但 `G` 分片的归约，不能把印式当可靠算量实现或以它判全局最优。不混入 v2 MFU，不由短 loss 曲线推生产训练等价。Ch39 已写明按状态拆域、额外驻留及跨域收尾，保确版反转为历史对照。
+
+### [Optimal Budgeted Rejection Sampling for Generative Models](https://arxiv.org/pdf/2311.00460v1#page=4)
+
+v1 §3 的命题针对有限样本空间、固定 proposal 与准确密度比，约束的是每条接纳样本的期望提议次数，不是单请求硬上限。§5.3 Fig.6 在同 `K=2` 比有无接纳后目标的 BigGAN 训练，CIFAR-10 的 FID `8.98→11.18`，CelebA `6.33→5.42`，不能从理想最优接纳推出加入该目标总会训练得更好。判别器比值只是估计，被拒样本、判别打分与训练校准均付费；未对扩散模型或 LM 验证。
+
+### [ChatCoder: Chat-based Refine Requirement Improves LLMs' Code Generation](https://arxiv.org/html/2311.00272v1#S4.T3)
+
+v1 §§4.4–4.5 表 3 使用同 gpt-3.5-turbo-0613；Sanitized-MBPP 的原需求、无人工修正的 Auto-Refine、人工校改后 ChatCoder 的 pass@1 是 `56.95/52.82/71.25%`，HumanEval 是 `70.12/68.90/79.87%`。人的确认可以引入题面缺失信息，模型猜测也可能使误解更明确；结果不隔离新增信息、额外 token/调用与每次人工工作，不能泛化到完整规格、一律先提问或人力更少。
+
 ## 5. 缺口与下一步
 
-- #34 DEIS-SN、#82 分层 Decision Transformer 保留已列日期作为 arXiv 事件；[同核心早稿](../_sources/daily-20231103/CALIBRATION.md)含所涉对照，不能作为本窗首次公开的正面证据或 Books。取得当时附件确版、公开可见日期，或能定位本次确版独有的新证据后定点核查，不改变已有候选记录的日期。
-- 首批与后半榜的[发现记录](../_sources/daily-20231103/DISCOVERY.md#确版反例与机构差分)记录 CPU 推理、图像文本接口、T5 外推、Energy Transformer 与 ChatGLM3 的确版证据、CodeFusion 撤回排除；需独立校准后定候选。#479 不再请求已撤回正文；剩余修订按具名停点处理。作者不能签 §6。
-- [第二批定点](../_sources/daily-20231103/CALIBRATION.md#第二批定点量化执行文本接口和外推)和当前正文记录了 #190/#233/#253 的窄处置；要另核实际落稿。#349 只在其新表的公开可见记录或确版独特差额到达时重开。其余同批主题没有按这些定点一并验收。
-- [四项定点](../_sources/daily-20231103/DISCOVERY.md#四项原稿与会稿对照)确认 #83/#252 的标准证据，新增正文待非作者回看；#77/#80 各有同题论坛线索，暂不计首发、不改旧候选日期。
-- [续跑五项首轮独立回执](../_sources/daily-20231103/CALIBRATION.md#续跑五项独立准入与原件复核)覆盖 #55/#103/#171/#197/#246 与 #183 早会稿；五项实际落稿已核，不重做。#121 单机 FedAvg 控制器对照仍需排除抽核。#189/#260 分别需确切会稿可见记录或可判的新版差额，现不计作本窗新增。
-- [榜题补检](../_sources/daily-20231103/DISCOVERY.md#日源差额与榜题补检)已定位 #232 的音频编辑反例、#442 的证明口径、#505 的删列反侧，送独立准入/重要修订核查；#206 早讲稿、#439 教学数据出处、#162 Distil-Whisper 已由本窗前公共仓稿覆盖，交抽核。#224 同题会稿可读但公开钟未恢复，不能以 allocator 确版价值代日期，若获同稿可见日或实质新差额再送 Ch28 写入判断。仍需检查具名主题中未处理的 Cross／Replacement 条目与高信号排除，不重读无关全榜。
-- GVIL [v1](https://arxiv.org/abs/2311.00047v1)的官方榜日期已确认；[10 月公开推送及正文差额](../_sources/daily-20231103/DISCOVERY.md#gvil-早公开与正文差额)确认项目页早已披露主结果，不能重收。只待独立判断 §5.4 诱导物对照、Appendix A 排除 N/A 的非等频检验能否单独改变评价；有带这些分析的同期早全文才重开早稿核对。暂不入候选或 Books。
-- Yi Base 独立复核处置：官方日级发布已定位；[两版配置与厂商榜单](../_sources/daily-20231103/DISCOVERY.md#yi-两款基座发布核查)暂仅作为发布背景，不列机制候选。若有同期公开下载的直接冲突证据，只重开对应制品的日期，不转移到别日报。Google COSP/USP 已对旧 ACL、`2305.14926v2` 的图表，仅需独立核本窗解读排除口径。
-- ChatGLM3 [#131/#140 初提案](../_sources/daily-20231103/DISCOVERY.md#机构旧档与-chatglm3-原始提案)分别交独立核：前者是多轮训练监督接口拟入选，后者是模板文档歧义纠错，不是 tokenizer 修改。只接受当时提案 head 或有时钟的必要实现证据；不得借后日合并作本日验证。
-- 日级机构外部缺档按 §2 隔离，以具名本日官方发布/同期目录恢复；Seed 缺一实体，只有取得含公开日期的第 12 条才关闭覆盖缺口；混元不恢复。
+**本窗终态保留项。** 不用于正面证据，不进入 Books，不支持无遗漏或性能与安全保证。只按下列具名证据定点重开。
+
+- #34 DEIS-SN 与 #82 分层 Decision Transformer 保留 §3 的 arXiv 公开日期；[同核心早稿](../_sources/daily-20231103/CALIBRATION.md)已含必要对照，不能当本窗首次公开。只有带当时可见性时钟的对应附件或确版独有命题到达才重开，不移现有日期。
+- #77/#80 [证据位置](../_sources/daily-20231103/DISCOVERY.md#四项原稿与会稿对照)、#189/#260 [分母和前稿](../_sources/daily-20231103/DISCOVERY.md#续跑五项准入与原文对照)、#224/#279/#348/#408 [本轮定点](../_sources/daily-20231103/DISCOVERY.md#12-19-续查修订差额定点找钟与制品覆盖)及 [#349](../_sources/daily-20231103/CALIBRATION.md#第二批定点量化执行文本接口和外推)：只收具名旧附件与当时公众可见日期，或可明确定位的确版独有证据。空 CDX、论坛验证、早提交和后发会议终稿不解决历史可见性，不用这些保留项支持候选数、Books 或日源无遗漏。#224 仅在合适日期证据到达后重开 Ch28 的连续空洞判断；不得把作者局部结果提前整合。
+- New [#16/#107/#255 的具名早稿线索](../_sources/daily-20231103/DISCOVERY.md#12-19-new-题名查漏的具名对照)分别为 Trifle 的 ICLR 附件、偏差评价的 SoLaR 附件、EGS 的作者实验室目录与未带时间的 PDF；恢复对应命题当时可见的稿件，或确版独立的新差额。#41/#221 则已有公开旧稿，不混为外部缺口。
+- GVIL 的 10 月项目公开不搬归本日。§5.4 干预改变了题目，不能隔离注意力因果；v1 App. A Table 4 的 13/202 与印出的 12.89 不符，不能引用原统计。只在取得确版计数与评价协议、作者勘误或同分析的早期正文时重开。#421 的 Eq. (22) 与按前式复算方向冲突，只用独立勘误或带已声明负载条件的可核结果重开定量判断。
+- §2 机构旧档继续隔离：Anthropic、DeepMind/Google Publications、Meta、Qwen、Kimi、Z.ai Research、ERNIE、MiniMax 各只接受覆盖北京时间 11-02 的同期目录或具名当日原件；DeepSeek 只缺具名平台/端点可见性，不否定同日仓稿。Seed 只在拿到包含身份和 `ArticleMeta.PublishDate` 的第 12 条记录时重开那个位置。混元仅在用户明确解除暂停后才恢复。
 
 ## 6. 复核
 
-[首批独立核查](../_sources/daily-20231103/CALIBRATION.md)覆盖主表九项：七项必要证据有界通过，两项存在同核心公开时钟缺口；另有四项定点，但未覆盖全来源、其余标题和排除项，也未签全日。本报告仍进行中。
+复核者：Codex / root（非原作者），复用首批、第二批及五项定点独立回执。
 
-[续跑五项独立核查](../_sources/daily-20231103/CALIBRATION.md#续跑五项独立准入与原件复核)完成五项确版的准入、必要证据与采用边界核对，并抽核一个重复事件。非作者 `Codex / root` 在作者落稿后核对 §3/§4：保留 parity 的识别／生成边界、BLIP 及选帧阶段、PaLM 2 两前提内变量而非换整句、PIXEL 的 UDP 词对齐条件、希伯来语小词表的分项反向。五项处置与局部回执一致，未改 Books；不代其他批次或整日验收。
+结论：通过
 
-本次 V3 结构检查、42 项日期窗口测试及本次三个文件的 diff 空白检查通过；报告仍为进行中。
+核对同期原榜的 262 New、39 Cross、209 Replace 的主题停止边界与 SHA-256，一并核 25 项采用和 2 项隔离的位置、公开日期、证据及 Books 决定。[原独立回执](../_sources/daily-20231103/CALIBRATION.md)限其具名范围；另读 #83/#252 的跨任务反向和偏相关表，#190/#233/#253 的原件与落稿，校准 #232 的音频量尺、#442 的 100 次重复和谱界、#505 被删两列、#131 的标签右移，#76/#86/#178 的分片反转、人类确认和相同期望采样预算。原候选日期未改。
+
+高信号抽核包含 #479 官方撤回、#421 原式、#1 原计数、#457/#462/#472 修订及 #140 实际双语文档补丁；安全项只确认排除适用范围，不取方法。分层样本含 New #121/#162/#206、Cross #270/#271/#278/#292、Replace #439，以及 Google 旧稿、Yi 制品和 ChatGLM3 提案。未全读被排除材料、未复现，档案缺失按 §5 保留。V3 结构校验通过。
+
+Ch36 独立写后：Codex / root（非写入者）核实际 `SF-2023-ARXIV-2311-00465` 与紧邻固定连通 gossip、服务端 EF21 段及 v1 §2.2/§3。无通信时用单位矩阵；窗口内的条件期望收缩和异质目标的加权参与是不同前提。原文假设 3 的参与是在步之间 i.i.d.、固定边际比例匹配目标权重，不要求同一步内各节点独立；同质结果仍有最大延迟边界。实稿未据此给生产加速、任意网络或动态故障收敛保证。通过，限该书段。

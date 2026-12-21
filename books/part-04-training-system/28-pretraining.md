@@ -290,6 +290,8 @@ Future head的监督还可在表示梯度与输出head更新之间分路，而�
 
 也可以让普通 token 序列学会读取外部证据，并保留原文 token 作为预测目标。[QueryLM 的受限做法](https://arxiv.org/html/2611.26809v1#S3)在预训练片段里插入搜索请求和返回证据，只对原文及请求计 next-token loss，返回内容仍进入上下文及算力预算。查询由左文生成，构造语料的离线筛选还能借后续正文；部署时没有这种未来信息。检索器因此可以更换，但检索接口、来源与错误证据会改变效果。作者有同规模同架构、近似预训练 FLOPs 的对照和两侧继续相同 SFT 的配对，但评估会给出触发标记，不能据此证明模型自主决定何时查；闭卷还有反退，外部语料/查询选错仍会传播。工具调用需求低或证据预算不足时，普通预训练或只在后训练学检索依然成立，不能用个别问答增益替代整次训练与推理费用。<!-- source-family:SF-2026-ARXIV-2611-26809 -->
 
+训练时读取外部证据的模块，不一定要随 decoder 一起部署。[InstructRetro 首版](https://arxiv.org/pdf/2310.07713v1#page=9)在继续预训练时用专用 encoder 处理检索到的邻居，实际 SFT 则未启用它。含证据文段的评估也可以关闭这条读入路径，decoder 仍能读 prompt；例如 NQ 和 TriviaQA 的 prompt 仍含 DPR 检索片段，所以这不是闭卷。对同一 InstructRetro 关闭 encoder，Table 3 的 NQ EM 从 38.6 到 38.9，Table 4 的 doc2dial F1 从 35.95 到 35.74，变化小且方向相反。这组开关只回答当前评估是否还要专用 encoder，不单独解释整套训练相对普通 GPT 的差异；继续预训练与 SFT、离线建库、在线检索与 prompt 消费、启用 encoder 的额外推断开销都要分别计费。<!-- source-family:SF-2023-ARXIV-2310-07713 -->
+
 限制参数承担的事实回忆，还可以从输入分布而非新增检索loss开始：在每篇文档内用typed占位符替换named entities，保留局部共现与重复身份；下游训练和推理继续使用同一匿名接口，读出后再恢复原名。[受限KLLM对照](https://arxiv.org/html/2607.12831v1#S2)尝试削弱entity-linked参数回忆，使有上下文的任务更依赖当前证据，但它不是普通推理接口的无损替换，也不证明只有预训一项造成收益。NER漏项、数字/时间、描述性指代与无coreference仍保留事实和偏差，较低闭卷成绩不能签全部知识已删除或隐私安全。参数recall、给定可靠context的读用、缺失/错误context下的表现须分别验；同架构/名义tokens也不能补齐未披露词表与全训练预算。NER、占位身份映射、预训/下游SFT、检索与反匿名化均付费。没有高质量外证、稳定身份或任务质量退步时，保普通参数式模型、原文证据和明确Unknown，不因名为knowledgeless就取消事实核验。<!-- source-family:SF-2026-ARXIV-2607-12831 -->
 
 跨任务继续预训练还可以让参数学习怎样利用一组示例，而不只内化某个任务的固定答案：从不同合成预测任务构造有标签demonstrations与带ID的queries，将完整答案JSON作为普通自回归NLL目标；部署新任务时，权重不再逐表更新，当前示例仍通过context参与预测。[一项受限context-learner训练](https://arxiv.org/html/2509.06806v1)改变的是训练语料的任务条件结构，不是新增分类head、无需训练或把每张表永久写入参数。合成SCM不认证真实因果，RF暖启的一致性门只筛选与GT相合的样本而不替换标签，且任务级门持续存在，故仍须核teacher/easy-example偏差。整个JSON的key、ID、label均受监督，teacher forcing能看见此前正确输出，线上则消费自己的生成；把多个query放一条序列只摊薄共享输入，不证明独立分类、一次forward得全答案或净加速。数值离散化可能碰撞、截尾并丢失关键常数，单数值单token又依tokenizer，不能拿格式压缩代替质量；类别/时间关系超出合成支持、更多demonstrations或MMLU局部回退时，也不授普遍scaling或无遗忘。任务生成与teacher筛选、编码统计、CPT/adapter、长context prefill/自回归输出、所有投票/解析失败和原能力回归均计费；任务结构、类别/数值支持、质量或净预算不合格时，保留原通用checkpoint、可信普通语料/任务监督、较短已验context或专用learner，不让同shot数和输入摊销率替代等总预算验收。
@@ -2291,6 +2293,10 @@ sensor，帮助区分“最终会收敛”和“中途已越出数值/质量边�
 把 weight decay 理解成每个参数独立的局部摩擦，便于解释正则化，却不足以说明深网接近 edge-of-stability 时的曲率演化。更新所有参数的收缩会改变层间尺度与组合函数，进而通过全局交互影响 progressive sharpening；因此“加入 decay 后更稳定”不能只归因于单点 gradient 变小。
 
 这条机制要求把 decay、learning rate、normalization、architecture、loss curvature 与参数范数一起做 matched run。它能解释特定设置中的稳定性变化，却不证明 weight decay 对所有模型都提高稳定性；强 decay 还可能损害拟合或改变最终 function。架构、数据或 optimizer 不匹配时，应回退经验证的原 schedule，并用 loss spike、谱/曲率、update ratio 与下游质量共同判断。
+
+<a id="weight-decay-bf16-stability"></a>
+
+数值精度还会改变同一 decay 配方的可用区间，这与仅看曲率或把它当成验证正则不同。[一组固定学习率的受限对照](https://arxiv.org/html/2310.04415v1#S4.SS2)在 GPT-2 124M、OpenWebText、上下文 1,024 的设置下，以 `0.001` 学习率去掉 decay，三次 BF16 混合精度训练均在后期发散，FP32 对照稳定。把 BF16 学习率降到 `0.0006` 可避开发散，但训练 loss 较差；在原学习率加 decay 是该设置的另一条稳定路径。这没有隔离出尾数精度就是发散原因，也不表明加 decay 改善验证质量。排查时应固定数据顺序、上下文与更新路径，分别比较精度、学习率和 decay，单列训练发散、训练与验证 loss，并计入重跑或提高精度的成本；目标配方没有复验前沿用已验证设置。<!-- source-family:SF-2023-ARXIV-2310-04415 -->
 
 收缩规则本身也可按坐标幅值改变，而不裁剪loss gradient。以Huber正则替代解耦L2时，导数为`clip(theta,−δ,δ)`；一条分支在旧参数上显式减去`αλ clip(theta,−δ,δ)`，另一条则先做Adam步得到`y`，再作Huber prox：`|y|≤(1+αλ)δ`时返回`y/(1+αλ)`，否则返回`y−αλδ sign(y)`。[受限Huber-decay设计](https://arxiv.org/html/2511.14721v1#S3)必须保留这两种次序，不能选其一倒签原实验实际配置。它让大权重的decay位移有界，较同λ的L2反而收得更弱；固定正δ在近原点仍平滑，不自然产生exact zero，δ=0也不是L1而是无这项正则。原moment/gradient、decay与参数组由不同消费者负责，有界正则不能替代gradient clipping。
 

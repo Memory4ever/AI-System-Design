@@ -312,6 +312,8 @@ o=\sum_j a_jv_j,\qquad
 
 即使不压缩 Q/K，选块和真正算权重也可能需要不同的位置坐标。[Qwen2.5-1M 原报告 §5.2](https://qianwen-res.oss-cn-beijing.aliyuncs.com/Qwen2.5-1M/Qwen2_5_1M_Technical_Report.pdf#page=8)中，分块位置映射使一条对角线在块界出现跳变。为了先识别应保留的列和对角线，选择器让相对位置沿对角线尽量一致；选完后，稀疏注意力仍用模型原本的分块位置规则，不能把选块的坐标用来提交权重。离线再用目标长度的样本，在**相同的最终打分规则**下比较所选位置与全量位置的 softmax 分母，检查真实保留比例，并按层、按头补足预算。短窗校准未必迁移到长窗；计算全量参照是离线成本，保留比例也不能代替长任务、因果可见域和完整 TTFT 的验收。质量或支持失配时，应扩大保留范围，或回到已验的分块稠密路径。<!-- source-family:SF-2025-ARXIV-2501-15383 -->
 
+还要问 proxy **从哪几行 query 估计**。若校准总把问题放在输入末尾，偏向末段 query 的选择器可能在这份题集上表现很好；用户题后又附上一段工具结果时，真实问题可能不再可见于抽样的那些行。一个[定点对照](https://arxiv.org/html/2612.28503v1)保留题和证据、只在题后追加文本，并让 dense 与 sparse 跑同一输入；两条路径的分差由此和原模型自身的退步分开。比较等保留密度之外，还要在含索引构造的实际 TTFT 下看是否仍值得选。该对照中的新 selector 移除了显式末段偏好，但相同密度更慢且有任务仍不及 dense；不能承诺任意追加或新内容下质量维持。题后典型输入引发回归时，扩大选择范围或保留已验证的 dense 退路。<!-- source-family:SF-2026-ARXIV-2612-28503 -->
+
 Approximation 若先把 key blocks pool 成 proxy，再由 query tiles 估计 block energy，能够让 discovery 比完整
 attention 便宜；但 selection 本身仍产生 score workspace、normalization、mask merge、active counts、index
 compaction 和 kernel launches。即使不对 attention scores 做 Top-k sort，压缩 sentinel-filled indices 也可能

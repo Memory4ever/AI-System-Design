@@ -1,0 +1,47 @@
+# 2023-10-14 Daily：来源与日期
+
+唯一作者范围为 10-14 日报和本目录。窗口北京时间 2023-10-13，UTC `[2023-10-12 16:00, 2023-10-13 16:00)`，无旧候选字段或旧日收据。不使用 arXiv Catchup，不访问暂停来源，不写 Books、索引或 Learning State。
+
+## arXiv 直接日期证据
+
+- [回放](https://web.archive.org/web/20231013210227id_/https://arxiv.org/list/cs/new)：解压 HTML 1,371,490 bytes，SHA-256 `26a5418dc0ab495055f04428c79d3692f3da37a5c663b7799ec8b007d87ffa0c`，连续编号、见闭合尾。New #1–400，Cross #401–442，Replacement #443–688，全部标 10-13 周五公告；另三次回放也复验 1–688 与相同公告头。[CDX](https://web.archive.org/cdx/search/cdx?url=arxiv.org%2Flist%2Fcs%2Fnew&from=20231013&to=20231015&output=json&filter=statuscode%3A200) 的抓取时刻不能拿来当单篇公开时间；Fri 目标批的名义时刻由[当年公告规则](https://raw.githubusercontent.com/arXiv/arxiv-docs/5f9f48f0258fb8d961674381e3e532062b1c6ea4/source/help/availability.md)核，实际题录由榜段绑定。
+- 正榜 New 准入位置（全部取当窗 v1）：#20 `2310.07749`、#46 `2310.07815`、#54 `2310.07830`、#56 `2310.07837`、#64 `2310.07849`、#84 `2310.07894`、#99 `2310.07923`、#101 `2310.07931`、#154 `2310.08041`、#193 `2310.08118`、#209 `2310.08152`、#287 `2310.08337`、#335 `2310.08442`、#346 `2310.08461`、#351 `2310.08475`、#355 `2310.08491`、#373 `2310.08540`、#381 `2310.08560`、#390 `2310.08577`。#20/#46 的改判见下。
+- DataCite 的 arxiv.content 当窗旁证（UTC，均为 10-13，非提交时刻）：07894 01:19:30、08041 01:22:57、08118 01:24:45、08461 01:32:49、08475 01:33:10、08491 01:33:32、08540 01:34:40、[08560 01:35:07](https://api.datacite.org/dois/10.48550/arXiv.2310.08560)。这里不把 DOI 创建机械当作发布时刻；实际 New 身份与名义发布段同向。
+- 主题正筛：以 language/foundation/large models、attention、Transformer、GPU、parallel、compiler、quantization、distillation、diffusion、retrieval、multimodal、planning、agent、reasoning 查主相关分类，补查表示、标注、阶段状态。Cross #401–442 补览标题，定点 #437；其它主要是学科应用、经典方法或在主范围外。Replacement #443–688 以同一主题限缩，只比较会影响设计判断的具名版本。总数不是候选数，不扩扫安全敏感操作、生医或科学应用。
+
+## New / Cross 定点排除
+
+- 原 #20/#46 据「领域流程组合／组件归因不足」排除；原判断漏计了有意义的组合对照，见 [定点改判](#new-20-46-定点改判)。组件归因及迁移限制保留。
+- #48 [Faithfulness Measurable MLM v1](https://arxiv.org/pdf/2310.07819v1) 的 mask-aware 微调改变被解释模型本身；Table 1 的 R-ROAR 比较还受标签泄漏、带符号度量归一化限制。不能从条件内扰动效度升级为原未改模型的解释忠实；只排该确定性外推，不否认这个专门评测设计。
+- #72 [TabLib v1](https://arxiv.org/abs/2310.07875v1) 是表格/上下文发布，数量不等下游训练对照；#116 [Interpretable Diffusion v1](https://arxiv.org/html/2310.07972v1#S3.SS3) Table 3 的删词、L2 代理，CMI vs attention 在图级 Pearson 0.50 vs 0.31、像素级 0.31 vs 0.27；全局场景变化时两者均弱，仅局部测量，未取得可以采用的控制机制或可靠解释差额。
+- #213 [Reward-model SAE v1](https://arxiv.org/pdf/2310.08164v1) §6 Table 3 是解释词触发代理，不是独立偏好或因果效度；影片域小模型的词级收益不签为奖励监督质量。#240 [UDEVER v1](https://arxiv.org/pdf/2310.08232v1) 把末位置聚合、提示与 BitFit 配合比较，组合和基座共变，未隔离为可复用的 decoder 向量接口差额。
+- #253 [Impact of Co-occurrence v1](https://arxiv.org/pdf/2310.08256v1) Figs. 5–7/Table 3：共现代理可将错误组切开；GPT-J 6B 的统计相关与去偏微调的训练内罕见事实，不等未见罕见事实迁移，更不确证规模无法修复。按项目准入不另收同一频率诊断的受限相关结果。
+- #383 [Transformers as Decision Makers v1](https://arxiv.org/pdf/2310.08566v1) 分出离线覆盖、上下文和任务先验；所核保证限给定环境族和行为覆盖，不作为自主工作流或无覆盖迁移证据。Cross #437 [Linear-regression ICL v1](https://arxiv.org/pdf/2310.08391v1) Thm. 4.1、§5 限单层线性注意力、Gaussian prior、有谱及步长条件的独立任务，且训练/推理上下文长度偏离可退步。它并不反驳当日 AGNews 顺序反例，窄模型的已有 ICL 对照不另立候选。
+
+## Replacement 精确版本
+
+- 纳入 #546 `2305.09656v3`（与 v2 比：新增 BOARDGAMEQA 深度切片及 0613 反侧），#560 `2306.02010v2`（与 v1 比：Thm. 1 扩到窄 head、向量输出，Fig. 2(c) 新实验），#635 `2310.01889v3`（与 v2 比：FSDP 固定总 token 的容量口径），#653 `2310.05199v2`（与 v1 比：Appendix A.4/Table 6 新 KL 对照）。使用官方 Replacement 的发布批归属，不从提交历史中直接取北京时间。
+- #518 [PSLD v2](https://arxiv.org/html/2303.01748v2) 与 [v1](https://arxiv.org/html/2303.01748v1) 同 Tables 1–2 已含可用的增广过程/数值质量基线（例如 97M、1000 NFE 2.21 SDE）；改名或相同数字不构成当窗新增。#548 [Factual Consistency v2](https://arxiv.org/pdf/2305.14069v2) 与 v1 定位的是文案、引用、节重排，不以报出的相同性能收新；#551 [Vocabulary Trimming v2](https://arxiv.org/pdf/2305.15020v2) Table 2 的 XLM-V 和 XLM-R 反侧在 v1 已存在，包括 Arabic 的异向 pre-FT 变化。
+- #612 [MINT v2](https://arxiv.org/pdf/2309.10691v2) 已收的[工具/反馈主机制](../../../09/21/README.md)在 v1 就有；Table 4 的调整包括模型标识和局部數值（如 CodeLlama-34B-Instruct 的 +3.07→+3.2），未将配置变化当通用联合收益的新因果。#614 [RMT v2](https://arxiv.org/pdf/2309.11523v2) 同主体 retention/空间衰减，补比较榜单与额外监督组，不从改变的 baseline 或额外监督发出新骨干的固定因果保证。
+- #621 [FSQ v2](https://arxiv.org/pdf/2309.15505v2) 与 v1 对照，其离散标量格、解码接口和主体量化表仍与[前稿](../../../09/29/README.md)一致，相关工作/表注整理不重复。#640 [MetaTool v2](https://arxiv.org/pdf/2310.03128v2) 与 v1 的是否用工具、选哪个工具及 Top@k 定义/结果保持，未见新门槛。#642 [EfficientDM v3](https://arxiv.org/pdf/2310.03270v3) 对最近可用 v1（v2 撤回）核了 Eq. 8 及结果：量化定标与采样步条件不变，版面调整不重开 10-07。#685 [In-Context Unlearning v2](https://arxiv.org/pdf/2310.07579v2) 提取正文与 v1 只差 arXiv 页眉，不把上下文影响误报为模型权重删改。
+
+## 机构与早版恢复
+
+- MemGPT 定点查 [项目站 CDX](https://web.archive.org/cdx/search/cdx?url=memgpt.ai&from=20231010&to=20231014&output=json)、[作者仓](https://web.archive.org/web/20231014042116id_/https://github.com/cpacker/MemGPT)、[项目站](https://web.archive.org/web/20231014081302id_/https://memgpt.ai/) 与 [同期 HN 37878053](https://news.ycombinator.com/item?id=37878053)（04:21:01 UTC）。这组实际存活载荷均在北京时间 10-14，不能前移原榜 New #381。第三方白皮书日期、Git 历史和论文里 10-11 对话不是公开证明；若取得早于本窗的同正文首发，才重开此家族归属。
+- OpenReview 同题原 note：QLLM `FIplmUWdm3`，Prometheus `8euJaTveKw`，均为 `odate=1697213872796`（10-13 16:17:52 UTC，10-14 00:17:52 BJT）。无 `odate` 的搜索命中不证明匿名稿先已公开；DistillSpec 单 note API 返回 403。只在具名更早公开正文或可验证的版差到达时重开。
+- OpenAI RSS 实际解析 1,481 项，10-11/10-19 夹窗；原 Research 回放 10-10 过早，论坛是活动而非研究件。Anthropic 旧研究页 10-12 15:38:44Z 离窗外，FAIR 当窗 18:35:03Z 只是精选页。Google Blog 的 Batch Calibration 机制在 [2309.17249v1 §§3–4](https://arxiv.org/html/2309.17249v1) 已有（DOI 旁证 10-02 01:33:28Z）。各机构覆盖和精确重开条件见[主稿 §2](../../14/README.md#2-来源覆盖)；不把搜索、当前首页、限流或后发捕获当历史全量。
+- 不访问用户暂停的源。不抄其他日期报告的候选清单；只点查 Ring、FSQ、MINT、EfficientDM 的前窗版本/重复关系。本文只供独立审阅来源边界，不是 §6 回执。
+
+## Qwen 当窗评测协议
+
+- **当窗正证。** 作者重新取回 [2023-10-13 UTC 03 时事件原件](https://data.gharchive.org/2023-10-13-3.json.gz)，解压 JSON 逐行按 ID `32531295668` 检索，命中 `PushEvent`、`public=true`、`QwenLM/Qwen`、`refs/heads/main`、`created_at=2023-10-13T03:44:54Z`（11:44:54 BJT）。`before=024146bc82e614880a76fcef08f2ee027be0e97a`，`head=f076e2fa42b92e3bf951d63b664ebf44170aa122`，提交列表只有该 head；与[官方固定补丁](https://github.com/QwenLM/Qwen/commit/f076e2fa42b92e3bf951d63b664ebf44170aa122.patch)父子身份一致。采用公开事件，不采用 patch 作者时钟。此证据只恢复具名 Qwen main 载荷，不代全部仓事件或 Research 目录。
+- **四条真实调用。** 父提交的 [C-Eval](https://github.com/QwenLM/Qwen/blob/024146bc82e614880a76fcef08f2ee027be0e97a/eval/evaluate_chat_ceval.py#L24-L34)、[GSM8K](https://github.com/QwenLM/Qwen/blob/024146bc82e614880a76fcef08f2ee027be0e97a/eval/evaluate_chat_gsm8k.py#L120-L133)、[HumanEval](https://github.com/QwenLM/Qwen/blob/024146bc82e614880a76fcef08f2ee027be0e97a/eval/evaluate_chat_humaneval.py#L81-L96)、[MMLU](https://github.com/QwenLM/Qwen/blob/024146bc82e614880a76fcef08f2ee027be0e97a/eval/evaluate_chat_mmlu.py#L24-L38)均读 `checkpoint_path` 的 generation config、显式设 `do_sample=False`，随后 `model.chat(..., history=None)` 未另传配置。子提交四文件各增一行 `repetition_penalty=1.0`，没有改 scorer 或增加结果。已读 [固定 14B Chat 的模型实现](https://huggingface.co/Qwen/Qwen-14B-Chat/blob/7603bef06d6e067fbbfa4c37c7dba12403310ae9/modeling_qwen.py#L1162)：`chat` 复用 `self.generation_config` 并传给 `generate`；[Transformers 4.31.0 的 processor 构造](https://github.com/huggingface/transformers/blob/v4.31.0/src/transformers/generation/utils.py#L765-L801)只在非 `1.0` 时加入该处理器，greedy 分支也消费 processors。不执行模型、不重跑评测。
+- **不是只显式写既有默认。** 实取 [7B Chat 旧配置](https://huggingface.co/Qwen/Qwen-7B-Chat/raw/871c0715b0b2ba6b9b047f29b7cfed468fe4ae7e/generation_config.json)→[精确新配置](https://huggingface.co/Qwen/Qwen-7B-Chat/raw/e1935c6b389dbcc523b01a3f6216aa13d81f243a/generation_config.json)、[14B Chat 旧配置](https://huggingface.co/Qwen/Qwen-14B-Chat/raw/63faec65d9eb7d31b6a177e0680563eb4043a1a1/generation_config.json)→[精确新配置](https://huggingface.co/Qwen/Qwen-14B-Chat/raw/7603bef06d6e067fbbfa4c37c7dba12403310ae9/generation_config.json)：两组均从缺字段到 `1.1`，还把模型包的 `top_p` 从 0.5 改 0.8。后者不是本 GitHub patch 差额，也不是所核 greedy 分支上的采样效应。HF 提交历史只作配置谱系旁证，不用它替代 GitHub 同期公开证据，也不把 HF 配置另计一个事件或倒推出既有榜单使用了哪个 revision。
+- **作者准入 1 + 2 + 2 = 5。** 局部脚本变更（1）切断 checkpoint 到四条评测路径的单一隐式配置依赖（2）；可复用的证据是「固定 greedy 开关仍不足以固定 logits 处理」，不是“所有默认参数都会漂”或应一律禁用惩罚（2）。Ch66 实稿的被测对象身份已绑定 `runtime / decoding configuration`；Ch20 实稿已把 penalty 与 token selection/processor 顺序分开。只新增日报候选与静态证据，不写 Books。独立回看只需复核本条及 [实际 §3/4](../../14/README.md#3-候选与判断)，不重跑原 21 项的已核范围。
+
+## New 20 46 定点改判
+
+- **日期不改。** 实际重定位原榜 New #20 `2310.07749`、#46 `2310.07815`、#72 `2310.07875`，不取提交日。新两项的 arXiv/DataCite findable 登记均为 10-13 UTC：[OpenLEAF 01:16:06Z](https://api.datacite.org/dois/10.48550/arXiv.2310.07749)、[LMIndexer 01:17:39Z](https://api.datacite.org/dois/10.48550/arXiv.2310.07815)，只作窗口旁证。
+- **#20 收 (2 + 1 + 2 = 5)。** [v1 §3.1 Fig. 2(a)、§§4.1–4.3 Tables 1–3](https://arxiv.org/html/2310.07749v1#S4)实有共享主体外观与风格有／无的同一管线对照；基础视觉提示已有全文，不把“无额外全局提示”写成“无全文”。报告采用的是共同注入的有限条件增益，不声称主体／风格可单独归因；§4.2 同题偏好是人类另评，不等独立受试者人口，§4.3 十图对的排名相关也不是同次投票。实际 [Ch24 的共享摘要/逐图条件](../../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md#从一次生成到-plan--generate--validate--retry)与 [Ch66 的关系与评估器审计](../../../../../books/part-06-ai-infrastructure/66-evaluation-system.md#视频评估先确认模态与时间信息是否必要)分别承载生成和测量边界。
+- **#46 收 (2 + 2 + 2 = 6)。** [v1 §§3–4/§5.2 Table 3、App. A.3 Table 10](https://arxiv.org/html/2310.07815v1#S5.SS2)在共同商品库、T5-base 基础、10,000 下游监督步与 beam 等口径下，比较可替换的索引器组合，足以纠正“没有可比的检索对照”。正文 §4.2 Table 1 的类别 AMI 是编码代理，不替代 Table 3 下游相关性；App. A.3/Table 8 的 Amazon 自监督索引训练另有 30 epoch。保留生成与索引成本、MS MARCO 1M 的 DPR 反侧。不从同一基础模型推出同已适配权重或 encoder 独立因果。[Ch76 实稿](../../../../../books/part-07-agent/76-rag.md#码的可区分性生成覆盖与对象曝光是三份分母)已有对象映射、码的覆盖及相关性的区分，不写共享章。
+- **#72 不变。** TabLib v1 是数据发布，未核到能改变原结论的下游对照；不添加候选、不变更原理由。交独立 reviewer 核 #20/#46 的[实际 §3/4](../../14/README.md#3-候选与判断)，不自签整日。

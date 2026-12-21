@@ -1,0 +1,35 @@
+# 2023-10-21 新增七项独立复核
+
+复核者：本对话，非本批实际稿作者。对象是 [日报 §§2–5](../../21/README.md#2-来源覆盖)新增七项、[发现记录后两段](DISCOVERY.md#机构切片与两个原始发布)及具名代表排除。前十五项复用[原独立回执](CALIBRATION.md)，本次不把抽查当全量复查，也不宣称复现实验。
+
+**当前日级结论：通过。** 见文末[修订后日级回执](#修订后日级回执)。下列首轮发现及停点保留作审阅历史，不再是普通待办。
+
+## 主稿待改
+
+1. **中文 Backpack：改为实质修订，不能按中文机制首发计分。** [2023-06-12 15Z 的原始公开事件](https://data.gharchive.org/2023-06-12-15.json.gz)中，PushEvent `29693879120` 为 `public=true`、15:01:35Z、`refs/heads/main`；`e22ce2cf09160c2c1814f2a18bdd49955919d351` 的[固定 README](https://raw.githubusercontent.com/SwordElucidator/nanoBackpackLM/e22ce2cf09160c2c1814f2a18bdd49955919d351/README.md)已给中文实现、Winter 2023 课程报告和权重链接。该事件证明窗前公开仓及报告链接，不证明云盘附件的逐字同一性或报告首发秒。[Stanford 课程原稿](https://web.stanford.edu/class/archive/cs/cs224n/cs224n.1234/final-reports/final-report-169449903.pdf) §§4–6、Tables 1/5 已有字级预测向量、上下文加权、加性 logits、字级干预及 micro PPL 16.25/16.66 和 WCPC 第二协议 top-3 7.46%/5.51%；这些不重收。10-20 的 [确版 v1](https://arxiv.org/pdf/2310.12751v1) §§3.4、4.3、Table 1 可保为重要实验修订：课程 124M Backpack 训练 250K 步并与借用的 GPT2-small 比，而 v1 为 134M Backpack / 104M GPT2-like 各从头 500K 步，同上下文模块、语料和训练条件，**并非等总参数**。small 的课程 PPL 10.74/12.60、top-1 4.45%/3.46%，v1 变为 9.18/8.87、4.16%/4.27%，相对次序反转，不能把换模型和预算的两个工作点当因果。Table 6 更新已有干预估计，不是首创该干预。请改 §§1/3/4 的候选分类和证据、同步 DISCOVERY 的“未见窗前”说法，保留本窗日期但改按实质修订深入、不重复评分。Ch12 字符输入表示与词表/输出头不等这种预测机制；本窗新增只支持受限比较，仍仅报告。
+2. **人类事实核验：写清处理组。** [v1](https://arxiv.org/pdf/2310.12558v1) §4.6、§5.2/Fig.3 的解释组同时看到模型给的真假判断；检索组给前十段材料，不是只把同样 evidence 改成解释文案。74%/73%/59%、1.01±0.45 对 2.53±1.07 分钟成立；解释与检索差异 `p=.32` 不证等效。§5.3/Fig.4 支持错误解释切片的反侧。保 80 人、五组各 16；原文名义任务数乘式与其打印总数不一致，不推保留分母。Ch66 原始证据与 Ch76 得到/使用证据及评价人口已分责，保仅报告。请在 §4 明写组合显示，既不是孤立文案效果，也不含全流水线费用。
+3. **参数共享步数：写清 Table 1 的择优协议。** [v1](https://arxiv.org/pdf/2310.12818v1) §4.1 对每个迭代预算按层搜索 β、用 Optuna 报最佳配置，不是无搜索的固定改步，也非普通独立权重截层。24/20/12 次的 1/1.16/1.77 倍单前向墙钟、33.0/33.5/105.1 PPL、31.1/29.6/5.3 LAMBADA 及 BERT 81.5→65.0 均可保；Fig.4 的不同训练步长是分别训练的 checkpoint，不和 Table 1 混账。Ch17 现有共享权重、实际执行与循环预算边界足以承接，保仅报告。请把搜索条件补入 §4。
+4. **MEFT：给两个基线都标 gradient checkpointing，并说明配对对象。** [v4 App. E.2–3 Tables 5–6](https://arxiv.org/pdf/2306.00477v4) 对 [v3](https://arxiv.org/pdf/2306.00477v3) 的新增属实；BERT-base、序长 512、batch 32、r=8 的 Table 5，LoRA **和 QLoRA 都启用** gradient checkpointing，分别 2.62 GB/36.1 与 2.97 GB/8.7，MEFT1 为 2.33 GB/33.5。Table 6 是同一 OPT-1.3B MEFT1 在无/有 ZeRO-3（参数和优化器 CPU offload）下的峰值 28.2→6.4 GB、激活 8.2→6.4 GB。请补 §4 条件，不把它写成额外算法对照、CPU 账本或实测吞吐结论。Ch30 活动张量与量化、Ch39 迁移状态位置已有独立出账，保仅报告。
+
+## 通过的候选
+
+- **RETRO v2。** 同期原榜 Replacement #464，而 10-19 07:11Z 是 v2 提交，不是本次公开公告。对比 [v1](https://arxiv.org/pdf/2304.06762v1) 和 [v2](https://arxiv.org/pdf/2304.06762v2) §§7.2–7.3：旧版已有 QA 微调 NQ/TriviaQA；新增 Table 8 的 NQ 零样本是**带检索**的指令微调前后比较，RAGGPT 24.43→29.75，RETRO++ 25.93→31.16 EM。按各自提示/读取协议看前后，不是假定两个模型用同样的证据接口、没有检索或具有同样成本。Ch28 InstructRetro 的预训练检索/指令阶段边界与 Ch76 证据使用已覆盖，认可仅报告。
+- **DALL·E 3 训练报告。** 独立重取 [18:26:49Z](https://web.archive.org/web/20231019182649id_/https://cdn.openai.com/papers/dall-e-3.pdf) 和 [20:27:28Z](https://web.archive.org/web/20231019202728id_/https://cdn.openai.com/papers/dall-e-3.pdf) 两份同期完整响应，均 HTTP 200、19 页、28,086,899 bytes，SHA-256 均为 `a73f80e18ab8295286714eb122c39863a9e9b053160228408014a8bddeba8bbe`。PDF 创建 10-19 16:28:03Z，两份原站 Last-Modified 16:50:11Z，最早实取回放 18:26:49Z；锁定该确版在北京时间 10-20，不称发布日期秒，也不重计早产品页、系统卡或样本。§§2.2、3.1–5：同图池、同 T5 条件扩散设置、训练 500k 步/batch 2,048、每模型生成 50k 评估图；Fig.4 的两种评估参照是原始与合成长描述，不是独立作者人评，两参照下收益幅度不同。Fig.5 的 65% 中止与 80/90/95% 扫点不证全局最优。§4.1.2/Table 1 的 70.4%/81.0% 分别用原提示/扩写提示**生成**，两次 GPT-V 均拿原提示评分；§4.2.1 有数数近随机反侧，MSCOCO 未去重。认可 Ch27 已有覆盖：VideoCC 段的固定素材换监督、[SIEVE 段](../../../../../books/part-04-training-system/27-data.md#sieve-caption-as-selection-signal)的描述仅作筛选及独立重标验证；日报留混比和评价人口实例，不写书。
+- **Qwen 语法修复。** 重读 [05Z 原 GH 事件](https://data.gharchive.org/2023-10-20-5.json.gz)，`32711678038` 是 `QwenLM/Qwen` 主支 `public=true` PushEvent、05:22:12Z；`before=8c5beaba8d4c78bf116d0200f5d1a2904a2f9451`、`head=3e63f107fa072858ae863cc35293707e0a000f09`。实取[父](https://raw.githubusercontent.com/QwenLM/Qwen/8c5beaba8d4c78bf116d0200f5d1a2904a2f9451/finetune.py)和[子](https://raw.githubusercontent.com/QwenLM/Qwen/3e63f107fa072858ae863cc35293707e0a000f09/finetune.py)源码，用 `ast.parse` 报父第 305 行缺 `else`，子加 `else False` 后通过；[固定 patch](https://github.com/QwenLM/Qwen/commit/3e63f107fa072858ae863cc35293707e0a000f09.patch)所示并非重新引入训练特性。上一期合入归属不动，只计本次恢复可解析。未执行脚本或量化、设备、训练路径。认可 Ch35 “Load 成功不等于 Restore 正确”对格式可读与行为成立的验证分层，不写 Books。
+
+## 抽核与实际截止
+
+- [同日 CS 原榜回放](https://web.archive.org/web/20231020143249id_/https://arxiv.org/list/cs/new)所取 HTML 为 1,241,418 bytes；解析 New #1–334、Cross #335–382、Replacement #383–638，页头三段均 `Fri, 20 Oct 23`。三个 v1 对应 New #157/#233/#264，DOI 的首次 findable 依次为 [01:32:42Z](https://api.datacite.org/dois/10.48550/arXiv.2310.12558)、[01:37:22Z](https://api.datacite.org/dois/10.48550/arXiv.2310.12751)、[01:38:59Z](https://api.datacite.org/dois/10.48550/arXiv.2310.12818)；两个版差为 Replacement #464/#511。窗口截至 10-20 16:00Z（不含），即完整北京 10-20；不拿提交时钟当公告，也不拿 New 身份排除前源。
+- 代表排除实核：[#13 DynamiCrafter v1](https://arxiv.org/pdf/2310.12190v1) 原版双条件消融是视觉定性样例，未给所需的绑定/时序独立量尺；不借后版。#423 [v2](https://arxiv.org/pdf/2212.01365v2) 对 [v1](https://arxiv.org/pdf/2212.01365v1) 的新增分解确把预测器近似误差分开，但后续缩放界令该误差为零、仍为抽象 ReLU teacher，不证一般 LLM 运算预算。#500 [v2](https://arxiv.org/pdf/2305.15020v2) 与 [v3](https://arxiv.org/pdf/2305.15020v3) 抽对主表和附录保留量、分桶结果，附录 Tables 5–6 所在段逐行一致，不视为实质修订。[#303 早期同题 note](https://openreview.net/forum?id=N0I2RtD8je)的原始 `odate=1697213872796` 为北京 10-14，只用公开题摘的同族身份；不从后稿反填机理或差额。
+- 机构代表抽查：[Anthropic 12:13:07Z Research 原页](https://web.archive.org/web/20231020121307id_/https://www.anthropic.com/research)可见最晚条目为 Oct 17，结论截至该捕获而非日末。[Napa 官方原文](https://research.google/blog/answering-billions-of-reporting-queries-each-day-with-low-latency/)是广告 SQL 报表仓；[SNNK 同题 note](https://openreview.net/forum?id=4iPw1klFWa)同为北京 10-14，不能由 10-20 机构题录反定新正文。[Seed 年筛](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2023&count=50&page_token=0&order_desc=true)存档响应为 `total=11`、无下一页，唯一匹配日期的 SALMONN 不以目录值定公开，请保 [arXiv 公告](https://api.datacite.org/dois/10.48550/arXiv.2310.13289)与[权重历史](https://huggingface.co/tsinghua-ee/SALMONN/commits/main)的两个边界。没有从这些抽查得出机构整日无发布。
+- 来源实际止于当期 arXiv 三个分区的项目主题区间、定点早公开检查，以及 §2 所列可读机构目录、制品和公开事件。未补到的同期机构目录/分页只凭可固定的同期档或具名原始事件重开；指定早附件（例如 [SNNK 首批 PDF](https://openreview.net/pdf/955dc0a73f05efc746d646afe1f3ab91014c697c.pdf)）只凭可绑定早公开的确版/等价原始体重开差额比较。这些不改已证日期，也不当零命中。无 Catchup，未访问暂停混元；风险题名不读攻击构造、复现或绕过。以上不替作者验收其余机构切片，不签 §6。
+
+## 修订后日级回执
+
+复核者：本对话，非新增七项实际稿作者；前十五项复用[非作者实际稿回执](CALIBRATION.md)。只复核本次改后段，不重跑已核材料。
+
+- [§§1、3–4 实稿](../../21/README.md#3-候选与判断)中的 Backpack 改按重要修订、不重复评分，保留 arXiv 事件日；课程 124M / 250K / 借用 GPT2 与 v1 134M/104M / 各 500K / 从头训练的两代比较分开，明确非同等总参或跨代等预算。[发现记录](DISCOVERY.md#后批主题与确版停点)同步撤销“未见窗前”广义判断，指回原公开仓和课程原件。
+- 人类事实核验写清解释加真假判断、检索前十段、`p=.32` 非等效；参数共享步数写清按预算逐层搜索 β 与另训 Fig.4 checkpoint；MEFT 写清 LoRA/QLoRA 均带 checkpointing，及同一 OPT-1.3B MEFT1 上加 ZeRO-3 CPU offload 的配对。三个实稿补足先前条件，不改候选日期、Books 或数值口径。
+- 实数为 22 家族、12 标准审阅、1 项新报告深入审阅、9 项实质修订。复用本回执前三项与来源实际截止、代表排除的抽核。没有 Books 实际写入要复核；§5 所列早附件和历史目录等外部缺口继续隔离，按原条件重开，不等于全站无发布。改后稿结构校验通过。
+
+结论：通过。未发现新的普通工作；主对话据此关闭 README §§5–6，本回执不直接修改 README。

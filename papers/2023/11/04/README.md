@@ -2,15 +2,17 @@
 
 **规范：** V3
 **窗口：** 2023-11-03 ～ 2023-11-03
-**状态：** 进行中
+**状态：** 完成
 **Books：** 纳入本次
-**检查时间：** 2026-12-11T13:37:32+08:00
+**检查时间：** 2026-12-19T17:07:19+08:00
 
 ## 1. 结论
 
 首批证据集中在三个边界：FlashDecoding++ 用工作区间换更少同步，越界仍须重算；训练混合可帮助 ICL 区分已覆盖的函数族，不自动获得族外组合能力；在 CFG 中将训练对齐实际采样目标可能用额外训练计算换低步数质量，不能直接当实际请求提速。
 
 本稿入表 30 项：7 个首批 arXiv 家族、2 个窄准入项目事件、11 个后续 New、2 个 Cross 及 8 个后批重要 Replacement。第六批只收 E3 TTS 的单说话人定量评价，三项首公开归属留在 §5。#165 仅留非操作性排除，Cross #380 不重复旧稿。FlashDecoding++ 的 Ch44 窄整合已通过独立写后检查。同期原榜的 605 是全 CS 原始分区行数，不是候选总数。
+
+最终 58 个材料家族完成独立复核。TWIST 只收两组确版评价差额，不重新计早稿；QUIK v2 只采新增的显存、时间及运算精度账，旧下投影对照不重计。VideoDreamer 等缺同期确版的线索在 §5 独立保留。Ch24 对连续时间边缘 KL 的限定与 Ch44 对参考尺度及稳定回退的限定，均通过实际书稿的写后复核。
 
 ## 2. 来源覆盖
 
@@ -21,15 +23,15 @@
 | SRC-GOOGLE-AI | [Research 11 月博客](https://research.google/blog/2023/11/)的 [KwikBucks](https://research.google/blog/best-of-both-worlds-achieving-scalability-and-quality-in-text-clustering/)对读 [ICLR 2023 原文](https://openreview.net/pdf?id=p0JSSa1AuV#page=9)；[DeepMind RoboVQA](https://deepmind.google/research/publications/63605/)与同期 arXiv 有日期层级差异 | 受阻 | KwikBucks 的级联和主要图证已在旧论文，无本日新候选；RoboVQA 早稿公开权限和其他 Publications 旧档未恢复 |
 | SRC-META-AI | [近窗 Research 实体](https://web.archive.org/web/20231103180658id_/https://ai.meta.com/research/)取到闭合页尾并核六条精选条目；目录捕获为北京时间 11-04 | 受阻 | 仅能确认具名旧内容，缺 11-03 的日期完整 Research/Publication 切片 |
 | SRC-QWEN | [官方 Blog](https://qwenlm.github.io/blog/)、[10-31 首发](https://www.alibabacloud.com/en/press-room/alibaba-cloud-launches-tongyi-qianwen-2?_p_lc=1)与[云栖旧站](https://yunqi.aliyun.com/2023/)；本窗行业新闻回指旧大会活动 | 受阻 | Qwen 2.0 不重复；现有公告不能恢复同期 API/模型卡的日期切片 |
-| SRC-DEEPSEEK | [Coder 主干近窗](https://github.com/deepseek-ai/DeepSeek-Coder/commits/main/?since=2023-11-02&until=2023-11-04)17 条 Git 时钟；[HumanEval 公开讨论](https://github.com/deepseek-ai/DeepSeek-Coder/issues/5)已窄准入为评测协议案例，demo 差分另核 | 未完成 | 继续点查当窗不同制品的具名公开事件，不重复权重首发或用次日固定答案回填 |
+| SRC-DEEPSEEK | [项目事件补检](../_sources/daily-20231104/DISCOVERY.md#项目公开事件及档案缺口)：源窗公开 PR 查询为零，release API 空；[HumanEval 公开讨论](https://github.com/deepseek-ai/DeepSeek-Coder/issues/5)保留为评测协议案例，GitHub 6.7B demo 与 HF 33B Space 分开核 | 受阻 | 已读上述项目切片；33B Space 有窗内创建与固定树，缺窗内可公开访问或运行的证据，不重复权重首发 |
 | SRC-MOONSHOT | [现行官方 Blog](https://platform.kimi.com/blog)至最早展示 2024-05-29；本窗按长上下文与模型技术补检 | 受阻 | exact CDX 空，需旧官网/官方公告的当窗实体，不用现行下限证零 |
-| SRC-TENCENT-HUNYUAN | 用户授权继续暂停 | 未完成 | 本日未恢复、未采集 |
-| SRC-ZAI | [官方 Research](https://www.zhipuai.cn/zh/research)及 [ChatGLM3 主干](https://github.com/zai-org/ChatGLM3/commits/main/?since=2023-11-02&until=2023-11-04)本窗 7 个 Git 时钟；#151 已窄准入为公开接口提案，#153 原补丁仅文档转介 | 未完成 | #151 次日合并不回填；继续定点核具名制品，Research 需同期实体 |
-| SRC-BYTEDANCE-SEED | [2023 接口](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2023&count=20&page_token=0&order_desc=true)在 `x-tt-locale: US` 返回 11/12 条实体，已转北京时间，已返回部分无 11-03 | 受阻 | `has_more=false` 但缺 1 条，不能用零响应覆盖 |
+| SRC-TENCENT-HUNYUAN | 用户授权继续暂停 | 受阻 | 本日未恢复、未采集 |
+| SRC-ZAI | [项目事件补检](../_sources/daily-20231104/DISCOVERY.md#项目公开事件及档案缺口)：GitHub release API 空，源窗单页五个 PR 都已作局部处置；#151 只采开帖的公开接口提案 | 受阻 | #151 次日合并不回填；#153 仅文档转介；官方 Research 同期实体仍缺 |
+| SRC-BYTEDANCE-SEED | [当前 2023 接口](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2023&count=20&page_token=0&order_desc=true)的 US 切片用 `count=5/20/50` 与正逆序交叉核得同 11 项，北京时间无 11-03 | 受阻 | 当前切片已查完；[旧计数与同期档案限制](../_sources/daily-20231104/DISCOVERY.md#seed-计数复核)尚不能绑定到特定缺项，不据当前集合证明历史为零 |
 | SRC-BAIDU-ERNIE | [技术 Blog](https://ernie.baidu.com/blog/zh/)和[官方年报历史回顾](https://ir.baidu.com/static-files/cd96c440-1fbc-4346-9d47-4248b2ef77c0#page=93)，核 11-03 的订阅报道实际回指 11-01 | 受阻 | 订阅开放不是模型新版本，本窗仍缺同期技术目录或 API 更新原件 |
 | SRC-XIAOMI-MIMO | [官方 MiMo 仓](https://github.com/XiaomiMiMo/MiMo)首批模型技术原件为 2025 | 不适用 | 不外推到 2023 其他小米研究 |
 | SRC-MINIMAX | [英文 Research](https://www.minimax.io/blog)与[中文入口](https://www.minimaxi.com/blog)按生成、训练和模型技术补查；中文旧入口不可读，exact CDX 空 | 受阻 | 2024 Partner Day 原件不倒填；仍缺同期中文目录及可核发布正文 |
-| SRC-ARXIV | [窗尾同期原榜](https://web.archive.org/web/20231103153506id_/https://arxiv.org/list/cs/new)显示 `announced Fri, 3 Nov 23`、单页 605；New #1–346、Cross #347–383、Replacement #384–605；已浏览 Cross 题名并定点读 12 个完整摘要 | 未完成 | [三个分区的下一批榜位及核查问题](../_sources/daily-20231104/DISCOVERY.md#还能执行的覆盖核查)已列；不把已恢复原榜等同筛选或独立复核完成 |
+| SRC-ARXIV | [窗尾同期原榜](https://web.archive.org/web/20231103153506id_/https://arxiv.org/list/cs/new)显示 `announced Fri, 3 Nov 23`、单页 605；New #1–346、Cross #347–383、Replacement #384–605；12 类主题补检及末批 34 个具名榜位的作者处置已做 | 受阻 | [本批实际停止与复核范围](../_sources/daily-20231104/DISCOVERY.md#末批作者审阅和独立复核范围)；仍有具名首公开档件，保留 §5，不声称全量覆盖 |
 
 ## 3. 候选与判断
 
@@ -41,7 +43,7 @@
 | [Self-Influence Guided Data Reweighting for Language Model Pre-training](https://arxiv.org/abs/2311.00913v1) | 2023-11-03 | 以在线 microbatch 信号重权替代一次性离线筛选，并用温度切换显示不同下游方向；2 + 2 + 2 = 6 | 标准完成 | 仅报告：依赖当前模型与所测语料，权重不等稳定数据质量 |
 | [AWEQ: Post-Training Quantization with Activation-Weight Equalization for Large Language Models](https://arxiv.org/abs/2311.01305v1) | 2023-11-03 | 把校准均值偏差修正在有/无通道均衡条件中交叉比较；2 + 1 + 2 = 5 | 标准完成 | 仅报告：只收组合增量，不重收通道缩放或推断 kernel/服务收益 |
 | [GPT-4V(ision) as a Generalist Evaluator for Vision-Language Tasks](https://arxiv.org/abs/2311.01361v1) | 2023-11-03 | 把人评协议、交换后逐例稳定性与平均方向性偏差分开；2 + 2 + 2 = 6 | 标准完成 | 仅报告：不同任务的人口不同，不作可移植自动放行标准 |
-| [QUIK v2: 低比特 prefill 的运行边界与下投影消融](https://arxiv.org/abs/2310.09259v2) | 2023-11-03 | 重要修订 v2：新增按层精度消融、峰值显存/量化开销拆分并限定 Falcon 基线；不重复评分 | 深入完成 | 已有覆盖：`INFER-TENSORRT-LLM` [Ch49 从表示压缩到可执行路径](../../../../books/part-05-inference-system/49-tensorrt-llm.md#从表示压缩到可执行路径)已经分开未量化算子、转换费用与真实全链测量 |
+| [QUIK v2: 低比特 prefill 的显存、时间与运算精度](https://arxiv.org/abs/2310.09259v2) | 2023-11-03 | 重要修订 v2：新增实测峰值显存、端到端时间拆分和线性层运算精度分布；下投影精度对照为旧表重列，不重复评分 | 深入完成 | 已有覆盖：`INFER-TENSORRT-LLM` [Ch49 从表示压缩到可执行路径](../../../../books/part-05-inference-system/49-tensorrt-llm.md#从表示压缩到可执行路径)已经分开未量化算子、转换费用与真实全链测量 |
 | [Reproducing HumanEval scores（公开复跑）](https://github.com/deepseek-ai/DeepSeek-Coder/issues/5) | 2023-11-03 | 同名 33B Base 的重生成分数在权重、生成和后处理未分别冻结时不可直接比较；2 + 2 + 1 = 5 | 标准完成 | 仅报告：协议案例，不作模型质量、单因素因果或严格复现证据 |
 | [ChatGLM3 PR #151：兼容 openai function call 接口](https://github.com/zai-org/ChatGLM3/pull/151) | 2023-11-03 | 公开提案把模型消息表示与旧式 HTTP 返回结构、传输模式分开；2 + 2 + 1 = 5 | 标准完成 | 仅报告：历史接口提案，不证明完整兼容、发布、运行或权限隔离 |
 | [WTaG：分开评价指导触发与内容](https://arxiv.org/abs/2311.00738v1) | 2023-11-03 | 将触发判断与给定时点的内容质量分开；2 + 1 + 2 = 5 | 标准完成 | 仅报告：局部测量反例，不证明实时端到端有效 |
@@ -52,7 +54,7 @@
 | [QA 一致性与正确性预测](https://arxiv.org/abs/2311.01152v1) | 2023-11-03 | 用标注留出检验一致性与置信代理，显式保留类别先验；2 + 2 + 2 = 6 | 标准完成 | 仅报告：不转为答案质量、跨域校准或自动放行判据 |
 | [CRUSH4SQL：面向真实 Schema 的组合检索](https://arxiv.org/abs/2311.01173v1) | 2023-11-03 | 分开 Schema 召回和同生成器的执行匹配；2 + 2 + 2 = 6 | 标准完成 | 仅报告：限通常授权的查询任务，不作跨库权限或等成本结论 |
 | [Factual Consistency：检索输入干预](https://arxiv.org/abs/2311.01307v1) | 2023-11-03 | 固定模型干预同事实释义的检索输入，分开一致性和答案正确；2 + 2 + 2 = 6 | 标准完成 | 仅报告：检索对照局部，不改模型规模或正确性结论 |
-| [SDE/ODE 编辑：边缘 KL 的收缩与保持](https://arxiv.org/abs/2311.01410v1) | 2023-11-03 | 区分两种共享演化下的初值偏差传播；2 + 2 + 2 = 6 | 深入完成 | 暂缓：`MULTIMODAL-GENERATIVE-PARADIGMS` 已报有覆盖，当前未定位同一论点的具体段落，不另写 |
+| [SDE/ODE 编辑：边缘 KL 的收缩与保持](https://arxiv.org/abs/2311.01410v1) | 2023-11-03 | 区分两种共享演化下的初值偏差传播；2 + 2 + 2 = 6 | 深入完成 | 整合：`MULTIMODAL-GENERATIVE-PARADIGMS` [Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)已落实连续时间的边缘 KL 与有限步误差分责，通过独立写后复核 |
 | [Implicit Chain of Thought Reasoning via Knowledge Distillation](https://arxiv.org/abs/2311.01460v1) | 2023-11-03 | 把显式推理的部分成本换到教师和层级蒸馏，质量依任务变化；2 + 2 + 2 = 6 | 标准完成 | 仅报告：历史任务比较，不作普适或等准确率速度结论 |
 | [E3 TTS：直接波形扩散的单说话人定量评价](https://arxiv.org/abs/2311.00945v1) | 2023-11-03 | 新增直接波形和两阶段方案的同表自然度对照，不重收旧机制；2 + 1 + 2 = 5 | 标准完成 | 仅报告：专有单说话人、不同文本配置，不能归因架构或说明等延迟 |
 | [FreeStyleTTS：以描述检索标注风格参考](https://arxiv.org/abs/2311.01260v1) | 2023-11-03 | 固定参考编码器，比较随机与按描述选择的参考；2 + 1 + 2 = 5 | 标准完成 | 仅报告：固定普通话语料的风格评价，不是任意风格或等延迟证据 |
@@ -65,6 +67,34 @@
 | [VoxPoser v2：更正现实域扰动列汇总](https://arxiv.org/abs/2307.05973v2) | 2023-11-03 | 重要修订：更正现实域一组基线的汇总百分比；不重复评分 | 深入完成 | 仅报告：同一原始分子，不是新实验 |
 | [BDIA v5：新增采样评价人口与步数](https://arxiv.org/abs/2307.10829v5) | 2023-11-03 | 重要修订：新增数据集和 NFE 工作点，剔除父版已有机制与数字；不重复评分 | 深入完成 | 仅报告：不推广 EDM 可逆或等延迟 |
 | [EMO v3：新增回收指令集的独立对照](https://arxiv.org/abs/2310.04691v3) | 2023-11-03 | 重要修订：新增同底模、同回收指令集的目标函数对照；不重复评分 | 深入完成 | 仅报告：固定自动评审，非人类偏好 |
+| [ZEETAD v1：定位与开放类别读出](https://arxiv.org/abs/2311.00729v1) | 2023-11-03 | 将时间定位与文本类别读出分开，直接对照两路共享表征；2 + 1 + 2 = 5 | 标准完成 | 仅报告：特定数据与切分，不授通用 VLM 迁移 |
+| [SDFT v1：小样本微调的教师权重](https://arxiv.org/abs/2311.01018v1) | 2023-11-03 | 按噪声阶段调源模型教师信号，比较小样本适配的整体画质；2 + 1 + 2 = 5 | 标准完成 | 仅报告：没有按属性验收无遗忘，也未配平教师求值 |
+| [Infusion v1：单视频内部扩散](https://arxiv.org/abs/2311.01090v1) | 2023-11-03 | 复用单视频内部观察，并比较扩散区间分治与共享更新；2 + 1 + 2 = 5 | 标准完成 | 仅报告：动态纹理的局部对照，逐视频训练成本保留 |
+| [Visuotactile v1：示教修正与部署观测分责](https://arxiv.org/abs/2311.01248v1) | 2023-11-03 | 在相同触觉与模式配置下区分训练示教修正和部署观测，隔离局部消融；2 + 1 + 2 = 5 | 标准完成 | 仅报告：固定实机任务与评测，不授部署安全 |
+| [Disfluency v1：WER 与非流利帧错](https://arxiv.org/abs/2311.00867v1) | 2023-11-03 | 相同总体 WER 掩盖不同非流利帧误差，支持声学与转写分开验收；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`MULTIMODAL-REPRESENTATION` [Ch23 角色、意图与说话者状态](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md#角色意图与说话者状态) |
+| [RPRS v2：新增法律检索的时间切片](https://arxiv.org/abs/2303.01200v2) | 2023-11-03 | 重要修订：新增 COLIEE 2020/2022 证据及频率修正的局部工作点；不重复评分 | 深入完成 | 仅报告：同候选集局部重排，不是生产 RAG 速度 |
+| [ParroT v5：新增扩规模与提示反例](https://arxiv.org/abs/2304.02426v5) | 2023-11-03 | 重要修订：新增 BLOOMZ 两规模及 WMT22 提示反例；不重复评分 | 深入完成 | 仅报告：不归因训练规模或通用错误提示 |
+| [Bridge3D v3：新增同架构的模态消融](https://arxiv.org/abs/2305.08776v3) | 2023-11-03 | 重要修订：新增模态选择与两分支合用对照；不重复评分 | 深入完成 | 仅报告：局部室内场景评测，不改 Ch23 机制 |
+| [Socratic Questioning v2：新增推理预算对照](https://arxiv.org/abs/2305.14999v2) | 2023-11-03 | 重要修订：新增跨轮调用与时间口径；不重复评分 | 深入完成 | 仅报告：非等正确率、非同请求预算 |
+| [Self-Supervised Image Captioning v2：新增同图人评](https://arxiv.org/abs/2306.15111v2) | 2023-11-03 | 重要修订：新增独特性与信息度的同图比较；不重复评分 | 深入完成 | 仅报告：偏好不能替事实、评审一致性或等成本 |
+| [Meta-Reasoning v2：新增失败分责表](https://arxiv.org/abs/2306.17820v2) | 2023-11-03 | 重要修订：拆方法错误率及失败内归因占比；不重复评分 | 深入完成 | 仅报告：局部诊断，不建立通用规划机制 |
+| [Incremental Robot Behaviors v2：新增示例预算](https://arxiv.org/abs/2309.04316v2) | 2023-11-03 | 重要修订：长程模拟对照中示例预算与成功率不单调；不重复评分 | 深入完成 | 仅报告：小样本模拟，不等真实执行或安全验证 |
+| [TWIST v2：新增 13B 口语对照与转写评价](https://arxiv.org/abs/2305.13009v2) | 2023-11-03 | 重要修订：细粒度结尾辨别和话题连贯分报，另加校准多样性后的转写代理；不重复评分 | 深入完成 | 仅报告：作者评价工作点，不改 Ch23/Ch24 |
+| [Mahalanobis-Aware Training v1：分布外拒判与干净域代价](https://arxiv.org/abs/2311.00808v1) | 2023-11-03 | 训练目标匹配密度读出，远域收益并不等近域收益；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md#ood-sensor-要把-representation-与-detector-分账) |
+| [In-Context Prompt Editing v1：音频提示的近邻示例](https://arxiv.org/abs/2311.00895v1) | 2023-11-03 | 固定生成器时，增加相似示例改善部分代理但不单调改善人评；2 + 1 + 2 = 5 | 标准完成 | 仅报告：单一生成器的示例预算与评分反例 |
+| [On the Open Prompt Challenge v1：音频反馈改写](https://arxiv.org/abs/2311.00897v1) | 2023-11-03 | 音文反馈训练改写器，开放提示及专家提示的偏好反向；2 + 1 + 2 = 5 | 标准完成 | 仅报告：所测提示人口的训练反馈收益与反侧 |
+| [ViLaIn v1：格式、有计划与语义一致分验](https://arxiv.org/abs/2311.00967v1) | 2023-11-03 | 离线问题描述即使能产生有效计划，也可能对应错场景；2 + 1 + 2 = 5 | 标准完成 | 已有覆盖：`MULTIMODAL-EMBODIED-VLA` [Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md#模型整合改变学习接口不消除执行接口) |
+| [COPAL-ID v1：原生测评与翻译测评](https://arxiv.org/abs/2311.01012v1) | 2023-11-03 | 同模型五样例读数随构题与语言变体而变，不能用翻译题替原生题；2 + 1 + 2 = 5 | 标准完成 | 仅报告：现有 Ch66 多语口径下的雅加达工作点 |
+| [DLTPP v1：固定事件数的联合去噪](https://arxiv.org/abs/2311.01033v1) | 2023-11-03 | 以事件数而非时间窗为预测边界，时间与类别分开映射；2 + 1 + 2 = 5 | 标准完成 | 仅报告：有类型的固定计数预测，不改变通用生成架构选择 |
+| [CMTA v1：步内软混合与专家区别](https://arxiv.org/abs/2311.01075v1) | 2023-11-03 | 用同一任务内的状态历史调整模块组合并测试表示对比损失；2 + 1 + 2 = 5 | 标准完成 | 仅报告：密集软混合的模拟对照，不改 Ch21 稀疏执行结论 |
+| [Continual Learning under Language Shift v1：旧语保留取决于训练路径](https://arxiv.org/abs/2311.01200v1) | 2023-11-03 | 共享旧语起点、分别交换后续两语，旧域损失可跨过初始基线；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：`TRAIN-PRETRAINING` [Ch28](../../../../books/part-04-training-system/28-pretraining.md#continual-pretraining-可以减少-replay但不能宣称消除遗忘) |
+| [Scattering Vision Transformer v1：不同频带用不同混合](https://arxiv.org/abs/2311.01310v1) | 2023-11-03 | 分频混合的分类质量与算量不同步，分解可逆与截断分验；2 + 1 + 2 = 5 | 标准完成 | 仅报告：特定视觉主干的消融，不替 Ch23 的通用表示验收 |
+| [Distilling OOD Robustness v1：自然漂移与干净域分验](https://arxiv.org/abs/2311.01441v1) | 2023-11-03 | 视觉蒸馏配方的干净与自然漂移排名不同，合成漂移也不能代测；2 + 1 + 2 = 5 | 深入完成 | 仅报告：作者所测评价集的防御反例，不采攻击步骤 |
+| [TopicGPT v1：主题生成、精炼与指派分验](https://arxiv.org/abs/2311.01449v1) | 2023-11-03 | 比较相同主题数下对人工标签的一致性，并将运行稳定性另验；2 + 1 + 2 = 5 | 标准完成 | 仅报告：语料分析工作点，不扩成 Ch76 检索或引用保证 |
+| [RainProof v2：追加 BLOOMZ 语言偏移反例](https://arxiv.org/abs/2212.09171v2) | 2023-11-03 | 重要修订：相同生成器下，复杂无参考检测未优于简单分数；不重复评分 | 深入完成 | 仅报告：有无参考人口为不同评测权限，不改 Ch66 |
+| [Efficient Feature Distillation v4：新增区域候选召回证据](https://arxiv.org/abs/2303.12145v4) | 2023-11-03 | 重要修订：按新旧类与候选额度分报首阶段召回，明确训练可见性；不重复评分 | 深入完成 | 已有覆盖：`MULTIMODAL-REPRESENTATION` [Ch23](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md#区域标识与多种输出消费者) |
+| [Physion++ v2：新增样本预算和显式读出消融](https://arxiv.org/abs/2306.15668v2) | 2023-11-03 | 重要修订：将加训练样本和加属性读出分别测；不重复评分 | 深入完成 | 仅报告：少量预测模型的诊断，不把负结果升级为模型内部无物性 |
+| [Meaning Representations v2：语义相似度基线行改动](https://arxiv.org/abs/2310.18348v2) | 2023-11-03 | 重要修订：确版基线均值修正改变原来两方法的排序；不重复评分 | 深入完成 | 仅报告：表 7 基线纠错，不改 Ch12 通用读出边界 |
 
 ## 4. 证据与知识整合
 
@@ -92,9 +122,11 @@
 
 [v1 §2/§5](https://arxiv.org/html/2311.01361v1)分绝对评分与成对选择，用同一对输出交换位置验单例。表 7 的 image-to-text 100 项 92% 交换一致，text-to-image 70 项只报 51.5%；均衡的总体位置偏好不能替逐例稳定，两个任务不共享样本来源或生成基线，百分比也不反推裁判原始票数。作者案例显示细节清晰度与专业知识仍会影响评分；没有全量人工真值或跨 judge 通用一致性。将交换一致性作为独立验收量，不能用同一个视觉 judge 同时生成和验收真值。
 
-### [QUIK v2: 低比特 prefill 的运行边界与下投影消融](https://arxiv.org/abs/2310.09259v2)
+### [QUIK v2: 低比特 prefill 的显存、时间与运算精度](https://arxiv.org/abs/2310.09259v2)
 
-[v1](https://arxiv.org/html/2310.09259v1)已保留离群列的高精分流；[v2 §4.2](https://arxiv.org/html/2310.09259v2#S4.SS2) 的增量是 PyTorch 1.13、CUDA 11.8、RTX3090 条件下的 prefill 单 batch 2048 tokens，拆出峰值显存与其它算子/转换开销。图 9 的 Falcon-180B 无法在同机装入全 FP16：作者报量化全模型 542 token/s，但是速度比分母由 FP16 单 Transformer block 估算，不是同机双全模实测。§4.3 表 7 的 LLaMA2-70B 把 down-projection 从混精 8 bit 改成 4 bit，WikiText2 PPL 从 3.74 到 6.91（FP16 3.20），说明不能用单一 bit 标签决定质量；表 8 则改变模型其余 outlier 数及对应层的数量，不能混为同一消融。两张表不测逐 token decode 或服务 SLO，量化边界用作现有 Ch49 的历史实例，不改共享书稿。
+[v1 表 1](https://arxiv.org/html/2310.09259v1#S3.T1)与[附录 A 表 4](https://arxiv.org/html/2310.09259v1#A1.T4)已给 LLaMA2-70B 的 WikiText2 PPL：下投影 W4A4 为 6.91，W8A8 停用权重 clipping 为 3.87，启用为 3.74（FP16 3.20）。[v2 表 7](https://arxiv.org/html/2310.09259v2#S4.T7)重列 6.91 与 3.74，不是新消融；这两行同时改变精度和 clipping，不能把全部差额归功于 8 bit。[表 8](https://arxiv.org/html/2310.09259v2#S4.T8)把其他线性层与下投影的离群列一起从 128/448 调到 1024/3584，对应 PPL 3.80→3.62；只保留可明读的计数配对，不当单变量或已证新实验。
+
+实质增量在 RTX 3090、PyTorch 1.13、CUDA 11.8 的测量范围：[表 6](https://arxiv.org/html/2310.09259v2#S4.T6)给 LLaMA2-70B 基线/QUIK-8B/QUIK-4B 的端到端峰值 147.1/99.3/49.1 GB，含随层变化的辅助缓冲，不是纯权重大小，也未单列缓冲量；[图 8 右](https://arxiv.org/html/2310.09259v2#S4.F8)在 8 张 RTX 3090 上拆分端到端 MatMul、量化转换及其余算子用时，不同于 [v1 图 3](https://arxiv.org/html/2310.09259v1#S2.F3)按矩阵形状的拆分。[图 11](https://arxiv.org/html/2310.09259v2#S4.F11)在 2048 序列、其他层 256/下投影 896 个离群列下，LLaMA2-70B 线性层约 70% 运算用 INT4、27% 用 INT8；这不是端到端时间份额。单 batch 2048 tokens 的 [图 9](https://arxiv.org/html/2310.09259v2#S4.F9)只测 prefill：Falcon-180B 的 542 token/s 是量化全模型，FP16 分母按单 Transformer block 估算，不是同机双全模实测。以上不证明 decode 或服务 SLO；Ch49 已有覆盖，不改书稿。
 
 ### [Reproducing HumanEval scores（公开复跑）](https://github.com/deepseek-ai/DeepSeek-Coder/issues/5)
 
@@ -138,7 +170,7 @@ GitHub PR 创建于 `2023-11-03T05:00:52Z`。[独立二批回执](../_sources/da
 
 ### [SDE/ODE 编辑：边缘 KL 的收缩与保持](https://arxiv.org/abs/2311.01410v1)
 
-[v1 §3.2 定理 3.1/3.2、附录 D.1](https://arxiv.org/html/2311.01410v1) 的对象是两个不同初值分布。在同一反向 SDE、共享漂移与扩散且满足密度正则性时，两分布的边缘 KL 在反向演化中按扩散系数平方加权的相对 Fisher 项衰减；对同一个可逆确定性 ODE 流则保持。证明在密度演化中把共享漂移项相消，扩散才产生耗散；不是拿一条 SDE 与一条 ODE 的边缘直接求 KL。表 2 的小掩膜 25 步修补 FID 是 DDPM 5.18、DDIM 5.84；两个求解器和掩膜设置不是只改噪声的对照，连续定理不承诺任意有限步、学得漂移下的保真度。主会话已报 Ch24 覆盖，本稿不再写书；当前检出尚无法给同一 KL 命题的具体段落。
+[v1 §3.2 定理 3.1/3.2、附录 D.1](https://arxiv.org/html/2311.01410v1) 的对象是两个不同初值分布。在同一反向 SDE、共享漂移与扩散且满足密度正则性时，两分布的边缘 KL 在反向演化中按扩散系数平方加权的相对 Fisher 项不增，积分为正时才严格下降；对同一个可逆确定性 ODE 流则保持。证明在密度演化中把共享漂移项相消，扩散才产生耗散；不是拿一条 SDE 与一条 ODE 的边缘直接求 KL。表 2 的小掩膜 25 步修补 FID 是 DDPM 5.18、DDIM 5.84；两个求解器和掩膜设置不是只改噪声的对照，连续定理不承诺任意有限步、学得漂移下的保真度。Ch24 已有 TV 平滑与有限步误差的区分，不能替代这个 KL 基线；[具体差额与采用边界](../_sources/daily-20231104/DISCOVERY.md#books-交接315-不是已覆盖)已用于 Ch24 写前核验并落实，独立写后见 §6。
 
 ### [Implicit Chain of Thought Reasoning via Knowledge Distillation](https://arxiv.org/abs/2311.01460v1)
 
@@ -188,23 +220,127 @@ GitHub PR 创建于 `2023-11-03T05:00:52Z`。[独立二批回执](../_sources/da
 
 [v3 Table 10](https://arxiv.org/html/2310.04691v3) 在 [v2](https://arxiv.org/html/2310.04691v2) 之外新增 Recycled Evol-Instruct-70K 的 MLE/EMO 对照：LLaMA2-7B 76.2→78.8、13B 82.6→84.8，805 条指令，同 text-davinci-003 参照、GPT-4 评审。只计实际两组底模，不将表题的四组补齐，不混旧表 9 或其它 judge；不是目标函数首次公开或人类偏好。
 
+### [ZEETAD v1：定位与开放类别读出](https://arxiv.org/abs/2311.00729v1)
+
+[v1 §§3.2–3.4、4.4 表 2–3](https://arxiv.org/html/2311.00729v1#S4.SS4)在 THUMOS14 的 75/25 类别切分，I3D 定位 + CLIP 分类、CLIP/CLIP、I3D/I3D 的 **AVG mAP** 分别为 43.2/29.7/31.5；不要把 AVG 当固定 IoU 的值。另一个 50/50 切分只调文字提示的 AVG 24.7，低于未适配 27.1。训练仍依已见动作及标注，不归因于同参数、同预算的单一分支替换，也不外推为通用 VLM 能力。Ch23 只保留表征与时间读口分工，此项仅报告。
+
+### [SDFT v1：小样本微调的教师权重](https://arxiv.org/abs/2311.01018v1)
+
+[v1 表 4](https://arxiv.org/html/2311.01018v1#S4.SS5)用冻结源模型为有噪的目标域样本提供教师信号，改变噪声阶段权重。Constant、Min-SNR-5、作者权重的 FID 为 45.21/44.75/35.11，LPIPS 为 .494/.476/.460。既有源模型和额外求值仍计成本；只据该评估报告工作点，不证明每个未见属性都不遗忘或跨目标域全胜，不改 Ch24。
+
+### [Infusion v1：单视频内部扩散](https://arxiv.org/abs/2311.01090v1)
+
+[v1 §§3.2–3.3、4.5–4.6](https://arxiv.org/html/2311.01090v1#S4)以单视频内部重复为训练人口。表 2 动态纹理训练时间按作者配平，区间训练相对基线 PSNR 29.54→30.27 dB、VFID 82→54；局部卷积对长期依赖和未露出区域仍会失败。逐视频制备和训练并未省去，不把所测时间外推整个视频服务或基础模型。
+
+### [Visuotactile v1：示教修正与部署观测分责](https://arxiv.org/abs/2311.01248v1)
+
+[v1 §IV-C、图 6、§V](https://arxiv.org/html/2311.01248v1#S4.SS3)同触觉/模式切换及相机条件下，有/无力匹配的总体成功均值 .96/.33（各 120 次）；无 STS 的 WR 不是这一成对比较。限定为同批示教与固定任务的对照，凝胶磨损、扰动和场地适配仍影响。此项只留 Ch26 的示教和部署观测分工，不采用真实机器人安全结论或操作配方。
+
+### [Disfluency v1：WER 与非流利帧错](https://arxiv.org/abs/2311.00867v1)
+
+[v1 表 II／V](https://arxiv.org/html/2311.00867v1#S5)只采用一般 Switchboard 对话。两个微调 ASR 总体 WER 都是 .08，非流利帧错误 FER-D 为 WavLM .66、Whisper .36；第一评价切片的 ASR-only、声学-only、融合未加权 F1 为 .35/.45/.52，第二切片为 .44/.45/.48。不同人口/融合器不是单独操纵对齐质量，不能作无转录通用替代或临床评价。Ch23 已明确词级误差不能替对停顿、重复和声学原证的验收。
+
+### [RPRS v2：新增法律检索的时间切片](https://arxiv.org/abs/2303.01200v2)
+
+[v1](https://arxiv.org/html/2303.01200v1)已有双编码句级匹配及频率/长度修正；[v2 §7.6 表 9–10](https://arxiv.org/html/2303.01200v2)新增 COLIEE 2020/2022。表 10 的同一 BM25+KLI 首阶段和 Legal SBERT-TSDAE 重排器，去/有频率的 F1 为 .3900/.4120；异法的 Siat 召回 .4782 高于 RPRS 的 .3904，表 9 也有 precision 反侧。只收新年份与工作点，不给候选召回上限以外的收益或生产链延迟断言。
+
+### [ParroT v5：新增扩规模与提示反例](https://arxiv.org/abs/2304.02426v5)
+
+[v4](https://arxiv.org/html/2304.02426v4)已有提示失败例和训练方法；[v5 §4.2 表 4](https://arxiv.org/html/2304.02426v5#S4.T4)扩至 BLOOMZ 两规模与 WMT22。560m 英译德在加 no-error 提示后 BLEU 13.3→12.8、COMET 57.7→56.8，另有不同语言对的反向表现。不把跨模型和基座的评价历史差异当同训练对照，不改 Ch29。
+
+### [Bridge3D v3：新增同架构的模态消融](https://arxiv.org/abs/2305.08776v3)
+
+[v3 §4.3 表 4–6](https://arxiv.org/html/2305.08776v3#S4.T4)相较 [v2](https://arxiv.org/html/2305.08776v2)增加同架构下的 ScanNet AP50：无图文两路、仅文本、仅图、合用分别为 37.9/42.5/43.3/44.2。表 6 有两路一起接入检测器，不能把它归为单模块收益；旧 mask 表改过口径，也不能拼成同组重跑。只报告有限室内 3D 工作点。
+
+### [Socratic Questioning v2：新增推理预算对照](https://arxiv.org/abs/2305.14999v2)
+
+[v1](https://arxiv.org/html/2305.14999v1)已有递归方法与无图像对照。[v2 附录 H 表 8](https://arxiv.org/html/2305.14999v2#A8.T8)新增作者测量：两轮至三轮平均调用 9.22→18.7，单样本 34.15→53.65 秒；SC-CoT 的 20 次、67.09 秒是另一策略。不是固定实际预算、等正确率或网络时延基线，不采用自主执行路径。
+
+### [Self-Supervised Image Captioning v2：新增同图人评](https://arxiv.org/abs/2306.15111v2)
+
+[v1 §4.3](https://arxiv.org/html/2306.15111v1#S4.SS3)以示例推断人偏好；[v2 §3.4](https://arxiv.org/html/2306.15111v2#S3.SS4)对 1,000 张 COCO 图、五名评审，不披露系统身份，与 Oscar 做同图对比，独特性和信息度偏好 58.6%／69.2%。未给逐人分母、评审一致性或错物体真值对照，不从偏好代答事实真实性。
+
+### [Meta-Reasoning v2：新增失败分责表](https://arxiv.org/abs/2306.17820v2)
+
+[v1 §5](https://arxiv.org/html/2306.17820v1#S5)已有实例错误分析；[v2 §4.1 表 4](https://arxiv.org/html/2306.17820v2#S4.T4)新增分母明确的失败整理。MultiArith 的方法错误率 5.5%，失败中 84.8% 归到语义分解，不是全题的 84.8%；Letter 错误率 14.0%，失败中归入符号项为 0%。只报告作者标签下的局部诊断，不承诺迁移到任意协议或结构化符号总是更优。
+
+### [Incremental Robot Behaviors v2：新增示例预算](https://arxiv.org/abs/2309.04316v2)
+
+[v1](https://arxiv.org/html/2309.04316v1)已有长程退步。[v2 附录 A 表 II](https://arxiv.org/html/2309.04316v2#A0.T2)新增同 GPT-3.5 的示例预算：各 15 个指令的 Structured 任务，`k=4/8/全量` 为 93/93/80%；Long-Horizon 为 47/27/47%。这些是模拟列，不能与 SayCan 的 plan/execute 列拼成同口径真机比较；不采用自主执行路径。
+
+### [TWIST v2：新增 13B 口语对照与转写评价](https://arxiv.org/abs/2305.13009v2)
+
+[v2 §3.3、表 4](https://arxiv.org/html/2305.13009v2#S4.T4)中，同表 7B→13B 的 SSC 准确率为 55.3%→55.4%，TSC 为 74.1%→76.4%。两列都是单说话人 TTS 合成语音；SSC 用原干扰结尾，TSC 的 T 指 Topic，负例结尾随机抽取。v1 已定义两种任务，其表 4 的独立文本基线不与这两列比较；这里不把两种增幅外推为等训练预算的规模因果或真实对话能力。[v2 A.2 表 5](https://arxiv.org/html/2305.13009v2#A1.T5)另测 25 Hz、OPT 1.3B 的冷启动→文本初始化：Whisper small 转写经 LLaMA-7B 评分，text-PPL 为 67.68→47.8，温度校准后 auto-BLEU 均为 0.29。[v1 A.2](https://arxiv.org/html/2305.13009v1#A1.SS2)只测 tokenizer 重合成 WER，不含此续写对照。转写代理不等于口语结尾准确率、听感或原声理解，不与表 4 合算；两组均为局部评价边界，只留报告。
+
+### [Mahalanobis-Aware Training v1：分布外拒判与干净域代价](https://arxiv.org/abs/2311.00808v1)
+
+[Methods、Results 与表 1](https://arxiv.org/html/2311.00808v1#Sx2)用类均值和共享协方差构造辅分类目标，结合原分类损失训练表示；小 batch 用协方差收缩及滑动统计，部署仍读 RMD。CIFAR-10 的 ResNet18 与 RMD 基线相比，far-OOD 的 FPR95（检出率 95% 处误报率）36.58%→17.79%，near-OOD 的 CIFAR-100 是 51.54%→49.53%；干净准确率 95.2%→94.7%。训练增加统计与损失，不是换阈值或新检测器免费改善；未证明大模型或未知漂移。Ch66 已要求分开验表示、检测器与阈值，本例不新增规则。
+
+### [In-Context Prompt Editing v1：音频提示的近邻示例](https://arxiv.org/abs/2311.00895v1)
+
+[§§3.2、4–5，表 1](https://arxiv.org/html/2311.00895v1#S3.T1)从训练描述选近邻给 LLaMA-70B 改写，固定 AudioLDM；测试有 1,525 条自由提示，人评由五位参与者按五分制打分。最近同域示例从 50 增至 100，作者人评音质 3.84→3.832、对改写提示的相关性 2.69→2.68，CLAP 增量却从 .042 到 .047；不以小差宣布显著性。额外检索和改写要计费，且相关性相对的是改写提示，不足以证明保留原用户意图。只留局部反例，不把该示例数写成 Ch24 的配置建议。
+
+### [On the Open Prompt Challenge v1：音频反馈改写](https://arxiv.org/abs/2311.00897v1)
+
+[§§2、3.1、4 表 3–4](https://arxiv.org/html/2311.00897v1#S4.T4)从 30 位非专家收集 300 条提示，使用音文对齐代理的排序反馈训练上游改写器，AudioLDM 作为固定生成器。五人评价中，FLAN-T5-large 的 Instruct+0-shot→Instruct+Feedback 在自由提示的偏好份额 29.6%→31.6%、相关性 3.65→3.71；MusicCaps 偏好 26.8%→25.2%。CLAP 同时参与训练反馈，不能独立认证人偏好；两篇音频研究的评分分母和人评口径不同，参与者与提示不能假定不重叠。新增训练和部署改写的净成本未据此成立，仅报告。
+
+### [ViLaIn v1：格式、有计划与语义一致分验](https://arxiv.org/abs/2311.00967v1)
+
+[§V-A、§VI-A–C 表 III–IV](https://arxiv.org/html/2311.00967v1#S6.T3)按同域 10 个基础问题、每题改组生成 10 份问题描述，按全体描述分别检查语法、是否有有效计划、是否与预期问题完全匹配。Hanoi 的分模块结果为 1.00/.58/.12，一次生成整份描述为 1.00/.94/.21；Cooking 的全量匹配却从 .71 降到 .54。不是层层条件概率，不把 100 次生成当 100 个独立问题或真机成功；不同生成路径的调用费用也没有配平。Ch26 已把感知、规划与实际执行职责分开，不纳入自主执行主张。
+
+### [COPAL-ID v1：原生测评与翻译测评](https://arxiv.org/abs/2311.01012v1)
+
+[§§4.4–4.5、5.2、表 5 与 §9](https://arxiv.org/html/2311.01012v1#S5.T5)先写本地因果选择题，再将同题改写成雅加达口语并交同行核对。BLOOMZ-7B 五样例在翻译题 XCOPA-ID、本地标准语、同题口语的准确率分别 76.20%、65.47%、59.57%；79.40% 来自微调 XLM-R-Large 的 XCOPA-ID 行，不是 BLOOMZ。翻译题和原生题并不配对，模板与示例人口也应绑定；本地人工审校和人评需要单独投入。只报告这一人口的测量差异，不把结果外推至印尼所有方言或一般推理机制。
+
+### [DLTPP v1：固定事件数的联合去噪](https://arxiv.org/abs/2311.01033v1)
+
+[§III-B、§IV-A、§VI-C 表 I](https://arxiv.org/html/2311.01033v1#S6.T1)读历史 20 个事件、联合预测接下来的 10 个；事件间隔取对数后可逆，类别用随机连续嵌入并另训解码器，整个映射并非无损可逆。StackOverflow 的时间 MAE 是 24.07，对 GNTPP-VAE 的 25.85；合成集的 4.65 不如 NHP 的 4.54。联合去噪去掉按事件逐个回馈，不去掉迭代；只保固定个数下的 MAE/类别诊断，不作固定时间窗的未知事件数估计、等墙钟或实际事件服务保证，故仅报告。
+
+### [CMTA v1：步内软混合与专家区别](https://arxiv.org/abs/2311.01075v1)
+
+[§4.1–4.2、§5.1、表 2 与 §6](https://arxiv.org/html/2311.01075v1#S5.T2)用状态历史与任务条件逐步软混合多个编码器，另用对比损失约束表示差异。Meta-World MT50-Mixed 每任务训练 240 万步，CMTA 去对比损失/保留的平滑曲线最大成功率为 62.66%/71.69%，不是最高未平滑读数或最终点；固定初始位置组的对比损失差异较弱。对比项随专家数二次增长，且结果限已测模拟任务。仅报告，不能用软混合和表示差异证实 Ch21 的稀疏算量或真实机器人泛化。
+
+### [Continual Learning under Language Shift v1：旧语保留取决于训练路径](https://arxiv.org/abs/2311.01200v1)
+
+[§3.2、§4.2 表 4 与附录 C 表 8](https://arxiv.org/html/2311.01200v1#S4.T4)用 126M GPT、共享 BPE、每语言阶段 35K 步。英语单训 3.45；English→Icelandic→Norwegian 末段英语测试损失为 3.42，交换后两阶段后是 4.32；附表 cosine 行确认该英语对比。挪威语正序末段为主表 3.07、附表 3.00，本次不用该列。联合训练共 105K 步、次序和曝光方式不同；两条增量路径的最终语言也不同，不将差额归唯一语序、语法相似或随机种子。Ch28 已要求独立测试旧域保留与新域适应；不因这一三语工作点新增配方。
+
+### [Scattering Vision Transformer v1：不同频带用不同混合](https://arxiv.org/abs/2311.01310v1)
+
+[§2.2、§3.4 表 6 与延迟表](https://arxiv.org/html/2311.01310v1#S3.T6)把视觉特征分解为低频和方向性高频，再分别选 token/channel 的混合；低频张量逐元素、高频 Einstein 混合为 3.9 GFLOPs/84.20% ImageNet top-1，对两频带都用 Einstein 的 3.7/83.70%。所列 A100 单样本延迟 SVT-H-S 14.7 ms，表内 EfficientFormer 13.9 ms；比较表沿用该文的基线，不能当同服务协议，精度、batch、并发和 SLO 未由这个延迟表闭合。完整分解的可逆性不保证截频、门控后无损。仅报告该视觉主干的工作点。
+
+### [Distilling OOD Robustness v1：自然漂移与干净域分验](https://arxiv.org/abs/2311.01441v1)
+
+只取[§4.1–4.3 的防御性结果](https://arxiv.org/html/2311.01441v1#S4.T1)：ImageNet-1K 训练的 ViT-B/16 从冻结 CLIP ViT-L/14 蒸馏。DAD 与 DAT+DAD 的自然漂移三集平均准确率 47.7% 和 40.2%，ImageNet/ImageNet-V2 两列平均 74.8% 和 76.8%，排名反向；表 2 的 ImageNet-C 又是独立的合成扰动切片。只保留比较设计与结果，不记录攻击构造，不把训练配方差都归教师、把干净域表现当通用鲁棒，或声称同成本。仅报告。
+
+### [TopicGPT v1：主题生成、精炼与指派分验](https://arxiv.org/abs/2311.01449v1)
+
+[§3、§4.5、§5 表 2–3 与 §6](https://arxiv.org/html/2311.01449v1#S5.T2)由人给种子，模型生成主题；可选精炼以模型合并和低频剔除得到主题表，再逐文指派。Wiki 在两法同 `k=22` 的精炼对照中，主题与人工标签的 harmonic purity 为 .74（TopicGPT）对 .64（LDA）；默认 `k=31` 为 .73/.59。表 3 是对默认运行的稳定性，不是第二份人工正确率；引文需回原文验证，截断和多轮模型调用有成本。只报告，不用局部聚类指标改 Ch76 的证据支持要求。
+
+### [RainProof v2：追加 BLOOMZ 语言偏移反例](https://arxiv.org/abs/2212.09171v2)
+
+[v1](https://arxiv.org/html/2212.09171v1)已有软分数检测和原评价框架；[v2 §6 表 7](https://arxiv.org/html/2212.09171v2#S6.T7)才加入 BLOOMZ 把 Tatoeba 翻成英语、将德语定义为 OOD 的对照。无参考 Rényi 检测 AUROC/FPR .58/.92、MSP .59/.90，两表一致，不能写成复杂分数更好；有参考的 .71 AUROC 需要另一个参考集，且其 FPR 主表 .80、[附表 13](https://arxiv.org/html/2212.09171v2#A3.T13) .82，Fisher–Rao 行也冲突，两处均不取冲突读数。仅报告这一拒判反例，不由 AUROC 或新增参考数据证明翻译收益、通用防护或更低部署费用。
+
+### [Efficient Feature Distillation v4：新增区域候选召回证据](https://arxiv.org/abs/2303.12145v4)
+
+[v3](https://arxiv.org/html/2303.12145v3)已有 CLIP 区域蒸馏；[v4 §1 表 1、§4.1 与 A.3](https://arxiv.org/html/2303.12145v4#S1.T1)新增对 RPN 训练集候选的诊断。COCO base/novel 的 AR@100 为 56.69/34.66、AR@1000 为 64.32/51.34；候选增多可缓和本例漏召，不是最终 AP 或多读零成本。ZAD 明示训练可知道新类名、可看到未标注新类实例，不能把它当训练完全未见的新类评估；新旧版 LVIS 分组也不能混比。Ch23 已分开首阶段预提框的召回上限和下游读出，本表保留历史边界、不重写。
+
+### [Physion++ v2：新增样本预算和显式读出消融](https://arxiv.org/abs/2306.15668v2)
+
+[v1 §4](https://arxiv.org/html/2306.15668v1#S4)已有物理接触预测和人评；[v2 §4.1 表 3](https://arxiv.org/html/2306.15668v2#S4.T3)新增每物性 200 至 2,000 个训练试次的比较，ALOE 在 1,000→2,000 时四物性的平均准确率 54.2%→53.4%。[附录 E 表 5](https://arxiv.org/html/2306.15668v2#A5.T5)另在拟合读出时加入显式物性辅助，DeiT-mlp 的接触预测从 55.4% 到 54.2%，SlotFormer 两支都是 56.7%。不能由局部辅助无益推出网络完全不编码物性，亦不等真实物理执行。Ch25 已区分读出与物理真值，这里只留两组诊断，不改模型选择规则。
+
+### [Meaning Representations v2：语义相似度基线行改动](https://arxiv.org/abs/2310.18348v2)
+
+对读 [v1](https://arxiv.org/pdf/2310.18348v1#page=19) 和 [v2 PDF p.19 §E.1 表 7](https://arxiv.org/pdf/2310.18348v2#page=19)。同为 LLaMA-13B、七个 STS 数据集的 Avg，作者复做的 PromptEOL 行由 41.4 改为 65.6，无提示轨迹表示的 65.3 和带提示的 70.5 均未变；无提示从领先改为略低，不再据旧表引用为占优。v2 表注仍保留对提示脆弱性的判断，不能拿该文字盖过更正行；没有证据断言数值为何改变、同推理预算或新增训练。只报告具体比较的修订，不改 Ch12 对读出任务与比较几何的区分。
+
 ## 5. 缺口与下一步
 
-**可交独立复核**
-
-- **证据与 Books 复核范围：** 已入表 30 项，按 §4 复核其确版证据与采用边界。#270 已在 [Ch44「为什么单请求难以喂满 GPU」](../../../../books/part-05-inference-system/44-decode.md#为什么单请求难以喂满-gpu) 落共用参考常数与越界稳定重算，[Nash 独立写后回执](../_sources/daily-20231104/CALIBRATION.md#ch44-flashdecoding-独立写后复核)已完成，未写入示例阈值、整方案倍数或线上收益保证。#568/#383 复用 Ch49/Ch66 的现有论点；#315 仅需定位 Ch24 已报覆盖的具体段落，不重写。
-- **New 排除：** [第三批](../_sources/daily-20231104/CALIBRATION.md#独立三批11-个表外-new)的 #165 仅留非操作性测量排除：同题建库与评价，不是独立效果。只凭与建库隔离的题集、分组覆盖和已答错误统计重开，不保存双用途样例。
-- **Cross 定点已办：** [Cross 独立回执](../_sources/daily-20231104/CROSS-CALIBRATION.md#cross-三个具名项)的 #373/#383 已入表；#380 在 [2021 正式稿](https://proceedings.neurips.cc/paper_files/paper/2021/file/f2b4053221961416d47d497814a8064f-Paper.pdf#page=8)已有同机制、Alg. 1 与 Table 1，不重收。其他榜位及主题覆盖不由这三项外推。
-- **Replacement 已落实的差额与排除：** [独立第四批](../_sources/daily-20231104/CALIBRATION.md#独立四批8-个重要-replacement)的八项已按确版差额入表；[独立五批](../_sources/daily-20231104/CALIBRATION.md#独立五批代表排除与防御边界)的 #463/#483/#584 维持版本排除，#88 仅保留非操作性防御边界。其余榜位仍按主题和重要修订信号继续，不把两批回执外推成整个分区。
-
-**覆盖待办与外部保留**
-
-- **下一批可独立校准：** [#444 RPRS、#476 TWIST 的确版差额](../_sources/daily-20231104/DISCOVERY.md#第六批之后的作者定点)已提出，不计入现有 30 项。#104 先定点核同题匿名稿的表 2／4 及公开权限，#308 继续核语言现象的评价对照；并行继续未处理的 New 和重要修订。
-- [可继续核查的分区和具体榜位](../_sources/daily-20231104/DISCOVERY.md#还能执行的覆盖核查)分别列 New 题摘的去留、Cross 未决主题、Replacement 尚未做确版差分的主题命中，以及两个项目的其他公开事件。以上是剩余工作，不是外部阻塞或已完成覆盖。
-- **RoboVQA 隔离：** [8 月公开旧全文、v1 与 workshop 确版差额](../_sources/daily-20231104/DISCOVERY.md#robovqa-公开早稿和具名差额)已经对读。v1 的 854 步、46% 和三种干预场景也见于同题 workshop 稿；只在得到其公开日期/权限、DeepMind 11-01 的同期同版原件，或确切新结果时重开；不计候选或 Books。
-- **第六批首公开隔离：** [#92 M3L、#194 LAFT、#244 OTCS 的逐项原件与重开条件](../_sources/daily-20231104/DISCOVERY.md#第六批公开归属保留)见发现记录。分别只接受同对照的历史公开版本及权限记录，或原 arXiv v1 对已知材料可定位、足以改变采用的新差额。三项不计候选、不进 Books，也不把论坛或 CDX 缺件当作候选为零。
-- **外部来源恢复：** Anthropic、Meta、Google Research/DeepMind、Qwen、ERNIE、Moonshot、MiniMax、智谱 Research 和 DeepSeek 具名制品的缺件及接受的替代原件见[逐源清单](../_sources/daily-20231104/DISCOVERY.md#只凭指定外部原件重开)。Seed 只在补得第 12 个可识别的带日实体或同范围历史目录时重开。空 CDX、邻窗捕获和现行目录都不证明零；混元维持暂停，不列执行待办。
+- **本窗终态保留项：具名公开与载荷。** [VideoDreamer 表 2/3 的窗前固定树](../_sources/daily-20231104/DISCOVERY.md#窄候选入表与确版保留)、[#104/#147/#319 的定版公开权限](../_sources/daily-20231104/DISCOVERY.md#排除归属保留与具体恢复)、[RoboVQA 当时同版权限或新对照](../_sources/daily-20231104/DISCOVERY.md#robovqa-公开早稿和具名差额)、[#92/#194/#244 已成对证据的历史公开记录](../_sources/daily-20231104/DISCOVERY.md#第六批公开归属保留)，以及[末批六个各自的确版与权限](../_sources/daily-20231104/DISCOVERY.md#34-个具名榜位的补筛结果)，只接受所列具体原件或足以改变采用的确定版本差额，作单项定点重开。不用于正面证据、Books 或无遗漏保证。Language Illusions 的同批评分和统计已证窗前公开，不在本窗重复。
+- **本窗终态保留项：机构目录。** Anthropic、Meta、Google Research/DeepMind、Qwen、ERNIE、Moonshot、MiniMax、智谱、DeepSeek 及 Seed 的对应历史缺口与定点重开材料见[逐源清单](../_sources/daily-20231104/DISCOVERY.md#只凭指定外部原件重开)。空 CDX、邻窗捕获、现行目录或未绑定的 Seed 总数字段均不用于正面证据、Books 或无遗漏保证；混元只在用户授权后重开。
 
 ## 6. 复核
 
-[独立首批](../_sources/daily-20231104/CALIBRATION.md)放行 6 个 v1 与 QUIK v2 并校准代表排除；[独立二批](../_sources/daily-20231104/CALIBRATION.md#独立二批两个项目公开事件)窄准入 #5/#151；[独立三批](../_sources/daily-20231104/CALIBRATION.md#独立三批11-个表外-new)放行 10 个 New，#165 不入；[Cross 独立回执](../_sources/daily-20231104/CROSS-CALIBRATION.md#cross-三个具名项)完成三个定点；[Nash 独立写后回执](../_sources/daily-20231104/CALIBRATION.md#ch44-flashdecoding-独立写后复核)只验实际书稿窄改。[独立第四与五批](../_sources/daily-20231104/CALIBRATION.md#独立四批8-个重要-replacement)完成八个重要修订和四个排除。[独立六批](../_sources/daily-20231104/CALIBRATION.md#独立六批new-余项与同事件新意)放行 #102 的定量表，另三项留归属保留。以上不代表机构覆盖或全日验收；作者未签 §6。
+复核者：主会话独立复核（非日报作者 Boyle，复用 Nash 与 Carver 的独立写后回执）
+
+结论：通过
+
+按[分批独立回执](../_sources/daily-20231104/CALIBRATION.md)、[Cross](../_sources/daily-20231104/CROSS-CALIBRATION.md)和[末批实稿与版本复核](../_sources/daily-20231104/CALIBRATION.md#独立末批候选正文确版差额与排除)核完整 58 个入表家族以及具名高信号与分层排除。重算原榜哈希、三段 346/37/222、项目公开事件与窄机构入口，不将 605 个条目等同深读清单。两项实际书稿读回均通过：Ch44 的共享参考常数不省最终归约、越界重算；Ch24 的连续 KL 结论绑定同动力学与正积分，不签求解步数、图像质量或服务提升。机构非原档与版本归属缺失仅按 §5 定点重开，不主张全覆盖。

@@ -741,6 +741,8 @@ Agent definition 更新可能改变 tool path 和长期 state，rollout 比模�
 
 例如回滚处理 T-42 的 Agent definition，不会撤掉已经写进业务系统的说明；已发生的效果仍要按原工作流对账。未完成的 run 是否继续固定旧版本、迁移或暂停，由平台结合输入兼容性和当前策略决定，不能由更新后的模型自行恢复。
 
+允许续跑旧版本，还得在恢复时找得到那份可执行构建。[OpenAgentCore v0.16 的版本绑定](https://github.com/MiniMax-AI/OpenAgentCore/blob/v0.16.0/docs/contracts.md#binding)在创建会话时固定引擎版本及 driver、worker 摘要。配置持久数据目录后，退役构建从默认目录退出，却仍只服务已绑定会话；启动清理要确认没有未归档会话引用。早期没有绑定的会话在下一轮按已装构建迁移，不是恢复出一个未知的历史版本；远端 dispatcher 读不到留存 worker 时也不能用新默认值悄悄替代。保留旧构建增加存储和维护成本，工件一致也不证明外部工具权限或已发生效果仍可用。缺件时暂停、重新提供确切构建，或显式迁移并重新验收，紧急权限撤销仍要按当前策略生效。<!-- source-family:SF-2026-MINIMAX-OAC-RETENTION -->
+
 模块测试和单个 tool receipt 能确认局部行为，却可能漏掉真实入口没有启用新功能、配置未传到下游或后台恢复走回旧路径。发布验证应从完整用户入口和默认配置执行，让下游消费本次真实上游 artifact，并保存固定 baseline 与能让错误实现必失败的场景；否则测试全绿仍不证明新路径被实际采用。依赖串链也不能由更多 Agent 自动变成并行收益。MiniMax 的局部工作流审计为这些缺口提供具名反例，不证明单 owner 或跨模型复核具有普遍因果优势；入口重放、独立复核与回归维护均付费，链路未接通或验证范围不足时保留旧版本与人工验收，不让作者完成声明自行触发 rollout。<!-- source-family:SF-2026-MINIMAX-WORKFLOW-20261008 -->
 
 通常 run pin definition version，而 emergency security policy 可强制实时生效。两者优先级必须明确。
