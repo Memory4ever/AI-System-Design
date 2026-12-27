@@ -2,7 +2,7 @@
 
 作者Tesla，2026-10-06T12:29:00+08:00。本次独立重读适用合同/路由与17日停点，只重新取两个技术入口，未搬其他日候选/结论。
 
-`https://openai.com/news/rss.xml`本日独立curl20秒上限HTTP200，原`openai-rss-recovery.xml`。按UTC `[2025-09-16T01:00Z,2025-09-17T01:00Z)`筛选原pubDate：
+`https://openai.com/news/rss.xml`本日独立curl20秒上限HTTP200，原[`openai-rss-recovery.xml`](../daily-20250918/openai-rss.raw)。按UTC `[2025-09-16T01:00Z,2025-09-17T01:00Z)`筛选原pubDate：
 
 - Building towards age prediction：`Tue, 16 Sep 2025 06:00:00 GMT`。
 - Teen safety, freedom, and privacy：同上。两篇同一年龄策略发布家族，均北京时间09/16 14:00，已确认落窗，不再datehold。
@@ -13,4 +13,4 @@
 
 年龄策略核心原阅读`17core0.json`可复用，身份/采用命题未变；通知、未成年人默认路由和成人证明是计划约束，不是部署/算法性能。已交root的FIRST_BATCH准入理由现解除日期缺口：请先校准，再扩展发布安全约束的必要证据与Books决定。不能把未校准/未审阅普通工作隔离为外部缺口；旧作者ready已撤回。
 
-`https://api-docs.deepseek.com/updates/`本日独立curl20秒上限HTTP200，原`deepseek-changelog-recovery.raw`。实际读保留连续Sep22V3.1-Terminus→Aug21V3.1，越本窗下界停止。只授Change Log历史切片检查，没有本窗条目，不授全机构历史无遗漏。未以搜索无结果或主页shell作阴性证据。
+`https://api-docs.deepseek.com/updates/`本日独立curl20秒上限HTTP200，原[`deepseek-changelog-recovery.raw`](../../../07/_sources/daily-20250721/deepseek.raw)。实际读保留连续Sep22V3.1-Terminus→Aug21V3.1，越本窗下界停止。只授Change Log历史切片检查，没有本窗条目，不授全机构历史无遗漏。未以搜索无结果或主页shell作阴性证据。

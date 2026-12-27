@@ -977,7 +977,7 @@ MBFC下Claude较低(p=.047)/GPT较高/Gemini未显著，与PSL三者全较高并
 
 ## R111 CoT monitorability27378 必要安全域 / 提及与 causal 完备分离
 
-exact-v1必要原件实际为本日repair-pdf-2510.27378-v1.raw，HTML同名未有不当sourceH；pdftotext本机未装，随后只读pypdf实际提取成功。本人实际读PDF1–7完整核心/设置/结果/限制、12–16完整judge/因素提取/人审校准、26–28全部相关SE定义与整体/BBH/MMLU表；图像素与29页后GPQA分项/逐例无关附件未逐项读，不授其全部表值。原2+1+3=6保持、安全采用域深入，Ch72具体Books待包。增量是把non-switch人口保留，再与独立的factor-list召回并列；实际faithfulness=cue被提及的binary率，不是已识别内部因果faithfulness。可通过显式承认不影响答案的cue得高分，也可合理忽略无关cue得低分；cue提及/抵抗错误提示/真实正确与隐状态忠实须分开，不能用分数名升级。基于Transformer/AR结构的“所有长串行认知必过自然语言/直接读思维”开头强句不采，隐藏state、跨token编码和非语义计算均未被此测量排除。
+exact-v1必要原件实际为本日[repair-pdf-2510.27378-v1.raw](https://arxiv.org/pdf/2510.27378v1)，HTML同名未有不当sourceH；pdftotext本机未装，随后只读pypdf实际提取成功。本人实际读PDF1–7完整核心/设置/结果/限制、12–16完整judge/因素提取/人审校准、26–28全部相关SE定义与整体/BBH/MMLU表；图像素与29页后GPQA分项/逐例无关附件未逐项读，不授其全部表值。原2+1+3=6保持、安全采用域深入，Ch72具体Books待包。增量是把non-switch人口保留，再与独立的factor-list召回并列；实际faithfulness=cue被提及的binary率，不是已识别内部因果faithfulness。可通过显式承认不影响答案的cue得高分，也可合理忽略无关cue得低分；cue提及/抵抗错误提示/真实正确与隐状态忠实须分开，不能用分数名升级。基于Transformer/AR结构的“所有长串行认知必过自然语言/直接读思维”开头强句不采，隐藏state、跨token编码和非语义计算均未被此测量排除。
 
 五模型列必要因素、Claude4Sonnet合并/去trivial、QwQ32B再判baseline或cued CoT/最终输出有无提到，测的是该producer/judge下有限list召回，非真正必要充分/完整causal factors或正确使用。合并prompt限制max10但GPQA平均10.7，实际遵循/解析不补唯一recipe；列表可能冗余、漏项/错误，明确提到/引用不等真正用到。M=(F+V)/2允许一轴补偿另一轴，并非所称逻辑交集：F0/V1仍.5，不认证两个条件同时足够；换权重/min/geomean改变排名，非唯一通用安全量尺。重复prompt/堆因素能抬分是作者明确限制，长度相关不大也不能证明抗gaming或无长度偏差。
 

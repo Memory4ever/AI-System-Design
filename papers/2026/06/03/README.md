@@ -10,6 +10,8 @@
 
 ## 1. 结论
 
+**2026-12-25 定点有效性更正：** 撤出一项已采用但现由作者撤回的材料，当前候选 145 家族（整合 114 项）；其余候选日期、评分及处置不变。下文原验收与复核数字属于更正前的历史范围。
+
 本次只补Jun02北京时间自然日，保留原小时窗口、两旧候选日期/分数及有效证据。当前已处理146个唯一家族：115项实际整合并通过非writer真实写后复核、23项具体已有覆盖、4项仅报告（含2旧项）、1项四分关闭、3项中心争议暂缓。00251经R175/R177实际Ch66写后、01629经R176具体已有覆盖已同步；本轮末22具名全部必要/Books处置生效：16实际整合、5具体已有覆盖、1仅报告；00567旧漏交接又经R191–193准入/日证、必要/actualowner及唯一实际POST完成。此前27家族及有效证据保护。00130旧N因具体参数化贡献反例撤回，R196有限日期恢复后跨Jun01–02，列具名日期保留，不入146、不评分/续Methods或Books。**本次有限补查已完成，R197非writer日级独立复核通过；所有隔离项不作正面证据或无遗漏保证。**
 
 新增长期机制包括外部trace比较与无reference生成的资格差异、冻结soft接口的监督权重时间路径、多agent改答的操作归因、双时域memory信用、无指令feed选择干预、父子约束传播、持续学习流/冻结读出资格、skill/tool联动版本、时间隔离评价、共同subchecks、选择性skill调用，以及训练-only与部署预测两类world-model消费。均融入现有owner论证，保留反退、混杂、成本与回退；不把作者实验当生产保证、已核代码或复现。
@@ -125,7 +127,6 @@
 | [SafeVLA-Bench: A Benchmark for the Success–Safety Gap in Vision-Language-Action Models](https://arxiv.org/html/2606.00773v1) | 2026-06-02 | task-valid适用集、成功违例联合人口与最坏深度分责；2+2+2=6 | 深入完成 | 整合：`MULTIMODAL-EMBODIED-VLA`，[Ch26](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)；R89必要/PRE、R90唯一实际POST通过，见§4 |
 | [Beyond Task-Agnostic: Task-Aware Grouping for Communication-Efficient Multi-Task MoE Inference](https://arxiv.org/html/2606.01007v1) | 2026-06-02 | task条件共激活软重权与placement/负载取舍，代理不等时延；2+2+2=6 | 深入完成 | 整合：`MODEL-MOE`，[Ch21](../../../../books/part-02-model/21-moe.md)；R92必要/PRE、R94唯一实际POST通过，见§4 |
 | [Detect Before You Leap: Mirage Detection in Vision–Language Models](https://arxiv.org/html/2606.00435v1) | 2026-06-02 | 固定readout跨层相关性sensor与候选答案release分责；2+1+2=5 | 深入完成 | 整合：`MULTIMODAL-REPRESENTATION`，[Ch23](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md)；R95必要/PRE、R96唯一实际POST通过，见§4 |
-| [Decoding in Order-Agnostic Language Models: Chain-Rule Deviation and Uniform Spreading](https://arxiv.org/html/2606.00997v1) | 2026-06-02 | 固定目标跨揭示顺序的条件相容性诊断，自产confidence与可靠性分责；3+1+2=6 | 深入完成 | 整合：`MULTIMODAL-GENERATIVE-PARADIGMS`，[Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)；R97必要/PRE、R99唯一实际POST通过，见§4 |
 | [Lodestar: An Online-Learning LLM Inference Router](https://arxiv.org/html/2606.00946v1) | 2026-06-02 | 路由改变训练人口，决策快照/所选TTFT反馈与近期及多样回放分责；2+2+2=6 | 深入完成 | 整合：`INFER-SCHEDULING`，[Ch56](../../../../books/part-05-inference-system/56-inference-scheduling.md)；R100必要/PRE、R102唯一实际POST通过，见§4 |
 | [Training-Free Image Inversion for One-Step Diffusion Models](https://arxiv.org/html/2606.01380v1) | 2026-06-02 | 冻结生成器的逐图噪声/条件两阶段适配与重复消费成本；2+1+2=5 | 深入完成 | 整合：`MULTIMODAL-GENERATIVE-PARADIGMS`，[Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)；R101必要/PRE、R104唯一实际POST通过，见§4 |
 | [Memory-Efficient LLM Training with Dynamic Sparsity: From Stability to Practical Scaling](https://arxiv.org/html/2606.00888v1) | 2026-06-02 | regrowth后的局部optimizer时钟、warm-up与active-only状态边界；2+2+2=6 | 深入完成 | 已有覆盖：`TRAIN-PRETRAINING`，[Ch28](../../../../books/part-04-training-system/28-pretraining.md)动态稀疏三完整段，R105通过，不造diff |
@@ -598,12 +599,6 @@ R69独立必要/actual Ch33/原单段PRE后，root真实融入FIFO/reuse论证�
 
 [必要证据与actualowner](../_sources/daily-20260603/SUP_MULTI_NEXT_SOURCE_20261024.md)保训练/开发与校准人口、直接反侧和全部执行费。R95必要/五分/原两段PRE通过后root真实融入Ch23样本可靠性之后，[R96唯一实际POST](../_sources/daily-20260603/SUP_NEXT_REVIEW_20261024.md)完整新增/完整两侧/本人注通过；不倒填v5结果，不授临床、普遍正确性或代码复现。
 
-### [Decoding in Order-Agnostic Language Models: Chain-Rule Deviation and Uniform Spreading](https://arxiv.org/html/2606.00997v1)
-
-精确v1 §3–4/6/B的必要证据区分固定target的跨路径条件概率与自由生成自产token confidence；所测mask条件不自动来自同一相容joint。均匀极值有固定乘积等假设，不把低方差变成任务可靠性定律；Table2及IFEval低均值桶反例、弱相关与全部min-Var候选轨迹成本均保留。
-
-[必要证据与实际owner](../_sources/daily-20260603/SUP_MODEL_B6_SOURCE_20261024.md)经R97独核后，root将原单段融入Ch24 Objective/Commit与训练bound测量之间；[R99唯一实际POST](../_sources/daily-20260603/SUP_NEXT_REVIEW_20261024.md)核完整新增、完整邻接及本人注通过。只采用单checkpoint/block内单位置的诊断接口，不认证并行提交、精确分布保持、在线最佳策略或SLO，未核代码/复现。
-
 ### [Lodestar: An Online-Learning LLM Inference Router](https://arxiv.org/html/2606.00946v1)
 
 精确v1 §4–5/B支持按决策快照与所选endpoint的负TTFT训练共享预测器，再以近期FIFO和多样回放持续更新。未选endpoint没有反事实标签，路由又改变后续cache与负载，不能授无偏或长期全局最优；逐特征range guard非完整OOD检测，贪心TTFT可能驱逐未来共享KV。V100禁用prefix功能的混杂、专用A30与数据库/采集/训练/推断费用均保留，未采用未闭tie配方或生产SLO保证。
@@ -887,6 +882,8 @@ exact-v1 §3/4.1–2/T1–3/5.1–2/5.4/6必要与actual Ch49差额见[本项包
 
 ## 5. 缺口与下一步
 
+2026-12-25 发现[作者确版撤回通知](https://arxiv.org/abs/2606.00997v2)；不再列入候选、评分或正面证据。Ch24 撤出该版路径概率／置信方差专属命题。本次只核这一依赖，不把发现日或提交日写成撤回公告日。
+
 **无未处理的普通发现、必要证据或Books写入，R197最终日级独立验收通过。** 已处理144个新增家族：115真实整合与POST、23具体已有覆盖、2仅报告、1四分关闭、3中心争议；原2仅报告保持。末22具名与00567已闭，146既成层不第三Methods/行政PRE。00130原贡献N已更正为潜在参数化/压缩机制，R196确认公开区间跨日，有限日期层终态保留，不再普通续全文/Books。[有限停止原证](../_sources/daily-20260603/SUP_FINITE_STOP_20261025.md)与下列精确保留项不支撑正面证据或无遗漏保证。
 
 - [00130 exact-v1](https://arxiv.org/abs/2606.00130v1)：root具体反例及reader决定性定义确认，层级小cores经非线性/侧向混合生成权重是直接参数化/压缩潜贡献，小模型/AlexNet/VGG不能作范围关闭。旧N撤回，非评分下降或已有覆盖。日期[精确原件](../_sources/daily-20260603/SUP_MODEL_EXTRA_NAV_20261023.json)同DOI/client=`arxiv.content`/state=`findable`/registered=`2026-06-02T03:44:18.000Z`，官方v1=`2026-05-28T19:43:10Z`，与适用EDT公告规则给可能公开区间Jun01 08:00～Jun02 11:44:18 BJT，跨Jun01–02，不能截取Jun02或以PDF封面补日证。R196只核官方LG六月页头/精确第6条（无日组）及一次题名+作者日期搜索，无可用primary receipt；不扩其余5233标题/假想渠道。HTML Aug24/PDF Jun02差异保留，不冒历史逐字；核心定点非完整必要层，不正式计146/评分/续Methods或Books，不用于正面保证。重开限该ID当批官方日公告、真实日组历史记录或作者可靠public release/快照以限定整个区间；若证Jun02只续该项必要/actualowner，若证更早留真实归属日恢复线索，不迁旧候选。
@@ -907,6 +904,8 @@ exact-v1 §3/4.1–2/T1–3/5.1–2/5.4/6必要与actual Ch49差额见[本项包
 窗外事件只作边界/真实归属恢复，不搬入Jun02；本日不新增其他Daily或Weekly，不恢复2025任务。年度其余未验日由各自独立上下文推进。
 
 ## 6. 复核
+
+2026-12-25 定点更正由非更正作者 `dec23_repair` 复核：核对确版撤回通知、当前候选移除、Books 实际变更及相邻有效论证；其余原验收未重跑。
 
 复核者：前批`jun03_org_supp`、`jun03_checkpoint_reader`、`jun03_resume_reader`、`jun03_next_reader`及root有效层分别复用；末22由root/R178–179及非writer `jun03_remaining_review`/R180–190完成必要、actualowner、具体NC/Only及所有真实POST，00567经R191–193完成。R194整日通过已由R195撤回，但其146全表/来源范围/有效链检查继续有效。R196更正00130贡献N并作有限跨日保留，R197已对真潜贡献更正与有限日期终态的实存差额一次读核，恢复日级验收；不复用R194的00130错误N，也不重146 Methods或行政PRE。
 

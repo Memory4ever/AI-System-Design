@@ -54,7 +54,9 @@ GPU busy 适合回答设备是否在执行，却无法区分有用训练、recom
 
 <!-- source-family:SF-2026-ARXIV-2605-20799 -->
 
-MoE路由热图还须先回答“记录了哪次实际选择、哪些rank和哪个phase”。只在router输出处挂hook，在top-k实际位于下游MoE block时可能根本没采到选择；应从执行真正消费的indices记录，而不是在监控器另算一遍路由。归并时先按runtime mesh识别distinct-token slices：一个实现把DP+SP计数求和，却排除持有相同gate输入的EP副本，否则重复计数会伪装成更大的工作量；不能把这一group名称直接照搬到其它布局。Rollout、update与重算是否计入也必须声明，pause/resume接口本身不证明调用方已经接好phase隔离。采样、collective、host transfer和绘图都付费；全rank参与、冷层、重复挂hook与未识别router还须单独验收，空图不等负载均衡。无法确认采样覆盖或population一致时，保留missing状态、定点已知输入检查及原step/token指标，不由归一热图签发训练质量或自动负载调整。<!-- source-family:SF-2026-GITHUB-VEOMNI-PR787 -->
+MoE路由热图还须先回答“记录了哪次实际选择、哪些rank和哪个phase”。只在router输出处挂hook，在top-k实际位于下游MoE block时可能根本没采到选择；应从执行真正消费的indices记录，而不是在监控器另算一遍路由。假设两片输入分别产生了 `(3,1)` 和 `(1,3)` 次专家指派，且每片又各有两份副本看到相同的选择。直接相加得到 `(8,8)`，去重后是 `(4,4)`。归一化的颜色完全一样，推断出的工作量却差一倍。若只有一片多算一次，连冷热排序也会被带偏。
+
+归并时先从实际并行布局辨认哪些切片处理了不同的 token。一个实现把DP+SP计数求和，却排除持有相同gate输入的EP副本，否则重复计数会伪装成更大的工作量；不能把这一group名称直接照搬到其它布局。Rollout、update与重算是否计入也必须声明，pause/resume接口本身不证明调用方已经接好phase隔离。采样、collective、host transfer和绘图都付费；全rank参与、冷层、重复挂hook与未识别router还须单独验收，空图不等负载均衡。无法确认采样覆盖或population一致时，保留missing状态、定点已知输入检查及原step/token指标，不由归一热图签发训练质量或自动负载调整。<!-- source-family:SF-2026-GITHUB-VEOMNI-PR787 -->
 
 在端侧闭源GPU栈中，先不必修改kernel本体：可在native runtime标记embedding、prefill、逐token decode等语义阶段，再为每个kernel保留queue身份和queued、submit、start、end事件，把排队/提交、设备等待与真正执行分开。[受限移动端测量](https://arxiv.org/html/2510.06126v1#S3)采用这两层观测，避免把应用外壳总耗时直接归给模型计算；host单调时钟与device事件仍需分别验证，不能只凭同名timestamp相减就得到跨时钟因果链。总耗时吻合也不批准短sampling等每段同精度；用重复kernel扩大测量窗口得到的是受改写执行人口的差分平均，cache、频率与launch状态未必等于原单次。事件收集、phase标签、存储/回传与独立校准均付费，必须比较profiler on/off及不同governor的完整请求表现；低开销不等零扰动，latency hook也不表示能量测量或自适应控制已实现。时钟、phase边界或开销资格不足时，保留明确unknown、较长region与离线定点校准，不由一个设备的细粒度trace签发全平台SLO。
 <!-- source-family:SF-2025-ARXIV-2510-06126 -->
@@ -171,6 +173,12 @@ mean = sum(x_i) / N
 
 Histogram 记录 bucket/count/sum，可在聚合后估计 quantile；Summary 通常在 client 端计算 quantiles，跨实例不易聚合。具体选择要结合精度、成本和 backend 支持。
 
+把分支调用的直方图合起来，能估计一次调用的延迟分布，但用户发起的一条请求可能要等多次调用。假设一次检索同时查 100 个分片，必须等齐结果，暂不计合并开销。每个分片在同一截止时间前返回的概率都是 99%。若各自独立，请求按时完成就要同时满足 100 个条件，超时概率是 `1 − 0.99¹⁰⁰ ≈ 63.4%`。若每次慢都来自一次让所有分片同步停顿的事件，各支仍各有 1% 的超时率，整条请求的超时率却只有 1%。
+
+[The Tail at Scale](https://research.google/pubs/the-tail-at-scale/) 提出了这种规模放大局部延迟的问题。上面是两种假设，不是对线上相关性的估计。若把 100 个分片换成结果可互换的副本，任一合格结果返回即可，超时就要求全部慢；独立时概率变成 `0.01¹⁰⁰`，同时停顿时仍是 1%。分片各持有不同数据时，不能这样改等待条件而仍声称结果完整。
+
+所以要在请求边界直接统计达标率。想知道哪几支一起慢、调用方实际等了谁，去看[第69章的关键路径](69-trace.md#从总延迟到-critical-path)，不必把每个请求的身份都塞进指标标签。
+
 ## Cardinality 是资源预算
 
 Metric system 为每组 label values 维护 time series。若把 `request_id`、`user_id` 或原始 prompt 放入 labels：
@@ -180,7 +188,7 @@ series_count
 ≈ product(cardinality of each label dimension)
 ```
 
-存储、内存和 query cost 会迅速失控。高基数字段应进入 logs/traces，metrics 只保留可聚合维度，如 tenant class、model revision、status/reason。OpenTelemetry 当前 metrics SDK 还定义 cardinality limit 与 overflow behavior，说明该约束已进入 instrumentation contract。
+存储、内存和 query cost 会迅速失控。只有确需关联且获准的高基数字段才在最小化后进入 logs/traces，metrics 只保留可聚合维度，如 tenant class、model revision、status/reason。OpenTelemetry 当前 metrics SDK 还定义 cardinality limit 与 overflow behavior，说明该约束已进入 instrumentation contract。
 
 ## 隐私约束会改变可观测性的数据平面
 
@@ -285,7 +293,7 @@ Alert 应指向可执行动作。单个瞬时阈值容易抖动；多窗口 burn
 
 但距离变化首先可能来自测试本身：该研究换用 diverse padding 后，原 repetitive-padding 下的收缩没有重现，因而原 drift trajectory 不能归因为 Context 长度导致的真实身份漂移。Context generator、probe、采样和参考分布都属于 sensor identity；换了一种填充方式，就是换了部分测量条件，必须重新比较，而不能直接沿用旧告警阈值。
 
-**Trade-off、failure、共存与回退。** 作者自评、单模型单 agent、单日采集且无 reconstitution control；几何诊断潜力没有被真实纵向 drift 证实。 旧路径在原假设成立时继续保留；新 sensor、router、artifact 或 private runtime 未通过自身 contract 时，回退到现有 deterministic owner、supported path 或人工审批。
+怎样判断该查模型还是查探针？先在相同上下文长度下固定模型、身份设定、问题和采样，只换填充材料；再固定各自的生成方式，分别比较长短输入。若收缩只跟着重复填充走，先停用这条长度告警，保留直接任务表现和失败记录。若问题集或参考分布也已更换，应在共同样本上并行采一段新旧基线；无法配对就从新基线起报，不把曲线接成一次退化。这样的对照要多付采样成本，且只能排查测量混杂。原研究是作者自评、单模型单 agent、单日采集且无 reconstitution control，尚未证明能预警真实的纵向漂移。
 
 <!-- daily-20260621:platform-monitoring:end -->
 
@@ -540,7 +548,7 @@ taxonomy 与 lexical proxy 都构成 selection/measurement boundary；日志去�
 
 ### 长轨迹 Profiling 需要稳定的 Semantic Operation Stack
 
-逐 span trace 能重放单次运行，却难以跨 prompt、工具参数和重试方式聚合“规划、检索、验证、写入”等同类操作。Semantic profiler 可以把低层 events 映射为带版本的 operation stack，再按 operation、资源和失败点聚合；映射器只拥有归类 proposal，原始 trace、effect log 与 correctness evidence 仍是最终事实。<!-- source-family:SF-2026-ARXIV-2609-20301 -->
+逐 span trace 能回看单次运行已记录的路径，单靠它不能重放执行，也难以跨 prompt、工具参数和重试方式聚合“规划、检索、验证、写入”等同类操作。Semantic profiler 可以把低层 events 映射为带版本的 operation stack，再按 operation、资源和失败点聚合；映射器只拥有归类 proposal，原始 trace、effect log 与 correctness evidence 仍是最终事实。<!-- source-family:SF-2026-ARXIV-2609-20301 -->
 
 语义聚合改善跨 run diagnosis，却会因 taxonomy 漂移、嵌套操作和错误归类隐藏细节。作者评测只支持披露 agents、任务和 profiler；coverage 低、分类不确定或高风险 incident 时，应回到原始 spans/logs 和工具 side effects，不以聚合标签替代因果调查。
 

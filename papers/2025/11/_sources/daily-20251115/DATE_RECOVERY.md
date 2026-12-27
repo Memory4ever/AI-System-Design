@@ -32,6 +32,6 @@ raw05/06/11的官方精确日期/ID查询与作者检索没有取得当日list�
 
 ParoQuant Submitted `18:59:24Z`在原发现查询的`18:59:59Z`截止内，先前“超截止”是作者记录错误，已修筛选表。这不改变它由标题查漏选中、提交非公开以及历史公告+DOI组合推定的权限。
 
-精确[ParoQuant v1原HTML](raw-paroquant-v1.html)与[Instella v1原HTML](raw-instella-v1.html)实际取得200；仅为身份/新报告差额与ParoQuant新增准入链作定点必要读取，不代表36份方法/实验已审完。新增四条实际query及返回见[raw15](raw-web-15.json)；搜索中其他AMD硬件/软件/财务和别月条目未纳入本日材料。
+精确[ParoQuant v1原HTML](https://arxiv.org/html/2511.10645v1)与[Instella v1原HTML](https://arxiv.org/html/2511.10628v1)实际取得200；仅为身份/新报告差额与ParoQuant新增准入链作定点必要读取，不代表36份方法/实验已审完。新增四条实际query及返回见[raw15](raw-web-15.json)；搜索中其他AMD硬件/软件/财务和别月条目未纳入本日材料。
 
 原历史CL页L157提供真实`/list/cs.CL/new`，限定Nov14的CDX limit2只尝试一次，[request](raw-daylist-cl-new-cdx.json.request.json)实际read timeout，未获得响应或新日期身份。记录为访问失败，不记空命中，止该路径；不沿show2000放大全月。Instella精确旧原文/新报告差额见[EVENT_DELTA](INSTELLA_EVENT_DELTA.md)，未以旧模型发布关闭新证据。

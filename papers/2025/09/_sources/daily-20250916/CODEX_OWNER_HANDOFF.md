@@ -5,7 +5,7 @@
 ## Source
 
 - 官方[release](https://openai.com/index/introducing-upgrades-to-codex/)，身份是2025-09-15发布正文；页面明确标注的Sep23 API更新排除本次事件。
-- `openai-rss-recovery.xml`原pubDate `Mon, 15 Sep 2025 10:00:00 GMT`，即15日18:00北京时间，落16默认窗。card原00:00 GMT即08:00，独立窗外；不合并datehold。
+- [`openai-rss-recovery.xml`](../daily-20250918/openai-rss.raw)原pubDate `Mon, 15 Sep 2025 10:00:00 GMT`，即15日18:00北京时间，落16默认窗。card原00:00 GMT即08:00，独立窗外；不合并datehold。
 - 新实际读取原文保存在`codex-final-core.json`。curl403原记录不删除；不由失败否定web完整核心读取，也不声称核了CLI实现或复现。
 - Qwen新机械入口单次20秒上限HTTP200，`qwen-config-recovery.raw`原60个带date配置。只筛本窗UTC `[2025-09-15T01:00Z,2025-09-16T01:00Z)`，0命中；相邻原date为Next `2025-09-10T20:00:00.000Z`及TTS `2025-09-21T20:00:00.000Z`。没有将60条变成正文队列，亦不继承别日覆盖。
 

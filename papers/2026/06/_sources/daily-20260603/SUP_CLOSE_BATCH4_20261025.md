@@ -4,7 +4,7 @@
 
 ## 00722 EPIC — 2+2+2=6，Ch24 CFG组一段提案
 
-[v1](https://arxiv.org/html/2606.00722v1) / [原件](SUP_CLOSE_2606.00722v1_20261025.html)。实际读§3–5/T2–4、D1–3、E4环境、F2/T6–7。CFG terminal是lexeme而模型token是第三种alphabet；partialtoken经lexer映为completion-language ENFA，真正门是CFG∩completion非空。Memo key保localprefix/suffix配置、同lexicalmap复用不改变语言；Earley式parser直接在ENFA witness检验，省掉每次determinize/minimize，非所有CFG最坏复杂度改善。Regularcover是CFG超集，便宜预筛可拒绝cover都不相容的subset，**通过cover不提交**，必须exactCFG再验；失败分裂再序列fallback，不是以approximatechecker换语法保证。
+[v1](https://arxiv.org/html/2606.00722v1) / [原件](https://arxiv.org/html/2606.00722v1)。实际读§3–5/T2–4、D1–3、E4环境、F2/T6–7。CFG terminal是lexeme而模型token是第三种alphabet；partialtoken经lexer映为completion-language ENFA，真正门是CFG∩completion非空。Memo key保localprefix/suffix配置、同lexicalmap复用不改变语言；Earley式parser直接在ENFA witness检验，省掉每次determinize/minimize，非所有CFG最坏复杂度改善。Regularcover是CFG超集，便宜预筛可拒绝cover都不相容的subset，**通过cover不提交**，必须exactCFG再验；失败分裂再序列fallback，不是以approximatechecker换语法保证。
 
 D3 RTN flatten忘掉callreturn匹配只增路径，作为superset有效，但soundness相对声明lexer/CFG/长度支持，不认证代码语义。Rejectedbudget耗尽用witness完成，不采原模型分布；约束下快于unconstrained部分因为提前EOS而unconstrained跑满schedule，不是负的checker成本。四7/8B模型、C++/JSON与SMILES仅形式语言人口（不采用化学AI机制）、maxgen256、16–256steps/greedy、计时seeds42–44；RTXA6000/Threadripper3960X，软件版本仅作者配置未独立核验。F2恢复前后合法率与functional分开，有99.4/99.8非全100，syntax高而functional低不可互签；JSON DFAfree单组件可慢、SMILES小grammar收益弱、一些256step配置慢于baseline。总时间/3次runtime不等统计quality多seed或并发SLO，precision/批并发未齐不补。全grammar/lexer编译、memo、regularcover、exactverify/fallback和功能测试计费，未核代码/复现。
 
@@ -14,7 +14,7 @@ actual完整读Ch24“Diffusion Constrained Decoding必须验证仍可完成”�
 
 ## 01774 FLARE — 2+2+2=6，Ch24兼容转换一段提案
 
-[v1](https://arxiv.org/html/2606.01774v1) / [原件](SUP_CLOSE_2606.01774v1_20261025.html)。实际读§3/式4–8、§4、§5.1/T1–2、§5.2–3/图注与§6限制、D1配置；未核全部A kernel推导/代码或复现，故不授完整kernel正确性。Cleanstream保持AR，两个互补randommask覆盖每个response token各一份diffusion监督，与一份AR单位加权；clean不读noise、noise只读precedingclean及本块bidirectional，packed文档另隔离。Hybrid recurrent不是贴mask即可：noiseblock从相应cleanboundary state起步，本块末state供其各位置读且不流向别块；不同于普通causal线性attention无条件复用。
+[v1](https://arxiv.org/html/2606.01774v1) / [原件](https://arxiv.org/html/2606.01774v1)。实际读§3/式4–8、§4、§5.1/T1–2、§5.2–3/图注与§6限制、D1配置；未核全部A kernel推导/代码或复现，故不授完整kernel正确性。Cleanstream保持AR，两个互补randommask覆盖每个response token各一份diffusion监督，与一份AR单位加权；clean不读noise、noise只读precedingclean及本块bidirectional，packed文档另隔离。Hybrid recurrent不是贴mask即可：noiseblock从相应cleanboundary state起步，本块末state供其各位置读且不流向别块；不同于普通causal线性attention无条件复用。
 
 同checkpoint两种commit：DiffusionTrust暂时denoise不写live recurrentstate、finalblock需causalreplay；ARTrust只commit接受prefix，不只是裁KV还要rewind recurrentstate。式8 residual只对持有与真正采样draft相同q有效；低费approxq/argmax路径不借reference exactness。本文不把训练前seed分布与转换后cleanstream相同。
 
@@ -26,7 +26,7 @@ actual完整读Ch24 ARweights→masked兼容桥/同corruptionteacher、MARS/PA-B
 
 ## 02544 SimSD — 2+2+2=6，实际同family具体NC
 
-[v1](https://arxiv.org/html/2606.02544v1) / [原件](SUP_CLOSE_2606.02544v1_20261025.html)。实际读§3–4/式1–5/T1–4与distribution分析。Paireddata/mask位置共享temporal label与RoPE坐标，draft提出token及顺序，target一次forward读更早draft、不直接看自己/未来data；但深层间接影响使之只是sequentialdenoise近似，§4.3明确非losslessreplay。式2ratio后拒绝说直接sampletarget，未明确经典[p−q]+residual，§3.2“preserve inducedtarget”的全保证不由此成立；不替作者补残差recipe。高top1agreement/.94或.975不证明joint分布，crossmodelKL还混合drafttarget差。
+[v1](https://arxiv.org/html/2606.02544v1) / [原件](https://arxiv.org/html/2606.02544v1)。实际读§3–4/式1–5/T1–4与distribution分析。Paireddata/mask位置共享temporal label与RoPE坐标，draft提出token及顺序，target一次forward读更早draft、不直接看自己/未来data；但深层间接影响使之只是sequentialdenoise近似，§4.3明确非losslessreplay。式2ratio后拒绝说直接sampletarget，未明确经典[p−q]+residual，§3.2“preserve inducedtarget”的全保证不由此成立；不替作者补残差recipe。高top1agreement/.94或.975不证明joint分布，crossmodelKL还混合drafttarget差。
 
 SDAR1.7Bdraft/8Btarget、B4/8、max512、T1/p1、batch1/FP32/KV，2RTXPRO6000Blackwell分GPU；VanillaTP2与CGon/off、modelparallel之间架构不同。7.46×对无CGVanilla，matchedCG均值71.6/51.8约1.38，decodeTPS排prefill/200例不等全请求；GSM/MBPP质量微退不能以四任务mean升洗去，gamma也非越大越快。双模型/复制layout、state/verify、KV/graphs和质量回归全付费，无生产SLO/复现。
 
@@ -34,7 +34,7 @@ actual完整读Ch48“Diffusion Draft需要重新建立可验证前缀”及0254
 
 ## 02241 BlockGen — 3+1+2=6，Ch24训练block可行集与额外AR评分提案
 
-[v1](https://arxiv.org/html/2606.02241v1) / [原件](SUP_CLOSE_2606.02241v1_20261025.html)。实际读§3/式10–12/§4/T1、B1–5设置。同denoiser条件于blocksize，密度是各blockfactorization的**mixture**，训练随机/stratified选block优化较松meanELBO，评价logsumexp需全M组ELBO；lowerbound不是exactlikelihood，固定block采样也不是免费采整个mixturedensity。Causalcleanprefix可共享KV，timestepembedding置零而非声称所有noiselevel有精确等价。
+[v1](https://arxiv.org/html/2606.02241v1) / [原件](https://arxiv.org/html/2606.02241v1)。实际读§3/式10–12/§4/T1、B1–5设置。同denoiser条件于blocksize，密度是各blockfactorization的**mixture**，训练随机/stratified选block优化较松meanELBO，评价logsumexp需全M组ELBO；lowerbound不是exactlikelihood，固定block采样也不是免费采整个mixturedensity。Causalcleanprefix可共享KV，timestepembedding置零而非声称所有noiselevel有精确等价。
 
 ARPC从diffusionproposal另作同checkpointL'=1前向，以proposal token的ARloglikelihood选低分位置再noise；无需独立verifier不等不付额外forward，也不拥有correctness或exacttarget分布。170M/12layer/768/12heads，TinyGSM250ksteps→GSM8K执行代码再exactmatch；OWT1M/context1024/GPT2，LM1B用BERTtokenizer不跨数据合PPL；Adam3e-4/batch512/mixedprecision，3e-4/EMA/dropout与extraMkernel编译均为配置。所读设置未明确GPU/全wallclock不补。T/GE/warmup与gamma扫选bestfrontier，不是equalallsearchbudget纯sampler因果，EIPCsingleblock与ARPCmixedtraining也不同；ARgreedy仍最好、matchedtotalNFE整段diffusionGenPPL可胜blockARPC。
 

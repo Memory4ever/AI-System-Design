@@ -8,7 +8,7 @@
 
 ## 必要证据与采用边界
 
-原件：[精确v1 HTML](https://arxiv.org/html/2510.08666v1)、[本日保存](SUP_DINFER_v1_20261013.raw)，curl200/exit0/size_download184919，`--compressed`保存正文不与传输计数作同长度保证。作者实际读取S2/Algo1、S3、S4.1–4.2/Table1–2及AppA.1/B.1/B.2/D/Table3–6必要域；root已实际读取S2/Algo1、S3–4/T1–2、AppA–D/T3–6并提供独立反侧，未用headline代证。
+原件：[精确v1 HTML](https://arxiv.org/html/2510.08666v1)、[本日保存](https://arxiv.org/html/2510.08666v1)，curl200/exit0/size_download184919，`--compressed`保存正文不与传输计数作同长度保证。作者实际读取S2/Algo1、S3、S4.1–4.2/Table1–2及AppA.1/B.1/B.2/D/Table3–6必要域；root已实际读取S2/Algo1、S3–4/T1–2、AppA–D/T3–6并提供独立反侧，未用headline代证。
 
 1. 迭代manager、decoder与cache资格分开。Algo1中ShouldUpdate/Update、forward和decode-commit不是同一步；vicinity在mask及邻近位置重算KV，block完成再全refresh。双向依赖下已填token的representation仍受新条件影响，中间缓存仍近似，block末刷新不倒证此前采样exact。
 2. Credit AppB.2 Eq1对各位置/类别保留衰减credit，当轮argmax另加当前概率的gamma次方；Eq2将`alpha log(1+C)`加到logits，再softmax得到新分布。阈值/top-k等外层规则可不换，但p→tilde-p已经改变概率输入，非原模型target distribution保持。beta抑制旧信号不保证阻止持续同错，current-block限制也不签正确性。

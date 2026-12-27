@@ -14,7 +14,7 @@ DataCite 查询入口、窗口与七主题明文见 `fetch_window.py`；请求�
 
 有效性正控：`dc_control_registered.raw` Nov2 UTC合法registered查询 meta total=1492、totalPages15，实取第1页100条用于字段正控，未冒充完成窗外1492筛选；`dc_control_title_plural.raw` `titles.title:"language model"` meta total=7579、totalPages76，实取第1页100条；错误 `title:` 返回0，仅留作错误字段负例，不支撑任何零断言。原件保留具体 DOI/client/state/date。空查询不能独自证明公告零，结论与实际官方日组、下列精确具名实例结合，仍不外推到所有互联网正文渠道。
 
-公告规则原件 `arxiv_rules.raw` 实读核心 Availability/ID assignments/Announcement Schedule/2026 Holidays：新稿、replacement、withdrawal与crosslist均走公告流程；ID在公告才分配，提交不等于公开。Sunday Nov1 20:00 America/New_York 已转标准时，对应 Nov2 09:00 BJT；这只是日程界，实际公开仍由列表与精确记录确认。不以周末直接关闭本窗。
+公告规则原件 [`arxiv_rules.raw`](../daily-20261108/arxiv-rule.raw) 实读核心 Availability/ID assignments/Announcement Schedule/2026 Holidays：新稿、replacement、withdrawal与crosslist均走公告流程；ID在公告才分配，提交不等于公开。Sunday Nov1 20:00 America/New_York 已转标准时，对应 Nov2 09:00 BJT；这只是日程界，实际公开仍由列表与精确记录确认。不以周末直接关闭本窗。
 
 ## 范围与贡献筛选（首批，立即具体判断）
 
@@ -54,7 +54,7 @@ K：本窗尚无确认通过贡献与落窗的家族。上述6潜力线索不是
 
 ### 机构收尾补记
 
-1. Qwen 已由本日官网脚本 `qwen_7242_js.raw` 明文验证 `/api/v2/article/retrieval` 及 `research.research-list` 的 `/api/page_config?code=`。合法英文/中文retrieval分别真实200，各40条，无pagination字段；全列表逐一解析extra.date，不依赖数组顺序。日期为带+08:00字段，max均2026-09-20T20:00:00+08:00；Nov1无匹配。Research配置真实200为60条静态数组，逐一核date带Z并转BJT，max2025-12-23，作为旧Research目录切片而非2026完整目录。失效v1地址与code=research的500均由本日合法入口恢复，不列终态访问缺口。无本窗文章，不扩窗外正文。
+1. Qwen 已由本日官网脚本 [`qwen_7242_js.raw`](../daily-20261101/qwen-7242.js) 明文验证 `/api/v2/article/retrieval` 及 `research.research-list` 的 `/api/page_config?code=`。合法英文/中文retrieval分别真实200，各40条，无pagination字段；全列表逐一解析extra.date，不依赖数组顺序。日期为带+08:00字段，max均2026-09-20T20:00:00+08:00；Nov1无匹配。Research配置真实200为60条静态数组，逐一核date带Z并转BJT，max2025-12-23，作为旧Research目录切片而非2026完整目录。失效v1地址与code=research的500均由本日合法入口恢复，不列终态访问缺口。无本窗文章，不扩窗外正文。
 2. GDM原文关月边界：Genie4 `datePublished=2026-10-27T16:13:00+00:00`，按BJT为Oct28，不按表面Oct27外推，为潜在模型机制但J窗前；PlanAssist已读核心全文，实际是验证材料→检索规划/遗产约束→生成引用报告→规划官最终批准的既有工具工作流，新增12地方政府beta扩围与局部使用指标，未披露改变通用Agent执行/可靠性选择的新机制或对照证据，N具体贡献不足；日期字段 `2026-10-31T09:00:00+00:00`为Oct31 BJT，亦非Nov1。Cheminformatics核心说明为既有Gemini/RDKit/ChEMBL/PubChem工具用于药物工作流，没有需要本次保留的模型/系统新机制，且AI for Science暂缓，明确N范围外，不因Agent词重引入；其 `2026-11-03T15:00:00+00:00`为Nov3 BJT，不补造月内日期。轻量查看当前页，无可见影响结论的revision/withdrawal信号。
 3. MiMo先前无日期Blog线索已用具名最新原文Sep27和ModelRelease Sep22关本窗；首页Paper8项首Jun29；无需为窗前机制展开全部附件。Model Deprecation顶部明确Oct21 10:00 UTC+8退役旧V2.5两ID，是窗前版本事实而非本日发布，不评分。
 4. Moonshot旧Platform Blog不足覆盖2026，但本日从Kimi-K3官方README发现 `https://www.kimi.com/blog/kimi-k3`，回到同origin的 `https://www.kimi.com/blog` 当前研究目录真实200（`kimi_newblog.raw`）：20个唯一研究标题、最新K3.1Pro Oct24，下一Jul16，之后至2024Jun26；已读全当前列表，停止于页底无分页。原43repo updated无公开日含义，org events p1=100仅覆盖Nov2 15:59:08Z～Nov4 15:05:43Z，未触本窗，明确不算本日事件零证明，也不继续全仓PR审阅。K3/Linear/AttnRes README只作为导航与确切旧身份，不冒充本文机制已审。

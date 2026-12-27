@@ -6,7 +6,7 @@
 
 ## 精确原件与读取停止
 
-https://arxiv.org/html/2606.04302v1 GET200/495864bytes，原件`SUP_2606.04302v1_20261025.html`，SHA256 `797dfa88264ffc52bbee31ae14c228a3df5f19e67e1f91da711f5a33adc9549f`。实际首次必要读§1–4全文/Eq1–7/Fact3.2、T1–2、A相关机制比较、B baseline实现、C.4/T6–7、C.5–6/T8–9、C.8–9/T11–12。C.1–3/C.7仅必要上下文和定义，不称全表图像/全附录已审；未核代码、未运行或复现。不读上游/全历史。
+https://arxiv.org/html/2606.04302v1 GET200/495864bytes，原件[`SUP_2606.04302v1_20261025.html`](https://arxiv.org/html/2606.04302v1)，SHA256 `797dfa88264ffc52bbee31ae14c228a3df5f19e67e1f91da711f5a33adc9549f`。实际首次必要读§1–4全文/Eq1–7/Fact3.2、T1–2、A相关机制比较、B baseline实现、C.4/T6–7、C.5–6/T8–9、C.8–9/T11–12。C.1–3/C.7仅必要上下文和定义，不称全表图像/全附录已审；未核代码、未运行或复现。不读上游/全历史。
 
 精确family检索Books无04302/LazyAttention条目，不等无同机制；本日原件中只有初筛AB/date与本Source，未发现可直接复用的同事件必要/owner有效链。随后实际比较现文（下节），不以marker有无代I/NC。原有cache研究有效层不重做。
 

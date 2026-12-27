@@ -8,7 +8,7 @@ MiniMax单源窄补：本日重新执行`https://www.minimaxi.com/blog`单次20�
 
 ## 官方RSS：事件分离
 
-`https://openai.com/news/rss.xml` curl单次20秒上限，HTTP200；原XML为`openai-rss-recovery.xml`，解析1247个item，只按本窗UTC `[2025-09-15T01:00Z,2025-09-16T01:00Z)`筛选，不把全年库存作为审阅队列。
+`https://openai.com/news/rss.xml` curl单次20秒上限，HTTP200；原XML为[`openai-rss-recovery.xml`](../daily-20250918/openai-rss.raw)，解析1247个item，只按本窗UTC `[2025-09-15T01:00Z,2025-09-16T01:00Z)`筛选，不把全年库存作为审阅队列。
 
 | 事件 | RSS原pubDate | 北京时间与处置 |
 | --- | --- | --- |

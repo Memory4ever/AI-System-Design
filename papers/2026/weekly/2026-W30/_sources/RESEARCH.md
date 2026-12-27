@@ -12,7 +12,7 @@
 | AutoIndex `18603` / SLAI T-Rex `20145` | [07-23 已验日报](../../../07/23/README.md#3-候选与判断)，相关性、Ascend/hardware 及作者配置边界，不把旧建议重充整合。 |
 | Rubric-Oriented `19747` / DocOps `19865` / RECAP `20379` / Sample-Efficient `21051` | [07-24 已验日报](../../../07/24/README.md#3-候选与判断)：前 3 exact v1；后一项是 07-23 Seed 官稿已记录事件，后续 arXiv 最早公开资格隔离于 [07-25](../../../07/25/README.md#5-缺口与下一步)。多个正文/索引不叠成两个首次事件或移日。 |
 | Evolving User Intent `20734` / ICAE-Bench `21217` / AREX `21461` / OpenForgeRL `21557` | [07-25 已验日报](../../../07/25/README.md#3-候选与判断)；OpenForgeRL 也有 [07-24 原行](../../../07/24/README.md#3-候选与判断)，两行同 v1、同北京时间公开日，本周只按一家族使用既有处理。 |
-| LLM-as-a-Coach `18110` / FlashRT `18171` | 保留旧 `Full Source Review` 的精确 v1 与原分数；[18110 原件](../../../07/_sources/datacite-arxiv-recovery-20260701-26/arxiv-html/2607.18110v1.html)、[18171 原件](../../../07/_sources/datacite-arxiv-recovery-20260701-26/arxiv-html/2607.18171v1.html)未改。只核精确身份和公开日期组合，见下文；七日成稿候选里未定位，保旧报告已完成的方法和采用边界，不重打开原 Methods 或改写原决定。 |
+| LLM-as-a-Coach `18110` / FlashRT `18171` | 保留旧 `Full Source Review` 的精确 v1 与原分数；[18110 原件](https://arxiv.org/html/2607.18110v1)、[18171 原件](https://arxiv.org/html/2607.18171v1)未改。只核精确身份和公开日期组合，见下文；七日成稿候选里未定位，保旧报告已完成的方法和采用边界，不重打开原 Methods 或改写原决定。 |
 | Dynamo v1.3.0 / SGLang v0.5.16 / Nunchaku Lite | 前两项按 V3 窗口补已具名证据，不重评分，见周报 §4；后者维持旧“仅版本/工程”处置，详见下方。旧符号名称、旧件日期完整保留 blob。 |
 | `SF-2026-WORLD-MODEL-CHANNEL-IDENTITY` (`2608.20401`) | 旧挂 07-23，exact v1 由[07-25 独核](../../../07/_sources/daily-20260725/REVIEW_20261114.md)认定约束跨日、不能截日，[08-25 日报](../../../08/25/README.md#3-候选与判断)已处理可确定的 08-24 事件和 Ch25。只保更早公开日资格，不重复认领 Books。 |
 

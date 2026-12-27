@@ -1,0 +1,21 @@
+# 2023-06-14 Daily 日级独立复核
+
+复核者：Dalton（非作者）。**通过；保留项按下列范围隔离，不视为覆盖通过或机构零发布。** 日期范围仅北京 2023-06-13，UTC `[2023-06-12T16:00:00Z, 2023-06-13T16:00:00Z)`。核对主稿 §2 与注册表 14 个 ID 逐一对应。候选和 Books 重用 [首批](FIRST_BATCH_REVIEW.md)与[后续实审](NEXT_BATCH_REVIEW.md)：3+19 个家族，LongMem Ch22、IFactor Ch25 两个实际 POST 均已通过；本轮不重审其证据或正文。
+
+## 四类主题、公告与排除
+
+独立重解析[保存的 00:59:33Z 原件](ARXIV_CS_NEW_20230613005933.html.gz)，实取[15:50:05Z 回放](https://web.archive.org/web/20230613155005id_/https://arxiv.org/list/cs/new)，三组均 Tue 13 Jun 23，逐项 ID 顺序一致：New 543 / Cross 79 / Replace 400，1,022 个不同 ID；有序 ID 哈希前缀 `cf6494a78be82375 / fcffcdc67dacc73b / 608ac21dce9a8d21`。独立精确 UTC 档案查询 86 条且未到 100 上限；[作者 CDX](DISCOVERY.md#arxiv-实际停点)的 87 条是整个 UTC 06-13 的另外口径，两者不拼，不作精确切榜时刻。精确 cs.LG 复取得空；其他若干专类重取遇 429，不冒充有效空。覆盖依据是已读同期 CS 榜的主题、首/副类、有界查漏和实际版本历史，不靠专类空查询或 Catchup。
+
+架构/训练、运行/推理、多模态、检索/Agent 均有具名处置及版本停止点。复用独立样本：新稿 #53/#96/#387，Cross #554/#603，Replace #693/#703/#959/#972/#1001；分别限明确的贡献不足、范围边界和普通确版差额，不将 Cross 题录作主类的首次公开凭证。其余宽榜题录不变成待审量；范围外仅保必要题录。未发现需要以新候选、实质修订或额外按需来源重开此主题切片的具名证据。
+
+## 按来源核定的关闭与保留
+
+- **OpenAI**：[官方 RSS](https://openai.com/news/rss.xml)复算 1,481 条，目标北京时间日只命中 Function calling 的 `Tue, 13 Jun 2023 07:00:00 GMT`，恰为 PDT 日期起点，不当实际公开时刻。对旧发布键作目标 UTC 窗精确 HTTP 200 查询为空；实际[旧页同日回放](https://web.archive.org/web/20230613171039id_/https://openai.com/blog/function-calling-and-other-api-updates)是 17:10:39Z、已在窗外。[具名官号帖](https://x.com/OpenAI/status/1668668732347129856) ID 秒数独立复算 17:16:42.814Z，与作者存证相合，不能倒推服务可用。只保留「当窗未证实这个技术事件」，不是确定窗内绝无公开；取得 16:00Z 前可定时的作者发布或可用原件才重开。
+- **Anthropic**：[06-13 官方 News](https://www.anthropic.com/news/charting-a-path-to-ai-accountability)实读是 NTIA 政策回应，无新训练、系统实现或实证；Research、News 两精确历史键均得有效空；要同期具日研究目录或具名技术原件，不以此 News 样本代 Research 全集。
+- **Google / DeepMind**：[June Blog](https://research.google/blog/2023/06/)与[06-13 原文](https://research.google/blog/enabling-delightful-user-experiences-via-predictive-models-of-human-attention/)只采专用注意/显著性界面用途排除；DeepMind [06-12](https://deepmind.google/blog/muzero-alphazero-and-alphadev-optimizing-computer-systems/) / [06-14](https://deepmind.google/blog/google-cloud-driving-digital-transformation/)的官方日期字段实际夹窗。Google Pubs 与 DeepMind Publications 精确键有效空，DeepMind Blog 所查键也未有回放；邻接不是日刊表，取得具日索引、作者确版或真实更新目录再查。
+- **Meta / FAIR**：独立取得 [08:50:26Z Research 网关](https://web.archive.org/web/20230613085026id_/https://ai.facebook.com/research/)，可见但没按日出版序；Publications 确键顺序补取有效空。I-JEPA 14:52:31Z 作者发布已在[首批](FIRST_BATCH_REVIEW.md)定日，不再重读；组织新闻不等 FAIR 论文，仍需可定日的同期出版档或具名实质发布才重开，不撤销已证工件。
+- **Qwen / DeepSeek / Moonshot**：Qwen [当期 Alibaba Cloud 具名记录](https://www.alibabacloud.com/en/press-room/agmo-chooses-alibaba-cloud-as-a-trusted-provider?_p_lc=1)确为客户上云，非模型技术事件；作者仓 Qwen-7B 标 08-03，不能替代六月全目录。DeepSeek [现官网 Research/News](https://www.deepseek.com/en/news/)不回填目标早日，[Coder 作者仓](https://api.github.com/repos/deepseek-ai/DeepSeek-Coder) 2023-10-20 建立，论文确版提交在 2024-01；不是 06-13 机构不存在的证据。Moonshot [旧地址所指平台文档](https://platform.moonshot.cn/docs/intro)只支持现代入口，[Kimi-K2 仓元数据](https://api.github.com/repos/MoonshotAI/Kimi-K2)建于 2025-07-03，不能补目标今日级历史。分别等同期具日目录或作者制品；独核中部分旧档键 429 未视为空或不适用。
+- **Z.ai / Seed**：实查 ChatGLM-6B `main` 限日邻接，`0be8a3a`/`27b04bc` 的提交为 06-14 07:03:09Z/07:04:38Z，作者仓 News 也是 06-14，[WebGLM v1](https://arxiv.org/abs/2306.07906v1)提交 06-13 16:57:53Z，均非本窗，提交也不等公开。Seed [2023 论文 API](https://seed.bytedance.com/api/get_article_list_v2?article_type=1&publish_year=2023&count=10&page_token=0&order_desc=true)用 `x-tt-locale: US` 实得 10+1 并到尾，英文 Blog 与所查 CN 论文为空；唯一窗内日期卡是 ID 15、`1686585600000`，只留范围外题录，不读技术。当前回填不签同期中文/Blog 完整性；两源只在取得具日官方研究/制品后定点重开。
+- **ERNIE / MiMo / MiniMax / 腾讯**：ERNIE `develop` API 同窗 0；[千帆变更表](https://ai.baidu.com/ai-doc/WENXINWORKSHOP/Dlfmc9dxj)实为 2023 年 6 月栏目，日期格只有“6月”，不认领 06-13；若有具日发布或同期记录再开。MiMo [仓元数据](https://api.github.com/repos/XiaomiMiMo/MiMo)及[发行人披露](https://www1.hkexnews.hk/listedco/listconews/sehk/2025/0527/2025052700616.pdf#page=3)分别指 2025-04-26 和 2025-04 模型线，仅对该清单项不适用。MiniMax [News](https://www.minimax.io/news)及当前仓不提供 06-13 逐日技术来源；[发行人文件](https://www1.hkexnews.hk/listedco/listconews/sehk/2026/0109/sehk25122100270.pdf)的 Talkie App 为 June 2023 月粒度，不是同日技术发布，须具日原件。腾讯仍按用户授权暂停，未访问、未改用备用入口，只有解除暂停再定点恢复。
+
+现有可执行的查询、比对和局部恢复已处理到可签范围；重取限流的键没有拿来证明零命中，已由实际可读原件、主题停点或明确的外部缺口隔离。只签此日，未修改 Books、State、其他日期或调度。

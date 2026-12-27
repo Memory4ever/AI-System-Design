@@ -10,14 +10,14 @@
 - ANTHROPIC：SUP_ANTHROPIC.raw Publications嵌入目录实际可读Feb25→Mar05相邻，没有Mar03行；仅当前可见历史段。
 - GOOGLE：官方web实际Blog首页July→October2026，page3原入口curl35失败；Google pubs首页1–15/11600及2026年396只有year，不授day。日主题补检 `site:deepmind.google "March 3, 2026"` / `site:research.google "March 3" "2026" language model`无有效新标题，搜索阴性不授目录全覆盖。Gemini必要原文已在SUP_GEMINI.raw及SUP_GEMINI_CARD_WEB.json保存，公开日March3确定。
 - META：Research官方web0行，curl35，日级 `site:ai.meta.com "March 3" "2026"` 无可用原始新信号；本窗历史Research必要段缺失隔离。
-- QWEN：SUP_QWEN.raw旧Blog重定向qwen.ai，旧目录停2025-09-23；`site:qwen.ai "2026-03-03"`有限补检无有效新标题，不授新Blog历史全覆盖。QwenCode v0.11.1/PR2021是原16内同事件，复用有效Source/POST。
-- DEEPSEEK：SUP_DEEPSEEK.raw首页Research导航非历史目录；SUP_DEEPSEEK_UPDATES.raw ChangeLog完整当前页，2025-12-01→2026-04-24邻接无March3；Research/隐藏News历史段缺失仍隔离。
+- QWEN：[SUP_QWEN.raw](../../../../2025/07/_sources/daily-20250711/qwen.raw)旧Blog重定向qwen.ai，旧目录停2025-09-23；`site:qwen.ai "2026-03-03"`有限补检无有效新标题，不授新Blog历史全覆盖。QwenCode v0.11.1/PR2021是原16内同事件，复用有效Source/POST。
+- DEEPSEEK：SUP_DEEPSEEK.raw首页Research导航非历史目录；[SUP_DEEPSEEK_UPDATES.raw](../../../../2025/07/_sources/daily-20250721/deepseek.raw) ChangeLog完整当前页，2025-12-01→2026-04-24邻接无March3；Research/隐藏News历史段缺失仍隔离。
 - MOONSHOT：SUP_KIMI.raw实际Research19项，Apr20→Feb09跨日，读到2024-06-26底部，无可见未完分页。不证明删除历史。
 - HUNYUAN：SUP_HUNYUAN.raw是空壳，按已知官方页面调用实际POST publicList pageNum1/pageSize20/renderType0。SUP_HUNYUAN_ZH.raw带accept-language zh为11/11；SUP_HUNYUAN_ALL.raw默认英文为9/9。实际displayDate Feb13→Apr23邻接均无March3；display与后台published不是相同首发语义。中文目录不是由英文9推定。
-- ZAI：SUP_ZAI.raw Research当前可见15条到Dec09，Feb21→Mar15跨日，查看更多未再扩大；当前段已查，不称被删除历史完整。
-- SEED：SUP_SEED.raw首20/242、page1of13止May14；SUP_SEED_P3.raw page=3仍返回同首20，不授真实第3页已读；SUP_SEED_BLOG.raw为空壳。`site:seed.bytedance.com "2026" "March 3"`有限补检无有效新标题，缺March3历史论文/Blog段。
+- ZAI：[SUP_ZAI.raw](../../../../2025/07/_sources/daily-20250701/zai.raw) Research当前可见15条到Dec09，Feb21→Mar15跨日，查看更多未再扩大；当前段已查，不称被删除历史完整。
+- SEED：[SUP_SEED.raw](../../../../2025/07/_sources/daily-20250711/seed.raw)首20/242、page1of13止May14；[SUP_SEED_P3.raw](../daily-20260302/SUP_SEED_P3.raw) page=3仍返回同首20，不授真实第3页已读；SUP_SEED_BLOG.raw为空壳。`site:seed.bytedance.com "2026" "March 3"`有限补检无有效新标题，缺March3历史论文/Blog段。
 - ERNIE：SUP_ERNIE.raw Blog当前10条、page1of2，Apr15→Feb06相邻，March3未见；下一页为更早2025历史段，不扩扫。
-- MIMO：SUP_MIMO.raw Paper8项Mar13→Feb03相邻；Blog15条无日期/More停止，未能授March3历史Blog完整。
+- MIMO：[SUP_MIMO.raw](../../../../2025/07/_sources/daily-20250701/mimo.raw) Paper8项Mar13→Feb03相邻；Blog15条无日期/More停止，未能授March3历史Blog完整。
 - MINIMAX：SUP_MINIMAX_EN/CN.raw两完整当前目录，Mar18→Feb14跨日、读到2025-10-27；没有March3可见条目，不扩AgentTech全站。
 - ARXIV：SUP_API_MODEL/SYSTEM/AGENT/MULTI.raw是有限发现而不是日期权限。SubmittedDate[202603020000 TO 202603032359]只用来发现，四主题分别是模型/Transformer/MoE/RL；GPU/inference/kernel/parallel；Agent/memory/retrieval/tool；multimodal/world-model/VLA/diffusion，在相应分类组合限定。start0/max100/ascending：total232/73/242/164，各返回100/73/100/100，均在首批止；没有将超出首批的条目称为已读，也不追所有宽分类库存。相关标题补检为SUP_DATE_LIST_CL/DC.raw各首100，CL至01875，DC至11571，只看相关标题，不把所有月份项变成题摘队列。CL2138/DC346库存不能证明March3公开日。2603式月列表show2000两次超时后一次恢复2026-03/show100成功，只有月级没有日级公告；不重复advanced表单、不用catchup。
 
@@ -43,7 +43,7 @@
 | 2603.02057 | GPU-LLM受控注故障中metric/trace/multisource RCA不迁移；不授所有部署失效 | SUP_API_SYSTEM.raw |
 | 2603.01915 | dtANS压缩/并行解码与SpMVM联合节省带宽；只保算法潜力，不授SuiteSparse到LLM收益 | SUP_ABS_01915.raw |
 | 2603.02298 | hierarchical tensor/thread layout algebra的静态推导/验证；不把生产库声望计贡献 | SUP_ABS_02298.raw |
-| 2603.01940 | groundtruth ID fuzzification保唯一映射、按outcome接受等价tool paths；§4.2–4.4决定准入core已读，未读全文绕过日期 | SUP_API_AGENT.raw；SUP_CORE_COVE.raw |
+| 2603.01940 | groundtruth ID fuzzification保唯一映射、按outcome接受等价tool paths；§4.2–4.4决定准入core已读，未读全文绕过日期 | SUP_API_AGENT.raw；[SUP_CORE_COVE.raw](https://arxiv.org/html/2603.01940v1) |
 | 2603.01469 | mean-flow one-step action generation改变采样约束；不采速度倍率 | SUP_API_MULTI.raw |
 | 2603.01490 | attention/action RoI联合修正visual input的training-free分支；额外调用与错误反馈待核 | SUP_API_MULTI.raw |
 | 2603.01331 | frozen dLLM跨denoise memory slots+Mixer/Updater/Injector；不授全部再计算消除 | SUP_ABS_01331.raw |
@@ -59,11 +59,11 @@
 | 2603.01399 | verify阶段quantization改变speculation带宽/接受率；精确分布与质量合同待核 | SUP_ABS_01399.raw |
 | 2603.01426 | KV retention/accessibility/utilization分开与compression cliff反侧；不采90%普遍阈值 | SUP_ABS_01426.raw |
 | 2603.01423 | single/multiturn配对测全局约束/tool intents/entity revision退化；不授独立模型因果 | SUP_ABS_01423.raw |
-| 2603.00364 | DACQ CDF/logistic非uniform companding降低weight误差却损PPL/任务的outlier反侧；不采错误MTP摘要 | SUP_ID_HTML_00364.raw首Abstract |
+| 2603.00364 | DACQ CDF/logistic非uniform companding降低weight误差却损PPL/任务的outlier反侧；不采错误MTP摘要 | [SUP_ID_HTML_00364.raw](https://arxiv.org/html/2603.00364v1)首Abstract |
 
-三项贡献前关闭不评分：02145 Linux kernel ML库只是通用configuration的kernel/user proxy PoC，没有模型训练或LLM Serving的新条件；01629 TeraPool是通用共享L1物理cluster/kernelbenchmark，无LLM直接条件，不能借memory类比建立贡献；02019 Power在SUP_CORE_POWER.raw §III–V/VIII实读后，dual scoring/reducer投影到定义的entropy/concentration/diversity feasible sets，§IV-H明确是成熟projection。7个synthetic financial agents/hash subset/feature reward/perfect evaluator，boundedness来自设定constraint，未新增本项目路由/可靠性选择条件。不是因小规模/局部/理论而EX。三项日期未核实，也未见当前官方事件撤回/纠错信号；明确负贡献先停止。
+三项贡献前关闭不评分：02145 Linux kernel ML库只是通用configuration的kernel/user proxy PoC，没有模型训练或LLM Serving的新条件；01629 TeraPool是通用共享L1物理cluster/kernelbenchmark，无LLM直接条件，不能借memory类比建立贡献；02019 Power在[SUP_CORE_POWER.raw](https://arxiv.org/html/2603.02019v1) §III–V/VIII实读后，dual scoring/reducer投影到定义的entropy/concentration/diversity feasible sets，§IV-H明确是成熟projection。7个synthetic financial agents/hash subset/feature reward/perfect evaluator，boundedness来自设定constraint，未新增本项目路由/可靠性选择条件。不是因小规模/局部/理论而EX。三项日期未核实，也未见当前官方事件撤回/纠错信号；明确负贡献先停止。
 
-00364污染已一次身份恢复，不继续隔离身份：官方monthly title/live abs与单ID Atom是Distribution-Aware Companding Quantization，abs/API的实际Abstract却为multi-token prediction。SUP_ID_00364.raw重新单ID核仍同污染，不是本地错接；SUP_ID_HTML_00364.raw的精确v1正文标题/作者/ID与首Abstract一致且正确为DACQ，实际题摘说明weight重构误差降低却PPL/任务退步的critical-outlier边界。用该正确题摘替代污染metadata，保留abs/API反证，不授MTP，也不断言撤回；只剩公开日期缺口，不需要作者身份材料才能继续该窄命题。没有展开全文为日期作代偿。
+00364污染已一次身份恢复，不继续隔离身份：官方monthly title/live abs与单ID Atom是Distribution-Aware Companding Quantization，abs/API的实际Abstract却为multi-token prediction。SUP_ID_00364.raw重新单ID核仍同污染，不是本地错接；[SUP_ID_HTML_00364.raw](https://arxiv.org/html/2603.00364v1)的精确v1正文标题/作者/ID与首Abstract一致且正确为DACQ，实际题摘说明weight重构误差降低却PPL/任务退步的critical-outlier边界。用该正确题摘替代污染metadata，保留abs/API反证，不授MTP，也不断言撤回；只剩公开日期缺口，不需要作者身份材料才能继续该窄命题。没有展开全文为日期作代偿。
 
 所有实际打开的当前官方事件页进行轻量withdrawal/correction检查，未见需撤回上述采用的明确标记；API返回later版本仅提示exact-v1恢复，不能将版本号自动解释重要修订。不遍历全部版本史。
 

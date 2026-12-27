@@ -6,7 +6,7 @@
 
 - URL：<https://hunyuan.tencent.com/research?page=1>，从官方 Research 进入，实际“全部”列表。
 - 渲染成功；最早可见 `2026-02-03 Learning from context is harder than we thought`，列表末尾即页脚，没有可见下一页/历史年份入口。
-- 原始 HTML 见 [hunyuan-research.html](hunyuan-research.html)；它是前端壳，不能单独证明列表内容。
+- 原始 HTML 见 [hunyuan-research.html](../../../07/05/_sources/source-hunyuan.html)；它是前端壳，不能单独证明列表内容。
 - 一次原生滚动返回不支持后台可见性操作，未绕行或改变设置；改用 DOM 读取，仍见同一全部列表边界。没有把该工具问题当整源外部失败。
 - 目标2025历史段未恢复；官方 HunyuanWorld-1.0 README 定点补查另见来源记录。当前首页成功不等于2025-08-02覆盖。
 
@@ -24,7 +24,7 @@
 - 各次页尾：48卡 Jun03 2026；72卡 Mar18 2026；96卡 Jan08 2026；120卡 Sep15 2025；144卡 Apr03 2025。
 - 窗口附近连续目录：`Aug 9, 2025 Claude is competitive with humans in (some) cyber competitions`；`Aug 1, 2025 Persona vectors: Monitoring and controlling character traits in language models`；`Jul 15, 2025 Detailed cyber evaluations of Claude 4`。
 - 目标日期没有卡片。止于首次越过目标日期的分页，不继续更早页面；这些卡片只作日期导航，未作为144篇研究队列。
-- 初始原始响应 [anthropic-research.html](anthropic-research.html) 不含后来异步页，不能冒称已保存144卡原始响应；上面是实际UI观察记录。
+- 初始原始响应 [anthropic-research.html](../../../07/05/_sources/source-anthropic.html) 不含后来异步页，不能冒称已保存144卡原始响应；上面是实际UI观察记录。
 
 ## ByteDance Seed
 

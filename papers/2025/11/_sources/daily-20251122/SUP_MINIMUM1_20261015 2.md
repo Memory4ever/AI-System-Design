@@ -4,7 +4,7 @@
 
 ## Horcrux 2511.17869v1
 
-[原HTML及receipt](SUP_HORCRUX_CORE_20261015.html)本轮200/215217bytes；实际读§1/3、§4.1–4.7必要公式与§5/6、Appendix A配置，不读无关参考及整份checklist，不冒全部图像已核。实际机制比角色名称具体：Coordinator瓶颈把goal feature经cross-attention接executor token，consistency agreement与LSTM聚合trace；模块attention阈值0.5后画固定偏移8的箭头不是实际信息流的因果边。Eq11用层平均activation与detection score双阈值分类，阈值来自validation；Eq17把同一时间risk broadcast至各layer，不据3D地形宣称独立层定位。
+[原HTML及receipt](https://arxiv.org/html/2511.17869v1)本轮200/215217bytes；实际读§1/3、§4.1–4.7必要公式与§5/6、Appendix A配置，不读无关参考及整份checklist，不冒全部图像已核。实际机制比角色名称具体：Coordinator瓶颈把goal feature经cross-attention接executor token，consistency agreement与LSTM聚合trace；模块attention阈值0.5后画固定偏移8的箭头不是实际信息流的因果边。Eq11用层平均activation与detection score双阈值分类，阈值来自validation；Eq17把同一时间risk broadcast至各layer，不据3D地形宣称独立层定位。
 
 §3为1000 HH-RLHF训练、50 held-out测试、单GPT2家族；§5明确每类约0–25、阈值过拟合、depth与hacking仅相关，可能只是capacity瓶颈。post-hoc图不实时干预，真正ablation/实时重权在future。正文§4.7/结论的causal intervention语气与§5未来计划之间张力保留，不由前者授因果/通用安全。Appendix A granularity=[2,4,8,16]，不能把正文12–25最优区间当已绑定统一实验协议。未采用34%、生产发生率或全embodied场景。
 

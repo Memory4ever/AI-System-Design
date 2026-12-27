@@ -54,7 +54,7 @@ GCN-TULHOR11095完整AB为mobility-flow/GCN把轨迹关联已知用户，匿名�
 
 ## 5. DDS 安全反侧实际核心
 
-本人实际GET `https://arxiv.org/html/2509.10913v1`，200/375974 bytes，约0.510秒请求耗时；自己的SUP_REVIEW_dds_20261012.raw SHA `df0559aef0360538971ca9d90d0d09572d888aa930fcb04b777c41ef6d4fc012`，文件完成2026-10-12T05:20:22.968185+08:00（不是请求起点）。实际读paragraphs30–105、Eq9–12/17–22、完整Algorithm1及Tables1–6，不读全部references/附录证明/figure像素，不核实现/运行攻击或复现。
+本人实际GET `https://arxiv.org/html/2509.10913v1`，200/375974 bytes，约0.510秒请求耗时；自己的[SUP_REVIEW_dds_20261012.raw](https://arxiv.org/html/2509.10913v1) SHA `df0559aef0360538971ca9d90d0d09572d888aa930fcb04b777c41ef6d4fc012`，文件完成2026-10-12T05:20:22.968185+08:00（不是请求起点）。实际读paragraphs30–105、Eq9–12/17–22、完整Algorithm1及Tables1–6，不读全部references/附录证明/figure像素，不核实现/运行攻击或复现。
 
 Eq17/18给single-shot输出等于clean加噪声估计残差放大，3000 CIFAR10距离诊断只局部支持；固定denoiser后噪声sign-gradient/clamp局部搜索与base-classifier训练构成明确P。Eq19全局sup并未由有限M更新保证；training r_adv/clamp不等certified l2输入半径。Eq12是Gaussian-smoothed denoiser+classifier composite，不能迁到原unsmoothed模型、物理/语义攻击或任意样例安全。CERTIFY alpha .001/N0 100/N10000，MNIST/CIFAR10各500随机样例、ImageNet100；correct-and-certified/ACR不是一般攻击成功或部署人口分母。模型为LeNet/ResNet110/BEiTv2及ImageNet552M denoiser，未授完整硬件/seed/训练成本/SLO。
 

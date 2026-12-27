@@ -4,15 +4,15 @@
 
 ## 1. 15383 MRO：窄P
 
-[精确v1 HTML](SUP_CORE_2511.15383_20261015.html) §3.1–3.2，投影块42–69实际读。索引只嵌入稳定ATA层级/任务题名、不嵌入变动程序正文；LLM只重排top50索引，程序仍在certified OEM viewer消费并保原ID/preview，JSON无效回退dense。这不是让模型生成维修步骤：内容授权消费与可变派生检索分开，索引稳定性条件改变“把完整手册持续嵌入”的设计选择，足以保留窄P。未证明索引到当前revision的强校验/拒绝，也不把有效JSON当无幻觉/合规证明；10人/200queries等自报比较不采用普遍速度或安全结论。无需全手册/全部实验。
+[精确v1 HTML](https://arxiv.org/html/2511.15383v1) §3.1–3.2，投影块42–69实际读。索引只嵌入稳定ATA层级/任务题名、不嵌入变动程序正文；LLM只重排top50索引，程序仍在certified OEM viewer消费并保原ID/preview，JSON无效回退dense。这不是让模型生成维修步骤：内容授权消费与可变派生检索分开，索引稳定性条件改变“把完整手册持续嵌入”的设计选择，足以保留窄P。未证明索引到当前revision的强校验/拒绝，也不把有效JSON当无幻觉/合规证明；10人/200queries等自报比较不采用普遍速度或安全结论。无需全手册/全部实验。
 
 ## 2. 15408 NAMeGEn：窄P
 
-[精确v1](SUP_CORE_2511.15408_20261015.html) §III-B/C、Algorithm1/2，实际块50–77及66–76窄回读。隐式目标先accuracy规则，再completeness/clarity聚合；通过IIO才按用户显式目标权重评价，显隐式历史分开；预算内阈值随迭代松弛、最终取历史候选。具体增量是不同目标消费者的先后gate、历史和有限预算停止，而非“LLM命名有反馈”泛循环；故P。不采formal Pareto optimal、用户偏好已准确识别或衰减阈值通用有效；未把warmup边界配方无歧义作为已证明事实，不遍历CBNames全部数据。
+[精确v1](https://arxiv.org/html/2511.15408v1) §III-B/C、Algorithm1/2，实际块50–77及66–76窄回读。隐式目标先accuracy规则，再completeness/clarity聚合；通过IIO才按用户显式目标权重评价，显隐式历史分开；预算内阈值随迭代松弛、最终取历史候选。具体增量是不同目标消费者的先后gate、历史和有限预算停止，而非“LLM命名有反馈”泛循环；故P。不采formal Pareto optimal、用户偏好已准确识别或衰减阈值通用有效；未把warmup边界配方无歧义作为已证明事实，不遍历CBNames全部数据。
 
 ## 3. 15424 MemCluster：窄P
 
-[精确v1](SUP_CORE_2511.15424_20261015.html) 方法块57–101实际读：单次LLM输出label/可选merge，runtime更新label集并把历史所有assignment回溯映射；达到Kmax切strict prompt，否则relaxed，Kmin只入context。增量是merge须联动已派生历史状态及提示模式条件，不只是“有memory”；P。提示词不保证K范围，merge一致性不等语义正确；每merge O(i)不能推出总线性，最坏及上下文增长仍在，不采用通用复杂度/正确性保证。
+[精确v1](https://arxiv.org/html/2511.15424v1) 方法块57–101实际读：单次LLM输出label/可选merge，runtime更新label集并把历史所有assignment回溯映射；达到Kmax切strict prompt，否则relaxed，Kmin只入context。增量是merge须联动已派生历史状态及提示模式条件，不只是“有memory”；P。提示词不保证K范围，merge一致性不等语义正确；每merge O(i)不能推出总线性，最坏及上下文增长仍在，不采用通用复杂度/正确性保证。
 
 ## 4. 15552 Mera：窄P，原响应部分
 
@@ -24,11 +24,11 @@ HTML404不冒正文；[PDF](SUP_CORE_2511.15976_20261015.pdf)200/853725bytes，�
 
 ## 6. 16198 SemanticCite：C贡献
 
-[精确v1](SUP_CORE_2511.16198_20261015.html) 实际读§3.1–3.5、4.1–4.4（块80–128、140–190）。实现为BM25+dense→FlashRank top3、512char/50overlap、LLM四类及结构化理由/证据、Qwen3 QLoRA蒸馏，未见相对现成RAG/分类的新选择或可核有效条件。UNCERTAIN与PARTIAL标签有用但标签本身不构成新机制；把uncertain编码成ordinal0的评价选择及GPT标签不是真值，也不能据此替作者发明新贡献。按实际方法判C，不因citation科研工具误归Science，也不因无大规模实验关闭。无需再追不影响处置的公开日期。
+[精确v1](https://arxiv.org/html/2511.16198v1) 实际读§3.1–3.5、4.1–4.4（块80–128、140–190）。实现为BM25+dense→FlashRank top3、512char/50overlap、LLM四类及结构化理由/证据、Qwen3 QLoRA蒸馏，未见相对现成RAG/分类的新选择或可核有效条件。UNCERTAIN与PARTIAL标签有用但标签本身不构成新机制；把uncertain编码成ordinal0的评价选择及GPT标签不是真值，也不能据此替作者发明新贡献。按实际方法判C，不因citation科研工具误归Science，也不因无大规模实验关闭。无需再追不影响处置的公开日期。
 
 ## 7. 15807 TopoReformer：窄P及安全反侧
 
-[精确v1](SUP_CORE_2511.15807_20261015.html) 方法/评价块55–99实际读。TopoAE在input/latent两侧pairing距离约束上保结构；Reformer的reconstruction/classifier/KL与latent辅助支路要避免decoder/下游分类器manifold错配，训练先冻结后放开；这是一条可核的表示/优化条件，不因MNIST/OCR直接范围C。消费者仍是局部图像分类/OCR，word purification失败需拆字符/重组，OCR为效率省去Reformer；不能拿完整图示当所有消费者实际pipeline。BPDA残余ASR81/84%的反侧与EOT条件保留，不授model-agnostic或普遍防御/LLM安全保证，不读取/执行攻击payload。
+[精确v1](https://arxiv.org/html/2511.15807v1) 方法/评价块55–99实际读。TopoAE在input/latent两侧pairing距离约束上保结构；Reformer的reconstruction/classifier/KL与latent辅助支路要避免decoder/下游分类器manifold错配，训练先冻结后放开；这是一条可核的表示/优化条件，不因MNIST/OCR直接范围C。消费者仍是局部图像分类/OCR，word purification失败需拆字符/重组，OCR为效率省去Reformer；不能拿完整图示当所有消费者实际pipeline。BPDA残余ASR81/84%的反侧与EOT条件保留，不授model-agnostic或普遍防御/LLM安全保证，不读取/执行攻击payload。
 
 ## 8. 合并权限与已发生复用
 

@@ -1,0 +1,54 @@
+# 2023-02-18 Daily：精确 v1 的必要证据
+
+作者工作稿，仍按 [发现记录](DISCOVERY.md) 的精确事件日期、准入和去重更新。不是独立验收记录。
+
+- [Low-Resource Language Alignment v1](https://arxiv.org/html/2302.07912v1#S3.SS3) §3–5：在 Bribri/Guarani/Quechua/Shipibo-Konibo 和西班牙语上，用同人工词对齐衡量传统与多语 Transformer 对齐器及适配；训练语料多少和序列长度另做 Quechua 切片。把自动词对齐用于投射 NER/POS 后，下游收益和 intrinsic AER 不一定同向。不是只换语言的成绩；仅报告有限的监督与任务外推的反侧，不给任何语言或 tokenizer 承诺。
+- [InfoNCE v1](https://arxiv.org/html/2302.07920v1#S4) §§3.1、4–5：用离散超立方编码和有限负例讨论最小化目标。可实现情形要求存在同时均匀及保簇的解，函数类不允许轻易拆簇却仍保增强集合；非可实现情形换成闭包、近均匀与负例范围等条件。不能把该目标的最小化推到连续模型、失配增强或实际优化必保语义。与常见的“同源增强配对”相比，额外的函数类和增强设计才使目标有特定保证。
+- [MiLEt v1](https://arxiv.org/html/2302.07958v1#S4) §§4–5：为推断任务簇独立训练一支探索策略，在有限交互推断簇与任务 latent 后由另一路策略求回报。§5.3 Table 1 单列预设簇数误设及没有显式簇的 Ant-U；原簇数不是发现真实社会环境中的唯一类别。隐变量拟合、额外探索交互和 RL 训练共同计费，标准受限 MuJoCo/Meta-World 结果不外推到 LLM Agent 稳定性。
+- [PRedItOR v1](https://arxiv.org/html/2302.07979v1#S3.SS1) §§3–5：概念阶段使用条件扩散 prior 编辑源图 embedding，不要求优化模型权重；结构阶段使用逆 DDIM 或 SDEdit 类初态在 decoder 维持局部外观。原 Fig. 3 是消融样例，Table 1 是能力与要求对照，不把变更 backbone 或可视图当同预算提升。可参考 [Ch24 目标身份](../../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md#恢复与编辑先要区分目标身份)；以后新版本独立事件不算本窗首版数据。
+- [CXL over Ethernet v1](https://arxiv.org/pdf/2302.08055v1#page=4) §§III–V：在 CPU load/store 保本地 CXL 请求语义，FPGA 桥转以太网上远端访问另有传输队列、时延、缓存命中和一致性约束。作者 server/FPGA 原型、100 GbE、PCIe 4×8 的 64B 回环约 1.97 μs，命中板上缓存约 415 ns 是不同路径；37% 对照来自论文口径的 RDMA 报告，不是同设备直接 LLM benchmark。无 GPU HBM、真实推理 SLO 或跨卡并发数据，只在必要层级比较资源条件。
+- [MINOTAUR v1](https://arxiv.org/html/2302.08063v1#S3.SS2) §§3–4：用模态专用编码组成统一 video grounding，输出仍按图查询、文字查询和活动查询协议给时间区间或时空轨迹。Ego4D 12 项对公开 baseline 赢 9，baseline 专用模型及额外数据可能不同。Table 4 轮转 batch 平均优于直接并集合抽样，只证被测不平衡，多任务和专用头均有成本。不改“同形状并非同语义”正文。
+- [ChatGPT Query/Aspect Summary v1](https://arxiv.org/html/2302.08081v1#S4.SS2) §4.2–4.3、Table 2、§6：QMSum 在给 gold meeting spans 的受限设置，ROUGE-1/2 可以好于任务微调而 ROUGE-L 落后；CovidET 很短答的切片弱。不把带 oracle spans 与对整段原文的部署混为一谈；论文明确完整人评为未来工作，例子仅定性。是评测输入权限与长度的早期反侧，不能签现在接口对话总结。
+- [MultiDiffusion v1](https://arxiv.org/html/2302.08113v1#S3) §§3–5、Eq.3–5：多种局部条件并行建议下一状态，对同一画布重叠坐标求一致的最小二乘；crop 可用按位置加权聚合，避免独立跑完整去噪后拼接。Proposition 3.1 要求所有步能达零残差且初始边缘满足指定分布，非天然精确。Eq.4 按文字定义将权重乘入残差后平方，若任意实权则闭式须使用平方权重；Eq.5 显示原权重，二值掩码下两者相同，不从 v1 概括任意权重公式。512×4608 对照主要视觉样例；每步对多 crop 运行，需测冲突、峰值与图整体一致。Ch24 同步共享画布已覆盖这一责任；不把 least-squares 说成 DiffCollage 的减重叠 score。
+- [Rhino v1](https://arxiv.org/html/2302.08141v1#S4.SS3) §§3、4.3.2、6.1–6.2、7.1/7.2/7.5 Fig.10：单设备 HLO、设备 mesh 与通信/显存约束编译出 SPMD、流水切分和逐卡任务 DAG，离线做静态排程，运行时执行就绪的依赖；不是动态容错。三层图粗化在跨子图边界保 cut tensors，O2 子图 ILP＋动态规划，O3 全图 ILP。GPT hidden512、V100 M8 FP32、O2 在超过约 36 层/3 万 HLO 时减少规划时间，但相对 O3 有约 10% 运行差，作者仅推测部分来自 AllToAll；不从跨框架 CUDA 10.1/11.4 不一致的测量断言生产普适倍率。搜索、目标硬件实测与数学等价三账单独；[对应作者公开实现](https://github.com/alibaba/TePDist/commits/main/)所见主支首次 4 月，不能拿它为本窗新工件或当时可安装证明。比较 Ch36 的策略选择位置，新增长期问题是有限搜索预算与后续累计步时之间怎么权衡，不是再列一个训练框架。
+- [Meta Prompt Tuning v1](https://arxiv.org/html/2302.08143v1#S5.T2) §§4–6、Table 2：固定 T5-Large，在少量源/目标 episode 学初始化，和同基座随机 prompt、多任务训练对照。Table 2 为相对目标任务 PT 的 ARG，不是准确率点差；分类、QA 及域切片不同。源目标选择、多任务规模与元学习梯度额外计。
+- [f-DPG v1](https://arxiv.org/html/2302.08215v1#S3.SS2) §§2–4：固定显式/隐式目标后再比较 `D_f(策略‖目标)`；正反方向由具体 f 决定，RLHF 的 KL 惩罚导出期望 reward 与 reference 共同定义的隐式目标，不等“开任意散度就得到相同策略”。复核 §4 给初始 GPT-2 117M、四种散度，估计基线通常 EMA 0.99、forward KL 有解析常数；不同目标/度量排序反转且非都可达，支持/归一常数和重要性估计不可略。Ch31 [已有分布覆盖与 KL 方向边界](../../../../../books/part-04-training-system/31-rlhf.md#reverse-kl-会把找到高奖励收缩成单一路径)承载固定目标与更换度量的使用条件；不把该实验外推现代 post-training。
+- [EXTRA v1](https://arxiv.org/html/2302.08268v1#S2.SS1) §§2、4.1、5.3：检索 caption 后以 LXMERT 读 Faster-RCNN 区域与外部 caption；GPT-2 通过 cross-attention 生成。Table 7 的无需重训是先用 Flickr30k 训练后扩充 COCO 检索池。改变数目或注入无关 caption/图可影响结果，编码、搜索和事实验收仍需单算。后续 EACL 论文不另计本窗家族。
+- [Boundary Guided v1](https://arxiv.org/html/2302.08357v1#S5) §§4–6：通过局部混合时刻估计切入冻结 DDM 轨迹，在 latent 语义边界调整而非重新训练 diffusion。真实图需要 inversion，自由生成不需要同一入路；原模型、多 CelebA/LSUN/Imagen 配方存在质性与失真评价边界。额外跑 inversion、定位选择和优化代价不能当免费；对照足以在日报保条件分支，不推暴露完整可控语义。
+- [LEALLA v1](https://arxiv.org/html/2302.08387v1#S4.SS2) §3–4/Table 2：分别试 embedding 宽和骨干形状，再蒸馏 LaBSE 的 embedding 关系/教师信息。参考 LaBSE 471M/768 维，对比 LEALLA-small 69M/128 维在 UN 平均 89.6→87.3、BUCC 93.1→91.5。减少持久化向量成本不能直接算低时延，实际检索预算、教师成本、跨语言资源差另验，论文版本与 TensorFlow Hub 生命周期不合并。
+- [ToM 反例 v1](https://arxiv.org/html/2302.08399v1#S2) §2.1–2.2、§3：固定原模板的问法及早期 GPT-3.5 评估配置，改变透明观察、可信传话、关系或被询问者，重新计算各视角的正确答案，而非要求所有改写保持标签。变化揭示单个举例不足以确认稳健“他人视角”，但小样本、非随机总体抽样不证当代模型整体失败或内部机制。仅在原文明确的个案使用输出概率观察；按 Ch66 现有主体知识视角取舍判断是否已有覆盖。
+- [T2I-Adapter v1](https://arxiv.org/html/2302.08453v1#S3.SS3) §§3–5：SD v1.4 冻结，用对齐的多层空间控制残差改变 denoiser 读入，条件图由各任务产生，多个 adapter 按权重组合。4×V100 32GB、batch 8、512×512、10 epoch 原稿配置与可比较的展示分开；不从合成例子宣布任意控制冲突可解、无部署代价或像素模型实际物理约束。不恢复暂停机构源，定点只读 arXiv 论文。
+- [AIMC 硬件感知训练 v1](https://arxiv.org/html/2302.08469v1#S2.SS7) §§2–4：Fig.7(A) 是单层扰动诊断；B/C 依敏感度移除长期导电噪声、编程误差、漂移，仍有读噪声和转换路径，非整层 FP32。模型经硬件校准但未在任意实卡执行整模型，额外分配保真和设备校准不是零成本。
+- [三层 LLM 审计 v1](https://arxiv.org/html/2302.08500v1#S4)：§§4–5 分供方治理、模型发布前审查与使用方功能/影响；第三方可用性、构造效度未作为生产证据。[SSRN 4361607](https://papers.ssrn.com/abstract=4361607)题录索引的 `Posted` 无可核时区，原详情直达未恢复；DOI 的 `created` 非发布时间。只对同窗 arXiv v1 一家族作判断。
+- [Text-driven Visual Synthesis v1](https://arxiv.org/html/2302.08510v1#S3.SS2) §§3–4：latent 的多层 decoder 特征匹配及 KL 正则让扩散先验服务图像或渲染中间状态。§4.2 的六配置限图像合成的视觉消融，不能认证所有 3D 消费者；§4.3 仍有多前脸与过饱和。只保条件分支及反侧，不混合后续版指标。
+- [多智能体视角迁移 v1](https://arxiv.org/html/2302.08084v1#S5.SS3) §§5.1、5.3：同视角的训练/测试与独立随机视角的下降形成反侧。预训练保空间目标关系、变视角，再重新训练接收流程验证迁移，Fig.7/8 各五种子；有限像素任务不外推到 LLM 的协调或事实性。
+
+## 主题补检的精确证据
+
+- [Slapo v1](https://arxiv.org/html/2302.08005v1#S5.SS3) 的确版收件 2023-02-16 00:34:53Z、DOI 登记 02-17 01:51:03Z；按同期星期四截止与最早公告可界北京时间 02-17。更早 [PyPI 0.0.1](https://pypi.org/pypi/slapo/0.0.1/json) wheel 发布于 01-25 19:50:17Z，公开包已有调度接口、单机 8×V100 复现说明、`tests/test_shard.py` 随机前向/梯度对照；二月稿不是这些机制或测试的首次披露。可能的补充事件是原包未展示的 §5.3 固定 global batch 256、seq 1024、10B GPT、最多 64×V100 32GB 的 TP/ZeRO/PP 条件化对照，与 §5.4 OPT 在 8×V100 的指定 91 配置中探索 17 的成本记录。本文没有给调度器全局最优或端到端训练收敛证明；看现有 Ch36 的计划等价与策略选择，拟仅承认测试范围内的增量，待独立准入判断。
+
+- [Norm-only v1](https://arxiv.org/html/2302.07937v1#S3) §§3、5：存在性只关随机 ReLU 实例、较窄目标、固定归一化统计与足够扩宽，使仿射参数组合能复现目标矩阵。它不分析梯度训练找到该构造的概率，Transformer、低扩张下的精调质量和 LayerNorm 动态统计不是定理覆盖域。通用“可表示不等于会优化”已有覆盖，具体宽度定理暂仅报告。
+- [Kohonen VQ v1](https://arxiv.org/html/2302.07950v1#S3.SS2) §§3.2–4：EMA 维护邻域加权贡献与加权计数，码向量是两者之比；更新邻码能改变码本使用和拓扑平滑，不是把码 ID 数字自动赋自然含义。需要评初始化、空码计数、邻域宽度与重建而非只统计占用。实验是局部 VQ-VAE 受测训练，不外推语言代码和现代视频大词表。
+- [APT v1](https://arxiv.org/html/2302.07994v1#S4) §§4–6：每源独立训练参数、冻结视觉 backbone；结构化 attention 约束提示的可见关系，部署按允许源拼合 prompt，和足量联合数据重训的效果不在每类相同。ViT-B/16+ImageNet-21k 已有预训数据，撤一源的提示只移对应参数及路由，不删除共享模型的预训练知识，更不是隐私或存储擦除证明。全源提示的上下文和验证另收费。
+- [Shared Microexponents v1](https://arxiv.org/html/2302.08007v1#S3) §§III–VI/Table III–V：先设较贵的公共高层 scale，再以更细组有限 shift 提高局部数值分辨，不为每个值另做全精度乘法；折中依组尺寸、scale 表示、累加及硬件额外面积。原文细粒度 MX9/MX6 不是现今 OCP MXFP4 的规格单位；消融中直接 MX6 可退，可能要额外 QAT（FP32 backward）。电路模型的面积与模型指标不足以给现货 GPU 端到端时延。Ch49 已有粗子组双层 scale / 指数移位，本次历史具体算术和定性反侧保日报，不以品牌同名替代版本。
+- [DocFlat v1](https://arxiv.org/html/2302.08079v1#S3.SS3) §3–4：将原先拼出的短伪文档换成 Flat-Batch Attention 允许关联同 batch 更远句，元素 gate 再混本句状态和跨句新状态；数据重排、batch 构成及 inference 的真实可读历史必须随协议绑定，不能只调整普通 batch size。翻译的三个对照只评价这些对应数据，不推出所有长上下文“越长越好”，跨批注意力增加算量和隔离条件。
+- [Latent-variable Distillation v1](https://arxiv.org/html/2302.08086v1#S6.SS1) §§3–6：蒸馏先用教师选潜变量划分，再让有 tractable marginal inference 的学生匹配相应联合结构。ImageNet32 的 VQ-VAE 例主要比较 teacher ELBO 和蒸馏目标/学生真实对数似然；下界被超过不等超过不可精确计算的教师似然。潜码诱导、固定分段与逐渐扩增电路都计费；仅留以生成式模型教学后端的目标口径。
+- [RepAdapter v1](https://arxiv.org/html/2302.08106v1#S3.SS2.SSS2) §§3.2、4.3：训练时低维投影和稀疏分组复合为仿射分支，在兼容的相邻线性层输入侧可解析折叠；归一化、激活及残差顺序不得跨过。视觉 PEFT 对照有小样本组数/N 参数非单调反侧；部署使用合并的指定权重，不等动态选 adapter、真实运行所有 kernel 或对任意图形零额外成本。已有 Ch30 的可合并固定 adapter 边界，不重复扩写合并公式。
+- [符号推理策略 v1](https://arxiv.org/html/2302.08148v1#S3.SS2) §§2–3.4：T5-base/large 训练深度 1–5，外推 6–12；同最短链比较整段、逐词元和按逻辑步骤，固定按步骤又比较最短、穷举和逆向链。§3.2 的答对和链数学一致分开（不要求逐串相同）；更强条件只限合成、训练语序与重复调用，不以更长链断言跨任务推理可信。
+- [LEVER v1](https://arxiv.org/html/2302.08468v1#S2.SS2) §§2–5：候选由同 CodeLM 分布多次抽样，核验器同时读问题、程序与实际运行结果，按执行结果等价类聚合分数；能运行不等语义正确，群体共同错误也可能被放大。作者比较普通 Spider / WikiTQ / MBPP / GSM8K 的不同基座及有限预算，能选对的上界受候选本身含正确程序限制，实际运行权限、资源隔离与独立检查仍需部署决策。只读取善意文本、非漏洞题的汇总指标；不用于绕开沙箱或形成自主攻击工作流。
+- [FOSI v1](https://arxiv.org/html/2302.08484v1#S3.SS9) §3、§4.2：以 Lanczos 近似 Hessian 极端特征子空间、在其正交补用原优化器。DNN 对照取十个大特征方向，作者用频率目标对应约 10% 开销设置（800 steps），不是任意规模实测可免费。若谱估计或近似不同，还须计额外 HVP、缓存方向和重估频率及风格变化；理论条件数不授训练收敛或生产 GPU 墙时。
+
+作者按[整日独立回执](FINAL_INDEPENDENT.md)将 Norm-only 的 §5 更正为讨论、APT 更正为固定组内遮罩和输出组合、DocFlat 明确原批偶有跨文档并分开 UPS、LEVER 补聚合反侧、FOSI 区分估计开销和实测反退；最新受限主张以日报 §4 为准。Slapo 的 [02-02 归档早树](https://web.archive.org/web/20230202070040id_/https://github.com/awslabs/slapo)已有 Fig.9/11 同数据与搜索坐标，故关闭本窗候选：这不是用 PyPI 包的存在推出全部数值已发表，Fig.10 的扩展仍缺可独立归因的受控对照。
+
+## 另批含糊线索的必要复查
+
+本组精确 v1 的 DOI 登记均为 02-17 01:50:34Z–02:03:20Z，收件均在周四名义批次；联合约束只证明 arXiv v1 事件落窗。是否同核心早发及该事件是否有贡献另判。
+
+- [TREFree v1](https://arxiv.org/html/2302.07985v1#S3) 关闭重复：[2022 官方节目 #1.60](https://rldm.org/wp-content/uploads/2022/05/programme_final_27_May-2022.pdf#page=36) 已公开同题同作者、优势加权最大比值偏移与保守替代目标；[作者 RLDM 版本](https://mingfeisun.github.io/assets/pdf/rldm.pdf#page=4)已含同目标裁剪、三类策略，以及六个 MuJoCo 比较和 Hopper 反侧。v1 §3–4 未找到改变项目当前 PPO/GRPO 结论的新实验或主张；不重收旧策略，不把有限样本目标裁剪当理论对所有状态约束的保证。
+- [Learning From Biased Soft Labels v1](https://arxiv.org/html/2302.08155v1#S3.SS2) 拟标准 `2 + 1 + 2 = 5`、仅报告：分别测真标签不在 top-k 和错误候选混入，`k` 扩大可使漏真下降却使歧义上升。§3 的分类一致/可学习要受函数类、阈值与可实现条件；§5 CIFAR-10/100 按超参主动构造软标签并看学生准确率，非异域通用蒸馏实验；测漏真仍需有标签，不给无真值教师筛选保证。保存补充受限例，不改 Ch29 一般目标/数据职责。
+- [Shapley 可解释性反例 v1](https://arxiv.org/html/2302.08160v1#S4) 拟标准 `2 + 1 + 2 = 5`、仅报告：在小分类布尔函数上，用全补全时能否改变分类定义局部相关性，展示某些精确归因却给无关特征更大分。仅反驳指定归因博弈与逻辑局部相关性的等价，不为所有背景分布、采样型 SHAP、现代 LLM 或真实因果给结论；取代解释器另有可计算性和模型访问要求。Ch66 已分别约束归因、模型/基线和因果解释，限原稿反例。
+- [Task Reward Tuning v1](https://arxiv.org/html/2302.08242v1#S3) 拟标准 `2 + 2 + 2 = 6`，已有覆盖候选：从 MLE 初始化比较任务奖励；单例代理可按权重拆为可做采样更新的目标，数据集级 mAP/风险和训练 reward 不同。Table 2 的物体检测 39.2→54.3 mAP 限该模型、数据和代理，Fig.5 大量 MLE 采样里偶有高回报但还需昂贵、且知道真实 reward 的选取；§6 数据能力、奖励设计与 RL 训练开销仍在。不把颜色更鲜或 reward 提升套所有质量，也不重写 Ch31 reward/任务价值分责。
+- [Gscore v1](https://arxiv.org/html/2302.08287v1#S5.SS2) 拟标准 `2 + 2 + 2 = 6`、仅报告：对有难度代理的无标签图像批量拟合 AUROC，§6.1 按 Gbench 150/50 状态划分，训练线性回归先要历史已知 ID/OOD 和真实 AUROC，测试分支才不取新批标签；输入评分分布的可分性、比例或未知变化可能失配，不是实际线上逐样本评审或无监督保证。只用早版线性回归，不引后来论文的模型。
+- [MT Coreference v1](https://arxiv.org/html/2302.08464v1#S3.SS3) 拟标准 `2 + 1 + 2 = 5`、仅报告：以源语共指标签对齐到译文并测性别一致，无需目标译文参考；六语言的平均人机对齐验证超过 90%，但部分 pro-drop 语言误差较明显，性别无判别力的情形仍不能测真实语义共指。翻译数值不可直接当通用 LLM 长文代词能力；仍付对齐、人工复查与人口限定。
+- [Multicalibration v1](https://arxiv.org/html/2302.08507v1#S3) 拟标准 `2 + 1 + 2 = 5`、仅报告：连续标量属性的理论给哪些可作多校准目标；非 elicitable 属性即使真分布预测器在某些构造也不能满足对应规范，条件 elicitable 分量可做联立校准。适用损失、统计假设、子群质量与分箱人口都要另定义；不是现成 LLM 置信阈值或任意人口线下样本保证。
+- [pix2pix3D v1](https://arxiv.org/html/2302.08509v1#S3.SS1) 拟标准 `2 + 1 + 2 = 5`、仅报告：同一辐射场预估颜色、密度、语义并渲染对齐图/标签；Table 2 和 §4 的重建/新视图、对齐与人工可感需分开。训练使用已知相机位姿并限单对象类别，视角编辑不是复杂空间物理、仿真或在线行动；不取项目媒体。具名当前 [项目页](https://www.cs.cmu.edu/~pix2pix3D/)本身不能证明早于 arXiv 的公开时间，仅采可定的 v1 事件，出现已标日期的同期项目原件时再定点比较。

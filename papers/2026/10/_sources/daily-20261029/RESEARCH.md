@@ -66,7 +66,7 @@ OpenAI Research 首屏是精选页，不能据此判零；继续 Research Index/
 
 ### 2610.36520v1
 
-精确正文 BODY_36520v1.html。§3 Eq4–9：`k'_j=k_j+beta_j sqrt(d) u`，令上下文query均值投影为1；`u=(Sigma+lambda I)^-1 mu / [mu^T(Sigma+lambda I)^-1 mu]`。固定values、bias范围[-3,3]下输出误差界为 `1.5 D_V |q.u-1|`；后续value refit改变values，因此不把固定value界说成所有refit端到端质量保证。§3.5付出上下文query covariance、一场d×d solve及rank-one更新，不是零预处理。
+精确正文 [BODY_36520v1.html](https://arxiv.org/html/2610.36520v1)。§3 Eq4–9：`k'_j=k_j+beta_j sqrt(d) u`，令上下文query均值投影为1；`u=(Sigma+lambda I)^-1 mu / [mu^T(Sigma+lambda I)^-1 mu]`。固定values、bias范围[-3,3]下输出误差界为 `1.5 D_V |q.u-1|`；后续value refit改变values，因此不把固定value界说成所有refit端到端质量保证。§3.5付出上下文query covariance、一场d×d solve及rank-one更新，不是零预处理。
 
 §4远query时少数早层head产生均值漂移；AM和fold都可劣于简单keep。§5同keys/预算、两种AM fit中按测试KL选有利AM，QuALITY30文章534题、LongHealth20患者398题；2000次按context bootstrap，后者20cluster区间可能偏窄，未测任务近尾多轮。主等head预算13/14设置未检出accuracy差异，检测分辨率约4–5百分点，不能写等价证明。
 
@@ -76,7 +76,7 @@ OpenAI Research 首屏是精选页，不能据此判零；继续 Research Index/
 
 ### 2610.37645v1
 
-精确正文 BODY_37645v1.html。§3.1 Eq7保存独立低维projected keys的均值`mu_i`和完整二阶外积均值`Sigma_i`，不是只保存对角方差；§3.2 Eq8–9以`q'^T Sigma_i q'-(mu_i^T q')²`恢复对齐variance，分别softmax归一化均值与方差，再由learned gate混合。§3.3二阶cumulant expansion只是动机，最终两个softmax的门控混合不等于精确full softmax分解。
+精确正文 [BODY_37645v1.html](https://arxiv.org/html/2610.37645v1)。§3.1 Eq7保存独立低维projected keys的均值`mu_i`和完整二阶外积均值`Sigma_i`，不是只保存对角方差；§3.2 Eq8–9以`q'^T Sigma_i q'-(mu_i^T q')²`恢复对齐variance，分别softmax归一化均值与方差，再由learned gate混合。§3.3二阶cumulant expansion只是动机，最终两个softmax的门控混合不等于精确full softmax分解。
 
 Table1内存`O(L(d²+d_r²))`、prefill `O(TL(d²+d_r²))`；L=T/m增加时并非固定内存线性attention，固定m下也不宣称总体线性时间。§4.1 Gated DeltaNet1.3B/Mamba2-780M转多状态后同阶段mid-training：stage1 2B LDC tokens，其中10%=0.2B为NIAH增强；stage2 60M tokens（具体实现/训练参数附录HTML损坏须必要时PDF恢复）。首稿600M为作者笔记错误，root核原件后作者重读§4.1更正，不进入报告/Books。Table2 16K RULER GDN57.9→62.7、Mamba71.2→76.2；Table3 11项LongBench≤16K GDN19.3→21.9、Mamba18.4→20.6，所谓13.5%/12.0%是相对提升，不是百分点。
 
@@ -84,7 +84,7 @@ Table1内存`O(L(d²+d_r²))`、prefill `O(TL(d²+d_r²))`；L=T/m增加时并�
 
 ### 2610.37609v1（必要内容已读，待独立复核）
 
-精确正文 BODY_37609v1.html。§2.1–2.4：environment-task为采样单位，静态TF-IDF六view concrete graph与去ID抽象operation cross-env graph，在history有观测后各6/12邻居传播，按time decay融合本节点history预测组内reward variance；coverage一半、exploitation一半，共同greedy similarity penalty、环境quota/progress和identifier过滤，非只有方差一个变量。
+精确正文 [BODY_37609v1.html](https://arxiv.org/html/2610.37609v1)。§2.1–2.4：environment-task为采样单位，静态TF-IDF六view concrete graph与去ID抽象operation cross-env graph，在history有观测后各6/12邻居传播，按time decay融合本节点history预测组内reward variance；coverage一半、exploitation一半，共同greedy similarity penalty、环境quota/progress和identifier过滤，非只有方差一个变量。
 
 §3.1固定每step64任务×8rollout=512 trajectories，200steps、GRPO/Adam1e-6、ratio clip.2、adv clip±.2、temperature/top-p .99、top-k100、40turn/4096tokens per turn/32000sequence；Qwen3-Thinking 1.7B/4B/8B/30B-A3B，全部三seed聚合。EnvScaler 2550tasks/51env。tau用户模型GPT5.6-terra，ACE用户GPT4o-2024-08-06。§3.3.2在线调度总6985.94s/200steps=34.93s/step，对Qwen3-4B H100每step约25min为2.3%；GPU数量/precision与SLO未披露（SLO不适用离线RL），此数字不含前置LLM建graph端到端total cost，40vs120步不能当端到端3倍。
 
@@ -189,7 +189,7 @@ Hunyuan原始HTML仅“腾讯混元”壳，不能据此判零；2026-11-04约18
 
 当前37110/37219/37430等潜贡献已清楚，可信度/混杂属于必要层；36793才是决定准入的criterion不清。37576是否直接基础生成主线而非测量恢复范围请root校准，不以现有owner名字即准入。
 
-36793准入定点已真实补§3.2（BODY_36793v1.html）：periodic frozen snapshot在GT条件并行提出替换tokens，经Bernoulli选择构造context，不等真实AR rollout；criterion并非任意自样本，把GT-code cosine affinity与GT/perturbedcontext预测的TV一致性混合，nonGT权重由confidence×非GT概率×一致性调节，仍保GT AR loss且只在替换影响的prefix位置加独立归一NTI loss。具体改变的是token target与context exposure的联合界面，不是单一label smoothing或伪造新GT，代码本相似/自一致并不认证视觉分布真值。拟准入2+1+2=5；已足以回答准入，不借此把所有实验/附件预审，后续必要比较SCA/CRI消融、snapshots前费与生成质量反侧。
+36793准入定点已真实补§3.2（[BODY_36793v1.html](https://arxiv.org/html/2610.36793v1)）：periodic frozen snapshot在GT条件并行提出替换tokens，经Bernoulli选择构造context，不等真实AR rollout；criterion并非任意自样本，把GT-code cosine affinity与GT/perturbedcontext预测的TV一致性混合，nonGT权重由confidence×非GT概率×一致性调节，仍保GT AR loss且只在替换影响的prefix位置加独立归一NTI loss。具体改变的是token target与context exposure的联合界面，不是单一label smoothing或伪造新GT，代码本相似/自一致并不认证视觉分布真值。拟准入2+1+2=5；已足以回答准入，不借此把所有实验/附件预审，后续必要比较SCA/CRI消融、snapshots前费与生成质量反侧。
 
 - Qwen：官方bundle模块44467的`/api/v2/article/retrieval`公开接口，实取`?type=qwen_ai&language=en-US`，QWEN_RETRIEVAL.json的data只含articles共40条、无cursor。已核所有extra.date，最大2026-09-20T20:00:00+08:00，最旧2025；按此实际目录范围未见Oct28事件。排序非日期降序，故不声称跨窗排序停止；旧research-list config为60条旧内容，不拿它证明2026无发布。Mac锁屏不再是该源必要材料缺口。
 - MiniMax：中文MINIMAX_ZH.html实读M3.1 Flash Oct19/MiniApp Oct22后Aug13/Jul31及更早，与英文一致；Agent Techblog独立目录Oct29→Oct27→Oct26跨窗，目标Oct28无条目。三入口已处理，不扫旧页。

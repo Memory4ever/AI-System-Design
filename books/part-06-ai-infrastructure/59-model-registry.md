@@ -32,11 +32,13 @@ s3://models/team-a/llm/latest/
 - 该产物来自哪次训练与哪份数据？
 - 当前线上服务加载的是目录的哪个时间点？
 
+设评估作业按 `latest` 读到问答服务的 `R1`。它通过评估并获准发布后，团队把 `R2` 放到了同一入口。部署作业也成功读到了 `latest`。两个作业都没出错，却没在同一份模型上工作。若目录是逐件更新的，甚至可能读到新版 adapter 配旧版生成策略，而这两件从未一起受测。
+
 第 35 章已经把 checkpoint 定义为可恢复、可转换的训练资产。进入平台后，还需要一个 deployment artifact contract，把 source checkpoint、转换过程和 runtime artifact 区分开。
 
 ## Registry 的逻辑模型
 
-可以用以下关系理解：
+解决办法不是给目录起一个更长的名字。先把本次发布所需的文件列在同一份清单（manifest）里，逐件核对内容摘要（digest），在所有引用都可读后再发布清单。让评估和部署各自记录实际读到的清单及其摘要。这样，别名只负责找到候选，两个作业是否使用同一份候选可以另行验证。以下是平台需要表达的逻辑关系，并非某个产品的原样表结构：
 
 ```text
 RegisteredModel
@@ -71,9 +73,16 @@ model_identity =
   + runtime compatibility contract
 ```
 
-同一 checkpoint 配不同 tokenizer 或 chat template，logits 与行为会变化；同一 LoRA adapter 应用到错误 base model，shape 可能可加载但语义错误。Registry 必须能够表达这些组合关系。
+同一段文字经不同 chat template 或 tokenizer，可能得到不同的 token 序列；即使权重未变，输入变化也可能改变 logits 与最终行为。反过来，两个基座即使都能加载同一 LoRA，也只说明至少通过了部分兼容检查，不保证输出语义相同。
 
-把 `R2` 写进 Registry 时，团队先锁定一份 manifest：基座、adapter、tokenizer 与 chat template 等各自的身份和适用 runtime，连同训练 run、输入与转换记录。评估回执引用被测组合与实际环境，而不是候选别名；服务部署也按冻结引用读取，并由运行时回报实际加载的组合。如果另一个基座恰好能加载同一 adapter，能运行只说明至少满足了一部分兼容条件，不能继承 `R2` 的评估回执。
+把例子写具体些。下表中的短名字代表已解析的不可变版本或内容摘要。输入为同一类问答请求，运行时要求和量化配置保持不变。
+
+| 服务候选 | 基座 | 分词器与特殊词元 | 对话模板 | 导出 adapter | 生成策略 |
+| --- | --- | --- | --- | --- | --- |
+| `R1` | `W` | `T` | `H` | `A1` | `G1` |
+| `R2` | `W` | `T` | `H` | `A2` | `G2` |
+
+两份服务候选可以复用同一份基座的字节核验，却不能共用一份端到端评估回执。生成策略若由服务配置提供，不必给基座重发版本，但要把策略版本和它引用的模型清单一起固定。上表同时换了 adapter 和策略，即使 `R2` 表现更好，也不能单独归功于 `A2`。要区分两者的作用，就得补测只换其中一项的组合。至于**谁可以向哪类请求发布**，是另一份放行策略，不属于权重。
 
 ## Registry 与 Artifact Store 的边界
 
@@ -86,7 +95,11 @@ Artifact store 保存大对象，Registry 保存 metadata 与引用：
 
 把大权重存进 Registry database 会使 metadata control plane 被数据传输拖垮；只存 URI 而没有 digest，又无法验证内容未被替换。合理设计是 URI + content digest + provenance + access policy。
 
-Kubeflow 官方当前也明确 Model Registry/Hub 是 passive metadata repository，不是主动 control plane。部署 controller 可以读取 Registry 决策，但 Registry 不应自行创建 GPU workloads。
+假设两次导出的 adapter 都被人称作“给 `R2` 用的”，digest 却不同。要查评估用的那一份来自哪个 checkpoint，先用评估回执里的产物引用和 digest 核对输出，再沿输出记录找到那次导出，沿它的输入记录回查源 checkpoint。用 [ML Metadata 的数据模型](https://www.tensorflow.org/tfx/guide/mlmd#data_model)表示，checkpoint 和 adapter 各是一个 `Artifact`，那次导出是一个 `Execution`，输入和输出各由一条 `Event` 关联。若记录的只是声明要读写的路径，还要用实际读写时核验的摘要确认内容；即使来源已核清，也不能据此推断谁批准了 `R2` 上线。
+
+沿评估回执查到 `A2`，其导出记录指向训练任务第二次尝试提交的 `c87`，再由这次执行回查实际使用的数据、代码和训练环境。若同一份 `c87` 经另一版转换器得到不同的 `A2′`，两者同源，交付的字节却不同。此时应另登记 `A2′`，按变换影响核对兼容性和行为；不能用“都从 `c87` 来”代替评估。若只剩 `c87`，却丢了转换配置和 `A2`，知道来源也未必能重建原产物。
+
+[Kubeflow Hub 的架构文档](https://www.kubeflow.org/docs/components/hub/reference/architecture/)将 Model Registry 定义为被动的元数据仓库。部署控制器可以读取其中的引用与证据，真正创建 GPU 工作负载的是控制面，不是 Registry。
 
 ## Evidence 而不是“分阶段按钮”
 
@@ -103,6 +116,8 @@ Kubeflow 官方当前也明确 Model Registry/Hub 是 passive metadata repositor
 
 Stage 只是状态；状态转换的输入、执行者和时间才构成可审计决策。
 
+这些证据不在同一时刻到齐。先保存 `R1` 的被测清单、实际运行环境、测试集与评分器版本、输出和分项结果，再记录按哪版规则、由谁、何时允许什么环境和流量范围。复查旧决定时，拿当时的规则重算这些结果是否达标；若要重跑评估，还得能取回相应输入、产物和运行依赖，并按原采样和误差约定比较。只有结论截图时，两件事都做不到。线上灰度证据要等流量真的过去才产生，不能把它当成启动第一次灰度的前提。
+
 ## 一次 Promotion 的状态转换
 
 ```text
@@ -116,16 +131,18 @@ registered
 
 这描述的是一次面向特定环境的发布记录，不是给 `ModelVersion` 强加唯一全局状态：同一版本可以已在 staging 服务、仍在 production 做 canary；全局批准也不等于每个环境都部署成功。Registry 索引批准与发布引用，部署 controller/在线验收再按环境、service revision 和实际 digest 回写观测证据。只移动 `production` alias 代表意图变化，不证明 Pod 已加载、流量已切换或旧 revision 已排空；这些事实须由后面的 Serving 机制确认。
 
-在本例中，`R2` 已通过离线门并不允许直接取代 `R1`。授权记录只允许在目标环境做小流量验证，关联 `R2` 的实际版本、证据版本和负责放行的一方。若开始验证前候选 alias 已指向其他版本，要么仍按已批准的冻结版本执行，要么回到审批，不能把旧批准转移到新指向。回滚也要按 `R1` 的冻结引用找回可读取的产物和兼容 runtime；移动 alias 无法恢复已删除的底层 bytes。
+回到 `latest` 从 `R1` 移到 `R2` 的时刻。原批准仍是关于 `R1` 的历史事实；只要授权没过期或撤销、环境和用途仍在原范围内，就能按冻结引用继续用 `R1`。它没有批准 `R2`，也没有批准 `A1` 搭配 `G2`。若任务指定“只发布当前候选”，发现别名已变就应停止，不能把冻结旧版当作执行新意图。
 
-转换应采用 compare-and-set 或明确 version precondition，防止两个审批或发布流程覆盖彼此。Mutable alias 需要审计日志和 rollback target。
+后来 `R2` 自己通过离线评估，发布负责人又单独批准它在目标环境做小流量验证，这才得到第 57 章的起点。发布记录要绑定 `R2` 的清单、生成策略、评估回执和放行策略版本。若灰度上线前别名再变，只能在授权范围内继续用冻结组合，或重新审批。部署时让实例回报实际加载的各项摘要与生效配置，逐一对照冻结组合。即使加载无误，还要核对[服务就绪](61-kserve.md)和[实际路由](62-gateway.md)；一条请求是否确实由它处理，以关联到该请求的后端执行记录为准。
+
+仅仅先读后写也会出错。两个发布流程同时读到别名修订号 7，甲先移到 `R2`，乙随后按旧计划写回 `R1`。若更新时原子检查“仍为修订号 7”再写入并递增修订号（compare-and-set），乙便会失败，必须重读并核对当前授权。即使中间有人把指向改回 `R1`，修订号也能揭示这段变化。这是对发布流程的设计要求，不是假设每种 Registry 都提供这种接口。保留每次转换的审计记录和回滚目标；要真能回到 `R1`，还得找回可读取的产物和兼容运行时，移动别名无法恢复已删除的字节。
 
 删除也不是简单删文件：必须先检查 deployment references、retention/legal hold、下游 derived artifacts 和 reproducibility requirement。
 
 ### 发布权限也属于资产交付合同
 
 <!-- body-source:SF-2026-ARXIV-2606-22593 -->
-registry 的 release authority 不是 package presence；必须测量谁能发布、撤回、覆盖 metadata，以及 registry mediator 是否保留身份和审计链。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；公开 registry metadata 只能观察可见 authority，不证明离线凭据、组织流程或未披露 compromise。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+仓库能查到一个包，不代表现在的发布者有权替换它。[一项公开软件包发布研究](https://arxiv.org/html/2606.22593v1)把同一个包的相邻版本配对，逐项比较可见的发布主体、仓库、工作流、来源与签名记录。依赖关系没变，发布路径也可能变；没观察到工作流，不等于证明是某个人手工发布。各生态能公开的字段不同，这类变化只能提示复核，不能据此推断离线凭据、内部审批或未披露的入侵。把这个思路用于模型仓库时，还要从自己的授权记录确认谁能发布、撤回和改写元数据，以及中间服务是否保留了原操作者身份。
 
 从平台设计看，要保存的不只是“仓库里有这个包”，还包括发布主体、其授权范围、被操作的version/alias及批准证据。能上传候选权重不应自动得到移动production alias的权限；同样，撤回一个版本也不能静默删除仍被线上revision引用的恢复对象。权限检查与实际状态转换应指向同一对象和前置版本，否则先验某个旧alias、后操作已变化alias，会留下检查与使用之间的空隙。这是本章的交付边界，访问与撤回策略的完整机制由第72章负责。
 
@@ -179,6 +196,8 @@ digest、lineage、部署 receipt 和独立 evaluation 并列保存：变化时�
 “模型已被证明是谁”，而是 `candidate set + proxy/probe revision + query distribution + evidence epoch + query budget +
 calibration + confidence/abstention`。
 
+例如某个判断在候选甲、乙下的似然比为 3。若两次观测在给定候选后独立，且各自的似然比都为 3，等先验下甲对乙的后验赔率就从 `1:1` 变成 `9:1`。若第二条只是第一条响应的日志重发，新信息为零，赔率仍是 `3:1`。即使真有两次独立观测，若来源其实是候选之外的丙，这个二选一的数字也答不了“是不是丙”。[这项研究的实验](https://arxiv.org/html/2606.10794v1)限已知候选，未覆盖闭源 API。
+
 这种方法把一次响应的弱统计信号变成可审计的累计身份 sensor，但它没有获得 artifact authority。closed-set 分类会把未知模型
 硬塞进已知候选，蒸馏、路由、temperature、wrapper 和多个 provider 混合也会改变表示；同一 query stream 的相关性还会让朴素
 Bayesian 累积过度自信。因此低置信或分布漂移时必须输出 Unknown，并回退 provider attestation、签名 artifact、固定 challenge
@@ -192,6 +211,8 @@ digest 能确认公开字节完全一致，却无法让不暴露权重的服务�
 <!-- source-family: arxiv:2608.27954v1; semantic-body-binding: private-model-behavior-sensitive-proof -->
 
 若能白盒读取权重与 activations，provenance 还可以增加一个 family-level sensor：对 harmful/harmless prompts 的最后 token hidden states 求 centroid 差，逐层归一后聚合中间层拒绝方向，再用方向相似性或 SimHash 检查候选是否接近某个参考家族。这里的对象是安全行为相关的表示几何，不是黑盒拒绝率，也不是 digest；量化、adapter 或微调后保留方向，只说明某个受测行为子空间仍相似。Registry 应把参考 revision、prompt 人口、层集合、精度与阈值保存为派生证据，不让这个 sensor 获得身份认证或 promotion 权限。
+
+假设登记簿只有 A、B 两个家族。新制品与两者的方向相似度分别是 0.12 和 0.10，取最大值也会报 A。若把两个数换成 0.98 和 0.97，第一名依旧是 A。名次既没表达前一种情况可能谁都不像，也没表达后一种情况两家难分。要决定何时回答「都不是」，测试集必须包含参考名单之外的家族；即便能区分家族，也不能靠这个方向找回确切的文件版本。
 
 [受限原始证据](https://arxiv.org/html/2602.09434v1)中的高 top-1 是已知家族 closed-set 识别，样本内阈值不构成未知家族校准；部分 SFT/merge 的相似度低于正文概括，pruning 与 distillation 也会削弱方向。针对拒绝子空间的定向擦除尚未测试，所提 ZKP/escrow 不是已实现的私有权重绑定，白盒访问更不能直接移交为未知 API 的归属证明。故该分支用于触发 provenance 调查与补充回归，而非判定安全 tampering 必被发现；证据冲突或参考人口越界时，仍保留签名、artifact digest、可信运行证据和人工审查。<!-- source-family:SF-2026-ARXIV-2602-09434 -->
 
@@ -240,7 +261,7 @@ immutable contribution IDs
 → merged artifact + lineage
 ```
 
-外层可保证相同贡献集合最终收敛，却不能证明 merge 后模型质量，也不能让非确定 kernel 自动可复现。它增加 metadata、重复计算和 contribution retention；单写者 registry 或集中式 merge 仍更简单。Promotion 必须继续由独立 evaluation 决定，而不是由 replica convergence 授权。
+外层可保证相同贡献集合最终收敛，却不能证明 merge 后模型质量，也不能让非确定 kernel 自动可复现。它增加 metadata、重复计算和 contribution retention；单写者 registry 或集中式 merge 仍更简单。独立评估提供质量判断，是否放行仍按发布授权决定，不能由副本收敛代替。
 
 一个标量例子足以区分这两层：合并算子若为两两等权平均，`merge(merge(0,2),4)=2.5`，但`merge(0,merge(2,4))=1.5`，尽管任意两项交换顺序都不变。复制集合只保证各方拿到`{A,B,C}`；计算层还须约定一次性三方平均，或固定同一归约顺序和权重。重收到A也不应再加一次贡献，因此贡献ID的去重先于数值合并；这些条件仍不判断合并模型的质量。
 
@@ -254,7 +275,7 @@ immutable contribution IDs
 还多了一层非线性 routing state。即使 expert weights 的合并可复算，合并后的 router 也可能不再把 token 分配到原本承担
 相应能力的 experts。因而 promotion identity 应进一步绑定 `merged weights + router calibration data/revision +
 expert-assignment regression + load-balance evidence + source-model fallback`。Merge job 只产生候选权重和 calibration proposal，
-registry 保存 lineage，Evaluation gate 才能决定该组合是否可发布。
+registry 保存 lineage，独立评估核验这份组合的质量与负载证据，再由获授权的一方决定是否发布。
 
 额外校准能修复一部分 routing drift，却会增加数据选择、router overfit、能力迁移和线上负载偏移；恢复 source routing
 也不证明它是合并后唯一正确的目标。校准集不能代表目标 workload、assignment regression 与任务质量冲突，或生产流量出现
@@ -311,7 +332,7 @@ Registry 应把 connector weights、训练 provenance、activation modality、cr
 <!-- source-family:SF-2025-ARXIV-2509-09873 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-22875:start -->
-联邦生成模型的 ownership 证据不能只保存最终 watermark 命中；Registry 应把 watermark revision、artifact hash、client identity、训练/聚合 lineage 与泄露追踪结果绑定。它提高归责能力，却不自动证明法律所有权，也不能让watermark 检测覆盖未观测的模型变换。
+联邦生成模型还要分清两道题：某份模型是否带着训练方约定的标记，和泄露副本更接近分给哪位参与者的版本。若所有参与者只收到相同标记，即使命中也无法区分副本。[FedOT 的受限对照](https://arxiv.org/html/2606.22875v1)分别检验标记验证和客户端追踪。Registry 因此要把水印版本、产物摘要、客户端身份、训练与聚合记录、追踪结果一起保存。追踪线索有助调查，不自动证明法律所有权，也不能保证未测过的模型变换后仍可识别。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-22875:end -->
 
 ## 物理共享不能合并逻辑模型身份
@@ -335,6 +356,8 @@ logical model revision
 完整性 hash、访问策略和可独立 materialize 的恢复路径。删除 base 或共享 chunk 前必须证明所有引用均可恢复，
 否则一次存储优化会同时破坏多个 deployment revision。
 <!-- semantic-body-binding:SF-2025-ZIPLLM-STORAGE:end -->
+
+例如 `R1` 和 `R2` 都引用一份 100 GB 的基座，各有 2 GB 的独有数据。忽略元数据，各存一份需 204 GB，共享后只需 104 GB。下线 `R1` 后若 `R2` 仍在用，最多释放 2 GB；若 `R1` 还在回滚保留期内，连这 2 GB 也不能释放。共享只改变存储，不把读取 `R2` 的权限扩成读取 `R1`。换基座或回收旧块前，应先独立还原受影响的版本，核对各自的摘要。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2604-17104:start -->
 物理共享怎样选 base，也需要区分身份与压缩预测。共同 model family 或 fine-tuning lineage 能缩小搜索范围，却不保证任意两组 tensor 的 delta 都便宜；已有位距方法也会为读取完整 tensor 付出成本。一个在线规划分支先对 raw bits 建紧凑 sketch，以它估计相似性，再把估计位距映射成候选 delta 的压缩率，最后按预计总存储成本选择 base。对已经膨胀的 cluster，重新提升一个成员为新 base 必须把完整新 base 的保存成本和其他成员的 delta 节省一并计算，而不能只挑局部最相似的配对。
@@ -379,6 +402,7 @@ Chapter 35 checkpoint
 4. Registry 与 artifact store 的责任边界是什么？
 5. 为什么 stage 字段本身不是 promotion evidence？
 6. Registry 为什么不应主动创建 serving workload？
+7. `latest` 在评估后从 `R1` 移到 `R2`，哪些证据还能沿用？只剩 `c87` 能否重建批准时的决定和线上实际行为？
 
 ## 小结
 
@@ -400,7 +424,7 @@ Model Registry 让模型从一组文件变成有身份、有来源、有证据�
 
 Primary-source 与官方入口：
 
-- ML Metadata paper: https://arxiv.org/abs/2010.03067
+- TensorFlow TFX [ML Metadata](https://www.tensorflow.org/tfx/guide/mlmd#data_model)（官方工程文档，2024-09-06 更新）：Data model 说明如何回溯执行与产物的关系；[示例第 5、7 步](https://www.tensorflow.org/tfx/guide/mlmd#integrate_ml_metadata_into_your_ml_workflows)记录的是声明的输入和输出，不是内容校验或发布授权。
 - Kubeflow Hub Model Registry architecture: https://www.kubeflow.org/docs/components/hub/reference/architecture/
 - MLflow Model Registry workflow: https://mlflow.org/docs/latest/ml/model-registry/workflow
 - MinT（managed adapter/policy revision lifecycle；作者系统边界）:

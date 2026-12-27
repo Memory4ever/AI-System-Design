@@ -2,7 +2,7 @@
 
 作者supp_20260605_author，2026-10-24。恢复重读当前AGENTS、研究/Report合同、Prompt、来源每日/arXiv及ROADMAP；实际读回reader R13–15并采用。五项准入及Jun04联合日期已通过，不第三核；04056跨日hold不评分/正式候选。前三I及DistIL双争议复用，不第三审。只对本两已就绪项先交接，不等其余三Methods完成。
 
-两完整官方exact-v1 HTML实存`SUP_2606.05037v1_20261024.html`与`SUP_2606.05014v1_20261024.html`，未运行代码/复现。Books公共三上下文已读，actual owner和相邻章节入口已实际核。reader R16–18必要Source/actualowner/PRE及root两新窄授已实际采用；下列两处四段及各本人H2注已实际保存reader R19唯一actualPOST已通过，累计新增I5，窄位释放。
+两完整官方exact-v1 HTML实存[`SUP_2606.05037v1_20261024.html`](https://arxiv.org/html/2606.05037v1)与[`SUP_2606.05014v1_20261024.html`](https://arxiv.org/html/2606.05014v1)，未运行代码/复现。Books公共三上下文已读，actual owner和相邻章节入口已实际核。reader R16–18必要Source/actualowner/PRE及root两新窄授已实际采用；下列两处四段及各本人H2注已实际保存reader R19唯一actualPOST已通过，累计新增I5，窄位释放。
 
 ## B2-S1 Self-Reflective APIs 2606.05037v1
 

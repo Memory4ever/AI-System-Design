@@ -14,7 +14,7 @@
 - [Meta Engineering 第二页](ai-meta-engineering.html)正常取得，历史标题切片尚不替 FAIR；FAIR Publications 以 20250813120000 定位返回 2026-10-06 滞后档，拒用。需要本窗日期化目录或具名当日材料。Google 八月 Blog 的 08-12/14 边界实际可读，不替 Google Pubs 和 DeepMind 的论文时序。
 - [DeepSeek Research News](deepseek-research.html)与 [API Notes](deepseek-api.html)均实取，其所见 2025-08-21、05-28 为相邻带日记录；只签可见公司公告与 API 片段，不将它们代替所有学术论文或普通开发提交。
 - [Z.ai Research](zai-research.html)与[发布说明](zai-release.html)实取，可见研究与产品入口，但未恢复 08-13 历史日期列表；08-11 具名 GLM-4.5V 模型发布不属于这一日。只有带窗内日期的原件或历史列表重开。
-- [MiniMax News p6](minimax-news-en-p6.json)按原 UTC 时间转 BJT 为 08-22 → 08-11 → 08-05；[Research](minimax-research.html)与 [Agent Tech](minimax-agent-tech.html)实际响应没有该日可复查的技术时序。News 不能补这条缺片。
+- [MiniMax News p6](minimax-news-en-p6.json)按原 UTC 时间转 BJT 为 08-22 → 08-11 → 08-05；[Research](minimax-research.html)与 [Agent Tech](../../../07/_sources/daily-20250719/minimax-agent-tech.html)实际响应没有该日可复查的技术时序。News 不能补这条缺片。
 
 ## 撤回与精确尾批
 

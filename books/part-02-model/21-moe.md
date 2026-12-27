@@ -31,7 +31,9 @@ x -> W_up -> activation/gate -> W_down -> y
 
 一种朴素方案是准备多个不同 MLP，但让每个 token 仍执行全部 experts 后再平均。这增加了容量，却没有减少 active compute。
 
-MoE 增加一个 Router，每个 token 只进入 top-`k` experts：
+为什么还要分成多个网络？如果一组样本上学到的调整总在破坏另一组的预测，就有理由让不同网络各自擅长一部分输入。[早期的局部专家研究](https://www.cs.toronto.edu/~hinton/absps/jjnh91.pdf#page=1)关心的正是这种训练干扰。把等权平均换成随输入变化的加权和，已经允许不同专家在不同样本上承担不同的预测责任。但只要每项权重都非零，哪怕有的只有万分之一，为了算出原来的和，仍得求出那一项。
+
+要省掉一次专家前向，就得在**执行专家之前**知道可以跳过它。[稀疏门控的一种做法](https://arxiv.org/pdf/1701.06538#page=3)是让未选中的权重直接为零。下面的稀疏 MoE 增加一个 Router，每个 token 只进入 top-`k` experts：
 
 ```text
 token state
@@ -97,6 +99,8 @@ y = 0.75*[1,0] + 0.25*[0,2]
 
 此 token 没有执行 expert 0 和 3。实际系统还要把 token dispatch 到持有这些 experts 的设备。
 
+若只选 expert 1，仍在选中集合内归一化，权重就是 `0.60/0.60=1`，在排名不变时怎样微调打分都不会改变它。若直接保留全体 softmax 中的 `0.60`，输出则是 `[0.60,0]`，权重对该专家自身打分的导数为 `0.60×(1−0.60)=0.24`。两种方案只执行同一个专家，后一种却还给任务损失留了一条[经组合权重训练 Router 的路径](#任务信用与负载代理沿不同梯度路径进入)。
+
 ## Total parameters 与 Active parameters
 
 设单个 expert MLP 参数量为 `P_expert`。忽略 router 和共享层：
@@ -112,6 +116,8 @@ active expert parameters ~= k * P_expert per token
 
 例如，四个同宽 experts、每 token 选两个，expert 权重总量是 `4*P_expert`，该 token 使用 `2*P_expert`。这只说明相对“执行全部四个 experts”省去一半 expert 路径；若比较对象是一个同宽 Dense MLP，它反而执行了两份 MLP，并非天然更便宜。公平比较要说明是在固定总容量、固定 active compute，还是固定任务质量下比较。
 
+让 8 个 token 经过这一层，假设每个专家的权重只驻留一份，所有指派都执行。四个专家全算要处理 `8×4=32` 行，先选两个只需派发 16 行。把专家总数增到八个、每次仍选两个，驻留的专家权重翻倍，派发仍是 16 行；再把每次选中数降到一个，驻留量不变，派发降到 8 行。如果恰好均匀分配，现在每个专家只分到一行，[第 16 章](./16-feed-forward-mlp.md#linear-为什么最终成为-gemm)里原本能合成 8 行的输入，现在要分别乘不同的矩阵。还要看这些行实际落在哪些专家、是否跨卡，才能判断少算的部分能不能换来更低延迟。
+
 上面的估算还假定每个 expert 由独立矩阵实现。[MoBE 的受限压缩路径](https://arxiv.org/html/2508.05257v1#S3.SS2)让同层的上投影与 gate 投影各有一组基矩阵，各组只在同类投影的多个 expert 间共享，仍保留各自变换和原下投影。因此，整层常驻权重变少时，一个 token 仍可能要读或计算共享基与多份私有变换，激活参数不一定变少。缩小 top-k 是另一个会改变输出支持的选择，要与同 top-k 的压缩对照分开。运行时是否值得做，仍要实测共享基复用、算子布局与通信，再验跨任务质量；不能从权重容量下降推每 token 净加速。<!-- source-family:SF-2025-ARXIV-2508-05257 -->
 
 ## 为什么负载均衡是模型正确性的一部分
@@ -121,11 +127,11 @@ active expert parameters ~= k * P_expert per token
 - 热门 expert 超载或产生排队。
 - 其他 experts 缺少训练信号。
 - 矩阵 batch 不均匀，硬件利用率下降。
-- 超出容量的 tokens 可能被丢弃或转发。
+- 超出容量的指派可能被丢弃或改派，原 token 仍可沿残差路径传递。
 
 理想路由同时追求 specialization 与 balanced load，但二者可能冲突。训练通常加入 auxiliary load-balancing objective，让平均 router probability 与实际 token assignment 不要过度集中。
 
-先以 Top-1 解释这个代理。令一轮有 `N` 个有效 token，`f_e` 为实际选中 expert `e` 的 token 比例，`q_e` 为全部 `N` 个 token 对 `e` 的平均 soft probability，可构造下面的均衡项，并以系数 `alpha` 加到任务 loss：
+先以 [Top-1 的均衡项](https://arxiv.org/pdf/2101.03961#page=7)解释这个代理。令一轮有 `N` 个有效 token，`f_e` 为容量截断前选中 expert `e` 的 token 比例，`q_e` 为全部 `N` 个 token 对 `e` 的平均 soft probability，可构造下面的均衡项，并以系数 `alpha` 加到任务 loss：
 
 ```text
 f_e = count(argmax P_n == e) / N
@@ -136,7 +142,7 @@ L_train = L_task + alpha * L_balance
 
 若一轮已过多选择某个 expert，较大的 `f_e` 会使继续增加其平均概率受到更强惩罚；训练因而有机会将后续选择移向其他 experts。硬 count 本身没有普通排名内梯度，常规反传依赖 soft probability 这条路径，不能由公式推断已直接优化离散指派。Top-k 要另行声明按 token 还是按 assignment 归一，不能把上述 Top-1 的尺度原样搬过去。概率平均接近均匀也不保证本轮 argmax count 均匀，这正是下一层仍需 capacity 的原因。
 
-Auxiliary loss 是代理约束，不证明所有 experts 语义均匀，也不保证每个 batch 完全平衡。权重过强还可能牺牲内容路由质量。
+例如，两个专家面对的每一行概率都是 `(.51, .49)`。平均概率只差两个百分点，Top-1 却把所有指派都送往第一个专家。若各行一起变为 `(.501, .499)`，均衡项从 `2×.51=1.02` 降到 `1.002`，排队的行数一行也没少。反过来，若只看容量截断后接收的行数，热点处超出上限的需求又会消失在统计里。辅助损失是代理约束，不证明所有专家语义均匀，也不保证每个 batch 完全平衡；权重过强还可能牺牲内容路由质量。
 
 固定的均衡系数也会遇到各层压力不同的问题。[Skywork-MoE 的初版](https://raw.githubusercontent.com/SkyworkAI/Skywork-MoE/23fbe5a8366719deeea5ee80bb69d007da5b5aaa/skywork-moe-tech-report.pdf)给出两种独立控制。第一种对每个 token 的各专家 logit 做标准化，在标准差非零且缩放为正时保持本次 Top-K 的排名，改变混合强度和训练梯度。第二种观测各层实际被容量丢弃的 token 比例，用有上界的映射和移动平均设置下一轮该层的均衡损失系数。它改变的是损失的压力，直接给专家加路由偏置则会改变选择。丢弃来自容量和派发条件，比较时要固定这两项，并分别观察负载、任务损失和训练稳定性；较尖的门控并不能识别专家是否形成语义分工。 <!-- source-family:SF-2024-SKYWORK-MOE -->
 
@@ -164,9 +170,13 @@ capacity ~= capacity_factor * N * k / E
 
 `capacity_factor > 1` 提供不均衡余量。具体论文与实现对 batch、group、rounding 和 top-k 的定义可能不同，这个公式只用于理解方向。
 
-当 token 超出 capacity，系统可能 drop、选择备选 expert、增加 padding，或采用 dropless execution。每种选择都会影响质量、显存、通信和吞吐。
+接着前面的 `E=4, k=2`，让 8 个有效 token 各选两个专家。16 次指派平均每个专家 4 次，容量设为 5，总共能放 20 行。看上去还宽裕，为什么仍可能算不完？
 
-接着前面的 `E=4,k=2`，假设本轮 `N=8`，共有16次 assignments，平均每 expert 为4。若实际 count 是 `[8,4,3,1]`，容量取5仍会让第一个 expert 溢出3次；其余 experts 有空位，并不自动把这3次变成等价计算。Drop 会删除相应 expert 贡献，reroute 会改用另一个函数，dropless 则保留全部贡献但必须承担热点的真实内存与执行量。Padding 是把较短 batch 补到某个执行形状，不是扩大语义容量或免除 overflow 的办法。
+假设四个专家分别收到 `[8, 4, 3, 1]` 次指派。每个专家只接前 5 行时，真正接下的是 `[5, 4, 3, 1]`，合计 13 行。后三个专家还空着 `1 + 2 + 4 = 7` 行，第一个却有 3 次指派没有着落。空行不能直接借用：把同一份输入交给另一个专家，乘的就不是原来那组权重。溢出的是三次**指派**，不表示三个 token 的两条路径都失效了。
+
+现在有两个不同的决定。第一个是**还要不要算原来选中的函数**。丢弃（drop）会从加权和中去掉相应贡献，改派（reroute）会换一个函数，都需要重新检查质量。若必须保留全部指派（dropless），既可以把统一容量提高到 8，也可以让各专家按实际负载执行。前者若按等长批次计算，要为 16 次有效指派准备 32 行；后者仍要付出热点专家处理 8 行的时间和存储。
+
+第二个决定才是**如何把接下来的工作排成矩阵**。仍按每组 5 行执行，若丢弃那 3 次指派，padding 就要填上 7 个空位；若 3 次都成功改派，只需补 4 行。两者都算 20 行，却都没有补回第一个专家缺的那 3 次计算。[等长批处理与稀疏执行的对照](https://arxiv.org/pdf/2211.15841#page=3)说明了为何会有这笔代价。判断一次优化时，应分别数路由请求了几行、保留了几行、内核实际处理几行。要解释通信和吞吐，还得问这些行需要送到哪里。
 
 <a id="expert-parallelism-为什么需要-all-to-all"></a>
 
@@ -187,7 +197,9 @@ local token states
 
 逻辑上，dispatch 输入可看作 `[N,d_model]` token states 和 `[N,k]` routes。物理上需要 grouped GEMM、padding 或动态 shape 来处理每个 expert 的不同 token count。
 
-从 token 视角，一个输入可以有 `k` 个目的地；从 expert 视角，它收到的是 `M_e` 个输入行。Packing 正是在这两种索引之间转换，必须保留原 token、expert id、route slot 与权重的对应关系。若按每 assignment 发送一个完整向量，元素占 `b` bytes，dispatch 的逻辑载荷约为 `N*k*d_model*b`，返回同量级；真实跨设备字节还取决于本地命中、设备内复用、协议与拓扑，不能把这个逻辑量当实测网络流量。
+从 token 视角，一个输入可以有 `k` 个目的地；从 expert 视角，它收到的是 `M_e` 个输入行。Packing 正是在这两种索引之间转换，必须保留原 token、expert id、route slot 与权重的对应关系。
+
+若实际派发 `A` 次有效指派，每次发送一个完整向量、每个元素占 `b` 字节，有效载荷就是 `A*d_model*b`，返回同量级。若每个 token 都实际派发了 k 次（包括成功改派），就得到 `N*k*d_model*b`。上例若在派发前丢弃 3 次，`A=13`；若到达目的地之后才丢弃，发出时仍是 16 次。补齐行是否也随包发送、本地命中、设备内复用、协议与拓扑都会影响跨设备字节，不能把逻辑载荷当实测网络流量。
 
 扁平 buffer 的元素个数没变，也不能保证切分还是沿正确的逻辑轴。[DeepSpeed 的 Tutel × TP 修正](https://github.com/deepspeedai/DeepSpeed/pull/8195)中，`[E·C,M]` 分别合并了 expert 数 `E` 和每 expert 容量 `C`，留下 hidden width `M`；直接沿第二轴切，切到的是 hidden 而不是 token slot，结果甚至仍能 reshape 成期待的形状。先恢复 `[E,C,M]` 再沿容量轴切，才能保住每条 route 的位置。验收要对照参考路径上逐 token 的 slot 与合并结果，不能只验 shape 或 bytes；未闭合时保留已验的执行路径。
 
@@ -208,7 +220,7 @@ Expert Parallel    split expert set and dynamic token routes
 
 ## Combine 把动态路径还原成同一个 Layer 输出
 
-上面的 return 只把结果送回来源设备，还没有完成模型语义。系统要按原 token 与 expert assignment 恢复对应关系，再使用该 token 的路由权重加权求和；top-2 例子中的 `[0.75,0.50]` 正是这一步的结果。忽略容量溢出的特殊处理，并将有效位置回填原 batch/sequence 布局，逻辑形状可以写为：
+沿上面的 All-to-All 路径，若 return 只把未加权的结果送回来源设备，系统还要按原 token 与 expert assignment 恢复对应关系，再用这个 token 的路由权重加权求和。Top-2 例子中，假如专家 2 的 `[0,2]` 先返回，按到达次序配上第一个权重 `0.75`，就会得到 `[0.25,1.50]`；按指派记录把它配回 `0.25`，才得到原来的 `[0.75,0.50]`。另一条 reduce-scatter 路径已在各设备按 token 索引累加加权贡献，归约回来源设备的就是和，不能再乘一次权重。忽略容量溢出的特殊处理，并将有效位置回填原 batch/sequence 布局，逻辑形状可以写为：
 
 ```text
 expert outputs associated with routes [N,k,d_model]
@@ -216,6 +228,8 @@ expert outputs associated with routes [N,k,d_model]
 -> weighted sum over selected experts [N,d_model]
 -> restore batch / sequence layout    [B,T,d_model]
 ```
+
+如果专家 2 的指派被丢弃，缺的就不是一个排列索引了。保留原权重得到 `[0.75,0]`，把幸存者重新归一化得到 `[1,0]`，都恢复不了第二个分量。若一条都没留下，分母为零，必须事先规定兜底，例如将这条稀疏分支置零，保留残差和独立的共享路径。
 
 至此，router 选择、负载约束、capacity、dispatch、expert compute 与 combine 构成一个闭环。它替换的是 MLP 内部路径，输出仍可接回原 Layer 的 residual stream；后面各条分支改变的是这个闭环的不同约束，不能绕过输出对应关系和质量验收。
 
@@ -225,7 +239,7 @@ MoE 减少的是未选 expert GEMMs，但新增：
 
 - Router projection 与 top-k。
 - Token permutation、packing 与 metadata。
-- 跨设备 All-to-All。
+- 跨设备派发与合并，例如两次 All-to-All。
 - 不均衡造成的小 GEMM 或 idle time。
 - Expert weights 的总存储与加载。
 
@@ -249,7 +263,7 @@ MoE 减少的是未选 expert GEMMs，但新增：
 - 每步 All-to-All 对 TPOT 的影响。
 - 容量不足时是否允许 drop。
 
-模型 router 已经决定这些运行时策略必须存在。本章后半只解释它们如何约束模型语义与部署身份，具体调度、通信实现和性能调优仍交给训练与推理系统章节。
+这些问题由模型的路由需求引出，却没有唯一的运行时答案。以下只解释它们如何约束模型语义与部署身份，具体调度、通信实现和性能调优仍交给训练与推理系统章节。
 
 ### 稀疏收益取决于 Expert Branch 在整网中的 Compute Leverage
 
@@ -285,6 +299,8 @@ compute budget
 Top-K 可能让更多容量参与单 token 计算，却同步增加 GEMM、dispatch 与 All-to-All。相同 sparsity ratio
 `E/k` 也不表示相同质量或系统成本，因为 `E` 和 `k` 分别改变 weight residency、expert batch、routing
 choice 与 communication fan-out。
+
+固定两笔参数预算再试一次。忽略偏置，保持输入和输出宽度不变，把 4 个专家的中间宽度都减半，同时把专家数从 4 增到 8、每次从选 2 个改为选 4 个。每份 FFN 的投影矩阵参数减半，因而总量仍为原来单份的 4 倍，每个 token 仍用 2 份的量。但 8 个 token 的指派从 16 次增到 32 次，普通线性路由器也要给两倍的候选打分。若希望缩小的是每次派发的向量，切窄 FFN 中间层没有用：它发生在 `d_model` 维输入到达专家**之后**。
 
 固定参数上限仍不等于固定服务显存。相同总参数下，如果把部分容量放进不同时激活的 experts，就可改选更窄或更浅的共享主干；这不只改变每 token 计算量，也改变逐层保留的 KV 形状。[联合缩放的受限对照](https://arxiv.org/html/2502.05172v1#S4)在约 1.1B 总参数、同估算训练 FLOPs 下比较 Dense 与 2／4 专家配置，受测 MoE 的验证 loss 较低；再把 MHA 的 KV 和整个服役期间要处理的 token 分别计入内存与计算约束，拟合得出的最优配置还会移动。后两项是模型账，不是生产内存或尾延迟实测。GQA、并行切分、精度和并发改变缓存占用，路由通信与 kernel 利用率还会改变实际成本；应以目标请求和质量约束重测。若共享主干缩小后质量不合格，或稀疏执行没有兑现节省，原 Dense 或已验证的稀疏配置仍是合理对照。<!-- source-family:SF-2025-ARXIV-2502-05172 -->
 
@@ -334,7 +350,11 @@ shared checkpoint
 
 ### Shared-first 与 Routed-residual 是另一种容量分工
 
-传统 MoE 先由 Router 决定 token 进入哪些专家，公共能力也可能被稀疏路由切碎。另一条分支让共享路径先承担稳定公共变换，再只把剩余误差交给专家路由；它降低了公共知识对路由抖动的敏感性，却会把共享层变成新瓶颈，并不能消除 expert collapse。两种结构应按公共容量、路由熵、通信和尾部质量共同验收，而不是把 shared-first 当作无条件升级。
+若两个专家都要算同一组中间通道，分别派发可能重复计算；把这些通道交给共享路径，又未必还该让原来的两个专家承担其余工作。[一组受限对照](https://arxiv.org/html/2608.10392v1)冻结专家、抽出写入方向相近的通道后，为余下的通道重新训练 Top-2 路由器，发现专家排序常常改变。方向相近只是提出可共享部分的线索，不保证两份输出相同。
+
+该设计把各专家的中间通道对齐分块。每个 token 先给出共享需求 `α`，用它决定共享块数和共享输出的系数，再用输入与块原型的匹配分数选择具体的块。其余专家只算互补的块，按各自分数从高到低选到累计概率至少为 `1−α`。例如 `α=0.3`、排序概率为 `(.6,.2,.1,.1)` 时，选前两个，原样保留的系数与共享系数合计 `0.3+0.6+0.2=1.1`。这里的「剩余」是未交给共享路径的**通道**，不是先算出一个真实预测误差，也不是强制总权重为一。
+
+在作者的 DomainBed 与 GLUE 对照里，固定共享比例、改用固定前缀或固定两个剩余专家都弱于联合方案。这还不能证明共享一定能抵御路由抖动：共享块本身也由输入选择，且共享容量可能形成瓶颈。仍要对照普通 Top-k，测共享工作量、路由熵、通信和尾部质量，不能由共享路径的存在排除专家坍塌。
 <!-- source-family: arxiv:2608.10392v1; semantic-body-binding: shared-first-routed-residual-capacity-boundary -->
 
 路由还可读取同一样本前层已经执行的residual，而不只看当前token：保留always-active共享分量，把新增容量放进routed residual experts，再以对齐后的层间表示差更新sample-private fast-weight状态，供后层读取。[受限DeMoE分支](https://arxiv.org/html/2610.25742v1#S3)用实际support与amplitude产生的detached response监督辅助预测器，不把未执行专家当作已有标签；这份临时depth状态也不是持久更新模型。拆路收益须抵过损失的正transfer与状态迁移误差，active宽度下降仍可伴完整推理反慢。Fast-weight/readout、辅助训练、常驻全部expert与dispatch都计费；共享冲突、state失配或净质量/预算不合时，保原dense/shared路径、固定TopK与无此临时状态的router，不从较稀疏结构签发端到端提速。
@@ -374,7 +394,7 @@ Router信号也可以在选定expert之后继续参与计算，而非只决定To
 
 标准 MoE 在 `d_model` 维 token state 上 routing、dispatch 和 expert compute。增加 experts 可以扩大总容量，但每个 assignment 搬运的 payload 仍与 hidden width 绑定；当 All-to-All bytes 或低延迟下的 expert weight load 成为瓶颈时，仅继续增加 experts/top-k 会放大系统压力。
 
-一个条件分支是在 routing 前先把表示投影到较窄的 latent coordinate，在 latent space 完成 expert dispatch 与计算，再上投影回主干：
+要省单次派发的字节，可以在派发前把表示投影到较窄的 latent coordinate，专家在窄表示上计算，合并后再投回主干。这里要分清**用什么打分**与**实际发送什么**。下图按载荷的路径画；负责产生路由名单的 gate 仍可读取全宽输入：
 
 ```text
 full-width token state
@@ -384,7 +404,7 @@ full-width token state
 -> up projection to full-width residual path
 ```
 
-这把优化顺序从“先扩大 expert set，再补通信优化”改成“先降低每次 route 的 state width，再决定容量和 top-k”。收益是 routed weights 与 All-to-All payload 有机会随 latent width 缩减；代价是 down/up projection、latent information bottleneck、更多 expert-placement 组合和新的初始化/训练耦合。Router、shared path 或需要高保真表示的层也未必适合全部压入同一 coordinate。
+沿用 8 个 token 的算例，若每次派发的宽度减半、指派从 16 次增到 32 次，逻辑载荷变成 `32×(d_model/2)×b`，恰好与原来相同。这笔节省可以用来多选专家，也可以在调用数不变时减少载荷，不能同时算足两份收益。[Nemotron 3 Super 报告 §2.1.1](https://arxiv.org/html/2604.12374v1)讲的是前一种取舍，并明确保留全宽 gate 和共享专家。窄表示还可能减少每个被路由专家的权重读取，但会增加上下投影、信息瓶颈、布局选择和初始化难度；需要高保真表示的层不一定适合压缩。
 
 Dense MLP 在模型较小和 portability 优先时仍合理；标准 full-width MoE 在互联充足、机制简单和质量可预测性更重要时继续成立。Latent-coordinate MoE 只有在 projection cost、信息损失与 placement 复杂度能被 communication/weight-read 收益覆盖时才有意义。模型报告中的整体能力与 Serving headline 不能证明这一个组件的独立贡献。
 
@@ -464,6 +484,8 @@ token state
 → combine into shared residual path
 ```
 
+[一种坐标分解](https://arxiv.org/html/2602.05711v1#S2.SS2)把专家编号排成网格，用行、列两项对数概率之和给格子打分。以 16 个候选为例，`4×4` 网格只需投影出 8 个分数，却不再能独立设定 16 个格子的偏好：若第一列优于第二列，每一行都如此。分块搜索可以不存整张表，仍要比较格子并合并局部候选。省掉的是平坦投影的部分开销，不是所有搜索，也不是访问被选权重的成本。
+
 模型层拥有 factorization、shared dense branch 与 combine semantics；runtime 只拥有 permutation、batch formation 和
 kernel plan，不能为了 GEMM 方便改写已选择的 atomic experts。更细粒度换来更大组合空间，也新增 coordinate
 collision、router calibration、irregular regroup、metadata 与 shared-branch 归因问题。候选规模小、batch 太小、
@@ -508,7 +530,7 @@ encoder/decoder、重建误差与专用 kernel 成本时成立。论文的 match
 
 一次性训练最终规模的 expert pool 要在开始前冻结容量，并为尚未证明有用的专家支付训练和通信成本。渐进扩展让模型从较小 pool 开始，在后续阶段复制或初始化新 expert、继续训练并调整 token budget；它把“模型容量”从静态超参数变为训练过程中的可迁移状态。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13247 -->
 
-因此 checkpoint 不能只记录权重，还要记录 expansion stage、router revision、expert mapping、optimizer state 和 learning-rate continuity。扩展可能复制对称性、扰动 routing 或让新 expert 长期欠训练；受限实验规模小于 frontier MoE，scaling fit 也未覆盖所有 optimizer 超参数。路由不能重新平衡或阶段迁移不稳定时，应回退固定 expert pool，或延长当前阶段再扩容。
+扩容越早，新增专家得到的训练机会越多，按大池子付费的步数也越多。[一组从 16 增至 32 个专家的对照](https://arxiv.org/html/2605.13247v1)中，推迟扩容节约了墙钟时间，却提高了最终损失。主实验给新专家和新路由权重做高斯初始化，把路由偏置清零，并在扩容点重置优化器状态、短暂预热学习率。因此 checkpoint 不能只记录权重，还要记录扩容阶段、专家映射、路由版本及优化器和学习率如何接续。**恢复扩容后的某一步**不应再次执行扩容点的重置。扩展也可能复制对称性、扰动路由或让新专家长期欠训练；受限实验规模小于前沿大模型，拟合也未覆盖所有优化器超参数。路由不能重新平衡或阶段迁移不稳定时，可以回退固定池，或延长当前阶段再扩容。
 
 扩展时还要回答“复制谁”，而不是只决定增加多少专家。保留已有 expert 的 warm start，可以减少从零形成能力的阶段；按梯度或 saliency 的有限 utility 代理选择复制对象，试图把新增容量放在当前训练分布较有用的位置。但代理大不等于新 expert 必然学到互补能力：复制同时带来对称性和 router 重新分配，后续 CPT 不足时收益仍可能消失。固定 top-k 只约束单 token 选择数量，不使新增 weight、optimizer state、驻留和通信成本自动为零。
 
@@ -524,7 +546,9 @@ encoder/decoder、重建误差与专用 kernel 成本时成立。论文的 match
 
 Dense FFN 或固定 expert 配置中，直接复用一组已经调好的 learning rate、初始化尺度和 width scaling，在架构不变时成本最低，也容易比较实验。当 Dense FFN 被拆成更多、更窄或更宽的 experts 后，总参数、单 token active parameters、router 分配和每个 expert 实际接收的样本量不再同步变化；此时把旧超参数原样搬过去，会把“条件计算机制是否有效”与“参数化是否失配”混在同一次训练里。
 
-更稳健的演进是把超参数从某个 checkpoint 的经验数字提升为带架构坐标的 scaling identity：training owner 明确 dense width、expert width/count、top-k、初始化与 optimizer scale 之间的变换，router 仍拥有 token-to-expert 选择，runtime 仍只执行已发布的稀疏路径。这样可以减少每一种 MoE 形态都重新网格搜索的成本，并让 dense-to-MoE 对照更可解释；代价是参数化公式本身也要经过规模、数据和 optimizer family 的校准，错误迁移会表现为训练不稳、expert 饥饿或把架构差异误判成优化收益。
+可以先把迁移拆成两步。设每个专家的中间宽度为 `h`。先拿一个宽度为 `k×h` 的 Dense FFN，与拆成 `k` 份但每份都执行的模型比较。原来各通道贡献相加，现在若给每份乘 `1/k` 再相加，输出就缩小为原来的 `1/k`。这解释了为什么等激活宽度还要校准初始化和路由尺度。再把池子扩大到 `E` 份、仍只激活 `k` 份，理想均衡下每个专家每步只看到 `N×k/E` 个 token，训练步数相同也不等于接受了同样多的样本。
+
+[一种 AdamW 迁移方法](https://arxiv.org/html/2605.23893v1)就从激活宽度、归一化路由的尺度和每专家的样本量分步建立迁移规则。上面的均权切片只说明尺度问题，不是其一般更新公式。把这些变换和架构一起记录，可以减少逐配置搜索；仍须按规模、数据和优化器校准，否则容易把训练不稳、专家饥饿误判为架构差异。路由依然决定 token 去哪，执行器依然只执行已发布的路径。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23893:start -->
 当架构变化很小、训练预算足以独立调参，或目标 optimizer/数据分布离校准域很远时，逐配置 tuning 仍是可信 fallback；统一 scaling rule 是可迁移的起点，不是免调参保证。`arXiv:2605.23893v1` 的 §3 与 §5 支持在作者披露的 Dense FFN/MoE 配置间构造并评估这类超参数迁移，§6 不证明任意 expert topology、模型规模、数据或 optimizer 都保持最优。
@@ -551,6 +575,8 @@ parameter count 解释。训练 recipe 因而应把 activation ratio、routing r
 
 改变容量组织后，下一问是 router 如何学会使用它。基础 auxiliary loss 只限制负载集中；计算是否值得、expert 是否获得有效训练以及输出贡献多少，需要不同证据。先分清训练信号，再讨论从 batch 内统计、历史状态或外部记忆产生路由的分支。
 
+<a id="路由条件与打分几何"></a>
+
 ### 路由条件与打分几何：改变匹配依据
 
 Linear projection 加 Top-k 是最短的基线：输入条件、匹配分数和执行集合都容易辨认。下面的分支分别引入监督条件、中间聚类或不同打分几何；它们改变 router 表达什么匹配关系，却都不能单独证明被选 expert 的任务贡献，也不免除后面的离散选择与负载验收。
@@ -562,6 +588,8 @@ Linear projection 加 Top-k 是最短的基线：输入条件、匹配分数和�
 路由还可引入一个可训练的中间条件：先以原型相似度选择潜在cluster，再在所选cluster条件下生成expert权重，最终对两层概率加权的expert输出求和。[ClusIR的局部图像恢复分支](https://arxiv.org/html/2512.10948v1#S3)把退化条件与专家激活分责，并用该条件调制频域特征；这改变参数化和训练支持，不证明flat softmax天然只能单峰，也不证明层级本身必然稳定。所测增量还含频域模块，原型数量失配和单任务缺少可分退化会限制收益；两层选择、专家与调制都付费，不能迁成语言MoE通用配方。应分别验cluster支持、最终expert质量与dispatch成本；支持不合时保平坦Top-k、固定共享分支和原模型。
 
 <!-- source-family:SF-2025-ARXIV-2512-10948 -->
+
+平坦 Top-k 先打分再剪枝，执行集合清楚。另一条分支用可输出精确 0 或 1 的可微 gate 学各树的左右分支，在叶端按一次共同的置换映射专家。[COMET §§3、4.3](https://arxiv.org/pdf/2306.02824v1)要求各树各到一个硬叶，且共同的叶到专家置换也必须硬化，才能从 `k` 棵树推出至多 `k` 个不同专家。多树仍可选到同一个专家，因此不是恰好 `k`；软树可访问多叶，软置换即使接到稀疏输入也可能重新混稠，两个软阶段均不授激活基数保证。应分开记录两类硬化、置换探索预算、负载与实际跳过的运算；任务收益或名义叶数不能代替 dispatch 的测量。<!-- source-family:SF-2023-ARXIV-2306-02824 -->
 
 Router行还可以显式依赖它要选择的expert权重，而不总作为独立参数学习：用关联expert矩阵的Gram作用更新路由方向，再把每行收回规定norm，继续执行原Top-k与加权输出。它加入的是router—expert参数耦合；固定矩阵的主奇异方向只是线性权重代理，不是非线性expert的完整语义、最佳token分配或训练中必然精确收敛的证明。norm/scale、expert版本与router artifact应共同验收，固定权重时可预折叠，权重变化后不能继续沿用旧结果。
 
@@ -588,6 +616,8 @@ Linear router 保留输入在方向上的符号；另一条受限分支为每个
 ### 任务信用与负载代理沿不同梯度路径进入
 
 固定 Top-k 集合内部，任务 loss 可以经 expert 输出和非恒定的组合权重反传；它不能直接对离散排名变化求普通导数。负载项、选择估计器与训练期 exposure 各自补充不同反馈，所以“router 参数在变化”“每个 expert 有训练机会”和“选择更有助于任务”必须分别检查。
+
+沿用前面的 Top-2。把专家 1、2 的输出暂时固定为 `u₁=[1,0]` 和 `u₂=[0,2]`，在入选集合内做 softmax。只增加第一个入选者的 logit，`g₁` 的导数是 `g₁(1−g₁)`，`g₂` 的导数恰好相反。因此输出对这个 logit 的导数是 `0.75×0.25×(u₁−u₂)=[0.1875,−0.375]`。把它与从后层传回的损失梯度做内积，才知道应该把权重往哪边推。若两个专家输出相同，这条信号就是零；但两位专家仍各自收到按 `0.75` 和 `0.25` 缩放的上游梯度。反之，未被执行的专家可以在均衡项中占有概率，却没有从该 token 获得这次任务的参数梯度。
 
 给 router 增加任务信号，不一定要多执行几个 expert。[一种受限分支](https://arxiv.org/html/2504.12463v1#S3.SS2)只执行已选专家，用它们实际处理的 token 更新各自的输出滑动均值，再让未选专家的默认向量也以其路由权重进入前向合成。因此损失能经这些权重给 router 反馈，却没有为该 token 执行其余专家或产生它们的真实参数梯度；这不是纯反传替换，也不是离散排名变得可微。均值来自被选样本且会随训练滞后，不能把代理当本次真实输出或无偏的稠密梯度。作者在有限语言预训练中比较过只改反传，完整前向分支较好；更稀疏的设置受益更晚，单卡吞吐也不是零成本。扩大训练曝光、使用负载代理和直接用稀疏任务反馈仍是不同备选；默认状态、稀疏度、真实 dispatch 及总训练费要一起验，不能由 router 获得更多信号授予专家学得更好或部署更快。<!-- source-family:SF-2025-ARXIV-2504-12463 -->
 
@@ -676,7 +706,9 @@ Expert 数量均衡也不保证低频类别有足够的可学容量。可给每�
 均衡状态还可以作用在原型到 expert 的关联分布，而不只给最终 Top-k 加偏置：先由输入得到原型权重，再以共享的原型—expert 条件概率混合成 expert 分布；[PMR 的受限分支](https://arxiv.org/html/2611.19413v1#S3.SS4)用上一成功 optimizer step 的 dispatch share 更新去中心的拥塞价，影响后续关联与路由。这里价格不是语义权重，低负载变异也不证明专家分工正确或真实通信更快；原型、关联与训练共同变化，更不能从固定其中一项的收缩界推出学习全程或 Top-k 支持不变。历史原型状态须隔离序列、按原训练规则截断梯度并处理 padding，评价时冻结价格；分块并行的双遍计算只是近似消费状态，不因比 eager 快就与其精确同轨。全部原型/价格同步、状态驻留、双遍计算与训练、真实质量和 dispatch 回归均计费；统计、状态或净质量不合时，保原平坦 router、较简单辅助约束与显式 capacity，不由小参数增量或固定 probe 的低 CV 批准生产均衡和省算。<!-- source-family:SF-2026-ARXIV-2611-19413 -->
 
 <!-- body-source:SF-2026-ARXIV-2606-22325 -->
-把 MoE collapse 从单一 load-balance 指标提升为 routing dynamics：多种平衡正则最终可进入相似退化吸引域，必须同时观察 expert specialization、token flow 与训练阶段。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；结论受模型规模、数据和 router family 限制；观测到共同吸引域不证明所有 MoE 必然 collapse。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+还要分辨「坍塌」的是哪一个量。若训练早期少数专家持续包揽指派，先对照各阶段的请求数、接收数和实际拿到任务梯度的样本数；若各家接单一样多，却开始给出相近输出，单看负载曲线就看不出来。固定一批探测输入，跨训练阶段跟踪选择、共选专家的输出差异，再干预其中一条路径测任务损失，才能区分分流失衡与功能趋同。两者都没有证据时，继续用原均衡项和容量控制即可。
+
+[关于路由集中的另一组研究](https://arxiv.org/html/2606.22325v1#S5)比较的是 token、图节点、时间和深度等轴上的聚合，改变 RWKV 的衰减会改变集中现象出现的深度。这里能借用的是把权重集中与表示降秩分开测的思路。它没有比较 MoE 的多种均衡正则，不能据此断定这些正则最终会进入同一退化状态。
 
 反过来也不能由 dispatch 正常推出专家已学到有用功能。若浅层一组专家持续收到 token，先固定 checkpoint、输入和测量协议，只把这些层的 routed 输出置零，保留 shared expert、Attention 和残差：如果目标任务几乎不变，再去找功能贡献与学习信号的断点，不能单凭路由次数继续加强均衡。[一组早层 MoE 的受限对照](https://arxiv.org/html/2612.17604v1#S2)在受测的 60B、180B 预训练配方中，以前缀层消融在 MMLU／MMLU-Pro 上检出这种情况；60B 的更深层仍有贡献，因此不能由浅层结果批准全模型删专家。
 
@@ -684,7 +716,9 @@ Expert 数量均衡也不保证低频类别有足够的可学容量。可给每�
 
 ### Routing Information 是选择性代理，不是生产阈值
 
-把 router 看成从输入到 expert identity 的随机信道，可以把选择信息量与 expert bank 可达到的 distortion 分开：路由携带的信息越少，控制、索引和潜在通信越容易压缩，但可区分的 expert path 也越少，任务损失下界随之收紧。这个视角补充了 load balance，却不能替代真实 token、capacity、placement 与 collective 测量；information estimator 只提供 workload-specific 选择性信号，scheduler 仍拥有执行决策权。
+两个专家各接一半 token，能看出路由器用了多少输入信息吗？设输入 `X` 只有两种、等概率出现，选中的专家编号为 `J`。若一类固定去一个专家，看到 `X` 就能确定 `J`；若独立抛硬币分配，看到 `X` 后仍有两种等可能结果。两种方式的长期负载相同，编号的熵都是 1 bit，互信息 `I(X;J)=H(J)−H(J|X)` 却分别是 1 和 0。把互信息降到零并不意味着少发一位编号，更不会自动少发一个激活向量。
+
+[固定专家库的分析](https://arxiv.org/html/2605.05278v1)问的是：允许 `I(X;J)` 不超过指定预算时，所有合格分配规则中，期望任务损失最低能到哪里？收紧预算会缩小可选规则的集合，这个下界只能维持或上升，不说明某个训练出来的路由器已达到下界。还得把它与「用哪批训练样本选出了哪一个候选模型」的互信息分开，后者用于分析泛化差距。控制信息能压缩多少，要看编码和接收端已有的条件；真正的通信仍须按 token、容量、放置与集合通信测量。
 
 该分解用可分析代理换取额外分布估计，并会在 expert bank 非有限、连续路由或分布漂移时失真。估计不稳定或系统不满足假设时，应回退现有 load、quality、capacity 和通信合同。`arXiv:2605.05278v1` 只在有限预训练 CNN expert bank、MNIST 与离散选择规则中验证，理论界也较松；它不证明分布式 LLM MoE 存在通用信息阈值。
 
@@ -750,7 +784,9 @@ adapter paging、batch locality 或多租户 serving。Softmax mixture 在 top-1
 
 前述固定贡献系数分支约束有效支持度；另一方向是保留已选 expert IDs，却为其输出另学组合权重。两者都分开选择与贡献，但并不采用相同的训练目标或容量约束。
 
-Top-k router 同时决定“哪些 expert 计算”和“这些结果以多大权重提交”时，选择与信任被耦合。固定 expert IDs 和计算量后，单独学习 aggregation 仍可能改变结果，说明 dispatch 负责容量与通信，aggregation 才负责对候选 expert 输出的 commitment。
+先做一个不换专家的干预。Top-2 例子中，保持专家 1、2 及其输出不变，只把权重从 `(.75,.25)` 换成 `(.5,.5)`，结果便从 `[.75,.5]` 变为 `[.5,1]`。两次派发完全相同。若任务质量有差别，至少在这次干预里，不能把差别归给挑到了新专家。
+
+[固定派发的对照](https://arxiv.org/html/2608.08853v1)进一步保留目标层原有的入选权重总和，冻结主干、专家和路由器，只用语言模型目标训练一个读取当前 token 与已算出专家输出的小头，调整集合内的相对权重。在 OLMoE 第 15 层，作者还与固定校准、把学到的权重跨位置打乱作比较，后两种都不及按当前 token 调节。但只用 WikiText 训练时，换到 C4 反而比原组合差；混合两域训练才改变这个结果。因而改进聚合既不能说明原派发最优，也不能保证跨域有效。
 
 拆分增加一个 head 和校准状态，也可能在小模型上得不偿失；传统 router 在路由稳定、实现简单优先时仍合理。该结论来自有限模型，不应外推成所有 MoE 必须解耦，但系统监控和负载均衡不能把 aggregation weight 误当 dispatch identity。
 
@@ -831,19 +867,19 @@ token-level router 在每个位置独立选择 expert，适合语义局部且执
 
 ### 从固定 Top-k 到受总预算约束的 Variable-k
 
-固定 top-k 给每个 token 相同 expert 数，shape、capacity planning 和 All-to-All buffer 都容易预测；当 token 难度与 expert 分歧差异很大时，它也会在低分歧位置浪费计算，在高分歧位置过早提交。一个条件分支先按 router probability 从高到低累积质量，达到 nucleus threshold 后形成初始 expert set；若已选 experts 的输出分歧仍高，再扩展集合。最后由 budget thermostat 调整阈值，使整个 workload 的平均 active experts 不超过发布预算。
+固定 top-k 给每个 token 相同的专家数，方便规划执行形状、容量和通信缓冲。但如果多算一个专家的价值因位置而异，能否在平均调用数相近时，把一次调用从收益小的位置挪给收益大的位置？难点在于，选之前只有路由分数，选之后才有专家输出。
 
-仅看第一步，若排序概率为 `[0.60,0.20,0.10,0.10]`，累计阈值0.70会提出两个 experts，0.95则提出四个。这个例子只解释候选集如何形成；概率集中可能来自过度自信，增加专家也可能加入无用输出，因此阈值本身不提供质量保证。平均调用数还会随输入分布改变，后面的预算反馈与瞬时 capacity guard 负责不同时间尺度。
+[一条 MoE-LoRA 分支](https://arxiv.org/html/2607.26052v1)先按概率从高到低选到累计质量过线。若排序概率为 `[0.60,0.20,0.10,0.10]`，阈值 0.70 会提出两个专家，0.95 则提出四个。再用已入选专家输出的加权方差相对于输出尺度衡量分歧，超过门槛时追加有限个专家，最后限制在允许的调用范围内。如果起初只选一个，单个输出的方差必为零，这个信号就无法发现另一个未执行专家会持不同意见。若按需执行，追加的判断必须等第一批输出；提前全算再筛也不能报作只算了入选部分。
 
 ```text
-router distribution
-→ cumulative-mass proposal
-→ disagreement-based expansion
-→ workload-level budget thermostat
-→ selected experts and weighted aggregation
+calibration set → budget thermostat → fixed cumulative-mass threshold
+router distribution + threshold → initial experts → their outputs
+→ bounded disagreement-based expansion → weighted aggregation
 ```
 
-Router 拥有逐 token 的候选与分歧信号，budget controller 拥有跨请求平均计算约束，capacity/placement owner 仍决定这些选择能否执行；不能把预算压力偷偷写进 expert 语义。该分支把 compute 从“每个 token 固定”变为“难点多用、易点少用”，但没有增加总模型容量，也不能把 router mass 当作通用 epistemic uncertainty。动态集合会放大 load variance、dispatch fragmentation、buffer 预留和 OOD calibration drift，平均预算满足也不等于尾部 SLO 满足。
+这里的预算调节发生在上线前。作者在小份无标签留出集上用二分搜索校准累计阈值，让平均调用数接近目标，之后复用阈值。提高阈值不会缩短初选前缀，但追加数还依赖这批输出的分歧；不能单凭初选的单调性担保最终计数恰好命中任意预算。即使在校准集上命中，线上概率普遍变平也会推高初选数，瞬时容量、热点和尾延迟仍须单独约束。
+
+该比较没有增加总模型容量。表 4 固定平均调用数为 4 时，只用累计概率与再加分歧的准确率相同，后者改善的是受测分布外检测指标。由此既不能把路由概率当成通用置信度，也不能把任务收益都归给追加计算。若动态派发使负载波动、缓冲预留、通信碎片或校准漂移成为主要代价，平均调用数相同也不足以兑现时延收益。
 
 只有在 matched-compute evaluation 同时覆盖质量、专家负载和尾延迟时，variable-k 才能作为发布分支；分布漂移、kernel 只支持固定 shape、capacity 溢出或置信信号未校准时，应回退已验证的 fixed top-k。现有结果只覆盖作者披露的两个 backbone 与任务，不能外推为普遍路由最优。
 
@@ -865,6 +901,10 @@ Router 拥有逐 token 的候选与分歧信号，budget controller 拥有跨请
 [细粒度 MoE 受限对照](https://arxiv.org/html/2609.25809v1)的动态比较允许约 10% compute overspend，并从四种动态规则 中取较好结果；固定-k 重复结果选择较低值也会偏利动态，不能当严格等预算或稳健的精确优势。静态 speedup 测量不属于动态算法，硬件细节不足时更不外推生产 SLO。额外门槛搜索、生成回归与不规则 buffer 成本须进入验收；未显示稳定额外收益或预算严格时，原 fixed top-k/已验收 reduced-k 更简单，只有可比完整生成质量和执行成本均支持时才启用动态分支。<!-- source-family:SF-2026-ARXIV-2609-25809 -->
 
 预算也可以在同一sequence内的token–expert对之间竞争，而不先为每个token单独决定k：将各token的router score展平成矩阵，按总TK提出support，再另检查逐token上下界。[一条受限sequence分支](https://arxiv.org/html/2511.06494v1#S3)改变的是分配域，原token hidden本来仍含causal上下文；全sequence比较也会让未来score改变较早token的forward mask，离散TopK不可导并不能消除这份依赖。部署时仅缓存历史score、每prefix重排Top-mK，是另一份在线consumer：若过去执行不撤销，最终mask大小不等累计已付调用，不能直接继承严格mK上限或与global训练相同分布。逐token保底/封顶、总额度修复、空support、padding与sequence/tenant边界须共同定义并实际计账，不能用平均专家数替capacity/通信或隐私验收。有限微调支持局部稀疏质量取舍，免训练热换却有全项退步，cap也是需选参数；score与entropy相关不证明真实难度或最优分配。全部适配/搜索、逐层scorecache与排序/修复、ragged dispatch/通信和独立causal生成/原能力回归都付费；因果、预算或质量—费用不合时，保fixed/reduced-k、已验门槛与完整逐步账，不由相同TK、缓存或几行修改批准无未来信息、严格累计界及净速。<!-- source-family:SF-2025-ARXIV-2511-06494 -->
+
+把后者单独算一次。沿用[原文逐行归一化的路由分数](https://arxiv.org/html/2511.06494v1#S3.SS2)，设四个专家，每个位置平均预算 `K=2`。下面是教学假设：三个位置 A、B、C 的概率依次为 `(.46,.20,.18,.16)`、`(.40,.25,.18,.17)`、`(.36,.31,.27,.06)`。记 `A2` 为第一个位置对第二位专家的调用。
+
+只见 A 时取 `A1、A2`；读到 B，前四名是 `A1、B1、B2、A2`，又执行两次。读到 C，前六名是 `A1、B1、C1、C2、C3、B2`，三个位置分别占 1、2、3 项，都满足至少一次、至多 `K+2` 次。可是 `A2` 早已执行，挤出名单不会退费。若只对新位置按名单执行，累计就要 `2+2+3=7` 次。**缓存的是旧分数，不是未花额度。** 若累计预算只能是 6，第三步只剩两次可用，就得在执行前限制这次指派，接受它和整段重排的差异。即使逐位置上下限都满足，最终名单也不能代替这本账。
 
 调用数量也可以由读取 token hidden 的独立 count head 提议，而不是直接用原 router 的累计质量截断：训练时让 router entropy 提供高低排序约束，经离散代理学习每个 token 的 k，expert 身份仍由原路由分数选择。这把“选谁”与“选多少”拆成两份可训控制；entropy 只提供当前 gate 分布的训练代理，同样的 entropy 可对应不同 expert 输出和边际收益，不能当成真实难度、事实置信度或最优计算量。
 
@@ -939,6 +979,8 @@ phase-throughput 与训练样本合同，不证明生产 latency/SLO 或“跳�
 
 前面的预算控制为一条执行轨迹决定调用多少容量；若同时尝试多条内部路径，账本还要加上候选数、状态分叉与选择费用。[第20章](./20-sampling.md#parallel-sampling先分开-coverage-与-selection)拥有候选覆盖与最终选择的通用机制，这里只解释内部 expert 路由怎样改变候选身份。
 
+一次平均放在哪里，会改变结果。设两条路线对甲、乙的 logit 差分别为 ln 9 和 0，故预测甲的概率分别为 0.9 和 0.5。先平均概率，甲占 0.7；先平均差值再做 softmax，差值变成 ln 3，甲占 0.75。若在专家选择前就平均路由分数再取第一名，甚至可能只执行其中一条路线。
+
 路由采样还可以移到完整模型的候选计算层，而不是先平均若干router概率、再只执行一次Top-k。保持同一已提交token前缀，为当前步抽取多组expert选择，分别运行后续网络并平均各自的next-token概率，再由这个聚合分布选择一个token，是一条不改权重的额外计算分支。[受限RoE对照](https://arxiv.org/html/2509.17238v1#S3)支持比较这类路由集合，不证明平均logits等价、样本覆盖独立知识或更多路线必然提高正确率。路由温度、Top-k、选中后的权重与聚合规则须共同记录；重复权重可共享，不代表各路线hidden/KV天然相同。若另用确定性路线生成共享历史、只对本步扰动路由，得到的是这份共同历史条件下的集合，不能称为多条完整独立路由轨迹或原模型无损复用；历史身份不合时应重算或保留各自状态。校准与任务选择、所有路线前向/dispatch、状态驻留、聚合及完整生成回归均计费，局部PPL和峰值功率不代任务质量、总能耗或服务SLO。质量、状态或净预算不合时，保留原固定Top-k/单路线与已验输出采样，不让集合一致替答案正确签字。
 
 <!-- source-family:SF-2025-ARXIV-2509-17238 -->
@@ -967,11 +1009,11 @@ Expert数量也可以成为整条候选推理路径的搜索配置，而不只�
 
 Expert 可能对某些 token 类型、语言或模式表现出统计偏好，但 router/expert specialization 是训练结果，不保证每个 expert 对应一个可命名领域。
 
-标准 MoE 也不是先把数据按“数学、代码、语言”拆开，再逐个训练独立 experts。通常 shared layers、router 与 experts 在同一个端到端 objective 下 joint optimization：一个 token 的主任务梯度只进入它实际选择的 expert paths，shared layers 接收跨 routes 的信号，router 同时受到主任务信号与 load-balancing/capacity 约束。于是每个 expert 看到的是 router 动态形成的条件样本分布，而不是人工声明且永久不变的领域 dataset。
+标准 MoE 也不是先把数据按“数学、代码、语言”拆开，再逐个训练独立专家。通常共享层、路由器与专家在同一目标下联合优化。就本层的一次稀疏调用而言，专家的任务梯度来自实际参与合并的路径，容量截断会改变这些路径；共享层则接收跨路径的信号。路由器能否获得任务梯度，取决于组合权重和选择估计器，不能由均衡项能反传推出来。于是每个专家看到的是路由器动态形成的条件样本分布，而不是人工声明且永久不变的领域数据集。
 
-稀疏更新会形成 specialization，却也可能造成 rich-get-richer、expert starvation 与共同表示漂移；这正是 load balancing 属于训练正确性而不只是设备利用率的原因。按领域预训练独立模块后再组合属于另一种 modular composition 路线，需要额外解决 router calibration、shared coordinate、冲突和联合 Evaluation，不能被当作 MoE 的默认训练方式。
+稀疏更新可能形成分工，也可能让常被选中的专家获得更多训练、进一步挤掉冷门专家，还可能伴随共享表示漂移。这正是负载均衡属于训练正确性而不只是设备利用率的原因。按领域预训练独立模块后再组合属于另一条路线，需要额外解决路由校准、坐标对齐、冲突和联合评测，不能被当作 MoE 的默认训练方式。
 
-把 expert 命名为“数学专家”或“代码专家”需要行为、路由和干预证据。负载均衡还会主动阻止所有相关 token 只集中到单一 expert。
+把专家命名为“数学专家”或“代码专家”需要行为、路由和干预证据。均衡项会抑制统计范围内的过度集中，却不禁止一类输入集中走同一条路。前面代码和普通文本恰好各占一半时，即使两类各自只走一个专家，全批选择频率仍可完全均匀。
 
 MoE 的稳定定义是 conditional computation，不是人工预先划分知识部门。
 
@@ -1091,7 +1133,7 @@ experts 已成为 faithful capability modules，也不证明 latency 会随参�
 
 ### 长尾 Expert 低频不等于无知识
 
-MoE SFT 中用全局 load-balancing loss 或 dense mixing 阻止 router collapse，容易实现并能保持所有 expert 获得梯度；但额外梯度也可能干扰任务相关 routing。反过来，按激活频率直接剪除低频 expert，会把“少被调用”误当成“没有贡献”。
+在 MoE SFT 中，先问低频专家究竟缺哪种反馈。如果它一整批都没入选，给全局均衡项加权可以推动路由概率变化，不能倒过来给它补上这一批的任务梯度。若让所有专家都参加前向混合，才给每个专家留下反传通路，但极小的门权仍可能让梯度很弱。两种做法都容易实现，也都可能干扰任务路由；反过来，按频率直接剪掉长尾专家，又会把“少被调用”误当成“没有贡献”。
 
 训练与推理也可以采用不同的执行约束。[DS-MoE](https://arxiv.org/html/2404.05567v1#S3.SS2)训练时为每个 token 计算并软加权所有专家，保留各专家输出到反向；辅助目标同时鼓励单个 token 的权重集中、整批 token 的平均权重分散。推理时才保留 Top-k 或过阈值的专家。后者的实际 k 可变，须另验打包和负载；软权重集中也不保证硬截断后输出不变。密集训练仍有计算和中间态成本，有限作者对照不证明任意旧 checkpoint 可直接剪枝。训练预算或部署回归不合时，训练与推理统一用已验证的稀疏路由仍合理。<!-- source-family:SF-2024-ARXIV-2404-05567 -->
 
@@ -1101,7 +1143,9 @@ MoE SFT 中用全局 load-balancing loss 或 dense mixing 阻止 router collapse
 
 ### 知识 Expert 必须与 Backbone State 分开版本化
 
-RAG 把知识留在外部、易于更新和引用；普通 fine-tuning 把知识写入共享参数、运行路径短，却会让更新、撤销和冲突处理牵动整个模型。中间分支可以把领域知识编译成独立 expert，只在末端 FFN 与 backbone 输出组合，使 backbone KV state 保持可复用。Knowledge registry 持有 expert 版本与撤销，router 只提出选择，末端组合才形成派生输出。
+RAG 把知识留在外部，易于更新和引用；普通微调把知识写入共享参数，运行路径短，却会让更新、撤销和冲突处理牵动整个模型。[一种折中方案](https://arxiv.org/html/2606.14243v1)按知识单元训练独立的轻量参数增量。当前步的不确定性超过阈值时，用任务输入和触发位置之前的前缀做 BM25 检索，选出关联文本匹配的专家，把它们的**参数增量**临时加到冻结主干的末层 FFN，直到下一次触发。这与加权平均多个非线性专家的输出不同。触发信号不是真假判定，更新知识还要维护文本索引、专家版本与撤销记录。
+
+为什么改在末层？同一已提交前缀下，每层的 K/V 都在该层 Attention 中产生，而最后一个 FFN 位于最后一次 Attention 之后。只换这里的参数，不会改写形成已有 K/V 的输入，所以可以复用这段历史的主干缓存，却要用新参数重算受影响的输出。如果把注入点前移一层，最后一层的 K/V 就可能不同；即使只改末层，下一步选出的 token 一旦分叉，也不能拿原轨迹的后缀续算。
 
 这种解耦降低高频知识更新对 backbone 的干扰，却限制了知识参与深层推理的机会，并增加 expert/router 生命周期与冲突仲裁。需要可引用出处、细粒度权限或频繁更正时，RAG 仍是主路径；需要广泛重塑表征时，专门 fine-tuning 更合适。小模型和有限 corpus 上的实验不能证明末层注入普遍优于这些旧方案。
 
@@ -1196,18 +1240,18 @@ router-owned token / expert demand
 → observed load feeds the next placement epoch
 ```
 
+回到负载 `[8,4,3,1]`，假设全部保留、两张卡各放两位同宽专家、不做副本，8 个输入都来自甲卡。把前两位放在甲卡，设备分别处理 `12/4` 行；换成第一、四位在甲卡，就变成 `9/7` 行。最忙的卡少算了 3 行，可是逐指派发完整向量时，送往乙卡的行数反从 4 增到 7，返回也一样。若等待主要来自慢链路，第二个布局未必赢。应在同一份路由记录上比较最慢设备用时、链路字节和实际重叠；改放置也不能解决每个逻辑专家只许接 5 行的准入限制。
+
 这不是用 placement 修复错误 router。Replica plan 必须绑定 checkpoint、expert revision、parallel group、
 fabric topology 与生效 epoch；迁移期间还要处理 optimizer/checkpoint 一致性、双写或 quiescence。TAOT 的
 4×8 A800、Qwen3-30B-A3B 实验只支持 topology-aware replica placement 在该 contract 下可行，未覆盖故障恢复、
 多租户或 optimizer migration。固定 placement 在 workload 稳定、迁移昂贵或规模较小时仍是正确旧分支。
 
-训练分布上的均衡和常见流量的 demand trace，还不能保证用户可选择的输入都均衡。重复片段可让许多 token 选择少数 experts；这些 experts 若落在同一设备，才会把 expert 集中转成 device straggler，同样的 top-k 分散到不同设备则可能仍平衡。因此 worst-case 输入检查应同时冻结 router、top-k、expert-to-device mapping 与 placement epoch，分开记录 expert concentration、device load 和实际执行延迟；不能用一个静态负载上界代替端到端测量。<!-- source-family:SF-2026-ARXIV-2512-23995 -->
+训练分布上的均衡和常见流量的 demand trace，还不能保证用户可选择的输入都均衡。重复片段可让许多 token 选择少数 experts；若这些专家同卡，热点就会叠加。将它们分散到不同设备有时能恢复平衡，但单个专家的负载就可能超过每台设备的平均值。因此 worst-case 输入检查应同时冻结 router、top-k、expert-to-device mapping 与 placement epoch，分开记录 expert concentration、device load 和实际执行延迟；不能用一个静态负载上界代替端到端测量。<!-- source-family:SF-2026-ARXIV-2512-23995 -->
 
 这增加输入分布扫描与 placement 重验成本，也不能穷尽恶意输入。受测 router 模拟、本地 MoE kernel 和远程 API 的 TTFT 是三种不同证据：远程延迟还受网络、缓存及 provider 路径影响，不足识别隐藏模型是否为 MoE 或采用多少 EP 设备。更分散的 placement、在线负载重平衡或异常输入筛查都需另验质量、误拒与响应窗口，不从模拟覆盖率签发防御保证；低风险稳定流量仍可采用原均衡与固定布局，出现分布漂移再重开受影响 epoch。
 
 多任务流量还会让全局平均的共激活图隐藏条件结构：可先按已知 task family 分别统计 expert 使用与同 token 共激活，用相对其他 family 的优势得到软偏好，再按两端偏好的一致程度重权原有共激活边，离线分组并修复 primary 容量。这不是给专家授语义身份、硬分任务，也不改变 router 选择；没有共激活证据的边不能仅因标签相近就新造。共享热点的少量副本与近期负载 guard 是另一项运行取舍：[有限对照](https://arxiv.org/html/2606.01007v1#S4.SS4)中去掉 guard 虽使通信代理更低，却加重最热设备的派发负载。校准人口、task 划分、图与 placement epoch 应绑定，统计/规划、搬迁、副本驻留和选择都付费；primary 专家数容量不自动覆盖额外副本内存，guard 无可行候选时回全候选也不保证无超载。Hop 代理与派发 Jain 不等实测带宽、排队或端到端时延；新任务、漂移或完整费用不合时，保留原布局、全局共激活规划与经核的负载均衡，不由已测任务比例变化批准普遍鲁棒部署。<!-- source-family:SF-2026-ARXIV-2606-01007 -->
-
-Placement 还可分开跨层 transition affinity 与每层近期 activation load：先将筛选后的少量 affinity-linked experts 固定到人工指定 anchor GPU，再把其他 experts 按新负载 greedy 分布，并按 epoch 刷新。它优先降低跨层搬运，却可能增加 anchor 局部 imbalance；容量不足时必须收紧 threshold/top-E、裁 affinity pool，不是所有关联都可同时驻留，也不是昂贵 MILP 已获在线最优。随机输入 profile 不认证真实流量依赖，计数可陈旧，迁移、参数 identity 与生效 epoch 仍由 runtime controller 负责。有限实现的 baseline 与实现版本不同，主性能关闭 prefix cache，不能与另一人口的缓存 hit 提升合并为质量/SLO 保证。Profile、调参与搬迁付费，稳定负载或容量冲突时保留固定 placement、普通 EPLB 与原 dispatch。<!-- source-family:SF-2026-ARXIV-2602-21626 -->
 
 即使相邻层的 expert 已放在同一设备，如果 Attention 所需的上下文只在原 rank，本层处理后的 token 仍须返回。[ExFlow v1](https://arxiv.org/html/2401.08383v1#S4.SS1)在数据并行组内先共享已有上下文，再在每轮边界用 AllGather 同步新生成的 token；各 rank 仍负责自己持有的请求，但正在处理该 token 的 rank 可以就地执行 Attention。这样以组内上下文复制和每轮同步换取每个 MoE 层少一次返原 rank 的 All-to-All，派发仍需通信。若上下文驻留或同步成本抵消收益，保留原来的派发与返回路径。<!-- source-family:SF-2024-ARXIV-2401-08383 -->
 
@@ -1325,14 +1369,23 @@ batch churn、selector cost 与 fairness。高风险请求、低相关 batch、�
 
 ### Prefill 与 Decode 可以使用不同 Expert Set，但必须共享误差合同
 
-prefill 的 token 之间差异大，适合按 token 保留专家；decode 的小 batch 则可能让路由碎片化，使 batch-level expert pool 更利于复用。两种 phase-specific 策略不能只比较命中率，而要在相同输出近似误差、capacity、drop policy 和 batch 条件下验收，并把 retained set 写入执行身份。这样可以降低部署成本，但也增加跨阶段状态切换与回退复杂度。
+两个 token 分别选 `{1,2}` 和 `{1,3}`，共四次调用、三套权重。若每个 token 只保留首选的 1，就只剩两次调用；若只限制整批最多读两套权重，则第二个 token 也可以改算 `{1,2}`，仍有四次调用。前一种预算适合专家算术占主要成本的 Prefill，后一种适合小批 Decode 中权重读取占主要成本的情况。阶段名称本身不能判定瓶颈。
+
+两种做法都遗漏了原本的贡献。[一种折叠方法](https://arxiv.org/html/2608.24938v1)先用校准输入为同层专家两两拟合标量：若专家 3 的输出可近似为专家 2 输出的 `s` 倍，就把原权重 `g₃` 换成给专家 2 的 `s×g₃`。用哪个保留者来替，按校准重构损失选。Prefill 可以把落向同一目标的权重相加再执行；Decode 则原位改派、保留 Top-k 槽位形状。若两份输出方向正交，任何标量都补不回被删方向，较高的驻留命中率也无济于事。
+
+作者在 Qwen3-30B-A3B 上的对照中，部分任务仍会退步。要在相同误差要求、容量、丢弃策略和批次条件下比较完整生成质量与时延，并记录两阶段各自的保留集合、校准表和映射。校准分布改变或切换、映射的成本抵消收益时，回到原逐 token 路由。
 <!-- source-family: arxiv:2608.24938v1; semantic-body-binding: phase-specific-expert-retention-contract -->
 
 ### Router 连续性必须与 Expert Residency 共同设计
 
-标准 MoE objective 只要求每个 token 选出合适 Expert；当 Expert 跨设备、权重不能全部常驻时，相邻 token 在 Expert 集合间频繁跳转会把稀疏计算收益重新付给权重搬运与 All-to-All。一个可部署的分支是在质量与负载均衡约束之外，对路由的时间连续性施加受限偏好；runtime 再依据真实访问压力、容量与 3.5D 拓扑决定 hot Expert 的 residency，而不是让 Router 直接拥有 placement 权。
+即使一整批选中的专家数相同，跨步换入的权重也会不同。若快存只能放两份权重，第一步用了 `{1,2}`，下一步仍选它们就能全命中，换成 `{1,3}` 则至少要换入一份。四份都能常驻时，这次改选不再需要换入，却仍可能多一次跨卡派发。把改选率直接换算成时延，会把这两种机器混为一谈。
 
-这条路径以更小的 weight churn 和通信换取路由自由度、热点持续时间估计与错误预取风险。连续性过强会压低专家多样性，历史热度在 workload 漂移后也会把旧热点固化；模型小、Expert 可全驻留或网络不是瓶颈时，原始逐 token 路由仍更合理。相关 exact-v1 实验只支持作者模型、拓扑和访问分布，不形成通用 locality 系数。
+[一种训练约束](https://arxiv.org/html/2607.08780v1)在任务和均衡损失之外，惩罚同序列相邻位置门控概率向量的平方距离。它压低的是软分布变化，不是硬切换次数：从 `(.51,.49)` 到 `(.49,.51)` 的平方距离只有 `0.0008`，Top-1 已经换人。另一个独立问题是如何安放已选权重。[一项 3.5D 芯粒模拟](https://arxiv.org/html/2607.11586v1)在较慢的周期上据热度、搬迁成本和访问压力调整不同存储层的副本，派发时再按队列、存储体与链路拥挤情况选可用副本。离得最近的副本也可能排队最久。这是两种可以分别验证的选择，不是同一套训练与硬件的联合实测。
+
+减少权重换入和通信的代价，可能是路由自由度下降、需要估计热点持续多久，以及预取错误。连续性约束过强可能压低专家多样性，流量漂移后按旧热度放置还会固化过时的热点。模型小、专家可全驻留或网络不是瓶颈时，原始逐 token 路由仍更合理。两项研究各自只覆盖受测模型、拓扑或访问分布，不能推出通用的连续性系数。
+
+<!-- source-family:SF-2026-ARXIV-2607-08780 -->
+<!-- source-family:SF-2026-ARXIV-2607-11586 -->
 
 如果执行器一次验证一块位置，训练时还可以同时约束相邻 token 的路由重叠与整块激活。这样做不需要 runtime 把原分支裁掉：训练先改变每个位置愿意选哪些分支，runtime 再按实际并集组织读取。两种稀疏度甚至会反向移动：[BlockFFN 的受限消融](https://arxiv.org/html/2507.08771v1#S4)中，加相邻约束后，单 token 稀疏度从 81.67% 降到 80.54%，8-token 块却从 67.56% 升到 71.38%。因此只报告 active parameters 不足以预测验证器的工作集；还应对实际候选形状测并集、每个已接受 token 的平均成本以及质量。
 
@@ -1344,15 +1397,12 @@ prefill 的 token 之间差异大，适合按 token 保留专家；decode 的小
 
 时间驻留减少可观察的集合切换，却以选择自由度、额外控制头和训练耦合换取潜在加载收益。集合过窄或切换惩罚过强会损害质量；各层独立切换也未必能合成一次高效换入。一个受限后训练实验在单一 MoE 模型上同时看到较低切换率和任务正确率退步，但没有实现专家卸载或测量真实传输、端到端延迟。因而只有把控制头、Expert 容量、具体硬件加载时间和质量预算共同校准，才能判断它是否比逐 token Top-k 加 runtime 预取更合算；全驻留和稳定小模型继续保留原路径。
 
-<!-- source-family:SF-2026-ARXIV-2607-08780 -->
-<!-- source-family:SF-2026-ARXIV-2607-11586 -->
-
 对既有Top-k再做推理期剪枝，还可以按目标设备上的expert组整体保留或删除，而不是逐expert独立删。将该组router weights相加、按通信代价选择达到保留mass门槛的设备，能够一次去掉一个目的地，却也改变了实际参与weighted sum的expert集合和模型函数。[受限device-group分支](https://arxiv.org/html/2607.05116v1#S6)保住的是routing-score mass，不是相同准确率；小权重也可能承载必要输出，给设备较高代价更不证明删它语义安全。校准应同时绑定checkpoint、router、placement与剪枝门槛，比较真实质量反退；全部保留集合的执行与profile仍付费，不能只按通信少或同p宣称同质量。完整放置、剪后trace、硬件谱选择和迁移由runtime owner处理，不把placement权交给router；质量或流量支持不足时保完整Top-k、更宽保留集与已验布局，不以score阈值替函数误差和部署验收。
 <!-- source-family:SF-2026-ARXIV-2607-05116 -->
 
 ## 本章在知识树中的位置
 
-下面回到基础 FFN-MoE 的主干接口；前文涉及 Attention、状态更新 block 或序列压缩的分支会改变更多结构，不能一并套用“Attention branch unchanged”。
+下面回到基础 FFN-MoE 的主干接口，图中以跨设备、按目的地做 All-to-All 为例，并非所有路由都要跨卡。前文涉及 Attention、状态更新 block 或序列压缩的分支会改变更多结构，不能一并套用“Attention branch unchanged”。
 
 ```text
 Transformer Layer
@@ -1381,7 +1431,7 @@ Transformer Layer
 4. Total parameters 与 active parameters 为什么可以分离？
 5. Load-balancing loss 在约束什么？
 6. Capacity factor 用什么代价缓解负载不均？
-7. Expert Parallel 为什么产生两次 All-to-All？
+7. 按目的地派发时，为什么有两次 All-to-All？若改用先汇集、再 reduce-scatter 的路径，哪一步必须先加权？
 8. Active FLOPs 下降为什么不保证推理 latency 同比例下降？
 9. MoE expert 为什么不能直接命名为固定人类领域？
 10. MoE 与 Dense MLP、Tensor Parallel 的边界分别是什么？
@@ -1524,8 +1574,6 @@ MoE 把 Dense MLP 改造成条件计算：Router 为每个 token 选择少数 ex
 
 - `SF-2026-ARXIV-2604-04356` — Daily2026-04-08补Apr07；[REAM exact-v1](https://arxiv.org/html/2604.04356v1) §4–5，2+2+2=6，permutation-aligned artifact合并与逐层校准差额深入。非runtime裁route/无损/稀有任务importance；singleton、calibration人口/MC生成前沿、匹配重校准和回归费用保留。supp_apr08_reader必要Source/日门与真实正文、完整局部POST通过；本注待其实际读回，未核实现/复现。
 
-- `SF-2026-ARXIV-2602-21626`：[v1 Algorithm 3 / §IV–V](https://arxiv.org/html/2602.21626v1)。fixed-anchor affinity pool + remaining greedy load，不采 MILP 全局最优；vLLM 0.9.1/0.9.2 差异、主性能 prefix cache disabled 与独立 ShareGPT hit 人口保留。非原 packet 作者必要原证/owner PRE 后窄写；root已实际顺读正文、完整邻接与自身末注，POST通过，未复现。
-
 - `SF-2026-ARXIV-2602-17004` — Daily `2026-02-21`；[Trinity exact-v1](https://arxiv.org/html/2602.17004v1) §2.3 Eq15–28、§3.3、§6；2+2+2=6，仅SMEBU幅度/软限幅/center/EMA反馈律的实际差额深入。六项联合/no-ablation与bias不进输出gate边界近正文，不采稳定因果、全部训练/推理速度或checkpoint已实现隔离。root必要原源/actual owner PRE通过并授窄锁；作者正文/完整邻接及末注已顺读，root非作者实际正文/完整邻接及自身末注POST通过，窄锁释放，未核实现/复现，非日级验收。
 
 - `SF-2026-ARXIV-2602-17798` — Daily `2026-02-24`；[GrMoE exact-v1](https://arxiv.org/html/2602.17798v1) §3.1–3.4/Algorithm1、Theorem2条件与§6.1。2+1+2=5，平方投影affinity的实际gap与独占温度/无collapse误读纠正深入；fixed-logit熵单调是通用softmax事实，uniformmixture/separation不自动成立，dense mixture不等稀疏执行。v1摘要2.7B与主要实验配置未充分对应，不补造版本归因；成本、负侧与linear共存近正文。root 必要原源/actual owner PRE通过并授单段+自身末注窄锁；作者正文/完整邻接已读，root 实际正文、完整邻接与自身末注非作者POST通过，窄锁释放。未核代码/复现，非日级Gate。
@@ -1573,7 +1621,7 @@ MoE 把 Dense MLP 改造成条件计算：Router 为每个 token 选择少数 ex
 
 - `SF-2026-ARXIV-2604-23036`（Status: Experimental）：exact-v1 支持 bias routing 与 always-active gated condenser 在作者 GPT-OSS/DeepSeek MoE SFT 合同中保留长尾 expert 信息；不证明低频 expert 的通用语义、跨模型最优 routing 或生产收益。https://arxiv.org/abs/2604.23036v1
 
-- `SF-2026-ARXIV-2606-22325` — primary `arXiv:2606.22325v1`；Method=`arXiv:2606.22325v1 §2 Problem Setup; §3 Routing Dynamics and Collapse Analysis`；Evaluation=`arXiv:2606.22325v1 §4 Experiments; §5 Ablations`；Non-proof=`arXiv:2606.22325v1 §6 Limitations`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
+- `SF-2026-ARXIV-2606-22325` — primary `arXiv:2606.22325v1`，All Routes Lead to Collapse。更正旧注的段名、实验对象与制品披露：Method=`arXiv:2606.22325v1 §2 Background and related work; §3 Attention as distance-based routing`；Evaluation=`arXiv:2606.22325v1 §4 The compensation signature in transformers; §5 The signature is not specific to attention`；Non-proof=`arXiv:2606.22325v1 §6 The hypothesis: what is invariant and what is not`。仅作集中与降秩的诊断类比，不采 MoE 正则收敛至相同吸引域的旧归因。原文脚注 1 列出[代码和数据](https://github.com/parzi-val/all-routes-lead-to-collapse)，未核代码、未复现。
 
 - MoX: Efficient MoE Routing on Direct-Connect Topologies（arXiv:2607.20220v1；Status: Experimental）：https://arxiv.org/html/2607.20220v1
   - 证据边界：支持披露 topology/workload 假设下的 routing/tree algorithm 与 simulation/proxy 改善；不证明 deadlock-free 实现、故障行为、真实硬件时序，或相对 switch fabric 的普遍收益。

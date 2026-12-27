@@ -14,6 +14,6 @@
 
 - 新§5.2 Eq4与旧§14 Eq18均为`tau_d=1/(1-s[d+1]^2)+beta*sum(i<=d,s_i^2)/sum(i<=d0,s_i^2)`，选择beta=1、d0=512；共同保留无通用task-agnostic metric的限制，并依兼容任务区分有效性。
 - 新Table1与旧Table3前多行值相同，例如credit-approval 0.583/0.683、breast-w 0.072/0.255、diabetes 0.737/0.740、solar_flare 0.019/0.262。不是把共同题名当去重证据。
-- 可复查必要文本提取为`SUP_contexture-old-S14_20261011.txt`及`SUP_contexture-new-S5_20261011.txt`，完整原件为`SUP_html-contexture-old_20261011.raw`、`SUP_html-contexture_20261011.raw`及同名请求。
+- 可复查必要文本提取为`SUP_contexture-old-S14_20261011.txt`及`SUP_contexture-new-S5_20261011.txt`，完整原件为[`SUP_html-contexture-old_20261011.raw`](https://arxiv.org/html/2504.19792v1)、[`SUP_html-contexture_20261011.raw`](https://arxiv.org/html/2505.01557v1)及同名请求。
 
 拟将这组共同命题从本日P去重为OLD；不声称两份全文、全部lemma或后来修订均相同，不把新ID/longer-version当实质修订证据。若有人指出May03首次公开的新命题及具体原件，只重开该差额。没有全读博士论文，无新评分、Evidence完成或Books新采用。非作者窄核仍待实际确认。

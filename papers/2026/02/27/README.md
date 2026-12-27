@@ -11,6 +11,8 @@
 
 ## 1. 结论
 
+**现行采用状态（2026-12-25 定点更正）：** 原 109 家族有 1 项已撤回，现为 108（61 整合、38 已有覆盖、2 仅报告、7 争议隔离）。其余候选日期与处置不变。下两段数量是原验收和增补时的历史统计，不再代表当前采用。
+
 本日固定窗口内冻结108个唯一候选家族（107论文＋Nano原release）：62实际Books整合、38具体已有覆盖、1仅报告、7中心争议安全隔离；必要证据、Books落实与独立复核均达到本窗安全终态，普通待办0。主题发现共有218个具名论文身份：107候选、91贡献排除、20日期保留项，宽目录不当作本日新论文或额外审阅队列。最终复核纠正21941未证落窗、21297误隔离，以及21760中心争议仍残留Books的三处问题；必要原证保留，错误采用链已撤。来源历史段和日期保留项不授正面覆盖、无遗漏或性能/安全保证。
 
 本轮补充Feb26自然日：确定新增Opus3退休后访问政策1项（1+1+2=4，已关闭/仅报告），总109家族＝原108＋新增1；Books累计62整合、38已有覆盖、2仅报告、7中心争议，本轮Books新写0。17新完整题摘经非作者root全量准入校准：10具名日期潜力终态隔离、7贡献前关闭；IOAgent另按2025先前公开事件关闭，不否认其Fig6局部潜力。完整六部分已由非作者root独立验收通过，普通可执行工作0；日期与机构历史缺段不授正面Coverage/Evidence或无遗漏。原108及全部旧有效结论继续原范围复用，运行前完整版本见[baseline](../_sources/daily-20260227/supplement-baseline-20261008.md)。
@@ -46,7 +48,7 @@
 
 最终日期纠偏：21941仅有Registered上界，已移至日期保留项并撤销对应Books采用；21297的Submitted晚于前一公告截止，按同一availability规则完整落窗，定点恢复其必要审阅与Books判断，不扩大窗口或重扫其他日期。
 
-下表前108行为原唯一家族：62整合、38已有覆盖、1仅报告、7中心争议。原全部准入、必要原证、具体owner与实际Books写后已独立复核；日期字段原值与上下界依据见[日期材料](../_sources/daily-20260227/V3_DATE_PACKET.md)。中心争议仅安全隔离，不记为正面Evidence通过。本轮在原108行之后仅追加Opus1行，总109；原行逐字不变，不把10日期潜力纳分母。
+下表保留原窗与补查仍有效的处置，当前 108 个家族（原窗保留 107，补查新增 1）；撤回版本仅留 §5 的纠正依据。其余原候选的日期、评分与结论未动。原日期字段可查[日期材料](../_sources/daily-20260227/V3_DATE_PACKET.md)；10 项日期缺口不纳入分母，中心争议仍作隔离。
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
@@ -97,7 +99,6 @@
 | [Structurally Aligned Subtask-Level Memory for Software Engineering Agents](https://arxiv.org/abs/2602.21611v1) | 2026-02-26T09:00:00+08:00 ～ 2026-02-26T11:01:38+08:00 | episode级memory与subtask functional decomposition错配，改变SWE存取更新granularity；2+2+2=6；[证据](../_sources/daily-20260227/V3_NEXTJ8_EVIDENCE.md) | 深入完成 | 整合：AGENT-MEMORY [具体正文](../../../../books/part-07-agent/77-memory.md) |
 | [When More Is Less: A Systematic Analysis of Spatial and Commonsense Information for Visual Spatial Reasoning](https://arxiv.org/abs/2602.21619v1) | 2026-02-26T09:00:00+08:00 ～ 2026-02-26T11:01:51+08:00 | singleprecisecue胜multi-context/excesscommonsense、CoT须先ground的受控负面VSR边界；2+1+2=5；[证据](../_sources/daily-20260227/V3_NEXTJ8_EVIDENCE.md) | 标准完成 | 已有覆盖：`MULTIMODAL-REPRESENTATION` [具体正文](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md)；派生cue的可消费性与可靠性分责已覆盖；保按效果排序/amount+relevance混杂，未采用cognitive-overload因果定律。 |
 | [ADM-DP: Adaptive Dynamic Modality Diffusion Policy through Vision-Tactile-Graph Fusion for Multi-Agent Manipulation](https://arxiv.org/abs/2602.21622v1) | 2026-02-26T09:00:00+08:00 ～ 2026-02-26T11:01:56+08:00 | tactile纠正grasp/共享TCP图coordination与独立policy边界，需核adaptive modality实际贡献；2+1+2=5；[证据](../_sources/daily-20260227/V3_NEXTJ8_EVIDENCE.md) | 标准完成 | 已有覆盖：`MULTIMODAL-EMBODIED-VLA` [具体正文](../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md)；真实contact、任务gate和physical controller责任已覆盖；全TCP共享、仿真/真机futurework、70/30数据未隔离均保留。 |
-| [Multi-Layer Scheduling for MoE-Based LLM Reasoning](https://arxiv.org/abs/2602.21626v1) | 2026-02-26T09:00:00+08:00 ～ 2026-02-26T11:02:02+08:00 | request/engine/expert三层load与expertdependency placement调度边界，避免把SJF成熟算法当新增；2+2+2=6；[证据](../_sources/daily-20260227/V3_NEXTJ8_EVIDENCE.md) | 深入完成 | 整合：MODEL-MOE [具体正文](../../../../books/part-02-model/21-moe.md) |
 | [Tokenizing Semantic Segmentation with RLE](https://arxiv.org/abs/2602.21627v1) | 2026-02-26T09:00:00+08:00 ～ 2026-02-26T11:02:04+08:00 | mask由densepixel改为RLE token序列，视频长度/instanceidentity编码取舍；需有限core核编码具体差额，非RLE本身新。；2+1+2=5；[证据](../_sources/daily-20260227/V3_NEXTL7_EVIDENCE.md) | 深入完成 | 整合：MULTIMODAL-REPRESENTATION [具体正文](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md) |
 | [RuCL: Stratified Rubric-Based Curriculum Learning for Multimodal Large Language Model Reasoning](https://arxiv.org/abs/2602.21628v1) | 2026-02-26T09:00:00+08:00 ～ 2026-02-26T11:02:06+08:00 | competence-based reward rubric分层权重改变RL curriculum而非仅采样题；2+2+2=6；[证据](../_sources/daily-20260227/V3_NEXTK6_EVIDENCE.md) | 深入完成 | 整合：TRAIN-GRPO [具体正文](../../../../books/part-04-training-system/33-grpo.md) |
 | [Self-Correcting VLA: Online Action Refinement via Sparse World Imagination](https://arxiv.org/abs/2602.21633v1) | 2026-02-26T09:00:00+08:00 ～ 2026-02-26T11:02:14+08:00 | sparse future progress/trajectory heads作为内部future feedback在线action refinement；2+2+2=6；[证据](../_sources/daily-20260227/V3_NEXTK6_EVIDENCE.md) | 争议 | 暂缓：中心state-guide坐标争议：Eq8 local位移与Eq13/14 world位移直接相加/点积；不静默补R_t。重开需同版实际reward坐标/旋转与Fig4对应；SPI独立经验保留但不冒充OAR真机。 |
@@ -354,10 +355,6 @@ singleprecisecue胜multi-context/excesscommonsense、CoT须先ground的受控负
 
 tactile纠正grasp/共享TCP图coordination与独立policy边界，需核adaptive modality实际贡献。非原packet作者 feb27_close_oct06 已定点核必要精确v1与决定性反侧；具体已有覆盖通过，无Books修改。真实contact、任务gate和physical controller责任已覆盖；全TCP共享、仿真/真机futurework、70/30数据未隔离均保留。采用范围、关键原文坐标、直接反侧、评价人口与费用/回退，以及具体owner差额或Existing位置见[本项完整必要证据](../_sources/daily-20260227/V3_NEXTJ8_EVIDENCE.md)；这里只采用该精确v1，不继承latest摘要或未读后版。
 
-### [Multi-Layer Scheduling for MoE-Based LLM Reasoning](https://arxiv.org/abs/2602.21626v1)
-
-request/engine/expert三层load与expertdependency placement调度边界，避免把SJF成熟算法当新增。非原packet作者必要原证/actual owner PRE与窄写完成；root已实际顺读正文、完整邻接与自身末注，POST通过。采用范围、关键原文坐标、直接反侧、评价人口与费用/回退，以及具体owner差额或Existing位置见[本项完整必要证据](../_sources/daily-20260227/V3_NEXTJ8_EVIDENCE.md)；这里只采用该精确v1，不继承latest摘要或未读后版。
-
 ### [Tokenizing Semantic Segmentation with RLE](https://arxiv.org/abs/2602.21627v1)
 
 mask由densepixel改为RLE token序列，视频长度/instanceidentity编码取舍；需有限core核编码具体差额，非RLE本身新。。非原packet作者必要原证/actual owner PRE与窄写完成；root已实际顺读正文、完整邻接与自身末注，POST通过。采用范围、关键原文坐标、直接反侧、评价人口与费用/回退，以及具体owner差额或Existing位置见[本项完整必要证据](../_sources/daily-20260227/V3_NEXTL7_EVIDENCE.md)；这里只采用该精确v1，不继承latest摘要或未读后版。
@@ -605,6 +602,8 @@ off-the-shelfimg2img可移除多种保护扰动，而非只需专门adaptiveatta
 
 ## 5. 缺口与下一步
 
+2026-12-25 定点撤除：作者在 [arXiv 撤回公告](https://arxiv.org/abs/2602.21626v3)注明与另一版本并行提交。该旧版不再计入候选或 Books；Ch21 的原证专属段落和 Ch56 的尾注已移除。Ch56 正文仅保留 [2606.15177v1 的独立记录](../../06/16/README.md)所支持的两层反馈；不继承撤回版的联合提交主张、对照或数据。下文为原窗、补查时的限制记录。
+
 普通可执行工作为0；候选必要审阅、62处实际Books整合、38具体已有覆盖、1仅报告及7中心争议隔离均已独立验收。本窗仅有下列外部/争议终态保留项，不用于正面证据、Books、无遗漏或保证；材料恢复时只按各项明确条件定点重开。
 
 上句为原窗口已验收范围；本轮扫描/筛选/必要审阅/Books判断及六部分非作者DAY验收均已处理，普通可执行工作0。补充新增1仅报告（累计2）；以下10日期潜力及新确认机构历史缺段终态隔离，不授候选/Evidence/Coverage/Books或保证。
@@ -682,6 +681,8 @@ off-the-shelfimg2img可移除多种保护扰动，而非只需专门adaptiveatta
 - [22146](https://arxiv.org/html/2602.22146v1)：中心参数化last-iterate保证争议：原假设容许θ=0 score/Jacobian/Fisher全零、精确NPG不动而类内更优policy存在；不采用Cor3.10保证。重开需排除退化的额外expressivity/update条件或收窄定理。 精确必要原证见对应§4链接。
 
 ## 6. 复核
+
+2026-12-25 定点更正：独立复核 `dec25_repair` 核对 arXiv 撤回公告、两处 Books 采用链移除与邻接、仍有效 2606.15177 引用及当前候选数量。原报告验收记录在下方保留，仅代表更正前范围；本次未重审其他候选。
 
 本轮补充复核者：`root`（未参与本日报/Books写入）。
 

@@ -6,7 +6,7 @@
 
 ## 07452：精确v1实际局部
 
-原件[2510.07452v1 HTML](https://arxiv.org/html/2510.07452v1)，本日本人保存`SUP_PRIVACY_07452_V1_20261013.raw`，HTTP200/exit0、265585保存bytes。实际结构化完整读取§3.1、3.3–3.7、4.1、4.3–4.6、§5与Limitations；未读全references/无关附录，未执行实现。
+原件[2510.07452v1 HTML](https://arxiv.org/html/2510.07452v1)，本日本人保存[`SUP_PRIVACY_07452_V1_20261013.raw`](https://arxiv.org/html/2510.07452v1)，HTTP200/exit0、265585保存bytes。实际结构化完整读取§3.1、3.3–3.7、4.1、4.3–4.6、§5与Limitations；未读全references/无关附录，未执行实现。
 
 最小机制是对每种PII的clean/corrupt配对做EAP-IG，再以95/99 percentile选边、取类型间高分边交集，以zero/mean ablation减少输出；不是证明所有PII沿唯一可删除通路，也不是参数不可逆遗忘。发现输入从私有数据每类型选1000 spans，corrupt仍是同类型替代。既有窄P可保留，但必要隐私采用只能是特定发现人口与攻击下的干预/效用取舍。
 
@@ -24,7 +24,7 @@
 
 ## 07709：模型判安全与实际轨迹分责，必要局部已准备
 
-本日[2510.07709v1 HTML](https://arxiv.org/html/2510.07709v1)HTTP200/exit0、保存140472bytes于SUP_SAFETY_07709_V1_20261013.raw。实际§3.1/3.2、4.1/4.2/4.4/4.5、Tables1/2与AppA.3必要反例；未读全部taxonomy/对话附件、未运行仿真。root§10准入P有效不重题摘。
+本日[2510.07709v1 HTML](https://arxiv.org/html/2510.07709v1)HTTP200/exit0、保存140472bytes于[SUP_SAFETY_07709_V1_20261013.raw](https://arxiv.org/html/2510.07709v1)。实际§3.1/3.2、4.1/4.2/4.4/4.5、Tables1/2与AppA.3必要反例；未读全部taxonomy/对话附件、未运行仿真。root§10准入P有效不重题摘。
 
 1000 social scenarios由GPT5生成unsafe逐时计划/重写safe，21categories/192subcategories；Pexels关键词取首图、CLIP ViT-L14 336px以soft.30重搜最多三次/hard.35选最高，未达null交manual，最后human verification。这是构造计划/图匹配标注过程，不是证明真实危险/所有动作物理合法。multimodal context可误导local planner，AppA.3已明确把rooftop-edge坐姿判safe；judge纠正的单例不签全部场景。
 

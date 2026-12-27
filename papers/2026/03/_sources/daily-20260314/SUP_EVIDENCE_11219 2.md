@@ -1,6 +1,6 @@
 # 11219 Senna-2：必要 Source 与实际 Ch26 两段 PRE
 
-mar14_supplement；精确[2603.11219v1](https://arxiv.org/html/2603.11219v1)本地`SUP_NECESSARY_11219.raw`，UTC/200/bytes见`SUP_NEXT_SOURCE_MANIFEST_RESULT.json`。root完整AB准入已核，十一作者/仅v1/Comments项目page，未识别具名先公开或当前纠错说明；Mar13官方日级夹证`SUP_DATE_SECOND.md`/`SUP_DATE_11219.raw`，v1Wed18:33:49UTC晚于截止，owning/findable同日注册，不单用submitted/registered。只审本精确版本，不遍历旧Senna或项目历年。
+mar14_supplement；精确[2603.11219v1](https://arxiv.org/html/2603.11219v1)本地[`SUP_NECESSARY_11219.raw`](https://arxiv.org/html/2603.11219v1)，UTC/200/bytes见`SUP_NEXT_SOURCE_MANIFEST_RESULT.json`。root完整AB准入已核，十一作者/仅v1/Comments项目page，未识别具名先公开或当前纠错说明；Mar13官方日级夹证`SUP_DATE_SECOND.md`/`SUP_DATE_11219.raw`，v1Wed18:33:49UTC晚于截止，owning/findable同日注册，不单用submitted/registered。只审本精确版本，不遍历旧Senna或项目历年。
 
 ## 实际必要 Source / 评分
 

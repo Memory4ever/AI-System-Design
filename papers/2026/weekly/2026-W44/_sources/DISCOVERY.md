@@ -74,4 +74,4 @@ Prime链接DeepGEMM后定点读取官方README的Mega MoE段（`raw-deepgemm-rea
 
 ## 唯一跨日具名gap：34436v2
 
-因DailyOct28§5真实留有v2负结果修订归属线索，只恢复本版本身份/排期，不重扫每日源或旧Methods。精确abs、Atom、DataCite、HTML均HTTP200保存为raw-ripe-*；Atom updated等于提交时刻，DataCite版本Updated为Nov02，均不改名实际公开日。官方abs唯一v2 ThuOct29 18:36:41Z=14:36EDT；官方availability明确replacement按相同排期、Thu14→Fri14到Sun20发布，Fri/Sat不公告。最早BJT Nov02已在W44后，足够排本周arXiv事件，不必追实际upper或认定全球first。原R22/R24纠错必要/实际POST直接复用；这不是新增第9个周级family，也不重评分，后续仅给真实窗口恢复。官方规则原件raw-arxiv-availability.html，唯一reader日期独核见REVIEW后到记录。
+因DailyOct28§5真实留有v2负结果修订归属线索，只恢复本版本身份/排期，不重扫每日源或旧Methods。精确abs、Atom、DataCite、HTML均HTTP200保存为raw-ripe-*；Atom updated等于提交时刻，DataCite版本Updated为Nov02，均不改名实际公开日。官方abs唯一v2 ThuOct29 18:36:41Z=14:36EDT；官方availability明确replacement按相同排期、Thu14→Fri14到Sun20发布，Fri/Sat不公告。最早BJT Nov02已在W44后，足够排本周arXiv事件，不必追实际upper或认定全球first。原R22/R24纠错必要/实际POST直接复用；这不是新增第9个周级family，也不重评分，后续仅给真实窗口恢复。官方规则原件[raw-arxiv-availability.html](../../../11/_sources/daily-20261108/arxiv-rule.raw)，唯一reader日期独核见REVIEW后到记录。

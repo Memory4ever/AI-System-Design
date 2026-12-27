@@ -22,7 +22,7 @@ root沿原目录已出现的[Google原入口](https://blog.google/technology/goo
 
 root实际解析本日MiniMax EN/CN原HTML中的唯一带日期相对Blog路径，分别12/13条；邻接仍是Dec23至Oct27，CN额外Jan15。当前目录的有限检查不能覆盖独立Agent2025历史。后者继续具名受阻，不称未触发或零事件。
 
-root实际读取本日 [6159组件](carver-mimo-6159.4efb0769.js)的slice与onClick片段、[8557首页调用](carver-mimo-8557.2d420be2.js)的initialVisibleCount及Blog数组入口，支持已取静态条目的本地展开/折叠，不是恢复历史分页。复用Carver已实际检查的完整调用链与15条范围；不声称浏览器点击成功或15篇正文全读。普通More消歧0，2025历史缺段仍保留。
+root实际读取本日 [6159组件](../../../10/_sources/daily-20251015/SUP_MIMO_BLOG.raw)的slice与onClick片段、[8557首页调用](../../../10/_sources/daily-20251015/SUP_MIMO_HOME.raw)的initialVisibleCount及Blog数组入口，支持已取静态条目的本地展开/折叠，不是恢复历史分页。复用Carver已实际检查的完整调用链与15条范围；不声称浏览器点击成功或15篇正文全读。普通More消歧0，2025历史缺段仍保留。
 
 Google pubs/p5依据应指 [原返回](12-core-headers.txt)，Google Blog/Meta查询应指 [真实query](12-teaching-identity.json)；round2只有另一组DeepSeek/Qwen查询，不能替代。Meta原失败为connection reset，不授历史读取。以上仅来源说明纠正，不授外部历史缺段Coverage通过。
 

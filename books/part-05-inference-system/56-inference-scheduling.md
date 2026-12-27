@@ -83,6 +83,22 @@ Scheduler 应记录选择理由与 counterfactual signals，否则线上只能�
 
 先做一个能反转选择的简化：两条请求此刻都已就绪，到可见首 token 的剩余阶段共用一个不可并行的执行位；假设 A 要 `120 ms`、B 要 `60 ms`，不是从 token 数推出来的。若 A 先跑，B 恰好用完 `180 ms` 余量；若起始再增加一次不可重叠的 `10 ms` 开销，B 就得等 `190 ms`。换成 B 先跑，B 在 `70 ms`、A 在 `190 ms` 可见，仍分别满足 `180 ms`、`700 ms` 的预算。若 B 状态还不可读，不可仅凭 deadline 派发；若 A 的远端载入能与 B 并发，则应重画关键路径。这题要分开的，是预计时钟、资源资格和执行机会。
 
+### 平均服务时间没变，为什么还要多等？
+
+刚才只给 A、B 排了一次先后。若请求不断到来，先保留一个简单的基线：一个执行位，按到达顺序服务，开工后不抢占。想象在随机时刻推门进来，先不看排队的人，只看执行位上这一单。一次 2 秒的服务占据的时间是一次 1 秒服务的两倍，因而也有两倍的机会被撞上；一旦撞上，平均剩余时间还是后者的两倍。
+
+以时间为横轴，画出这个执行位上当前请求的剩余服务时间。一次服务用时 `S` 秒，这条线从 `S` 匀速降到 0，留下一个面积为 `S²/2` 的三角形；空闲时高度为零。假设到达是速率为 `λ` 的外生泊松过程，服务时长独立同分布、独立于到达且二阶矩有限，只要有活就不停工，不丢请求，繁忙比例 `ρ = λE[S] < 1`。稳态下平均每秒完成 `λ` 次服务，所以时间平均的剩余服务时间是 `λE[S²]/2` 秒。泊松到达所见的平均值也正是它。
+
+前面还可能有人没开工。若平均排队时间为 `Wq`，只数排队者，[Little 关系](https://pubsonline.informs.org/doi/10.1287/opre.9.3.383)给出平均人数 `λWq`。先来先服务不按时长挑人，这些人平均各要占用 `E[S]` 秒。把两笔等待相加，就得到[单服务台 M/G/1 的平均排队时间](https://web.mit.edu/modiano/www/6.263/lec8.pdf#page=5)：
+
+```text
+Wq = λE[S²]/2 + λWq·E[S]    ⇒    Wq = λE[S²] / (2(1−ρ))
+```
+
+每秒到达 0.5 条，若每条都跑 1 秒，平均等 0.5 秒；若等概率跑 0.5 或 1.5 秒，均值和繁忙比例不变，二阶矩却从 1 增到 1.25 秒²，平均等 0.625 秒。若连正在执行的也数上，平均在系统内的请求数是 `λ(Wq + E[S])`，分别为 0.75 和 0.8125。把这两个数当成排队人数，就多算了执行位上的那一份。
+
+可见，缩短少数长请求的服务时间，也可能让短请求少等。这个均值不能预测 P99。回到[第46章的连续组批](46-continuous-batching.md#一个-iteration-小例子)，成员变化会改变整轮耗时，多条请求不再各自独占执行位；若[新副本还在启动](52-dynamo.md#planner-是反馈控制)，服务能力也随时间变化。这时就要用实际到达与执行轨迹比较调度方案。
+
 首读路线：先看各优化怎样改变调度输入，再用[SLO admission 的开篇](#slo-aware-admission)算一次余量；随后分别读[单轮选择](#iteration-scheduling)和[跨 worker 路由与扩缩](#routingplacement-与-autoscaling)的基本判断，到[工程观察](#工程实践中的观测)与[小结](#小结)。每处首读只需基础说明和对应算例，其后的特定实现，以及更复杂的动态计算、专家工作集、复合任务和功耗，按实际压力选读。
 
 ## 每个优化如何改变调度
@@ -102,6 +118,8 @@ SGLang / RadixAttention 让调度器要考虑 prefix reuse，复用机会本身�
 PD 分离让调度器分成 Prefill、Decode 和 handoff 三层。
 
 Long Context / ShadowKV / offload 让调度器还要考虑数据位置：KV 在 GPU、CPU、远端节点，成本完全不同。
+
+这些信号不能在组合时独立计价。以 speculative decoding 和低位权重为例：验证宽度增加后，一次矩阵乘法同时处理更多待验证位置，权重读取可由更多行摊销。原先在少行 Decode 上测到的低位权重收益，到了这个形状不一定还占主导；反过来，降低权重读取成本也会改变值得验证多少位置。单开关实验仍适合定位瓶颈，但不适合把各自最优设置直接叠用。[一个受控组合对照](https://arxiv.org/html/2612.29477v1)分别搜索 Decode 与端到端的配置，发现前者的赢家在后者不必最优。调度器仍需按目标硬件和请求分布测组合：在相同质量和输出条件下，查看验证成本、真正提交的 token、排队与 SLO 尾部；没有足够胜算时保留简单基线，不用单项加速比预支容量。<!-- source-family:SF-2026-ARXIV-2612-29477 -->
 
 ## SLO-aware Admission
 
@@ -136,7 +154,11 @@ predicted_KV_growth
 
 [SLAI的受限单卡对照](https://arxiv.org/pdf/2508.01002v1)将这类critical-first启发式与RAD的吞吐稳定性理论分开：后者依赖到达、长度、tiling与可用KV等假设，不能给前者自动签deadline保证。应绑定用户TBT类别、SPF/FCFS、offset、batch估计与完整请求人口，分别报告medianTTFT、token级P99TBT及达标容量，不将用户混合或排序变化的全部收益归给一个机制。Mistral7B/RTX Ada6000与受限长度Poisson对照不认证生产尾部；profile、监控和调度均计费，估计漂移或过载时保FCFS/aging、保守chunk与明确拒绝/降级，不由当前高吞吐批准全部请求可按时交付。
 
-余量还必须跟随调度器自己制造的工作人口：先在当前策略的近期iteration上拟合计算成本，再用包含host停顿的实际残差尾部留出margin，剩余时间才分给Prefill；换了batch组成或排序，旧策略测出的margin也可能失配。[一条尾部校准分支](https://arxiv.org/html/2611.18392v1#S3)把这份预算与剩余Prefill优先组合，要求分别验每请求自身的gap尾部与首token期限，不能让大量平滑流把少数停顿流淹没。最近成本拟合、较长残差窗口与起始floor是不同状态；连最小batch也吸收不了的stall仍须计入不可行和失败，而不是由经验quantile承诺硬期限。在线校准有追赶滞后，稳定工作点的固定margin也可匹配它；过度缩batch又会损TTFT和长请求公平性。所有到达、超时、cache支持、model/engine与reference-load须绑定，profile、host采样、拟合和重排全部计费；突发尾部、窗口或净达标容量不合时，保离线保守margin、aging/原队列、较小chunk与明确拒绝或降级，不以平均迭代更快或一个单卡模拟shard批准全模型生产SLO。<!-- source-family:SF-2026-ARXIV-2611-18392 -->
+扣掉交付开销后，一次迭代还剩 20 ms，以下只算关键路径上不能重叠的时间。已有 Decode 预计用 12 ms，能否再放进预计用 8 ms 的 Prefill？若最近相似批次的实际耗时在尾部比预测多 3 ms，这样装满会把停顿直接交给用户。先留出 3 ms，只给 Prefill 5 ms，才可能吸收这类误差。若 Decode 实际仍用 12 ms，另有无法重叠的 10 ms 主机停顿，即使拿掉全部 Prefill 也救不回这一轮。
+
+预留多少，取决于用户按什么判失败。假设每条回答有 100 个相邻 token 间隔，一次超时就算整条失败。在给定负载下，若每个间隔超时的概率都不超过 0.01%，那么由并集界，至少一次超时的概率至多为 `100 × 0.01% = 1%`，不需要假设各次停顿独立。这是一个充分条件。把所有迭代混在一起测得 P99 达标，并不能推出这个前提；若每条允许少数间隔超时，风险预算又可以放宽。
+
+这里有个反馈环：调度器用近期迭代拟合成本，用包含主机停顿的实际残差估计余量，余下的时间才分给 Prefill。换了排序或批次组成，下一批用于校准的样本也跟着变，旧余量就可能失配。[一条尾部校准分支](https://arxiv.org/html/2611.18392v1#S3)把这份预算与剩余Prefill优先组合，要求分别验每请求自身的gap尾部与首token期限，不能让大量平滑流把少数停顿流淹没。最近成本拟合、较长残差窗口与起始floor是不同状态；连最小batch也吸收不了的stall仍须计入不可行和失败，而不是由经验quantile承诺硬期限。在线校准有追赶滞后，稳定工作点的固定margin也可匹配它；过度缩batch又会损TTFT和长请求公平性。所有到达、超时、cache支持、model/engine与reference-load须绑定，profile、host采样、拟合和重排全部计费；突发尾部、窗口或净达标容量不合时，保离线保守margin、aging/原队列、较小chunk与明确拒绝或降级，不以平均迭代更快或一个单卡模拟shard批准全模型生产SLO。<!-- source-family:SF-2026-ARXIV-2611-18392 -->
 
 对会重入同一服务的Agent session，排空条件还取决于当前cache与会话年龄分布，不能只把当时的completion rate当成服务容量。突发请求挤走prefix后，后续turn可能反复走all-miss路径；FIFO又使较年轻、turn较短的session更容易先结束，因此即使观察到的完成率高于stationary all-miss能力，长session的backlog仍可能增长。新call到达率回落也不自动恢复原reuse工作点；应分别保存新session/重入turn到达、活跃session年龄、reuse/miss成本与队列变化，而不是由一段高completion读数宣布已可排空。<!-- source-family:SF-2026-ARXIV-2611-08902 -->
 
@@ -296,14 +318,16 @@ Online LP routing 的 v1 证据来自四张 A100 上的 Vidur simulation 与作�
 
 ### 从静态优先级到可消费的 SLO 预算
 
-固定 FIFO、优先级或 shortest-job-first 在服务时间稳定时足够简单；当请求还会触发 KV restore、prefetch、retain 或 recompute 时，调度器需要一个能跨这些动作比较的控制量。可用 deadline 减去预测剩余服务时间形成 latency budget，并让执行顺序与 state-placement 决策共同消费它：
+固定 FIFO、优先级或 shortest-job-first 在服务时间稳定时足够简单；当请求还会触发 KV restore、prefetch、retain 或 recompute 时，调度器需要一个能跨这些动作比较的控制量。沿用[准入时的余量](#slo-aware-admission)，在当前时刻分别估计不同执行顺序和状态放置方案还剩多少时间：
 
 ```text
-deadline - predicted remaining service = slack budget
+slack budget = (deadline - now) - predicted remaining critical path - margin
 → admit / order request
 → retain, restore, prefetch or recompute KV
 → observe prediction error and storage contention
 ```
+
+例如关键路径上有一段 15 ms 的计算，下一步还要等一次 20 ms 的 KV 恢复。若两者同时开始且没有其他阻塞，恢复就只让这一步多等 5 ms。若已把这 5 ms 算进预测，就不再扣第二次。下一次决策用新的时刻和未完成的工作重算，而不是沿用上次剩下的数。
 
 它以预测器、跨层 telemetry 和公平策略换更高 SLO goodput；服务时间漂移、深层存储拥塞或租户长期被挤压时，预算会失真。保守 reservation 和简单公平队列在预测不可校准或监管优先级固定时仍成立。
 
@@ -335,7 +359,9 @@ deadline - predicted remaining service = slack budget
 
 Admission 只是承诺服务，iteration scheduler 才决定下一次执行。最简单的固定 batch 在离线、同长度任务上容易获得高效率；长度和到达时间异质后，第 46 章的 continuous batching 才让完成请求及时退出、新请求及时进入。但 token budget 只限制工作量，不直接限制时长：同样多 token，长 context 的 Attention、Prefill 的矩阵形状和 verification 的接受进度可能完全不同。
 
-因此每一轮先取得依赖已满足、KV 可用的 ready work，再比较本轮预计完成时间与各请求 slack，选择 Prefill chunk、Decode 和验证工作，最后由真实完成更新下一轮状态。更小 chunk 提高让出机会，却降低算子效率；更大 chunk 摊薄调度成本，却可能挡住正在等 token 的用户。后面的细粒度抢占、phase switch 和 prefix 分组，都是在这条矛盾上改变控制边界，而非消除代价。
+因此每一轮先找出依赖已满足、KV 可用的工作，再尝试把 Prefill chunk、Decode 和验证工作组合成批。对每个候选批次，把这轮执行以及它让其他请求多等的时间算进各自的剩余关键路径，检查受影响请求的[预计 slack](#slo-aware-admission) 是否仍非负。比如上例中若 B 只剩 80 ms，先跑 B 需要 70 ms，暂不留安全余量，预计还宽裕 10 ms。不能再要求这 10 ms 装下那 70 ms。选定批次后，用实际完成情况更新下一轮状态。
+
+更小 chunk 提高让出机会，却降低算子效率；更大 chunk 摊薄调度成本，却可能挡住正在等 token 的用户。后面的细粒度抢占、phase switch 和 prefix 分组，都是在这条矛盾上改变控制边界，而非消除代价。
 
 每轮要在 token budget 内选择 Prefill chunks、Decode tokens 和 speculative verification。常见 policy 倾向包括 FCFS、priority/deadline、shortest-estimated-work 或 fairness-aware sharing。
 
@@ -397,6 +423,8 @@ Age 只计等待多久，不能区分新请求逼近 TTFT 上限与已运行请�
 抢占频率还须同请求已经累积的状态一起建模，而不只从无切换费的短job优先结论选择。可用单server、只保当前运行请求的受限模型，把随attained service增长的footprint、越过容量后的降速与恢复同一请求的附加工作分开；这时按原计算量估计的负载可能仍低于一，加入慢速尾段与恢复后却不再可稳定服务。[受限排队分支](https://arxiv.org/html/2610.33923v1#S2)提供的是这个分析接口，不是对真实batching、多请求共同KV驻留或swap/recompute流水的完整模型。
 
 一个候选是只在有限的attained-service门限换级，级内服务到下一门限或完成，最后一级运行到完成；新到短请求也不能立即打断当前quantum。更细门限可更早让短job前进，却增加恢复工作，甚至消耗稳定余量；更粗门限与FCFS仍可能在恢复昂贵或状态很大时更合算。原文intrinsic-work与slowdown后service-time的门限时钟未统一，落地前须重定单位与恢复费，不将其完整公式或Algorithm直接当可执行配置。参数分布、footprint/降速与恢复费须按实际model/runtime校准，原分析即使无其他请求也在门限主动抢占的费用口径不能换成免费。监测、队列、KV搬移/重建与所有完成/等待人口一起计费，不由有限门限、单server平均响应或零quantum反例授全局最优、公平、真实tail SLO或生产容量；模型/到达失配时保原非抢占、较粗边界与保守admission。<!-- source-family:SF-2026-ARXIV-2610-33923 -->
+
+不知道最终会生成多少 token，并不意味着第一次入队只能把所有请求放在同一级。若队列给高优先级留的服务量子较短，而首轮迭代必须完成产生首 token 所需的工作，让装不下这一轮的长输入先占高优先级会堵住该队列。[FastServe v1 §4.1](https://arxiv.org/pdf/2305.05920v1#page=5)根据已知 prompt 长度与该模型在目标硬件上的 profile 估计首轮，只进入能覆盖预计首轮的最高优先级队列。后续耗尽量子再结合下一轮估计调整队列，等待门限触发晋升；这用于缓解饥饿，不是等待上界。首轮估计不是实测耗时，也不预测完整请求；入队等级不代替 KV 恢复或执行粒度。轻载、估计漂移或恢复成本占主导时，仍应保留简单队列作对照，分开计排队、搬运和请求完成的尾部。<!-- source-family:SF-2023-ARXIV-2305-05920 -->
 
 ### Prefill 的抢占边界不应等于执行 Chunk 边界
 
@@ -516,6 +544,8 @@ observed inference load
 推理的计算余量可能一轮就变，若训练只能以完整序列为单位执行，估出来的短租约就用不上。[FlexLLM 的 token 窗调度](https://arxiv.org/html/2402.18789v1#S6)先排推理，再按估计的本轮余量选择 PEFT 前向或反向的窗口大小。前向保留因果 Attention 需要的 Q/K/V；反向从末窗向前，[先累加后续 token 对较早 K/V 的梯度](https://arxiv.org/html/2402.18789v1#S7)，轮到较早窗口时才能用完整贡献继续反传。这里切分的是工作，不是 optimizer step，也不能把训练的梯度缓冲当成推理 KV。窗口以及保留的 activation、K/V 梯度要占显存，训练与推理仍会相互干扰；原文的 A100 受限混合负载只说明该实现能利用部分余量，不证明任意流量的尾延迟达标。预测不准、显存不足或观测到 SLO 风险时，应缩小训练配额、暂停训练或回到专池。<!-- source-family:SF-2024-ARXIV-2402-18789 -->
 
 这是一种受 SLO 约束的 alternative branch，不是训练 scheduler 接管 inference。Inference runtime 仍拥有 request admission、batch 和 KV；training runtime 拥有 optimizer、gradient 和 adapter commit；co-serving controller 只拥有二者之间的瞬时资源租约。它增加 latency-model drift、CUDA graph/eager path 差异、activation residency、preemption granularity 和故障隔离风险。只有在实际 trace、目标 engine、adapter workload 和 tail-SLO 下重新校准后，才能把空闲算力视为可用容量。
+
+同卡共置时，队列优先级并不能撤回已经运行的线程块，也不能让两个 kernel 不再争用同一份带宽。若普通 kernel 的工作映射可重排，可以改变 block 的线程占用，为关键任务在同一 SM 留下驻留空间。还可以限制每次提交的 grid 分片，以缓解多个 SM 同时访问共享缓存和显存造成的争用。[Miriam 的受限对照](https://arxiv.org/html/2307.04339v1#S8)在 RTX 2060 与 Jetson Xavier 上运行闭环关键 AlexNet 与普通 CifarNet；两台设备的总吞吐都提高了，但相对各自的顺序执行基线，关键任务端到端延迟分别增加 21% 和 28%。分片选择、额外 launch 和剩余干扰都要计入；内核不能安全变换或延迟预算过紧时，保留有界顺序执行或隔离。这里的延迟对照不是尾延迟、生产 LLM 共置或硬时限的保证。<!-- source-family:SF-2023-ARXIV-2307-04339 -->
 
 ## Routing、Placement 与 Autoscaling
 
@@ -640,9 +670,9 @@ vPod 类抽象可以绑定 NPU generation、数量、interconnect、memory、par
 
 ### Network Cost Oracle 只提交 Placement Score
 
-已有 KV 的 decode instance 未必是最便宜的目标：缓存可能位于远端拓扑，迁移会占用关键链路；本地重算有时反而更快。
-因此 disaggregated scheduler 应联合比较 `KV location/bytes + topology revision + measured transfer time + target queue/service time +
-TTFT slack`，在 local hit、remote transfer、recompute 与 reject/degrade 之间选择。Cache manager 拥有 residency 和 transfer
+已有 KV 的 Decode 实例未必是最便宜的目标：跨域迁移会占用关键链路，本地重算有时反而更快。
+
+比较各条合资格路径时，先用 KV 位置、字节数与拓扑版本选取匹配的传输估计，再把传输或重算、目标排队和服务按依赖排成时间线。只将关键路径用时与剩余 TTFT 预算比较；能与排队重叠的传输不能再完整加一次，首词已发则改验后续间隔。由调度器在 local hit、remote transfer、recompute 与 reject/degrade 之间选择。Cache manager 拥有 residency 和 transfer
 receipt，network oracle 只提供代价，scheduler 才能提交 decode placement。
 
 网络感知选择减少盲目搬运，却依赖拓扑、带宽和队列测量；cost model 漂移、传输失败或 placement 后发生拥塞时，会增加
@@ -719,6 +749,10 @@ MoE serving 不能在假定资源已就绪后只优化单次 all-to-all：expert
 
 可以把候选动作理解为 \(a=(\text{model},\text{reasoning budget},\text{search width},\text{verification policy})\)。质量估计器提出 \(\mathbb E[\Delta Q\mid\text{state},a]\)，调度器只在仍满足时延、容量和硬预算的动作中比较收益；停止、继续、升级和 abstain 都应保留。这个表达是决策框架，不是声称这些反事实收益在线可知。以下依次讨论预算与停止、模型交接、估值成本及校准；独立答案验收不交给调度分数。
 
+例如，同一道数学题先让模型直接答两次。若两个结果都能提取、规范化后相同，就交付该答案；否则才开思考模式。[DART 首版 §2](https://arxiv.org/html/2606.23181v1#S2)把一致性用来选择路径，而非给答案验真。对有分歧的题，它用草稿的平均预测熵，在独立校准集上拟合到思考长度的单调映射，另留余量；推理预算用完仍单独生成最终答案。若固定预算基线却把最后作答一起截断，就混入了测量偏差。
+
+[Qwen3-8B 的 MATH-500 错例](https://arxiv.org/html/2606.23181v1#S5.SS2)中，59 次错误有 36 次是直接答案一致却错了，另 23 次才是进入思考后失败。给后一条路加预算，救不了前一条路没有送来的题。选项很少时，偶然撞上同一答案更容易；应另测错误放行率，并把两次草稿、提取、等待和最终作答都计费。若任务无法可靠比较答案，或误放代价高，就保留固定思考或独立验证。<!-- source-family:SF-2026-ARXIV-2606-23181 -->
+
 ### Reasoning Budget 必须进入调度与评估身份
 
 当 runtime 可以选择 thinking effort、强制 continuation 或 route 到不同 capability/cost path 时，
@@ -775,7 +809,7 @@ Reasoning gate 不能预设 uncertainty 或 difficulty 与追加计算价值同�
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-11625 -->
 
-单请求的边际收益还漏掉它对后续请求的等待成本。只在 Poisson 到达、独立任务类别、单个非抢占 FIFO 服务器且稳定的 M/G/1 模型下，可以把各类 reasoning budget 映射为服务时间 S，再用 E[S] 与 E[S²] 联合计算平均等待：λE[S²]/(2(1−λE[S]))。这使给一类请求追加 token 同时改变其他类别的等待，预算不再逐请求独立选；到达率、类别比例、budget→时间/准确率拟合和稳定余量都成为目标身份。这里复用成熟排队公式，只吸收[受限预算目标](https://arxiv.org/html/2601.10274v1)把二阶矩与类别预算耦合的接口，不把平均等待称为 tail SLO。
+单请求的边际收益还漏掉它对后续请求的等待成本。若任务类别独立抽取，并满足[前面推导的单执行位模型](#平均服务时间没变为什么还要多等)的假设，可以把各类 reasoning budget 映射为服务时间 S，再用 E[S] 与 E[S²] 联合计算平均等待：λE[S²]/(2(1−λE[S]))。这使给一类请求追加 token 同时改变其他类别的等待，预算不再逐请求独立选；到达率、类别比例、budget→时间/准确率拟合和稳定余量都成为目标身份。这里仅采用[受限预算目标](https://arxiv.org/html/2601.10274v1)中按类别分配预算、用二阶矩核算排队代价的做法，不把平均等待当作尾延迟保证。
 
 作者用 Qwen3-8B/A100 80GB 的六类任务拟合，再做一万请求的 Poisson 模拟；它不是 continuous batching、PD、多 GPU 或实际生产 queue 的验证。准确率的单调凹形与服务时间的仿射拟合需要另验，校准、生成和求解成本也不能省略。必须先留稳定余量，整数预算调整后重新检查 λE[S]<1；投影到 token 上限 box 本身不保证稳定，原全-box solver/rounding 保证不在这里采用。拟合漂移、真实 arrival/service 不符或 tail 要求紧时，保留固定预算、保守 admission/reservation 与实际队列测量，不从有限模拟授全局最优。<!-- source-family:SF-2026-ARXIV-2601-10274 -->
 
@@ -896,7 +930,9 @@ KV representation 不兼容，handoff 必须重算 context，不能把旧 cache 
 
 ### 当前 Confidence 不等于继续计算的 Residual Value
 
-reasoning correctness 可能非单调：中间答案很稳定，后续仍可能纠正；当前置信度低，也不保证更多 token 有价值。early-exit 与预算调度应估计在剩余计算下的 future-recovery opportunity，并用校准数据把它转换为继续、停止或升级 verifier 的决策。估计器漂移时应退回固定预算或独立验证，不能让自信模型自行拥有停止权。
+假设两组题现在都答对了 60 道，各有 100 道。给每道题同样多的额外计算，甲组有 12 道由错转对、2 道由对转错，乙组有 3 道由错转对、8 道由对转错。继续算完，甲组净增 10 道，乙组反而少答对 5 道。一个能完美预测两组当前正确率的指标，仍然不能替调度器做出这两个相反的选择。
+
+推理越长，正确率未必越高：中间答案很稳定，后续仍可能纠正；当前置信度低，也不保证更多 token 有价值。决定是否提前退出，需要在同一批前缀上比较现在停和再算一段的结果，估计还能挽回多少错误，也要记下会损失多少正确答案。结合额外成本和校准数据，才能把净收益转换为继续、停止或升级 verifier 的决策。估计器漂移时应退回固定预算或独立验证，不能让自信模型自行拥有停止权。
 <!-- source-family: arxiv:2608.27964v1; semantic-body-binding: future-recovery-compute-value -->
 
 固定 token cap 下，量化不仅改变权重 artifact，也会改变 halting controller 读取的 uncertainty 与 trace-stability sensor。运行时必须把 precision 写入 controller/calibration identity：由 bit-conditioned rescaling 与 post-marker confirmation horizon 共同决定是否提前终止；signal 未校准时回退固定预算或经该 precision 验收的保守阈值。这样可减少过早停止，却增加 hidden-state/logit hook、校准与确认 token 成本，并可能因模型或任务漂移而失效。
@@ -1140,6 +1176,8 @@ Scheduler 需要决定何时调用、最多几次、是否并行，以及 guidan
 
 ### MoE Decode：从 Queue Length 到 Expert Working Set
 
+假设两张卡都放得下专家甲和乙的副本，一轮有六份工作送往甲、两份送往乙。把每种工作都平分，每卡处理四份，却都要读两套权重。改成一张卡只跑甲、另一张只跑乙，每卡只读一套权重，最忙的卡却要处理六份工作。若瓶颈是把等大的权重各读一遍，后者有利；若瓶颈是逐份计算，或者每卡最多接四份，选择就会反过来。这里固定模型选出的专家，只改变由哪个副本接单。
+
 已有expert副本和placement固定后，还可改变同一轮各expert究竟由哪个副本处理，而不改模型选出的top-k身份。计算受限时均分token通常合理；小batch的memory-bound阶段，等大小expert的权重读取更接近每卡实际activated expert数量，集中同一expert的token可少读副本，却可能加重该卡token计算/容量压力。[METRO的受限分支](https://arxiv.org/html/2512.09277v1#S3)按此目标选择副本，实际greedy不同于求得ILP最优；全局token收集、重复top-k、计数/锁与dispatch一致性也是成本和正确性前提，相同输入不证明各rank并发tie顺序必给同一计划。应冻结checkpoint/top-k、replica placement、batch与执行epoch，先验每个token的完整派发/合并，再量memory、计算和网络瓶颈；低batch转网络latency-bound时旧TP/固定路由仍可更合适。有限A100实测与B200大模型模拟分开，4.11倍是模拟固定归一TPOT、允许更大batch的点，不授同batch实测或tail SLO。全部副本驻留、collective、planner/kernel/graph padding、模拟校准与独立数值/全服务回归计费；容量、跨rank计划或收益不闭时保原EPLB/静态派发，不由少activated experts、无deadlock或层内省时批准最优、无drop和生产净速。<!-- source-family:SF-2025-ARXIV-2512-09277 -->
 
 #### Context Parallel 与 Expert Communication 必须分开建模
@@ -1153,13 +1191,15 @@ Scheduler 需要决定何时调用、最多几次、是否并行，以及 guidan
 <!-- daily-20260621:infer-scheduling:start -->
 ### Expert weights 与 KV 的联合 working set
 
-WiSP 把低资源 MoE inference 表述为 expert-weight 与 KV cache 的联合 working set：预测近期 active experts，按相同内存预算在 expert residency、KV 保留与 transfer 间分配。
+专家少驻留一块，省出的空间可以容纳更长的上下文，却可能让下一步多搬一块权重。[WiSP](https://arxiv.org/html/2606.21868v1#S3)把两者放进同一显存预算：先保住目标并发和上下文所需的 KV 下限，再据访问历史估计给各池多一字节能少等多久。若同一用户反复触及少数专家，给更多冷专家留位置的收益就可能低于留给 KV。
 
-**Trade-off、failure、共存与回退。** Qwen3/Kimi 的受限设备结果是在 94 GiB H100 上用 gpu-memory-utilization cap 模拟，并非真实小卡；预测错误还会同时触发 expert miss 与 KV pressure，质量保持也不等于 tail SLO。 旧路径在原假设成立时继续保留；新 sensor、router、artifact 或 private runtime 未通过自身 contract 时，回退到现有 deterministic owner、supported path 或人工审批。
+这也解释了为什么预测准不等于应当抢先传。论文单流 Decode 对照里，单个 token 的计算太短，推测传输难以隐藏，反倒挤占必需的 PCIe 搬运，打开预取后吞吐下降。用预测来调驻留上限和用它预取下一层是两项决定，完整在线控制器的轨迹仿真（表 5）与排空边界上的双池调整实测（表 6）也应分开看。
+
+**Trade-off、failure、共存与回退。** Qwen3/Kimi 的受限设备结果是在 94 GiB H100 上用 gpu-memory-utilization cap 模拟，并非真实小卡；预测错误还会同时触发 expert miss 与 KV pressure，质量保持也不等于 tail SLO。 若预测频繁落空，先固定 KV 余量，恢复原有专家驻留与按需调入策略；在相同请求轨迹下分别核对缺页等待和逐词间隔，再决定是否让两类状态重新竞争空间。
 
 #### Source evidence boundary
 
-- `SF-2026-ARXIV-2606-21868` — primary `arXiv:2606.21868v1`；exact-v1 URL=`https://arxiv.org/html/2606.21868v1`；Method=`https://arxiv.org/html/2606.21868v1 — §3 Working-Set Predictor and Runtime Integration`；Evaluation=`https://arxiv.org/html/2606.21868v1 — §4 Routing Signal and Decode Throughput; §5 Working-Set Value`；Non-proof=`https://arxiv.org/html/2606.21868v1 — §6 Limitations; simulated-constrained-device disclosure`。
+- `SF-2026-ARXIV-2606-21868` — primary `arXiv:2606.21868v1`；exact-v1 URL=`https://arxiv.org/html/2606.21868v1`；Method=`https://arxiv.org/html/2606.21868v1 — §3 WiSP`；Evaluation=`https://arxiv.org/html/2606.21868v1 — §4 Fig. 2; §5 Evaluation`；Non-proof=`https://arxiv.org/html/2606.21868v1 — §5 Setup and honest scoping; §6 Conclusion`。
 <!-- daily-20260621:infer-scheduling:end -->
 
 ### 请求 Locality 与 Expert Placement 是两道决策
@@ -1240,11 +1280,9 @@ A/F 分离还有一种不依赖预测的 lookahead：attention worker 的当前 
 
 #### Request、Engine 与 Expert 决策需要共享一份调度状态
 
-先用 request queue 选择 engine、再由 engine 排序 request、最后独立替换 expert，在各层负载近似独立时便于模块化；MoE reasoning 中，prompt length、prefix reuse、active expert set 与 device residency 会共同决定 TTFT/TPOT，逐层局部最优可能把同一热点反复向下转移。控制面需要一份版本化 plan，把 DP engine assignment、request priority、prefix-cache eligibility、expert placement/replacement 和执行 epoch 放在同一约束图中；各层 controller 可以分别求解，但最终 plan 必须由 scheduler 原子提交，并在任一 state stale 时回退。
+先用 request queue 选择 engine、再由 engine 排序 request、最后独立放置 expert，在各层负载近似独立时便于模块化。但均分请求不保证均分专家通信：同样繁忙的两个 engine 若把不同数量的 token 送往同一组 expert，热点仍会在下一层汇合。[Gimbal v1 §3–5](https://arxiv.org/html/2606.15177v1#S3) 因此把请求/KV 压力与后端专家压力都给 engine 选择器；另一方面，专家放置按层记录从各 DP source 发往各 expert 的流量，同时考虑专家负载、跨设备成本和权重迁移。两层交换依据，不意味着一次调度会原子地提交两层状态，也不改变模型的专家选择。
 
-联合状态能减少局部冲突，却引入 cost-model drift、MILP/search 开销、跨层震荡和更大的 telemetry consistency 面。低并发、专家全驻留或 engine 同质时，分层独立 heuristic 仍更简单；在线求解超过 deadline、prefix 或 expert state 不可证实时，应退回 least-load/SJF/static placement 的已验证组合，而不是沿用部分过期计划。
-
-<!-- SF-2026-ARXIV-2602-21626 -->
+联合观测能避免把压力从队列转到互联，却引入遥测时效、统计维度和迁移开销。更新放置还须核对实际生效的版本；统计陈旧、专家全部驻留或重配置不划算时，保留固定布局和可独立验证的请求调度。<!-- source-family:SF-2026-ARXIV-2606-15177 -->
 
 ### Expert就绪状态可以驱动层内请求调度
 
@@ -1538,10 +1576,18 @@ Runtime 仍拥有真实 page、queue 与 completion state，workflow graph 只�
 
 <!-- source-family:SF-2026-ARXIV-2602-13692 -->
 
-### 从局部结果到可执行的系统边界
+<a id="从局部结果到可执行的系统边界"></a>
+
+### 工作流释放一批请求后，谁会更久地占住缓存
 
 <!-- body-source:SF-2026-ARXIV-2606-22327 -->
-把 online LLM scheduling 建模为带几何长度/剩余工作量的 admission 与排队问题；scheduler 以 workload shape 和 SLO slack 决定队列而非只按到达顺序。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；作者 workload、FP16/BF16、QPS 2–128 与队列模型不能外推到其他 engine、KV tier 或多租户优先级；估计失准需要保守 admission fallback。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+多个节点都已就绪，按预计输出最短者优先，是否释放内存最快？设提示长 s，预计输出 o，按每步多占一个位置计算，在生成的各步分别占用 `s+1,…,s+o` 个位置。相加得到 `v=s·o+o(o+1)/2`。提示长 100、只答两步的请求占 203 个位置步，提示长 10、答四步的只占 50。前者先结束，后者的累计占用却更小。这里的单位不是实测字节秒；前缀共享、每步异速都会影响换算。
+
+[SVF 首版 §2、算法 1–2](https://arxiv.org/html/2606.22327v1#S2)按预计体积从小到大排，再按 KV 容量准入；轻量版只判长短，以所属类别的代理长度代入。§3 分析理论边界，**截止时间余量是本章另外检查的约束，不在这个体积公式里**。若长作业一再被插队，仍须检查等待上限，预测不稳时保留按到达顺序和保守准入。
+
+[§4 表 1](https://arxiv.org/html/2606.22327v1#S4)在单机 A100 上比较 Llama-3.1-Instruct 8B 单卡与 70B 八卡 TP，报告 FP16/BF16、LMSYS 与 LongBench、突发及另测的泊松到达（2–128 QPS）。表中每词元时延按整次请求耗时除以输出词元数，并非相邻输出间隔。突发 70B LongBench 上，SVF 相对 FCFS 的均值和 P95 都下降；换到突发 70B LMSYS，按均值选会偏向 SVF，按 P95 选却会偏向只判长短的 1-bit SVF。用平均值选队列不能代替逐请求期限验收，也不能外推到其他引擎、分层 KV 或多租户优先级。
+
+实际验收时，在同一到达轨迹上分长短两组数失约、拒绝和仍未完成的请求。若新短请求每次都能插队，已接长请求的剩余工作却快耗尽全部时限，再改排序也造不出时间。应先保留兑现旧承诺的执行机会，限制新短请求准入，再看长组少失约多少、短组为此多等或多拒了多少。
 
 ### 工具返回让 Admission 与 Placement 成为联合快照问题
 
@@ -1661,6 +1707,10 @@ Chat serving 常以 TTFT/TPOT 排除某些 pipeline-parallel 配置；Agent work
 ## 连续消费者：调度期限来自外部状态
 
 Workflow 的 deadline 可以来自用户请求；连续视频和机器人还要服从外部消费者的节拍。一次计算即使完成，也可能因画面过期、action buffer 耗尽或控制环境变化而无用。因此这类服务不是把文本队列换个模型名称，而是把源时间、消费进度和安全边界纳入准入。Serving 可以决定何时再生成，不能延长低层 controller 的安全承诺。
+
+以语音对话为例。甲已经听到了回答，但可播放的音频只剩一小段；乙还在等第一声；丙的缓冲足够再播几秒。只看谁先到，可能让甲在一句话中间断掉。[LiveServe 首版 §4–5](https://arxiv.org/html/2606.22983v1#S4)先在可执行工作中保护接近断流的会话，再照顾尚未发出第一包音频的请求。下游用已生成量减播放进度估算余粮，上游则从下游待处理量估计。丙刚算完，缓存虽新，却可能很久不用；一旦用户插话，原预测就失效。检测到新语音时可以抢先回载会话 KV，但后台传输不能挤掉正在交付的工作。
+
+[§7 的对照](https://arxiv.org/html/2606.22983v1#S7)在八卡服务器上比较 Qwen3-Omni、Ming-Flash-Omni 2.0 与对应的 vLLM-Omni 有、无卸载路径，默认不模拟插话，另做插话敏感性实验。首包更快不等于中途不断流，少换入也不等于误预取免费。若拿不到可信的播放进度，先保守限制后台搬运，分别记录首包等待、断流和取消后浪费的传输。<!-- source-family:SF-2026-ARXIV-2606-22983 -->
 
 ### 生成预算必须先扣除交付路径
 
@@ -1854,6 +1904,8 @@ operator 的异质 sensitivity 绑定在一起。短序列可能由 linear/exper
 统一复制整图会同时扩容非瓶颈 operator，并承担整份 weights 与 engine control-plane startup。
 
 扩容若仍以完整副本为单位，应比较「等待本地」与「在空闲远端加载」各自何时能接单，而不是仅按 checkpoint 是否在本地排序。[ServerlessLLM 的受限对照](https://arxiv.org/html/2401.14351v1#S6)把实际可读的存储层、I/O 排队和加载时间纳入放置；若还要交接在途请求，目标副本就绪后可用已生成前缀重算 KV 并追齐源端进度，另计重算和交接等待，不等于直接复制 KV。缓存位置未必抵过排队；不能可靠重建前缀或迁移代价过高时，保暖副本或原路径服务。这是完整副本的接单决策，不是下面的临时分层流水。<!-- source-family:SF-2024-ARXIV-2401-14351 -->
+
+即使无需扩容，模型已在主存、函数已经保活，也还有逐请求的放置选择：权重已在空闲卡就直接执行；只在繁忙卡上有副本时，链路和目标显存允许才把权重传到空闲卡。在 [FaaSwap 的单节点 GPU 池](https://arxiv.org/html/2306.03622v1#S5.SS3)中，没有设备副本才从主存装入；优先选择共享 PCIe 路径上邻卡未在换入的目标，其次选邻卡只在换入低开销模型的目标。驱逐也会改变下次请求的可选路径：优先保留仅剩一份、且经 PCIe 流水换入相对无换入执行开销高的设备副本，同一优先级先逐出最久未使用者。该策略不迁移已在执行的请求或 KV；对应权重组实际装入后，计算才能读取，放置不等于就绪。已预热的 V100 试验中，共享链路并发换入对不同模型的影响不一；队列、主存副本、pinned staging、跨卡副本并存及传输都要计入。链路忙或热点稳定时，保暖副本、本地排队和经验证的主存装入仍是合理选择，不能从命中率推通用 SLO。<!-- source-family:SF-2023-ARXIV-2306-03622 -->
 
 完整副本仍是稳定服务的单位，但加载完成不一定要等到每个接收节点都持有完整参数。[λScale 的受限冷启动路径](https://arxiv.org/html/2502.09922v1#S4)用高速 RDMA 分发互补层块，一组节点的就绪层合起来覆盖整模型时，先用临时流水执行；缺层不能开始，也不把单个接收节点当完整副本。随后若节点已有完整模型，可让它在本地运行；切换在途请求时，原设计用已生成前缀重算 KV，省多对多搬运但不免重复计算。源节点带宽、临时流水的 activation 流量、bubble 和重算都要计入。部署稳定、链路慢或临时链缺段时，等完整副本就绪或保暖池仍是合理基线；局部冷启收益不是所有负载的尾延迟保证。<!-- source-family:SF-2025-ARXIV-2502-09922 -->
 
@@ -2102,6 +2154,8 @@ Part V 最终把 inference 还原为一个受状态与约束驱动的调度系�
 
 ## Review notes
 
+- [Daily 2023-06-08](../../papers/2023/06/08/README.md#4-证据与知识整合)：FaaSwap v1 §§4.3、5.3–5.4、7 支持请求放置与权重副本驱逐联动；不采 KV 迁移或通用时延结论，未核实际实现或复现。
+
 - `SF-2024-RAY-2-10-0-ROUTER-BACKPRESSURE`：固定 [local queue guard](https://github.com/ray-project/ray/blob/ray-2.10.0/python/ray/serve/_private/router.py#L87-L116) 和 [分配路径](https://github.com/ray-project/ray/blob/ray-2.10.0/python/ray/serve/_private/router.py#L451-L493)；只采用待分配计数的作用域和归还时点，不推全局配额、默认限流或尾延迟。[2024-W12 原件与周审](../../papers/2024/weekly/2024-W12/README.md)。
 
 - `SF-2024-RAY-44877` — [W18 确版证据](../../papers/2024/weekly/2024-W18/_sources/FIRST_PASS.md#首批校准与代表排除)、[Ray 2.20.0 记录入口](https://github.com/ray-project/ray/blob/ray-2.20.0/python/ray/serve/_private/router.py#L267-L289)及[回收函数](https://github.com/ray-project/ray/blob/ray-2.20.0/python/ray/serve/_private/metrics_utils.py#L139-L166)。只采用 handle 侧写入周期与退场副本历史的回收边界；不推控制器决策、硬内存上限或性能收益。未运行历史回归。
@@ -2254,7 +2308,6 @@ Part V 最终把 inference 还原为一个受状态与约束驱动的调度系�
   https://arxiv.org/html/2602.08747v1
 
 - `SF-2026-ARXIV-2602-21140`（Status: Experimental）：exact-v1 的 §3.1～3.6 定义 failure detection、sequence/block-table recovery、weight integrity、communicator 与 graph 重建，§4.1～4.3 评估 recovery time、lost-expert accuracy 和 role switching；§6 不证明所有故障、不可重放请求或生产集群均可局部恢复。https://arxiv.org/html/2602.21140v1
-- `SF-2026-ARXIV-2602-21626`（Status: Experimental）：exact-v1 的 §III-A～D 定义 DP load balancing、SJF 与 expert dynamic replacement，§IV 实现，§V-A～B 报告作者 testbed 的 TTFT、TPOT 与 prefix-cache 结果，§VII 不证明跨模型、拓扑、并发轨迹或生产 tail SLO 的全局最优。https://arxiv.org/html/2602.21626v1
 
 - PROBE（MoE next-layer predictive prefetch / placement；Status: Experimental）:
   https://arxiv.org/abs/2602.00509
@@ -2263,7 +2316,7 @@ Part V 最终把 inference 还原为一个受状态与约束驱动的调度系�
 
 - Larch（arXiv:2606.07923v1；Status: Experimental）：用于把 online selectivity 与逐行 semantic-filter ordering 纳入 planner identity；证据限于作者 3 real + 3 synthetic workloads，不证明生产 latency/SLO 或通用 cost model。https://arxiv.org/html/2606.07923v1
 
-- `SF-2026-ARXIV-2606-22327` — primary `arXiv:2606.22327v1`；Method=`arXiv:2606.22327v1 §3 Geometry-Aware Online Scheduling; theoretical bound and system design`；Evaluation=`arXiv:2606.22327v1 §4.1 Evaluation; §4 Experiments`；Non-proof=`arXiv:2606.22327v1 §5 Discussion and Conclusion`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
+- `SF-2026-ARXIV-2606-22327` — primary `arXiv:2606.22327v1`；Method=`arXiv:2606.22327v1 §2 Method，式 (1)–(2)；§3 Theoretical Guarantees`；Evaluation=`arXiv:2606.22327v1 §4.1 Evaluation; §4 Experiments`；Non-proof=`arXiv:2606.22327v1 §5 Conclusion`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
 
 - TOPAS（workflow-aware prefix-state scheduling；Status: Experimental）：
   https://arxiv.org/abs/2608.25523v1
@@ -2334,8 +2387,8 @@ Primary-source 校验入口：
 
 #### Source-specific exact-v1 Review notes
 
-- `SF-2026-ARXIV-2606-22983` — primary `arXiv:2606.22983v1`; Method=`arXiv:2606.22983v1 — §3. OmniCast Architecture`; Evaluation=`arXiv:2606.22983v1 — §7. Experimental Evaluation; §7.1. Experiment Settings; §7.3. Analysis`; non-proof=`arXiv:2606.22983v1 — §9. Conclusion`; fallback=该 family 的 failure pressure 是：Realtime omni-modal LMs support speech-centric conversations where users stream inputs, hear generated audio, and interrupt freely. 披露的 evaluation signal 是：On vLLM-Omni, LiveServe improves realtime serving across two Omni-LMs and mixed workloads. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23181` — primary `arXiv:2606.23181v1`; Method=`arXiv:2606.23181v1 — §DART: Draft-Agreement Routing for Training-Free Adaptive Thinking Budgets in Hybrid Reasoning Models; §2 Draft-Agreement Routing for Thinking; §2.2 Self-Consistency Routing`; Evaluation=`arXiv:2606.23181v1 — §5 Analysis; §5.2 Error Analysis; §Oracle routing analysis.`; non-proof=`arXiv:2606.23181v1 — §7 Conclusion; §Task scope.; §Appendix F Multiple-Choice Task Scope`; fallback=该 family 的 failure pressure 是：Hybrid reasoning models can answer directly or spend extra tokens on extended thinking. 披露的 evaluation signal 是：Across the main comparisons, DART preserves or improves always-thinking accuracy in most settings while reducing thinking-token use. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-22983` — primary `arXiv:2606.22983v1`; Method=`arXiv:2606.22983v1 — §3. OmniCast Architecture`; Evaluation=`arXiv:2606.22983v1 — §7. Experimental Evaluation; §7.1. Experiment Settings; §7.3. Analysis`; non-proof=`arXiv:2606.22983v1 — §9. Conclusion`；§4–5 分别给出播放余量排序、按下次使用驱逐和预载。默认无插话，不能替代中断压力测试。
+- `SF-2026-ARXIV-2606-23181` — primary `arXiv:2606.23181v1`; Method=`arXiv:2606.23181v1 — §DART: Draft-Agreement Routing for Training-Free Adaptive Thinking Budgets in Hybrid Reasoning Models; §2 Draft-Agreement Routing for Thinking; §2.2 Self-Consistency Routing`; Evaluation=`arXiv:2606.23181v1 — §5 Analysis; §5.2 Error Analysis; §Oracle routing analysis.`; non-proof=`arXiv:2606.23181v1 — §7 Conclusion; §Task scope.; §Appendix F Multiple-Choice Task Scope`；§2.3 的熵映射只处理送入思考的题，§5.3 对照须单独保留作答预算。
 - FlexServe 来源更正：June 误重复上传的版本已[由作者官方撤回](https://arxiv.org/abs/2606.23370)，不再作为独立入选或采用证据；官方指向有效的 March 家族 `SF-2026-ARXIV-2603-09046`。碎片页管理权与明文访问权分离、设备 DMA 与可信 I/O 边界的机制由 [Ch72 Security](../part-06-ai-infrastructure/72-security.md#weight-streaming-的保密边界在片上明文状态才结束) 唯一承载。旧 note 的无条件性能概括不保留为正文结论；本次未迁移任何 Daily 的既有日期或候选。
 
 #### Source-specific Review notes

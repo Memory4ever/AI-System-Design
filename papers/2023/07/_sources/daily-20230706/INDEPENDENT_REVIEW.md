@@ -1,0 +1,9 @@
+# 2023-07-06 独立复核
+
+复核者：主协调（非作者，未参与本日来源扫描或主稿撰写）。实际核对归档窗口、三段公告、具名排除、来源停止点、隔离边界及无 Books 变更。
+
+- **公告与窗口。** 2023-07-05 北京日边界为 UTC `07-04 16:00` 含至 `07-05 16:00` 不含。重新获取 [07-04 23:55:08](https://web.archive.org/web/20230704235508id_/https://arxiv.org/list/cs/new)、[07-05 00:21:18](https://web.archive.org/web/20230705002118id_/https://arxiv.org/list/cs/new)、[07-05 13:09:35](https://web.archive.org/web/20230705130935id_/https://arxiv.org/list/cs/new)，并按最后一段 CDX 的 17 条返回补读最新 [07-05 15:48:33](https://web.archive.org/web/20230705154833id_/https://arxiv.org/list/cs/new)。四份均为 07-04 版，逐段有序 `/abs/` 引用数 497/73/389、哈希前缀 `4cb80de3a6c1e241`/`457da7ee5669f91f`/`a37dfc42d8983402`，不是 959 篇本窗新稿或唯一 ID。[窗后的 07-06 03:48:22](https://web.archive.org/web/20230706034822id_/https://arxiv.org/list/cs/new)回放已换为 07-06 版、522/69/299。复跑 [DataCite 前中后窗](./DISCOVERY.md#arxiv)得 1200/0/1287，仅作全站首次 DOI 注册侧证，不能替代原始修订榜。覆盖结论仅限合同范围与本次可判源，不以节假日推定全部活动为空。
+- **日期、排除与 Books。** 独读 [OpenAI 作者原帖](https://openai.com/index/introducing-superalignment/) 的研究路线、团队和脚注，只陈述工作目标，没有可采的算法对照或结果。独读 [Meta 新闻](https://about.fb.com/news/2023/07/introducing-threads-new-app-text-sharing/)，为产品功能公告而非模型或系统研究。对照 [LongNet v1](https://arxiv.org/abs/2307.02486v1)、[作者机构月级书目](https://www.microsoft.com/en-us/research/publication/longnet-scaling-transformers-to-1000000000-tokens/)和 DOI 的提交/更新/登记：不是本窗证据。[2307.02477v1](https://arxiv.org/abs/2307.02477v1)和 [2305.02301v2](https://arxiv.org/abs/2305.02301v2)的确定版本提交分别为 UTC 17:50:42 与 16:59:31，均晚于 16:00 边界，不能因为页面美国日期相同而纳入。无候选需要技术复核或修改 Books。
+- **机构抽检与边界。** 实查 Anthropic 旧 News 回放所列日期在 06-29 与 07-11 之间无卡、Google Research 归档 07-06 为最早日期、Seed 第二页 `total=11/has_more=false/next_page_token=""`、百度 ERNIE 有效空 JSON。对照其余来源停点和条件：Google 论文索引与 FAIR 不用现代或散序快照冒充同期全覆盖；未恢复的历史档、Seed 无身份条目和用户暂停的 Hunyuan 只作本窗外部保留。未重复打开所有已证普通排除原件，不重扫不同日期；未访问任何暂停入口。不从查不到的来源推零命中。
+
+通过本日验收范围；外部回补须用 §5 所列原件触发，不把复核结论当作没有遗漏的保证。

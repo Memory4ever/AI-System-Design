@@ -528,7 +528,7 @@ root实际读21876精确v1§2全部分解、§3必要DataCollection、§4.1–4.
 
 ## 49. root分担TADA21757精确v1必要Source/采用提案，待独立核验
 
-一次GET `https://arxiv.org/html/2506.21757v1`，max30/retry0，HTTP200/exit0/484015bytes/2.997254s；原件`ROOT_TADA_V1_20261016.raw.html`及headers，全部请求已结束。实际完整读精确v1题名/AB、§2–3全部机制/Prop3.1证明A、§4–5全部设置/评价/限制和C、E.5退化条件；未核Prop3.3完整系数证明B、其余全附件、图像点值、代码或复现。日期/current版本身份沿§41.1/作者§51有效，v2不倒填v1。
+一次GET `https://arxiv.org/html/2506.21757v1`，max30/retry0，HTTP200/exit0/484015bytes/2.997254s；原件[`ROOT_TADA_V1_20261016.raw.html`](https://arxiv.org/html/2506.21757v1)及headers，全部请求已结束。实际完整读精确v1题名/AB、§2–3全部机制/Prop3.1证明A、§4–5全部设置/评价/限制和C、E.5退化条件；未核Prop3.3完整系数证明B、其余全附件、图像点值、代码或复现。日期/current版本身份沿§41.1/作者§51有效，v2不倒填v1。
 
 普通扩状态momentum模型的denoiser通常消费N份向量而需重训；本项在给定数据x1后各辅助变量为线性Gaussian观测的条件下，用`r=Σ⁻¹μ/(μᵀΣ⁻¹μ)`压成单份d维观测，条件均值依此充分统计量，再把effective SNR映射到原denoiser的时间条件，供耦合ODE读取。逆协方差、非零分母/内部时刻、噪声独立与时间/参数化匹配是必要条件；Bayes最优条件期望与加权loss重参数化不证明任意有限网络、任意训练权重/分布已有完全相同最优轨迹。只采用这个受限复用接口，不照原A中不齐的索引/重参数化写完整实现处方。
 
@@ -540,7 +540,7 @@ root实际读21876精确v1§2全部分解、§3必要DataCollection、§4.1–4.
 
 ## 50. root分担Koopman22304精确v1必要Source与有限机制提案
 
-一次GET `https://arxiv.org/html/2506.22304v1`，max30/retry0，HTTP200/exit0/330010bytes/9.368711s；原件`ROOT_KOOPMAN_V1_20261016.raw.html`及headers。实际完整读v1题名/AB、§3–5全部方法/Alg1–2/T1与设置/限制、B全部训练与消融/T2–3、D.2/T4及E全部论证。未看trajectory/谱图/tSNE/速度曲线像素或核代码/复现；current v3的改题/完整AB不回填v1。v1题名为Fast and Interpretable Sampling，非后来Trajectory-Preserving Linearization。
+一次GET `https://arxiv.org/html/2506.22304v1`，max30/retry0，HTTP200/exit0/330010bytes/9.368711s；原件[`ROOT_KOOPMAN_V1_20261016.raw.html`](https://arxiv.org/html/2506.22304v1)及headers。实际完整读v1题名/AB、§3–5全部方法/Alg1–2/T1与设置/限制、B全部训练与消融/T2–3、D.2/T4及E全部论证。未看trajectory/谱图/tSNE/速度曲线像素或核代码/复现；current v3的改题/完整AB不回填v1。v1题名为Fast and Interpretable Sampling，非后来Trajectory-Preserving Linearization。
 
 非自治teacher场先把时间加入状态，随后学习`[原状态,非线性observables]`与固定有限矩阵L；训练令L乘表示接近表示沿teacher向量场的导数，另可加到teacher终点的matrix-exponential一致性。采样是先encoder，再`exp(tL)`演化，最后取保留的原坐标，不是省去全部encoder/读出，也不是部署时直接跑原teacher完整轨迹。连续局部目标无需每个训练点积分，不等整个流水线无simulation：B.1图像训练明确先做100步teacher轨迹20K/20K/10K，并用终点及固定teacher向量场。2D全域均匀样本与图像轨迹支持不同，后者不能证明未见状态空间全覆盖。
 
@@ -572,7 +572,7 @@ root非writer实际顺读已保存的Ch17完整Pre-Norm→GPAS新段→shape入�
 
 ## 54. M3PO必要原件：规划行为分布与PPO分母的中心争议提案
 
-root先协调单项ownership，本地无21782原件，再一次GET[精确v1](https://arxiv.org/html/2506.21782v1)，HTTP200/125648bytes/1.931571s/exit0，原件`ROOT_M3PO_V1_20261016.raw.html`及headers。实际核标题/三作者/完整AB，并读III–VII全部方法/式1–9、评价文字/全部图注、Discussion/限制；未看曲线像素、核代码/原日志或复现。日证/root§16与作者§18有效Jun30层复用，不重日期或把v1提交日当公开日。没有读后版或将原图注当独立实验。
+root先协调单项ownership，本地无21782原件，再一次GET[精确v1](https://arxiv.org/html/2506.21782v1)，HTTP200/125648bytes/1.931571s/exit0，原件[`ROOT_M3PO_V1_20261016.raw.html`](https://arxiv.org/html/2506.21782v1)及headers。实际核标题/三作者/完整AB，并读III–VII全部方法/式1–9、评价文字/全部图注、Discussion/限制；未看曲线像素、核代码/原日志或复现。日证/root§16与作者§18有效Jun30层复用，不重日期或把v1提交日当公开日。没有读后版或将原图注当独立实验。
 
 拟2+1+2=5，唯一`MULTIMODAL-WORLD-MODELS`：控制目标不必重建像素→任务条件latent dynamics/reward加终端value供MPC，另以模型预测的一步回报与真实转移的一步回报差修改advantage→planner、policy prior、误差奖励与learner必须分责。有限机制和潜力可核，不采用“消除bias-variance权衡”。MPC每次只提交首动作并真实重观测，是receding-horizon接口，不证明动作是从actor prior原分布抽到；世界模型的预测也不由latent loss成为真实环境规律。
 

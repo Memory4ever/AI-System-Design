@@ -6,7 +6,7 @@
 
 - `arxiv-theme.xml`：官方 API，submittedDate `[202509121800 TO 202509151800]`，题名主题 language model / Transformer / foundation model / diffusion / world model / vision language / GPU / LLM / agent；start=0，max_results=300，ascending；返回229条、单页已到 totalResults。它是提交区间线索，不是公开区间或全文队列。跨出目标主题的条目不扩大队列。
 - 初次手工编码请求返回75935条总量且响应把日期结束值变成2509151800，未作为有效扫描或数量依据；改用上述实际保存的请求。此前输出没有完整保存，不冒称原件齐全。
-- `arxiv-cl-month.html`：官方 2025-09月身份列表，1–2000/2214，未读其余月份材料，也不称全月检查；月表无逐日公告字段。`arxiv-cl-day.html` 的日期路径返回 Listing requires subject and valid time period parameters，不当作空公告。
+- [`arxiv-cl-month.html`](../daily-20250906/ARXIV_CL_LIST.html)：官方 2025-09月身份列表，1–2000/2214，未读其余月份材料，也不称全月检查；月表无逐日公告字段。`arxiv-cl-day.html` 的日期路径返回 Listing requires subject and valid time period parameters，不当作空公告。
 - 官方入口与补检原文见 official-*.html、16official*.json、web-initial.json、16date.json。只恢复本日附近线索，当前页不是历史完整目录。
 
 ## 拟保留潜力（尚缺公开归属，不是正式当窗候选）

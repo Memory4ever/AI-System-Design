@@ -80,7 +80,7 @@ Vault原页实际具名链接tech_report `https://services.google.com/fh/files/b
 
 ## 9. SteerMoE 与 ButterflyQuant 必要反侧
 
-本人实际HTTP GET精确v1、原件落盘时间分别2026-10-12T03:45:22/23+08:00（此为文件完成时间，不冒称请求起点），curl两次200。SUP_REVIEW_steermoe_20261012.raw 246845 bytes/SHA `48ca92d165dc6a6a95603de389fecb1597beb72c29f7d9b50815905d665820c8`；SUP_REVIEW_butterfly_20261012.raw 261248/SHA `8a380e4f1ed2b337af083ed7f6ee9dcd33883b0ad0d22138712513c53ef87ae5`。只 necessary原件，无新发现/扩页队列。
+本人实际HTTP GET精确v1、原件落盘时间分别2026-10-12T03:45:22/23+08:00（此为文件完成时间，不冒称请求起点），curl两次200。[SUP_REVIEW_steermoe_20261012.raw](https://arxiv.org/html/2509.09660v1) 246845 bytes/SHA `48ca92d165dc6a6a95603de389fecb1597beb72c29f7d9b50815905d665820c8`；[SUP_REVIEW_butterfly_20261012.raw](https://arxiv.org/html/2509.09679v1) 261248/SHA `8a380e4f1ed2b337af083ed7f6ee9dcd33883b0ad0d22138712513c53ef87ae5`。只 necessary原件，无新发现/扩页队列。
 
 SteerMoE实际HTML paragraphs30–90（§3/§4相关method、faithfulness、安全及结论）及完整Table2/A1Tables1–2。pairedQA routing RD是关联与whitebox路由控制，不独立识别expert因果owner。FaithEval/CF等要求跟随counterfactual context，不能变真事实认证；MCTest单控制不能保全部quality。Safety evaluator为Llama-Guard3-8B的safe比例：100/100/500 prompts与StrongREJECT60 licensed subset须分账；Table2仅50 AdvBench，gpt-oss100%→0/phi0并非全部guardrails或黑盒deploy突破，OLMoE36%更不能写全归零。100 benign的phrase refusal/一个Gemma fluency judge不保障一般效用、安全content或统计稳定。A1T1 OLMoE0125与A1T2模型0924身份不一致，采用对应snapshot/具体数字前须确认。没有测试evaluation-awareness、欺骗意图或训练时伪装，不能由路由扰动推“alignment faking”；参数不变不等行为/quality不变。未读全部prompts/figpixels、未执行攻击或代码，保留窄P及部署控制边界，不采用普遍safety/faithfulness保证。
 
@@ -104,7 +104,7 @@ ButterflyQuant实际paragraphs21–98（§3.1–3.5、§4/Table1相关）、100�
 
 实际重新看当前SCREEN与相关精确AB后，Chile09871的关闭理由遗漏了probabilistic human truth、分项/年龄45–59对齐不均这一具体反侧：已要求改保留synthetic-persona人口代表性窄P，日期未知不预授Evidence；不用为AB已经足够的P扩全文。HGEN09843可按实际只处理heterogeneous-node classification/meta-path ensemble、没有建立本项目模型/系统直接贡献的范围关闭，不以“generic graph”或理论一词机械判定；与09597实际vision/language表示失配问题分开。
 
-Rosacea09844由本人实际GET `https://arxiv.org/html/2509.09844v1`，200/98237 bytes，SUP_REVIEW_rosacea_20261012.raw SHA `9212bf5222d19c7339f9470e7a7498fdd736957a98d60c8c39d599d68fb5ff10`；原件完成2026-10-12T04:24:18+08:00，不冒称请求起点。实际必要paragraphs14–51（privacy动机、固定红色ROI、mask/ResNet、实验设置/全部评价说明与结论）；未看Fig5像素或独立运行识别攻击。方法只用合成训练图的固定ROI与下游诊断，实验报告accuracy/recall/precision/F1，没有身份匹配真值、reidentification攻击/威胁人口、泄漏率或DP保证。声称遮掉眼嘴不能推出保留脸部区域无身份；合成数据也未证明generator原训练全生命周期私有。结果段6/50遗漏即44/50=88%且precision97.78%，结论82%/perfect precision不能照采。当前领域诊断范围EX可保留，但安全信号已实际处理：没有新增可支持的通用隐私机制/反证实验，不授identity保护、零泄漏或临床收益；不靠疾病名称关闭，不把必要门再写成未读或外部hold。
+Rosacea09844由本人实际GET `https://arxiv.org/html/2509.09844v1`，200/98237 bytes，[SUP_REVIEW_rosacea_20261012.raw](https://arxiv.org/html/2509.09844v1) SHA `9212bf5222d19c7339f9470e7a7498fdd736957a98d60c8c39d599d68fb5ff10`；原件完成2026-10-12T04:24:18+08:00，不冒称请求起点。实际必要paragraphs14–51（privacy动机、固定红色ROI、mask/ResNet、实验设置/全部评价说明与结论）；未看Fig5像素或独立运行识别攻击。方法只用合成训练图的固定ROI与下游诊断，实验报告accuracy/recall/precision/F1，没有身份匹配真值、reidentification攻击/威胁人口、泄漏率或DP保证。声称遮掉眼嘴不能推出保留脸部区域无身份；合成数据也未证明generator原训练全生命周期私有。结果段6/50遗漏即44/50=88%且precision97.78%，结论82%/perfect precision不能照采。当前领域诊断范围EX可保留，但安全信号已实际处理：没有新增可支持的通用隐私机制/反证实验，不授identity保护、零泄漏或临床收益；不靠疾病名称关闭，不把必要门再写成未读或外部hold。
 
 ## 12. Root窄锁及实时写前保护停点
 

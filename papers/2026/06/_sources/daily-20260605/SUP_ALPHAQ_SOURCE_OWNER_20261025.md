@@ -2,7 +2,7 @@
 
 ## 身份、采用层与真实读取
 
-仅Daily2026-06-05补Jun04自然日。`SF-2026-ARXIV-2606-04980`，[AlphaQ: Calibration-Free Bit Allocation for Mixture-of-Experts Quantization exact-v1](https://arxiv.org/html/2606.04980v1)。R33–36的完整题摘/准入与Jun04联合日期有效复用，不第三AB/date，不混未来版本。官方HTML真实GET200、472815bytes，保存`SUP_2606.04980v1_20261025.html`。本次实际读§3.1–3.3/Eq1–5、§4.1–4.5/T1–6及A.5–A.7/A.10–A.12的直接支持与反侧；§1–2背景只作问题定位。未展开全部上游HT-SR证明、全部A.3/A.4/A.8/A.9、全代码/实现或复现；所采有限接口不依赖这些可选层。A.11是必要的分配/部署分责核验，不据其扩执行研究。
+仅Daily2026-06-05补Jun04自然日。`SF-2026-ARXIV-2606-04980`，[AlphaQ: Calibration-Free Bit Allocation for Mixture-of-Experts Quantization exact-v1](https://arxiv.org/html/2606.04980v1)。R33–36的完整题摘/准入与Jun04联合日期有效复用，不第三AB/date，不混未来版本。官方HTML真实GET200、472815bytes，保存[`SUP_2606.04980v1_20261025.html`](https://arxiv.org/html/2606.04980v1)。本次实际读§3.1–3.3/Eq1–5、§4.1–4.5/T1–6及A.5–A.7/A.10–A.12的直接支持与反侧；§1–2背景只作问题定位。未展开全部上游HT-SR证明、全部A.3/A.4/A.8/A.9、全代码/实现或复现；所采有限接口不依赖这些可选层。A.11是必要的分配/部署分责核验，不据其扩执行研究。
 
 作者建议评分2+2+2=6，待首次非writer必要Source/actualowner/PRE：谱代理×误差代价的全局分配接口，在校准人口不稳的MoE下提供明确替代机制；跨weights/bit-map/quantizer/runtime的边界有长期意义。不因HT-SR既有原理、MoE标签、能映owner或headline倍率加分。已准入不自动I；尚无Books授权/SAVE/本人注/POST/I。
 

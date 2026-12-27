@@ -4,7 +4,7 @@
 
 ## 1. 年龄策略同一家族
 
-事件：两篇Sep16官方发布；本日 `openai-rss-recovery.xml` 原 `Tue, 16 Sep 2025 06:00:00 GMT`，即本窗14:00。原核心 `17safety.json`：Building towards age prediction 的 Age prediction/Parental controls（L34–51），Teen safety, freedom, and privacy 的L24–34全部实际读完。准入及评分由root校准为1+2+2=5；发布/安全受影响部分深入读，不降格为普通产品退出。
+事件：两篇Sep16官方发布；本日 [`openai-rss-recovery.xml`](../daily-20250918/openai-rss.raw) 原 `Tue, 16 Sep 2025 06:00:00 GMT`，即本窗14:00。原核心 `17safety.json`：Building towards age prediction 的 Age prediction/Parental controls（L34–51），Teen safety, freedom, and privacy 的L24–34全部实际读完。准入及评分由root校准为1+2+2=5；发布/安全受影响部分深入读，不降格为普通产品退出。
 
 原公开的是建设方向：年龄不确定时更保守的策略、成人证明路径，以及隐私/安全权衡。它没有给classifier算法、训练、阈值、误报或安全性能；不能声称已经部署、分级准确或紧急通知正确。月底家长控制是未来计划。性能评价model/hardware/precision/length/batch/concurrency/SLO/evaluator均Not Disclosed，不能造benchmark；本项不以速度比较为命题。
 

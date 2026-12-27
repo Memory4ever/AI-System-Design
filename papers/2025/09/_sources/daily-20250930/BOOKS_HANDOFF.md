@@ -34,7 +34,7 @@ Sonnet的Ch66 representation/verbalization/control、Code的Ch81受控joint snap
 
 官方原贴[1972604768309871061](https://x.com/deepseek_ai/status/1972604768309871061)的官方嵌入接口实际200：`deepseek-tweet.json` created_at=`2025-09-29T10:10:00.000Z`、@deepseek_ai、未编辑，即29日18:10BJT，`glm-tweet-fetch.json`保留请求。Git commit不承担first-public。
 
-精确[Sept29固定报告](https://raw.githubusercontent.com/deepseek-ai/DeepSeek-V3.2-Exp/840f3c924a6b1604b1998baebf0c5f167e10375a/DeepSeek_V3_2.pdf)，`deepseek-report-sept.pdf` / `deepseek-version-pdf-fetch.json`，526189B、SHA256 f8ef04ddf50f924a7d251861d4453d7605ff5711f3941ae8320e1ea780dc3041，与此前实际读过main PDF逐字节相同。有限path commits两条见`deepseek-report-commits.json`，固定版本是正文身份，不是公开时间。实际6页§1–3、Eq1–4、Fig1–3、Appendix A。
+精确[Sept29固定报告](https://raw.githubusercontent.com/deepseek-ai/DeepSeek-V3.2-Exp/840f3c924a6b1604b1998baebf0c5f167e10375a/DeepSeek_V3_2.pdf)，[`deepseek-report-sept.pdf`](deepseek-report.pdf) / `deepseek-version-pdf-fetch.json`，526189B、SHA256 f8ef04ddf50f924a7d251861d4453d7605ff5711f3941ae8320e1ea780dc3041，与此前实际读过main PDF逐字节相同。有限path commits两条见`deepseek-report-commits.json`，固定版本是正文身份，不是公开时间。实际6页§1–3、Eq1–4、Fig1–3、Appendix A。
 
 具体链：先完整dense attention再TopK不减少选择开销 → 低维FP8/ReLU multihead lightning indexer计算评分并训练TopK支集，主要attention只读k位置 → selector训练、保留质量与实际attention计算应单列。Indexer仍O(L²)，core O(Lk)，不称全算法线性。MQA共享latent为kernel效率约束。冻结主模型dense indexer warmup1000步/2.1B后sparse continued943.7B/15000步、k2048，KL的selected-set target/独立gradient不能省略；相同postpipeline并非单因子同预算实验。GPQA/HLE/HMMT退步、reasoning length不同，不写无损；H800/$2GPU-hour估计/短序列masked-MHA分支不授生产SLO/QPS。
 

@@ -4,7 +4,7 @@
 
 作者Boyle实际打开官方仓库当前README、精确arXiv v1完整题摘及必要正文，另保存[Dec17版本README](./RAW_WORLDPLAY_RELEASE_README_20261015.md)（commit `fc2e0e830e077dce40341c0478958e8c574b3e3a`）。News明确两项December17,2025：HY-World1.5开源发布、技术报告/研究论文公布；按当前date-only规则可记录Dec17官方发布日，不造小时/时区，不把commit时间或arXiv submitted授首次公开。官方[固定revision](https://github.com/Tencent-Hunyuan/HY-WorldPlay/blob/fc2e0e830e077dce40341c0478958e8c574b3e3a/README.md)支持该日发布身份；原小时窗的日期hold不等于当前自然日永远不能采用。需Newton/root独立核事件去重及日门；作者不先签通过。
 
-采用域是[WorldPlay exact-v1](https://arxiv.org/html/2512.14614v1)，[本日原HTML](./RAW_WORLDPLAY_V1_20261015.html)。abstract原三项与§3.1–3.5、§4/4.2、A算法1–2、C.3–4/F已实际读；current abs提示v2=2026-06-09，只作后续版本信号，不双版全文比较。当前仓库新增的2026训练代码/quantization/WAN5B发布不倒填；注意Dec17固定README本身已提WorldCompass，不能把“当时无RL披露”作为排除理由。
+采用域是[WorldPlay exact-v1](https://arxiv.org/html/2512.14614v1)，[本日原HTML](https://arxiv.org/html/2512.14614v1)。abstract原三项与§3.1–3.5、§4/4.2、A算法1–2、C.3–4/F已实际读；current abs提示v2=2026-06-09，只作后续版本信号，不双版全文比较。当前仓库新增的2026训练代码/quantization/WAN5B发布不倒填；注意Dec17固定README本身已提WorldCompass，不能把“当时无RL披露”作为排除理由。
 
 Dec17 README所链[官方系统报告](https://3d-models.hunyuan.tencent.com/world/world1_5/HYWorld_1.5_Tech_Report.pdf)当前20页另存[PDF](./RAW_WORLDPLAY_TECH_REPORT_20261015.pdf)，实际读p1–3、p9–16必要角色/方法/评价。网页工具因38,606,835字节超限未读，普通下载实际成功，非外部材料缺失。当前PDF非不可变上线快照：§5写WorldCompass clip-level rollout、action/visual双reward与DiffusionNFT，正文回指另一论文提供完整细节；这只是系统披露角色，不授Dec17完整RL recipe或无reward-hacking保证。当前报告与v1同有Context Forcing算法19行real/fake记号重复，采用概念分工，不照录为执行实现。
 

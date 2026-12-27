@@ -35,6 +35,8 @@ effective_rate
 
 回到 R2 小流量窗口。若两方案都尝试 `100` 个符合入口条件的请求，原方案总成本 `100` 单位，`95` 个达到已声明的质量与 SLO；新方案总成本 `90`，但只有 `80` 个合格。那么每尝试请求虽从 `1` 降为 `0.9`，每合格结果却从 `100/95≈1.05` 增为 `90/80=1.125`。失败、重试与共享成本不能从分子移走；质量观测缺失也不能直接当合格。这个算例只说明口径，线上仍应同窗对照两种流量并由发布责任人裁决。
 
+若只知道单 token 价格降了两成，连分子变小都还不能断言。暂不计固定费用，每个入口请求的总计费长度若连重试一起增加四分之一，`0.8 × 1.25 = 1`，原来的折扣刚好用完。合格率再下降，每个合格结果就更贵；还要摊入新增训练、验证与闲置成本时，分界线会再变。
+
 若先看在线决策，用这个例子接[推理成本](#推理成本)、[有效利用率](#利用率与有效利用率)和[共享分摊](#showbackchargeback-与公平)；训练估算和不同资源定价分别回看。共享分摊要解释「按什么政策记给哪个租户」，不从某个 trace 推导唯一价格。
 
 ## 训练成本
@@ -66,7 +68,9 @@ cost_to_quality_target
 后训练账本还应把共享阶段与分支费用分开：同一 pretraining/midtraining 可供多个 Think/Instruct 产物复用，不能各自重复计全额，也不能只报告最终成功分支而隐藏开发试验、数据生成与失败运行。在线 RL 则要把 rollout generator 与 trainer 分别计量；长回答使 trainer 等待时，低功率不表示整个训练便宜。[Olmo3 的生命周期账本](https://arxiv.org/html/2605.01158v1)给出这一反侧，但 generation 近似功率、实测 GPU 功率、IT multiplier/PUE 与碳水地域系数不是同一证据层，作者比例不应变成行业常数。测量窗口、共享分摊和估算假设增加维护成本；上游账本或系数不可得时逐项标 unknown，保留窄口径 final-run 与 marginal 成本，不拼出精确生命周期总数。<!-- source-family:SF-2026-ARXIV-2605-01158 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-23546:start -->
-训练能耗不能只按参数量或 GPU-hours 估算；roofline 风格模型应把 model size、parallelism、hardware operating point、利用率与 wall-clock 联合到同一 measurement contract，并与质量边界一起报告。解析模型适合做规划 proxy，真实发布仍需设备功耗与端到端测量校准。
+同一份训练搬到两张卡，每张平均功率不变，用时降到单卡的六成，设备电量反而是原来的 `2 × 0.6 = 1.2` 倍。平均功率也变了，就要把各设备在同一窗口的功率积分相加。参数量不描述搬运，GPU 小时又没有说明工作点；要解释为什么时间未减半，还须看访存与并行效率。
+
+[一项微调研究](https://arxiv.org/html/2606.23546v1#S3)用计算量、访存代理量和实测加速比推得的效率项拟合能耗，把利用率变化与模型规模分开。作者改变 BERT 类模型的深度和宽度等条件，在剔除预热与收尾的训练区间对齐遥测，报告五个 epoch 的均值。它适合给候选配置排测量优先级，不是逐内核归因；大型公开模型只作趋势对照，不能直接给解码器预训练、MoE、长上下文或流水并行定价。真要选方案，仍须在目标设备上量到同一质量门槛的端到端时间和能耗。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-23546:end -->
 
 ### 成本分母要覆盖优化链，而不只看最终服务
@@ -158,7 +162,9 @@ Cache还会改变遥测字段的含义，而不只改变实际执行量。同一
 
 要把“低价值 token”变成可执行的省费动作，还须区分事后标注与当时可得信息：看完结局才识别的 detour 不能直接交给在线裁剪器；可见 reasoning 的重复或 padding 标签也只提出候选，应固定任务、原生 harness 与可恢复状态，删去指定历史 span 后继续运行，分别验任务成功、后续动作分布与完整账单。[受限 Agent 轨迹干预](https://arxiv.org/html/2611.07238v1#S4)中，某些时间点删减不降均值，另一些首轮删除明显退步；有限动作文本距离也不认证副作用等价。在线删除再重生成还新增 judge、重采样与恢复费用，删除比例不是净省金额，较短轨迹亦可能降低成功率。Provider 的缓存读写/新增输入与不可见 thought 应分别保留；信息可见性、质量或净预算不合时，继续原轨迹、硬预算与独立 goal 验收，不让事后“浪费”标签自行授权压缩或认定失败成本可免。<!-- source-family:SF-2026-ARXIV-2611-07238 -->
 
-协作应用的成本还需两种不同消费者：native运行中，context与control规则会改变实际calls、输入和依赖；fixed-work replay则冻结已实现的payload/required edges，只改合法release或resource。[MAServeBench的受限合同](https://arxiv.org/html/2610.40293v1#S3)因此不把局部少tokens说成相同生成工作变快：length-locked仍自产tokens，token-locked注入原IDs，两者也不是同一质量实验，固定artifact不能继承新native语义。应在固定arrivals、独立低载deadline与所有attempt分母上读goodput，包含drain；TPS变高仍可deadline goodput接近零，删合法barrier不同于删除真实数据依赖。所测vLLM/vLLM-Ascend、BF16/TP1/单exposed accelerator与有限Qwen/设备组合的paired blocks，只支持这些application/原生probe，30bindings不授所有workload，multi-replica/PD/HBF仍讨论假说。Trace capture/重放、初态恢复、tools/delay/queue与全部硬件测量都计费；语义工作、SLO或依赖身份不匹配时保原native端到端验收与独立serving基准，不以fixed replay排名、平均TPS或一组lengths批准协作任务更有效或生产SLO。<!-- source-family:SF-2026-ARXIV-2610-40293 -->
+两套协作系统处理同一个问题，第二套少花一半时间。先看它是不是还在做同一份工作。若第二套直接省掉了复核者，这可能是任务流程的改进，也可能只是少查了一次错。要测这种改变，必须让两套系统各自产生调用和回答，再按同一质量要求计费。若要问的是同一批工作能否排得更快，就要固定已经发生的调用内容与必要依赖，只改变合法的放行时机或资源分配。
+
+[MAServeBench的受限合同](https://arxiv.org/html/2610.40293v1#S3)还把重放分成两种：锁长度时，每次调用都使用原轨迹记录的完整输入，只把输出长度固定下来。模型仍自己选词，新生成的内容不替换后续调用的输入；锁 token 则把采样结果替换为原轨迹的 ID。前者可能换掉内容，后者连本次模型是否会答对都测不出来。两者都不能替代改动上下文或控制规则后的原生质量评测。应在固定arrivals、独立低载deadline与所有attempt分母上读goodput，包含drain；TPS变高仍可deadline goodput接近零，删合法barrier不同于删除真实数据依赖。所测vLLM/vLLM-Ascend、BF16/TP1/单exposed accelerator与有限Qwen/设备组合的paired blocks，只支持这些application/原生probe，30bindings不授所有workload，multi-replica/PD/HBF仍讨论假说。Trace capture/重放、初态恢复、tools/delay/queue与全部硬件测量都计费；语义工作、SLO或依赖身份不匹配时保原native端到端验收与独立serving基准，不以fixed replay排名、平均TPS或一组lengths批准协作任务更有效或生产SLO。<!-- source-family:SF-2026-ARXIV-2610-40293 -->
 
 输出表示也会改变生成过程本身：把自由代码换成由固定runtime解释的短声明，省掉的是可见artifact，不保证省掉生成它之前的reasoning。应在相同任务与可观察语义条件下，分别核answer/reasoning/总token、首可见回答与完整生成时间，以及invalid后的全部validation/repair；可运行也不等内容正确。[受限动画格式对照](https://arxiv.org/html/2610.32129v1)中，部分模型为短声明多作推理，另一模型没有复现这种shift但推理原已占主导；关闭thinking虽快，质量却退步，不能把更短的invalid产物当等质量省费。陌生DSL、范例和表达能力仍是共同变化，未隔离唯一原因，也未验证训练熟悉后、streaming或缓存路径。文档/固定runtime维护、prompt处理、推理、回答、渲染和失败重试都进入成本；格式、质量或净收益不合时，保留熟悉的自由代码、已验runtime接口和原生成配置，不由短artifact、schema或一次valid签发更低成本与可靠性。
 <!-- source-family:SF-2026-ARXIV-2610-32129 -->
@@ -175,7 +181,7 @@ Cache还会改变遥测字段的含义，而不只改变实际执行量。同一
 
 ### Utilization 应由实际负载推出，而不是由计算器假定
 
-用满载吞吐除以 GPU 单价，可以得到清晰的理论下界；在容量规划早期、持续满载或批处理可任意排队时，这个旧口径仍有用。在线服务的 offered load 较低或到达呈 burst 时，固定填写 `100% utilization` 会把空闲资源时间从账本里消失，使同一硬件看起来拥有并不存在的低 token 成本。
+把同一组 GPU 每小时的费用除以它们每小时满载产出的 token 数，得到每 token 的 GPU 成本。若费用固定、该吞吐确为同一负载的上限，这才是该项成本的下界。在容量规划早期、持续满载或批处理可任意排队时，这个旧口径仍有用。在线服务的 offered load 较低或到达呈 burst 时，固定填写 `100% utilization` 会把空闲资源时间从账本里消失，使同一硬件看起来拥有并不存在的低 token 成本。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-11690:start -->
 成本模型应从到达率 `lambda`、服务时间分布和请求长度推导 in-flight concurrency，再用实测 batching、queue 与 device busy time 得到有效利用率。稳定区间可用 Little's Law 的 `L = lambda * W` 作为一致性检查，但它不是容量真值：接近饱和时，排队会抬高 `W`，不同 Prefill/Decode mix、cache hit 和 SLO admission 也会改变一次请求消耗的资源。于是 `hardware + model + precision + lambda + length/SLO distribution` 共同定义 cost point，而 utilization 是被观测和校准的结果，不是随意输入。
@@ -355,6 +361,12 @@ exact-v1 中的攻击幅度只绑定论文使用的三种 audit framework、模�
 
 多个请求共享一次 batch 时，总能耗不是各请求 token 数的线性和：最长序列、padding、KV traffic 与同步会让一个请求改变其他请求的执行成本。按 token 比例分摊虽然便宜，却可能系统性低估长请求或高外部性请求。
 
+先问一个可以重放的问题：在同一设备、同一计量时窗和相同初始缓存下，空批、只跑 A、只跑 B、一起跑分别消耗 0、6、4、8 个能量单位。若只从合批结果里逐个拿走请求，拿走 A 省 `8−4=4`，拿走 B 省 `8−6=2`。两次相加只有 6。这个算法回答的是“现在少跑谁能省多少”，两次都默认另一个请求已经在场，没回答“这 8 个单位如何分完”。
+
+换个方向，从空批开始把请求加回来。先加 A 再加 B，各自增加 6 和 2；先加 B 再加 A，B 增加 4，A 也增加 4。对两种次序等权平均，A 分到 `(6+4)/2=5`，B 分到 `(2+4)/2=3`。这沿用了 [Shapley 对加入次序取平均的思路](https://www.rand.org/content/dam/rand/pubs/papers/2021/P295.pdf#page=8)。次序表示如何构造对照子集，不是把 GPU 上两个请求串行执行，更不能用 5∶3 推断各自的等待时间。
+
+若四次测量各含固定的 2 个单位常驻能耗，读数就成了 2、8、6、10。相对空批的增量仍是 8，另 2 个单位归谁，要按预留容量或平台公共成本等政策另定。这样才能区分可复算的增量、必须对平的账单和对租户的报价。
+
 更可审计的路线是先离线重放请求子集，建立边际能耗或 Shapley-style reference，再用可在线取得的长度、phase 与资源特征拟合估计器。reference 负责校准，不等于唯一公平政策；在线 estimator 还要携带误差预算，误差过大时只用于容量规划而不用于 chargeback。该方法增加重放成本，但把测量模型与业务定价规则分开。
 <!-- source-family: arxiv:2608.00026v1; daily: 2026-08-04; semantic-body-binding: request-marginal-energy-attribution -->
 
@@ -525,7 +537,7 @@ Primary-source 与实践入口：
 
 #### Source-specific exact-v1 Review notes
 
-- `SF-2026-ARXIV-2606-23546` — primary `arXiv:2606.23546v1`; Method=`arXiv:2606.23546v1 — §2.2 Scale, Architecture, and Efficiency; §3.1 Tasks, Models and Training Protocol; §3.2 Compute, Parameter and Memory Proxies`; Evaluation=`arXiv:2606.23546v1 — §3.5 Hardware Efficiency via Empirical Speedup Models; §Appendix A Pre-Modeling Exploratory Data Analysis`; non-proof=`arXiv:2606.23546v1 — §7 Discussion; §8 Conclusion`; fallback=该 family 的 failure pressure 是：Transformer-based models underpin modern natural language processing but incur rapidly growing computational and energy costs. 披露的 evaluation signal 是：We derive a scaling law model that accurately predicts training energy across heterogeneous configurations. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-23546` — primary `arXiv:2606.23546v1`; Method=`arXiv:2606.23546v1 — §2.2 Scale, Architecture, and Efficiency; §3.1 Tasks, Models and Training Protocol; §3.2 Compute, Parameter and Memory Proxies`; Evaluation=`arXiv:2606.23546v1 — §3.3 Instrumentation and Energy Accounting; §6 Validation, Diagnostics, and Ablations; §3.5 Hardware Efficiency via Empirical Speedup Models; §Appendix A Pre-Modeling Exploratory Data Analysis`; non-proof=`arXiv:2606.23546v1 — §7 Discussion; §8 Conclusion`; 换硬件或任务后以同窗实测校准；跨配置拟合不保证未测分布、线上尾部或单算子因果。
 
 ### Daily Books delta trace（2026-06—08）
 

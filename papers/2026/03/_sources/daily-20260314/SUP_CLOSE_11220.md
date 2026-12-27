@@ -1,6 +1,6 @@
 # 11220 FMVR：实际新增命题最低评分/关闭提案
 
-mar14_supplement。完整题摘已root准入校准，当前[精确v1](https://arxiv.org/html/2603.11220v1)原件`SUP_NECESSARY_11220.raw`；实际只读§3.1–3.3/Eq1–7与完整题摘/身份/当前说明，得到评分所需实际delta即停止，不把HTML200当标准全文审阅。UTC/status见`SUP_NEXT_SOURCE_MANIFEST_RESULT.json`。三作者、仅v1、Comments无具体纠错/修订或具名先稿信号；日期官方Mar13上下界由`SUP_DATE_11220.raw`/`SUP_DATE_SECOND.md`，v1Wed18:33:52UTC明确晚截止，registered同日owning/findable，不单用submitted或注册作first-public。代码仅will be open，不声称已核artifact。
+mar14_supplement。完整题摘已root准入校准，当前[精确v1](https://arxiv.org/html/2603.11220v1)原件[`SUP_NECESSARY_11220.raw`](https://arxiv.org/html/2603.11220v1)；实际只读§3.1–3.3/Eq1–7与完整题摘/身份/当前说明，得到评分所需实际delta即停止，不把HTML200当标准全文审阅。UTC/status见`SUP_NEXT_SOURCE_MANIFEST_RESULT.json`。三作者、仅v1、Comments无具体纠错/修订或具名先稿信号；日期官方Mar13上下界由`SUP_DATE_11220.raw`/`SUP_DATE_SECOND.md`，v1Wed18:33:52UTC明确晚截止，registered同日owning/findable，不单用submitted或注册作first-public。代码仅will be open，不声称已核artifact。
 
 实际增量：继承MRL共同训练多个token尺度（CLIP24×24→12/6/3/1），在每2×2压缩处加入两个局部pooling-residual unit；AvgPool支取X−AP(X)、MaxPool支取X−MP(X)，channel-wise learned weights与residual×X项相加，两支求和。Frequency/saliency/anti-saliency是作者对局部特征的解释，不是删除内容已被事实恢复的证明，没有引入新token可变尺度原理、输入证据或独立信号。
 

@@ -42,7 +42,7 @@
 
 五最小域已Carson REPAIR17一次非准备者采用。本节是随后互斥让出的两项日期/事件首准备，不重必要决定域。实际读本日DataCite发现原响应：09726来自`REPAIR_DISCOVER_MODEL_P1_20261022.raw`、09729来自`REPAIR_DISCOVER_AGENTS_P1_20261022.raw`，均同精确DOI、client为arxiv.content、findable、唯一v1与已有Atom相合。两S分别Sep10T09:22:12Z/11:14:54Z；适用最早公告界Sep11T00Z，registered分别Sep15T01:18:12Z/01:18:16Z，整个可能区间跨BJT日期。Updated的Sep15T00:01字段不替代公告证明。
 
-**官方Advanced Search能力已实际检查，不以印象否定该入口。** `REPAIR_STEM_ROOT_ADVANCED_FORM_R20261023_20261021.raw.html`正常200/28653B，其form的`announced_date_first`选项与说明明确只支持年/月精度，排序说明同样只按v1公告年月。Web亦实际打开同官方页面确认；没有因有date-range表单就将日字符串解释成已获日级公告结果，也没有执行无意义的全年查询。它可协助历史月发现，却不能单靠该选项把上述Sep11–15区间压成Sep15；本结论只针对这个表单能力，不宣称所有官方历史日入口不可恢复或整个arXiv受阻。
+**官方Advanced Search能力已实际检查，不以印象否定该入口。** [`REPAIR_STEM_ROOT_ADVANCED_FORM_R20261023_20261021.raw.html`](../../../11/_sources/daily-20251106/repair-arxiv-advanced.raw)正常200/28653B，其form的`announced_date_first`选项与说明明确只支持年/月精度，排序说明同样只按v1公告年月。Web亦实际打开同官方页面确认；没有因有date-range表单就将日字符串解释成已获日级公告结果，也没有执行无意义的全年查询。它可协助历史月发现，却不能单靠该选项把上述Sep11–15区间压成Sep15；本结论只针对这个表单能力，不宣称所有官方历史日入口不可恢复或整个arXiv受阻。
 
 下列五原件前缀`REPAIR_STEM_ROOT_DATE_<身份/角色>_R20261023_20261021`的raw/request/header均正常200，实际bytes/SHA相合：09726_ACL40097B、09726_REPO6642B、09726_README2752B、09729_REPO5762B、09729_README10374B。两个README的base64完整解码已实际读，未运行其中指令、看代码或全Git历史；只采用身份和dated正文线索的角色。
 
@@ -55,7 +55,7 @@
 
 本节由root唯一首准备，Carson已明确只持旧完整题摘/准入层，Zeno亦避开首域；交Carson一次不同角色实际采用，root不自签。两前节日期已经Carson REPAIR23采用，不重开。本文是 **Characterizing the Efficiency of Distributed Training: A Power, Performance, and Thermal Perspective**，不是推理主论文；早先peer消息中的推理口误已在首包前更正。
 
-**原件与实际读取范围。** `REPAIR_STEM_ROOT_SOURCE_10371V1_R20261023_20261021.raw.html`为exact-v1正常200/249576B，notice同前缀`ROOT_NOTICE_10371`正常200/44809B；请求实际执行2026-10-23T01:32:42/44Z，bytes/SHA与request均已核相合，后缀20261021只是捕获器命名。实际完整读§3、§4.1–4.3、§5、§6、§7、§8及A.2/A.5/A.6的必要文字/表/图注，恢复后再次完整核§6–7与A.2/A.6，不冒全文所有引用、图像像素、代码/trace或实验复现。核心采用只需§6/Fig21的stage分组/切层与相反结果；§3–5/7负责配置、机制外推和反侧，A.6限定artifact可复现范围。
+**原件与实际读取范围。** [`REPAIR_STEM_ROOT_SOURCE_10371V1_R20261023_20261021.raw.html`](https://arxiv.org/html/2509.10371v1)为exact-v1正常200/249576B，notice同前缀`ROOT_NOTICE_10371`正常200/44809B；请求实际执行2026-10-23T01:32:42/44Z，bytes/SHA与request均已核相合，后缀20261021只是捕获器命名。实际完整读§3、§4.1–4.3、§5、§6、§7、§8及A.2/A.5/A.6的必要文字/表/图注，恢复后再次完整核§6–7与A.2/A.6，不冒全文所有引用、图像像素、代码/trace或实验复现。核心采用只需§6/Fig21的stage分组/切层与相反结果；§3–5/7负责配置、机制外推和反侧，A.6限定artifact可复现范围。
 
 **精确事件。** 已存Atom `REPAIR_EXACT_AB_75_20261022.raw`完整题摘及唯一v1 Sep12T16:05:07Z与新notice history相合；当前v2 Sep19T14:28:47Z另属窗外，不将当前版本方法/结果回填。原`REPAIR_DISCOVER_SYSTEMS_P1_20261022.raw`同精确DOI、arxiv.content/findable，registered Sep15T01:33:26Z；v1周五12:05 EDT在14点前，适用最早公告界Sep15T00Z，联合全落Sep15BJT。relatedIdentifiers为空；当前必要notice未见撤回/勘误。组合只限定arXiv公告日，不声称全球首次或历史逐字一致。
 
@@ -109,7 +109,7 @@ Fig5(c–e)明确两条不同训练分支：随机禁止一定比例encoder/deco
 
 ## 9. 10099v1 首次必要Source：代码正确与目标环境能耗分验，拟五分/具体已有覆盖
 
-root已提前claim10099首必要域，Carson/Zeno避开，不重复reader25已过题摘准入。实际完整读原Atom exact-v1完整题摘，随后唯一GET exact-v1 HTML/当前notice：`REPAIR_STEM_ROOT_SOURCE_10099V1_R20261023_20261021.raw.html`正常200/471413B/SHA256 `5408fda80a3935975e9c9cb2ea537327a5d20bb1782a98eee33c36af8db09df3`，notice42606B/SHA256 `1ec7e2a6e7cb1f14e5d785aa6d87375806398208d6229ad533e7cda0c54bc415`；实际Oct23T01:53:18/19Z，bytes/SHA与request相合，未重取。实际读§3.1、§3.3–3.5、完整§4/Tables1/3/4/5、§5、§7的必要协议与反侧，不读§3.2全部指南文献筛选、全Related Work、图像像素、363份源码/原数据或artifact，不运行程序/模型/复现实验。
+root已提前claim10099首必要域，Carson/Zeno避开，不重复reader25已过题摘准入。实际完整读原Atom exact-v1完整题摘，随后唯一GET exact-v1 HTML/当前notice：[`REPAIR_STEM_ROOT_SOURCE_10099V1_R20261023_20261021.raw.html`](https://arxiv.org/html/2509.10099v1)正常200/471413B/SHA256 `5408fda80a3935975e9c9cb2ea537327a5d20bb1782a98eee33c36af8db09df3`，notice42606B/SHA256 `1ec7e2a6e7cb1f14e5d785aa6d87375806398208d6229ad533e7cda0c54bc415`；实际Oct23T01:53:18/19Z，bytes/SHA与request相合，未重取。实际读§3.1、§3.3–3.5、完整§4/Tables1/3/4/5、§5、§7的必要协议与反侧，不读§3.2全部指南文献筛选、全Related Work、图像像素、363份源码/原数据或artifact，不运行程序/模型/复现实验。
 
 **有限事件。** notice完整history唯一v1 Sep12T09:49:46Z，与Atom和`REPAIR_DISCOVER_AGENTS_P1_20261022.raw`精确DOI相合；arxiv.content/findable/registered Sep15T01:27:04Z、relatedIdentifiers空，周五14EDT前适用最早公告界Sep15T00Z，全区间同BJT Sep15。当前必要页未见具名撤回/勘误/早正文说明，不把current唯一v1等于历史逐字证明，也不追假想全网渠道。文中replication package是代码/测量资源角色，不作为本文全球first或同稿已早公开证明；未核artifact实现/可重复性。
 
@@ -149,9 +149,9 @@ Table1的必要反侧更重要：同NRFT对Gamma的SSIM/PSNR/MSE由.56/28.16/105
 
 ## 11. 09690最小决定首包拟C；10436只重复取件、停止Methods
 
-root预先向Carson/Zeno发送09690/10436两claim后，实际核后到Zeno48–59才知道10436已在51–52首读。**10436因此只保root真实新取raw，不读其Methods/评价或另造第二决定包；由Carson一次采用Zeno52，root不再GET或独核。** root此前实际读过exact-v1 Atom100完整题摘，这不冒必要原域。原件`REPAIR_STEM_ROOT_N_10436V1_R20261023_20261021.raw.html`200/293187B/2.074667s，仅取件成功，未用作正文证据；与10341/10363同一交接延迟问题已经向两peer明确纠正，不重复追加行政核。
+root预先向Carson/Zeno发送09690/10436两claim后，实际核后到Zeno48–59才知道10436已在51–52首读。**10436因此只保root真实新取raw，不读其Methods/评价或另造第二决定包；由Carson一次采用Zeno52，root不再GET或独核。** root此前实际读过exact-v1 Atom100完整题摘，这不冒必要原域。原件[`REPAIR_STEM_ROOT_N_10436V1_R20261023_20261021.raw.html`](https://arxiv.org/html/2509.10436v1)200/293187B/2.074667s，仅取件成功，未用作正文证据；与10341/10363同一交接延迟问题已经向两peer明确纠正，不重复追加行政核。
 
-09690截至实际当前作者/reader仅原13题摘N，无先行正文决定包；root是本项首准备。其exact-v1 Atom0完整题摘已读，HTML原件`REPAIR_STEM_ROOT_N_09690V1_R20261023_20261021.raw.html`正常200/103672B/1.301664s，与request实际bytes/SHA相合。实际完整§3–5：router将query分criteria/self-reference/non-job/trust类型；tagger按prompt输出JSON/TypeScript字段给已有过滤/召回/排序；rewriter读取profile补location/skills；facet suggestion用prompt内taxonomy约束。训练是现成multitask instruction SFT/合成改写加人审，比较均匀混batch与每batch单task；homogeneous更稳和DPO更易失format只是文字观察，没有给独立梯度/配方/同预算证据。Serving为vLLM/gRPC、MIG和增量JSON parser，完整识别工具后并行调用，未披新的解析/commit安全条件或跨组件状态协议。
+09690截至实际当前作者/reader仅原13题摘N，无先行正文决定包；root是本项首准备。其exact-v1 Atom0完整题摘已读，HTML原件[`REPAIR_STEM_ROOT_N_09690V1_R20261023_20261021.raw.html`](https://arxiv.org/html/2509.09690v1)正常200/103672B/1.301664s，与request实际bytes/SHA相合。实际完整§3–5：router将query分criteria/self-reference/non-job/trust类型；tagger按prompt输出JSON/TypeScript字段给已有过滤/召回/排序；rewriter读取profile补location/skills；facet suggestion用prompt内taxonomy约束。训练是现成multitask instruction SFT/合成改写加人审，比较均匀混batch与每batch单task；homogeneous更稳和DPO更易失format只是文字观察，没有给独立梯度/配方/同预算证据。Serving为vLLM/gRPC、MIG和增量JSON parser，完整识别工具后并行调用，未披新的解析/commit安全条件或跨组件状态协议。
 
 拟N→具体C：在这几个原域中，本次实际新增是求职taxonomy、多个旧NER合一模型及既有生成/改写/工具编排的部署配方，没有独立表示/训练/调度算子、可迁有效性条件或受控反证；不能只把JSON改叫typed interface、streaming改叫新执行机制便准入。并非因产业应用/小模型/负结果排除；homogeneous batching、SFT对DPO格式的局部断言仍保，但没有可支持的独立可迁新界限，不用批评欠披露本身制造候选。
 
@@ -161,7 +161,7 @@ Table1多tool precision与旧NER有限两标签Table2、四周A/B的NDCG+33%/poo
 
 ## 12. 10048明确让出后的首必要Source：拟五分/中心测量协议争议
 
-Carson REPAIR36明确让出10048v1且自己/Zeno仅持完整题摘P、无首GET/首读；root收到后才开始。本节是唯一首必要准备，交Carson一次不同角色实际采用，不自行签通过。完整原Atom50题摘/Other先读；正常唯一GET exact-v1 HTML与当前notice保存`REPAIR_STEM_ROOT_SOURCE_10048V1_R20261023_20261021.raw.html`（200/80962B/SHA256 `3ac768509dc797710c6ad1d40374f4392800088bd7b5e8b31a74c4c0a21e9e58`）和`ROOT_NOTICE_10048`同后缀（200/41694B/`2dfaed5c36346b87c9e66742dad36eed9e633ddd1567931ce872c357bd97316c`）；实际Oct23T02:14:52/53Z，bytes/SHA均与request相合。实际完整读§I–V及TablesI–V与A的caption，不看reliability图像像素、源码/数据或训练复现，不展开医疗应用。
+Carson REPAIR36明确让出10048v1且自己/Zeno仅持完整题摘P、无首GET/首读；root收到后才开始。本节是唯一首必要准备，交Carson一次不同角色实际采用，不自行签通过。完整原Atom50题摘/Other先读；正常唯一GET exact-v1 HTML与当前notice保存[`REPAIR_STEM_ROOT_SOURCE_10048V1_R20261023_20261021.raw.html`](https://arxiv.org/html/2509.10048v1)（200/80962B/SHA256 `3ac768509dc797710c6ad1d40374f4392800088bd7b5e8b31a74c4c0a21e9e58`）和`ROOT_NOTICE_10048`同后缀（200/41694B/`2dfaed5c36346b87c9e66742dad36eed9e633ddd1567931ce872c357bd97316c`）；实际Oct23T02:14:52/53Z，bytes/SHA均与request相合。实际完整读§I–V及TablesI–V与A的caption，不看reliability图像像素、源码/数据或训练复现，不展开医疗应用。
 
 **精确事件。** notice唯一v1 Sep12T08:24:19Z，与Atom及`REPAIR_DISCOVER_MODEL_P1_20261022.raw`精确DOI相合；arxiv.content/findable/registered Sep15T01:25:52Z、relatedIdentifiers空，周五14EDT前适用L Sep15T00Z，整个区间同Sep15BJT。当前必要页无具名撤回/纠错/早正文链接，非Submitted直接公开或全网first证明。
 

@@ -11,7 +11,7 @@
 
 [第17章](./17-transformer-layer.md)已经构造出可堆叠 Transformer Layer，并说明在采用 causal 信息流时应满足 prefix invariance；但 shape 稳定、因果信息流正确，还没有定义模型应该预测什么。为什么通用生成模型通常只保留 causal decoder stack？Encoder-only、encoder-decoder 与 decoder-only 分别规定了怎样的信息流和任务接口？
 
-本章的核心判断是：**Decoder-only 架构用一个 causal next-token objective 统一了训练和生成接口。**任意任务只要能表达为“给定前缀，继续生成序列”，就可以共享同一参数栈；代价是输出天然串行，双向理解与输入输出分工不再由独立模块显式提供。
+本章的核心判断是：**标准 Decoder-only 语言模型用同一栈、同一套因果读取规则统一训练和生成时的下一 token 预测。** 只要任务能表达为“给定前缀，继续生成序列”，就可以共享这个接口。代价是双向理解与输入输出分工不再由独立模块显式提供。输出逐步串行则来自自回归依赖，带独立 encoder 的自回归 decoder 也有这项依赖。
 
 本章使用 `B` 表示 batch size，`T` 表示 sequence length，`V` 表示 vocabulary size，`d_model` 表示 hidden dimension，`L` 表示 layer 数。
 
@@ -28,6 +28,8 @@
 
 ## 三种主要组织方式
 
+先看同一句话的两种用法。给定 `The sky is [MASK] today`，补空时 `today` 已经在手里；给定 `The sky is`，续写时连后面有没有 `today` 都不知道。决定能看哪里的是**预测这一项时已经知道什么**，不是训练文件里存了什么。
+
 ### Encoder-only
 
 Encoder-only 通常允许每个 token 双向读取整段输入：
@@ -36,7 +38,7 @@ Encoder-only 通常允许每个 token 双向读取整段输入：
 token_i <-> all input tokens
 ```
 
-它适合分类、表示学习、序列标注和 masked-token prediction。由于当前位置能看到右侧内容，不能直接用同一前向结果做严格自回归生成。
+它适合分类、表示学习、序列标注和 masked-token prediction。例如用占位符替去 `blue` 后，从空位读出预测，可以利用右侧的 `today`。这是有意提供的条件。把同一结果当成只给左半句时的预测就错了：本来要等生成才知道的词已经参与计算，不能直接用这一遍双向前向做严格自回归生成。
 
 ### Encoder-decoder
 
@@ -58,6 +60,8 @@ all previous tokens -> predict next token
 ```
 
 任务边界由文本格式、special tokens、mask 和 loss positions 表达，而不是由独立 encoder/decoder 模块固定。
+
+例如翻译已给定的整句 `The sky is blue today` 时，独立 encoder 的 `The` 位置能读到 `today`；把原句和译文依次拼进标准因果栈，`The` 位置不能，但开始预测译文时已经能读到全部原句。两者都能以完整原句为条件，差别在原句**内部**能否先双向交换信息。也可以只让已知原句内双向可见、禁止它读译文，译文仍逐词生成。这就是 [Prefix LM 的折中](https://arxiv.org/pdf/1910.10683#page=17)：只有整个已知区固定后，才能要求追加译文不改动原句状态，不能在原句还未读完时就冻结最前面的表示。
 
 ## Causal language modeling
 
@@ -86,13 +90,13 @@ p(x_(t+1) | x_<=t)
 这种因果接口选定了模型看到上下文的顺序，却不意味着概率链式法则偏好该顺序。对**同一个联合分布**，只更换条件分解的顺序，完整序列的概率不变；在预测 token 数相同的口径下，困惑度也不变。若按不同顺序重新训练模型，拟合出的联合分布却可能不同。[受限 GPT‑2 对照](https://arxiv.org/html/2505.08739v1#S3.SS1)在同一语料和窗口下比较正序、反序与固定置换，确实观察到差异。这要求比较时保留 tokenizer、序列边界和计入损失的 token，不把重新拟合的经验差异当作链式法则失效，或把单一语料结果当作普遍最优顺序。
 <!-- source-family:SF-2025-ARXIV-2505-08739 -->
 
-堆叠 `L` 层后得到：
+堆叠 `L` 层后，记最终送入词表投影的表示为 `H_L`（若有 final norm，已计入该表示）：
 
 ```text
 H_L shape = [B,T,d_model]
 ```
 
-经过 final norm 和 vocabulary projection：
+对每个位置用同一个矩阵做 vocabulary projection：
 
 ```text
 logits = H_L W_vocab
@@ -118,7 +122,7 @@ input : [BOS, The, sky, is, blue]
 label : [The, sky, is, blue, EOS]
 ```
 
-若 `B=1`、`T=5`：
+这里 `BOS` 是给定的起点，不要求模型预测它；从零开始数输入行。若 `B=1`、`T=5`：
 
 ```text
 input_ids [1,5]
@@ -143,9 +147,13 @@ loss = sum_t mask_t * CrossEntropy(logits_t, label_t)
 
 例如把一个极简对话写成 `[BOS, user, assistant, answer, EOS]`，输入为前四个 token，shifted labels 为 `[user, assistant, answer, EOS]`。若只训练回答，四个 logits 位置的 loss mask 可以是 `[0,0,1,1]`：`assistant` 位置开始预测 `answer`，`answer` 位置预测 `EOS`。这里的 mask 对齐预测目标，不是机械地对齐输入角色；前两项不直接计 loss，也不意味着 user 条件被删去或其计算路径被切断。
 
+把最后一项也关掉，变成 `[0,0,1,0]`，只剩第 2 行预测 `answer`。若仍允许双向读取，第 2 行的 Query 可以直接读第 3 行 `answer` 的 Value。关掉第 3 行损失只是不再考它会不会预测 `EOS`，并没拿走答案。反过来，即使三角 mask 完好，若不移位、让第 3 行预测自己，答案已经在本行的输入和残差里。**先对齐读出行与目标，再查这一行能读到什么，最后决定是否给它计分。** 这三项不能互相补救。
+
 ## Teacher forcing 与生成串行性的差异
 
-训练时每个位置读取真实历史 token，这常称为 teacher forcing。完整序列已知，因此 positions 可以并行执行。
+训练时每个位置读取真实历史 token，这常称为 teacher forcing。回到五行输入：第 4 行的 `blue` 来自数据，不用等第 3 行选出它。每层先有上一层的五行表示，就能并行计算本层各行；因果约束限制每一行读取哪些列，不要求等本层上一行算完。层和层之间的依赖仍在。
+
+可以在推理模式下做一次对账。固定权重、位置编号和可见范围，关闭 dropout，先整段输入五个 token，再逐个喂入**同一串** token，每步保留正确的历史状态或重算已有前缀。喂到 `is` 时的整行词表分数应与整段第 3 行在数值容差内相符；把右边的 `blue` 换成 `gray`，第 3 行仍应不变，变的是用来给它打分的标签。喂到 `blue` 才对照第 4 行。若逐步运行自行选了 `gray`，后一行已在回答另一个条件下的问题，不能再拿差异判定实现有错。
 
 这说明的是训练输入为何能并行给出，不是模型一次前向就能生成所有未知 token。要看清两者的差别，还需把 hidden state 到词表评分、再到实际 token 的接口补全。
 
@@ -163,17 +171,17 @@ E [V,d_model]
 W_vocab = E^T [d_model,V]
 ```
 
-模型用同一组词表坐标完成输入 lookup 与输出评分。是否共享取决于 checkpoint，不能把它当作 decoder-only 必然条件。
+于是读入 `blue` 时查出的那一行向量，也是给候选 `blue` 打分时与当前位置表示做点积的向量。这样少存一张 `V × d_model` 权重表，却没有省去对候选打分的计算；同一行也同时受到输入与输出两条路径的训练影响。是否共享取决于 checkpoint，不能把它当作 decoder-only 必然条件。
 
 ## 从 logits 到 token 还差一步
 
-Decoder stack 的直接输出不是文字，也不是唯一 token，而是 `[B,T,V]` logits。生成时通常只使用每个 sequence 最后一个有效 position 的 logits：
+Decoder stack 经词表投影得到的不是文字，也不是唯一 token，而是 `[B,T,V]` logits。生成时通常只使用每个 sequence 最后一个有效 position 的 logits；若把较短输入在右侧补齐到同一长度，就要按各自有效长度取行，不能一律取张量的末行：
 
 ```text
 next_logits shape = [B,V]
 ```
 
-[第20章](./20-sampling.md)会解释 greedy、temperature、top-k 和 top-p 怎样从这组 logits 选出实际 token。选出的 id 再通过 tokenizer decoder 转回 bytes/text；它同时作为下一次前向的输入，生成循环才真正闭合。
+[第20章](./20-sampling.md)会解释 greedy、temperature、top-k 和 top-p 怎样从这组 logits 选出实际 token。选出的 id 可以经 tokenizer decoder 转回 bytes/text；若还要继续生成，它本身就是下一次前向的输入，不需要绕道显示文本再编码。
 
 ## 从训练前向到逐步生成
 
@@ -218,7 +226,7 @@ Decoder-only 将所有内容放进同一 sequence，带来几个 trade-off：
 
 系统因此需要 Tokenizer contract、chat template、KV Cache、Sampling 和停止条件共同完成一次生成。
 
-普通生成的机制已闭合，可以从这里跳到[生成循环的两条接口](#回到生成循环状态复用与选择-token-分别交给谁)：下一次 forward 要读哪些历史状态，这一次已有 logits 要怎样变成可提交 token。下文的输入与读出分工、内部状态和 Latent Reasoning 可分别深入；例如输入天然已知且需要双向交互时，才值得比较独立 encoder，不是所有任务都必须换掉统一接口。
+普通生成的机制已闭合，可以从这里跳到[生成循环的两条接口](#回到生成循环状态复用与选择-token-分别交给谁)：下一次 forward 要读哪些历史状态，这一次已有 logits 要怎样变成可提交 token。若要判断该不该换接口，下面先改输入和读出，再改内部状态，最后看隐藏中间推理的代价。每次只追一个问题：原先由某个 token 传给下一步的信息，现在由谁在什么时候提供？
 
 ## 输入条件与输出读出：统一接口并不排除专门分工
 
@@ -228,9 +236,11 @@ Decoder-only 将所有内容放进同一 sequence，带来几个 trade-off：
 
 这种结构显式区分输入与输出，适合翻译、摘要等 sequence-to-sequence 任务。标准实现分别运行 decoder self-attention 与 cross-attention，承担 encoder/decoder stack 和额外接口的参数与执行成本；但信息流分工不要求每种 Attention 永远由独立参数实现。一个替代分支共享 encoder 输入、decoder 输入与输出 embedding，并让 decoder Query 同时读取 encoder states 和 causal target prefix：两段状态共同投影为 K/V，在同一个 softmax 中归一化，由 mask 管理 source 与 target 的可见性。它不是两个独立 softmax 输出相加，合并模块也不意味着保留原函数。
 
+只看归一化这一步。假设有两个 source 位置、一个 target 位置可见，三个分数相同。合并后每个位置分到 `1/3`，source 共占 `2/3`；再多一个同分的 target，source 就只占 `1/2`。若单独对 source 做 cross-attention，它的两个位置仍各分到这一次读取的 `1/2`。即使不改打分参数，合并也让两段争用同一份权重；这笔小账不等于把标准串联的两个子层简化为相加。
+
 [T5Gemma 2 的局部架构消融](https://arxiv.org/html/2512.14856v1#S2)展示了这种参数冗余与质量之间的取舍，同时保留一个反例：只在每六层中的 global 层保留 cross-attention，平均质量下降更大。这是在 Gemma 2 2B 初始化、400B tokens 和 PrefixLM+KD 配置下得到的局部对照，不是最终 Gemma 3 配方的全任务无损证明，也未给出端到端加速或节能的受控证据。Encoder-decoder 因而仍有设计空间，但不能据此宣称它普遍取代 decoder-only；跨架构比较还需要分开数据、训练预算和后训练配方。<!-- source-family:SF-2025-GOOGLE-T5GEMMA-2 -->
 
-架构取舍还须沿训练阶段重新评价，不能把预训练PPL的排序直接当作适配后能力和推理效率的排序。同一批连续文本供causal模型监督全部位置、供encoder-decoder只监督后缀时，名义输入tokens相同并不意味着target监督或计算相同；输入双向可见性、目标函数、额外normalization与后训练又可能共同改变结果。比较应同时冻结source/target长度、loss位置、有效监督tokens、训练与适配预算，分别报告原模型和适配后的质量，不把单一参数量或终点loss当作完整资源合同。
+比较架构前还要数清楚监督。沿用前面五行输入，若把 `[BOS,The,sky,is]` 当作给定原文，只监督 `blue, EOS`，就只有两项损失；把整句当成连续文本训练则有五项。即使数据一次都没换，比较的也可能已经是“预测后缀”和“预测全句”两种任务。要分辨双向读取本身的作用，先固定原文与目标长度、loss 位置和有效监督 token，控制训练与适配预算；若目标、归一化或后训练也变了，就只能比较整套方案。预训练困惑度还应与适配前后能力、实际推理费用分开报告。
 
 [RedLLM的受限缩放对照](https://arxiv.org/html/2510.26622v1#S5)显示，较弱的预训练零样本表现可在指令微调后变成有竞争力的质量—推理取舍，但部分尺度/任务仍反退，给decoder-only开放输入双向Attention后也可更强。这支持保留encoder-decoder分支，不识别其唯一优势来源或证明更大模型必胜；长context的Attention观察亦不是通用外推机制。全部预训练、微调/选点、不同source/target和实际完整生成费用均须结算，两TPU/batch1的局部throughput不代服务尾延迟。任务、数据或净预算不合时，保原causal模型、较简单的输入mask适配或专用sequence-to-sequence路径，不由相近PPL、低推理FLOPs或单个平均分批准全域替代。<!-- source-family:SF-2025-ARXIV-2510-26622 -->
 
@@ -242,15 +252,19 @@ Decoder-only 将所有内容放进同一 sequence，带来几个 trade-off：
 
 ### 已知右侧条件需要独立的可见性边界
 
-如果输入本来已知一部分右侧内容，严格的左侧前缀就不是全部任务条件；但直接放开三角 mask 又可能让训练目标泄漏。关键不是“能否看右侧”，而是条件状态由什么信息生产。
+如果输入本来已知一部分右侧内容，严格的左侧前缀就不是全部任务条件。回到补空题，假设除了填入 `blue`，还要接着预测 `today` 后的词。训练输入含 `… is blue today …`，已知的是 `today`，不是 `blue`。若只给 `is` 多开一条读取 `today` 的边，看起来没有读答案；但第一层的 `today` 为了预测后文，可以读前面的 `blue`，第二层的 `is` 再读这个 `today`，就把答案绕回了预测它的位置。即使不计预测 `today` 的损失，这条路也存在。
 
-当任务本来已知右侧文字时，还可以保留待生成部分的左到右分解，而另给它一份位置感知的条件副本：副本保留原位置编码、内部可双向读取，主序列读取副本和自己的causal前缀，只对未知目标计loss。[受限的任意条件分支](https://arxiv.org/html/2606.14943v1#S3)不把原未来节点直接开放给所有位置，因为该节点若也读取了主序列中间目标，后续层会把目标信息绕回更早预测。已知条件的producer与目标历史因此必须隔离，条件集合/原位置/可见图和loss资格共同定义接口。一次teacher-forced前向能评价多项条件概率，不等于一次就生成全部未知tokens，也不证明不同查询已与原模型的同一joint精确兼容。副本长度、条件构造/适配和全部顺序生成都付费，条件分布与原AR质量亦有取舍；条件权限、跨层隔离或结果未过时，保普通causal续写、已验FIM/encoder–decoder，不由相同checkpoint形状批准任意条件与免费生成。
+[受限的任意条件分支](https://arxiv.org/html/2606.14943v1#S3)让同一个词有两份状态。放在前面的条件副本保留原位置编码，只在已知条件之间双向读取；主序列按从左到右的顺序读取自己的因果前缀和副本，只对未知目标计 loss。现在 `is` 读的是干净的副本，原来的 `today` 仍可用已经填入的 `blue` 预测后文。检验时固定条件集合、原位置和可见图，只换待填词：`is` 的预测应不变，原 `today` 的预测则允许变。
+
+一次 teacher-forced 前向能评价多项条件概率，不等于一次就生成全部未知 token，也不证明不同条件查询都精确来自原模型的同一联合分布。副本会占位置，构造条件、适配模型和顺序生成都有成本，还要权衡可支持的条件分布与原有续写质量。若无权使用这些条件、不能保证跨层隔离或质量不达标，保留普通因果续写、已验证的中间填空（FIM）或 encoder–decoder。权重形状相同不足以保证这些接口可以互换。
 
 <!-- source-family:SF-2026-ARXIV-2606-14943 -->
 
 ### 非文字目标与有限候选需要自己的读出合同
 
 输入可见性正确，仍不表示词表投影适合每一种输出。如果消费者只要数值或已列举候选，专门的读出可以避免把答案先写成任意字符串；代价是目标单位、候选覆盖和训练接口都要重新定义。
+
+例如真实分数是 `[1,2]`，预测 `[11,12]` 一项也没排反，均方根误差却是 10。若要求的是先选区间再选具体值，真实值 12 所在的区间在第一步被淘汰后，第二步即使在另一区间里选得再准也无济于事。前一种失败要检查数值尺度，后一种要检查每一级筛选后真答案是否仍在候选中。
 
 Decoder的hidden state也可以服务于非文字输出，但必须更换并训练目标读出，而不是让词表概率自动成为数值预测。一个受限回归分支冻结LLM token表示，以一个可学习latent query反复cross-attend这些状态，再输出scalar；训练split上的target normalization和Huber loss属于这份任务head，不能在测试人口重估尺度。与参数匹配MLP的有限对照支持该读出选择，ranking reward还可能改善相关排序而不改善RMSE，WMT和STS也有收益差异，故不能说backbone天然拥有通用精确数值知识。冻结前向、head训练/优化与多次候选ranking都计费；任务、尺度或完整预算失配时，保留简单linear/MLP readout、普通numeric-text输出与独立回归验收，不由一个任务head替代标准next-token生成接口。 [必要机制与反侧](https://arxiv.org/html/2604.01206v1)。<!-- source-family:SF-2026-ARXIV-2604-01206 -->
 
@@ -284,10 +298,12 @@ token states
 → token decoder → next token
 ```
 
+以跨度为 2 的教学例来看，[概念注入公式](https://arxiv.org/pdf/2609.10715v1#page=6)按从 1 开始的输入位置编号。读完 `x₁,x₂` 才有第一段的汇总，才能据此预测第二段的概念。它从位置 2 开始使用，辅助预测 `x₃` 和 `x₄`；不能提前给位置 1 预测 `x₂`，因为第一段汇总已经读过 `x₂`。也不能把由真实 `x₃,x₄` 算出的第二段概念直接交给位置 2；那是训练靶子，不是当时可用的预测。跨模块的残差旁路也必须守住同一边界。
+
 关键不在把若干 token 改名为“概念”，而在明确两条时钟间的状态与因果 owner。checkpoint 必须共同版本化 span size、
 codebook 与 segment layout、concept module、cross-module residual route 和多目标权重；runtime 还要区分 observed token、
 由已完成 span 形成的 concept、predicted concept 与允许注入的 token position。预测状态只有在向后移动一个完整 span 后
-才能反馈 decoder，否则 concept target 会把未来 token 泄漏给当前 next-token loss。训练时，codebook fitting、concept
+才能反馈 decoder，否则生成它所用的历史就可能包含当前要预测的 token。训练时，codebook fitting、concept
 prediction 与 NTP 也应分别声明 stop-gradient：谁更新 token encoder、谁只更新 codeword、谁保证最终 token 接口，不能
 由一个含糊的“联合 loss”代替。
 
@@ -308,9 +324,13 @@ analytical FLOPs 又没有计入状态物化、memory traffic 与 launch overhea
 
 较慢的内部时钟还可以由可变byte边界生产，而不固定每段token数：外部仍读写UTF8 bytes，局部encoder将一段bytes形成patch，global主干沿patch推进，局部decoder再逐byte输出并决定下一边界。[Bolmo的受限分支](https://arxiv.org/html/2512.15586v1)用原subword资产蒸馏边界/hidden后，再切换实际boundary producer并解冻global，因而边界监督与迁移是两份训练义务。离散boundary bit不等泄漏未来连续hidden，理想支集上的分布映射也不授有限训练无损。应绑定byte/subword初始化、边界/patch、局部与global状态及两阶段目标，分别验因果、质量与完整runtime；某些代码指标、单byte速度和prefill仍弱于原AR。原checkpoint、teacher/边界辅助、双stage训练、local/global执行与独立回归全费；边界、质量或总预算不合时保普通subword AR、可信固定patch与原decoder，不由更高压缩比批准普遍净速和免费继承后训练。 <!-- source-family:SF-2025-ARXIV-2512-15586 -->
 
+分开粗、细两种时间尺度后，还可以分开**预训练时是否运行细粒度解码器**。例如 [HAED v1](https://arxiv.org/html/2306.01070v1#S3)先让粗尺度模型区分正确的下一段表示与同批负例，这一阶段不走高频生成器；真正学原粒度输出时，再把细解码器接回联合训练。以批内样本归一的粗任务不是原始 token 序列的精确似然，粗阶段也没有获得完整的细粒度生成接口。原文在 ImageNet-32 和 WikiText-103 比较训练墙钟，分阶段使用不同半份数据，不能把效果归成同数据的解码器消融，更不能推部署净速。是否采用还应分开验粗阶段节省、补回细粒度的费用、最终质量与跨段细节；若表示不可逆或第二阶段省不下成本，端到端 token 训练仍合理。<!-- source-family:SF-2023-ARXIV-2306-01070 -->
+
 ### 块级输出还要定义联合分布与离散反馈
 
 Concept 或 patch 先改变内部时钟，块级生成则进一步改变一次提交多少个外部 token。多个位置分别预测得准，不等于它们组合后的序列分布正确；因此还需要定义相关性怎样产生，以及下一轮实际消费什么状态。
+
+设给定前缀后，只允许 `AA` 和 `BB` 两种续写，各占一半。两个位置都准确报出 `A/B` 各半，若各自独立抽样，`AB` 和 `BA` 却合计占了一半。逐词生成时，抽到第一个 `A` 后第二个必选 `A`；若要同时出两位，也可让两位共用一次硬币结果。这说明相关性可以由前一步的选择传递，也可以由共享随机量传递。只增加两个预测头，并没有规定哪个机制会产生这种相关性。
 
 多步训练目标也可以不改变外部生成步长。用多个独立 head 从同一个隐状态监督未来各位置，能加密训练信号，却不让较远位置显式依赖较近位置。[DeepSeek-V3 首发报告 §2.2](https://github.com/deepseek-ai/DeepSeek-V3/blob/4c2fdb8f55e049553b9f4f1a3241f86d739c8cf8/DeepSeek_V3.pdf#page=10)改用相连的辅助模块：主干在位置 `i` 先预测 `i+1`；第一层辅助模块才把 `i+1` 的真实 token embedding 与主干隐状态结合，监督 `i+2`，再向更远处接续。真实 token 在这个训练分支是预测下一位置的条件，不回流为主干已预测位置的输入。每层的投影、计算及交叉熵都要付费；常规推理可丢弃这些模块，若保留作草稿则还需目标模型验证。作者消融支持该训练设置中的局部差额，未证明并行提交无损、所有基座都受益或辅助头可替代标准 next-token 路径。<!-- source-family:SF-2024-DEEPSEEK-V3-RELEASE -->
 
@@ -318,12 +338,16 @@ Concept 或 patch 先改变内部时钟，块级生成则进一步改变一次�
 
 一次输出多个token，也可以先在连续空间中建模这一块，而不让主干直接回灌同一连续向量：以独立chunk的autoencoder提供训练目标，主干hidden与随机noise交给一次前向的生成head，冻结decoder将其解成K个离散token；下一步再把这些token的embedding压成一个主干输入位置。[受限连续AR分支](https://arxiv.org/html/2510.27688v1#S3.SS3)用基于独立样本距离的energy score训练head，不需要逐步沿energy梯度求解输出。连续输出、离散反馈与主干步数于是是三份接口；latent重构率高不证明全部chunk可逆、生成无损或能直接用向量替换下一轮输入，Table 5小模型有限对照中纯连续回灌的四个逐n Brier分项均更低，这里不借其聚合分作一般质量排序。
 
-减少主干位置也把压力移给codec的可生成性、采样与评价：只追重构的latent可能脆弱，正则过强又损信息；K增大后的质量仍须独立验收，context按主干steps对齐也不等原token可见长度一致。该原稿的BrierLM将可为负的逐n Brier score作几何聚合，错误的确定输出可与正确输出同得高分，故不采用它认证质量等价或新的性能前沿。AE与全部head训练、decoder/输入重压、额外候选和拒采均计费，有限批量的温度近似还会改变分布；较少AR步或FLOPs不授K倍墙钟净速。质量量尺、chunk边界或总预算不合时，保留普通token AR、较小chunk及需要原分布时的exact verification，不把连续表示当作免验证的替代接口。
+减少主干位置也把压力移给 codec 的可生成性、采样与评价：只追重构的 latent 可能脆弱，正则过强又损信息；K 增大后的质量仍须独立验收，两组主干步数相同也未必看到同样多的原始 token。
+
+这个分支还有一个会改变选型的评价陷阱。按[该稿 BrierLM 的式 (14)–(15)](https://arxiv.org/html/2510.27688v1#S4.SS2)，对同一目标抽两次，每命中一次加 1，两次相同再减 1。设模型总给同一个错误答案，且长度为 1 至 4 的连续词片段都错，四项分数便全是 `0+0−1=−1`；若次次都对，四项全是 `1+1−1=1`。两种情况的四项乘积都是 1，开四次方再乘 100，同得 100 分。这是本书按原式构造的反例，不否定其生成机制，但不能用这个聚合分认证质量等价或新的性能前沿。
+
+训练自编码器和所有预测头、解码、重压输入、生成额外候选再做拒绝采样都有成本，有限批量的温度近似还会改变分布。主干少走几步或减少 FLOPs，不能直接推出 K 倍墙钟加速。质量量尺、块边界或总预算不合时，保留普通 token AR、较小块，或在需要保持原分布时采用精确验证。
 <!-- source-family:SF-2025-ARXIV-2510-27688 -->
 
 ### 随机内部条件不等于新的推理轨迹
 
-随机性也可以进入逐token decoder的内部，而不只用于最后抽样或一次提出多个未来token：在中间层为每个位置引入随机latent，将其映射后加入后半部读取的K/V，外部仍按普通因果顺序生成token。[一个受限的变分条件分支](https://arxiv.org/html/2510.17558v1#S3)让训练和prompt Prefill使用额外非因果encoder，为已知整段文本推断latent；继续生成时不再运行该encoder，而从预定prior采样。因此训练时能解释已知文本的posterior，与部署时可使用的prior不是同一个输入接口，新增随机状态也不自动对应可解释计划或正确推理。
+随机性也可以进入逐token decoder的内部，而不只用于最后抽样或一次提出多个未来token：在中间层为每个位置引入随机latent，将其映射后加入后半部读取的K/V，外部仍按普通因果顺序生成token。[一个受限的变分条件分支](https://arxiv.org/html/2510.17558v1#S3)让训练和prompt Prefill使用额外非因果encoder，为已知整段文本推断latent；继续生成时不再运行该encoder，而从预定prior采样。例如训练时看完 `is blue` 才推断出的状态，可以帮模型重建 `blue`；上线只收到 `is`，就不能用尚未生成的词来推断这份状态。因而要分开测后验条件下的重建与先验采样下的续写，新增随机状态也不自动对应可解释计划或正确推理。
 
 为避免encoder把待预测文本直接藏进latent，可用重建目标与posterior/prior的KL代价共同约束，并以free-bits阈值决定何时开始处罚；阈值不是每条样本信息量的硬上界。容量太低可忽略latent，太高又可能出现训练cross-entropy更好、prior生成和下游表现反而崩坏。共享部分decoder减少了专属encoder计算，却不免额外block、离散采样/梯度近似、Prefill和完整训练费用；知识与多选任务仍有反退，较少新增参数不证明净服务加速或可替换CoT。Posterior/prior失配、质量或预算不合时，保留普通decoder与显式推理，不把不可见随机状态当作faithfulness或新能力的证书。
 
@@ -331,11 +355,17 @@ Concept 或 patch 先改变内部时钟，块级生成则进一步改变一次�
 
 ### 历史状态生产与最终预测可以分开
 
-前述分支改变了预测粒度或随机条件，另一条路径仍保持逐 token 的因果输出，却将**历史 KV 的生产者**与**读取这些 KV 的预测容量**分开。普通深层 Decoder 的新增层也要重算全部 prompt token 的 KV；若目标是扩充模型能力而不同比例增加 Prefill，可以让较小的前段网络产出可复用 KV，再让新增的 token-local 后段只读前段 KV、负责更强的最终预测。新增后段不能写入未来位置要消费的 KV，否则“只运行前段处理长 prompt”的等价性就失效。训练时两段仍可联合更新，并非冻结旧 KV 数值；结构不变量是后段不改变 KV 的**生成路径**。它用更便宜的 bulk Prefill 换训练拓扑和推理引擎复杂度，也仍须为每个输出 token 支付完整后段计算。输入短、输出长、KV 共享实现困难或直接堆层更易维护时，标准 Decoder 继续成立。KITE/SST 的作者证据主要是训练损失、任务分数与按 Prefill/Decode 权重构造的推理成本 proxy，不是任意生产 workload 的端到端延迟证明。<!-- source-family:SF-2026-ARXIV-2609-27294 -->
+前述分支改变了预测粒度或随机条件，另一条路径仍保持逐 token 的因果输出，却将**历史 KV 的生产者**与**读取这些 KV 的预测容量**分开。普通深层 Decoder 的新增层也要重算全部 prompt token 的 KV；若目标是扩充模型能力而不同比例增加 Prefill，可以让较小的前段网络产出可复用 KV，再让新增的 token-local 后段只读前段 KV、负责更强的最终预测。新增后段不能写入未来位置要消费的 KV，否则“只运行前段处理长 prompt”的等价性就失效。
+
+以 `[BOS, The, sky, is]` 为例，若只要首个新词，前段仍要处理全部四行；后段可以跳过前三行，但必须处理 `is` 才有选择 `blue` 的 logits。若还要给整句每个位置评分，或者后段的 `is` 还得读后段的 `sky`，这个省法就不成立。[原架构的边界预测](https://arxiv.org/html/2609.27294v1#S2)因此要与批量建立历史区分。
+
+训练时两段仍可联合更新，并非冻结旧 KV 数值；结构不变量是后段不改变 KV 的**生成路径**。它用更便宜的 bulk Prefill 换训练拓扑和推理引擎复杂度，也仍须为每个输出 token 支付完整后段计算。输入短、输出长、KV 共享实现困难或直接堆层更易维护时，标准 Decoder 继续成立。KITE/SST 的作者证据主要是训练损失、任务分数与按 Prefill/Decode 权重构造的推理成本 proxy，不是任意生产 workload 的端到端延迟证明。<!-- source-family:SF-2026-ARXIV-2609-27294 -->
 
 ### Multi-stream 把单一 Token Clock 降为接口选择
 
 上述内部预测与 KV 生产的分工仍可保留单一外部序列；当压力来自多路输入输出的等待时，才需要重新审视流之间的同步。单流 Decoder-only 让 thought、input 与 output 共用一个因果时钟，训练、KV 与流式协议最简单；并行工具输入、内部推理和可见输出会让单流阻塞暴露出来。multi-stream 分支为不同 stream 保持各自位置与可见性规则，再由显式 synchronization/merge point 交换状态；模型拥有 token proposal，runtime 持有 stream lifecycle、权限与外部 effect commit。
+
+例如工具结果还未到达时，模型可以先生成一句不依赖结果的问候；但“已查到余额”依赖返回值，不能在合流前把它当成已知条件。训练时若只按各流内部顺序遮挡，却允许输出流提前读到稍后才返回的工具结果，单流内的因果性仍全对，部署时却少了一项训练条件。
 
 并行流可以减少等待并隔离可见输出，却引入跨流因果一致性、KV/layout、训练数据格式和 monitor blind spot；错误同步可能泄漏 private thought 或产生乱序 effect。普通聊天、工具少或审计优先时，单流协议仍是可靠基线。`arXiv:2605.12460v1` 的 §2–§7 与附录只验证作者的多流训练和实验，不证明 production scheduler 一定获益，也不替代 Agent 权限控制。
 
@@ -343,9 +373,9 @@ Concept 或 patch 先改变内部时钟，块级生成则进一步改变一次�
 
 ### 生成时钟与显示顺序可以分开
 
-多流改变的是同时推进哪些序列；另一种分工只保留一条因果生成流，却把最终文本的布局交给编辑协议。它仍不能倒回已经发生的外部行为。
+多流改变的是同时推进哪些序列；另一种分工只保留一条因果生成流，却把最终文本的布局交给编辑协议。它仍不能倒回已经发生的外部行为。例如先写 `The sky is blue`，随后把 `blue` 改为 `gray`。屏幕上仍是四个词，生成历史却多了编辑指令和新词；如果中间已经生成过一句依赖 `blue` 的话，隐藏旧词不会重算那句话。
 
-因果生成顺序也不必等于最终display顺序：模型可逐步产生marker与cursor来打开/结束编辑，把新token插入、替换或删除已生成文本；inverse-edit扰动训练让它学习位置与修复，而非只学习下一个可见字。此时generation clock仍因果，parser维护display位置与可见性；删除仅从后续attention和最终输出隐藏旧span，不物理释放历史KV。K/V可存unrotated并按本次编辑位置旋转，缓存精确限定在这套Chain-of-Edits语义，不等重排文本后普通decoder重新前向。这个分支增加pointer/marker训练、segment/packing和仍保留的历史状态；[AutoIndexer v1](https://arxiv.org/html/2610.12545v1)的单corruption诊断中插入常不触发，exact repair远低于teacher-forced定位率，能力保持也只限matched-LoRA对照。质量、cursor或预算不稳定时，原追加式AR及外部显式编辑仍合理；显示修订不撤销已发送内容或外部effect。<!-- source-family:SF-2026-ARXIV-2610-12545 -->
+因果生成顺序也不必等于最终display顺序：模型可逐步产生marker与cursor来打开/结束编辑，把新token插入、替换或删除已生成文本；inverse-edit扰动训练让它学习位置与修复，而非只学习下一个可见字。此时generation clock仍因果，parser维护display位置与可见性；删除仅从后续attention和最终输出隐藏旧span，不物理释放历史KV。K/V 可以原样存储，在计算 Attention 时按本次编辑位置对 Query 和 Key 施加旋转，缓存精确限定在这套Chain-of-Edits语义，不等重排文本后普通decoder重新前向。这个分支增加pointer/marker训练、segment/packing和仍保留的历史状态；[AutoIndexer v1](https://arxiv.org/html/2610.12545v1)的单corruption诊断中插入常不触发，exact repair远低于teacher-forced定位率，能力保持也只限matched-LoRA对照。质量、cursor或预算不稳定时，原追加式AR及外部显式编辑仍合理；显示修订不撤销已发送内容或外部effect。<!-- source-family:SF-2026-ARXIV-2610-12545 -->
 
 ## 从显式 CoT 到 Latent Reasoning：减少 Token 不等于消除状态
 
@@ -370,17 +400,27 @@ explicit token trace
 
 图中后两个选择把成本从 token IO 移到 latent transition，并牺牲逐步可读性。训练期用完整 CoT、视觉编码或其他 teacher signal 约束 latent state，只能证明该 state 在指定任务与模型上可学习，不能证明它保留了原推理的全部语义或因果结构。推理期若只用代表 token 判断结束，还会新增 premature stop、state drift 与无法局部纠错的 failure mode。
 
+比较两种看起来都“少写两步”的做法。若第二个位置的输入就是第一个位置刚算出的顶层表示，必须等它返回才能继续；若两处输入都是事先给好的占位符，它们可以像前面的五行训练输入一样逐层并行。后者在同一层不能使用前一个位置刚算出的顶层结果。两者都占两个位置，走过的串行计算却不同。
+
 最直接的回灌方式是不再把顶层隐藏向量先投成词表分布：[Coconut](https://arxiv.org/html/2412.06769v1#S3)在连续区间直接把当前位置的顶层状态作为下一位置的输入 embedding。训练从文字解题轨迹出发，逐阶段把开头若干推理步换成连续位置，只对保留文字与答案计预测损失，不要求逐字重构被删掉的解释；有 `n` 个连续位置的样本仍需依次取得它们，再算尾部 loss，缓存不能消除这 `n+1` 次前向的顺序依赖。部署实验按与训练一致的固定步数回到文字读出。小模型在某些逻辑题上可胜显式 CoT，也有任务反退，强制从中间状态读出的候选不证明它原生执行了某种搜索。应把连续前向和最终读出一起计费，要求解释、可独立检查或该工作点质量不足时，保显式 CoT 或外部验证，不由文字变少批准净加速和推理忠实。<!-- source-family:SF-2024-ARXIV-2412-06769 -->
 
 连续更新也可显式锚在input embedding空间：冻结词嵌入，让小head从hidden预测相邻CoT嵌入的位移；先在原trace上提出替换，再用第二次前向消费连续状态，只对answer做token监督、对位移做训练。推理执行固定K次位移后回文字，因此K、head与冻结embedding共同定义接口。[受限GLR对照](https://arxiv.org/html/2606.02248v1#S4)把K加文字都计为步骤，在小预算有优势，大K会漂移，大预算下显式CoT又常更准；成功样本长度也不是全输入成本。两pass、teacher与全部latent前向均付费，异解码器的step数不证明墙钟加速或推理忠实；预算或质量失配时，缩短K、恢复显式CoT及独立outcome验证，不由可见文字变短签发净效率。<!-- source-family:SF-2026-ARXIV-2606-02248 -->
 
 连续推理也可以先修一块状态，再追加下一块，而不每步只回灌一个向量：把显式步骤编码为有限latent slots，在当前block内双向去噪/反复改写，跨block只读已经提交的前缀，最终答案另走AR读出。[LaDiR的受限分支](https://arxiv.org/html/2510.04573v1#S3)因此允许局部修订，不允许任意回改旧block；可解码的中间句子也不证明它们因果决定最终答案。先用teacher-forced latent训练、再让答案监督穿过可微采样轨迹，是两阶段监督而非自动成为RL；训练已知块数与部署learned stop仍须分别验收。多样性引导改变同batch候选的耦合与law，原距离系数并非全域排斥、零带宽及solver接口未闭，不能照为稳定recipe；P@100有真解也不表示部署已有selector。Codec/双模型训练、solver反传、全部block/候选、答案与可选解释解码和独立验证均付费，math与Countdown的不同协议不拼成同工作点。Stop、修订质量或全预算不合时，保较短固定block、显式CoT与可信solver/verifier，不由少可见token或高重构率批准无损语义、faithfulness和通用最优。<!-- source-family:SF-2025-ARXIV-2510-04573 -->
 
-连续状态的修订也可以放在冻结模型之外：先把辅助模型的hidden投到目标模型可消费的latent空间，再训练小energy网络，以有限次梯度更新修这块状态，最后仍由冻结目标模型展开显式推理和答案。[EBM-CoT的受限分支](https://arxiv.org/html/2511.07124v1#S3)改变的是投影/状态修订接口，不是主模型已经学会完整latent推理，也不由低energy认证正确答案。修订态由同一energy产生，再被它当作训练比较对象，不能自证独立质量；原印式hinge方向与宣称的能量排序不一致，含prior的目标密度与只沿energy的更新也不是同一采样过程，因此不采用完整训练配方或精确后验保证。有限步长、噪声与停止会改变输出law，无噪重复更一致亦可能稳定答错。应共同保存辅助/目标checkpoint、投影坐标、energy与实际梯度/噪声、latent预算及最终读出，并分别验状态分数、完整答案和多链选择。接口训练、目标模型反传、全部修订步/候选链与显式生成都付费；原表有任务反退且部分汇总口径未闭，少量latent不签通用净速或faithfulness。坐标、更新目标或独立outcome失配时，保未修订状态、较短已验更新、显式CoT与外部verifier，不以energy下降替最终答案和审计签字。
+连续状态的修订也可以放在冻结模型之外：先把辅助模型的hidden投到目标模型可消费的latent空间，再训练小energy网络，以有限次梯度更新修这块状态，最后仍由冻结目标模型展开显式推理和答案。[EBM-CoT的受限分支](https://arxiv.org/html/2511.07124v1#S3)改变的是投影/状态修订接口，不是主模型已经学会完整latent推理，也不由低energy认证正确答案。修订态由同一能量函数产生，再被它当作训练比较对象，不能自证独立质量。
+
+还有两处需要分开检查。按该稿式 (5) 旁的定义，负样本能量应高于正样本。取间隔为 1，负、正能量分别为 3、1，印出的损失却是 `max(0,3−1+1)=3`；两者交换反而得 0。再看采样，若目标密度还含一个随状态变化的先验，只沿能量梯度更新就少了先验的作用。因此这里保留“先修订、再读出”的分工，不采用其完整训练配方或精确后验保证。
+
+有限步长、噪声与停止会改变输出law，无噪重复更一致亦可能稳定答错。应共同保存辅助/目标checkpoint、投影坐标、energy与实际梯度/噪声、latent预算及最终读出，并分别验状态分数、完整答案和多链选择。接口训练、目标模型反传、全部修订步/候选链与显式生成都付费；原表有任务反退且部分汇总口径未闭，少量latent不签通用净速或faithfulness。坐标、更新目标或独立outcome失配时，保未修订状态、较短已验更新、显式CoT与外部verifier，不以energy下降替最终答案和审计签字。
 
 <!-- source-family:SF-2025-ARXIV-2511-07124 -->
 
-连续推理也可以不固定走同一条 latent 链，而让每一步从条件密度采样，并另行预测是否停止；训练时再用答案质量与长度惩罚定义希望保留的轨迹分布。[一个受限的流平衡分支](https://arxiv.org/html/2606.16222v1#S3)利用完整 latent prefix 的唯一前驱，在多个子轨迹上拟合平衡残差，并配合答案监督与渐弱的 rationale prior；这不同于只最大化一条路径的回报，但有限训练并不保证精确后验、正确模式全保留或推理忠实。训练中的标准答案不能成为部署输入，微分 entropy 也不能直接证明语义多样性或存在通用最优阈值。若为中间 prefix 提前解码答案来估 flow，其评分、全部 rollout、prior 与子轨迹计算都付费；多条短链还须累计全部链的工作，不能只报单链长度。停止器、采样坐标、任务或净质量失配时，保留固定预算 latent、显式 CoT 和独立 outcome 验证，不由更短不可见轨迹批准更低总时延或可靠答案。
+连续推理也可以不固定走同一条 latent 链，而让每一步从条件密度采样，并另行预测是否停止；训练时再用答案质量与长度惩罚定义希望保留的轨迹分布。[一个受限的流平衡分支](https://arxiv.org/html/2606.16222v1#S3)利用完整 latent prefix 的唯一前驱，在多个子轨迹上拟合平衡残差，并配合答案监督与渐弱的 rationale prior；这不同于只最大化一条路径的回报。
+
+为什么训练时还要在中途解码答案？按该稿的平衡条件，走到某前缀的流量乘以在此停止的概率，应等于在此作答的奖励。例如停止概率为 `1/4`、立即作答奖励为 `1/2`，所需流量便是 2。给定整段前缀，去掉最后一个向量得到唯一的上一步，因而可以把起点流量乘上沿途各步的继续概率和转移密度，与终点流量核对。拟合这样的局部关系不保证有限训练后得到了精确后验、保留所有正确模式或忠实还原推理。
+
+训练中的标准答案不能成为部署输入，微分 entropy 也不能直接证明语义多样性或存在通用最优阈值。若为中间 prefix 提前解码答案来估 flow，其评分、全部 rollout、prior 与子轨迹计算都付费；多条短链还须累计全部链的工作，不能只报单链长度。停止器、采样坐标、任务或净质量失配时，保留固定预算 latent、显式 CoT 和独立 outcome 验证，不由更短不可见轨迹批准更低总时延或可靠答案。
 
 <!-- source-family:SF-2026-ARXIV-2606-16222 -->
 
@@ -392,12 +432,20 @@ explicit token trace
 
 不显式输出中间 token，也不必然意味着上一轮 hidden 被循环回灌。预置工作位置与直接搜索输入 embedding 是另外两种计算组织；应先核对计算发生在哪条路径，再比较所谓 latent 步数。
 
-中间状态也可以不由decoder逐步生成再回灌：在question后预先放入固定special-token blocks，一次前向计算这段latent workspace，再自回归生成最终answer。为了让这些位置承担计算，先为各block附显式推理步骤readout，并用block-causal mask禁止后续memory读取这些teacher-forced文字；再切换为各block预测同一final answer，固定部署预算与最终readout。[RiM的受限机制](https://arxiv.org/html/2605.30343v1#S3)改变了中间计算的输入/监督接口，不证明人类式记忆、无限推理深度或latent faithfulness；一次Prefill仍支付额外位置的attention、KV和全部层计算。任一block答对的oracle覆盖不等固定最终block已实现，16次选点split也不是16次独立训练。全部trace制备、两阶段适配/优化器重置、mask实现、选点和answer生成均计费，单请求实测接近direct-answer不授并发SLO；任务、mask、预算或独立outcome不合时，保显式CoT、已验recurrent latent或直接回答，不因不可见步骤更少取消审计。<!-- source-family:SF-2026-ARXIV-2605-30343 -->
+仍以两个占位为例：在问题后附上 `M₁,M₂`，从 `M₂` 预测答案。训练时，教师给出一行文字解释，作为 `M₁` 的预测目标。即便不把这行文字的损失计入总分，也得检查 `M₂` 能不能直接读到它。
+
+假设解释里写着中间数 17，`M₂` 要据此选答案。若它可以直接抄到 17，训练损失再低也无法区分两种解释：`M₁` 的隐藏状态真的传了信息，还是模型只是读到了现成的文字？部署时撤掉文字，后一条路就断了。
+
+一种做法是把写给监督者看的文字和交给下一步的状态分开。在问题后预放固定的特殊标记块，第一阶段从各块读出推理步骤，但用分块因果掩码让后续记忆块能读前面的记忆，不能读训练给出的步骤文字。第二阶段改让各块预测同一最终答案。部署时固定块数和最终读出点，一次前向算出这段工作区，再自回归生成答案。
+
+[RiM的受限机制](https://arxiv.org/html/2605.30343v1#S3)改变了中间计算的输入/监督接口，不证明人类式记忆、无限推理深度或latent faithfulness；一次Prefill仍支付额外位置的attention、KV和全部层计算。任一block答对的oracle覆盖不等固定最终block已实现，16次选点split也不是16次独立训练。全部trace制备、两阶段适配/优化器重置、mask实现、选点和answer生成均计费，单请求实测接近direct-answer不授并发SLO；任务、mask、预算或独立outcome不合时，保显式CoT、已验recurrent latent或直接回答，不因不可见步骤更少取消审计。<!-- source-family:SF-2026-ARXIV-2605-30343 -->
 
 <a id="pause-tokens-fixed-workspace"></a>
 预置位置也可以不带显式中间步骤标签。[Pause Tokens v1 §3.1–3.2、§5.2](https://arxiv.org/html/2310.02226v1#S3.SS1)在从预训练引入占位的分支中让占位参与前向，但当下一词的目标是占位符时不计该项损失；下游微调与推理把固定数量的占位附在输入末尾，从最后一个占位读首个答案 token 的分布，微调只监督答案。是否从预训练就引入是对照条件，不能把固定工作位置读成测试时动态算力预算，也不需要模型自行生成占位。部署须把适配 checkpoint、占位 token ID、数量和首答读出位置一起版本化，并计入适配训练及线上额外的 Prefill、KV 与首答延迟。原受测适配分支直接去掉占位可明显退步；预算或质量不合时，回到单独验证过的普通 checkpoint 和普通首答路径，不把同一适配 checkpoint 静默改成零占位。<!-- source-family:SF-2023-ARXIV-2310-02226 -->
 
-冻结主模型也不意味着中间输入状态必须固定：可以在问题后放一块latent embedding，把它作为每个请求自己的搜索变量，反复扰动候选、以冻结模型的输出分数评价，再将选中的状态交给最终文本decoder。[这条受限输入状态优化分支](https://arxiv.org/html/2510.04182v1#S3)不同于学习通用latent transition，也不是对答案token policy更新模型权重；候选状态、评分位置/函数、搜索分布及最终readout须分开验收。Top-k负log概率的均值只是这些概率几何均值的变换，不能不看符号和k就叫“更高确定性”，更不认证正确答案；在causal模型中，若评分仍读附加latent之前的prompt位置，还根本不能感知该latent，故位置索引必须实际闭合后才可复用优化recipe。单probe随机更新、最佳分数选态与最后一步也不是同一提交规则，短步的一阶方向分析不保证有限步或有噪搜索改善结果。每题所有prompt/latent前向、词表读出、状态历史、调参选择与最终生成均计费，少可见token不表示较低总时延；原有限任务亦有质量反退。评分资格、位置、预算或独立outcome不合时，保未调latent、普通显式CoT与外部verifier，不由自评分更大、状态不可见或权重冻结批准正确性、推理忠实或通用省费。<!-- source-family:SF-2025-ARXIV-2510-04182 -->
+冻结主模型也不意味着中间输入状态必须固定：可以在问题后放一块latent embedding，把它作为每个请求自己的搜索变量，反复扰动候选、以冻结模型的输出分数评价，再将选中的状态交给最终文本decoder。[这条受限输入状态优化分支](https://arxiv.org/html/2510.04182v1#S3)不同于学习通用latent transition，也不是对答案token policy更新模型权重；候选状态、评分位置/函数、搜索分布及最终readout须分开验收。Top-k负log概率的均值只是这些概率几何均值的变换，不能不看符号和k就叫“更高确定性”，更不认证正确答案；在causal模型中，若评分仍读附加latent之前的prompt位置，还根本不能感知该latent，故位置索引必须实际闭合后才可复用优化recipe。用上例检查就很直接：只改变 `M₁,M₂` 的输入向量，比较问题末行和 `M₂` 行的词表分数。前者按因果性应不变，后者才有机会反映新候选；若只按前者选优，搜索次数再多也无法区分候选。
+
+单 probe 随机更新、最佳分数选态与最后一步也不是同一提交规则，短步的一阶方向分析不保证有限步或有噪搜索改善结果。每题所有prompt/latent前向、词表读出、状态历史、调参选择与最终生成均计费，少可见token不表示较低总时延；原有限任务亦有质量反退。评分资格、位置、预算或独立outcome不合时，保未调latent、普通显式CoT与外部verifier，不由自评分更大、状态不可见或权重冻结批准正确性、推理忠实或通用省费。<!-- source-family:SF-2025-ARXIV-2510-04182 -->
 
 因此显式 CoT 在高风险审计、工具副作用和需要逐步验证时仍然合理；latent reasoning 更适合中间步骤冗长、可由独立 outcome verifier 检查且 token latency 占主导的受控任务。二者是不同 observability / efficiency contract，而不是后一种对前一种的线性替代。
 
@@ -416,7 +464,7 @@ explicit token trace
 
 即使 latent steps 不能直接移除，也还需核对中间状态是否沿预期 rollout 传播。共享 teacher/student 的 answer-boundary 监督可能只学到局部 bridge，再由最终输入直接完成 readout；答案正确不说明每一步都承担对应计算。冻结的 state readout 与 clean/corrupted activation patch 应共同定位路径，并保留仅正确样本、读出函数和任务条件；probe 不可读不等于不存在其他编码。<!-- source-family:SF-2026-ARXIV-2602-00449 -->
 
-压缩路径是否可行也取决于任务状态转移。受控模算术中，复合模的非双射映射可以收缩历史状态差异，允许 late-state 瓶颈；非零乘子下的素数模双射没有同样的收缩条件。有压缩可能不等于训练必然采用该路径，这个解释也不是自然语言推理定律。更换监督边界或任务后需重做路径干预，额外 probe 与 patching 都增加验证成本；无法验证时，保留显式 trace 与独立执行，不以 latent slots 数作为 faithfulness 保证。
+压缩路径是否可行也取决于任务状态转移。受控模算术中，复合模的非双射映射可以收缩历史状态差异，允许 late-state 瓶颈；非零乘子下的素数模双射没有同样的收缩条件。例如两段历史分别留下状态 1 和 4，下一步同乘 2。模 6 时两者都变成 2，若后续只读新状态，就不必再区分这两段历史；模 5 时分别得到 2 与 3。即使模 6，换成乘 5 也会得到不同结果，所以关键是具体更新能否合并状态，而不只是模数的名字。有压缩可能不等于训练必然采用该路径，这个解释也不是自然语言推理定律。更换监督边界或任务后需重做路径干预，额外 probe 与 patching 都增加验证成本；无法验证时，保留显式 trace 与独立执行，不以 latent slots 数作为 faithfulness 保证。
 
 ### 压缩置信度决定表示，不决定结果提交
 
@@ -424,7 +472,9 @@ explicit token trace
 
 这种选择性表示减少了部分可见 token，却新增 gate calibration、显式/latent 双路径训练和 latent error propagation。置信度失准或 distribution shift 会把本应显式保留的步骤过早压缩；高风险、需要逐步审计或 gate 未校准时，完整显式 CoT 仍是正确 fallback。现有 exact-v1 证据只覆盖论文披露的数学任务、模型、span anticipation、三阶段训练与消融，不证明压缩无损，也不证明开放域 reasoning 能获得相同结果。<!-- source-family:SF-2026-ARXIV-2605-25745 -->
 
-决定进入 latent 后，还可继续选择哪一条内部计算路径：在下一动作词表中加入少量 operator 标记，与可见 token 竞争；选中标记时，让共享 synthesizer 读取当前 context 与该类型的 query，再经专属 projection 生成 latent 位置并回灌。[受限 typed-operator 对照](https://arxiv.org/html/2606.16360v1#S3)用轨迹边界启发式训练这些路径，再学习调用选择；交换或共享路径的退步支持保留其身份，却不证明‘规划、状态、过程’已经成为可形式验证的语义。按成功轨迹的超预算调用施罚只是训练偏好，不是运行时硬上限；在调用位置重用整轨迹 advantage，也不是该次调用独立贡献的真值。Query、projection、调用位置与预算应随 checkpoint 绑定，全部 synthesis、latent KV 与后继生成都计费。单请求较 CoT 快并不保证比其他策略快，省可见 token 也不授全链 SLO；角色、预算或独立答案质量失配时，保留单一 latent 路径、固定预算或显式 CoT，不能让 operator 名称替审计和结果验证。
+决定进入 latent 后，还可继续选择哪一条内部计算路径：在下一动作词表中加入少量 operator 标记，与可见 token 竞争；选中标记时，让共享 synthesizer 读取当前 context 与该类型的 query，再经专属 projection 生成 latent 位置并回灌。[受限 typed-operator 对照](https://arxiv.org/html/2606.16360v1#S3)用轨迹边界启发式训练这些路径，再学习调用选择；交换或共享路径的退步支持保留其身份，却不证明‘规划、状态、过程’已经成为可形式验证的语义。
+
+按成功轨迹的超预算调用施罚只是训练偏好，不是运行时硬上限；在调用位置重用整轨迹 advantage，也不是该次调用独立贡献的真值。Query、projection、调用位置与预算应随 checkpoint 绑定，全部 synthesis、latent KV 与后继生成都计费。单请求较 CoT 快并不保证比其他策略快，省可见 token 也不授全链 SLO；角色、预算或独立答案质量失配时，保留单一 latent 路径、固定预算或显式 CoT，不能让 operator 名称替审计和结果验证。
 
 <!-- source-family:SF-2026-ARXIV-2606-16360 -->
 
@@ -436,11 +486,15 @@ explicit token trace
 
 ### 状态进入循环后，监督与停止必须重新定义
 
-选择表示只回答了状态存在哪里，还没有回答循环中的哪些状态受到约束、何时可以停止。Decoder-only 的状态不仅是可见 token。Looped 或 latent reasoning 把部分推理迁入 recurrent hidden state 后，dense per-loop loss 只能约束 readout 可见方向；normalization 隐藏的尺度仍可能在 residual recurrence 中携带信息。在 RMSNorm/LayerNorm 隐藏 radial scale 的这一条件下，需要让尺度对 loss 可见，或从 recurrence 中移除该尺度自由度。训练 contract 因而要明确哪些 latent state 对 loss 可见、何时提交以及如何停止。
+选择表示只回答了状态存在哪里，还没有回答循环中的哪些状态受到监督、何时可以停止。设当前隐藏状态分别为 `h=(1,0)` 和 `2h=(2,0)`。忽略数值稳定项时，两者经过 RMSNorm 完全相同，所以接同一个词表投影、算同一标签的交叉熵也无法区分它们。可是，若下一轮的 Pre-Norm 残差分支对两者都写入 `(0,1)`，保留原值的直通路径会让新状态分别成为 `(1,1)` 和 `(2,1)`。这一次连方向都不同，归一化之后也能分辨。
+
+这就是[逐轮监督的尺度盲点](https://arxiv.org/html/2606.24898v1#S2)。当 RMSNorm 或 LayerNorm 近似抹去正比例缩放时，每轮都算损失也未必能直接约束本轮的尺度；后续损失仍可能间接传回信号，尺度也不一定持续增大。若观察到漂移，可以让尺度对损失可见，或从循环状态中移除这项自由度。原文第 4 节的受控对照中，给归一化读出增加显式尺度惩罚就能抑制漂移；反过来，只在末轮用未归一化读出控制尺度，也没能教会前几轮提前作答。因此训练时要分别说明哪一轮能交出答案、哪些状态受损失约束。
 
 这正是减少可见 token 后增加不可观测状态、循环稳定性和调试成本的具体来源。latent state 无法校准或行为审计失败时，应回到显式 CoT、固定 loop 或普通 autoregressive decode；减少 token 不等于删除推理状态。
 
 循环读出也不一定要求最后一轮或每一轮都预测同一target；若任务允许多个有效答案，可以把一例完整target的loss在声明深度集合中取最小值，只让命中的一个深度受该例监督。一条[受限Best-of-Depth分支](https://arxiv.org/html/2611.04663v1#S3)让不同target由不同深度承接，训练的是候选集合的发现机会，不是每token各选最优深度，也不是所有中间状态都已正确。把这个目标解释为coverage还依赖target分布及有效解集合：均匀有效target与独立候选集合下的0–1等式，不能直接升级为一般cross-entropy或开放式语言任务的覆盖保证。
+
+举例说，某个两词回答在浅层的两项交叉熵为 `[0.1,1.5]`，深层是 `[1.1,0.3]`。先算完整回答的均值再选，浅层为 0.8，深层为 0.7，本例选深层；逐词取最小却会给出 `(0.1+0.3)/2=0.2`，没有一个固定深度交出过这个成绩。选中深层读出也不等于浅层计算一定没有梯度；若未截断反传，深层损失仍可沿循环传回来。
 
 运行时仍须支付候选生成、验证与去重，训练用gold选择的最低loss深度不能充当线上停止器。小型组合任务可沿一条轨迹逐层读候选，但原代码实验是在六个固定深度分别生成六份完整程序，合并成功率不是单份depth-32程序质量或免费读取全部程序。固定recurrent步数也不配平读出、验证及全部训练成本，更多深度收益会饱和，浅层质量亦可弱于其它监督；在已见训练图上发现未给出的解不等新输入泛化。所有逐深度loss/重算与截断反传、并行轨迹和独立行为回归都计费；验证不可得、目标覆盖或净预算不合时，保最后深度监督、明确每轮目标、固定预算与可信外部验证，不由存在一个正确候选批准自动提交、任意加深或全任务净收益。<!-- source-family:SF-2026-ARXIV-2611-04663 -->
 
@@ -453,7 +507,9 @@ explicit token trace
 验收应分别看状态尺度、有效输出格式与正确行为；尺度未爆炸仍可能失去答案，较低readout熵也可能只是输出一个稳定错误。只重训head部分恢复，不说明受损的全部计算只在head；末block与readout共同适配又另付训练费。比较推理深度时还要按各自训练loop数r0报告K/r0，并配平实际layer applications，固定K可能同时混入不同overshoot与compute。有限小模型的非显著差异不证等价，状态增长带来阻尼也只是待验解释；额外重训、不同K/seed和质量回归都计费，迁移或停止证据不足时保留原拓扑/训练预算、固定loop与显式验证，不由norm曲线或多循环直接认证稳定净收益。
 <!-- source-family:SF-2026-ARXIV-2610-31943 -->
 
-逐 token 停止还必须区分“这个位置不再更新”与“其他位置不再读取它”。一种自适应循环把 halting mask 设为单调：一旦停止，该位置不再更新下一轮输入 embedding，并保留其前一轮 K/V，仍允许活跃位置读取；不能为了省计算把它从因果上下文删除，也不能由 embedding 停止更新推断实现中的所有 hidden readout 都已冻结。训练也需暴露同一种状态语义，先让 gate 学会可用的更新，再逐渐引入提前停止压力；否则 gate 可能退化为全部继续或全部过早停止。停止拥有的是迭代预算，不是正确性证明或输出提交权。
+逐 token 停止还必须区分“这个位置不再更新”与“其他位置不再读取它”。例如在 `is` 处停止更新、在 `blue` 处继续。下一轮 `blue` 的 Query 仍要在可见前缀里找到 `is`；删除它不仅少了一项 Value，还改了其余位置的 softmax 分母。
+
+一种自适应循环把 halting mask 设为单调：一旦停止，该位置不再更新下一轮输入 embedding，并保留其前一轮 K/V，仍允许活跃位置读取；不能为了省计算把它从因果上下文删除，也不能由 embedding 停止更新推断实现中的所有 hidden readout 都已冻结。训练也需暴露同一种状态语义，先让 gate 学会可用的更新，再逐渐引入提前停止压力；否则 gate 可能退化为全部继续或全部过早停止。停止拥有的是迭代预算，不是正确性证明或输出提交权。
 
 这用更少状态更新交换 gate、稀疏执行和训练校准成本，FLOPs 减少未必成为 wall-clock 收益。[AdaPonderLM 的受限对照](https://arxiv.org/html/2603.01914v1)显示停止比例与正则强度会改变质量，较小模型的部分结果也低于固定循环；继续预训练的比较还需区分额外训练 token，不能把所有差异归于 gate。固定预算循环在停止器不稳、稀疏工作难以执行或审计要求一致时仍然成立；推理引擎如何跳过更新而不破坏 cache 生命周期，交给 Part V。<!-- source-family:SF-2026-ARXIV-2603-01914 -->
 
@@ -474,7 +530,11 @@ explicit token trace
 
 ### 循环中的读取位置与表示更新也不必同时冻结
 
-即使监督与停止有了明确约束，每一轮是否都要重新查找全部历史，仍是独立的成本问题。循环深度还带来另一种可分离的状态：模型可能较早确定“去哪里读”，但隐藏表示仍需多轮更新才能决定“怎样使用”。在所测 recurrent decoder 中，早期全局 Attention 可发现 query 的 block-level working set；后续循环仅复用这些位置，仍用当轮 Query/Key/Value 重新计算集合内权重与表示，而不是冻结 attention matrix 或停止推理。这样把反复全局路由的计算换成 support 选择误差、稀疏 kernel 和 discovery 深度调参；若 support 随任务继续变化，必须延长全局发现或回退全 Attention。作者证明依赖收敛与非退化间隔假设，实验只支持所测 recurrent backbone/任务的 attention 工作量与质量取舍，不是普通单遍 decoder 的通用加速。具体执行优化交给推理章节。<!-- source-family:SF-2026-ARXIV-2609-27373 -->
+即使监督与停止有了明确约束，每一轮是否都要重新查找全部历史，仍是独立的成本问题。循环深度还带来另一种可分离的状态：模型可能较早确定“去哪里读”，但隐藏表示仍需多轮更新才能决定“怎样使用”。在所测 recurrent decoder 中，早期全局 Attention 可发现 query 的 block-level working set；后续循环仅复用这些位置，仍用当轮 Query/Key/Value 重新计算集合内权重与表示，而不是冻结 attention matrix 或停止推理。
+
+例如只保留两个历史块，简化为每块只有一个可见位置。若在这个集合里第一轮两项得分相同，权重各为一半，第二轮得分差变为 `ln 3` 时，权重就变成 `3/4` 和 `1/4`。可以省掉重新查找全部历史的工作，却不能照抄第一轮的各半权重。若后来重要的是没选中的第三块，在两块里怎么重算也找不回来。
+
+这样把反复全局路由的计算换成 support 选择误差、稀疏 kernel 和 discovery 深度调参；若 support 随任务继续变化，必须延长全局发现或回退全 Attention。作者证明依赖收敛与非退化间隔假设，实验只支持所测 recurrent backbone/任务的 attention 工作量与质量取舍，不是普通单遍 decoder 的通用加速。具体执行优化交给推理章节。<!-- source-family:SF-2026-ARXIV-2609-27373 -->
 
 ## 更多内部状态，不等于无条件扩大表达能力
 
@@ -488,19 +548,27 @@ explicit token trace
 
 <!-- source-family:SF-2026-ARXIV-2607-26988 -->
 
-精度限制还要区分权重能编码多少任意信息，与执行时能做多少步计算。固定N个输入、每个标签可取T个值，就有T的N次方种任意标注；若P个权重各只有有限b个比特，连同受控的架构描述，最多只能指定约二的bP次方乘描述开销种确定机器。每台可终止机器在这些输入上只给一份标签映射，所以要覆盖全部任意标注，总描述位数至少随N log T增长。[有限参数计数](https://arxiv.org/html/2511.01190v1#S5.SS1)由此说明：让同一组权重生成更多CoT步骤，不能凭空增加它可独立编码的任意标签信息；外部表、额外prompt或新的符号/位置参数若承担信息，就必须另计，而不是藏在“固定模型”的预算之外。<!-- source-family:SF-2025-ARXIV-2511-01190 -->
+精度限制还要区分权重能编码多少任意信息，与执行时能做多少步计算。固定 `N` 个输入、每个标签可取 `K` 个值，就有 `K^N` 种任意标注。若 `P` 个权重各用 `b` 个比特，架构等其余信息用定长的 `a` 个比特编码，最多只能指定 `2^(bP+a)` 台确定机器。每台可终止的机器在这些输入上只给一份标签映射，所以要覆盖全部任意标注，就得有 `bP+a ≥ N log₂ K`。[有限参数计数](https://arxiv.org/html/2511.01190v1#S5.SS1)由此说明：让同一组权重生成更多CoT步骤，不能凭空增加它可独立编码的任意标签信息；外部表、额外prompt或新的符号/位置参数若承担信息，就必须另计，而不是藏在“固定模型”的预算之外。<!-- source-family:SF-2025-ARXIV-2511-01190 -->
 
 这是最坏情况的容量边界，不是每个任务都需要逐样本存表，更不否定共享结构和额外计算对算法任务的帮助。原分析的精度首先约束参数十进制表示，不等于真实kernel的activation舍入；其单token标签、有限非空生成与stop协议也不同于任意多token问答。参数计数不能代替可学性、终止、任务质量或费用验收，无position或无输入/输出边界的形式反例亦不能直接判普通CoT无用。讨论容量时保存参数/架构描述、符号与position、输入和读出/stop的身份，另计训练/构造、全部生成状态及回归；条件不合时保标准next-token接口、显式有限预算和独立任务检查，不由同阶最坏下界批准两个模型处处等价或更长思考必有收益。
 
-表达能力还取决于读出的是完整字符串的接受/权重，还是逐prefix生成的分布：前者只在末state读一次，后者把每步含EOS的条件权重连乘，并须另核有限suffix的终止总质量。[受限hard-attention分析](https://arxiv.org/html/2510.27118v1#S4)把state encoder、输出函数与Boolean/real权重分开，同一受限编码器的recognizer等价不能直接继承为概率AR等价；某些Boolean片段可借生成协议表达分类器不能识别的语言，也不意味着任何AR都严格更强。每步归一不自动排除无限不终止，规范分布的条件不能由一个未归一的打印例子替代；这里不采用该文Cor6.4的冲突例或未限定包含关系。讨论理论边界时须共同声明mask、tie/position、算术精度、读出/终止与被比较的语言对象，再单独验可学性和实际任务；形式转换和真实回归均有成本，存在构造不保证训练找到或部署高效。条件无法对应时，保原next-token合同、独立终止/任务检查与明确未证，不由分类识别定理、local softmax或更多生成步批准无限能力和服务可靠性。
+表达能力还取决于读出的是完整字符串的接受/权重，还是逐prefix生成的分布：前者只在末state读一次，后者把每步含EOS的条件权重连乘，并须另核有限suffix的终止总质量。[受限hard-attention分析](https://arxiv.org/html/2510.27118v1#S4)把state encoder、输出函数与Boolean/real权重分开，同一受限编码器的recognizer等价不能直接继承为概率AR等价；某些Boolean片段可借生成协议表达分类器不能识别的语言，也不意味着任何AR都严格更强。
+
+例如只允许“继续”和“结束”，第 n 步给“继续”的条件概率为 `n(n+2)/(n+1)²`，其余给 EOS。每一步都归一且 EOS 概率为正，但把继续概率拆成 `n/(n+1)` 与 `(n+2)/(n+1)` 两项，从第 1 步连乘到第 N 步，仍未结束的概率为 `(N+2)/(2N+2)`，极限是 `1/2`。这是说明每步归一不保证最终停止的数学例子，并非某个 checkpoint 的实测。
+
+因此规范分布的条件不能由一个未归一的打印例子替代；这里不采用该文Cor6.4的冲突例或未限定包含关系。讨论理论边界时须共同声明mask、tie/position、算术精度、读出/终止与被比较的语言对象，再单独验可学性和实际任务；形式转换和真实回归均有成本，存在构造不保证训练找到或部署高效。条件无法对应时，保原next-token合同、独立终止/任务检查与明确未证，不由分类识别定理、local softmax或更多生成步批准无限能力和服务可靠性。
 <!-- source-family:SF-2025-ARXIV-2510-27118 -->
 
 ### 固定模型还受到输出可达性的约束
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-22223:start -->
-有限精度之外还存在另一层上界，但先要明确“可达”的解码协议。[这里采用的可达性分析](https://arxiv.org/html/2605.22223v1#S3)讨论 greedy decoding：存在某个 prompt，使每一步 argmax 都给出目标序列；其有限精度定义还要求 prompt 周围半径为 `ε/2` 的邻域落在同一决策区域，`ε` 是声明的分辨率。prompt 选择输入，decoder 的 embedding 与 decision regions 则限制这种鲁棒的 greedy 输出，而不是直接限定所有随机采样的概率 support。在明确的 bounded-embedding、decision-cell 与 packing 假设下，这种可达序列的最大长度只随 prompt 长度线性增长，超过模型相关阈值后，其占全部序列的比例会指数下降。
+有限精度之外还存在另一层上界，但先要明确“可达”的解码协议。[这里采用的可达性分析](https://arxiv.org/html/2605.22223v1#S3)讨论 greedy decoding：存在某个软提示（soft prompt），使每一步 argmax 都给出目标序列；其有限精度定义还要求 prompt 周围半径为 `ε/2` 的邻域落在同一决策区域，`ε` 是声明的分辨率。prompt 选择输入，decoder 的 embedding 与 decision regions 则限制这种鲁棒的 greedy 输出，而不是直接限定所有随机采样的概率 support。
 
-增加 context 或执行时间不自动解除这些假设下的上界；改变采样策略却是在改变输出协议，不能把 greedy 不可达直接改写成采样概率为零。未截断、有限 logits 的理想 softmax 对每个 token 都给正概率，因而有限目标串可能仍有非零生成概率；这与能否由 prompt 稳定控制、是否能在可接受预算内可靠生成是不同问题。Top-k、top-p 或额外约束又会改变 support，应分别验收，而不能用更多抽样预算一概保证成功或一概判定不可能。
+线性增长的究竟是什么？按[原文定理 4.5、推论 4.6 与注 4.7](https://arxiv.org/html/2605.22223v1#S4.SS1)，设提示长 `m`，每个向量有 `d` 维，嵌入半径为 `r`，并采用文中的有限精度与决策区域假设。固定平局处理后，两个不同的长度 `n` 输出串不能占用同一个鲁棒邻域。从每个可达串取一个这样的小球。球心落在半径 `r` 以内，球上每个点离球心至多 `ε/2`，所以这些互不相交的小球全都落在半径 `r+ε/2` 的大球内。`dm` 维的球体积正比于半径的 `dm` 次方，用大球体积除以一个小球的体积，得到个数上界 `C=(1+2r/ε)^(dm)`。长度 `n` 的目标串却有 `V^n` 个，所以能稳定覆盖的比例至多是 `min(1,C/V^n)`。
+
+例如只有 4 个可区分的提示区域，词表只有两个符号，三个符号的串就至多覆盖 `4/8`，四个符号至多覆盖 `4/16`。这并不阻止某个区域一直输出同一个符号。固定模型和分辨率后，**计数阈值** `log_V C = dm log_V(1+2r/ε)` 与提示长度成正比。越过它就不可能全覆盖，且比例上界按指数下降；不能把摘要中的“最大长度”读成所有可达串的硬长度上限。
+
+加长提示能提高上述计数阈值，单独放宽生成时间却不增加给定长度的提示区域数；改变采样策略却是在改变输出协议，不能把 greedy 不可达直接改写成采样概率为零。未截断、有限 logits 的理想 softmax 对每个 token 都给正概率，因而有限目标串可能仍有非零生成概率；这与能否由 prompt 稳定控制、是否能在可接受预算内可靠生成是不同问题。Top-k、top-p 或额外约束又会改变 support，应分别验收，而不能用更多抽样预算一概保证成功或一概判定不可能。
 
 这是一条架构条件下的诊断上界，不是对某个自然语言答案“模型必然无法生成”的判决，也不证明训练不能改变模型相关常数。工程上应由 Evaluation owner 用 copying、cramming 与长度切片实验估计实际 cliff，并把 tokenizer、decoder、precision 与 decoding policy 固定为同一评测身份。形式假设或常数无法核实时，直接行为测试仍是 fallback；理论结果只能提出风险假设，不能替代部署 checkpoint 的验证。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-22223:end -->
@@ -524,7 +592,7 @@ token ids
        -> next token -> append -> next Decode step
 ```
 
-本章把第 11～17 章组成完整 causal language model。一次 Decode step 同时产生两类结果：供未来步骤复用的逐层 K/V，以及供当前步骤选 token 的 logits。[第19章](./19-kv-cache.md)沿状态分支解释 KV Cache，[第20章](./20-sampling.md)沿决策分支解释 Sampling，二者共同闭合自回归循环。
+本章把第 11～17 章组成完整 causal language model。在标准全注意力模型中，把一行新输入送入 Decoder，同时产生两类结果：供未来步骤复用的逐层 K/V，以及供当前步骤选 token 的 logits。例如刚处理完 `is`，可复用状态到 `is` 为止，即使已经选出 `blue`，也还没有 `blue` 的 K/V。[第19章](./19-kv-cache.md)沿状态分支解释 KV Cache，[第20章](./20-sampling.md)沿决策分支解释 Sampling，二者共同闭合自回归循环。
 
 [第24章](../part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)把 causal autoregressive factorization 放进更广的生成范式树。Diffusion、Masked/Block Diffusion 可以并行更新多个 provisional positions，却会增加 correction、cache invalidation 与 commit protocol；它们是不同生成 contract，不意味着 Decoder-only 被线性替代。
 
@@ -541,6 +609,8 @@ token ids
 9. Weight tying 共享哪两个接口？
 10. Logits 为什么还不是最终 token？
 11. 为什么 causal mask 是 Attention 路径的声明，而 prefix invariance 才是整个 Decoder block 的行为不变量？
+12. 只换 `blue` 为另一个单 token，哪一行 logits 必须保持不变，哪一行允许变化？若 `today` 是已知条件，怎样阻断它跨两层传回答案？
+13. 两个位置各自都能正确预测边缘分布，为什么一次独立抽样可能给出从未允许过的组合？
 
 ## 小结
 
@@ -551,6 +621,8 @@ Decoder-only 用 causal factorization、Attention 路径上的 causal mask 与 n
 下一章先回到最普通的生成循环：每追加一个 token，历史位置的 K/V 是否还需要重新计算？[第19章](./19-kv-cache.md)会从因果前缀不变性推导哪些状态可以缓存、为何不缓存历史 Query，以及省下计算后新增的显存与生命周期成本。
 
 ## Review notes
+
+- [Daily 2023-06-06](../../papers/2023/06/06/README.md#4-证据与知识整合)：HAED v1 §§3.1–3.2、4.2 限定先做粗尺度对比训练、再接回细解码器；训练墙钟不是 Serving 延迟。
 
 - `SF-2025-ARXIV-2512-15586`；Daily2025-12-19补Dec18；2+2+2=6，exact-v1§3–6/F/T7–8/D，R32；仅可变bytepatch双时钟/外部boundary蒸馏→producer解冻gap深入。保OLMo3-7B/2-1B/local1encoder4decoder、9.8B+39.3B/75k+150k/370M辅助74.3B、HumanEvalP1 40.6<49/125byte/s<150/72k prefill1s>.8、precision卡数CIwallSLO ND/全费，不采严格有限训练exact/复现；PRE/SAVE/自读/POST按实际。
 

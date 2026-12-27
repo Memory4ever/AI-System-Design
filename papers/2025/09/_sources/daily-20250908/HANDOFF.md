@@ -18,8 +18,8 @@
 
 - `SEARCH_0/4/8/12.json`保存13机构原域的September7/2025-09-07/中文日期与model/research查询；返回集合后停止。08早段补查13机构September8/2025-09-08，见`EARLY_SEARCH.json`；People-First Fund是公益资助，Academy使用指引不是新研究，Community不是机构研究证据。MiniMax子域用户生成的117论文库不是官方研究目录，未展开其全文队列。
 - `OPEN_0/4/8/12.json`是本次实际打开每日机构入口的原输出。OpenAI当前research、DeepMind当前research和Meta空提取不授历史覆盖；DeepSeek当前产品及模型链接不授历史列表。Qwen旧Blog09/23→08/19；Kimi Platform09/16→09/05；ERNIE末页2/2 09/12→08/14；MiMo8项Paper09/19→06/04，Blog More历史未恢复。MiniMax中文重定向至minimax.cn，当前卡片最早已读2025/01，动态完整性未获证明。
-- `OPENAI_RSS.xml`本日实际GET。07/08日期集合只有People-First Fund，原pubDate Mon,08 Sep2025 14:00GMT=22BJT，在本窗之后，且公益资助无模型系统贡献。没有将空研究命中说成零发布。
-- `ANTHROPIC_ENTRY.html`解析Next.js字符串中的JSON；`ANTHROPIC_PARSED.json`保留172条title/slug/publishedOn材料记录，172不同slug对象。September最近biorisk2025-09-05T00:00:00.000Z、economic index09/15 09Z与20:33Z均在窗外；保留原字段，不补造时间。
+- [`OPENAI_RSS.xml`](../daily-20250906/OPENAI_RSS.xml)本日实际GET。07/08日期集合只有People-First Fund，原pubDate Mon,08 Sep2025 14:00GMT=22BJT，在本窗之后，且公益资助无模型系统贡献。没有将空研究命中说成零发布。
+- [`ANTHROPIC_ENTRY.html`](../../../07/_sources/daily-20250701/anthropic.raw)解析Next.js字符串中的JSON；`ANTHROPIC_PARSED.json`保留172条title/slug/publishedOn材料记录，172不同slug对象。September最近biorisk2025-09-05T00:00:00.000Z、economic index09/15 09Z与20:33Z均在窗外；保留原字段，不补造时间。
 - Google本日urllib实际GET`/blog/2025/09/`200/181826B、`?page=2`200/162069B，原HTML分别保存。实读12条09/30→09/11与末页1条09/09的卡片；2/2结束。本官方Blog月份未显示本窗条目，不推论全部论文目录。
 - Seed type2 API参数article_type=2,publish_year=2025,page_token=0,count=20,order_desc=true，200、15条、total49、has_more=true。顶层sub_article_list（不是data子层）逐一核PublishDate/IsPinned；所有置顶单独核日期，非置顶已越本窗至07/15，停止，不扩全年。Seedream4 PublishDate1757347200000为09/09 00BJT，非08窗。type1同参数token0/20/40/60/80均实际200，原JSON保存：total94，token20仅06/12 SwiftSpec，其他缺sub_article_list，token80 has_more=false；不把94当已筛、缺数组当0论文。
 - Hunyuan Research首查空；本日POST正确api.hunyuan.tencent.com/api/blog/publicList，pageNum1,pageSize100,renderType0，`HUNYUAN_PUBLIC_LIST.json`实际9/9全2026，不能授2025历史齐备。ZAI首查Research当前15条；`ZAI_RELEASE.html`及`PRIMARY_RECOVERY.json`实际取到release notes旧段09/30→08/11，Blog有限窗口已越过，Research旧论文缺口保留。
@@ -28,7 +28,7 @@
 
 `ARXIV_THEMES.json`：Sep5提交线索的LLM Agent/RAG、VLA/multimodal、system主题；`ARXIV_SUPP_0/1/2.json`补GPU/kernel/distributed、World Model/diffusion、Sep4训练/memory。跨CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA以主题查漏，不逐项全学科审阅。原查询及完整题摘留这些响应。
 
-`ARXIV_CL_MONTH.html`实际取1–2000/2214月库存，只作标题查漏；本日有界浏览ID2509.04700～05399的相关标题，含末尾cross-list。不是2000篇全文队列。37个含糊/相关标题定点GET exact-v1 abs成功，另KERAG/OSC/FLOWER3个，均留`ABS_2509.*v1.html`；实读完整题摘，不将题摘读完当Evidence完成。
+[`ARXIV_CL_MONTH.html`](../daily-20250906/ARXIV_CL_LIST.html)实际取1–2000/2214月库存，只作标题查漏；本日有界浏览ID2509.04700～05399的相关标题，含末尾cross-list。不是2000篇全文队列。37个含糊/相关标题定点GET exact-v1 abs成功，另KERAG/OSC/FLOWER3个，均留`ABS_2509.*v1.html`；实读完整题摘，不将题摘读完当Evidence完成。
 
 日期恢复实际尝试：官方advanced search日级announced_date_first返回200，但表单报错并明确公告只支持年月粒度，原`ARXIV_ANNOUNCED_SEARCH.html`保留。`/list/cs.CL/2025-09-08`实际400，`/list/cs.CL/250908`实际404；web日级路由cache miss。精确ID+September8日期搜索无原始命中（`DATE_SEARCH.json`）。月列表不带日级公告分组。正常Sunday20EDT对应08日08BJT只能提供预期路由，不证明这些ID实际在该批公告，更不否定作者更早发布；submitted与DataCite均不采用为first-public。
 

@@ -54,7 +54,7 @@ web入口0行，实际浏览器：首次显式visible=false被子线程接口拒
 ## 本次有限普通尾项实际执行
 
 - Anthropic GET Research实际200/279365 bytes，[native HTML](./anthropic-native.html)。原Next flight的外层JSON与递归post对象实际解析172个去重post身份，原字段`publishedOn`邻接2025-11-04T16:00:49.850Z（deprecation）/2025-11-12T18:19:00.000Z（Project Fetch），本窗没有post。并非当前可见十条即历史无遗漏，也不授整个官网所有发布。
-- MiMo GET homepage200/58220 bytes，[原HTML](./mimo-current.html)；实际`blog-more`是已有HTML中9–15条、data-expanded=false/aria-hidden=true。无新分页URL。原已读Paper8个跨Oct21/Jan8,2026；Blog15个未披露日期。当前已展开范围检查终止，不再挂“More未读”，历史Blog日期缺口仍隔离。页面指向index.js实际200/22556 bytes：[脚本](./mimo-index.js)，只作入口结构线索，未执行脚本/声称浏览器验证。
+- MiMo GET homepage200/58220 bytes，[原HTML](./mimo-current.html)；实际`blog-more`是已有HTML中9–15条、data-expanded=false/aria-hidden=true。无新分页URL。原已读Paper8个跨Oct21/Jan8,2026；Blog15个未披露日期。当前已展开范围检查终止，不再挂“More未读”，历史Blog日期缺口仍隔离。页面指向index.js实际200/22556 bytes：[脚本](../../../10/_sources/daily-20251015/SUP_MIMO_MAIN.raw)，只作入口结构线索，未执行脚本/声称浏览器验证。
 - MiniMax Tech Blog实际GET原`.md`入口200/829 bytes，redirect至minimaxi文档；[原响应](./minimax-techblog-current.txt)只2026-05-13 Agent Team。已有中英文列表12/13条有限目标邻接Oct27/Dec23；技术历史缺段隔离，不继续读2026文章。
 - Google Research依实际2025→November链接读取[本日历史切片](./nov08-tail-historical-slices.txt)，十标题覆盖Nov21～Nov4，Nov7仅Nested、Nov6 DS-STAR。DS-STAR日期原文早于本窗的精确时刻未知，且本日不继承07审核结论；不把相邻发布当08新论文。Nested既有必要核心/日期停点不重读全稿。
 - DeepMind本日实际p1、p2、p5；p5四个November项为SIMA2、Teaching、Northern Ireland、Mapping，后接October，再July停止p5不扩更旧页。实际打开四篇原页：SIMA2 Nov13、Teaching Nov11、Northern Ireland Nov10、Mapping Nov5，在本08窗外；不采用其结论、不做其他日期候选工作。[三项实际日期](./nov08-critical-tail-find.txt)、[SIMA2原页日期](./nov08-sima-stop-date.txt)。均为本日重新取得的原源日期，不继承10的记录；有限停止不授全历史零事件。

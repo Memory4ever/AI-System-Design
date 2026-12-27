@@ -1,6 +1,6 @@
 # 11228 必要 Source 与具体 owner PRE
 
-作者 mar14_supplement，2026-10-09。精确原件 [v1 HTML](https://arxiv.org/html/2603.11228v1)，缓存 `SUP_GATE_CORE_11228.raw`。日期采用 `SUP_DATE_SECOND.md` 中 owning/findable 官方 ID 上界与发布批次下界的日级夹证；不是 submitted/registered 单独当首次公开。完整题摘及决定 core 已由 root 实际准入校准。
+作者 mar14_supplement，2026-10-09。精确原件 [v1 HTML](https://arxiv.org/html/2603.11228v1)，缓存 [`SUP_GATE_CORE_11228.raw`](https://arxiv.org/html/2603.11228v1)。日期采用 `SUP_DATE_SECOND.md` 中 owning/findable 官方 ID 上界与发布批次下界的日级夹证；不是 submitted/registered 单独当首次公开。完整题摘及决定 core 已由 root 实际准入校准。
 
 ## 必要证据与停止范围
 

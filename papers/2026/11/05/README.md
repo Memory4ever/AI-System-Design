@@ -8,6 +8,8 @@
 
 ## 1. 结论
 
+**2026-12-25 定点有效性更正：** 撤出一项已采用但现由作者撤回的材料，当前候选 192 家族（整合 153 项）；其余候选日期、评分及处置不变。下文原验收与复核数字属于更正前的历史范围。
+
 本窗确定193个材料家族（190个arXiv家族、3个机构/版本家族）：154项整合、31项具体已有覆盖、4项低分关闭、2项仅报告和2项整项中心争议。候选均已获得相应证据与Books处置，独立日级验收已通过，本窗处理完成；下述日期、目录和中心主张保留仍被隔离，不转作正面保证。循环状态的布局/数值身份、量化分组与实际consumer、修订净收益及安全/动作分母是本日主要设计边界；有限实验与模拟不升级为普遍质量、性能或安全保证。详见下文及[完整证据笔记](../_sources/daily-20261105/EVIDENCE.md)、[helper记录](../_sources/daily-20261105/SOURCE_SLICE.md)、[独立切片](../_sources/daily-20261105/REVIEW_SLICE.md)。
 
 214份相关或含糊线索的完整题摘，经贡献筛选和具名事件归并，形成190个确定本窗arXiv家族、21个贡献排除、2个窗前core及1个公开日期未决家族。四项低分关闭包含在190内，未冒充标准或深入审阅。03705虽已读必要正文，首次公开证据仍未闭合，仅列§5；不算确定候选，不给予本窗最终评分。宽分类与API列表只是发现导航，不是当日贡献数或全网召回保证。
@@ -105,7 +107,6 @@
 | [MDSKILL: Learning to Internalize Skill Memory through Multi-View Distillation for Efficient Dynamic Agent Self-Evolution](https://arxiv.org/abs/2611.05313) | 2026-11-04 | 功能view固定分配与outcome-gated正反/跨view转移；2+1+2=5 | 深入完成 | 整合：TRAIN-GRPO，[Ch33 skill监督](../../../../books/part-04-training-system/33-grpo.md) |
 | [Personas Are Not People: Identity as State, Not Attribute](https://arxiv.org/abs/2611.05292) | 2026-11-04 | 个体×context结构及state selector/generator分验；2+1+2=5 | 深入完成 | 整合：PLATFORM-EVALUATION-SYSTEM，[Ch66 user simulator](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) |
 | [Beyond Accuracy: What Language-Subspace Interventions Capture, Remove, and Improve](https://arxiv.org/abs/2611.05278) | 2026-11-04 | 几何/probe读出/正确且目标语言三资格；3+1+2=6 | 深入完成 | 整合：WORLDVIEW-REPRESENTATION，[Ch5 reader审计](../../../../books/part-01-worldview/05-what-neural-networks-learn.md) |
-| [ToolSpace: Scaling Tool-Centric Environment Synthesis for Long-Horizon Agents](https://arxiv.org/abs/2611.05036) | 2026-11-04 | trace-first候选依赖图/选择性state-cache与同初态验收；2+2+2=6 | 深入完成 | 整合：TRAIN-DATA，[Ch27训练环境](../../../../books/part-04-training-system/27-data.md) |
 | [Residual Attribute Leakage Is an Interface: Auditing Privacy Evaluation After Text De-identification](https://arxiv.org/abs/2611.04941) | 2026-11-04 | 更错的attacker非信息删除，主体/版本/恢复资格分验；3+2+2=7 | 深入完成 | 整合：PLATFORM-SECURITY，[Ch72匿名化审计](../../../../books/part-06-ai-infrastructure/72-security.md) |
 | [TraceRouter++: Causal Semantic Routing Realignment via Optimal Transport](https://arxiv.org/abs/2611.04878) | 2026-11-04 | 逐坐标分位映射的边缘/联合条件及当点/全链分责；2+2+2=6 | 深入完成 | 整合：PLATFORM-SECURITY，[Ch72内部防御](../../../../books/part-06-ai-infrastructure/72-security.md) |
 | [One Assistant, Many Memories: Benchmarking Real-World Group Assistance When Recall Is Not Enough](https://arxiv.org/abs/2611.04867) | 2026-11-04 | 同memory recall/use配对与actual-input/current约束；2+2+2=6 | 标准完成 | 已有覆盖：AGENT-MEMORY，[Ch77 RecallUse/干预矩阵/Bitemporal](../../../../books/part-07-agent/77-memory.md) |
@@ -492,10 +493,6 @@ exact-v1 §3–6/B/C.1理论需persona/context/残差信号的额外联合独立
 ### [Beyond Accuracy: What Language-Subspace Interventions Capture, Remove, and Improve](https://arxiv.org/abs/2611.05278)
 
 exact-v1 §3–8/A–D的局部投影probe不向后传播；clean-trained probe下降可能坐标失配，retrained仍≥99.71%只说明残余线性可读，强度小于1的变换本就可逆。实际generation仅prefill编辑，算术更准可伴语言fidelity下降；rank1 joint+1.60同基准选评非heldout，rank10 A65.75/F80.58/J53.82不只报accuracy。高截断、37arm Holm与prompt不同预算保留。Ch5 fresh-probe后单段，slice S50实际POST通过。
-
-### [ToolSpace: Scaling Tool-Centric Environment Synthesis for Long-Horizon Agents](https://arxiv.org/abs/2611.05036)
-
-exact-v1 §3–7以canonical tool+argpattern和data/state/retry三规则提图；来源含仅schema匹配的低真实性轨迹，不授全real witness。Operation合成DB、partial-query初态和stateless cachedreturn分工；失败回滚仅训练snapshot，非真实mail/payment事务。Reference从同s0过自造断言不证所有alternate/q完整语义；消融改可采支持/未等token，55.3%只file-count代理，全采集/回放/训练费保留。Ch27 AgentWorld后两段，slice S50实际POST通过。
 
 ### [Residual Attribute Leakage Is an Interface: Auditing Privacy Evaluation After Text De-identification](https://arxiv.org/abs/2611.04941)
 
@@ -1011,6 +1008,8 @@ exact-v1 §3–9由slice S153唯一必要/S154完整PRE/S155实际POST，root仅
 
 ## 5. 缺口与下一步
 
+2026-12-25 发现[作者确版撤回通知](https://arxiv.org/abs/2611.05036v2)；不再列入候选、评分或正面证据。Ch27 撤出该版调用图、初态重放及消融采用。本次只核这一依赖，不把发现日或提交日写成撤回公告日。
+
 常规发现、准入、必要审阅、Books处置与独立日级验收均已完成，无普通待办；三处最小修复已实际核回。以下均为本窗终态保留项，不用于正面证据、Books或无遗漏断言，也不授性能/安全保证；各项定点重开条件见下文。
 
 已隔离的外部目录限界：Google Publications当前原HTML/官方JS及root官方web均只提供年份与年排序，无本窗日字段；不用于候选、Books或Nov04无遗漏断言。其它Google Blog/DeepMind与arxiv主题切片只按各自实际范围保留。定点重开需带日期的官方日目录或具名first-public公告；不再扩全年Methods/机构全史，也不能用此停止尚可执行的普通必要。
@@ -1034,6 +1033,8 @@ exact-v1 §3–9由slice S153唯一必要/S154完整PRE/S155实际POST，root仅
 窗外恢复线索（不阻塞本窗，不代表旧日已审）：[Geometry of Ignorance](https://arxiv.org/abs/2611.05272)相同核心已在ACL官方公共库最迟Oct24公开，公共PR10522合并字段与不可变XML完整本条已由slice S20核并由作者读回；Nov04 arxiv不是首次。其协议定义冲突与有限proxy边界保留S17，真实旧日首公开待恢复，不冒称Oct24精确first。[Silent Instrument Errors](https://arxiv.org/abs/2611.04399)四机制Sep03披露、Oct07确认，采用数值与审计自身更正Nov01–03已公开；slice S15已读具名原件，作者复核disclosure Status后同源归并。两者均未核到Nov04新差额，不作为本日新候选、不写Books，也不删除有效必要笔记；后到具名当窗增量只重开差额，不重全史。
 
 ## 6. 复核
+
+2026-12-25 定点更正由非更正作者 `dec23_repair` 复核：核对确版撤回通知、当前候选移除、Books 实际变更及相邻有效论证；其余原验收未重跑。
 
 复核者：root（非报告作者），采用分域由nov05_source_slice与nov05_independent_slice实际复核。
 

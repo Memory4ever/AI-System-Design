@@ -162,6 +162,8 @@ Token 经 detokenization 后可以持续发送给客户端。模型侧停止条�
 
 沿 `y1`、`y2` 对照两种异常：客户端迟迟没看到 `y1` 时，先分辨是在 admission、执行，还是传输；收到 `y1` 后取消，则必须阻止还没提交的 `y2`，已开始消费 KV 的操作结束后才能重用空间。模型输出、客户端可见和释放资源分别有时间戳。若先理解请求本身，可直接走到[这些时间戳怎样定义指标](#指标必须绑定时间边界)与[小结](#小结)；源码案例用于第二遍追执行位置。
 
+再把 `y2` 换成不展示的 EOS。假设提示一次算完、没有缓存命中，也不做投机。Prefill 读提示并选出 `y1`，一次 Decode 读 `y1` 并选出 EOS，随后停止，不再把 EOS 喂回模型。两次模型执行、两次选词，缓存写到 `y1`，客户端却只拿到一个词元。若 `y1` 在 120 ms 送达，结束通知在 160 ms 到达，后面 40 ms 是等待收尾，不能算作两个词元之间的间隔。
+
 ## 实现案例：nano-vLLM 中的一次请求闭环
 
 nano-vLLM 适合用来验证上述状态机，因为它把 engine loop、scheduler、block
@@ -347,7 +349,9 @@ playback、P95/P99 与错误恢复。2025 年 Google 的 S2ST 部署是该演进
 
 端侧 small-batch runtime 过去可以在进程启动时重建 graph、buffer 与 backend state；模型固定、启动不在关键路径时，这条路径最简单。物理 AI 的低延迟切换和故障恢复把启动成本带进 SLO 后，可以在经过声明的 graph boundary 捕获静态 buffer、执行位置与 backend metadata，形成可恢复的 execution-state capsule。Runtime 拥有 capsule schema、graph/artifact binding 与兼容性检查；scheduler 只能请求 restore，不能把旧 capsule 解释为当前图的有效状态。
 
-捕获范围还必须覆盖下一步会读到的全部live状态，而不能把图可重放等同会话可恢复：hybrid模型除了full-attention KV，还要保存recurrent fold、卷积窗口、MTP尾部/seed及执行位置和valid-range metadata。[whole-state与KV-only对照](https://arxiv.org/html/2606.20537v1#S5)支持这一闭包要求；在chunked recurrent prefill中，snapshot边界还须与原chunk划分相容，未满chunk的余段重新计算，否则相同前缀也可能因分段及量化舍入得到不同续写。Token相同只证明所测greedy输出，不认证所有logits、随机流或未来输入等价。Restore是随状态bytes增长的copy，不是O(1)或decode加速；GPUpin、同weights/quant/kernel/bucket与已捕获shape构成低延迟前提，host/diskpromotion及重启后graph重建仍付费。静态闭包更适合少shape/低concurrency，自动paged/radix仍适合高吞吐；恢复边界不完整、身份变化或新shape不受支持时，保冷prefill/重建，物理环境另取最新observation，不由离线bytecopy或一次tokenexact批准真实动作与生产恢复安全。
+把「从这里继续」落实到一次读取。设每 4 个位置结束一次递归状态更新，在第 6 个位置后暂停，恢复端只有第 4 个位置的递归状态和前 6 个位置的注意力缓存。下一层若按位置 6 去读递归状态，就会缺少第 5、6 个位置的贡献。反过来，若把这两个位置未经区分地追加到已有的六行缓存，历史又会重复。可以从共同边界恢复，按原来的分块规则重算尾段，再逐项核对每种状态实际覆盖到哪里。
+
+因此混合模型的快照要覆盖下一步会读到的所有状态：除了全注意力的 K/V，还可能有递归累积量、卷积窗口、多 token 预测的尾部或种子，以及执行位置和有效区间。图能重放并不等于会话能恢复。[whole-state与KV-only对照](https://arxiv.org/html/2606.20537v1#S5)支持这一闭包要求；在chunked recurrent prefill中，snapshot边界还须与原chunk划分相容，未满chunk的余段重新计算，否则相同前缀也可能因分段及量化舍入得到不同续写。Token相同只证明所测greedy输出，不认证所有logits、随机流或未来输入等价。Restore是随状态bytes增长的copy，不是O(1)或decode加速；GPUpin、同weights/quant/kernel/bucket与已捕获shape构成低延迟前提，host/diskpromotion及重启后graph重建仍付费。静态闭包更适合少shape/低concurrency，自动paged/radix仍适合高吞吐；恢复边界不完整、身份变化或新shape不受支持时，保冷prefill/重建，物理环境另取最新observation，不由离线bytecopy或一次tokenexact批准真实动作与生产恢复安全。
 
 这条路径用静态内存、图绑定和 backend 特化换更低恢复延迟，也新增 stale buffer、设备状态不完整和版本错配风险。恢复前必须验证 model/graph/kernel/device identity，失败时冷启动并重建状态；capsule 通过也不证明任务语义或物理动作安全。`arXiv:2606.20537v1` 只支持作者在其 on-device runtime、small-batch workload 与 graph contract 下的机制和实验，不能外推为任意 backend 的通用 checkpoint 格式。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-20537:end -->
@@ -362,11 +366,13 @@ playback、P95/P99 与错误恢复。2025 年 Google 的 S2ST 部署是该演进
 
 ## 从机制演进到系统设计
 
-请求生命周期最初以一次 prompt→response 为边界；会话、Agent 和交互式多模态 workload 出现后，request 之外还存在 idle、tool wait、state mutation 和下一 decision point。Runtime 可以利用空闲期把 session 推演到下一个 decision point，但结果只能作为 speculative state 保存，并绑定 base-state identity、模型与采样配置、confidence gate 和失效条件。下一次真实输入到达后，acceptance gate 重新核对这些身份；只有命中路径才原子提交预推进结果，任何用户输入、环境变化或 state drift 都使其失效并回到普通 Prefill/Decode。
+请求生命周期最初以一次 prompt→response 为边界；会话、Agent 和交互式多模态 workload 出现后，request 之外还存在 idle、tool wait、state mutation 和下一 decision point。Runtime 可以利用空闲期把 session 推演到下一个 decision point，但结果只能作为 speculative state 保存，并绑定 base-state identity、模型与采样配置、confidence gate 和失效条件。下一次输入到达，是检查预推进结果的时刻，不是判定它必然失效的理由。
+
+[一个会话预推进实例](https://arxiv.org/html/2606.29565v1#S2.SS2)把两道检查分开。若新数据或回滚改写了推演起点，旧分支就不能再用。若起点仍有效，但置信度不足，可以保留已提交的入口 KV，补算真实输入的增量后正常生成。若通过门槛，快路径直接用缓存分布取出一个 token，并没有重验整条路径，因而仍会错接。对运行时而言，检查所依据的版本与提交时的版本还必须一致：本书要求把最终核对和状态切换视作一次原子提交，不能让并发修改夹在两者之间。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-29565 -->
 
-跨请求预推进把一部分 Prefill 和入口 Decode 移出 critical path，却会消耗闲时算力并引入 false accept、stale state、隐私保留和资源公平问题。它与 draft-model speculative decoding 不同：这里推测的是“下一次会话状态”，而不是同一请求中的 token；命中率、错误接纳率、能耗和取消成本必须一起进入 SLO。现有结果限专有 engine、单机量化 target 与 capability-gated fast path，较小 target 在受测配置下并未触发 gate，且大量收益来自测量常数上的闭式推导，不能外推为任意 session 的实测收益。置信漂移或任何 state mutation 都必须使预推进失效并恢复普通 Decode；单次无状态请求、低重复会话或状态频繁变化时，按需执行仍是更简单且更容易隔离的分支。
+跨请求预推进把一部分 Prefill 和入口 Decode 移出 critical path，却会消耗闲时算力并引入 false accept、stale state、隐私保留和资源公平问题。它与 draft-model speculative decoding 不同：这里推测的是“下一次会话状态”，而不是同一请求中的 token；命中率、错误接纳率、能耗和取消成本必须一起进入 SLO。现有结果限专有 engine、单机量化 target 与 capability-gated fast path，较小 target 在受测配置下并未触发 gate，且大量收益来自测量常数上的闭式推导，不能外推为任意 session 的实测收益。置信度失准时停用快速接纳；基态改变时再丢弃依赖旧基态的推演；单次无状态请求、低重复会话或状态频繁变化时，按需执行仍是更简单且更容易隔离的分支。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-25838:start -->
 后端路由器可以依据请求级 confidence 在快速和高质量路径之间选择，但 confidence 只拥有 route proposal 权。阈值需按 workload 校准，并记录 fallback 与 outcome；漂移、低置信或高风险请求回退 canonical backend，不能把 router 自评分当成正确性。
@@ -407,7 +413,7 @@ Part IV validated model artifact
 1. 为什么 LLM inference 不能视为普通无状态 handler？
 2. 请求进入 Decode 前必须满足哪些状态不变量？
 3. TTFT 为什么不能只测 Prefill kernel？
-4. TPOT 与 end-to-end latency 的关系是什么？
+4. 上例若因长度上限在 `y1` 就停止，少了哪一次模型执行？TTFT、TPOT 和等到流关闭的总时间各能从什么事件算出？
 5. Request throughput 与 token throughput 为什么可能给出不同判断？
 6. Goodput 相比 throughput 多加入了什么约束？
 7. Cancellation 后为什么仍需要显式 RELEASED 状态？

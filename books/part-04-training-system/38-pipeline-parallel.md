@@ -88,7 +88,7 @@ m=32:
 bubble ~= 3 / 35 ~= 8.6%
 ```
 
-更多 micro-batches 可以摊薄 fill/drain，但 local micro-batch 过小会降低 GEMM efficiency，并增加 boundary messages 和 scheduler overhead。
+更多 micro-batches 可以摊薄 fill/drain，但 local micro-batch 过小会降低 GEMM efficiency，并增加 boundary messages 和 scheduler overhead。固定总样本数，假设 `m=8` 时每段每份耗时 4 ms，则全批前向要 44 ms。改成 `m=32`，若只是把原计算四等分，35 ms 就能完成；若实测每份要 1.4 ms，则要 49 ms。气泡比例仍是 8.6%，却慢了 5 ms。先把实测的单份服务时间与打平线 `44/35 ≈ 1.26 ms` 比，再查小矩阵、发起消息和暴露的等待各占多少，别把等待重复计入计算。
 
 异构 stage 还应把一次 fill 与稳态节拍拆开。只在纯 forward、固定服务时间、无限 buffer 且没有其他资源争用的模型里，`m` 个 micro-batches 的 makespan 才是 `Στ_j + (m−1)max τ_j`；把各 stage 都替成最慢时间，会高估一次 fill，而不改变该模型的稳态斜率。若链路只是无限并行的固定 delay，传输可另作 fill 加项；另开 NCCL stream 并不满足这个假设，真实带宽、backpressure、反向和变化的序列成本仍须进入实测。[受限递推分析](https://arxiv.org/html/2610.21815v1)验证的是这些模型，gateway 请求日志不是实际 PP stage trace。推导、profile 与容量检查都有成本；假设不满足时保留原 schedule 模型和真实流水测量，不能用这个式子签发训练或 serving SLO。<!-- source-family:SF-2026-ARXIV-2610-21815 -->
 
@@ -124,11 +124,25 @@ warm-up forwards
 
 较早 micro-batch 的 backward 可以更早开始，因此同时存活的 activations 通常少于 all-forward/all-backward schedule。
 
+用两级、三份微批试排一次。每格只做一次前向 F 或反向 B，数字为微批号，跨级结果下一格可用，横线表示空闲。这次先不拆反向，也不重算。
+
+```text
+时隙        1   2   3   4   5   6   7   8
+先全前向 S1 F1  F2  F3  -   -   B3  B2  B1
+         S2 -   F1  F2  F3  B3  B2  B1  -
+同步交替 S1 F1  F2  -   B1  F3  B2  -   B3
+         S2 -   F1  B1  F2  B2  F3  B3  -
+```
+
+两行排程都要八格，但请数 S1 做完前向、还没做完反向的微批。第一种在第 3 格末积到三份；第二种宁愿先空一格，让第 4 格的 B1 赶在 F3 之前归还一份，峰值只有两份。若每份只存边界输入，省的是一份边界输入，不是一整层的所有临时内存。
+
 区别是activation什么时候失去最后一个consumer：GPipe让许多forward先跑完，较早样本的中间结果仍须等到backward；1F1B在依赖允许后尽早完成旧样本的反向，于是可以更早释放它的内部activation。Peak memory取决于同一时刻尚未完成反向的样本、每份保存内容与重算策略；把backward再拆成`dI/dW`时，`dI`完成也未必意味着tape可以释放。它减少的是某类存活区间，不会把所有activation变成常数开销。
 
-1F1B 没有消除 pipeline dependency 或所有 bubble。Schedule 还必须保证同一 optimizer step 内参数版本一致；同步训练通常在全部 micro-batches 完成后更新。允许跨 batch 异步更新的 pipeline 方法需要 weight stashing 或处理 stale parameters，属于不同算法假设。
+1F1B 没有消除流水线依赖，也不能消除所有气泡。它规定了稳态时怎样交替执行前向与反向，却没有规定何时更新权重。同步训练通常等本步全部 micro-batches 完成后才更新，因而它们共享同一版参数。若允许跨批异步更新，同一批次执行反向时，所在阶段的权重可能已经改变，需要另行处理版本错配和梯度滞后。
 
-跟踪最先进入的 `mb1`：阶段 1 把它的 activation 交给阶段 2，不代表阶段 1 的训练状态就可回收；反向还要消费这份状态，或按同一参数版本重算。GPipe 在全部前向之后才让它走反向，1F1B 可以更早回传并释放，却仍要等最后一份有效梯度满足归一与聚合条件才提交本步。这样可以分开诊断「状态太早释放」「某一 stage 拖慢所有人」和「整体更新发生在错误边界」。
+跟踪最先进入的 `mb1`：阶段 1 把它的 activation 交给阶段 2，不代表阶段 1 的训练状态就可回收；反向还要消费这份状态，或按同一参数版本重算。GPipe 在全部前向之后才让它走反向，同步 1F1B 可以更早回传并释放，却仍要等最后一份有效梯度满足归一与聚合条件才提交本步。这样可以分开诊断「状态太早释放」「某一 stage 拖慢所有人」和「整体更新发生在错误边界」。
+
+共享链路上若一次跨 stage 传输长到让 1F1B 等待，不必先改变 stage 或权重布局，也可让同一 stage 把合法的前向和反向各排成较长的微批组，使等待期间还有不依赖传输结果的计算可以推进。代价是有些激活从产生到反向消费会留得更久；显存吃紧时要缩小单微批或保持较短的组。[一项受限的在线排程对照](https://arxiv.org/html/2303.01675v1#S6.SS2.SSS1)周期性重测通信时间，从预备计划中选择，而非逐消息编译或改变权重提交；五轮共享集群测量用第一轮 1F1B 作共同参照，不是各轮固定链路条件下的配对实验。实际切换前，要保持每步有效样本或 token 的计数与梯度归一、权重版本及提交边界，核对 P2P 次序与依赖，并测真实峰值显存和完整步时。通信等候短、重测代价大、组的激活放不下或重叠收益未兑现时，沿用已验的固定组或 1F1B，不从局部排程推最优或训练结果相同。<!-- source-family:SF-2023-ARXIV-2303-01675 -->
 
 ## Interleaving 为什么引入 Virtual Stages
 
@@ -182,6 +196,8 @@ Interleaving 不是免费把 bubble 归零；收益依赖 micro-batch、virtual 
 
 普通 1F1B 将一个 micro-batch 的 backward 视为相对完整、按栈回收的动作；在 eager 执行下，这让 activation lifetime 与依赖次序较容易追踪。若为了填补空隙，把反向拆成尽早传播的输入梯度 `dI` 和可延后的权重梯度 `dW`，再以捕获图复用固定地址，逻辑 micro-batch 与物理 buffer 就不再天然一一对应。低精度训练还持有 `amax` 历史、scale、量化权重缓存等不在显式 tensor 边上的可变状态；单一顺序 token 无法证明所保留任务的身份与版本，可能错绑或过早释放 tape、错序或重复更新 scaling state，或在 optimizer 提交后消费旧缓存。
 
+看一层标量乘法 `y=wx` 就能定位最早可回收时刻。设 `w=2`，微批 A 留下 `x=3`，上游梯度为 5。往上一段发出的输入梯度是 `2×5=10`，并不需要再读 x；但本层稍后还要算 `dW=3×5=15`。若一发完 10 就让微批 B 把同一槽位覆盖成 7，迟到的权重梯度将变成 35，地址和形状检查都能通过。调度器可以提前放行上一段，却要等本段最后一次读取，或安排等价的重算，才能收回这块存储。
+
 因此这类 runtime 需要把四个合同分开：低精度 scale 更新的顺序；保留任务的逻辑身份与可重用物理槽的世代；参数提交版本与量化缓存版本；调用 stream 进入和离开捕获图的双向完成边界。`dI` 留下 `dW` 任务时，tape 仍归该 micro-batch 的逻辑身份所有，直到两类 consumer 均完成才可释放；optimizer commit 后旧权重缓存不能借相同地址冒充新版本。Checkpoint 保存持久数值状态，并在安静的更新边界重建进程内 graph、event 与槽位，而不是序列化旧地址。这样把吞吐优化从隐含栈次序变成可验证的状态转移，代价是世代检查、预留 buffer、额外显存和捕获 setup；静态 scale、即时 `dW` 或开销并非 launch 主导的 workload，仍可用更简单的 eager/full-backward 路径。
 
 一项 exact-v1 实验在单节点 H800 PCIe / RTX 5880 Ada、短序列 `seq=256`、`microbatch=1` 的细粒度场景演示这种组合合同，并报告额外峰值显存与 setup 成本。其完整 step 收益混合了 split/full-backward、捕获与 gradient placement 等变化；只有局部消融能隔离其中一项，不能外推成“CUDA Graph 单项普遍加速”或长序列、多节点的训练结论。论文描述了实现和附属报告，但本次未核实可访问的代码 artifact，亦未独立复现。
@@ -199,7 +215,9 @@ micro-batches 看到可解释的参数版本。异步 schedule 让 stages 不等
 完成便继续推进，可以缩小 fill/drain bubble，却使 forward、backward 与 optimizer
 update 不再天然属于同一参数快照。
 
-用两个标量层看版本为何重要：`y=w2*w1*x`、`loss=0.5*y²`，forward取`x=w1=w2=1`，得到`y=1`和输出梯度1。若backward时把w2换成2，却继续使用旧输出梯度，给w1的梯度就是2；原快照的梯度应为1，全用新w2重新forward/backward则应为4。这份混合梯度不属于任一完整快照；异步方法必须明确接受哪种近似，或保留正确旧版本来完成相应反向。
+用两个标量层看版本为何重要：`y=w2*w1*x`、`loss=0.5*y²`，前向取 `x=w1=w2=1`，得到 `y=1` 和输出梯度 1。若反向时把 `w2` 换成 2，却继续使用旧输出梯度，给 `w1` 的梯度就是 2；原快照的梯度应为 1，全用新 `w2` 重做前向与反向则应为 4。这份混合梯度与前后两个完整快照都不符。异步方法必须明确接受哪种近似，或保留正确旧版本来完成相应反向。
+
+如果第二层为这批输入保留 `w2=1`，即使新批次已用 `w2=2` 做前向，旧批次反向时仍能算出原来的梯度 1。[PipeDream 的跨批流水](https://www.microsoft.com/en-us/research/wp-content/uploads/2019/08/pipedream.pdf#page=7)让每个 stage 为在途批次留存前向用过的权重，等对应反向到来时再读取，这就是权重存档（weight stashing）。它保证同一批次在同一 stage 内前后向使用相同的权重版本，却不保证各 stage 在处理这批输入时已完成相同次数的更新。即使额外用 vertical sync 对齐各阶段计算梯度所用的版本，梯度仍可能应用到更新后的权重上。
 
 可逆 stage 提供另一种异步选择。[PETRA](https://arxiv.org/html/2406.02052v1#S3.SS3)用后继 stage 在反向传来的输出估计和当前权重反求输入，再重建计算图。前向与反解用的权重可能相差多个更新，输入和梯度随之成为近似。可逆段因此少留历史激活与权重快照，反传仍须传输重建所需的激活，非可逆段仍需要缓冲或重算。作者在可逆图像骨干中比较精度和存储，不能从 Table 3 的状态估算推出训练墙钟或任意骨干收敛。比较时要同时观察版本差、不可逆段数量、额外通信和整步损失，精确反向仍可使用权重存档或同步计划。 <!-- source-family:SF-2024-ARXIV-2406-02052 -->
 
@@ -298,6 +316,8 @@ Boundary bytes 取决于 dtype、sequence、micro-batch 和 partition location�
 
 <!-- source-family:SF-2025-ARXIV-2511-09741 -->
 
+<a id="跨地域-pipeline-需要同时调度路径优先级与成本"></a>
+
 ### 跨地域 Pipeline 的瓶颈可以在路径，也可以在依赖时序
 
 在固定 stage 和微批依赖下，先区分传输仍在关键路径上，还是已经被计算覆盖。前者才值得评估调整通信资源，后者继续用静态调度可能更简单；如果路径不可控，还可尝试调整在途微批，但要把增加的 activation 驻留和每步提交约束一并验收。下面两条路径分别讨论这两个选择。
@@ -316,9 +336,15 @@ Boundary bytes 取决于 dtype、sequence、micro-batch 和 partition location�
 
 <!-- source-family:SF-2026-ARXIV-2608-15943 -->
 
+如果还沿长序列切 chunk，单块总成本相等也不保证 1F1B 的稳态槽一样长。设同一 stage 两块的前／后向时间分别为 `(8, 2)` 与 `(2, 8)`，两块各花 10 个时间单位；但稳态槽配对的是不同 chunk 的前向与反向，分别取该 stage 的前向峰值和反向峰值，得到的上界是 `8 + 8 = 16`，不是 10。这是保守槽上界，并不是每次实际配对都会撞到峰值。各块的前后向近似成比例时，均衡总成本仍是合理近似；稀疏索引、混合注意力或 stage 组成使峰值错位后，就值得按 stage 与方向分别量成本，再以最慢 stage 的槽上界为目标选分割。[PanPipe §3.3–3.5](https://arxiv.org/html/2612.40826v1#S3.SS4) 的受限对照支持这个取舍。<!-- source-family:SF-2026-ARXIV-2612-40826 -->
+
+这种分割多付 profile 和求解成本，且需满足 tile 对齐、最小块长和活跃激活预算。估计失配、跨阶段通信不可忽略或实现不能保住序列依赖时，应重新测量实际迭代，必要时回到均匀切块；算子成本模型不替代消息到达、激活驻留和梯度完成的检查。
+
 ## Pipeline Boundary 不一定只传 Activation
 
 线性递归或 attention–recurrence hybrid 模型把长序列切成 chunk 后，还必须显式传播 recurrence boundary state 及其 gradient。chunk 长度因此同时影响计算平衡、state lifetime 和依赖深度；均匀切分可能让 attention 与 recurrence 阶段失衡。该分支扩展了传统 stage pipeline，但收益绑定模型结构和序列长度。
+
+设递推为 `h_t=2h_{t−1}+x_t`，两块各处理一步，`h₀=0`，输入依次是 3 和 1，损失只取末状态。第一块把 `h₁=3` 送到第二块，后者才能算出 `h₂=7`。反向还要把 `∂h₂/∂h₁=2` 送回来，第一块才知道 `x₁` 的梯度为 2。若只传前向数值并在边界断开梯度，末状态仍是 7，第一块却收不到这项监督。把长样本切成两块执行，与把它当成两个独立训练样本，差别就在这两条边上。
 
 <!-- source-family: arxiv:2608.06838v1; daily-trace: papers/2026/08/10/README.md; semantic-body-binding: sequence-pipeline-recurrence-boundary-state -->
 
@@ -368,7 +394,7 @@ boundary bytes
 [10, 10, 14, 14] ms
 ```
 
-吞吐才真正改善。这个例子说明 schedule optimization 不能替代 partition balance。
+在同样的纯前向假设下，首次填充仍需 48 ms；八份微批的总时长从 `48+7×18=174 ms` 降到 `48+7×14=146 ms`。若只有一份，挪层没有缩短任何时间；若新切口每份额外暴露 4 ms 串行等待并落在原本 14 ms 的慢侧，稳态优势也就消失了。这个例子说明排程不能替代分区平衡，分区也要连同切口一起测。
 
 数据留在不同设备时，stage分配还会决定哪些样本从哪个入口进入模型，而不只决定最慢设备的节拍：可轮转本地承担的stage，让各设备在指定阶段先处理自己的原样本，再把派生activation交给后级。[受限云边端分支](https://arxiv.org/html/2511.09025v1#S4)把partition与数据来源支持共同纳入训练协议，却不因轮转就恢复IID、同一SGD轨迹或隐私；输入不外送仍可能暴露activation、gradient和派生features。原版资源式的单位/不等号冲突与DQN软惩罚不能替可行计划认证，周期weight备份也不等一致checkpoint。应共同保存本地样本/权重、stage轮次与版本、跨界状态及最终提交身份，完整调度、搬运、备份/重算与质量回归均计费。Jetson局部原型和CARLA任务不授实车安全或完整deadline；人口、计划或恢复资格不合时，保固定已验分区、明确数据采样与一致checkpoint/原controller，不由较高吞吐或较短恢复自签无损、隐私和生产可用。
 <!-- source-family:SF-2025-ARXIV-2511-09025 -->
@@ -490,6 +516,8 @@ Diffusion backbone 的 skip connection 会让“按连续层平均切分”产�
 
 <!-- source-family: arxiv:2608.07974v1; daily-trace: papers/2026/08/11/README.md; semantic-body-binding: local-objective-unlocks-pipeline-updates -->
 
+局部蒸馏说明了为什么有些块真的可以独立更新。[Pipe-BD 的教师接力](https://arxiv.org/html/2301.12443v1#S4)让每个学生块输入前一教师块的激活，学习逼近当前教师块的输出；给下一设备转发的仍是教师激活，不是刚更新的学生输出，也不是全网反向梯度。这样各学生块完成自己的反传便可更新，不必等上游学生的新权重。但下一份输入仍要等教师送达，拼回完整模型后的质量也要另验；教师前向、激活驻留和通信、最慢块及整网验证都还在。若任务必须让每层共同拟合同一个端到端目标，精确流水线和全局反传仍是基线。
+
 ## 本章在知识树中的位置
 
 ```text
@@ -558,7 +586,8 @@ GPipe、1F1B 与 interleaving 是不同静态 schedule 选择；readiness-driven
 Primary-source 校验入口：
 
 - Yanping Huang et al., "GPipe: Efficient Training of Giant Neural Networks using Pipeline Parallelism", 2018: https://arxiv.org/abs/1811.06965
-- Deepak Narayanan et al., "PipeDream: Generalized Pipeline Parallelism for DNN Training", 2018: https://arxiv.org/abs/1806.03377
+- Aaron Harlap et al., [PipeDream: Fast and Efficient Pipeline Parallel DNN Training](https://arxiv.org/abs/1806.03377v1)，2018 年预印本，摘要说明按层分区与参数版本管理。
+- Deepak Narayanan et al., [PipeDream: Generalized Pipeline Parallelism for DNN Training](https://www.microsoft.com/en-us/research/publication/pipedream-generalized-pipeline-parallelism-for-dnn-training/)，SOSP 2019，§3.2–3.3、图 9 区分跨批 1F1B、阶段内权重存档与可选的跨阶段版本同步。
 - Deepak Narayanan et al., "Efficient Large-Scale Language Model Training on GPU Clusters Using Megatron-LM", 2021: https://arxiv.org/abs/2104.04473
 - Philip Zmushko et al., "One-Step Gradient Delay is Not a Barrier for Large-Scale Asynchronous Pipeline Parallel LLM Pretraining", arXiv v1, 2026: https://arxiv.org/abs/2606.30634
 

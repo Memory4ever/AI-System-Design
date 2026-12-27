@@ -7,7 +7,7 @@
 **FIRST-BATCH未通过，等待R1/R2准入理由同步；不作Dec02日级裁决。** 14份新身份的精确v1完整题摘与五份指定core必要决定段已由非作者实际读取。13P/1C可在下列窄边界保留，但不能沿用两项原理由作为已校准的新增贡献。P只表示贡献潜力，不表示Evidence Gate通过、具体公开日已知或进入本窗。新增确定本窗候选仍为0，未评分，旧日期、评分与有效审阅不动。
 
 1. **R1，2512.00014：不同显著性不能证明模型响应不同。** [完整v1题摘原件](supplement-20261007/abs-2512.00014v1.raw)报告36名Chinese American家庭照护者评价，GPT-4o组若干指标显著、DeepSeek-V3组不显著。仅这两项结论不能推出模型间差异或prompt×model交互；作者当前“统一提示可能不适合不同使用者/模型 → 两模型响应不同”超过所读证据。请改为特定人群、提示、模型与人工评价条件下的窄潜力，模型差异仍待直接比较，不采用临床疗效、因果中介或普遍文化能力。小样本或therapy领域本身不构成关闭理由，也不把可信度尚待核验转成Q。无需为本次理由修正强制新增全文队列。
-2. **R2，2512.00134：成熟盲区不是新增差额，真实表文冲突才是这里的具体反例。** [v1 core原件](supplement-20261007/core-2512.00134v1.raw)§3.2的ROUGE属性及§4缺recompile/execution检查，只能说明评价局限，不能单独满足新增贡献。Table3却与§4“较大模型一致更准确/推荐Mistral作accuracy选择”直接冲突：Mistral-7B的BLEU为0.0221、BERT-F1为0.0431；Qwen-1.5B分别为0.0918、0.2994，DeepSeek-1.3B的ROUGE-L/METEOR为0.4678/0.3667，也高于Mistral的0.2915/0.2660。请据此重写为具体评价排序与结论解释冲突的必要反侧潜力，中心矛盾保持可见；不得沿用该文模型推荐，亦不得据此声称已验证功能错误或所有文本指标无用。此窄P的唯一拟owner为`PLATFORM-EVALUATION-SYSTEM`，不是新增“缺功能检验”原则。
+2. **R2，2512.00134：成熟盲区不是新增差额，真实表文冲突才是这里的具体反例。** [v1 core原件](https://arxiv.org/html/2512.00134v1)§3.2的ROUGE属性及§4缺recompile/execution检查，只能说明评价局限，不能单独满足新增贡献。Table3却与§4“较大模型一致更准确/推荐Mistral作accuracy选择”直接冲突：Mistral-7B的BLEU为0.0221、BERT-F1为0.0431；Qwen-1.5B分别为0.0918、0.2994，DeepSeek-1.3B的ROUGE-L/METEOR为0.4678/0.3667，也高于Mistral的0.2915/0.2660。请据此重写为具体评价排序与结论解释冲突的必要反侧潜力，中心矛盾保持可见；不得沿用该文模型推荐，亦不得据此声称已验证功能错误或所有文本指标无用。此窄P的唯一拟owner为`PLATFORM-EVALUATION-SYSTEM`，不是新增“缺功能检验”原则。
 
 返修后只需核受影响两行及其相关摘要/交接表述；不重读另外12项或五core，不借原Oct02/Mill全日标签验收本轮，不把仍未执行的来源步骤包装成外部故障。
 
@@ -40,11 +40,11 @@
 
 | 精确v1及阅读位置 | 必要判断与不采用项 |
 | --- | --- |
-| [00016原件](supplement-20261007/core-2512.00016v1.raw)：§III-C、§IV/TableII、§V/TableIII、§VI | golden Python ISA state对DUT整合检查与人工批准/FPGA责任有明确分工；缺.hex先遮住宽度错，再暴露ISA编码失配，集中JSON后重生成RTL/tests。支持semantic cohesion反侧，不授百万token公平成本、80%自动化因果或规模可迁移 |
-| [00031原件](supplement-20261007/core-2512.00031v1.raw)：§3.2.1至3.2.4、§3.5/3.6、§3.7及§6限制 | learned/analytical按相似/新配置切换；61条定制ISA编码、寄存器/立即数合法性与DMEM/WMEM大小、对齐、越界检查具体。动态shape有符号范围/克隆/运行检查。相似阈值、实现、PPA未验，不授L1命中率宣传或普遍正确性 |
-| [00045原件](supplement-20261007/core-2512.00045v1.raw)：§3.3、§4.3、§4.4.1/2、§5.1/2 | 同testbench下单次oracle重建；异步reset例中GPT Score 0.9、GPT RTL 0.92而RR 0。Fig6的RR与两judge相关系数约0.29/0.28，不能沿用“strongly aligned”正文作强相关结论；oracle/GPT家族judge偏差仍在，不把高分或RR当真实等价 |
-| [00076原件](supplement-20261007/core-2512.00076v1.raw)：§3.1至3.4、Table1、§4.4/Table2及§6 | 保留reward/state/confidence/goal等task trace，scene传感更新资产，robot遥测约束训练。Table2替换模块与sparse feedback不是删除所有阶段的证明；full 50.1/87.2与Joint Training 49.8/87.0不授统计优势。Unitree G1/IsaacSim/7B与接口成本限制明确，安全gating只是论文声明未实现验证 |
-| [00134原件](supplement-20261007/core-2512.00134v1.raw)：§3.1至3.5/Table3、§4及§5 | 约700个SBAN子集、C++参考、H100训练及文本指标不能证明执行语义；Table3与正文推荐冲突是本次R2必要核验，既不正向采用，也不以低质量/缺运行验证替代实际冲突证据 |
+| [00016原件](https://arxiv.org/html/2512.00016v1)：§III-C、§IV/TableII、§V/TableIII、§VI | golden Python ISA state对DUT整合检查与人工批准/FPGA责任有明确分工；缺.hex先遮住宽度错，再暴露ISA编码失配，集中JSON后重生成RTL/tests。支持semantic cohesion反侧，不授百万token公平成本、80%自动化因果或规模可迁移 |
+| [00031原件](https://arxiv.org/html/2512.00031v1)：§3.2.1至3.2.4、§3.5/3.6、§3.7及§6限制 | learned/analytical按相似/新配置切换；61条定制ISA编码、寄存器/立即数合法性与DMEM/WMEM大小、对齐、越界检查具体。动态shape有符号范围/克隆/运行检查。相似阈值、实现、PPA未验，不授L1命中率宣传或普遍正确性 |
+| [00045原件](https://arxiv.org/html/2512.00045v1)：§3.3、§4.3、§4.4.1/2、§5.1/2 | 同testbench下单次oracle重建；异步reset例中GPT Score 0.9、GPT RTL 0.92而RR 0。Fig6的RR与两judge相关系数约0.29/0.28，不能沿用“strongly aligned”正文作强相关结论；oracle/GPT家族judge偏差仍在，不把高分或RR当真实等价 |
+| [00076原件](https://arxiv.org/html/2512.00076v1)：§3.1至3.4、Table1、§4.4/Table2及§6 | 保留reward/state/confidence/goal等task trace，scene传感更新资产，robot遥测约束训练。Table2替换模块与sparse feedback不是删除所有阶段的证明；full 50.1/87.2与Joint Training 49.8/87.0不授统计优势。Unitree G1/IsaacSim/7B与接口成本限制明确，安全gating只是论文声明未实现验证 |
+| [00134原件](https://arxiv.org/html/2512.00134v1)：§3.1至3.5/Table3、§4及§5 | 约700个SBAN子集、C++参考、H100训练及文本指标不能证明执行语义；Table3与正文推荐冲突是本次R2必要核验，既不正向采用，也不以低质量/缺运行验证替代实际冲突证据 |
 
 ## 来源范围与普通待办校准
 

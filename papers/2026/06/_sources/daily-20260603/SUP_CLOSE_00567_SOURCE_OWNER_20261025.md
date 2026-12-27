@@ -1,6 +1,6 @@
 # Jun03旧具名00567必要层与实际Ch49差额
 
-R191完整v1题摘/notice/联合Jun02日期与准入已闭，正式初分2+1+2=5，不第三AB/date。本writer现实际读[exact-v1](https://arxiv.org/html/2606.00567v1) / [保存原件](SUP_CLOSE_2606.00567v1_20261025.html)§2–6、全部T1–4及figure captions；不核图像素/代码/真实硬件或复现，不读v2全文。潜贡献不是泛稀疏≠快，而是同逐元素稀疏下column-only consumer与跨denoise hotset/形状不同、以及阈值校准伪造可跳量的具体设计边界。
+R191完整v1题摘/notice/联合Jun02日期与准入已闭，正式初分2+1+2=5，不第三AB/date。本writer现实际读[exact-v1](https://arxiv.org/html/2606.00567v1) / [保存原件](https://arxiv.org/html/2606.00567v1)§2–6、全部T1–4及figure captions；不核图像素/代码/真实硬件或复现，不读v2全文。潜贡献不是泛稀疏≠快，而是同逐元素稀疏下column-only consumer与跨denoise hotset/形状不同、以及阈值校准伪造可跳量的具体设计边界。
 
 ## 必要支持与直接反侧
 

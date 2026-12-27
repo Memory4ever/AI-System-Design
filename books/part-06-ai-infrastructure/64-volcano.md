@@ -33,6 +33,8 @@ GPU occupied, training progress = 0
 
 Gang 并不总要求所有 Pods。`minMember` 可以低于总成员数，但只有训练框架真正支持该最小拓扑时才安全。错误配置会让 workload 在“已调度”后仍无法建立 world。
 
+把两台各空四卡改成一台空八卡，再让两个同样的作业竞争。若各占四张且谁都不退，设备已分完，却没有一个八人组能开始训练。先给一组完整的八张，至少有机会让它跑完、释放，再轮到另一组；绑定后若有一个进程没有加入，仍须由运行时报告建组失败。反过来，若两组都验证过四卡起跑、扩容时可重新分片，`4+4` 就能让两组同时取得进展。继续坚持等八张会让一组白等；是否值得并跑，还要扣掉重分片的停顿。
+
 ## Queue 是长期资源关系
 
 Volcano Queue 收纳 PodGroups，并表达：
@@ -60,10 +62,10 @@ allocate
   assign currently available resources
 
 backfill
-  use gaps without violating stronger commitments
+  place BestEffort Pods without explicit resource requests
 
 preempt
-  higher-priority work displaces lower-priority work in policy scope
+  resolve priority conflicts within one queue or job
 
 reclaim
   a queue takes back resources borrowed by another queue
@@ -88,7 +90,7 @@ Volcano scheduler 在 session 中按 actions 调用 plugins。常见职责包括
 
 ## 一个资源借用例子
 
-再换一个用量快照看借用：仍是 16 卡集群，队列 A 与 B 各应得 8 GPU，A 当前使用 4，B 使用 12。这里只把可借出的份额记作 `deserved`，不把它当成不可借的 `guarantee`。A 新来一个 4-GPU job：
+再换一个用量快照看借用：仍是 16 卡集群，队列 A 与 B 各应得 8 GPU，A 当前使用 4，B 使用 12。这里只把可借出的份额记作 `deserved`，不把它当成不可借的 `guarantee`。A 新来一个 4-GPU job。先核对它是否进入调度路径：[官方 Actions 说明](https://volcano.sh/docs/scheduler/actions/)指出，若 `enqueue` 拒绝入队，控制器可能尚未创建等待的 Pod，`preempt` 或 `reclaim` 也就可能没有触发机会。显式申请四卡的任务不能指望此处的 `backfill` 填空。假设它已经进入可触发回收的路径，再比较：
 
 - 没有 reclaim：A 可能继续等待，虽然 B 借用了 A 的份额；
 - 立即 reclaim：B 的 job 被抢占，利用率公平但造成重算；

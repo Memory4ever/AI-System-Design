@@ -169,19 +169,19 @@ Tax AI 两段已经写入 Ch84（加入 reader 要求的“在这种批量反馈
 
 ### 26289 Stateful inference — necessary exact-v1 read, comparative claim disputed
 
-实际读取 `SUP_26289_v1_20261021.html` §2成本、§3.1–3.5（sequence pool、cell-budget/grouped prefill、radix metadata alias、delta save、render/token caches）、§4全部、§5全部、§6.1–6.2。采用机制限定：单统一context中固定sequence pool，精确token-prefix命中后共享KV页并只forward增量；KV/radix驻留、exact-prefix及单GPU限制真实。metadata alias不意味着radix查找/CPUtokenization免费（§3.3 trie查询仍O(m)）。不把response cache与KV cache混为一类。
+实际读取 [`SUP_26289_v1_20261021.html`](https://arxiv.org/html/2605.26289v1) §2成本、§3.1–3.5（sequence pool、cell-budget/grouped prefill、radix metadata alias、delta save、render/token caches）、§4全部、§5全部、§6.1–6.2。采用机制限定：单统一context中固定sequence pool，精确token-prefix命中后共享KV页并只forward增量；KV/radix驻留、exact-prefix及单GPU限制真实。metadata alias不意味着radix查找/CPUtokenization免费（§3.3 trie查询仍O(m)）。不把response cache与KV cache混为一类。
 
 关键反侧：§4.3说vLLM APC与SGLang RadixAttention启用，却§5解释两baseline每轮full-prefill，且用“no caching of any kind”描述依赖KVprefix reuse的主结果；没有给命中/失效/eviction测量或两机制独立消融，vLLM使用浮动latest image不固版本。L40S48GB、Llama3.1-8B BF16、32k、greedy/max128、6/35turn生成式合成workflow，2.1×/4.2×perturn与约2×E2E均仅作者表1/2，不能证明普遍baseline inferior或归因于stateful session本身；C8 tail无完整p99表/运行配置。拟保6分中心比较争议/暂缓，不降分或由已有Books覆盖抹除反侧；不用于正面性能保证。Ch45现§“Agent跨轮复用…”343附近已承载条件化O(delta)、驻留代价/失效及不授普适改善，不需要为未证比较加写。
 
 ### 26297 Agentic workloads — exact-v1 necessary read
 
-实际读取`SUP_26297_v1_20261021.html` §3全部、§4轨迹/失败长尾、§5缓存/时延/PrefillDecode、§6工具类别/时序/表1–2。Qwen3.6-27B与Gemma4-31B，thinking/instant，Claude Code/Harbor，五benchmark（DABStep/SWEPro各sample100）；2×H100NVL/TP2、vLLM0.20.0/OTEL+Jaeger与peragent key gateway关联。披露precision未见，Not Disclosed。关键观察是resident KV无capacity eviction的理想化条件下cached tokens占绝大多数，raw input/output比53.9–559.8不等新增prefill负担，append/output1.5–7.3；84.6–99.5%实测cache命中与decode主导不外推内存压力/并发场景。GemmaInstant ADE Edit失败95.4%与786turn是具体失败路径，不当所有模型任务规律；Agent/TaskOutput慢且增token，Bash/Edit更易失败，两者分账。§6GAIA持续探索为“早读后写”反例，Bash里ls等也说明intent类型粗分类会错。
+实际读取[`SUP_26297_v1_20261021.html`](https://arxiv.org/html/2605.26297v1) §3全部、§4轨迹/失败长尾、§5缓存/时延/PrefillDecode、§6工具类别/时序/表1–2。Qwen3.6-27B与Gemma4-31B，thinking/instant，Claude Code/Harbor，五benchmark（DABStep/SWEPro各sample100）；2×H100NVL/TP2、vLLM0.20.0/OTEL+Jaeger与peragent key gateway关联。披露precision未见，Not Disclosed。关键观察是resident KV无capacity eviction的理想化条件下cached tokens占绝大多数，raw input/output比53.9–559.8不等新增prefill负担，append/output1.5–7.3；84.6–99.5%实测cache命中与decode主导不外推内存压力/并发场景。GemmaInstant ADE Edit失败95.4%与786turn是具体失败路径，不当所有模型任务规律；Agent/TaskOutput慢且增token，Bash/Edit更易失败，两者分账。§6GAIA持续探索为“早读后写”反例，Bash里ls等也说明intent类型粗分类会错。
 
 拟6分深入/具体NC：Ch66正文4793（family26297）已经承载cache identity/KV lifetime/tool pauses/decode distribution及五benchmark/GemmaQwen有限证据，不把本报告当新实验复现；正文无全局cache比例保证。必要Source与具体NC待reader实际核。
 
 ### 26298 Sandlock — exact-v1 safety boundary necessary read
 
-实际读取 `SUP_26298_v1_20261021.html` §3–4全部、§5必要COW/TOCTOU责任、§6全部、§8全部。核心是static input-independent policy编译Landlock/seccomp，而syscall-time destination/argv/HTTP/effect由窄notification supervisor处理；child exec前ready握手，参数复制后on-behalf而非让kernel重读child pointer；ABI6/Linux6.12最低，不满足拒启动，DNS固定且无wildcard，HTTPSACL需opt-in sandboxCA，只有endpoint不等HTTPsemantics。Resource limit只是virtual-address/syscall accounting+cooperative SIGSTOP/CONT，非cgroup kernel强隔离（mainstack等未计）。COW只有filesystem，network效果无法回滚；kernel vuln/sidechannel/resource exhaustion outscope，多租户恶意负载推荐microVM。
+实际读取 [`SUP_26298_v1_20261021.html`](https://arxiv.org/html/2605.26298v1) §3–4全部、§5必要COW/TOCTOU责任、§6全部、§8全部。核心是static input-independent policy编译Landlock/seccomp，而syscall-time destination/argv/HTTP/effect由窄notification supervisor处理；child exec前ready握手，参数复制后on-behalf而非让kernel重读child pointer；ABI6/Linux6.12最低，不满足拒启动，DNS固定且无wildcard，HTTPSACL需opt-in sandboxCA，只有endpoint不等HTTPsemantics。Resource limit只是virtual-address/syscall accounting+cooperative SIGSTOP/CONT，非cgroup kernel强隔离（mainstack等未计）。COW只有filesystem，network效果无法回滚；kernel vuln/sidechannel/resource exhaustion outscope，多租户恶意负载推荐microVM。
 
 §6 Ryzen5500U/8GB/Linux6.18，startup20次warm后median、Redis7 100krequests/C50/256B五次median±SD；5ms与75krps限static rules，on-behalf echo256B 20→55μs/p99 33→114μs不能被‘零开销’遮盖；Docker性能比是rootful，feature表比较rootless，不合并。十个deny/allow只是确定性microcheck，不是安全证明；未核artifact或复现。6分受影响安全深入。
 
@@ -324,7 +324,7 @@ CAT26449、GridPilot26384-supp指定reader真实完整新增/两侧/本人note P
 26362作者实际v1§3–9全部核心。6分表示/结构attention vsoutputhidden对照可作为有限诊断，但oracle核心S与支持E按goldanswer/shortestpath/tableanswercell定义，不能线上无GT直接调用，也不能从penultimate residualcos定位FFN语义失效。MetaQA1hop5k/20triples、37.5k train80/20 XGBoost/Llama2/Qwen2.5 7Bgreedy；硬件精度/repeat ND，EM或F1≥.3标签不等真实完整hallucination。弱correlation不自证互补因果，Q3最高在1hop与WTQ，2hop反Q4最高，不能表述统一单一failure；支持集oracle与额外每triple编码/全attention存储不是免成本single inference。拟仅报告有限oracle-conditioned detector，不采semanticgrounding必要/充分或mechanistic因果；待readerSource/owner。
 ## A20. 有界指标、检索适配与理论限定
 
-26489完整官方v1重取成功[原件](./SUP_26489_v1_complete_20261021.html)，作者实际AppendC证明全读。6中心争议：Eq81给δ≤constη||G||/τ，反向只能给梯度lower；Eq143–144由ε=O(η/τ)把τ^-p upper换O(ε^p)不成立，上界不可逆用。Q/K混项化同τK也未见相等条件；strict norm increase不保证发散，spectrum稳定不限制vectors rotation。只保小模型经验相关，不授普遍kinetic bottleneck/以谱差认证loss瓶颈；重开要有效双侧关系、参数条件或修正定理，非读更多无关lemma。
+26489完整官方v1重取成功[原件](https://arxiv.org/html/2605.26489v1)，作者实际AppendC证明全读。6中心争议：Eq81给δ≤constη||G||/τ，反向只能给梯度lower；Eq143–144由ε=O(η/τ)把τ^-p upper换O(ε^p)不成立，上界不可逆用。Q/K混项化同τK也未见相等条件；strict norm increase不保证发散，spectrum稳定不限制vectors rotation。只保小模型经验相关，不授普遍kinetic bottleneck/以谱差认证loss瓶颈；重开要有效双侧关系、参数条件或修正定理，非读更多无关lemma。
 
 26366 FEPoID作者实际v1§3.5–6/A，currentv3§3–5/A逐段规范化比较完全相同，受影响域复用（不是号码当重要）。6标准：TwoNN ID firsteffectivepeak仅经验层选择、FST取首句末token，不识别语义真值/天然最优层；9k/1k trainval/test固定、QA10samplesT1另bestT.1（不称deterministic）/30tokens，summary130token；probe仍监督MLP，‘supervision-free’仅选层/FST而非全detector。Table4 FEPoID/ID计算不含同样需训练的MLP全部成本，baseline ValLoss含training，不授10秒E2E；硬件/precision/repeat必要域ND。Firstsentence可能遗漏后文纠错/长summary，FST改基线输入亦改被判对象，不普遍将末token低效归唯一EOS噪声。具体owner待reader。
 

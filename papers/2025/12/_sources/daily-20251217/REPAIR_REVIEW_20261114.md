@@ -50,7 +50,7 @@ writer §3 已实际撤销宽入口覆盖并在执行 narrow，与 R4 的范围�
 
 ## R6. 13015 NSP 精确 v1 标准必要证据实际核足；停止，不预定 Books
 
-在 R5 具体准入/5 分后，本人实际读取本日 `REPAIR_RAW_20261114_html_2512.13015v1.html` 的 §3–5、§7–8、§10 reward prompt、§13 配置与 §15 成本表；用标准 HTMLParser 按 section id 提取完整指定段和表，不将导航/摘要当正文，也未读数据全集、所有补充结果或实现。必要六要素如下，已足支持窄结论，停止新增正文读取：
+在 R5 具体准入/5 分后，本人实际读取本日 [`REPAIR_RAW_20261114_html_2512.13015v1.html`](https://arxiv.org/html/2512.13015v1) 的 §3–5、§7–8、§10 reward prompt、§13 配置与 §15 成本表；用标准 HTMLParser 按 section id 提取完整指定段和表，不将导航/摘要当正文，也未读数据全集、所有补充结果或实现。必要六要素如下，已足支持窄结论，停止新增正文读取：
 
 - 问题/机制：输入是 preceding-scene 的**文字描述**，不是实时观测 action-conditioned rollout。冻结 Qwen-VL 与 VAE，learnable query 经两 linear/SiLU/RMSNorm/scale connector 接 LTX DiT；先预训再 NSP SFT/RL。connector 的尺度适配有明示原因，不能从任务名推冻结 understanding backbone 获得新能力。
 - 对照/评价：§7.2 的 LTX/Wan/Omni-Video 比较在作者自建、与训练区分的 1K NSP 样本；65 帧、832×480、50 步、CFG3。训练阶段比较为 pretrain/SFT/RL，而非等预算下只改 reward/connector 的独立因果消融。
@@ -82,7 +82,7 @@ writer 写前现场再核同 gap；无碰撞即可仅该段＋本人末注 SAVE�
 
 ## R9. SneakPeek13019v1 标准必要 Source / 真实表格反侧
 
-R5 已校准本项 5 分后，本人直接解析本日 `REPAIR_RAW_20261114_html_2512.13019v1.html`，实际完整读取 §3 与 §4 必要机制/评价/配置/T1–2，不读 §6/7 全部附加分析或视频/代码。标准六要素已足，停止新增源域：
+R5 已校准本项 5 分后，本人直接解析本日 [`REPAIR_RAW_20261114_html_2512.13019v1.html`](https://arxiv.org/html/2512.13019v1)，实际完整读取 §3 与 §4 必要机制/评价/配置/T1–2，不读 §6/7 全部附加分析或视频/代码。标准六要素已足，停止新增源域：
 
 - 漂移与细粒度指令是问题；PCA 以缺失中间历史的 mask 训练 next-frame/未来 KF 两模式，F-SF 同时消费自产过去与自产未来 KF。双区域 KV 分别保存两类 frame 及 RoPE、分别逐旧移除；temporal mask 分开当前指令与 KF 指令，不是在线偷读真实未来。
 - 使用内部 bidirectional DiT 底座、Ego-Exo4D-KeyStep 11,905 一分钟重叠片段，原视频维度 9:1 split；30 秒/480×480/16FPS/4步、每3 latent frame chunk，6个 rollout 后预测18 latent frame外 KF；基线同预处理/训练并加 TM。不能据内部底座外推所有开源视频模型。

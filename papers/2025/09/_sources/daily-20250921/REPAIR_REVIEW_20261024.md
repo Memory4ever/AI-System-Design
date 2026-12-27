@@ -22,7 +22,7 @@
 
 ## R3 A1指定代表EX/撤回的必要校准
 
-实际读取本地精确 `SUP_curl-core-2509.16325v1_20261012.raw` 的§5.2、§6.1/6.2，并检查紧邻§6.3/§7区别已提出与未来机制。§5.2区分实时与异步、举既有工具/记忆/多agent例；§6.1列PII redaction、at-rest encryption、on-device及清楚consent；§6.2列可快速核验、易dismiss、undo、edit、按时效排队/固定/过期。这里确有具体建议，不能称“什么约束都没有”，但没有进一步的新执行机制、成立条件或受控反例支持改变本项目现有选择；§7将intervention、评价、variable-rate tokens、软件接口与多方consent列未来问题，不能当实际实现。维持旧具体EX，不因survey/ambient体裁或低分关闭，不采用always-listening安全保证。只此必要局部，未全篇/引用遍历。
+实际读取本地精确 [`SUP_curl-core-2509.16325v1_20261012.raw`](https://arxiv.org/html/2509.16325v1) 的§5.2、§6.1/6.2，并检查紧邻§6.3/§7区别已提出与未来机制。§5.2区分实时与异步、举既有工具/记忆/多agent例；§6.1列PII redaction、at-rest encryption、on-device及清楚consent；§6.2列可快速核验、易dismiss、undo、edit、按时效排队/固定/过期。这里确有具体建议，不能称“什么约束都没有”，但没有进一步的新执行机制、成立条件或受控反例支持改变本项目现有选择；§7将intervention、评价、variable-rate tokens、软件接口与多方consent列未来问题，不能当实际实现。维持旧具体EX，不因survey/ambient体裁或低分关闭，不采用always-listening安全保证。只此必要局部，未全篇/引用遍历。
 
 实际读取 `SUP_curl-skillrag-current_20261012.raw` 的精确身份、comments、history和withdrawn标记：2509.20377v2，作者明确项目未完成、不再开发/发表、无计划修订并请求撤回，v2为2026-08-21撤回声明；旧v1仅历史发现。依当前合同保留撤回排除，不候选/评分/Evidence/Books；不是访问失败或日期未知项。本轮只采用本日既存原件/旧有效核验层，不声称重新live获取或研究后日机制。
 

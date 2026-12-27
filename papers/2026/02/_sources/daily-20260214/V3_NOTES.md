@@ -84,7 +84,7 @@ Meta FERRET官方Feb13题摘与 arxiv2603.10010v1 同作者同题，Submitted确
 
 11988 [AGENTS.md exact-v1](https://arxiv.org/html/2602.11988v1) §3–4.2/trace已读：138任务12 niche repos，与SWEbenchLite300/11popular协议不同；golden测试patch失败→通过、平均changed-line75%非完整正确性。agent/model/harness/compression/temp不同，一次完成不授跨harness因果。LLM context 5/8 settings掉分，平均−.5%SWE/−2%AGENT，不签每设置−3%。Human多数提升但Claude反侧；文档移除后auto+2.7%支持冗余解释，跟工具指令≠success；uv使用1.6vs<.01/repo2.5vs<.05。检索gold文件早晚不改、overview非总会省钱；尚补end限制和必要A配置。
 
-12029 [PrefillShare exact-v1](https://arxiv.org/html/2602.12029v1) 本地exact-v1-bodies/2602.12029v1.html lines445–810/§3–4已实际读：base冻结产统一KV，same-architecture specialized decoder全参数NLL适配该KV；非只训练decode逻辑phase参数子集。naive共享质量collapse，cache-conditioned training产生compat artifact。workflow里新生成token由base增量重放后给下个decoder，不把前assistant不同KV直接复用。Llama3.1-8B/Qwen3-base1.7/8/14、任务FT40k/80k/60k，质量混合；不授任意架构共享。8A100/4P+4D与4dedicatedpairs对照、sequential4agent/workflow并发；高load gain低load近似，极高loadhandoff限制即使hit rate稳定。共享/独有长度内存公式非完整系统成本，正文dominant项措辞错误不照录。拟采用frozen-prefill/trained-decode身份，不采用全部宣传speedup；仅在拟性能采用时再补B1/B2配置。
+12029 [PrefillShare exact-v1](https://arxiv.org/html/2602.12029v1) 本地[exact-v1-bodies/2602.12029v1.html](https://arxiv.org/html/2602.12029v1) lines445–810/§3–4已实际读：base冻结产统一KV，same-architecture specialized decoder全参数NLL适配该KV；非只训练decode逻辑phase参数子集。naive共享质量collapse，cache-conditioned training产生compat artifact。workflow里新生成token由base增量重放后给下个decoder，不把前assistant不同KV直接复用。Llama3.1-8B/Qwen3-base1.7/8/14、任务FT40k/80k/60k，质量混合；不授任意架构共享。8A100/4P+4D与4dedicatedpairs对照、sequential4agent/workflow并发；高load gain低load近似，极高loadhandoff限制即使hit rate稳定。共享/独有长度内存公式非完整系统成本，正文dominant项措辞错误不照录。拟采用frozen-prefill/trained-decode身份，不采用全部宣传speedup；仅在拟性能采用时再补B1/B2配置。
 
 ## 后续准入校准与一次 core 排除
 

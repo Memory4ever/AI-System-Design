@@ -2,7 +2,7 @@
 
 ## 37651 GEPA-Curator — 作者必要层完成，待一次独立证据核
 
-原件BODY_37651v1.html。此前§3.1–3.2/B2 criterion决定域由作者/root R29完成，本轮实际补§4.1–4.3、§5.1–5.4、A1–3、B1、C1–2及E直接反侧，不遍历其它附件。任务skip是暂时/每epoch复议，uncertain先run；同task prior success还需另一个independent clean success，缺证可abstain，skip不得提供anchor。Curator只有proposal/训练人口选择权限，不是真实impossible/flaky oracle；C1作者手工归因仅对已被它诊断的75/1581训练题，18impossible/65flaky有8overlap，保speculative与后来overturned，不提供全人口falsepositive/recall或证明全部skip正确。
+原件[BODY_37651v1.html](https://arxiv.org/html/2610.37651v1)。此前§3.1–3.2/B2 criterion决定域由作者/root R29完成，本轮实际补§4.1–4.3、§5.1–5.4、A1–3、B1、C1–2及E直接反侧，不遍历其它附件。任务skip是暂时/每epoch复议，uncertain先run；同task prior success还需另一个independent clean success，缺证可abstain，skip不得提供anchor。Curator只有proposal/训练人口选择权限，不是真实impossible/flaky oracle；C1作者手工归因仅对已被它诊断的75/1581训练题，18impossible/65flaky有8overlap，保speculative与后来overturned，不提供全人口falsepositive/recall或证明全部skip正确。
 
 §4 actor gptoss120b，optimizer Gemini3.1Pro/Opus5各run包含Reflector/Curator，手写seed、minibatch16、每16轮validation选best（tau每4轮），WebArena各site3:1:1拆分/5000rollouts；ALF150train/50valid/134unseen、AppWorld1500rollouts、tau115原test scenarios去userinteraction后48/32/35再分，故非原交互tau协议。报告five repeated runs/std，不补未披seed独立性/CI或显著性。Curator基于greedy-singlelineage，原GEPA Pareto被移除；GitLab520train/200validation消融中GEPA82.8±1.6、无Pareto82.5±1.9、taskonly84.2±2.9、successonly84.7±3.1、full88.6±2.0，只同site validation支持组件互补，不是所有domain独立test factorial。Methods matched rollouts不等全部LLM/tool/环境总费。
 

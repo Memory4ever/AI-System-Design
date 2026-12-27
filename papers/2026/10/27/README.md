@@ -882,7 +882,7 @@ Exact-v1 §3–6/Eq1–13/T1–4必要，N22/R238整稿、R240 actualPOST。Pool
 
 ### [From Tabletop to Walking Bot: Deploying a VLA Model on a Legged Manipulator Robot](https://arxiv.org/pdf/2610.32271v1)
 
-Exact-v1 PDF §II–V/Eq1/TableI必要，N23/R241必要、A30/R242整稿、R243实际POST。同collection/deploy低层后端，11D标签commandedtwist/pitchref/绝对armjoint/gripperintent非达到状态；arm整chunk multipoint与base50Hzkeepalive保持pitch/等待间zero velocity不是同执行钟，也非50HzVLA。H5/15反侧、H10局部工作点，D1/2/3覆盖兼量变化，grasp26共同ID/push5仅D3ID且D3gripper略退，不授纯scaling/旧能力无损。实机定性无successrate，出视野/保守baseplacement失败仍在；Ch26 12859后单段/注真实整合，全teleop/haptic/相机时钟/训练/双controller/等待执行回归费与本体示教/原后端/短计划退路保。RTX6000Pro96G适配、precision/batch/SLO/总时未披；本作者未核像素/源码/复现，不授安全deadline。原PDF恢复后持久留[本日原件](../_sources/daily-20261027/32271v1-primary.pdf)，[FINISH N23/A30](../_sources/daily-20261027/FINISH_AUTHOR_20261028.md)。
+Exact-v1 PDF §II–V/Eq1/TableI必要，N23/R241必要、A30/R242整稿、R243实际POST。同collection/deploy低层后端，11D标签commandedtwist/pitchref/绝对armjoint/gripperintent非达到状态；arm整chunk multipoint与base50Hzkeepalive保持pitch/等待间zero velocity不是同执行钟，也非50HzVLA。H5/15反侧、H10局部工作点，D1/2/3覆盖兼量变化，grasp26共同ID/push5仅D3ID且D3gripper略退，不授纯scaling/旧能力无损。实机定性无successrate，出视野/保守baseplacement失败仍在；Ch26 12859后单段/注真实整合，全teleop/haptic/相机时钟/训练/双controller/等待执行回归费与本体示教/原后端/短计划退路保。RTX6000Pro96G适配、precision/batch/SLO/总时未披；本作者未核像素/源码/复现，不授安全deadline。原PDF恢复后持久留[本日原件](https://arxiv.org/pdf/2610.32271v1)，[FINISH N23/A30](../_sources/daily-20261027/FINISH_AUTHOR_20261028.md)。
 
 ### [MAST-VLA: Skill-Conditioned Adaptation with Trajectory-Affordance Priors for Multi-Skill Robot Manipulation](https://arxiv.org/html/2610.32312v1)
 

@@ -33,6 +33,6 @@ actual `TRAIN-LORA` Ch30:185–199已离线QR/SVD压rank与耦合谱更新/effec
 
 2+1+2=5，标准必要证据后拟**仅报告**。support §3（82–108、322–332）125M/512context/common50k tokenizer，source24语言→English/100MB、1000MB/native相同bytes；BLEU未在v1直接控制，corpusdomain/noise不同，bytes不是相同tokens/独立同质语料。§4.1/4.2（576–585、673–675、759–784）100MB TTR与部分PPL相关而BLiMP无；1000MB5低资源被排，lang2vec缺失n17（不是24）与BLiMP Pearson+.61、Spearman+.32未显著；统计单位source语言/语料，不多seed不确定性。BLiMP以正确句mean PPL低于错误，不同于真实所有语法能力，native部分对照也含同source web分布。
 
-直接limits（804–819）未拆typology/lexical/domain/noise、只一translator/向English/小模型，v1自身关联证据已经不足以授TTR唯一/主要因果或“语法由typology因果”。current v2只留窗外限制线索：此前已定点实际读 `V3_CURRENT_2602.16469v2.html` §3.3（348–350）quality评价及结果（831–833）、讨论（903–904），不倒填v1原证明，不建立本窗另一事件/家族；没有官方纠错声明，版本号/新内容不单独触发进一步比较。至此停止v2追查。
+直接limits（804–819）未拆typology/lexical/domain/noise、只一translator/向English/小模型，v1自身关联证据已经不足以授TTR唯一/主要因果或“语法由typology因果”。current v2只留窗外限制线索：此前已定点实际读 [`V3_CURRENT_2602.16469v2.html`](https://arxiv.org/html/2602.16469v2) §3.3（348–350）quality评价及结果（831–833）、讨论（903–904），不倒填v1原证明，不建立本窗另一事件/家族；没有官方纠错声明，版本号/新内容不单独触发进一步比较。至此停止v2追查。
 
 actual `TRAIN-DATA` Ch27:1254–1264已parallel/code-switch/boilerplate身份、语言对/quality/domain/unique-token、按语言任务回归；1260–1262已sourcequality和langdistance相互混杂非因果、不能只比例补料。新source-language双task关联提供本协议局部经验，与现selection/quality/任务分账一致；缺TTR/BLiMP具体配方不强造gap，建议仅报告，不写书。

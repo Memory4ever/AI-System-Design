@@ -1,0 +1,8 @@
+# 2023-03-11 Daily：X-Pruner / VPTM 独立准入
+
+复核者：03-23 至 03-31 日报作者，非 03-11 作者。本回执仅覆盖 #48 与 #72，不代其他第二批条目、Books 写后或整日 §6。
+
+[同期 CS 原榜](https://web.archive.org/web/20230310165826id_/https://arxiv.org/list/cs/new)实物 SHA-256 `67717989d2f8d49f9f06d8bfedf23cf0c6433eca48548a07f83c3851ecf77ecb`，三段正文为 Fri 10 Mar，不采用捕获时刻。New #48/#72 与两份确版 PDF 题名相符；[X-Pruner DOI](https://api.datacite.org/dois/10.48550/arxiv.2303.04935)和 [VPTM DOI](https://api.datacite.org/dois/10.48550/arxiv.2303.04998)均由 `arxiv.content` 找到，`findable` 登记分别为 `03-10T01:51:43Z`、`03-10T01:53:47Z`。精确登记作身份和公告交叉，日期均归北京 03-10。
+
+- **#48 X-Pruner：建议准入。** [v1 §3 图 1、§4.4 表 3/4](https://arxiv.org/pdf/2303.04935v1#page=7)先用各类别的可学习归因掩码刻画 unit 贡献，再以聚合后的排序与全局预算去掉整单元，最后微调；不是 token 级动态稀疏或证明其遮盖是解释真值。Swin-T / ILSVRC-12 表 3，完整方法 Top-1 降 .50 点、FLOPs 省 30.3%，去归因掩码降 1.92 点、FLOPs 省 28.8%；预算相近而非相同。DeiT-S 的统一剪率对照与随机剪率也不是完全匹配的部署配置。原文另有掩码训练和微调费用，FLOPs、参数、精度不能给真实 kernel、墙钟或端侧条件签字。建议 2 + 1 + 2 = 5。`INFER-TENSORRT-LLM` [Ch49 稀疏与条件计算](../../../../../books/part-05-inference-system/49-tensorrt-llm.md#稀疏与条件计算省掉工作前先保留执行身份)已有将选择、实现与端到端分账的约束，具体归因掩码为受限视觉案例。
+- **#72 Rethinking Visual Prompt Learning as Masked Visual Token Modeling：建议准入。** [v1 §3、式 6、表 1/4](https://arxiv.org/pdf/2303.04998v1#page=4)冻结 BEITv2，训练视觉 prompt 与类别原型，用新增 `[MASK]` 位置的特征对原型打分，区别于把 `[CLS]` 特征交给普通新分类头；不是实际复原遮盖像素或无需训练。表 1 同 BEITv2、100 epoch，CIFAR-100 为 VPT 83.12 / VPTM 80.15，CIFAR-10 为 96.71/98.20，方向不同；头、提示长与调参流程也不同，不能归因单一 token。表 4 的放置消融只说明对应冻结读口的顺序要固定。仅核普通分类切片，不采用医疗实验。建议 2 + 1 + 2 = 5。`MULTIMODAL-REPRESENTATION` [Ch23 预测目标与消费者](../../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md#全局匹配预测目标与真实消费者)已有复用预训练读口需单测下游适用性，不另写通用替代规则。

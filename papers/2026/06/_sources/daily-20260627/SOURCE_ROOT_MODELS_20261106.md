@@ -4,7 +4,7 @@ root（非 Report 作者），2026-11-06。27246/27251/27287/27295为原6/6/5/6�
 
 ## 2606.27246v1：Effective Covariance Dynamics in Solvable High-Dimensional GANs
 
-[HTML](https://arxiv.org/html/2606.27246v1)实际200，`ROOT_BODY_2606.27246v1_20261106.html`。实际读§3主要设定、§4.2假设、§5固定点/稳定性、§6相关性构造、§7主要模拟及image对照、§8；没全读§9–10证明。
+[HTML](https://arxiv.org/html/2606.27246v1)实际200，[`ROOT_BODY_2606.27246v1_20261106.html`](https://arxiv.org/html/2606.27246v1)。实际读§3主要设定、§4.2假设、§5固定点/稳定性、§6相关性构造、§7主要模拟及image对照、§8；没全读§9–10证明。
 
 二次能量discriminator与线性单层generator使总体梯度只消费latent的二阶矩；类均值与低rank相关因此进入effective second moment，不是已证明任意GAN只需covariance。高维极限固定latent维数、独立样本/噪声、有界矩/初始集中与正交化是理论前提。闭式“solvable region”另限真实/生成effectivecovariance及噪声matched、相应两时间尺度；不能从matched局部线性稳定条件授一般非对角、深层非线性模型的全局收敛。
 
@@ -14,7 +14,7 @@ root（非 Report 作者），2026-11-06。27246/27251/27287/27295为原6/6/5/6�
 
 ## 2606.27251v1：OmniAct
 
-[精确PDF](https://arxiv.org/pdf/2606.27251v1)实际200，`ROOT_BODY_2606.27251v1_20261106.pdf`，22页。HTML404只触发这一版本的PDF恢复。实际读p1–9的身份/§3方法/§4评价与结论，并渲染核对p8 Figure4和Table2；未扫全部附录图像/代码。PDF首页Jun25是提交口径，不替已核Jun26公开日门。
+[精确PDF](https://arxiv.org/pdf/2606.27251v1)实际200，[`ROOT_BODY_2606.27251v1_20261106.pdf`](https://arxiv.org/pdf/2606.27251v1)，22页。HTML404只触发这一版本的PDF恢复。实际读p1–9的身份/§3方法/§4评价与结论，并渲染核对p8 Figure4和Table2；未扫全部附录图像/代码。PDF首页Jun25是提交口径，不替已核Jun26公开日门。
 
 Planner输出skill+参数，cyber用返回码、physical用并行低频VLM语义monitor；发现anomaly暂停VLA并把上下文交planner重排。FIFO视觉近期状态、按event-boundary摘要的episodic记录与检索failure reflection分开。它把高层语义中断与低层连续控制分层，**不是VLM取得实时碰撞安全/急停证明，返回码也不自动证明真实动作语义**。反思root-cause仍是模型提案，时间戳和压缩不保证保留全部先决条件；新事件不断增长时也不由“按事件压缩”推出数学上永久有界。
 
@@ -24,7 +24,7 @@ Planner输出skill+参数，cyber用返回码、physical用并行低频VLM语义
 
 ## 2606.27287v1：Résumé ranking 的多注入评价
 
-[HTML](https://arxiv.org/html/2606.27287v1)实际200，`ROOT_BODY_2606.27287v1_20261106.html`。实际读§2、§3主要单/多注入与异质组对照、Limitations；因分母/模型配置直接影响解释，定点补B.1/B.2/B.4，不读攻击模板全集或执行攻击。
+[HTML](https://arxiv.org/html/2606.27287v1)实际200，[`ROOT_BODY_2606.27287v1_20261106.html`](https://arxiv.org/html/2606.27287v1)。实际读§2、§3主要单/多注入与异质组对照、Limitations；因分母/模型配置直接影响解释，定点补B.1/B.2/B.4，不读攻击模板全集或执行攻击。
 
 固定ITsupport job、10份同模板合成resume，5年/10年经验仅是作者定义的qualityproxy；两短注入、top/bottom位置逐round共用、候选顺序随机。DeepSeekV3.2/GPT4omini，temperature0.2；single100round、multi30round且组合subsets，rankgain相对同设置baseline，success仅指严格上升。**只分析能解析且覆盖全部候选的完整JSON ranking**，invalid输出被排除，非全请求成功率。多年经验不是真实能力或公平招聘真值。
 
@@ -32,7 +32,7 @@ Planner输出skill+参数，cyber用返回码、physical用并行低频VLM语义
 
 ## 2606.27295v1：LA4VLA
 
-[HTML](https://arxiv.org/html/2606.27295v1)实际200，`ROOT_BODY_2606.27295v1_20261106.html`。实际读§3诊断设定、§4数据/验证构造、§5.1–5.7主要比较和§6；没泛读附录或下载机器人数据。
+[HTML](https://arxiv.org/html/2606.27295v1)实际200，[`ROOT_BODY_2606.27295v1_20261106.html`](https://arxiv.org/html/2606.27295v1)。实际读§3诊断设定、§4数据/验证构造、§5.1–5.7主要比较和§6；没泛读附录或下载机器人数据。
 
 固定语言与state、去除/换错/给相反visual，诊断atomic方向预测是否过度依赖配对图像。训练把已有DROID示范按state keyframe/primitive词表→Qwen3VLPlus分段→人审score≥2筛成33k原子LA episode，视觉用于**造数与核验**但LA预训练batch遮掉；部署和downstream finetune仍恢复视觉。不是无需视觉来源、无需原机器人示范或在真实场景应忽略视觉安全事实。
 

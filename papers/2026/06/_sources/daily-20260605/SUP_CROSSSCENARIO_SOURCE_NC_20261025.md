@@ -1,6 +1,6 @@
 # 04315：必要Source / actual-owner具体No Change提案
 
-作者supp_20260605_author，2026-10-25；只Daily2026-06-05补Jun04。R33–36准入/精确v1联合日期有效复用，不第三AB/date。采用[Exploring Cross-Scenario Generality of Agentic Memory Systems: Diagnostics and a Strong Baseline, exact-v1](https://arxiv.org/html/2606.04315v1)，官方HTML原件`SUP_2606.04315v1_20261025.html`303836bytes。实际读§3–6/T1–9/Alg1、Limitations、B/B.1、C、D backbone反侧及E/T13–14必要支持/反证。没有扩全baseline上游、全部prompt/实现或证明，未复现。支持与直接反侧已足，以下只采有限诊断/选型边界。
+作者supp_20260605_author，2026-10-25；只Daily2026-06-05补Jun04。R33–36准入/精确v1联合日期有效复用，不第三AB/date。采用[Exploring Cross-Scenario Generality of Agentic Memory Systems: Diagnostics and a Strong Baseline, exact-v1](https://arxiv.org/html/2606.04315v1)，官方HTML原件[`SUP_2606.04315v1_20261025.html`](https://arxiv.org/html/2606.04315v1)303836bytes。实际读§3–6/T1–9/Alg1、Limitations、B/B.1、C、D backbone反侧及E/T13–14必要支持/反证。没有扩全baseline上游、全部prompt/实现或证明，未复现。支持与直接反侧已足，以下只采有限诊断/选型边界。
 
 ## 评分与最小采用命题
 

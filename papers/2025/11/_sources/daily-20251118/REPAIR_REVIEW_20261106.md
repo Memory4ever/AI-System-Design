@@ -121,7 +121,7 @@ Google 新 `REPAIR_google-pubs-p0.html` 及 receipt 实读：精确 `category=20
 
 ## R13. 11553 数学反侧与两段全文 PRE 实际通过
 
-实际从头到尾读取 writer §7 的原证、独立toy推导、完整两段正文与整条Review note。必要独立核范围为精确v1 `REPAIR_core-2511.11553v1.html` §2完整ODE/球面与时间解释、Assumption1、§4 Theorem1、§5.1/5.2（Eq9、Lemma10 block/Proof of Theorem2与相邻限制）、§7/8；没有全证明/数值图/实现采用。实际原Assumption1只要求V symmetric且最大特征值simple/positive，不要求全谱正；旧冻结§4的强简写由当前层精确限定，不改原证块。
+实际从头到尾读取 writer §7 的原证、独立toy推导、完整两段正文与整条Review note。必要独立核范围为精确v1 [`REPAIR_core-2511.11553v1.html`](https://arxiv.org/html/2511.11553v1) §2完整ODE/球面与时间解释、Assumption1、§4 Theorem1、§5.1/5.2（Eq9、Lemma10 block/Proof of Theorem2与相邻限制）、§7/8；没有全证明/数值图/实现采用。实际原Assumption1只要求V symmetric且最大特征值simple/positive，不要求全谱正；旧冻结§4的强简写由当前层精确限定，不改原证块。
 
 原Eq1直接给 `dx_i=(I-x_i x_i^T)V sum_j A_ij(x)x_j`。本人不用有误的通用iff，独立在单位圆局部坐标 `x1=(cos θ1,sin θ1), x2=(-cos θ2,sin θ2)` 推导：在θ=0处，各logit一阶变化为0，`p=e/(e+e^-1),q=1-p,δ=p-q`；投影导数使切向J为 `[[−δ+.5p,.5q],[.5q,−δ+.5p]]`。实际标准math复算得到 `p=.88079707798,δ=.76159415596`，J对角 `−.32119561697`、非对角 `.05960146101`，两特征值 **−.26159415596、−.38079707798**，trace `−.64239123393`、det `.09961429020>0`。共识局部坐标给J `[[−.75,.25],[.25,−.75]]`，特征值 **−.5、−1**。两个不同平衡均在实际流形切向双方向严格稳定，故该光滑有限系统确有不同局部吸引态，不必依赖全局basin或定理2完整正确。
 

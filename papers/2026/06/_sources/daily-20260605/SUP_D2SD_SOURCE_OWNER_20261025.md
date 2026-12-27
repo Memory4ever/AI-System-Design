@@ -10,7 +10,7 @@ A111过程：R109–110首次必要/正式6分/actual Ch48小gap及原两段PRE�
 
 `2606.04446v1` *D^2SD: Accelerating Speculative Decoding with Dual Diffusion Draft Models*。Submitted-v1 `2026-06-03T04:48:00Z`，findable/arxiv.content精确DOI registered `2026-06-04T01:58:51.000Z`，最早公告Jun04 08:00BJT至最晚09:58:51BJT完整同日，R89–91通过，不冒实际公开时刻/全球首稿。原abs/notice与字段在SUP_TITLE_STOP_BATCH4_20261025.md，无已知撤回/纠正信号的有效层复用。
 
-官方HTML `https://arxiv.org/html/2606.04446v1` GET200/304147bytes，原件SUP_2606.04446v1_20261025.html，SHA256 `fc9ff68b0d991693c58801572d1cbcafff22a64945fb6e62c5ac70bbeb01b5d0`。实际读§1–4/Eq1–7/T1–7、Fig1–2完整说明/§6结论；§5只是作者关系描述，不代各引用已核。未看曲线像素、核代码/训练checkpoint/复现或真实服务；HTML无附录保证分支需扩审，不为没采用的采样exactness补全代码或全附件。
+官方HTML `https://arxiv.org/html/2606.04446v1` GET200/304147bytes，原件[SUP_2606.04446v1_20261025.html](https://arxiv.org/html/2606.04446v1)，SHA256 `fc9ff68b0d991693c58801572d1cbcafff22a64945fb6e62c5ac70bbeb01b5d0`。实际读§1–4/Eq1–7/T1–7、Fig1–2完整说明/§6结论；§5只是作者关系描述，不代各引用已核。未看曲线像素、核代码/训练checkpoint/复现或真实服务；HTML无附录保证分支需扩审，不为没采用的采样exactness补全代码或全附件。
 
 ## 必要支持与直接反侧
 

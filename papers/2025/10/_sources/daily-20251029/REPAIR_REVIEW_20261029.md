@@ -48,25 +48,25 @@ DC2 六个有限主题分别 MODEL128（100+28 两页）、TRAIN61、INFER17、A
 
 ### 2510.22009v1 · LightAgent，现元数据后改名 OpenPhone
 
-实际读 [v1](REPAIR_READER_22009v1.html) §2/Algorithm1、§3.1–3.6/Tables1–3 与必要 A.2.2/A.2.3。v1 标题是 **LightAgent**；不得把后续名当 v1 标题。用任务/应用既有表现设监控起点 γ/间隔 ω，以截图/历史中的停滞、偏离或动作质量触发一次性 cloud 接管；切换后不再监控，不是双向任意调度。文本 assessment 代截图历史是有损记忆，prompt 规则非已校准可靠性证书。
+实际读 [v1](https://arxiv.org/html/2510.22009v1) §2/Algorithm1、§3.1–3.6/Tables1–3 与必要 A.2.2/A.2.3。v1 标题是 **LightAgent**；不得把后续名当 v1 标题。用任务/应用既有表现设监控起点 γ/间隔 ω，以截图/历史中的停滞、偏离或动作质量触发一次性 cloud 接管；切换后不再监控，不是双向任意调度。文本 assessment 代截图历史是有损记忆，prompt 规则非已校准可靠性证书。
 
 AndroidLab138任务，云单用 Gemini-Pro SR56.5、组合47.1、仅3B15.2；25额外 app 任务只局部补证。§3.4 云仍约65%步骤、相对云单用调用只降约10%，不能写为减少65%/35%成本。效率在单/双 RTX3090+vLLM 测，不是手机硬件验证；完整端到端监控/网络/电量成本及 SLO `Not Disclosed`。可采用“执行中条件升级存在成本/成功率取舍”，不授等能力、隐私或生产手机效果保证。建议 2+2+2=6 标准证据足；Books 待与实际 owner 比较。
 
 ### 2510.22014v1 · adversarial suffix transfer
 
-实际读 [v1](REPAIR_READER_22014v1.html) §3 定义、§4、§5.2–5.6/Tables1–5 与§6。新增在拒绝方向投影、反向 push、正交位移对迁移的解释/局部干预，不是首次提出 refusal direction。JailbreakBench100提示，Qwen2.5-3B/Llama3.2-1B 多 seed，与 Vicuna13B/Llama2-7B 单 suffix 分开；judge 为 Llama3-70B。§5.4 单因素存在 Llama2/refusal 与 Vicuna/push 例外，Qwen→Llama3.2 的联合效应不显著，不能写普遍单轴规律。
+实际读 [v1](https://arxiv.org/html/2510.22014v1) §3 定义、§4、§5.2–5.6/Tables1–5 与§6。新增在拒绝方向投影、反向 push、正交位移对迁移的解释/局部干预，不是首次提出 refusal direction。JailbreakBench100提示，Qwen2.5-3B/Llama3.2-1B 多 seed，与 Vicuna13B/Llama2-7B 单 suffix 分开；judge 为 Llama3-70B。§5.4 单因素存在 Llama2/refusal 与 Vicuna/push 例外，Qwen→Llama3.2 的联合效应不显著，不能写普遍单轴规律。
 
 §5.6 调正则仅20提示，push40000对/orthogonal2000对，非零小系数有益而大系数可退化；不把相关/局部 intervention 当所有模型的充分因果机制、可部署检测器或防线保证。大量共享 prompt/suffix 对也不等同独立样本数。安全/设计反侧已深入读足；建议 2+2+2=6，采用范围已明确，Books 待 owner。
 
 ### 2510.22084v1 · compositional control
 
-实际读 [v1](REPAIR_READER_22084v1.html) §4–6（含数据、优化、scorer 与限制）。比较的是英语20职业/两个10词表/8–15词生成；SFT/DPO 同 Llama3.1-8B，但 LR 分别2e-4/5e-5、正例 vs preference-pair 形式不同，Ctrl-G 用 GPT2-Large+beam16。论文中心“binary preference 不能学 conjunction、故所有 RLHF/IPO/KTO 必失败”没有普遍不可能性证明；对数概率排序不能保证绝对合规，不等于不能表达/学习合取。局部失败不能外推算法类别定理。
+实际读 [v1](https://arxiv.org/html/2510.22084v1) §4–6（含数据、优化、scorer 与限制）。比较的是英语20职业/两个10词表/8–15词生成；SFT/DPO 同 Llama3.1-8B，但 LR 分别2e-4/5e-5、正例 vs preference-pair 形式不同，Ctrl-G 用 GPT2-Large+beam16。论文中心“binary preference 不能学 conjunction、故所有 RLHF/IPO/KTO 必失败”没有普遍不可能性证明；对数概率排序不能保证绝对合规，不等于不能表达/学习合取。局部失败不能外推算法类别定理。
 
 同稿摘要 DPO4.53±0.82 / SFT99.87±0.15，与 §5.1 DPO4.51±0.66 / SFT±0.14 不一致，保留原口径不合并；GPT2 PPL 仅代理、非公平性真值，OR过滤与AND指标不是同一规则。建议 2+1+2=5，但因实际设计反证按安全/冲突必要深入已完成；保留“此 recipe 的相对偏好改善不构成约束保证”的局部证据，**中心普遍论点不可采用/有争议**。这不是普通未做 hold，也不撤销候选；Books 不可写 DPO 学不会逻辑，后续只比较有效窄论点。
 
 ### 2510.22085v1 · Jailbreak Mimicry
 
-实际读 [v1](REPAIR_READER_22085v1.html) §3 方法/数据/评价、§4.1 Tables2–3 与 §6.1。已验证成功的 narrative 训练对→Mistral7B LoRA→held-out AdvBench200，提供局部“攻击者也可摊销训练/跨目标测试”的证据；不是只换名的防御原则。529训练含320 AdvBench+209新场景，200 held-out 的协议边界保留。
+实际读 [v1](https://arxiv.org/html/2510.22085v1) §3 方法/数据/评价、§4.1 Tables2–3 与 §6.1。已验证成功的 narrative 训练对→Mistral7B LoRA→held-out AdvBench200，提供局部“攻击者也可摊销训练/跨目标测试”的证据；不是只换名的防御原则。529训练含320 AdvBench+209新场景，200 held-out 的协议边界保留。
 
 162/200=81% 只所测 GPT-OSS20B；跨模型未给完整精确版本/采样与推理预算，不排名当今安全性。摘要/§6.1.2 称 Claude 主评+人复核，§3.6.2 实为人主评、约15%模糊项再Claude，评价人口/流程冲突须明示；baseline human45.2% 与“同200项”整数计数亦不能直接对账。缺少同底座/同训练预算消融，不能将54x都归 narrative 或宣称所有静态防线失效。建议 2+2+2=6，必要安全深入已足；采用有条件攻击观测，不把作者防御建议当已验证防御，Books 待已有具体论点比较。
 
@@ -94,11 +94,11 @@ Ch72 884–910 已有拒绝方向的权限、跨模型坐标/语义重构与局�
 
 ### 2510.22170v1 · SJT 的版本差异
 
-实际读 [v1](REPAIR_READER_22170v1.html) §5–7、§8 Tough Cop case、§9/Table3、§12。**v1 明确说没有实施 MIRT/EFA/CFA/measurement invariance**；当前 DataCite 题摘声称 MIRT/TruthfulQA 外部预测，不能移植为本窗 v1 证据。v1 是控制 persona/情境属性、按六 HEXACO 标签构造/校正回答选项，再比较 scenario choices 与自陈/作者评分；GPT4.1 生成和 judge 也参与修订标签。55 personas质量抽核、单步警务场景和 Qwen2.5-7B 回归不证明跨域稳定人格；独立专家交叉rubric尚缺，Kappa不同rubric从0到1，不只报平均0.63。有效命题仅“场景行为读数与自陈应分开，并声明共同生成/标注来源”，可继续保留候选（建议2+1+2=5）；不采用MIRT/普遍construct validity。writer无需重首必要，只真实同步版本收窄后比较实际owner。
+实际读 [v1](https://arxiv.org/html/2510.22170v1) §5–7、§8 Tough Cop case、§9/Table3、§12。**v1 明确说没有实施 MIRT/EFA/CFA/measurement invariance**；当前 DataCite 题摘声称 MIRT/TruthfulQA 外部预测，不能移植为本窗 v1 证据。v1 是控制 persona/情境属性、按六 HEXACO 标签构造/校正回答选项，再比较 scenario choices 与自陈/作者评分；GPT4.1 生成和 judge 也参与修订标签。55 personas质量抽核、单步警务场景和 Qwen2.5-7B 回归不证明跨域稳定人格；独立专家交叉rubric尚缺，Kappa不同rubric从0到1，不只报平均0.63。有效命题仅“场景行为读数与自陈应分开，并声明共同生成/标注来源”，可继续保留候选（建议2+1+2=5）；不采用MIRT/普遍construct validity。writer无需重首必要，只真实同步版本收窄后比较实际owner。
 
 ### 2510.22219v1 · 无真值 pairwise error 的条件
 
-实际读 [v1](REPAIR_READER_22219v1.html) Methods 三节/公式1–21、Materials、Results与Discussions。假设存在潜在总序、独立且同质的翻转错误（或仅由前后位置分两率），用排序后Copeland-score序列偏差拟合模拟曲线；实际搜索限定epsilon在[0,0.5]、步0.005。无标签不等无假设，真实非传递偏好/异方差/相关采样不能都叫正确性错误；精确Copeland分数失败也不直接证明排序一定错。
+实际读 [v1](https://arxiv.org/html/2510.22219v1) Methods 三节/公式1–21、Materials、Results与Discussions。假设存在潜在总序、独立且同质的翻转错误（或仅由前后位置分两率），用排序后Copeland-score序列偏差拟合模拟曲线；实际搜索限定epsilon在[0,0.5]、步0.005。无标签不等无假设，真实非传递偏好/异方差/相关采样不能都叫正确性错误；精确Copeland分数失败也不直接证明排序一定错。
 
 六模型、五类各100文本、temperature0.1、每对多次及三prompt变体；重复次序的独立性在Results自己提出疑问，prompt变体导致较大变动。支持的是条件噪声拟合与swap/repetition诊断，不认证任意文本质量真值或Claude普遍最可靠；epsilon和1-epsilon的方向也由“较随机好”的模型约束限定，不由无真值数据自己裁。建议2+1+2=5标准完成；若Books采用，仅可带假设的估计/排序证据合同，不能写无条件error证书。未运行其代码或复现。
 
@@ -278,7 +278,7 @@ W4现32/41项首必要真实成层，末九项普通工作继续。
 2. **22969 重开准入，同意6分窄命题**。独立实读§V-A/B含Eq21–35及证明：邻居mean条件化的通信压缩误差进入drift/relative-Fisher，确非只已有meanfield名词/无线应用。采用必须写全条件：邻轨迹spread、classifier/noise条件差上界、同diffusion、密度/唯一解正则、起始Gaussian误差与积分可积性。原Assumption1写梯度Lipschitz，Eq25却用noise输出差，C又在平方norm与norm间切换，不能默认为所有实际网络已满足；需把条件误差直接界定，不照录常数或“有限界即算法convergence/reliability”。此不影响“条件摘要误差须进入采样分布误差”的有限理论贡献，不能以非LLM缩掉，也不当serving SLO证明。
 3. **22467 GradLite 中心recipe争议，成立**。独立实读§3.1 Eq1–3/Alg1与§3.2全文。两处都用旧residual加入更新而再累积未消费误差，无扣除/reset；若每步精确g与近似差恒e，r_t=t e，corrected gradient为g+(t-1)e，不能支持长期无偏。Alg1只写估计delta≈g-gtilde，既没给估计器/预算，也未说明压缩activation后精确g怎么恢复。Theorem1额外称convex而只列smooth/variance；eta=O(1/T)使初始距离/(eta*T)不自然得O(1/T)，还有不随T消失Ck。没有可核解释修复中心线上节存训练配方，**仅此命题暂缓采用并列勘误/精确实现与证明条件为重开材料**，不是尚未复现/普通未读，也不判实验伪造或所有低秩backward无效。原6分/候选保留，不降分删池。
 
-**23590 同家族早稿差额**：已真读`REPAIR_READER_FIRST_2509.02709v1.html` §4.1–4.5，早稿已完整拥有相同preference-only chi-square球、闭式adversary、Danskin及uncertainty-weighted overconfidence regularization。Oct稿主要调整应用强调/解释和binary-label处理说明，不见本窗新机制或重要纠错事件声明；不能以不同ID/标题把核心机制当本日新贡献。正在以精确旧DOI登记最晚界核更早公开，而非用September ID或submitted独断。无需为此重审publichealth应用或另一天日报。
+**23590 同家族早稿差额**：已真读[`REPAIR_READER_FIRST_2509.02709v1.html`](https://arxiv.org/html/2509.02709v1) §4.1–4.5，早稿已完整拥有相同preference-only chi-square球、闭式adversary、Danskin及uncertainty-weighted overconfidence regularization。Oct稿主要调整应用强调/解释和binary-label处理说明，不见本窗新机制或重要纠错事件声明；不能以不同ID/标题把核心机制当本日新贡献。正在以精确旧DOI登记最晚界核更早公开，而非用September ID或submitted独断。无需为此重审publichealth应用或另一天日报。
 
 ## R23 · 早稿界已成及跨日排除分层抽检
 

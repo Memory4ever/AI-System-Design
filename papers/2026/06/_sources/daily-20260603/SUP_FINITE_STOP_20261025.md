@@ -13,7 +13,7 @@
 
 ## 唯一发现尾差额：旧具名00567（已闭）
 
-旧MODEL记录明确列了00567 diffusion activation但未交接。此次消费这一个已具名线索，不是新扫pool。已读[exact-v1完整题摘](https://arxiv.org/abs/2606.00567v1)及[精确v1正文原件](SUP_CLOSE_2606.00567v1_20261025.html)§2–6/T1–4必要；R191准入/联合日期5分通过，R192必要/actual Ch49和唯一收窄通过，writer真实SAVE及完整自读后R193唯一actualPOST通过，已计正式候选/I。标题为Regular-Activation Concentration: Characterizing Column-Level Output Sparsity Across Diffusion Model Architectures，未倒填v2去Regular标题。
+旧MODEL记录明确列了00567 diffusion activation但未交接。此次消费这一个已具名线索，不是新扫pool。已读[exact-v1完整题摘](https://arxiv.org/abs/2606.00567v1)及[精确v1正文原件](https://arxiv.org/html/2606.00567v1)§2–6/T1–4必要；R191准入/联合日期5分通过，R192必要/actual Ch49和唯一收窄通过，writer真实SAVE及完整自读后R193唯一actualPOST通过，已计正式候选/I。标题为Regular-Activation Concentration: Characterizing Column-Level Output Sparsity Across Diffusion Model Architectures，未倒填v2去Regular标题。
 
 准入理由：逐元素近零比例预测不了column粒度systolic跳算→七diffusion workload的column concentration/layout差异、受限memory-stall模拟与threshold-quality cliff→改变按逐元素sparsity选择稀疏布局/阈值的判断，不仅借“稀疏不等快”成熟原则。实际只采用跨M token OR粒度、denoise hotset身份与τ/r两校准量的布局资格，已隔离Jaccard恰1却集合增长、复用旧输出/质量置零的operator不齐及未匹配架构因果，不采联合quality-cycle点/固定安全阈值。完整必要与具体差额见[本项包](SUP_CLOSE_00567_SOURCE_OWNER_20261025.md)。
 

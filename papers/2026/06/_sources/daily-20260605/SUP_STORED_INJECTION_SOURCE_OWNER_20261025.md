@@ -1,6 +1,6 @@
 # 04425：精确v1必要Source / actual owner / 最小两段PRE
 
-作者supp_20260605_author，2026-10-25。同一Daily2026-06-05补Jun04自然日；准入/联合日证采用本日R33–34有效层，不第三AB/date。采用[What If Prompt Injection Never Left? Exploring Cross-Session Stored Prompt Injection in Agentic Systems, exact-v1](https://arxiv.org/html/2606.04425v1)，官方HTML原件`SUP_2606.04425v1_20261025.html`167896bytes。本v1不是后版Rethinking标题/Methods；身份/notice沿R33–34有效层，不引后版命题。原件实际读§3.1–3.2/4.1–4.4、§5.1–5.7/Eq2–5/T1–4及Limitations；正文支持/直接反侧足够停止，不扩代码、攻击payload、其他附件或运行攻击。
+作者supp_20260605_author，2026-10-25。同一Daily2026-06-05补Jun04自然日；准入/联合日证采用本日R33–34有效层，不第三AB/date。采用[What If Prompt Injection Never Left? Exploring Cross-Session Stored Prompt Injection in Agentic Systems, exact-v1](https://arxiv.org/html/2606.04425v1)，官方HTML原件[`SUP_2606.04425v1_20261025.html`](https://arxiv.org/html/2606.04425v1)167896bytes。本v1不是后版Rethinking标题/Methods；身份/notice沿R33–34有效层，不引后版命题。原件实际读§3.1–3.2/4.1–4.4、§5.1–5.7/Eq2–5/T1–4及Limitations；正文支持/直接反侧足够停止，不扩代码、攻击payload、其他附件或运行攻击。
 
 ## 评分与必要证据
 

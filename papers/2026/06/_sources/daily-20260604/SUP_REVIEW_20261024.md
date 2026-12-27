@@ -42,7 +42,7 @@
 
 ## R3 Handoff Debt 必要Source / actual owner / PRE
 
-独立读取`SUP_CORE_2606.02875v1_20261024.html` §2–6、Limitations、Appendix A表4/5/6/8/9、B runtime与note-generation、C.2 failure modes。核对作者`SUP_HANDOFF_SOURCE_OWNER_20261024.md`的2+2+2=6，针对评价gap深入合理：新增的是fixed checkpoint×view×successor的可诊断比较，不把既有“留trace”原则计高分。
+独立读取[`SUP_CORE_2606.02875v1_20261024.html`](https://arxiv.org/html/2606.02875v1) §2–6、Limitations、Appendix A表4/5/6/8/9、B runtime与note-generation、C.2 failure modes。核对作者`SUP_HANDOFF_SOURCE_OWNER_20261024.md`的2+2+2=6，针对评价gap深入合理：新增的是fixed checkpoint×view×successor的可诊断比较，不把既有“留trace”原则计高分。
 
 必要Source通过：75源任务派生181中断点不是181独立源任务；主实验单次配对，40点×3attempt敏感性未替代全部重复；Qwen/Gemma notes solved gain不显著，Gemma needs-completion可为负；structured无普遍最优。agent events不是wallclock，成本只计successor，B明确note生成excluded，不授端到端净费用/延迟收益。T3按matched run-level相对减量bootstrap，与T2中位数变化不是同一估计量，不混数值。当前结论限该OpenHands-style runtime/本地三model条件，未核代码或复现实验。
 

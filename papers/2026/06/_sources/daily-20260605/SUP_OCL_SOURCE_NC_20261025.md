@@ -2,7 +2,7 @@
 
 当前行政采用：reader R71–72已实际完整读回，首次必要/6分/actual Ch81四组具体已有覆盖通过，正式NC生效。以下“提案/待首次独核”为提交前过程原记录，不是当前待办；无Book/本人注/另建PRE-POST，不增I。README已采用既成NC并复跑V3通过，累计仍新增I15＋旧Kimi1合16；下一04104首次必要层，余四与有限title stop/DAY普通。
 
-作者supp_20260605_author；仅Daily2026-06-05补Jun04。`SF-2026-ARXIV-2606-04306`，[Organizational Control Layer: Governance Infrastructure at the Execution Boundary of LLM Agent Systems exact-v1](https://arxiv.org/html/2606.04306v1)。R33–36完整题摘/准入/精确v1联合日证复用；R33后版限制有效，不能使用发现摘要的structured-recovery消融等后版命题覆盖v1。官方HTML GET200/200301bytes，`SUP_2606.04306v1_20261025.html`；SHA256 `e1c32c2f9cfb2862bbe4105dd4f2deb775875a983747e87b111a1f93cf52089e`。
+作者supp_20260605_author；仅Daily2026-06-05补Jun04。`SF-2026-ARXIV-2606-04306`，[Organizational Control Layer: Governance Infrastructure at the Execution Boundary of LLM Agent Systems exact-v1](https://arxiv.org/html/2606.04306v1)。R33–36完整题摘/准入/精确v1联合日证复用；R33后版限制有效，不能使用发现摘要的structured-recovery消融等后版命题覆盖v1。官方HTML GET200/200301bytes，[`SUP_2606.04306v1_20261025.html`](https://arxiv.org/html/2606.04306v1)；SHA256 `e1c32c2f9cfb2862bbe4105dd4f2deb775875a983747e87b111a1f93cf52089e`。
 
 本次实际读v1 §3.1–3.2、§4.1–4.3、§5.1–5.2/T1–2、§6、B persona生成与C/T4–5必要支持/直接反侧；A样本对话只确认定性来源，不据其证明真实运行效果。不打开完整仓库/全部历史/其他Methods、不复现；所采有限定义与作者模拟结果不依赖可选实现，支持与反侧足即停。
 

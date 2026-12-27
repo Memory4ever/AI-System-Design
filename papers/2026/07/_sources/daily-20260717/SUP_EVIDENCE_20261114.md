@@ -554,7 +554,7 @@ SIFT/Deep ID与textimage/LAION crossdistribution、1/10/100M、querytrain5/20/50
 
 ## 13731 — 目标v1当前PDF/HTML关系及标准必要本人结论（待独核）
 
-`https://arxiv.org/pdf/2607.13731v1` 本次直接200下载，原件`SUP_RAW_PDF_13731v1_20261114.pdf`，29页，SHA256 `f36ef1e0018bca39989690b0c5954c92d5ada271656719b222e38f6de494b8e1`；首页title/完整AB与此前目标v1 ABS相合，页脚2607.13731v1/15Jul2026。实际只读首页、p5–11核心§4.2–4.4/§5/§6及E配置入口，不全附录/证明。此前把closed-gate/postnorm/injectivity文字称“后来污染”只是按摘要差异撤采用，并无历史正文差分证据：当前精确v1 PDF p8已明说injectivity condition does not hold，p11也已写归一化丢norm与pre-norm建议，和当前HTML相合。纠正该认识，不继续断言这些句后来才加入；精确URL/watermark/旧AB与R20公告组合支持当前可核身份，不冒称全球历史逐字重建。
+`https://arxiv.org/pdf/2607.13731v1` 本次直接200下载，原件[`SUP_RAW_PDF_13731v1_20261114.pdf`](https://arxiv.org/pdf/2607.13731v1)，29页，SHA256 `f36ef1e0018bca39989690b0c5954c92d5ada271656719b222e38f6de494b8e1`；首页title/完整AB与此前目标v1 ABS相合，页脚2607.13731v1/15Jul2026。实际只读首页、p5–11核心§4.2–4.4/§5/§6及E配置入口，不全附录/证明。此前把closed-gate/postnorm/injectivity文字称“后来污染”只是按摘要差异撤采用，并无历史正文差分证据：当前精确v1 PDF p8已明说injectivity condition does not hold，p11也已写归一化丢norm与pre-norm建议，和当前HTML相合。纠正该认识，不继续断言这些句后来才加入；精确URL/watermark/旧AB与R20公告组合支持当前可核身份，不冒称全球历史逐字重建。
 
 机制：静态Dual goal向量读state/goal独立投影pseudo-tokens，以归一化difference bias加cross-attention；16/8/4三尺度及小sigmoid gate残差，后接postnorm/FFN再fusion。Untied投影本身不证明token语义对齐，difference相对max只给局部差别、非真实物体未完成量。小gate不令postnorm成为identity；Th4.3需要的normalization injectivity实际不满足，Th4.5均匀B前提亦不能由小gate直接推出。仅不采用这些保证，不审全D或以证明问题掩盖经验结果。
 

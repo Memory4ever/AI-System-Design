@@ -25,9 +25,9 @@
 
 | 来源 | 实际读到的原件/范围与停止 | 独立判断 |
 | --- | --- | --- |
-| SRC-OPENAI | `OPENAI_RSS.xml` 实际结构解析1247 item，按UTC `[2025-09-06T01:00:00Z,2025-09-07T01:00:00Z)` 选择为空；邻近原 pubDate 为09/05 10:00 GMT与09/08 14:00 GMT。另核本日 Research/主题查询。 | 只授现存RSS有限窗；不把1247条当已读正文或当天新发布。 |
-| SRC-ANTHROPIC | `ANTHROPIC_ENTRY.html` 的 self.__next_f.push JSON字符串独立解码；RSC props 中 posts 数组171，原 publishedOn 本窗选择为空，与 `ANTHROPIC_WINDOW_PARSED.json` 相符。 | 当前保留目录有限筛窗，非171篇全文；不授被删除历史项覆盖。 |
-| SRC-GOOGLE-AI | `d7route.json` 月份第1页12卡09/30→09/11；`GOOGLE_MONTH_PAGE2.html` 实际卡片09/09及2/2末页。`d7open0.json` DeepMind当前2026切片与日期查询。 | Blog现存13卡已到末页；09/09不是跨下界；DeepMind历史缺口须明确隔离。 |
+| SRC-OPENAI | [`OPENAI_RSS.xml`](../daily-20250906/OPENAI_RSS.xml) 实际结构解析1247 item，按UTC `[2025-09-06T01:00:00Z,2025-09-07T01:00:00Z)` 选择为空；邻近原 pubDate 为09/05 10:00 GMT与09/08 14:00 GMT。另核本日 Research/主题查询。 | 只授现存RSS有限窗；不把1247条当已读正文或当天新发布。 |
+| SRC-ANTHROPIC | [`ANTHROPIC_ENTRY.html`](../../../07/_sources/daily-20250701/anthropic.raw) 的 self.__next_f.push JSON字符串独立解码；RSC props 中 posts 数组171，原 publishedOn 本窗选择为空，与 `ANTHROPIC_WINDOW_PARSED.json` 相符。 | 当前保留目录有限筛窗，非171篇全文；不授被删除历史项覆盖。 |
+| SRC-GOOGLE-AI | `d7route.json` 月份第1页12卡09/30→09/11；[`GOOGLE_MONTH_PAGE2.html`](../daily-20250906/GOOGLE_MONTH_PAGE2.html) 实际卡片09/09及2/2末页。`d7open0.json` DeepMind当前2026切片与日期查询。 | Blog现存13卡已到末页；09/09不是跨下界；DeepMind历史缺口须明确隔离。 |
 | SRC-META-AI | `d7open0.json` 原Research无可用历史内容，原域09/06主题查询空返回集合止。 | 受阻，不是0研究，不授当前首页历史覆盖。 |
 | SRC-QWEN | 旧Hugo页面明确指向新站；本复核实际GET官方 `page_config?code=research.research-list`，200/57428bytes/60项；随后读取作者本日 `QWEN_CONFIG.json`、`QWEN_REQUEST.json`。 | 可执行入口已实际补，不再终态hold；60个原date选择本窗为空，仅授当前有限目录。 |
 | SRC-DEEPSEEK | `DEEPSEEK_UPDATES.html` 原Date/title及相邻更新段09/29→09/22→08/21；`ORDINARY_RECOVERY_REQUESTS.json` 对正确 api-docs /updates/ 200/48079bytes。 | 有限更新页已检查；错误www路由失败保留，不再用于阻断正确入口。 |
@@ -38,7 +38,7 @@
 | SRC-BAIDU-ERNIE | `d7extra.json` 原第2/2页09/12→08/14→06/30及末页导航。 | 已检查该Blog可见有限范围，不扩全年研究。 |
 | SRC-XIAOMI-MIMO | `d7open8.json` Paper8的标题/date；新 `MIMO_6159.js` / `MIMO_8557.js` 读到Blog15的完整title/desc、initialVisibleCount8、余7状态展开，无额外分页请求。 | 普通More已恢复。Paper09/19→06/04以下夹窗；Blog数组没有date，历史覆盖仍有限，不能由Paper代证。 |
 | SRC-MINIMAX | `d7extra.json` 中文L67的13卡完整身份/date，包括2025-10-27、2025-01-15；`MINIMAX_AGENT_TECHBLOG.html` 与官方 `MINIMAX_AGENT_INDEX.txt` 当前仅2026-05-13技术条目。 | 中文/Agent有限检查有依据；英文实际响应未见，需收窄报告口径；不展开无关2026正文。 |
-| SRC-ARXIV | `ARXIV_AVAILABILITY.html` 原公告政策；`d7themes.json` 3主题查询的4独立身份，`d7abs.json` 4 exact-v1完整题摘/事件页；具名日期补检 `d7identity.json` / `d7date.json`。 | 没有常规公告时点只是辅助边界，不能代证4项首公开；必要日期受阻并终态隔离。未扫全分类、未宣称历史全召回。 |
+| SRC-ARXIV | [`ARXIV_AVAILABILITY.html`](../../../../2026/03/_sources/daily-20260314/SUP_AVAILABILITY.raw) 原公告政策；`d7themes.json` 3主题查询的4独立身份，`d7abs.json` 4 exact-v1完整题摘/事件页；具名日期补检 `d7identity.json` / `d7date.json`。 | 没有常规公告时点只是辅助边界，不能代证4项首公开；必要日期受阻并终态隔离。未扫全分类、未宣称历史全召回。 |
 
 Qwen本复核执行时间2026-10-06T05:50:45.842465+00:00，使用完整UTC本窗逐原date筛选。原邻近值：`2025-08-18T17:30:00.000Z / qwen-image-edit / draft:false`；`2025-09-08T06:38:04.000Z / qwen3-asr-flash / draft:true`。后者是当前配置日期，不授正式公开事件。作者独立请求05:56:02.789127Z再次200/60项，原件已留本日；本复核没有另写capture文件。原date范围选择而非60篇正文队列。
 

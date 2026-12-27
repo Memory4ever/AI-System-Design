@@ -4,7 +4,7 @@
 
 ## 原件与范围
 
-[exact-v1](https://arxiv.org/html/2509.11514v1)，[raw](./REVIEW_SOURCE_11514V1_20261023.raw)、[headers](./REVIEW_SOURCE_11514V1_20261023.headers)、[request](./REVIEW_SOURCE_11514V1_20261023.request.json)。HTTP200/exit0/332829B/6.621964s，SHA d0ad7ebe5d68f9948beb35894a2af03fe923cb54d63a819ec3775c53e732ba27。实际完整S4–8/Limitations、A corpus、B模型/输入playbook、C全部正文/T4–10全部行、D全部主/跟进prompt（含F10–13内嵌文本）已读。F3/4/7–9只正文/caption，不冒曲线像素/逐图对象、代码、原80对话/800标注或模型复现。145有效AB/current/公告联合日门不第三；未GET currentMethods/项目repo。
+[exact-v1](https://arxiv.org/html/2509.11514v1)，[raw](https://arxiv.org/html/2509.11514v1)、[headers](./REVIEW_SOURCE_11514V1_20261023.headers)、[request](./REVIEW_SOURCE_11514V1_20261023.request.json)。HTTP200/exit0/332829B/6.621964s，SHA d0ad7ebe5d68f9948beb35894a2af03fe923cb54d63a819ec3775c53e732ba27。实际完整S4–8/Limitations、A corpus、B模型/输入playbook、C全部正文/T4–10全部行、D全部主/跟进prompt（含F10–13内嵌文本）已读。F3/4/7–9只正文/caption，不冒曲线像素/逐图对象、代码、原80对话/800标注或模型复现。145有效AB/current/公告联合日门不第三；未GET currentMethods/项目repo。
 
 ## 拟原始评分与安全采用范围
 

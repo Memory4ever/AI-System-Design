@@ -64,11 +64,11 @@
 
 ## 两项必要core
 
-**DDAM：** 实际读保存v1的§I、§II/TableI/Assumptions1～3，另读§III～IV-A开头，止Eq15；不读后续regret证明、实验或代码。TableI明确列Linear/Gated Attention、DeltaNet及softmax-feature形式，memory X的key/value回忆损失与interest matrix W、物理graph G分开。闭凸域、凸cost、有界域和梯度是条件，§IV-A查询参数沿树往返并使用陈旧gradient，构成内容记忆与通信延迟的直接机制联系。通过作者窄范围判断；不把fixed-feature memory优化外推为学习Q/K/V、非凸LLM训练或任意Agent memory理论。正文有界域条件也不能由“所有矩阵”一句自动视为现实成立，证明未核不得认证regret。[原件](history-discovery-20261007/core-ddam-v1.raw)
+**DDAM：** 实际读保存v1的§I、§II/TableI/Assumptions1～3，另读§III～IV-A开头，止Eq15；不读后续regret证明、实验或代码。TableI明确列Linear/Gated Attention、DeltaNet及softmax-feature形式，memory X的key/value回忆损失与interest matrix W、物理graph G分开。闭凸域、凸cost、有界域和梯度是条件，§IV-A查询参数沿树往返并使用陈旧gradient，构成内容记忆与通信延迟的直接机制联系。通过作者窄范围判断；不把fixed-feature memory优化外推为学习Q/K/V、非凸LLM训练或任意Agent memory理论。正文有界域条件也不能由“所有矩阵”一句自动视为现实成立，证明未核不得认证regret。[原件](https://arxiv.org/html/2511.23347v1)
 
 **SafeHumanoid：** 实际读保存v1 §3～7、Table1以及相邻引言/定位，止§7；结论段仅作定位，不核标准正文、代码、复现或全图像。独立确认Molmo-7B 4bit→384维embedding/FAISS精确近邻→16行人工验证表→29值payload，低频camera1～2Hz与本地50Hz控制分层。§3.2失联、§3.4低置信/近似同分fallback是所述机制，不是已证覆盖所有错误场景。
 
-关键反侧：§4.4是nominal-load筛选/对照guidance的作者陈述；§5.4 success主要定义为按语义调阻抗/速度，Table1是定性结果，不是完整接触力、距离、危险状态或deadline分布。§6～7承认offboard RTX4090/Wi-Fi最高1.4s、不适合动态HRI、手工数据库与preset目标pose。**50Hz执行最近valid payload并不证明语义新鲜度，也不自动授模型误识别时的安全否决。** 最后一判断为本复核工程推断，未声称已观察事故或所有实机实验无效。通过作者“不授standard-compliant/物理安全保证”的隔离。[原件](history-discovery-20261007/core-safehumanoid-v1.raw)
+关键反侧：§4.4是nominal-load筛选/对照guidance的作者陈述；§5.4 success主要定义为按语义调阻抗/速度，Table1是定性结果，不是完整接触力、距离、危险状态或deadline分布。§6～7承认offboard RTX4090/Wi-Fi最高1.4s、不适合动态HRI、手工数据库与preset目标pose。**50Hz执行最近valid payload并不证明语义新鲜度，也不自动授模型误识别时的安全否决。** 最后一判断为本复核工程推断，未声称已观察事故或所有实机实验无效。通过作者“不授standard-compliant/物理安全保证”的隔离。[原件](https://arxiv.org/html/2511.23300v1)
 
 唯一owner路由可继续保留DDAM→`MODEL-SELF-ATTENTION`、SafeHumanoid→`MULTIMODAL-EMBODIED-VLA`，与ROADMAP一致。仅定点对读Ch14开头content-dependent routing与Ch26开头proposal/controller/独立safety envelope，不对读整章或给新20项签已有覆盖。当前未确认可落地长效Books差额，不写书、不请求重复owner。新三项后续若确有日期与长效差额，先给root必要证据及唯一owner提案，不以这里的发现自动获写入权限。
 

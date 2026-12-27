@@ -2,7 +2,7 @@
 
 mar14_supplement；仅03-14补Mar13 BJT。root已校准完整题摘、七日期日级arXiv事件有效独核复用；[exact-v1 ABS](./SUP_ABS_11409.txt)四作者Kratika Bhagtani / Mrinal Anand / Yu Chen Xu / Amit Kumar Singh Yadav、Comments Submitted for review to Interspeech2026只投稿非具名早公开正文。当前未见具名撤回/纠错信号，不为此遍历会议库。
 
-实际读取[exact-v1 HTML原件](./SUP_NECESSARY_11409.raw)/[投影](./SUP_NECESSARY_11409.txt)，必要§3–4/B22–32、60/82、85–88；完整Tables1–3/B22–27/33–59/61–81；§5/Table4–5及直接结论B89–118。首次大输出截断的B1–59已拆两小段恢复，B60–118完整可见复用；不读全部参考/附录示例/代码或figure像素，未复现。
+实际读取[exact-v1 HTML原件](https://arxiv.org/html/2603.11409v1)/[投影](./SUP_NECESSARY_11409.txt)，必要§3–4/B22–32、60/82、85–88；完整Tables1–3/B22–27/33–59/61–81；§5/Table4–5及直接结论B89–118。首次大输出截断的B1–59已拆两小段恢复，B60–118完整可见复用；不读全部参考/附录示例/代码或figure像素，未复现。
 
 准入保持：把pause直接作可发声机会→逐participant binary Speak/Silent并区分address/context/no-reference/third-person-reference→核多方voice assistant何时参与，而不是只生成何种回复。**拟1+1+2=4最低关闭/仅报告Books0**。1只计next-speaker数据重述为target binary和四category平衡/SFT局部训练配置；Reach1限定参与决策，Durability2是局部采用界限，不借“silence是可靠性重要”成熟原则、120k/23pp或章节映射抬DD。P不撤回为EX/NC，不因任务小或费时停。
 

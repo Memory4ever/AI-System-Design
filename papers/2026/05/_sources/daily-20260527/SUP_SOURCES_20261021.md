@@ -296,7 +296,7 @@ A19后续：root授原PRE唯一窄位，作者已真实保存Ch24第679行单段
 
 Qwen由官方前端home请求与bloghook实读定位真实 `GET https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US`，成功原件 `sup_qwen_articles.json` 共40 articles、响应无分页字段；实际读全部title/date，May29 Qwen-VLA→May20 Qwen3.7跨窗，无May26列表项。不是SPA空响应证明零公开。另May26AlibabaCloud regional发布核心实读：Qwen3.7Max Singapore可用性、Skills/MCP门户与云产品接入、sandbox/memory高层宣传，未披露足以改变当前模型/训练/Agent机制的新增条件，范围与具体贡献排除，不借排行榜或产品名准入。
 
-MiMo homepage Paper8卡有日期跨June29→March；Blog15卡多数无日期。进一步实读当前webpack route frontmatter原件 `sup_mimo_route_bundle.js`，具名May30推理全链、June8TileRT、June10Code与Dec18/19安全/HSS及Sep27toolrepetition有日期，未见May26。其余V2.5/Pro/ASR/TTS与V2Flash/Omni/Pro/TTS route未给日期，不能把“目录没May26”称历史全Coverage；只处理一次可用正式入口恢复，不无限猜测日期，必要历史版本日期缺口保留精确重开。
+MiMo homepage Paper8卡有日期跨June29→March；Blog15卡多数无日期。进一步实读当前webpack route frontmatter原件 [`sup_mimo_route_bundle.js`](../../../../2025/11/_sources/daily-20251112/mimo4752.js)，具名May30推理全链、June8TileRT、June10Code与Dec18/19安全/HSS及Sep27toolrepetition有日期，未见May26。其余V2.5/Pro/ASR/TTS与V2Flash/Omni/Pro/TTS route未给日期，不能把“目录没May26”称历史全Coverage；只处理一次可用正式入口恢复，不无限猜测日期，必要历史版本日期缺口保留精确重开。
 
 Seed两具名正式详情页已恢复 `https://seed.bytedance.com/en/public_papers/more-expressive-feedforward-layers-part-i-token-adaptive-mixing-of-activations` 与 `https://seed.bytedance.com/en/public_papers/negligible-in-size-significant-in-effect-on-scale-vectors-in-large-language-models`，原件 `sup_seed_moa_article.html` / `sup_seed_scale_article.html`。实际完整可见May26/题摘/作者，页面只有ABSTRACT和DownloadPDF，后者指向26647/26895后稿。root R28已实际独核两页和exact-v1历史，支持May26正文/采用命题资格隔离：不列正式当窗候选、不评分/不入Books，不声称当时一定未公开或机构零研究。重开只需May26可核正文或当期正式披露＋可核当时内容，不能由目录日期/July更新倒填全文。
 
@@ -336,7 +336,7 @@ root R29四NC、R30 Unveil/SparseWorld具体NC及DRInQ/PoseRefer/Hopfield有限O
 
 本轮已处理45唯一family（41 arXiv＋2机构release＋2 Anthropic重要修订家族），具体处置9真实整合/26已有覆盖/7仅报告/3中心争议。两Anthropic是家族内重要修订而非重新首发，不重复评分；RSP原家族有效记录定点见 `papers/2026/02/25/README.md` 的Feb24 RSP v3，仅核同家族身份不重读旧Source。FebRisk也只记录May26纠错event，不把R3拟7重新算作全家族分数。现有45候选的必要Source/Books分层已闭合，尚未代替来源及六节/DAY/FINAL。
 
-ProofAgent24134已定点实读exact-v1 §3.3–3.5/§4.1–4.5/§5.2–5.4，原件 `sup_2605.24134v1.html`。拟关闭贡献：planner→conductor→persona juror→spread阈值revote/median/逐turn evidence是既有流程组合，confidence=1−spread/10未校准；大小harness同时改变adversarial压力与评分人口，接近分数不隔离judge可靠性或新增特定失效边界，不能借auditable/certification术语准入。不是因正文费时或Books覆盖排除，题摘原不清事实已读必要域，root代表排除校准待；无关日期不再追索。
+ProofAgent24134已定点实读exact-v1 §3.3–3.5/§4.1–4.5/§5.2–5.4，原件 [`sup_2605.24134v1.html`](https://arxiv.org/html/2605.24134v1)。拟关闭贡献：planner→conductor→persona juror→spread阈值revote/median/逐turn evidence是既有流程组合，confidence=1−spread/10未校准；大小harness同时改变adversarial压力与评分人口，接近分数不隔离judge可靠性或新增特定失效边界，不能借auditable/certification术语准入。不是因正文费时或Books覆盖排除，题摘原不清事实已读必要域，root代表排除校准待；无关日期不再追索。
 
 Moonshot官方GitHub release `sup_kimi_releases_p1.json`网络截断，不能称完整100返回；实际JSON decoder恢复前63个完整object（Sep22～Jan15），其中May29 1.46→May27 1.45→May14 1.44已跨May26。1.45 created May26 11:50:53Z、published May27 03:39:38Z，不能把tag/commit创建日当release；精确原件另存 `sup_kimi_1450.json`。Org42repo和KimiCode whatsnew亦为有界入口，不扩普通PR/commit。
 

@@ -104,6 +104,8 @@ GQA/MQA 通过降低 `H_kv` 减少 cache，并不要求 query head count 同比�
 
 现在用同一规格给 A、B、C 记账。假设不开启共享与压缩，只数已经写入的有效 KV。A、B 进入第一个 Decode 步时，缓存的是两个 prompt，共 `5 + 8 = 13` 个位置，即 `13 × 128 KiB = 1664 KiB`。C 还在等，虽然已经有 12 个输入 token，却没有任何位置被写进 GPU KV。随后 A、B 各前进一步，短暂达到 `6 + 9 = 15` 个位置、`1920 KiB`；A 采样出 `a2` 后结束并退出，只剩 B 的 `9 × 128 KiB = 1152 KiB` 有效 KV。这个差额说明哪份历史不再活跃，[不等于底层刚好收回 768 KiB](./47-pagedattention.md#block-数量与内部碎片)：私有页有未写满的尾部，若允许共享，也有仍被 B 引用的页。
 
+再从 Prefill 结束时回放 B。它还要把 `b1…b5` 送入模型，最后采出的 `b6` 不再回送。若每轮完整重算，Prefill 之后每层还要处理 `9+10+11+12+13=55` 行投影和 MLP；有缓存只处理 5 行。可是这 5 个新 Query 仍依次看见 9 到 13 行 K/V。只数旧行，五轮合计读 `8+9+10+11+12=50` 行，新增 5 行，按上面的规格分别对应 6400 KiB 和 640 KiB。前者是每个旧位置每轮只取一次的逻辑载荷，后者是追加量；既不能把两者相加当最后驻留，也不能把 55 比 5 当成实测加速比。
+
 ## 从连续 Tensor 到 Block 管理
 
 若请求上限小、长度相近，可以先为每个请求预留一段最大尺寸的连续 KV buffer：历史从固定起点读取，新位置写入下一个 slot，无须每步移动已保存的数据。代价在变长服务里才明显：A 实际只有少数有效行，未写入的余量却不能给 B；请求陆续退出后，可用字节也未必能拼成下一条请求需要的连续区间。
@@ -169,6 +171,10 @@ model weights + runtime workspace + target KV budget
 淘汰固定数量的 token 并不能保证释放相同字节：不同层、page、精度和共享结构会让 nominal budget 与物理驻留脱节。selector 若能看到未来信息或额外标签，也会把 benchmark 变成不可部署的 oracle。KV eviction 应以真实 bytes、allocator 行为、selector 可见状态和质量损失共同验收，并报告预算没有兑现时的回退策略。
 <!-- source-family: arxiv:2608.25230v1; semantic-body-binding: kv-token-budget-vs-released-bytes -->
 
+假设 B 在最初 8 个位置写满了两张私有页，每页 4 行。现在只保留原位置 `0,2,4,6`。有效载荷从 1024 KiB 降到 512 KiB，但两页各有两项活着，一页也还不出去。若按整页读回再遮掉无效项，旧数据仍搬两页；若内核能按行取值，逻辑读量才减半，实际传输还受访存粒度限制。下一项仍在原位置 8，照常要写 128 KiB；按连续逻辑页号查表的实现不能自行把位置 8 填进位置 1 的洞。
+
+若把后页两行搬进前页空槽，至少要为这两行另付 256 KiB 的读和 256 KiB 的写。读者切到能还原原位置的新映射、旧页最后一次引用和在途访问都结束后，才可能归还一页。若原来只剩一次读取，这次搬家可能连搬运量都省不下；若不归还这一页就无法接纳 C，回收本身又有价值。这里假定已经接受丢四行的质量风险；只想少读一次时，不必把未读行永久删掉。
+
 同一容量目标还可联合搜索权重位宽、K/V 位宽和 Prefill chunk 大小或是否分块，而不是把各项单独节省比例直接相乘；分块只改变填充的计算与临时峰值，不等于淘汰 token 或缩短逻辑历史。每个候选都要绑定同一模型、上下文与任务，先区分三种对象：QDQ 测到的近似数值质量、按形状与位宽估算的容量，以及实际 reader/allocator 真正持有和读取的字节。只有后者包含 scale/zero、packing、残组、工作区和峰值共存；QDQ 把误差注入浮点 tensor，不自动产生低位驻留。有限候选集中的质量—容量前沿，也不包含未测的 latency、所有任务或任意上下文。<!-- source-family:SF-2025-ARXIV-2512-01953 -->
 
 [受限联合配置研究](https://arxiv.org/html/2512.01953v1#S4)支持这条比较接口，而不把其估算 memory 降幅当实测 peak。长任务 F1 接近原模型仍可伴随短任务明显下降；128k 的容量分析不证明 128k 质量，选参任务也不替独立回归。全部校准/统计、候选搜索、重复 cache 写入、量化 metadata 与真实 attention/驻留测量均计费；共同平移 key 的实数恒等式也不能认证 chunk 增量及量化状态全等。任务、实际 reader 或峰值预算不合时，保较宽 K/V、已验 chunk 配置、原模型或 offload，不由较低模拟误差或条件 Pareto 标签批准无损、真实压缩率和并发 SLO。
@@ -188,7 +194,9 @@ model weights + runtime workspace + target KV budget
 
 ### Token Replay Identity 必须包含 KV Construction Path
 
-相同 token prefix 只有在 stage、precision、kernel 与 cache construction 一致时才构成同一 replay state。Fixed-prefix precision control 可以隔离 token 不变时的数值差异；双向 all-layer cache transplant 若让 outcome 随 cache 交换，只证明该边界上的 KV 是充分 carrier，不证明 K/V、特定 layer 或 kernel 是唯一根因。跨阶段复用必须因此保存 construction provenance，并在不兼容时重新 Prefill。
+相同 token prefix 不足以确认同一 replay state；要对齐 stage、precision、kernel 与 cache construction 的计算语义，或证明差异在目标判据下等价。Fixed-prefix precision control 可以隔离 token 不变时的数值差异；双向 all-layer cache transplant 若让 outcome 随 cache 交换，只证明该边界上的 KV 是充分 carrier，不证明 K/V、特定 layer 或 kernel 是唯一根因。跨阶段复用必须因此保存 construction provenance，并在不兼容时重新 Prefill。
+
+要测某个生成位置换一个 token 会怎样，先做一次**不换 token**的对照。保留同一采样与评分协议，一路从当时的 Decode 状态继续，另一路清掉可命中的副本、把相同前缀重新 Prefill；再用同一路径的重复试验估计评分本身的波动。[一次反事实回放实验](https://arxiv.org/html/2606.15621v1#S5)在 vLLM 0.22.1、BF16、单 A100 的受测配置里，冷重填会额外改变部分决策位置的判别，启用批不变计算的对照消除了所测差距。同进程暗中命中旧块则可能根本没走重填路径。不能把这份差距全归给被替换的 token，也不能推断跨许多轨迹的均值一定失效。
 
 稀疏 Decode 可以少读部分历史块，但当它也用于构造新 token 的 KV，近似误差还会进入后续 token 的历史。[ReSA v1](https://arxiv.org/html/2506.04108v1#S2.SS2)先稠密编码 prompt，随后在稀疏步之间把最近一段已经生成的 token 当作一个批次，从上次校正的前缀用稠密 Attention 重建这段 KV，再更新对应的块索引。已经发出的 token 继续保留，恢复的是这些既定 token 的缓存，无法改写之前的采样结果。稀疏块选择、索引和定期重算都要计入延迟，访问字节减少时完整 KV 仍可能驻留。作者的 Qwen2.5 长推理对照和单卡测试限定了可采用的质量与吞吐证据。需要迁移或共享时核验重建边界和缓存版本，校正开销或长生成质量达不到要求时，保留完整稠密路径。
 
@@ -317,6 +325,8 @@ Query 也仍会读取历史 K/V。
 
 [ASM的有限ICL与规则问答对照](https://arxiv.org/html/2605.18226v1#S4)中，codebook大小和lookup表示经validation选择，推理任务及若干模型/容量反退，更多centroid并非更好；hierarchical top-m也是近似检索，不能从复杂度口号授任意扩库或无损生成。无梯度不等无成本，校准trace、prefix编码、聚类、索引和查询都付费，attention-block计时不是整请求，主文/附录生成长度也不一致。字典应绑定prefix、模型、层/头、位置处理与校准分布，语义相近不保证同一attention结果；prefix或query漂移、质量与总费不合格时，失效重建并回退原KV或完整Prefill，不让压缩状态取得exact prefix cache的复用资格。
 
+另一种近似省的是重算注意力权重，而不是读取固定 prefix 的 `(a,Z)`，也不是精确复用 K/V。AttMemo 用当前层的隐藏状态检索相近序列，取出该序列预计算的 softmax 概率矩阵，再乘本次请求的 V。近邻只是候选：即使矩阵形状相同，词序、可见位置、mask 或层身份不合也不能直接套用。[AttMemo v2 的稀疏模型对照](https://arxiv.org/html/2301.09262v2#S6.SS8)中，Table 8 的基线准确率为 90.31%，保守档 89.69%，激进档 82.97%；LLaMA 的相似性诊断不是启用该机制的端到端结果。长度为 L 的完整概率矩阵每个头有 `L²` 个元素，除矩阵驻留还要计预计算、索引、当前请求的嵌入、检索和搬运。按层和请求分布验质量及总成本；匹配边界、质量或成本不合时，回到精确注意力或已验证的精确前缀缓存。<!-- source-family:SF-2023-ARXIV-2301-09262 -->
+
 ### 流式输入把 Cache 变成可续租的 Session State
 
 传统文本请求在 admission 时已经拥有完整 prompt；实时语音、视频或传感器输入则持续追加 observation，request
@@ -364,6 +374,8 @@ prefix KV 从单机 cache 扩为共享服务后，命中率不再是唯一目标
 
 <!-- source-family:SF-2026-ARXIV-2607-22648 -->
 
+还可只借别的模型所在 GPU 的**空间**。本机上一组请求的历史很长，另一组模型暂时空闲，前者可以跨 NVLink 把自己的块存在后者显存中，按层流回，热门的完整块仍可留在本地。对方负载上来就要收回容量，所以交接前须核对块归属、传输完成和撤回次序。这与把两种模型的 K/V 混读完全不同。[SwiftCache 的四张 H20 单机对照](https://arxiv.org/html/2606.16135v1#S5)不能外推到跨机网络；若两边同时繁忙，应先保证出借方的容量，再比较本地重算和常规卸载。
+
 共享不一定要复制物理页。在同一个同步推进的 DP-Attention 实例内，[CoKV](https://arxiv.org/html/2612.23532v1)按前缀的页把 KV 数据分给不同 owner，复制的是查找目录；哪个 rank 获得本轮执行任务，不必决定它以后由谁保存这些页。这样可以减少多份重复前缀，又比整条会话只归一个 rank 更容易分散读取；代价是每层收发、等慢 rank 和目录同步。选型时在同一精度和前缀负载上对照本地缓存、按会话归属和按页归属，分别比较可容纳的不同前缀、跨 rank 流量与低负载尾延迟。论文的单节点高速互联结果不认证跨节点存储或生产 SLO；短前缀、局部性强或集体通信代价占主导时，本地优先仍合理。<!-- source-family:SF-2026-ARXIV-2612-23532 -->
 
 ### Object-store KV Reuse 需要 Layerwise Object Identity
@@ -398,6 +410,12 @@ Self-indexing 压缩若让 index 与压缩 representation 共用状态，可以�
 
 跨模型 KV reuse 更严格。模型家族名称不等于 cache compatibility；source/target layer map、head shape、RoPE convention、precision 与 calibration revision 都必须成为 cache identity。映射只是一种近似 warm start，需通过 paired acceptance test；失败时必须让 receiver 重新 prefill，不能把近似状态冒充 exact cache。
 <!-- source-family: arxiv:2608.03893v1; daily: 2026-08-05; semantic-body-binding: cross-model-kv-compatibility-identity -->
+
+### 稀疏注意力的可用前缀由最短的状态组决定
+
+当稀疏注意力把历史分成主 K/V 和逐位置的选择器状态时，即使主 K/V 都可读，也未必能从同一个位置继续执行。先让每个必需状态组按同一前缀身份报告无需重算即可连续供给的位置数，再取最短的一段，按引擎的块边界向下对齐。例如主 K/V 能供给 96 个位置，选择器只能连续供给到第 80 个，那么共同复用资格至多到第 80 个；后面仍有选择器页也填不上中间的洞。反过来，逐出 GPU 副本并不等于丢失历史：同身份的后备副本可取回时，要记搬运成本，但不能把它记成逻辑丢失。
+
+[FolioKV v1 §2、§5.8](https://arxiv.org/html/2612.34721v1#S2) 把这一条件落到分离式 Prefill/Decode 的状态账：选择器与主 K/V 分别确认可用范围，位置归属、实体副本与工作内存分别核算。代价是多一套元数据、状态维护和搬运协调；在作者 GLM-5.3 的冷短输入及一组能全量接纳的并发请求中，这套系统反而更慢，不能把长输入压力下的收益外推为通用 SLO。只有一种状态、复用很少或取回不划算时，直接本地缓存、按可用边界补算或普通 Prefill 仍成立。<!-- source-family:SF-2026-ARXIV-2612-34721 -->
 
 ## 非 Prefix 复用：先修位置，再核上下文依赖
 
@@ -511,9 +529,15 @@ Cache construction 的角色分布也应纳入对照：相同内容在 warmup �
 
 文档内容发生原位编辑时，问题比独立 chunk 拼接更具体：编辑点之后的 KV 已由旧 token 参与计算，即使“重要性”分数很低，也可能沿连续因果链污染后续状态。受限实验显示，按重要性零散挑位置不如从 edit point 连续重算到结构边界；它用 13–21 倍于完整 Prefill 的作者侧前向成本优势，换取对依赖链长度的强假设。该规则只覆盖单一、连续、等长且答案相关的编辑和约 8B dense 模型；多编辑、长度变化、跨 block 依赖或高风险请求仍必须扩大 repair frontier 或回退完整 Prefill。
 
+若协议允许保留旧文、另附更正，问题又变了。[字段修订与技能拼接对照](https://arxiv.org/html/2606.17107v1#S4)中，只改字段的 K/V 后，后文仍可能传递旧结论；显著的追加更正可以让读者改判，但旧状态并未消失。另一实验把独立编码的技能段重旋 Key 后拼入，测试下一词和任务决策；即使决策不变，logits 相似也不是相等。前者改变输入，后者依赖接缝处遗漏的条件能否在读取时补足。要求原位修订后的精确状态时，两者都不能取代从改动点开始的完整回放。
+
+当受到影响的是几段相隔很远的状态，选中同一批位置也不等于获得同一修复结果。若先重算下游窗口，它会再次读到尚未修好的上游 K/V；稍后只把上游换成新值，并不会让刚写入的下游状态自动更新。[EPCR v1 §3.2–3.3、§4.3](https://arxiv.org/html/2612.38268v1#S4.SS3) 先修编辑入口，再让所选窗口按前缀次序向后重放，以同位置、同预算对比独立或反序重放。所测编辑任务支持把**修复集合与执行顺序分别验收**，不证明未选中的依赖已全部恢复；需要精确续算、依赖范围不可核或采用未验证的递归状态模型时，仍应扩大重算范围或完整 Prefill。<!-- source-family:SF-2026-ARXIV-2612-38268 -->
+
 ### 从 Chunk 命中到有上下文的选择性重算
 
-任意 Chunk 复用除了位置修复，还要处理“离线 document KV 没见过当前 Query”的 conditioning 差异。完整重算最直接；只用无上下文 Query 挑 token 又可能选错需要修复的位置。一个受限分支先让 Query 读取 CPU 保留的少量高 Key-norm anchors，再从 SSD 读取关键中间层的 Key，用带文档上下文的 Query 选择待重算 token；随后将第i层的选择性重算与第i+1层 KV 预取重叠。Radix chunk identity 决定缓存对象，绝对位置与 causal mask 决定合法访问；二者都不能证明未重算 KV 与完整 Prefill 语义等价。
+设提示顺序为 `[文档甲，文档乙，问题]`。单独缓存乙时，它没读过甲，因而深层 K/V 可能与完整计算不同。乙本来就不该读后面的问句；“离线没见过问题”限制的是能否提前选好**本次问题最需要修复的行**。反过来，只把问题独自送入选择器，它也可能不知道甲、乙中同名对象究竟指谁。
+
+完整重算最直接；若只想修一小部分，[一种选择器](https://arxiv.org/html/2604.08585v1)先让 Query 读取 CPU 保留的少量高 Key-norm anchors，再从 SSD 读取关键中间层的 Key，用带文档上下文的 Query 选择待重算 token；随后将第i层的选择性重算与第i+1层 KV 预取重叠。Radix chunk identity 决定缓存对象，绝对位置与 causal mask 决定合法访问；二者都不能证明未重算 KV 与完整 Prefill 语义等价。
 
 收益来自缩小重算集合并隐藏存储传输，代价是 anchors 的代表性、关键层选择、selector miss、跨层流水线与 SSD contention。论文单 A100、多跳 QA 的平均 ROUGE/TTFT 证据支持这个近似分支在受测重算比例下成立，不证明任意任务质量不变；部分比较器由作者模拟，不能当独立实现复现。低复用、顺序敏感、selector 偏差明显或严格 correctness 优先时应退回更大重算集合或完整 Prefill；Ch46 的动态组批还必须单独验收这条流水线在混合请求中的资源竞争。<!-- source-family:SF-2026-ARXIV-2604-08585 -->
 
@@ -692,6 +716,10 @@ FullKV 把每个历史位置都视为可能影响未来 token，在短序列、c
 
 “删哪些位置”和“这一段最多能删多少”是两个决定。若压缩时尚不知道后续问题，可先为一个保留策略离线测量不同上下文、不同保留率下的答案负对数似然（NLL）变化，再用原上下文自身的 NLL 估计本次应保留多少；在线不需要事先取得答案，也没有观测到这个具体问题的真实损失。[Compactor 的受限对照](https://arxiv.org/html/2507.08143v1#S3.SS5)以 RULER 样本拟合，UUID 检索这类精确标识序列比常规文档更难压缩。作者的阈值是代理预算，不是逐问题质量保证；原文的优化式与反演叙述不一致，此处不照录求解规则。LongBench 的均值近似与局部打分时间也不等生产延迟或总显存收益。原 Prefill、打分、压紧、校准和回退都计费；高风险精确检索或输入漂移时，保 FullKV 或采用独立验证过的保守预算。<!-- source-family:SF-2025-ARXIV-2507-08143 -->
 
+更细一点，可以让每层分别回答“用谁的分数挑行”和“给我多少行”。若答案跨三个位置，一个头把注意力分散给三者，逐位置只看最高峰可能给它零次命中。[一种校准办法](https://arxiv.org/html/2606.24467v1#S3)在答对的生成步上累计整个答案跨度的注意力，找出负责提名的头；线上由这些头在观察窗内汇总、池化并平均分数，选出层内共用的一组位置。层间分额度则另看压缩后相对完整注意力输出的偏差，先守住上下限，再把余量倾向误差大的层。答案标签只在校准时可见；检索头换了职责，旧分数就不能直接沿用。
+
+怎样知道收益来自换了挑法，还是多给了几行？固定总量，分别反转层间的策略排序和额度排序。[PolyKV 表 3](https://arxiv.org/html/2606.15157v1#S4.SS4)在两种 8B 模型、平均每层 512 的 LongBench 对照中，反选 Prefill 策略会丢分，但固定 SnapKV 后按熵或困惑度敏感性多给额度，在 LLaMA 上略有利，在 Qwen 上反而不利。若只有挑行信号稳定，就保留等额分配；两者都不稳时再扩大预算或恢复完整历史。
+
 长 Chain-of-Thought 改变了 workload objective：大量隐藏推理 token 只是通向最终 answer 的中间状态，
 局部 attention 强度未必等于对最终答案的因果贡献。由此可以形成一条更细的设计路线：为 KV entry
 维护 attention hit 的 recency/frequency proxy，在 cache 压力下优先保留分数较高的项，并根据各
@@ -843,7 +871,9 @@ mapping 和执行；两者都不能宣称已经知道未来 token 会需要什�
 因此 semantic region 不是 attention 的线性替代。标签缺失、风险高或 calibration 漂移时，FullKV、attention-only、
 offload 或 recomputation 仍是合理分支；policy/model/workload revision 必须进入 cache identity。
 
-校准区域衰减时，还要分开“何时重新保护”与“此前使用量保存多久”：某 token 再次获得超过阈值的 attention，可以将结构 prior 的 age 重置，却不使短 EWMA 长期保留更早的重要性；两者相加前须核量级、context 长度与后续 page 聚合。[一项受限反侧](https://arxiv.org/html/2607.10582v1#S4)中，旧事实的 attention 项经时间遗忘与 page mean 稀释后，比结构 prior 小一至两数量级，所测 α=.2/.5/.8 都未救回被排低的旧 user facts；这提示要检验信号归一化和更慢 usage memory，而不是把失败归为所有 attention 保留无效，或宣称任意更大 α 也无用。改变归一化/时钟已是新的 policy，须重测全部与 non-pinned 事实、驻留 pin 页的预算可行性及较晚 query；attention half-life 不等未来效用，保留也不等指令遵从。读取 attention 的实际费用还可能远大于 score/heap，有限 eager 小 context 结果不授生产融合或净速；量级、旧事实或预算未过时，保原 attention-only、较宽 FullKV/offload 与可恢复证据，不由低选页时间签无损压缩。
+一个事实曾经被读过，为什么到了该用它时，整页还是被淘汰了？这里有两只不同的钟。一次访问超过阈值，可以把结构先验里的年龄清零；记录实际使用量的指数滑动平均（EWMA）却仍在逐步遗忘。假设每步留下旧值的 90%，一次访问给均值增加了 0.1。其后 20 步若再无访问，这次贡献只剩 0.1 × 0.9²⁰ ≈ 0.012；若一页有 16 个位置，按页取平均，这个位置给整页增加的只有约 0.00076。此时单改两项的混合系数，未必能改变页的排名。
+
+[MemDecay 的消融](https://arxiv.org/html/2607.10582v1#S4)中，旧事实的注意力项经时间衰减和页平均稀释后，比结构 prior 小一至两数量级，所测 α=.2/.5/.8 都未救回被排低的旧 user facts；需要按上下文长度检查两项的量级，再试归一化或衰减更慢的使用量记录，而不是把失败归为所有 attention 保留无效，或宣称任意更大 α 也无用。改变归一化/时钟已是新的 policy，须重测全部与 non-pinned 事实、驻留 pin 页的预算可行性及较晚 query；attention half-life 不等未来效用，保留也不等指令遵从。读取 attention 的实际费用还可能远大于 score/heap，有限 eager 小 context 结果不授生产融合或净速；量级、旧事实或预算未过时，保原 attention-only、较宽 FullKV/offload 与可恢复证据，不由低选页时间签无损压缩。
 
 <!-- source-family:SF-2026-ARXIV-2607-10582 -->
 
@@ -1019,8 +1049,7 @@ phase-aware scheduling 共同成立时，才可能变成 wall-clock 收益。
 抵消收益。RaBitQCache 的作者实验覆盖 LongChat-7B 与 LLaMA-3.1 8B/70B、LongBench、RULER 8K–64K、GSM8K
 以及 NVIDIA Hopper 架构，但没有披露准确 GPU SKU、线上 arrival/concurrency、完整精度配置或独立复现；因此
 本章吸收的是“estimator quality 使预算从 token count 进化为 probability mass”的机制，不把最高 latency
-speedup 当作生产常数。FullKV、静态 Top-k 和规则窗口在 correctness-first、短 Context、分布稳定或 selector
-开销不可摊销时仍然成立。
+speedup 当作生产常数。以完整注意力为正确性要求，或上下文很短、不值得支付选择成本时，保留 FullKV。允许近似、分布稳定且误差已验证时，静态 Top-k 或规则窗口可省下动态选择的额外开销。
 
 另一条容量分支不只近似当前排序，而是离线把未来若干Decode步骤的历史命中合成伪标签，固定预抽的Key与hidden state，只训练query-side检索器；运行时周期预测要从CPU取回的粗集合，再由原indexer在其中细选。[受限lookahead方案](https://arxiv.org/html/2606.09079v1#S2)仍保全局压缩状态和局部窗口，省去训练loop中的大backbone，不免前期backbone trace、伪标签制备、搜索与搬运费用。外层漏召回会改变可读历史，不能继承exact预取的补漏保证，也不能以减少KV推出更高服务吞吐。作者同模型长context对照存在RULER退步，MRCR更明显反退；无context任务的绝对保留量仍随候选历史增长，pointwise gate并不自带O(1)容量。阈值/周期、密集历史依赖与长度迁移须随质量和完整费用共同校准；未验证人口或索引漂移时，扩大取回集合、恢复完整读取或保守offload，不把局部平均质量接近当无损、安全或固定长度外推保证。<!-- source-family:SF-2026-ARXIV-2606-09079 -->
 
@@ -1098,6 +1127,8 @@ Learned policy 还把 base model、adapter、tokenizer、RoPE、training corpus�
 对照、回退阈值和质量 regression。无法维护这套 lifecycle 时，training-free heuristic 更简单；没有
 variable-layout kernel 或错误代价极高时，FullKV 仍是正确性基线。
 
+也可以不为每行制作一个固定的重要性标签。若今天删了甲，明天乙也许就是仅剩的证据。[DistillCache 的训练分支](https://arxiv.org/html/2608.08878v1#S3)沿同一序列保留全量和裁剪两份缓存，用两路下一词分布的 KL 差异评价策略；训练时给基于注意力、值范数、位置等特征的排序加随机扰动，部署时去掉教师，确定性保留前若干项。本轮 logits 已经算出，删行改变的是**下一步**可用的历史。训练要承担双份缓存，服务仍要取特征和打分；原文在四分之一预算下的吞吐还略低于启发式方法，不能用相对全量的收益证明学出的排序总值得部署。
+
 Future utility 的来源还可以进一步分叉。Prompt-local attention 最便宜，却只观察已经发生的读取；显式生成一段
 draft 可以近似未来 query，却把额外 Decode 放到 TTFT critical path。一条中间路线离线用真实 response 产生
 future-importance target，再训练只对 soft lookahead tokens 生效的 selector artifact，让 Prefill 同一次 forward
@@ -1141,15 +1172,11 @@ Probe 内容、长度和位置仍须与 model/workload 共同校准。Prefix/suf
 
 这里减少的是活跃 attention 读取，不等于减少保留原始 KV 的总驻留量；GQA union 也可能放大实际读取预算。训练 gist、保存原始 KV、计算路由及展开都要计入成本，论文未证明某种 tier placement 或 serving kernel 已实现。Qwen2-7B/Llama3.2-1B 的受限质量对照中 Full-FT 平均仍更高，8H100 训练配置不是推理时延或并发 SLO 的证据。路由失准时可扩大读取或回退 FullKV；短历史、所有位置都可能重要或不愿承担重训成本时，原有完整读取与 training-free selector 仍更简单。原始 KV 若需跨层级存放，下一节再接手其可恢复性，而不是由 gist 自动获得容量节省。
 
-### 把高精度 Importance Scoring 移出 Target Critical Path
+<a id="把高精度-importance-scoring-移出-target-critical-path"></a>
 
-高精度 KV importance reconstruction 往往在 Prefill 付出过高延迟；廉价 heuristic 又容易丢失语义关键 token。一条折中分支让同 model family 的小模型 proxy 异步估计 importance，再把选择结果交给 target runtime。它改变的是 scoring owner 与执行时机，不改变 target model 对最终 token 的 commit authority；proxy/model revision、tokenizer、layer mapping 和 score policy 必须进入 cache identity。
+### Decode 检索可由辅助模型提前，但目标仍读自己的 KV
 
-该分支用额外 proxy artifact、跨模型映射和并行 stream 换取 target Prefill critical-path 缩短，同时可能抬高 Prefill 峰值显存，并受 intra-family transfer 和 workload drift 限制。proxy 未校准、family 不兼容或并发使 overlap 失败时，应回退 target-side scoring、简单 eviction 或 FullKV。[受限证据：arXiv:2605.16360v1]
-
-<!-- source-family:SF-2026-ARXIV-2605-16360 -->
-
-连续 Decode 还可把辅助模型从一次 Prefill 的打分者变成每轮提前运行的检索头：保留蒸馏模型的 embedding、Q/K 投影与其自己的完整 Key 历史，先按 head 选出本轮要读取的目标 KV，再依 GQA/MQA 的共享关系合并索引。目标各层沿原位置读取自己的 KV，不能拿辅助模型的 Key 代替目标缓存。检索先于目标层执行，为异步搬运留下时间；相邻轮已驻留且仍被选中的位置可以复用，只搬入新增读集。这里预测器实际决定近似 Attention 的读集，与只给 exact selector 提供预取提示、漏项仍须补读的路径不同。<!-- source-family:SF-2025-ARXIV-2512-00722 -->
+在连续 Decode 中，可用辅助模型作为每轮提前运行的检索头：保留蒸馏模型的 embedding、Q/K 投影与其自己的完整 Key 历史，先按 head 选出本轮要读取的目标 KV，再依 GQA/MQA 的共享关系合并索引。目标各层沿原位置读取自己的 KV，不能拿辅助模型的 Key 代替目标缓存。检索先于目标层执行，为异步搬运留下时间；相邻轮已驻留且仍被选中的位置可以复用，只搬入新增读集。这里预测器实际决定近似 Attention 的读集，与只给 exact selector 提供预取提示、漏项仍须补读的路径不同。<!-- source-family:SF-2025-ARXIV-2512-00722 -->
 
 输出分布蒸馏得接近，并不证明两个模型关注同一位置，信息量不等式也不能认证逐 head 检索充分。[SpeContext 的有限对照](https://arxiv.org/html/2512.00722v1#S4)因而只支持这条近似分支：小预算、长输入或代理失配仍可能损失质量或反而变慢。辅助头、完整 K 历史、索引与跨层映射、取回 buffer 和实际搬运都要计入容量与延迟，不能由固定 KV 读取预算推出总存储恒定；按序列长度逐层 offload 的阈值还依赖 runtime reserve 和精度假设。所测较大并发吞吐混合了 backend、容量与稀疏计算收益，不代表同 batch 或在线 SLO。代理、位置/head identity、质量或净费用失配时，扩大读取预算、使用目标侧选择或 FullKV，而不是让近似读集继承 exact 全历史语义。
 
@@ -1182,6 +1209,12 @@ FullKV、cold-tier recall 或不做交换的退化路径。作者结果只说明
 ### KV Eviction 应显式承认自己是有偏估计
 
 heuristic importance score 不是 token 真实未来价值，而是基于有限观测的有偏估计器。把淘汰写成 probabilistic decision，可以显式表示不确定性、decode correction state 与采样成本；但概率计算本身可能昂贵，且逻辑删除只有在物理 page 真正回收后才兑现内存。系统要共同报告质量、估计开销、纠错频率和实际 bytes，不因形式更“概率化”就假定更准确。
+
+例如只剩一个名额，甲、乙两块的权重暂为 2、1。每次按分数截断，乙这次就出局，再重要也等不到下一轮。若两块各抽一个独立均匀数 `u`，取 `u^(1/权重)` 较大的块，乙在自己的抽值为 `v` 时有 `v²` 的机会胜出，对 `v` 从 0 到 1 积分即为 `1/3`。这也意味着本来必留的甲有机会被挤掉。若每轮都要活下来，须连乘给定此前还在时的留存概率，不能把一次机会当作长期保证。
+
+[Nexus Sampling 首版 §2](https://arxiv.org/html/2606.23961v1#S2)把打分和抽选分开：在近期查询对各块的注意力均值之外，再逐行累计，和已有累计向量内积大的行获得更大权重，归一后补入原分数。先扣掉必留的起始块与近窗，再按随机优先级竞争余额。上例只抽一次；作者默认对每块取五次优先级的均值再排名，不能套用例中的入选概率。随机种子、已保留块和评分窗口都影响回放。
+
+[表 3 与表 4](https://arxiv.org/html/2606.23961v1#S5)回答不同问题。在 50 道编码任务中，每轮重读原文会让被淘汰项重新参选；跨轮真删除、Prefill 和 Decode 都淘汰、只留 20% 时，该方法解出 8 道，MorphKV 解出 9 道，都少于全量的 12 道。另一个速度对照是单 H200、Llama-3.1-8B-Instruct、BF16、8K 输入、batch 1，不能用它证明上述编码请求等质加速。若某段不能冒险丢失，就显式保护、另留可恢复副本，或继续用完整历史。
 
 即使淘汰器在平均任务分数上几乎不掉分，少数请求仍可能失去关键证据；因此容量预算不能单独决定上线强度。先固定完整 KV 为同请求对照，声明可容忍的效用下降幅度、允许发生的请求比例和目标任务分布，再用独立校准请求选择可接受的 retention policy；若没有策略通过检验，就保持完整 KV。这是在原有“挑哪些状态”之上增加部署决策层，不改变淘汰器本身。它以配对评测、校准样本和更保守的显存占用，换取对声明分布下请求级退化频率的有限样本控制；不能把该保证说成每条请求都安全，也不能忽略原本完整 KV 答案的绝对质量。任务构成、模型、解码方式或请求分布变动后须重新校准；校准不足时，固定预算或完整 KV 仍是明确的共存选择。<!-- source-family:SF-2026-ARXIV-2609-27981 -->
 
@@ -1431,6 +1464,8 @@ fixed budget b = m + r
 → query-dependent gate suppresses residual when main attention is sharp
 ```
 
+为什么要把数量写进分数？暂不启用门控，假设一个主条目的 logit 为 0、值为 0，另三个被合并的条目 logit 也都为 0、值都是 1。原输出是 `3/4`；把后三个换成一个均值代表，直接算只有 `1/2`。给代表加上 `log 3`，它在分母和分子里的权重同时从 1 回到 3。只有簇内分数相同等特殊条件才这样精确；分数一旦分散，按数量补偿不能还原每一项与其值的配对。
+
 这不是用 approximate cache 替代 FullKV，而是在 hard eviction 与不可控 merge 之间增加一个可退化的分支。
 Cache manager 必须拥有 main/residual layout、cluster/gate revision 与 refresh policy；attention kernel 必须在
 同一归一化语义中消费两条路径。若 residual 在 Prefill 后固定，长 Decode 中的 query distribution drift 会使
@@ -1489,6 +1524,10 @@ raw K/V reconstruction objective
 → quality and cache-capacity regression
 ```
 
+用两条历史记录试一下这两把尺子。设注意力权重为 `(0.9, 0.1)`，只看一个输出坐标。保持 K 不变，把第一个 V 加 1，读出就多 0.9；把同样的误差挪到第二个 V，读出只多 0.1。两次重建误差相同，读出偏差却相差九倍。换一个更关心第二条记录的查询，优先保护的位置也可能反过来。
+
+K 的误差走的是另一条路。给两条 K 加上同一个向量，在固定查询、普通点积评分和同一可见集合下，两个分数会一起平移，softmax 权重不变。若只移动一个键，权重可能在两条记录之间重新分配。设第一个位置多得权重 `δ`，第二个就少 `δ`，读出变化是 `δ(V₁−V₂)`。所以即使评分变化很大，两个值相同也不会改变这次读出。校准精度时要同时看查询和被混合的内容。
+
 直接控制重建误差也有一种更细的做法：当误差主要由少量极端值及有共同结构的残差产生，不必把整段历史一起升位，也不必改模型投影或删除位置。[GEAR 首版](https://arxiv.org/html/2403.05527v1#S3)先分出离群值，再量化剩余量，最后用低秩因子拟合前两者没有表示的误差。同一段历史于是由低位宽主载荷、带坐标的稀疏修正和低秩修正共同表示。生成的新 KV 暂留较高精度；缓冲满后再与已有历史一起压缩，用额外驻留换取更少的重压次数。v1 的同任务比较表明修正可挽回部分低位宽质量，但降低了单纯量化的压缩比。容量要加计稀疏坐标、因子、暂存与重构峰值，延迟还要量读出和重压；若残差不易压缩、读出代价吞掉收益或质量不达标，保留较宽量化或原精度，不把作者缓存比当作整机收益。<!-- source-family:SF-2024-ARXIV-2403-05527 -->
 
 选择 mixed precision 之前，还要区分两个常被混在一起的问题：哪一种 uniform precision 已经越过当前负载的质量边界，以及在两个码点之间如何分配预算。若 uniform 量化只支持离散码点，token-wise 混合本身就能实现新的平均码率；相同预算下多个 importance 指标表现接近时，收益不能自动归因于“语义重要性识别更准确”。应先冻结 model、base quantizer、context composition 与 consumer 评价协议，扫出相邻码点的质量变化，再决定是否值得付出排序和 metadata 开销。
@@ -1532,6 +1571,10 @@ RAG 的 offline cache 还要求把 consumer gate 从 attention distortion 扩展
 directional stress signal，不能给出跨模型位宽阈值，也不能排除 judge 与 refusal confound。
 
 <!-- source-family:SF-2026-ARXIV-2608-30996 -->
+
+总拒答率也会掩盖方向相反的错误。假设一条本来应拒的请求变成了放行，另一条正常请求却被误拒，总拒答数就没动。应在同一批输入、同一评估器上分开数正常请求的误拒率，以及原精度确实拒绝的风险请求中有多少发生翻转。[量化对照的表 15–16](https://arxiv.org/pdf/2606.09864v1#page=26)分别报告这些方向，不能用 KV 的均方误差替代。更换压缩方式或评估器，也要重新跑成对检查。
+
+若改的是选留而非位宽，还可以先用成对样本在指定层的 Key 空间估计一个方向，在线对超过校准阈值的投影施加软惩罚，降低对应位置进入保留集的分数，豁免起始和部分高重要性位置。[AnchorKV 首版](https://arxiv.org/html/2606.17872v1#S3)改变的是 FastKV 的一处选择规则，不是把安全标签写进缓存。Llama-3.1-8B-Instruct 的受测结果在惩罚过强时反而退步，同分布的校准也不证明新输入安全；误拒或漏拒回归时，停用该策略并复验原精度全量路径和独立审核。
 
 静态校准还会遗漏 Decode 的反馈闭环：新 token 的 K/V 是读取已量化历史后生成的，再被量化并参与下一步。
 因此 quantizer evaluation 应从一次 tensor reconstruction 推进为 repeated state feedback：
@@ -1595,6 +1638,12 @@ KV 压缩可由 attention-preserving transform 与 vector quantization 共同决
 
 <!-- source-family:SF-2026-ARXIV-2608-14191 -->
 
+如果固定用标准 RoPE，不妨直接考察一起旋转的两个坐标。忽略共同缩放，某一对上 Query 为 `q`，Key 的重构误差为 `δ`，则这对坐标引起的打分偏差至多为 `‖q‖·‖δ‖`：旋转能改变方向，却不改变长度。所以同样大小的 Key 误差落在 Query 几乎不用的方向，和落在经常被强读的方向，风险不同。
+
+[Block-GTQ 首版 §2–4](https://arxiv.org/html/2606.24033v1#S3)在校准前缀上按层和 KV 头，取这对坐标的 Q、K 平方范数均值的半和作权重 `s`，共享一份 K 的查询头一起统计。若位宽为 `b`，代理损失是 `s·4^(−b)`，再加一位就少 `3s·4^(−b)/4`。从最低位宽起，每次给仍有余地、当前降幅最大的坐标对加一位；同一对的下一次降幅只剩四分之一。最优性限于这份可分的整数预算目标，不是对未知查询或完整生成质量的保证。
+
+实际缓存保存旋转后的 Key，K 混合位宽、V 统一分配。解包后直接在核内消费当前块，才不必在 HBM 再放一份完整 FP16。即便如此，[§6.4 的单 H800、Qwen2.5-3B-Instruct、K3V3 对照](https://arxiv.org/html/2606.24033v1#S6.SS4)中，至 64K 的测试点仍慢于 FP16 FlashAttention-2，128K 才测到约 1.34 倍的单步速度；同一打包路径的均匀量化在 128K 更快且占用更少，困惑度却大幅恶化。若换了读者分布、解包无法摊销或质量不达标，重新校准或保留较高精度。
+
 根据历史读取量分配位宽时，应区分累计权重与可获得权重的次数。因果掩码使早期 Key 出现在更多 query 行，早期行也只有更少的竞争位置。[ZipCache](https://arxiv.org/html/2405.14256v1#S4.SS2) 用各 Key 列的非零项数归一累计权重，再以一组 probe query 显式近似，其余 query 保持分块 attention。有限精度的零值和探针行的取样会让这个分母偏离全量的可见机会数。保留位置、探针选法及位宽映射，计额外的显式 attention 及混合格式开销，并独立复查量化后的任务质量。历史均值可能错估后续需求，负载改变时使用已验证的保守位宽。<!-- source-family:SF-2024-ARXIV-2405-14256 -->
 
 物理留存与此次读取的精度还能分开。把 FP16 按可独立连续装载的位段排布并保留完整表示，当前 QK 或 SV 计算按结果所需精度读取若干位段，再恢复近似操作数。[AlignedKV 的受限实现](https://arxiv.org/html/2409.16546v1#S6)用 Key 列的最大幅度与当前 Q 估计数量级，Value 侧用近似 top-k 注意力分数及对应的 V 估计加权结果范围。它能少读历史状态的部分字节，完整位段仍占显存。预估、动态访存和恢复计算均需计费。遇到抵消、预估不可靠或内核收益不足时，保留完整精度读出。V100 上 Llama‑2‑7B 的注意力单路径和少数任务给定了局部边界，生产端总时延与长文质量仍需单独验证。<!-- source-family:SF-2024-ARXIV-2409-16546 -->
@@ -1625,7 +1674,9 @@ Eviction 用删除状态换容量，uniform quantization 让所有 live pages �
 
 共同目标仍不是任意query的误差证书，center/总质量校正也不保证压缩interpolant继承exact attention的全部不变性。完整basis factorization可带来平方级存储，精确kernel构造与CPU高精度选择/重拟也有成本；所测低残余任务仍可退步，不能把局部LongBench样本与别法全量分数或GPU速度合并。范围估计、质量或净预算不合时，保原KV、raw近期窗口与成熟压缩/完整attention，不由低秩名称或省存储参数授予无损和Serving净速。
 
-只增加存储、保持query-independent读取，也未必能改善最坏情形的内积估计。在source/query均限单位球、固定静态编码且只给storage/probe计费的bit-probe模型中，即使后续地址随已读bit分支，只要不依赖query，encoder也可预先模拟整条r-bit transcript；decoder重放即可，所以这类最优估计等价于完整读取一份r-bit消息，多存但未读的部分不自动带来收益。[有限collapse与两阶段构造](https://arxiv.org/html/2610.24890v1#S4.SS1)说明利用write surplus需要改变query-conditioned地址选择，而不只是decoder算式。该结论允许无限计算/精度，渐近分离还依赖维度与预算极限的顺序，不等任意实际codec更准、attention无损或GPU更快。Projection、索引、分支/gather与metadata必须在工程预算补回；存储/读取相等、访问不规则或计算成本压过收益时，固定码本与规则fullread仍合理。<!-- source-family:SF-2026-ARXIV-2610-24890 -->
+只增加存储、保持query-independent读取，也未必能改善最坏情形的内积估计。设读者先读第 1 位，读到 0 就去第 2 位，读到 1 就去第 8 位。地址看似是临时决定的，但写入者知道全部内容，写完时就能把两次读取的结果直接寄给读者。只要分支不看查询，后面再多轮也一样。若第二次去哪里取决于查询，不同查询就可能读到不同的值。此时，预先写好一条记录供所有查询复用的论证就不再保证成立。
+
+在 source/query均限单位球、固定静态编码且只给storage/probe计费的bit-probe模型中，即使后续地址随已读bit分支，只要不依赖query，encoder也可预先模拟整条r-bit transcript；decoder重放即可，所以这类最优估计等价于完整读取一份r-bit消息，多存但未读的部分不自动带来收益。[有限collapse与两阶段构造](https://arxiv.org/html/2610.24890v1#S4.SS1)说明利用write surplus需要改变query-conditioned地址选择，而不只是decoder算式。该结论允许无限计算/精度，渐近分离还依赖维度与预算极限的顺序，不等任意实际codec更准、attention无损或GPU更快。Projection、索引、分支/gather与metadata必须在工程预算补回；存储/读取相等、访问不规则或计算成本压过收益时，固定码本与规则fullread仍合理。<!-- source-family:SF-2026-ARXIV-2610-24890 -->
 
 ### 压缩格式必须同时满足 Entropy 与 Kernel Regularity
 
@@ -1667,6 +1718,8 @@ PD 分离中固定 codec 在某些 model、layer、length 或网络状态下有�
 当 HBM 不足时，系统可以拒绝请求、evict 并 recompute、offload 到 CPU/远端层级，或 preempt 请求让其他工作先运行。
 
 Offload 只在 transfer cost 小于 recomputation 或 SLO 损失时有价值。更大的远端容量不会自动变成更高性能。
+
+把 B 最初的两页移出显存后，若下一次仍要读全量，取回的逻辑数据是 1 MiB，不能只计入查表的时间。举个假设的串行例子：写出需 2 ms，读回并校验需 3 ms，重算需 4 ms。只看恢复会选读回；若尚未写出、无重叠且只用一次，来回 5 ms 就不如重算。若写出完全藏在等待工具的空档里，关键路径又只多出 3 ms，但传输仍占带宽。两种方案都要在继续 Decode 前拿到恢复空间。
 
 回迁完成也不代表历史 KV 在 HBM 里排成一段。[Pensieve 的早期跨轮设计](https://arxiv.org/html/2312.05516v1#S4.SS4)保留原位置与槽位的映射，让一轮新增的多个 query 位置直接读取分散的历史 K/V，免去先拷一份连续前缀。这里的「多个 query」指同一请求内多个新增位置，不是 MQA 的共享头。每层仍须等待所需数据就绪，已丢的历史仍要重算，并保持新增位置的因果可见关系。低负荷、有足够 HBM 时，纯 GPU 保留在作者对照中也能接近；只有按实际跨轮间隔把回迁、索引读取、缺失重算和等待同算，才能判断是否值得扩到冷层。<!-- source-family:SF-2023-ARXIV-2312-05516 -->
 
@@ -1725,6 +1778,8 @@ Sparse attention 只读取少量历史位置，但未来 selector 仍可能需�
 
 ### 替换策略要按真实层级压力校准
 
+一次性的新请求涌入时，只看最近访问会挤掉频繁重用的前缀。把只访问过一次的块和多次访问的块分开排队，可以保护热点；但两队各要多大？[一种自适应分区](https://arxiv.org/html/2606.21238v1#S3)给两队各留一份近期逐出过的块名。下次只找到名字，说明原队若更大就可能命中，于是调高它的目标容量。**名字命中，数据仍是 miss**，这次还得恢复或重算。分区变更要同步块归属，迁移和元数据也有费用；作者离线实验每请求只生成一枚，文档问答里缓存越大改善越小。热点不明显或容量宽裕时，简单 LRU 仍够用。
+
 语义 query cache 的 eviction 还可以把近期 topic prevalence 与条目的 frequency/observed-child 结构质量相乘，以保护可能支撑后续查询的 resident anchor。结构信号来自有界回看窗口内的最近语义匹配，每个新查询最多连接一个驻留 parent；它不是因果依赖图，更不使语义相近的回答或 KV 取得合法复用权。先完成原有 provenance/校验/兼容性判断，再将该 proxy 用于容量竞争，才能把 replacement 与 correctness 分开。衰减、相似阈值和结构权重均会改变误留/误淘汰风险，强结构权重的部分对照会退步；编码、索引、parent 扫描与 eviction 费用应并入 hit/miss 成本，不可直接移植论文比率为 KV 的 SLO。结构不稳定或精确 prefix 为主时，LRU/LFU、原回退与重算继续合理。<!-- source-family:SF-2026-ARXIV-2602-21547 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2609-33762:start -->
@@ -1749,6 +1804,8 @@ logical context page identity
 
 Memory manager 拥有 residency、eviction、transfer completion 与 fault recovery，Attention runtime 只拥有本轮可见 page 的读取权。它用更大可服务 Context 换取 page-fault tail、抖动、replacement metadata 和跨层恢复复杂度；访问接近全量或 Context 较短时，完整常驻仍是更稳定的基线。这里描述的是 KV tensor 的物理 residency；消息和工具结果的 prompt working set 属于 Ch75 Agent Context，不能因同样使用 “paging” 类比而混为同一机制。
 
+例如原生稀疏模型每层只读少量历史，先经 RDMA 把整段前缀取到主机，再选页送到 GPU，可能让整段传输与换入争用 PCIe。[SAC 首版](https://arxiv.org/html/2606.19746v1#S4)让 Prefill 仍写全量，Decode 从 CXL 池按层取选中的 K/V，并写回新项。作者在 8 张 H20、2 TB 池和 DeepSeek-V3.2 AWQ 4-bit 上分两轮测：建库时与 RDMA 表现接近，预先写好、跳过 Prefill 的命中轮才显出差别。两轮并发分别是 8 和 64，不能相除当作同一请求的加速。密集读取、拓扑拥塞或本地 DRAM 足够时，应重新比较整段搬运与细粒度访问。
+
 Sparse decoding的容量账还要分清[storage pool与attention buffer](https://arxiv.org/html/2610.29820v1)：若GPU和CPU保存不同的历史slots，二者可共同扩大unique retained history；若完整历史已在CPU、GPU只存选中副本，buffer bytes不能再算一次历史容量。跨rank分片与每个computing rank的本地副本也遵守同一口径，weights、index、metadata和workspace先扣除。稳定logical address使选择器不必跟随物理迁移改引用，但跨层共用access plan仍须各层取自己的KV，未完成exchange和mapping发布不能供attention读取。共享pool提高可接纳并发，不保证低并发更快；有限GLM/SGLang测试的各自peak-batch吞吐不等同batch或online SLO收益。索引通信、lookup、replacement与搬运都计费，访问局部性不足或预算不合适时保全GPU、固定buffer/配额和原paging路径，不用更大逻辑空间签发更高真实服务吞吐。<!-- source-family:SF-2026-ARXIV-2610-29820 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2609-36938:start -->
@@ -1770,6 +1827,10 @@ Offload/recall 的另一条分支，是让少量 query-dependent selector 读取
 下一层的真实 query 尚未就绪时，预取不一定需要重训模型或额外训练选择器。[InfiniGen 的受限做法](https://arxiv.org/html/2406.19707v1#S4.SS3)先用样本 query 校准一组正交坐标，对同层完整 Q、K 作相同变换，代数上保持点积；再让一小部分 Key 通道留在 GPU，未截取通道的 K/V row 则由 host pool 持有。Decode 用当前层 Attention 的输入近似下一层输入，借下一层部分 Q 投影和驻留的部分 K 预演分数，再按距最高分的阈值选取要搬的完整 K/V row。这里有两处近似：输入跨层替代和坐标截断。正交变换本身不提供稀疏选择的正确性保证；最终 Attention 只读被选载荷，没有用真实 query 对遗漏项补读，不是保留 exact selection 的 I/O 提前量。
 
 这个分支用部分 Q 权重与 K 的额外 GPU 驻留、校准和质量回归换较少的 host 搬运；若 host pool 也缩容，真正驱逐的历史另有不可恢复的代价。单张 RTX A6000 上的 OPT/Llama-2 作者对照支持这一受限取舍，不保证迁移到不同模型、互联或在线 SLO；当预演失准、链路没有足够重叠，或 selector 占用抵消容量收益时，应扩大读取集、改用真实 query 的按需读取，或保 FullKV。<!-- source-family:SF-2024-ARXIV-2406-19707 -->
+
+<a id="一致性不变量"></a>
+
+下一层预取的块即使都已到齐，也要先问两件事：它们是不是本次请求、本步可读的那一版，预测漏掉的块还会不会补读？前者要查[读取前的状态不变量](#每次读取前必须满足的状态不变量)，后者决定预取失误只是多等一会儿，还是改变了答案所依赖的历史。
 
 选择器本身也可以训练成跨层接口：上一层hidden额外生成Forecast，预测下一层要读的KV blocks，让预取与本层计算重叠；GQA还可让每组共享一个选择head，减少selector开销。这改变的不仅是搬运时机，而是实际选块分布，不能继承“原selector最终补漏”的exactness。有限稀疏预训练模型上的SparDA以蒸馏selector、压缩Key驻留和persistent搬运kernel换取这一重叠；layer0仍需驻GPU，CTA又会争用SM，小batch可因预取开销退步。训练、误选质量、host容量与全部搬运必须计账；近似或净收益不合格时，保留原选择器、反应式读取或FullKV，不由大batch峰值吞吐批准等batch加速与SLO。<!-- source-family:SF-2026-ARXIV-2606-04511 -->
 
@@ -2017,7 +2078,7 @@ Tool 或 skill 的 prompt block 只有在组合不改变其语义边界时才能
 逐 token KV，而 linear/recurrent layer 通常把整个 prefix 折叠为固定大小 state。后者不能通过拼接 token cache
 组合；若后段状态转移依赖进入该段的初始 state，只保存“从零开始运行后的结果”也不足以恢复正确顺序。
 
-一个可组合 segment 至少需要保存零状态输出与累计 transition operator：
+若一段对传入状态的作用是仿射的，且转移系数不随传入状态改变，可以把它保存为零状态输出与累计 transition operator：
 
 ```text
 segment C → (zero-state result S_C|0, cumulative transition T_C)
@@ -2025,6 +2086,8 @@ segment C → (zero-state result S_C|0, cumulative transition T_C)
 compose C1 then C2:
 S_C1C2|0 = T_C2 · S_C1|0 + S_C2|0
 ```
+
+假设前段从零出发得到 3，后段从零出发得到 1。后段若执行 `s ↦ 2s + 1`，合起来得到 7；若执行 `s ↦ s + 1`，则得到 4。只查两个零状态输出分不清这两条路径。要继续接第三段，还得保存按执行顺序合成的 `T_C2 · T_C1`。如果换前段会改变后段内部的转移系数，就不能照搬原来的算子，要重算受影响的部分。
 
 这把 cache object 从 token array 推进为带代数语义的 state transition。Hybrid stack 中稀疏存在的 full-attention
 layer 仍可能需要在 segment boundary 重新计算有限 seam，以修复被 linear layer 隐藏的逐 token 中间状态；cold
@@ -2205,9 +2268,9 @@ coupling，早退还可能累积语义误差。Fixed depth 在 kernel simplicity
 
 <!-- source-family:SF-2026-ARXIV-2606-07571 -->
 
-普通自回归解码里，已经完成 Prefill 的共享 prefix 不再被后续 token 改写，因此跨请求复用一份 KV 是合理的；cache owner 只需证明 model、adapter、token、position 与 layout identity 相同。若某类生成过程允许当前 block 反向影响先前 block，旧 prefix 的隐藏状态便不再是 immutable state：复用整段旧 KV 会把已经失效的表示继续交给后续层。
+普通自回归解码里，已经完成 Prefill 的共享 prefix 不再被后续 token 改写，因此跨请求复用一份 KV 是合理的；除核对模型、适配器、前缀 token、位置与布局外，还要确认构造时的可见历史和计算语义一致，且当前请求有权读取这份已就绪的状态。若某类生成过程允许当前 block 反向影响先前 block，旧 prefix 的隐藏状态便不再是 immutable state：复用整段旧 KV 会把已经失效的表示继续交给后续层。
 
-此时不能简单关闭全部缓存，也不能把所有层每步重算。更细的合同是按生成深度划定 refresh frontier：已经不再受双向依赖影响的层仍可复用，依赖范围内的层重算并生成新 KV，cache metadata 同时记录 block version 与有效 layer interval。它用额外重算、版本状态和 batch 分歧换回部分复用；frontier 判错会产生 silent stale state，而全量重算在短序列、刷新范围接近全层或 correctness 优先时仍更合适。现有证据只支持披露的双向/扩散式语言模型路径，不证明普通 causal decoder 需要这一机制。
+每步全量重算可以恢复正确性，但会重复处理没有变化的部分。若能确定依赖边界，就可按生成深度划定刷新范围（refresh frontier）：已经不再受双向依赖影响的层仍可复用，依赖范围内的层重算并生成新 KV，cache metadata 同时记录 block version 与有效 layer interval。它用额外重算、版本状态和 batch 分歧换回部分复用；frontier 判错会产生 silent stale state，而全量重算在短序列、刷新范围接近全层或 correctness 优先时仍更合适。现有证据只支持披露的双向/扩散式语言模型路径，不证明普通 causal decoder 需要这一机制。
 
 也可以在定义 Attention mask 时就不引入跨轮的反向依赖。[ISM v1 §3.1、§3.4](https://arxiv.org/pdf/2408.00539v1)只在同一轮的用户问题内部开放双向读取，答案仍逐 token 因果生成。问题完整到达后，运行时在旧历史 KV 上计算整段新问题，追加它的 KV，再开始生成答案；后续轮次没有能改写已结束轮次 KV 的边。相反，在整段历史上开放双向读取的 prefix LM 加入新问题后，旧位置也可能看到它，不能直接拼接缓存。这是以轮次为提交边界，不是普通 Prefix Cache 的开关：同一问题还在流式追加或被编辑时，其块内 KV 还未稳定；模型、mask、位置和历史身份仍须一致。需要整段历史双向交互时，应保留重算；需要输入边到边算时，普通 causal mask 更自然。原文的微调与对话对照只支持该设置下的行为，不保证任意模型质量或服务时延。<!-- source-family:SF-2024-ARXIV-2408-00539 -->
 
@@ -2315,7 +2378,8 @@ Deterministic worst-case bound 可以覆盖更广的 black-box quantizer 和 ada
 
 读取 cache 前至少保证：
 
-- Request position 与 cached length 一致。
+- 核对请求的下一逻辑位置与各层保留行的原始位置。只有从 0 开始连续保留全部历史时，才可直接拿历史行数当下一位置。前面 8 行只保留 0、2、4、6，下一位置仍是 8，不是 4。
+- 请求获准读取这些块，块的前缀、层号、版本与可见范围匹配，不把裁剪过的缓存当作完整历史。
 - Block table 不引用已释放或重分配 block。
 - K/V dtype、layout 与 Attention kernel 兼容。
 - Model、adapter、RoPE/position configuration 一致。

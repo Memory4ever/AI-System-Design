@@ -25,7 +25,9 @@ vLLM 为什么会成为 LLM Serving 的代表性引擎？如果第47章已经讲
 - prefix / parallel sampling / beam search 是否可以共享 cache。
 - 用户看到的 stream 是否稳定。
 
-Serving 的兼容性还要求检查权重以外的算子契约：模型能加载、张量形状能对上，不代表归约轴与默认控制仍与检查点匹配。[vLLM v0.8.4 的 Llama 4 变更](https://github.com/vllm-project/vllm/releases/tag/v0.8.4)将启用的 Q/K 归一化从本分片拼接维改为各自 head 内统计，复用无权重算子不等于共享统计；NoPE 层现有的 Q 温度缩放只在 generation 配置缺项时按引擎最大长度决定是否默认启用，不是单条请求超阈值才打开。应固定 checkpoint、每层位置策略、归约维度与显式配置，分别回归短长输入与参考结果，并计验证与兼容保留成本；相等性或预算未验证时保留已验版本、显式配置或参考后端，不能由可加载或单次通过承诺全后端等价。 <!-- source-family:SF-2025-VLLM-0-8-4 -->
+Serving 的兼容性还要求检查权重以外的算子契约：模型能加载、张量形状能对上，不代表归约轴与默认控制仍与检查点匹配。[vLLM v0.8.4 的 Llama 4 变更](https://github.com/vllm-project/vllm/releases/tag/v0.8.4)将启用的 Q/K 归一化从本分片拼接维改为各自 head 内统计，复用无权重算子不等于共享统计；NoPE 层现有的 Q 温度缩放只在 generation 配置缺项时按引擎最大长度决定是否默认启用，不是单条请求超阈值才打开。可以用一个扰动判别归约轴：在同一分片里选两个非零的头，固定第一头的输入，只把第二头的向量放大十倍。若两头共用一个均方根，分母会变，第一头也跟着变；若各头独立归一化，第一头在这一步应保持原值。要在归一化出口用足以分辨变化的精度比较，不能等输出投影已混合各头后才测。
+
+应固定 checkpoint、每层位置策略、归约维度与显式配置，分别回归短长输入与参考结果，并计验证与兼容保留成本；相等性或预算未验证时保留已验版本、显式配置或参考后端，不能由可加载或单次通过承诺全后端等价。 <!-- source-family:SF-2025-VLLM-0-8-4 -->
 
 vLLM 的系统切入点是：LLM Serving 的吞吐受 KV Cache memory utilization 强烈限制。如果 cache 管不好，GPU 上装不下足够多的并发请求，再强的 compute 也会空转。
 
@@ -148,6 +150,8 @@ API server receives request
 完整保存 token 序列也未必足以重建请求。如果模型只输出普通文本，抢占后用原输入与已生成 token 重新 prefill，可以重建这条路径需要的状态；但在[Molmo 3 的 vLLM-Omni 移植实例](https://allenai.org/blog/molmo3-vllm)里，相同的定位 token 可能伴随不同的区域 ID，后续输入嵌入会同时读这个 ID 和图像特征。引擎丢掉 K/V 后重放时，若只保留文本 token，就不能恢复原先选中的区域。该实现把 grounding 的选择历史、图像映射和特征按请求持有，而不是按当步 batch 行号持有：下一步 batch 重排不改变它们的归属，抢占重放可找回已选 ID。定位或 mask 交付所需的输出载荷另按请求返回，不宜误当注意力 K/V 或把 mask 图当作重放输入。状态越丰富，驻留、迁移与清理成本越高；此实现默认将大张量放在 CPU，也提供单独的 GPU cache group 计费，但不能据此认定启用了 prefix caching、流水线并行、推测解码、beam search 或完整图编译。这些能力在该移植的报告中明确未支持；不依赖额外侧状态的文本路径仍可用简单的 token 重放。<!-- source-family:SF-2026-AI2-MOLMO3-VLLM-PORT -->
 
 取消也遵守同一分工：API 已不再发送响应，不代表 in-flight kernel 已停止读取。逻辑上终止请求以后，仍需等设备依赖完成才能回收相关 block 和输入 buffer，否则新请求可能复用旧工作仍在访问的地址。第45～47章给出状态与页的细节，本章负责把释放条件接回整个请求循环。
+
+可以给这个例子做一次乱序测试：位置 6、7 已派发，请求 A 随即取消，调度表里的行号给了 B。A 的完成消息迟到，若只按行号把前沿加二，B 会跳过两个从未计算的位置。让完成消息同时标识请求与派发代次，就能拒绝这次过期推进。但旧消息里还有一件有用的事：若它证明了最后一次设备访问结束，就可以解除 A 持有的缓冲引用。扔掉整个回调会漏回收，只查代次又挡不住仍在执行的内存访问。这是两条独立的验收条件，不要求某个版本恰好使用这两个字段名。
 
 换一个分支：6 个旧位置逻辑上命中，但 KV 仍在远端，尚未成为本地可读前缀。即使 2 个目标位置的空间已预留，scheduler 也只能准备后续计划；还不能派发依赖未完成载入的模型读取。若请求在等待时取消，应撤掉尚未执行的工作，并把已交给异步消费者的引用留到完成。这样就能从「首 token 迟到」沿三本账定位：是状态未就绪，是执行没有发生，还是结果未提交。首次顺读可先到[背压和失败边界](#failure-与-backpressure)与[小结](#小结)；需要共享或更换 KV 的情形，再看下面的复用合同。
 
@@ -373,7 +377,7 @@ preview 写成 vLLM 当前稳定能力。
 
 Serving engine 还必须处理客户端断开、GPU worker failure、KV load failure、queue overload 和 tokenizer/model mismatch。Backpressure 应在 admission 和 queue 层显式表现，而不是等待 HBM allocation 失败。
 
-正确性测试要覆盖 prefix hit/miss、block reuse、preemption、cancellation 和相同 prompt 在不同 batch composition 下的输出一致性；性能测试则绑定目标版本，因为 scheduler 与 cache manager 正在快速变化。
+正确性测试要覆盖 prefix hit/miss、block reuse、preemption、cancellation 和相同 prompt 在不同 batch composition 下的输出一致性；性能测试则绑定目标版本，因为 scheduler 与 cache manager 正在快速变化。把错序返回和慢消费者分开注入：前者查 B 的计算前沿与 A 的引用是否都正确，后者查队列是否有界、已完成请求是否仍占着页。只看最终吞吐，二者都可能表现为可接纳的新请求越来越少。
 
 ## 从机制演进到系统设计
 

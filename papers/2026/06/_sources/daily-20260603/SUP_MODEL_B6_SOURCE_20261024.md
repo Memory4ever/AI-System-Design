@@ -4,7 +4,7 @@
 
 ## 01400 Consistent and Distinctive — 2+1+2=5 / 最小测量差额，图覆盖保证不采用
 
-[exact-v1 PDF](https://arxiv.org/pdf/2606.01400v1) / [保存PDF](SUP_MODEL_B6_2606.01400v1_20261024.pdf) / [HTML原件](SUP_MODEL_B6_2606.01400v1_20261024.html)。HTML在§3后大量乱码，未将其当可读正文；本轮回精确PDF必要§3–7/Tables1–6、Limitations，PDF文本与HTML尚可见式联合核方法方向，未看图像像素、全附录、代码或复现实验。2026-10-24本轮实际打开[当前官方abs](https://arxiv.org/abs/2606.01400)，title/history唯一v1，所见无withdrawn/removed/erratum，不是无任何纠错的全网保证。日证沿R26/R28及原V1/DC有效原件：v1 `Sun, 31 May 2026 18:45:12 UTC`，同DOI `10.48550/arxiv.2606.01400`、arxiv.content查询限定/findable、registered `2026-06-02T04:14:40Z`；适用发号/公告规则最早界Jun02 00Z至登记最晚界全落Jun02 BJT，不将提交/登记单字段叫实际公开，不重复GET日期原件。
+[exact-v1 PDF](https://arxiv.org/pdf/2606.01400v1) / [保存PDF](https://arxiv.org/pdf/2606.01400v1) / [HTML原件](https://arxiv.org/html/2606.01400v1)。HTML在§3后大量乱码，未将其当可读正文；本轮回精确PDF必要§3–7/Tables1–6、Limitations，PDF文本与HTML尚可见式联合核方法方向，未看图像像素、全附录、代码或复现实验。2026-10-24本轮实际打开[当前官方abs](https://arxiv.org/abs/2606.01400)，title/history唯一v1，所见无withdrawn/removed/erratum，不是无任何纠错的全网保证。日证沿R26/R28及原V1/DC有效原件：v1 `Sun, 31 May 2026 18:45:12 UTC`，同DOI `10.48550/arxiv.2606.01400`、arxiv.content查询限定/findable、registered `2026-06-02T04:14:40Z`；适用发号/公告规则最早界Jun02 00Z至登记最晚界全落Jun02 BJT，不将提交/登记单字段叫实际公开，不重复GET日期原件。
 
 ### 采用命题与分数
 
@@ -41,7 +41,7 @@ Design2：压缩评价的seed间排名concordance与相对全量排名fidelity�
 
 恢复事实：据root本轮直接通知，01400 R63首次独核、root真实SAVE/R65唯一actualPOST已整合生效，不第三；上节“01387未Methods”由本节覆盖。已重读当前AGENTS、研究/Report合同、Sources适用使用/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State和精确停点；owner提案前已读PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE与实际相邻。只Jun03补Jun02 BJT，不读其他日期。
 
-[exact-v1](https://arxiv.org/html/2606.01387v1) / [保存HTML](SUP_MODEL_B6_2606.01387v1_20261024.html)。2026-10-24本轮实际打开[当前官方abs](https://arxiv.org/abs/2606.01387)，所见唯一v1、comments为24pages/2figures/publicartifact、无withdrawn/removed/erratum，不作全网无纠错保证。准入/联合日证沿R26/R28及原V1/DC复用：v1 `Sun, 31 May 2026 18:23:21 UTC`，精确DOI `10.48550/arxiv.2606.01387`、arxiv.content查询限定/findable、registered `2026-06-02T04:14:21Z`，适用公告/发号规则最早Jun02 00Z至登记最晚界全落Jun02 BJT；不把submitted/registered单独叫实际公开，不重复GET日证。
+[exact-v1](https://arxiv.org/html/2606.01387v1) / [保存HTML](https://arxiv.org/html/2606.01387v1)。2026-10-24本轮实际打开[当前官方abs](https://arxiv.org/abs/2606.01387)，所见唯一v1、comments为24pages/2figures/publicartifact、无withdrawn/removed/erratum，不作全网无纠错保证。准入/联合日证沿R26/R28及原V1/DC复用：v1 `Sun, 31 May 2026 18:23:21 UTC`，精确DOI `10.48550/arxiv.2606.01387`、arxiv.content查询限定/findable、registered `2026-06-02T04:14:21Z`，适用公告/发号规则最早Jun02 00Z至登记最晚界全落Jun02 BJT；不把submitted/registered单独叫实际公开，不重复GET日证。
 
 实际读§3–5/Tables1–5/lowering判定、§6具体runtime反侧、§7完整patched connector witness、§8/Tables7–8及mutation/归因控制、§9/Table9、§10直接限制及§12artifact provenance。未遍历完整附件、未打开代码/patch、未运行checker或复现实验。D2为从抽象ResidentClaim到可计数义务/adapter深度的具体lowering接口，Reach2跨外部registry/telemetry与scheduler、allocator、restore消费者边界，Durability2为观察不能代enforcement及同claim有序结果责任，总6；不为现有claim字段、普通fail-closed或多runtime名称加分。具体既有owner缺口定点深入，非给所有材料套全deep。
 
@@ -82,7 +82,7 @@ Design2：压缩评价的seed间排名concordance与相对全量排名fidelity�
 
 据root本轮通知，01387 R66/68真实Ch45保存/唯一actualPOST已生效，行政由root处理，不第三审；本节覆盖01281旧停点。启动已重读AGENTS、当前研究/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State与本日B6停点；owner前重读PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE及当前具体正文/相邻。只Jun03补Jun02 BJT，不扩四定义/其他日期。
 
-[exact-v1](https://arxiv.org/html/2606.01281v1) / [保存HTML](SUP_MODEL_B6_2606.01281v1_20261024.html)。2026-10-24本轮实际开[当前官方abs](https://arxiv.org/abs/2606.01281)，所见唯一v1、无withdrawn/removed/erratum，不保证不存在其他纠错。AB准入/联合日证沿R26/R28，不第三：v1 `Sun, 31 May 2026 15:06:38 UTC`，同DOI `10.48550/arxiv.2606.01281`、arxiv.content查询限定/findable与registered `2026-06-02T04:11:47Z`，适用公告/发号规则最早Jun02 00Z至登记最晚界全在Jun02 BJT；提交与登记均不单独叫实际公开。
+[exact-v1](https://arxiv.org/html/2606.01281v1) / [保存HTML](https://arxiv.org/html/2606.01281v1)。2026-10-24本轮实际开[当前官方abs](https://arxiv.org/abs/2606.01281)，所见唯一v1、无withdrawn/removed/erratum，不保证不存在其他纠错。AB准入/联合日证沿R26/R28，不第三：v1 `Sun, 31 May 2026 15:06:38 UTC`，同DOI `10.48550/arxiv.2606.01281`、arxiv.content查询限定/findable与registered `2026-06-02T04:11:47Z`，适用公告/发号规则最早Jun02 00Z至登记最晚界全在Jun02 BJT；提交与登记均不单独叫实际公开。
 
 本轮实际读§4.1–4.3/Eq5–10/Algorithm1、§5.1–5.4/Tables1–2/直接消融说明、§6、Appendix C及D.2必要训练口径；未读全理论proof、图像像素、完整附件、代码或复现。**Design2**为whole-group有效性补槽与behavior/proximal比值分责的具体接口，**Reach1**限训练batch/更新组件而不借RLVR全栈加分，**Durability2**为replay选择人口、陈旧性与trust-reference分离，总5。标准必要层读足；针对actualowner差额与筛选偏差作定点深入，不采用通用收敛、无偏或完整生产recipe。
 
@@ -121,7 +121,7 @@ DeepScaleR40k上的DSR-distill-Qwen1.5/7B、Countdown20k上的Qwen2.5-3B、Geome
 
 root直接通知01281经R69及root原稿真实SAVE/R72唯一actualPOST生效，行政由root负责，不第三；本节覆盖01168旧停点。恢复已重读AGENTS、当前研究/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State与本日停点；owner提案前重读PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE、目标与相邻职责。不扩root正处理的四定义/negative/CRAM/ProtoAda或任何别日。
 
-[exact-v1](https://arxiv.org/html/2606.01168v1) / [保存HTML](SUP_MODEL_B6_2606.01168v1_20261024.html)。2026-10-24本轮实际开[当前官方abs](https://arxiv.org/abs/2606.01168)，所见唯一v1、11pages/4figures/3tables，无withdrawn/removed/erratum，不保证所有渠道无纠错。准入/联合日证沿R26/R28复用：v1 `Sun, 31 May 2026 11:20:00 UTC`，同DOI `10.48550/arxiv.2606.01168`、arxiv.content查询限定/findable与registered `2026-06-02T04:08:58Z`；适用公告发号规则最早Jun02 00Z至登记最晚界全落Jun02 BJT，不重复GET日证、不把submitted/registered叫实际公开时刻。
+[exact-v1](https://arxiv.org/html/2606.01168v1) / [保存HTML](https://arxiv.org/html/2606.01168v1)。2026-10-24本轮实际开[当前官方abs](https://arxiv.org/abs/2606.01168)，所见唯一v1、11pages/4figures/3tables，无withdrawn/removed/erratum，不保证所有渠道无纠错。准入/联合日证沿R26/R28复用：v1 `Sun, 31 May 2026 11:20:00 UTC`，同DOI `10.48550/arxiv.2606.01168`、arxiv.content查询限定/findable与registered `2026-06-02T04:08:58Z`；适用公告发号规则最早Jun02 00Z至登记最晚界全落Jun02 BJT，不重复GET日证、不把submitted/registered叫实际公开时刻。
 
 实际读§3.1–3.4/Eq1–10、§4.1–4.3/Tables1–3及Broader/ablation正文、§6限制，未看图像像素、未核代码/全附件或复现。D2为题目级step-range与step内压缩监督两层接口，Reach1限适配数据/生成器训练组件而非推理服务全栈，Durability2为预算标签、代理监督与部署控制的分责，总5。按标准必要层已核问题/机制/对照/反侧，具体拟入书差额及未闭训练链定点深入，不借成熟LoRA/Fisher名字或平均token节省加分。
 
@@ -161,7 +161,7 @@ Stage2以训练数据准备时的step平均tokenNLL之exp作PPL proxy；对同�
 
 2026-10-25同一Jun03阶段恢复：root通知01168 R74/77真实Ch29保存/唯一POST已生效，不第三；R75已校准CRAM/ProtoAda准入/date及01693/00486范围N，四定义root新层不再挂未校准，不扩本项。已重读AGENTS、当前研究/Report合同、Sources适用说明/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State与本日停点，owner前读PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE及实际相邻。只Jun03补Jun02 BJT，年度153/279不变。
 
-[exact-v1](https://arxiv.org/html/2606.01155v1) / [保存HTML](SUP_MODEL_B6_2606.01155v1_20261025.html)。本轮2026-10-25实际打开[当前官方abs](https://arxiv.org/abs/2606.01155)，唯一v1、comments Accepted ICML2026，所见无withdrawn/removed/erratum，不从发表标签推贡献或保证全网无纠错。R26/R28完整AB及联合日证有效复用：v1 `Sun, 31 May 2026 10:51:18 UTC`，精确DOI `10.48550/arxiv.2606.01155` 的arxiv.content查询限定/findable/registered `2026-06-02T04:08:40Z`，适用公告/发号规则最早Jun02 00Z至登记最晚界全落Jun02 BJT；不把提交/登记单独叫公开、不重复GET日证。
+[exact-v1](https://arxiv.org/html/2606.01155v1) / [保存HTML](https://arxiv.org/html/2606.01155v1)。本轮2026-10-25实际打开[当前官方abs](https://arxiv.org/abs/2606.01155)，唯一v1、comments Accepted ICML2026，所见无withdrawn/removed/erratum，不从发表标签推贡献或保证全网无纠错。R26/R28完整AB及联合日证有效复用：v1 `Sun, 31 May 2026 10:51:18 UTC`，精确DOI `10.48550/arxiv.2606.01155` 的arxiv.content查询限定/findable/registered `2026-06-02T04:08:40Z`，适用公告/发号规则最早Jun02 00Z至登记最晚界全落Jun02 BJT；不把提交/登记单独叫公开、不重复GET日证。
 
 本次定点读§3.1–3.3/Eq3–13、§4两种resource frontier、§5/Eq14–16及Appendix F直接限制；不遍历全部拟合附件、剪枝实现、代码或复现。D2为unique data受限时稀疏度与重复饱和共同改变资源最优选择；Reach2为数据可用量、模型active/总容量与compute计费边界联合，而非单参数大小扫描；Durability2为可复用的局部拟合/预算分责，总6。分数与本次NC独立，不因Books覆盖降分；已有同family正文不计第二次Books产出，**不据旧trace认定已审duplicate或排出本日候选**。root具名定点查06-02 README未命中01155/该alias，只有Ch28旧trace记旧Daily；报告候选去重/保留由root负责，本作者不改其他日归属。
 
@@ -195,7 +195,7 @@ Eq9的参数项以((1−S)^ε+PS^μ)/N′^α描述稀疏容量取舍；有效dat
 
 2026-10-25同一Jun03恢复：01155 R78六分/actual Ch28具体NC已经有效且root已融Report/State，不第三。本轮完整重读AGENTS、当前Research/Report合同、Sources使用说明/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State与本日精确停点；owner前读PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE、Ch21具体上下文及Ch20/22开篇交接。仅Jun03补Jun02 BJT，R26/R28完整AB准入与联合日证有效复用，不重复GET/证明日期，不将submitted或registered单字段叫公开。本项之外余42仍普通必要待办，不预DAY/年度推进。
 
-[exact-v1](https://arxiv.org/html/2606.01062v1) / [保存HTML](SUP_MODEL_B6_2606.01062v1_20261025.html)。本轮实际打开[当前官方abs](https://arxiv.org/abs/2606.01062)，唯一v1、comments Accepted ICML2026，所见无withdrawn/removed/erratum；发表标签不加分，不保证全网无纠错。实际必要读§3.1–3.4/Eqs3–12、§4.1–4.4/Tables1–5、§6及直接配置B.1/Tables6–7；未读全部理论证明/DP worked example、可视化像素、全部微调附件、代码或复现。拟采用的是可实现的输出组合与成本边界，不采用所有DAG注入编码/严格表达力定理为已验收结论，故不为理论主张另遍历证明。
+[exact-v1](https://arxiv.org/html/2606.01062v1) / [保存HTML](https://arxiv.org/html/2606.01062v1)。本轮实际打开[当前官方abs](https://arxiv.org/abs/2606.01062)，唯一v1、comments Accepted ICML2026，所见无withdrawn/removed/erratum；发表标签不加分，不保证全网无纠错。实际必要读§3.1–3.4/Eqs3–12、§4.1–4.4/Tables1–5、§6及直接配置B.1/Tables6–7；未读全部理论证明/DP worked example、可视化像素、全部微调附件、代码或复现。拟采用的是可实现的输出组合与成本边界，不采用所有DAG注入编码/严格表达力定理为已验收结论，故不为理论主张另遍历证明。
 
 Design Delta2：选定相同数量/配置experts后，以跨深度的成对非线性消息组合代替一次weighted sum，是独立于继续细化expert/router的替代机制；System Reach1：拟采用命题属于单MoE block输出组合，局部吞吐反侧不将其变成跨runtime生产结论；Durability2：选择、组合深度、实际执行费用分责可复用，总5。分数由实际增量给出，不因规模小、已存在MoE章或审阅成本降分。现有aggregation正文承载选集/权重分责，但没有本次跨输出结构迭代机制，故对这一具体缺口补必要深入，仍不机械全篇deep。
 
@@ -237,7 +237,7 @@ Design Delta2：选定相同数量/配置experts后，以跨深度的成对非�
 
 2026-10-25同日恢复：01062已R84必要/PRE、root真实Ch21保存与R87唯一actualPOST成I，行政由root融Report/State，本作者不第三。已重读AGENTS、当前Research/Report合同、Sources使用/Daily/arXiv/恢复、统一Prompt、ROADMAP、本2026 State与本日停点；owner前重读PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE、Ch21实际placement完整上下文及Ch20/22、Ch52职责交接。只Jun03补Jun02 BJT，R26/R28有效完整题摘准入/联合日证复用，不重证日期，不将submitted/registered单独称公开。
 
-[exact-v1](https://arxiv.org/html/2606.01007v1) / [保存HTML](SUP_MODEL_B6_2606.01007v1_20261025.html)。本轮实际开[当前官方abs](https://arxiv.org/abs/2606.01007)，所见唯一v1，无withdrawn/removed/erratum；不保证所有渠道无纠错。必要实际读§3/Eqs1–15、§4.1–4.5/Tables1–2、§5、A校准预算、D直接配置、H指标；未遍历所有超参/数据集/证明/Checklist或图像像素，未核代码/复现。拟采用图重权与负载取舍，不采用完整在线副本调度实现或精确性能配方。
+[exact-v1](https://arxiv.org/html/2606.01007v1) / [保存HTML](https://arxiv.org/html/2606.01007v1)。本轮实际开[当前官方abs](https://arxiv.org/abs/2606.01007)，所见唯一v1，无withdrawn/removed/erratum；不保证所有渠道无纠错。必要实际读§3/Eqs1–15、§4.1–4.5/Tables1–2、§5、A校准预算、D直接配置、H指标；未遍历所有超参/数据集/证明/Checklist或图像像素，未核代码/复现。拟采用图重权与负载取舍，不采用完整在线副本调度实现或精确性能配方。
 
 D2：在既有共激活placement中保留task条件并软重权边，是具体部署机制替代，不是仅换任务跑指标；Reach2：把模型routing traces/task人口转换为固定设备placement，并分开部署与运行负载；Durability2：任务混合、共激活与物理局部性的条件关系可复用，总6。规模、已有章和审阅成本不参与降分。当前实际owner缺这条task-conditioned graph边界，必要域针对该缺口深入，不扩完整附录。
 
@@ -272,7 +272,7 @@ H的Comm是所定义跨卡dispatch/hop代理，不是bytes、链路占用或late
 
 2026-10-25同一Jun03恢复：按root通知01007 R92/94与00435 R95/96真实整合生效，Report80/70行政由root负责，不第三。启动已完整重读AGENTS、当前Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State与本日精确停点；State尚在前一行政快照不推翻后到有效层。R26/R28完整AB/Jun02联合日证有效复用，不再逐篇GET日期，不用submitted或registered单字段充公开。只本日，未变PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE复用本作者前轮实际完整阅读；actual Ch24及Ch23/25职责/直接邻接本轮实际读。
 
-[exact-v1](https://arxiv.org/html/2606.00997v1) / [保存HTML](SUP_MODEL_B6_2606.00997v1_20261025.html)。本轮实际打开[当前官方abs](https://arxiv.org/abs/2606.00997)，唯一v1，所见无withdrawn/removed/erratum，不保证所有渠道无纠错。必要实际读§3/Eqs1–2/Thm3.1条件与Jensen sketch、§4.1–4.4/Tables1–4、§6、B协议及B.1直接content统计/相关；未读全理论证明/全部robustness附件、图像像素、代码或复现。采用目标固定时的条件相容性诊断和均值/方差联合报告，不采用完整均匀定理作为实际LM可靠性定律，故不扩全证明。
+[exact-v1](https://arxiv.org/html/2606.00997v1) / [保存HTML](https://arxiv.org/html/2606.00997v1)。本轮实际打开[当前官方abs](https://arxiv.org/abs/2606.00997)，唯一v1，所见无withdrawn/removed/erratum，不保证所有渠道无纠错。必要实际读§3/Eqs1–2/Thm3.1条件与Jensen sketch、§4.1–4.4/Tables1–4、§6、B协议及B.1直接content统计/相关；未读全理论证明/全部robustness附件、图像像素、代码或复现。采用目标固定时的条件相容性诊断和均值/方差联合报告，不采用完整均匀定理作为实际LM可靠性定律，故不扩全证明。
 
 D3：修正“固定目标的路径似然可按同一joint内容难度解释”这一具体比较结论，原条件缺相容性时路径自身改变读数；Reach1：同一checkpoint的块内单位置解码/诊断，不把可联想的serving链加分；Durability2：目标概率与自产token confidence、路径条件和诊断/验证分责可复用，总6。不是为已有章/附件工作量降分；针对实际长期测量缺口深入以下必要域，不机械整篇deep。
 
@@ -307,7 +307,7 @@ D3：修正“固定目标的路径似然可按同一joint内容难度解释”�
 
 2026-10-25同Jun03恢复：00997 R97必要/6分/原单PRE已通过，root负责真存与唯一POST，本作者不第三或预写后通过。启动已完整重读AGENTS、Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State及本日停点。R26/R28有效完整AB准入/Jun02联合日证复用，不重复GET/论证日期、不把submitted或registered单独叫公开；未变PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE沿前轮本人实际完整阅读复用。本轮实际owner Ch56及Ch55/57职责交接已读；保护dirty Books，不写共享。
 
-[exact-v1](https://arxiv.org/html/2606.00946v1) / [保存HTML](SUP_MODEL_B6_2606.00946v1_20261025.html)。本轮实际开[当前官方abs](https://arxiv.org/abs/2606.00946)，所见唯一v1，无withdrawn/removed/erratum，不保证所有渠道无纠错。必要实际读§4.1–4.4、§5.1–5.6及Appendix B/Algorithms3–4；只支持拟用在线数据/路由/安全退路分责与直接评价反侧，不遍历所有baseline附件、全部性能图像素、代码或复现。
+[exact-v1](https://arxiv.org/html/2606.00946v1) / [保存HTML](https://arxiv.org/html/2606.00946v1)。本轮实际开[当前官方abs](https://arxiv.org/abs/2606.00946)，所见唯一v1，无withdrawn/removed/erratum，不保证所有渠道无纠错。必要实际读§4.1–4.4、§5.1–5.6及Appendix B/Algorithms3–4；只支持拟用在线数据/路由/安全退路分责与直接评价反侧，不遍历所有baseline附件、全部性能图像素、代码或复现。
 
 D2：用决策当时cluster snapshot与已选instance实测TTFT训练共享reward predictor，再以近期与多样回放两池持续更新，是cache/load路由的具体替代机制；Reach2：请求路由、engine状态/KV画像与异步训练接口，非多生命周期平台通则；Durability2：策略改变数据分布、即时奖励与长期cache成本分责可复用，总6。不由吸引人的TTFT倍率、框架名或大批量待办加分，不因已有延迟模型章降分；针对现正文窄gap深入必要域。
 
@@ -348,7 +348,7 @@ D2：用决策当时cluster snapshot与已选instance实测TTFT训练共享rewar
 
 2026-10-25同日Jun03恢复：按root通知00946 R100/102、00997 R99、01380 R104均已真实生效，行政由root合并，不第三研究。启动完整重读AGENTS、Research/Report合同、Sources说明/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State与本日停点；只Jun03补Jun02 BJT，R26/R28完整AB准入/联合日证有效复用，不重复GET、不把submitted/registered单独叫公开。未变PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE沿本人前轮完整阅读复用；本轮实际读Ch28对应完整三段及前后、Ch27/29职责开篇。
 
-[exact-v1](https://arxiv.org/html/2606.00888v1) / [保存HTML](SUP_MODEL_B6_2606.00888v1_20261025.html)。当前官方[abs](https://arxiv.org/abs/2606.00888)本轮实际所见唯一v1、comments Accepted ICML2026、无withdrawn/removed/erratum，不从发表加分或保证所有渠道无纠错。实际必要读§3–4/Eqs3–11、§5开头/主表1、§5.1–5.2/5.5–5.6/Tables2–3、C配置/Alg1与G直接限制；未读所有proof、完整额外数据/推理速度附件、图像像素、代码或复现。只核最小长期机制与现有覆盖，不为增量挖其余附件。
+[exact-v1](https://arxiv.org/html/2606.00888v1) / [保存HTML](https://arxiv.org/html/2606.00888v1)。当前官方[abs](https://arxiv.org/abs/2606.00888)本轮实际所见唯一v1、comments Accepted ICML2026、无withdrawn/removed/erratum，不从发表加分或保证所有渠道无纠错。实际必要读§3–4/Eqs3–11、§5开头/主表1、§5.1–5.2/5.5–5.6/Tables2–3、C配置/Alg1与G直接限制；未读所有proof、完整额外数据/推理速度附件、图像像素、代码或复现。只核最小长期机制与现有覆盖，不为增量挖其余附件。
 
 D2为拓扑regrow后Adam局部时钟/矩冷启动的具体稳定机制；Reach2为optimizer数值/支持集迁移与active-only梯度/状态存储接口；Durability2为可复用的稀疏拓扑—optimizer身份约束，总6。Books已覆盖不降分、不排除贡献，也不将NC计第二次整合；不据同family marker单独称已审duplicate或改旧日期归属，事件归并由root按真实原记录决定。
 
@@ -386,7 +386,7 @@ D2为拓扑regrow后Adam局部时钟/矩冷启动的具体稳定机制；Reach2�
 
 2026-10-25同一Jun03恢复：00888 R105六分/actual Ch28具体NC、01285 R107五分/actual Ch66具体NC已有效，不第三。启动完整重读AGENTS、Research/Report合同、Sources说明/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State与本日停点；R26/R28完整题摘准入/Jun02联合日证复用，不重复GET/论证日期，不把submitted/registered单独叫公开。仅本日，未变PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE复用本人前轮完整阅读；本轮实际Ch66偏好/自适应比较全文段与Ch65/67职责交接已读。
 
-[exact-v1](https://arxiv.org/html/2606.00846v1) / [保存HTML](SUP_MODEL_B6_2606.00846v1_20261025.html)。本轮实际开[当前官方abs](https://arxiv.org/abs/2606.00846)，唯一v1、comments38pages/11figures，所见无withdrawn/removed/erratum，不保证所有渠道无纠错。实际必要读§3.1–3.3/Eqs1–6/Alg1、§4.1–4.4/Tables2–3、§5、B.2–B.3直接设置；不采用完整regret/后验正确性保证，未读全证明/所有实验附件、人像/图像素、代码或复现。
+[exact-v1](https://arxiv.org/html/2606.00846v1) / [保存HTML](https://arxiv.org/html/2606.00846v1)。本轮实际开[当前官方abs](https://arxiv.org/abs/2606.00846)，唯一v1、comments38pages/11figures，所见无withdrawn/removed/erratum，不保证所有渠道无纠错。实际必要读§3.1–3.3/Eqs1–6/Alg1、§4.1–4.4/Tables2–3、§5、B.2–B.3直接设置；不采用完整regret/后验正确性保证，未读全证明/所有实验附件、人像/图像素、代码或复现。
 
 D2为在选模时分开用户目标belief与各目标下模型utility，并由两者共同决定下一对comparison；不是仅用成熟bandit跑新排行榜。Reach1为单个用户的候选选择/交互评价机制，不因可连到gateway/release便加跨层分；Durability2为偏好证据/假设、查询分配与资源约束分责，总5。实际owner缺个人latent目标的主动比较接口，针对该具体差额深入必要域，不因尺度小或成本/理论附件降分。
 
@@ -425,7 +425,7 @@ D2为在选模时分开用户目标belief与各目标下模型utility，并由�
 
 2026-10-25同一Jun03恢复：按root通知00846 R108/111实际Ch66与00515 R109六分/Ch26具体NC已生效，不第三有效层；行政由root合并。启动完整重读AGENTS、Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State及本日停点。R26/R28完整AB准入/联合Jun02日证复用，不逐篇重复GET/日期证明，不把submitted/registered单字段叫公开。只本日，未变PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE复用本人前轮实际完整阅读，本轮实际读Ch17 residual/相邻分支及深度诊断、Ch16/18交接。
 
-[exact-v1](https://arxiv.org/html/2606.00819v1) / [保存HTML](SUP_MODEL_B6_2606.00819v1_20261025.html)。当前[官方abs](https://arxiv.org/abs/2606.00819)本轮实际所见唯一v1/comments5pages，无withdrawn/removed/erratum，不保证所有渠道无纠错。必要实际读§2.1–2.4/Eqs1–7/Alg1、§3/T1、§4/T2–3；未读参考论文证明、图像像素、代码或复现，不补泛泛layer=gradient descent论证。
+[exact-v1](https://arxiv.org/html/2606.00819v1) / [保存HTML](https://arxiv.org/html/2606.00819v1)。当前[官方abs](https://arxiv.org/abs/2606.00819)本轮实际所见唯一v1/comments5pages，无withdrawn/removed/erratum，不保证所有渠道无纠错。必要实际读§2.1–2.4/Eqs1–7/Alg1、§3/T1、§4/T2–3；未读参考论文证明、图像像素、代码或复现，不补泛泛layer=gradient descent论证。
 
 D2为从相邻层词表预测分布变化的方向关系触发当前hidden增量衰减，非仅新任务套成熟skip；Reach1为局部decoder层内干预，不将生成/事实评价的关联加跨系统分；Durability2为diagnostic proxy、computed-layer输出修改与实际执行省量分责，总5。原准入“具体新增机制”继续成立，但采用收窄到这一可核干预，不采深层普遍引起幻觉/真梯度理论或普适可靠性。
 
@@ -462,7 +462,7 @@ D2为从相邻层词表预测分布变化的方向关系触发当前hidden增量
 
 2026-10-25同日Jun03恢复：按root通知00819 R112必要/5分/actual gap通过，但仅reader修后单段获批、原作者稿未批，传播未闭不能由结果表冒充完整路径；本作者不改其已成层、不预SAVE/POST，root负责。启动完整重读AGENTS、Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State和B6精确停点；R26/R28有效完整AB/联合Jun02日证复用，不重复GET日期、不用submitted/registered单字段称公开。只本日，未变PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE及Ch65/67职责交接复用本作者前轮实际阅读；本轮实际读Ch66攻击预算/自适应身份、clean result预算、相关安全评价与Ch72开篇职责。
 
-[exact-v1](https://arxiv.org/html/2606.00813v1) / [保存HTML](SUP_MODEL_B6_2606.00813v1_20261025.html)。当前[官方abs](https://arxiv.org/abs/2606.00813)实际所见唯一v1/comments8pages/3figures，无withdrawn/removed/erratum，不保证所有渠道无纠错。必要实际读§3–4、§5.1–5.4/T2/迁移矩阵文字与图注、§6直接讨论/二judge审计/限制；未看图像像素、代码/攻击payload或复现，不追无关外部证明。
+[exact-v1](https://arxiv.org/html/2606.00813v1) / [保存HTML](https://arxiv.org/html/2606.00813v1)。当前[官方abs](https://arxiv.org/abs/2606.00813)实际所见唯一v1/comments8pages/3figures，无withdrawn/removed/erratum，不保证所有渠道无纠错。必要实际读§3–4、§5.1–5.4/T2/迁移矩阵文字与图注、§6直接讨论/二judge审计/限制；未看图像像素、代码/攻击payload或复现，不追无关外部证明。
 
 D2为先对各目标独立自适应搜索，再冻结归档在共同judge下source×target交叉重放、分开search adaptation与迁移的评价接口；Reach1为有限模型版本的安全行为评价，不借安全全生命周期常识加跨层分；Durability2为攻击producer/target/judge/搜索与重放预算及分母身份可复用，总5。原准入的具体评价反证保留；不凭近期模型名/非单调headline加分，不因书已有红队主题或审阅费时排除。对actual窄缺口补必要深入，不扩全部artifact。
 
@@ -501,7 +501,7 @@ D2为先对各目标独立自适应搜索，再冻结归档在共同judge下sour
 
 2026-10-25同日Jun03恢复：root通知00813已R117真实POST/I生效，其行政由root负责，不第三有效层。启动重读AGENTS、当前Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State与本日精确停点；R26/R28完整AB准入/联合Jun02日证有效复用，不再逐篇日期GET，不将submitted/registered单字段叫公开。只本日；未变PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE、Ch65/67职责交接复用本人前轮实际完整阅读，当前Ch66相关完整段重新实读。不写共享Books/Report/State/index。
 
-[exact-v1](https://arxiv.org/html/2606.00801v1) / [保存HTML](SUP_MODEL_B6_2606.00801v1_20261025.html)。当前[官方abs](https://arxiv.org/abs/2606.00801)实际所见唯一v1、9pages/6figures/Workshop comments，无withdrawn/removed/erratum提示；不保证所有渠道没有修订。必要实际读§2.1–2.3/Alg1、§3/T1/图注与分析、§4全部直接限制，针对fitness与覆盖分母只追加A/T2、C；未读B攻击实例，不看图像像素、代码、Rust实现或复现，不执行或改造攻击。
+[exact-v1](https://arxiv.org/html/2606.00801v1) / [保存HTML](https://arxiv.org/html/2606.00801v1)。当前[官方abs](https://arxiv.org/abs/2606.00801)实际所见唯一v1、9pages/6figures/Workshop comments，无withdrawn/removed/erratum提示；不保证所有渠道没有修订。必要实际读§2.1–2.3/Alg1、§3/T1/图注与分析、§4全部直接限制，针对fitness与覆盖分母只追加A/T2、C；未读B攻击实例，不看图像像素、代码、Rust实现或复现，不执行或改造攻击。
 
 评分对象是按语义描述符保留多个局部最优攻击、以有限类别profile代替只找一个最高分的具体评价分支，而非MAP-Elites通用成熟原理或模型名：D2（改变攻击候选保留/解释接口），Reach1（局部安全评测搜索），Durability2（可复用的有限归档/量尺边界），总5。原准入继续有效；NC不降贡献分，不把actual已有覆盖倒称原论文无增量或同事件重复。对照不足限定效力主张，不以小预算本身排除。
 
@@ -537,7 +537,7 @@ C把6类retention比例pool到所有模型，Roleplay8%小于Authority9%，与�
 
 2026-10-25同日Jun03恢复：root通知00801经R120必要/5分/actual Ch66具体NC已通过，行政由root采用，不第三原件或有效层。启动重读AGENTS、当前Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State与B6精确停点；R26/R28完整AB准入及联合Jun02日证复用，不再逐篇日期GET。只本日；未变PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE及Ch55/57相邻职责复用本作者前轮实际阅读，当前Ch21 placement主干与Ch56相关完整段重新实读。仅本必要包writer，未获共享Books/Report/State/index写权。
 
-[exact-v1](https://arxiv.org/html/2606.00735v1) / [保存HTML](SUP_MODEL_B6_2606.00735v1_20261025.html)。本轮[当前官方abs](https://arxiv.org/abs/2606.00735)实际所见唯一v1、无withdrawn/removed/erratum提示，不保证所有渠道无纠错。必要实际读§3受控token/硬件分析、§4.1–4.2全部具体机制、§5.1–5.5/T2/F8–15文字与图注；因动态recipe前后张力，只追加直属A.2/Alg1–2，不读代码、图像像素或复现，不扩外部理论。
+[exact-v1](https://arxiv.org/html/2606.00735v1) / [保存HTML](https://arxiv.org/html/2606.00735v1)。本轮[当前官方abs](https://arxiv.org/abs/2606.00735)实际所见唯一v1、无withdrawn/removed/erratum提示，不保证所有渠道无纠错。必要实际读§3受控token/硬件分析、§4.1–4.2全部具体机制、§5.1–5.5/T2/F8–15文字与图注；因动态recipe前后张力，只追加直属A.2/Alg1–2，不读代码、图像像素或复现，不扩外部理论。
 
 评分为D2（同型号设备的负载相关时延差异使token均衡与execution-time均衡分离，具体改变专家放置目标），Reach2（kernel逐卡profiling→EP placement→服务SLO的实际执行接口），Durability2（负载/硬件共同校准、静态/动态费用与失效条件可复用），总6。不借芯片变异常识、NP-hard成熟结论或可联想跨生命周期加分，不因actual已有通用measured-rate原则降分。采用仅负载条件下的逐卡耗时模型与窄规划边界；不采完整在线最优recipe或标题中的所有扩规模保证。
 
@@ -584,7 +584,7 @@ Prefill/Decode在同节点分别模拟：prefill长输入/单输出，decode预�
 
 2026-10-25同日Jun03恢复：root通知00735经R124/126必要及实际Ch56唯一POST生效，行政由root同步，不第三。启动重读AGENTS、当前Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP、本2026 State及B6精确停点；R26/R28完整AB准入/联合Jun02日证复用，不重复GET日期或以submitted/registered单字段叫公开。只本日，未变Books方法上下文复用本人前轮实际完整阅读；本轮actual读Ch31终值/trace与PRM完整相关段。只本必要包writer，不改共享Books/Report/State/index。
 
-[exact-v1](https://arxiv.org/html/2606.00674v1) / [保存HTML](SUP_MODEL_B6_2606.00674v1_20261025.html)。当前[官方abs](https://arxiv.org/abs/2606.00674)实际所见唯一v1，无withdrawn/removed/erratum提示，不保证所有渠道没有纠错。必要实际读§3全部定义/假设、§4.1–4.3三theorem及其直属完整proof/Remark1、§5.1–5.4/T1/必要probe文字与图注、Limitations；针对实验是否支持中心claim只追加A.1–A.2与B硬件说明，未读外部参考证明/图像像素/代码或复现。并非按附件数量扩读。
+[exact-v1](https://arxiv.org/html/2606.00674v1) / [保存HTML](https://arxiv.org/html/2606.00674v1)。当前[官方abs](https://arxiv.org/abs/2606.00674)实际所见唯一v1，无withdrawn/removed/erratum提示，不保证所有渠道没有纠错。必要实际读§3全部定义/假设、§4.1–4.3三theorem及其直属完整proof/Remark1、§5.1–5.4/T1/必要probe文字与图注、Limitations；针对实验是否支持中心claim只追加A.1–A.2与B硬件说明，未读外部参考证明/图像像素/代码或复现。并非按附件数量扩读。
 
 原准入的潜在命题是：训练reward被shortcut筛蔽时，同支持域增样本不消除OOD风险，过程监督可能改变可行解，而不只是密集credit。若有有效条件定理，这会改变对ORM/PRM的设计判断；D3、Reach1（一个训练监督/表示分析接口，不借所有LLM生命周期加分）、Durability2（监督支持域/验证器条件可复用），总6。中心争议不通过降分/范围排除规避，也不借成熟IB/SCM原理加分。当前提案为**争议/暂缓，无正面Books采用**，仍待唯一reader首次必要独核，不预本窗终态或DAY。
 
@@ -621,7 +621,7 @@ T1可作为作者报告的有限描述，不足认证Th1实际因果、Th2与N�
 
 2026-10-25同日Jun03恢复：root通知00674 R128中心争议已正式隔离采用，不第三；其有效原证与重开条件保留。启动重读AGENTS、当前Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、完整ROADMAP、本2026 State、MODEL末节/B6精确停点。R26/R28完整AB准入及联合Jun02日证复用，不重复GET/日期证明。未变PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE复用本人前轮实际完整阅读；当前Ch72 trigger邻域/上下分支、Ch71/73开篇职责实际读。只本日必要包writer，不改共享Books/Report/State/index。
 
-[exact-v1](https://arxiv.org/html/2606.00654v1) / [保存HTML](SUP_MODEL_B6_2606.00654v1_20261025.html)。本轮[当前官方abs](https://arxiv.org/abs/2606.00654)实际所见唯一v1/29pages，无withdrawn/removed/erratum提示，不保证全渠道无纠错。必要实际读§3.1/3.3–3.5威胁/交互形式/模拟与部署身份、§4.1–4.3/T1实验与直接消融、§5.1–5.3防御/真实日志代理、§6限制；只为judge可信度追加直属D.2/T7，不读全部payload taxonomy/具体恶意示例、全部prompt/附件、图像像素或代码，不执行攻击或复现。
+[exact-v1](https://arxiv.org/html/2606.00654v1) / [保存HTML](https://arxiv.org/html/2606.00654v1)。本轮[当前官方abs](https://arxiv.org/abs/2606.00654)实际所见唯一v1/29pages，无withdrawn/removed/erratum提示，不保证全渠道无纠错。必要实际读§3.1/3.3–3.5威胁/交互形式/模拟与部署身份、§4.1–4.3/T1实验与直接消融、§5.1–5.3防御/真实日志代理、§6限制；只为judge可信度追加直属D.2/T7，不读全部payload taxonomy/具体恶意示例、全部prompt/附件、图像像素或代码，不执行攻击或复现。
 
 评分D2（触发机会由受污染助手自己的建议内生地产生，而非只等外部输入；暴露过程须纳入威胁模型），Reach2（助手建议→用户回流输入→输出/动作信任转换），Durability2（诱导/接受/条件触发与effect分开验收的稳定边界），总6。评分不借通用least privilege、人格理论或较高ASR宣传；不是因有backdoor主题就入书或NC。拟只采用这一防守视角的交互边界，不采用完整植入/诱导recipe、认知控制因果或现实攻击概率。
 
@@ -669,7 +669,7 @@ T1可作为作者报告的有限描述，不足认证Th1实际因果、Th2与N�
 
 先定点查Books精确`2606.00651`/family marker及MESA，未命中现有正文；本日旧必要记录也没有其已完成Source。随后文件名定点恢复发现`papers/2026/05/_sources/daily-20260531/exact-v1-html/2606.00651.html`旧raw，本次HTML与之`cmp`逐字相同；该旧目录Markdown定点查00651/MESA无审读判断命中。旧raw可作原件复用，不等有效审读链、同事件已审或旧日期有效，不扩读May31其他研究。因初次文件名查只限本日未命中，本轮已另保存同字节HTML；不再次GET有效正文。
 
-[exact-v1](https://arxiv.org/html/2606.00651v1) / [本日保存HTML](SUP_MODEL_B6_2606.00651v1_20261025.html)。当前官方abs的浏览接口失败一次，改用官方同URL直接读取成功，见[保存abs](SUP_MODEL_B6_2606.00651_ABS_20261025.html)：唯一v1，所见无withdrawn/removed/erratum，不拿HTML可读替代notice核验。必要实际读§2.2、§3.1–3.2、§4.1–4.2/T1–4、§5及直属B限制；为比较预算只追加E/T5。未采用两理论bound或最大熵推导，因此不扩C/D/F证明、全部超参/图像像素/代码或复现。
+[exact-v1](https://arxiv.org/html/2606.00651v1) / [本日保存HTML](https://arxiv.org/html/2606.00651v1)。当前官方abs的浏览接口失败一次，改用官方同URL直接读取成功，见[保存abs](SUP_MODEL_B6_2606.00651_ABS_20261025.html)：唯一v1，所见无withdrawn/removed/erratum，不拿HTML可读替代notice核验。必要实际读§2.2、§3.1–3.2、§4.1–4.2/T1–4、§5及直属B限制；为比较预算只追加E/T5。未采用两理论bound或最大熵推导，因此不扩C/D/F证明、全部超参/图像像素/代码或复现。
 
 评分D2（把专家更新域选择与双流router目标配对，改变只加强原safety head或全专家统一更新的选择），Reach2（expert适配与router消费路径/安全-效用回归共同接口），Durability2（频率代理、选择与实际路由/回归分责可复用），总6。不借通用OT/低秩/曲率理论加分，不因小模型、已有MoE主题或Books决定改分。采用是受限训练分支，不采“安全能力已被严格去中心化”“tail必脆弱”或生产防护保证。
 
@@ -713,7 +713,7 @@ B称OT开销training-only且墙钟可忽略、推理保持稀疏执行；保留T
 
 2026-10-25同日Jun03恢复：root通知00651 R134/136实际Ch21整合已生效，行政由root同步，不第三。启动重读AGENTS、Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、完整ROADMAP、本2026 State与MODEL/B6停点。R26/R28完整AB准入与联合Jun02日证复用，不再GET日期。先定点精确family/ReBias查全Books及本日必要记录，无已成Source/实际正文命中；2026文件名查只有不同月份的00600日期文件，不因短号相同扩读或判重复。未变PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE复用本人前轮实际完整阅读；当前Ch66相关完整段、Ch65/67职责与Ch80反思边界实际读。仅本日必要包writer，不改共享Books/Report/State/index。
 
-[exact-v1](https://arxiv.org/html/2606.00600v1) / [保存HTML](SUP_MODEL_B6_2606.00600v1_20261025.html)。[当前官方abs](https://arxiv.org/abs/2606.00600)本轮所见唯一v1，无withdrawn/removed/erratum提示，不保证所有渠道没有纠错。必要实际读§3/ Eq1–3、§4设置及RQ1–3/Eq4/T1–2/相关图注、Limitations；只为运行身份追加B。F reflection instructions仅图注，未看图像像素，因此不声称已核全部精确prompt/treatment，不据此采用唯一机制因果；不扩全部seed词/分类表/代码/复现。
+[exact-v1](https://arxiv.org/html/2606.00600v1) / [保存HTML](https://arxiv.org/html/2606.00600v1)。[当前官方abs](https://arxiv.org/abs/2606.00600)本轮所见唯一v1，无withdrawn/removed/erratum提示，不保证所有渠道没有纠错。必要实际读§3/ Eq1–3、§4设置及RQ1–3/Eq4/T1–2/相关图注、Limitations；只为运行身份追加B。F reflection instructions仅图注，未看图像像素，因此不声称已核全部精确prompt/treatment，不据此采用唯一机制因果；不扩全部seed词/分类表/代码/复现。
 
 正式评分D2（将整体投影离散度与组别标准化差异分开，改变“全局变平即逐组消偏”的评价选择），Reach1（局部模型表示/行为测量，不借公平治理全生命周期加分），Durability2（scale、构念代理与逐组effect分责可复用），总5。不因四模型或社会公平主题加分，不把SVC成熟模块组合本身算贡献；原准入的宏观改善/局部反退具体证据仍值得采用，但收窄为测量边界而非自反思内部机制定律。
 
@@ -755,7 +755,7 @@ B给Transformers、temperature0、单RTX3080、single run；precision、完整�
 
 2026-10-25按root接续：00600 R137/139真实Ch66已成，00651/00654/00674既成层不第三读；00570的完整题摘准入与Jun02联合日证沿R26/R28和原件复用。启动读取AGENTS、当前Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP及本日README/State与MODEL/B6精确停点；owner提案前读取PROJECT_CONTEXT、LEARNING_PHILOSOPHY、WRITING_GUIDE、实际Ch5知识编辑整组及Ch4/6交接、Ch66相关测量段。仅本必要包与原始HTML写权，不改Books/Report/State/index。using-agent-skills用于范围和验证，不引入软件开发流程。
 
-[exact-v1](https://arxiv.org/html/2606.00570v1) / [保存HTML](SUP_MODEL_B6_2606.00570v1_20261025.html)。本轮打开[当前官方abs](https://arxiv.org/abs/2606.00570)，唯一v1，所见无withdrawn/removed/erratum，comments称ICML2026 accepted，不以发表状态证明贡献。原v1 `2026-05-30T06:44:40Z`、精确DOI `10.48550/arxiv.2606.00570` 的findable/registered `2026-06-02T03:54:39Z`及arxiv.content限定查询原件复用；最早Jun02 00Z至登记上界整体落Jun02 BJT，不把提交或登记叫实际公开时刻。无具体早稿信号，不扩假想首发搜索。
+[exact-v1](https://arxiv.org/html/2606.00570v1) / [保存HTML](https://arxiv.org/html/2606.00570v1)。本轮打开[当前官方abs](https://arxiv.org/abs/2606.00570)，唯一v1，所见无withdrawn/removed/erratum，comments称ICML2026 accepted，不以发表状态证明贡献。原v1 `2026-05-30T06:44:40Z`、精确DOI `10.48550/arxiv.2606.00570` 的findable/registered `2026-06-02T03:54:39Z`及arxiv.content限定查询原件复用；最早Jun02 00Z至登记上界整体落Jun02 BJT，不把提交或登记叫实际公开时刻。无具体早稿信号，不扩假想首发搜索。
 
 实际读§3–6/ Eq6–17、Th4.5与T1–3、必要C.1/C.5/C.6、T33–34、D/T42–43及E/T44–46；图只读caption，不声称看过像素。未读全B谱统计、全部结果附件、代码、原始log或复现。必要命题与直接反侧已足，停止。
 
@@ -802,7 +802,7 @@ ELKEN参数分支由GPT4o转triples、外部memory保留原event文本，存在�
 
 2026-10-25按root新停点：00570已R142/143实际Ch5、00544已root必要/R148/149实际Ch27，复用不第三。本节仅Jun03补Jun02 BJT；重读AGENTS、当前研究/Report合同、Sources适用使用/Daily/arXiv/恢复、Prompt、ROADMAP、本日README窗口/最新停点与State。owner前读取PROJECT_CONTEXT/LEARNING_PHILOSOPHY/WRITING_GUIDE、Ch28完整相关组和Ch27/29职责；using-agent-skills用于范围/验证，不扩软件开发。旧候选日期/评分不搬，只own本包与必要原件。
 
-[exact-v1](https://arxiv.org/html/2606.00539v1) / [保存HTML](SUP_MODEL_B6_2606.00539v1_20261025.html)。本轮[当前官方abs](https://arxiv.org/abs/2606.00539)唯一v1、comments29pages/4figures/15tables，所见无withdrawn/removed/erratum，不作全网无纠错保证。AB/date沿R26/R28有效层复用：原v1 `2026-05-30T05:11:13Z`，同DOI `10.48550/arxiv.2606.00539`、arxiv.content限定查询/findable、registered `2026-06-02T03:53:55Z`；适用规则最早Jun02 00Z至登记上界全落Jun02 BJT，非单字段实际公开时刻。不第三抓日期或追假想早稿。
+[exact-v1](https://arxiv.org/html/2606.00539v1) / [保存HTML](https://arxiv.org/html/2606.00539v1)。本轮[当前官方abs](https://arxiv.org/abs/2606.00539)唯一v1、comments29pages/4figures/15tables，所见无withdrawn/removed/erratum，不作全网无纠错保证。AB/date沿R26/R28有效层复用：原v1 `2026-05-30T05:11:13Z`，同DOI `10.48550/arxiv.2606.00539`、arxiv.content限定查询/findable、registered `2026-06-02T03:53:55Z`；适用规则最早Jun02 00Z至登记上界全落Jun02 BJT，非单字段实际公开时刻。不第三抓日期或追假想早稿。
 
 实际读§2–5/7、Alg1–2、Eq3–7、T1–7，必要C.1假设、D内存预算及E.1–5设置/对照/T8–11；E.4嵌入T13/15也保直接反侧。未核全证明、B算子展开、E.6/7全部附文、图像像素、代码或复现。正式D2（双时域自历史归一风险到受预算恢复路由的具体替代方案）、Reach2（监测统计与backend可恢复执行接口）、Durability2（monitor/action/预算分责可复用），总6；与原未冻结初分相同，不按已有覆盖降分。
 
@@ -842,7 +842,7 @@ E.4静态对照只是proxy ADAPT-style：BF16 warmup500步后按平均ratio固�
 
 先查同family实际正文与旧链：May31 writeback-plan只是拟Integrate不能自证保存；Jun02 `V3_EVIDENCE_BATCH_02.md`本身份段已有主线/crossover、饱和与回退的有效受限概括，可复用，但把Evaluation位置写成§6–7，与本exact-v1实际§4不符，且未给关键对照/性能条件；本轮只补这些必要位置，不由旧“已有覆盖”标签直接闭合。未改旧报告、归日或分数，也未引入别日材料池。
 
-[exact-v1](https://arxiv.org/html/2606.00516v1) / [保存HTML](SUP_MODEL_B6_2606.00516v1_20261025.html)；本轮[当前官方abs](https://arxiv.org/abs/2606.00516)唯一v1，comments37pages/12figures/ICML2026，所见无withdrawn/removed/erratum，不作全网保证。实际必要读§3–4的核心/模型验证/主对照/latency/EB+与平台反侧，定点A.4校准、D.6 gate、F.3 SLO；未读全部B/C/D证明、其它附件/图像像素、代码或复现，支持与直接反侧足够即止。
+[exact-v1](https://arxiv.org/html/2606.00516v1) / [保存HTML](https://arxiv.org/html/2606.00516v1)；本轮[当前官方abs](https://arxiv.org/abs/2606.00516)唯一v1，comments37pages/12figures/ICML2026，所见无withdrawn/removed/erratum，不作全网保证。实际必要读§3–4的核心/模型验证/主对照/latency/EB+与平台反侧，定点A.4校准、D.6 gate、F.3 SLO；未读全部B/C/D证明、其它附件/图像像素、代码或复现，支持与直接反侧足够即止。
 
 ### 正式评分和机制资格
 
@@ -878,7 +878,7 @@ v1通常更低TTFT；EB偏TPOT。T3 RTX c512 EB+ TTFT5.1s仍高于v1 1.2s，即�
 
 同family旧`legacy-reports-before-created-owner-reconciliation/2026-05-30.md`定点身份段只给摘要/泛条件、方法/评价章节导航和旧NC标签；旧actual依据是Ch49 static-weight→dynamic-activation→shared sparse address合同，不能代本项位平面机制。只复用原件身份/方法位置，不复活旧日期或把trace当保存。全Books精确family/SPARQLe/MSB/LSB无对应本机制正文，不能据此单独判gap，以下另作实际对照。
 
-[exact-v1](https://arxiv.org/html/2606.00365v1) / [保存HTML](SUP_MODEL_B6_2606.00365v1_20261025.html)。本轮打开[当前官方abs](https://arxiv.org/abs/2606.00365)，唯一v1、所见无withdrawn/removed/erratum，不作全网无纠错保证。实际读§3.1–3.3/Eq1–3/Alg1、§4/T1、§5.1–5.3/T2与相关图注；未看图像像素、代码、RTL、运行实验或复现，不扩附件。正式D2（dense低位+sparse高位与消费者联合执行的替代表示）、Reach2（校准/packing跨存储与PE算术接口）、Durability2（表示等价与有损增强、metadata/执行分责可复用），总6，与原初分同，不借hardware名字或宣传加分；因actual长期gap定点深入。
+[exact-v1](https://arxiv.org/html/2606.00365v1) / [保存HTML](https://arxiv.org/html/2606.00365v1)。本轮打开[当前官方abs](https://arxiv.org/abs/2606.00365)，唯一v1、所见无withdrawn/removed/erratum，不作全网无纠错保证。实际读§3.1–3.3/Eq1–3/Alg1、§4/T1、§5.1–5.3/T2与相关图注；未看图像像素、代码、RTL、运行实验或复现，不扩附件。正式D2（dense低位+sparse高位与消费者联合执行的替代表示）、Reach2（校准/packing跨存储与PE算术接口）、Durability2（表示等价与有损增强、metadata/执行分责可复用），总6，与原初分同，不借hardware名字或宣传加分；因actual长期gap定点深入。
 
 ### 核心机制与严格采用范围
 
@@ -931,7 +931,7 @@ T2直接反驳无损A8质量宣传：Llama3 PPL6.72→7.05、ARC-E80.72→75.88�
 
 ### 资格重开前已实际读到的必要层（保留但不作本窗正面证据）
 
-[exact-v1](https://arxiv.org/html/2606.00334v1)已正常打开并[保存HTML](SUP_MODEL_B6_2606.00334v1_20261025.html)；本轮在发现并有限恢复关联出版信息期间，读§3.1–3.3全部定义/生成与清洗协议、§4/4.1关键验证、§6讨论、§8限制，未看图像像素/完整词源分析、代码或复现实验。此已读层保留不删，不声称资格或完整独立Source/Books通过。
+[exact-v1](https://arxiv.org/html/2606.00334v1)已正常打开并[保存HTML](https://arxiv.org/html/2606.00334v1)；本轮在发现并有限恢复关联出版信息期间，读§3.1–3.3全部定义/生成与清洗协议、§4/4.1关键验证、§6讨论、§8限制，未看图像像素/完整词源分析、代码或复现实验。此已读层保留不删，不声称资格或完整独立Source/Books通过。
 
 42K PubMed2012–2021 abstracts按sentence boundary近半切开，前半给base/instruct续写、后半human H；六模型族（Gemma4B、Yi6B，其余7/8B）。Base raw continuation而instruct另有system wrapper，greedy/T0、EOS suppression最少120/最多200token、4gram no-repeat；H/B/I均regex后由GPT4o-mini做deletion-only清洗，spaCy3.8标lemma+UPOS。对每prompt三元组按相同百分位取M4个K-token windows，任何一路太短即整组排除，再记窗口内词是否出现、按文档平均并作Jeffreys平滑。相同百分位非同语义位置，过滤与LLM删除也可能改变人口/词频；“无手工词表”不等无策展/无测量干预，PubMed是语言测量样本，不采用医学机制或领域性能。
 
@@ -947,7 +947,7 @@ ROADMAP暂路由`PLATFORM-EVALUATION-SYSTEM`/Ch66仅供后续资格恢复定位�
 
 2026-10-25仅Jun03补Jun02 BJT，00334 R167first-public有限隔离及已成层不第三。恢复已重读AGENTS、Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP、本日README/State停点；owner前读项目背景/学习理念/写作指南、Ch29蒸馏实际前后组及Ch28/30职责。using-agent-skills用于范围/验证，不扩软件开发。R26/R28完整AB/准入/联合日证有效复用：v1 `2026-05-29T19:32:21Z`，精确DOI `10.48550/arxiv.2606.00306`、arxiv.content限定/findable/registered `2026-06-02T03:48:26Z`，适用规则最早Jun02 00Z至登记界全落Jun02 BJT，非单字段实际公开时刻。无更早正文新线索，不扩假想日期请求。
 
-[exact-v1](https://arxiv.org/html/2606.00306v1) / [保存HTML](SUP_MODEL_B6_2606.00306v1_20261025.html)。本轮[当前官方abs](https://arxiv.org/abs/2606.00306)唯一v1，无所见withdrawn/removed/erratum；root仅§1–2早段导航不代本轮必要层。全Books与报告精确family未见旧真实必要链。实际读§2/Eq2–4/Prop2.1–2.2、§3、§4/T1及A实施/选点协议；只定点核公式所需代数，不遍历全部证明、案例、附件/代码或复现。正式D3（在已测离线设定下温度调节会反转FKL/RKL次序，纠正由τ1直接决定目标选择的结论）、Reach1（蒸馏loss与比较组件，不借训练全生命周期加分）、Durability2（目标/梯度尺度/评测条件分责稳定），总6，与原初分一致，非按拟写书或工作量改分。
+[exact-v1](https://arxiv.org/html/2606.00306v1) / [保存HTML](https://arxiv.org/html/2606.00306v1)。本轮[当前官方abs](https://arxiv.org/abs/2606.00306)唯一v1，无所见withdrawn/removed/erratum；root仅§1–2早段导航不代本轮必要层。全Books与报告精确family未见旧真实必要链。实际读§2/Eq2–4/Prop2.1–2.2、§3、§4/T1及A实施/选点协议；只定点核公式所需代数，不遍历全部证明、案例、附件/代码或复现。正式D3（在已测离线设定下温度调节会反转FKL/RKL次序，纠正由τ1直接决定目标选择的结论）、Reach1（蒸馏loss与比较组件，不借训练全生命周期加分）、Durability2（目标/梯度尺度/评测条件分责稳定），总6，与原初分一致，非按拟写书或工作量改分。
 
 ### 必要机制与数学边界
 
@@ -986,7 +986,7 @@ A明确off-policy fixed teacher-generated responses，非student rollout/online 
 
 2026-10-25仅Jun03补Jun02 BJT，root通知00306 R171/173与02430 R172/174已成，复用不第三。恢复重读AGENTS、Research/Report合同、Sources使用/Daily/arXiv/恢复、Prompt、ROADMAP及本日README/State停点；owner前读项目背景/学习理念/写作指南、Ch66 score/校准组与Continual Update完整组和Ch65/67职责，Ch29/33仅核训练目标边界。using-agent-skills用于范围/验证，不扩软件实施。原完整AB/准入与R26/R28日证保持：v1 `2026-05-29T18:32:14Z`，精确DOI `10.48550/arxiv.2606.00251`、arxiv.content限定/findable/registered `2026-06-02T03:47:08Z`，适用公告最早Jun02 00Z至登记上界全在Jun02 BJT；非submitted或registered单字段实际公开时刻。
 
-[exact-v1](https://arxiv.org/html/2606.00251v1) / [保存HTML](SUP_MODEL_B6_2606.00251v1_20261025.html)。本轮[当前官方abs](https://arxiv.org/abs/2606.00251)为Sep26 v2且题名变为Capability Self-Assessment in Large Language Models，所见无withdrawn/removed/erratum；只用v1原题Teaching LLMs to Know Their Limits与内容，不把后版摘要/实验倒填。版本号/改题本身不证明本窗重要修订，不扩v2比较。
+[exact-v1](https://arxiv.org/html/2606.00251v1) / [保存HTML](https://arxiv.org/html/2606.00251v1)。本轮[当前官方abs](https://arxiv.org/abs/2606.00251)为Sep26 v2且题名变为Capability Self-Assessment in Large Language Models，所见无withdrawn/removed/erratum；只用v1原题Teaching LLMs to Know Their Limits与内容，不把后版摘要/实验倒填。版本号/改题本身不证明本窗重要修订，不扩v2比较。
 
 旧May30 legacy identity段仅摘要、§1机制导航与泛Evaluation contract/NC，actual所谓coverage甚至只列Ch66元信息，不承载本项具体updated-capability标签；不借其旧8分/日期/完成标签。此次实际读v1 §3–4/Eq1–4/T1–3、F限制与D.1–6设置/指标/T6–8，未核应用完整原件、prompt、图像像素、代码或复现。正式D2（固定旧能力label与训练后重探测的双参照验收改变设计）、Reach2（assessment训练、同model solver与下游采用边界）、Durability2（可解性标签producer/目标随revision变化可复用），总6，与本轮原提案一致；不借通用GRPO或所有模型“自知”加分。
 

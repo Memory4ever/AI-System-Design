@@ -1,6 +1,6 @@
 # 2025-09-17 原始请求记录
 
-最新窄补：CN MiniMax本日独立20秒请求HTTP200/144114bytes，原minimax-cn-recovery.raw，正文13条Oct27→Jan15越下界停止，旧目录泛化缺口撤回。antischeming真实链接精确scheming-2509.15541v1.html单次20秒HTTP200/2077557bytes，完整题摘/目录实际读，未称方法/附录已审或该v1已于17公开。Google learnyourway-2509.13348v1.html单次20秒HTTP200/119782bytes，只为贡献含糊点读§2–4；实际差额在FIRST_BATCH，原响应/失败全部保留。
+最新窄补：CN MiniMax本日独立20秒请求HTTP200/144114bytes，原minimax-cn-recovery.raw，正文13条Oct27→Jan15越下界停止，旧目录泛化缺口撤回。antischeming真实链接精确scheming-2509.15541v1.html单次20秒HTTP200/2077557bytes，完整题摘/目录实际读，未称方法/附录已审或该v1已于17公开。Google [learnyourway-2509.13348v1.html](https://arxiv.org/html/2509.13348v1)单次20秒HTTP200/119782bytes，只为贡献含糊点读§2–4；实际差额在FIRST_BATCH，原响应/失败全部保留。
 
 仅本日窗口2025-09-16T09:00+08至09-17T09:00+08；不继承别日来源结论。2026-10-06T11:55+08启动，各成功原响应保存同目录*.raw。
 

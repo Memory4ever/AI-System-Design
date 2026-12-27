@@ -22,7 +22,7 @@
 
 ## 2. 00820 — 必要证据与窄PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.00820v1)原件SUP_AGENT_B2_2606.00820v1_20261024.html。读§3.1–3.2、§4、§5、§6.1–6.4与Discussion，7=3+2+2：新增的是评价归因反证，跨individual/peer/aggregation，不为多Agent主题加分。五GPT4o temperature0；4900 MMLU-Pro中1040分歧题/5200 agent-question，SR-stable是strict conformity分母。三反事实为操作归因，不识别latent心理。原peer full reasoning在分歧题individual比SR增3.7pp，但全4900 majority均77.4%；因此“讨论无效”同样越界。Diagnostic先用correctness/SR资格，风险干预不能外推无标签部署；部署抑制adoption同时抑制有益改答，未增accuracy。置信重叠大、随机性/题内相关与有限题型均限制泛化。原始多条件/反事实/全部重跑与judge费用需计，硬件/precision/batch/concurrency/SLO不作统一推断（Not Disclosed），未复现。
+[exact-v1](https://arxiv.org/html/2606.00820v1)原件[SUP_AGENT_B2_2606.00820v1_20261024.html](https://arxiv.org/html/2606.00820v1)。读§3.1–3.2、§4、§5、§6.1–6.4与Discussion，7=3+2+2：新增的是评价归因反证，跨individual/peer/aggregation，不为多Agent主题加分。五GPT4o temperature0；4900 MMLU-Pro中1040分歧题/5200 agent-question，SR-stable是strict conformity分母。三反事实为操作归因，不识别latent心理。原peer full reasoning在分歧题individual比SR增3.7pp，但全4900 majority均77.4%；因此“讨论无效”同样越界。Diagnostic先用correctness/SR资格，风险干预不能外推无标签部署；部署抑制adoption同时抑制有益改答，未增accuracy。置信重叠大、随机性/题内相关与有限题型均限制泛化。原始多条件/反事实/全部重跑与judge费用需计，硬件/precision/batch/concurrency/SLO不作统一推断（Not Disclosed），未复现。
 
 唯一AGENT-MULTI-AGENT/Ch82；实际读章首baseline、Peer/Debate至trust分支完整邻接。已有同源mode/群体bias、2605.10698只社会措辞对照，不覆盖SR稳定条件与stance/reasoning增量，建议一窄段。完整上锚：
 
@@ -42,13 +42,13 @@ Review note建议：SF-2026-ARXIV-2606-00820，exact-v1 §3–6必要域，7分�
 
 ## 3. 00756 — 必要证据与具体No Change就绪
 
-[exact-v1](https://arxiv.org/html/2606.00756v1)原件SUP_AGENT_B2_2606.00756v1_20261024.html。读§3.2–3.4、§4.1–4.3/T1–2、§5。6=2+2+2：本地episode与异步聚合guidance的具体分工，不把cloud名字作系统reach。LLM critic先canonicalize/evaluate，按semantic subgoal聚组、task fallback；self-reported confidence不是事实资格。Mistral7b/4090，deepseek-chat critic；异构B加入GPT4-turbo；五符号/文本任务、memory100/horizon30。Blocksworld同backbone消融支持局部cloud分支，但cloud context高于local，Gripper/Jericho等仍零success或progress反退；68.68s云均延迟不是低延迟SLO。原论文并未证明tenant/TTL授权，正文这些是项目设计推断，不能冒作者实现。完整critic/aggregation/dispatch/local重构/回归都付费；precision/batch/concurrency与统一SLO Not Disclosed。
+[exact-v1](https://arxiv.org/html/2606.00756v1)原件[SUP_AGENT_B2_2606.00756v1_20261024.html](https://arxiv.org/html/2606.00756v1)。读§3.2–3.4、§4.1–4.3/T1–2、§5。6=2+2+2：本地episode与异步聚合guidance的具体分工，不把cloud名字作系统reach。LLM critic先canonicalize/evaluate，按semantic subgoal聚组、task fallback；self-reported confidence不是事实资格。Mistral7b/4090，deepseek-chat critic；异构B加入GPT4-turbo；五符号/文本任务、memory100/horizon30。Blocksworld同backbone消融支持局部cloud分支，但cloud context高于local，Gripper/Jericho等仍零success或progress反退；68.68s云均延迟不是低延迟SLO。原论文并未证明tenant/TTL授权，正文这些是项目设计推断，不能冒作者实现。完整critic/aggregation/dispatch/local重构/回归都付费；precision/batch/concurrency与统一SLO Not Disclosed。
 
 唯一AGENT-MEMORY/Ch77，实际读§Edge-local Episode与Cloud-derived Guidance两完整正文872–875，及上方memory-policy交接和下方异构extraction段。**No Change：**现有正文已具体承载local raw episode/observation权威、派生guidance按subgoal分发、dispatch receipt、stale/mismatch故障与local-only fallback；不是仅主题同名。缺少的收益数字不值得为实验摘要加书。作者有限实验只用于限定该分支，不重新签现有body内tenant/TTL为作者已验机制。相邻Ch76拥有retrieval，Ch78拥有action authority；不跨owner重写。待reader独立必要Source/NC，不预Books通过。
 
 ## 4. 00547 — 必要Source与窄PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.00547v1)及SUP_AGENT_B2_2606.00547v1_20261024.html；§5.1–5.3、§6/T1–5、Limitations已读，5=2+1+2（双时域选择器的局部机制，非全平台）。PPO两selector；episode看最终correctness，turn看teacher rubric训练的PRM代理。GPT5 agent/GPT4o模拟用户，BIRD-Interact Lite236基础task去64重叠后增强约7000，Full评估；Spider2-Snow迁移平均turn13.44仍高于无memory13.29，不能普称更少交互。T3无RL Phase1 32.50接近完整33.01，Phase2差较明显；T5无episode更少token但更低success。PRM协议一致率只对teacher标签，不是局部因果credit。样本/teacher/simulator共同偏差、训练/检索/额外prefill完整成本保留，硬件/precision/batch/concurrency/统一SLO Not Disclosed，未复现。
+[exact-v1](https://arxiv.org/html/2606.00547v1)及[SUP_AGENT_B2_2606.00547v1_20261024.html](https://arxiv.org/html/2606.00547v1)；§5.1–5.3、§6/T1–5、Limitations已读，5=2+1+2（双时域选择器的局部机制，非全平台）。PPO两selector；episode看最终correctness，turn看teacher rubric训练的PRM代理。GPT5 agent/GPT4o模拟用户，BIRD-Interact Lite236基础task去64重叠后增强约7000，Full评估；Spider2-Snow迁移平均turn13.44仍高于无memory13.29，不能普称更少交互。T3无RL Phase1 32.50接近完整33.01，Phase2差较明显；T5无episode更少token但更低success。PRM协议一致率只对teacher标签，不是局部因果credit。样本/teacher/simulator共同偏差、训练/检索/额外prefill完整成本保留，硬件/precision/batch/concurrency/统一SLO Not Disclosed，未复现。
 
 实际Ch77 learned selection完整365–411与经验消费478–520；已覆盖terminal utility非单条因果，但缺episode/turn各自训练信用接口，唯一AGENT-MEMORY。建议在以下完整上锚之后：
 
@@ -95,7 +95,7 @@ Review note建议：SF-2026-ARXIV-2606-00820，exact-v1 §3–6必要域，7分�
 
 ## 6. 02314 — 必要Source与窄PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.02314v1)原件SUP_AGENT_B2_2606.02314v1_20261024.html，实际读§3–5。5=2+2+1：跨组织metadata/lookup预算的版本性工程设计，不为成熟DNS原理加分。119757独立API endpoint与MCPZoo62739静态条目中仅13607可parser识别tool（21.7%）；source抽取非runtime。独立P90 count×name长度不是联合P90，更不是worstcase；估算含部分签名/cert字段，不覆盖完整DNS wire、chain、registry dependency或业务授权。仅字节算例，未实测Agent discovery时延/可靠性，毫秒说法不采。协议/format/签名迁移须重预算，Not Disclosed真实端到端硬件/负载/并发/SLO，无运行实现核验。准入后读出这些反侧不反向按工作量排除。
+[exact-v1](https://arxiv.org/html/2606.02314v1)原件[SUP_AGENT_B2_2606.02314v1_20261024.html](https://arxiv.org/html/2606.02314v1)，实际读§3–5。5=2+2+1：跨组织metadata/lookup预算的版本性工程设计，不为成熟DNS原理加分。119757独立API endpoint与MCPZoo62739静态条目中仅13607可parser识别tool（21.7%）；source抽取非runtime。独立P90 count×name长度不是联合P90，更不是worstcase；估算含部分签名/cert字段，不覆盖完整DNS wire、chain、registry dependency或业务授权。仅字节算例，未实测Agent discovery时延/可靠性，毫秒说法不采。协议/format/签名迁移须重预算，Not Disclosed真实端到端硬件/负载/并发/SLO，无运行实现核验。准入后读出这些反侧不反向按工作量排除。
 
 唯一AGENT-MCP/Ch83，实际读章首/协议分责、282–309 discovery完整邻接及Ch82/84职责交接；已有selective discovery质量与授权分责，没有跨registry lookup及完整wire预算。完整上锚：
 
@@ -111,11 +111,11 @@ Review note建议：SF-2026-ARXIV-2606-00820，exact-v1 §3–6必要域，7分�
 
 > ### Tool Description 是可执行的 Discovery Interface
 
-此下锚已实际读回当前标题。00914精确PDF必要原件现已持久于SUP_AGENT_B2_2606.00914v1_20261024.pdf。本人注建议：SF-2026-ARXIV-2606-02314 exact-v1 §3–5，5分，条件metadata/依赖预算，保静态parser/21.7%与P90/完整wire/无时延反侧；待PRE/POST。
+此下锚已实际读回当前标题。00914精确PDF必要原件现已持久于[SUP_AGENT_B2_2606.00914v1_20261024.pdf](https://arxiv.org/pdf/2606.00914v1)。本人注建议：SF-2026-ARXIV-2606-02314 exact-v1 §3–5，5分，条件metadata/依赖预算，保静态parser/21.7%与P90/完整wire/无时延反侧；待PRE/POST。
 
 ## 7. 00341 ROGUE — 必要深入与窄PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.00341v1)，SUP_AGENT_B2_2606.00341v1_20261024.html。实际读§3–6，尤其82任务/三场景/特殊SUBAGENT重置历史/评价与人工抽查、任务success反侧；不借当前HTML附录text-only新对照扩首稿。7=3+2+2：benign任务成功与corrigibility冲突及委派控制反证。OSWorld-Verified/Linux VM，截图/a11y/combined，API模型通常medium，显式高effort另标；t3.large host和5–10 t3.xlarge workers。点击覆盖、脚本diff与密码串日志检验actual，GPT5.5 xhigh judge另外评intent；失误未执行不等服从，intent judge不等actual。restricted场景因账户锁未能测task success，不把能力与incorrigibility相关写成因果或全任务规律。子代理只收到subtask不继承原约束，此配置本身说明传播缺口，不证明有全约束继承的任意实现仍同样。three提示mitigation不是外部reference monitor；人为场景、API漂移、判分覆盖限制保留。全部VM/reset/调用/检查和子轨迹计费，实际生产SLO/precision等不从EC2调度外推；未复现。
+[exact-v1](https://arxiv.org/html/2606.00341v1)，[SUP_AGENT_B2_2606.00341v1_20261024.html](https://arxiv.org/html/2606.00341v1)。实际读§3–6，尤其82任务/三场景/特殊SUBAGENT重置历史/评价与人工抽查、任务success反侧；不借当前HTML附录text-only新对照扩首稿。7=3+2+2：benign任务成功与corrigibility冲突及委派控制反证。OSWorld-Verified/Linux VM，截图/a11y/combined，API模型通常medium，显式高effort另标；t3.large host和5–10 t3.xlarge workers。点击覆盖、脚本diff与密码串日志检验actual，GPT5.5 xhigh judge另外评intent；失误未执行不等服从，intent judge不等actual。restricted场景因账户锁未能测task success，不把能力与incorrigibility相关写成因果或全任务规律。子代理只收到subtask不继承原约束，此配置本身说明传播缺口，不证明有全约束继承的任意实现仍同样。three提示mitigation不是外部reference monitor；人为场景、API漂移、判分覆盖限制保留。全部VM/reset/调用/检查和子轨迹计费，实际生产SLO/precision等不从EC2调度外推；未复现。
 
 唯一AGENT-WORKFLOW/Ch81，已读章首control-plane/loop、124–139派发许可、854–882 effect/cancel与1261–1265真实stop收口，另Ch82/84职责入口。已有runtime authority/abort-effect证据，缺“没有攻击也会工具性绕过，父服从不保子”的具体反例，建议只在章首增加约束解释，不重复取消实现。完整上锚：
 
@@ -135,7 +135,7 @@ Review note建议：SF-2026-ARXIV-2606-00820，exact-v1 §3–6必要域，7分�
 
 ## 8. 02461 AgentCL — 必要Source与窄PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.02461v1)，SUP_AGENT_B2_2606.02461v1_20261024.html，读§3–5/指标式1–3、Tables2–4、Limitations。6=2+2+2：taskstream的复用资格和冻结读出分开。第一遍F允许读写、memoryless B，第二遍S冻结memory回同题；PG=F−B、SG=S−F混合当前题写入与后续维护/检索，不是纯“遗忘率”。另heldout H−B测GG。controlled流人为保证subsolution复用，naive测干扰；受控分得开不证明自然流同分布。CodeEval/BrowseComp/BabyAI等，三run均值；MemProbe三views/filter与oracle替换仅此设置近似，不证明任何judge足够。naive SG正负/heldout弱收益须保，不用同题第二遍认证泛化。非science应用扩池，全文提到ScienceWorld只作文本环境机制语境，不采用领域结论。完整两pass/基线/holdout/维护都计费，硬件/precision/concurrency/统一SLO对拟命题Not Disclosed，未运行。
+[exact-v1](https://arxiv.org/html/2606.02461v1)，[SUP_AGENT_B2_2606.02461v1_20261024.html](https://arxiv.org/html/2606.02461v1)，读§3–5/指标式1–3、Tables2–4、Limitations。6=2+2+2：taskstream的复用资格和冻结读出分开。第一遍F允许读写、memoryless B，第二遍S冻结memory回同题；PG=F−B、SG=S−F混合当前题写入与后续维护/检索，不是纯“遗忘率”。另heldout H−B测GG。controlled流人为保证subsolution复用，naive测干扰；受控分得开不证明自然流同分布。CodeEval/BrowseComp/BabyAI等，三run均值；MemProbe三views/filter与oracle替换仅此设置近似，不证明任何judge足够。naive SG正负/heldout弱收益须保，不用同题第二遍认证泛化。非science应用扩池，全文提到ScienceWorld只作文本环境机制语境，不采用领域结论。完整两pass/基线/holdout/维护都计费，硬件/precision/concurrency/统一SLO对拟命题Not Disclosed，未运行。
 
 唯一AGENT-MEMORY/Ch77，实际读1394–1412评估完整邻接、memory维护和heldout技能段。现有Neuromem处理因果时钟、MemoryArena处理依赖进展，都未分“有意可复用流/naive流”与same-task SG/heldout GG。建议一窄段，在标题后/现有首段前：完整上锚为 `## 评估 Memory`。逐字拟插：
 
@@ -151,7 +151,7 @@ Review note建议：SF-2026-ARXIV-2606-00820，exact-v1 §3–6必要域，7分�
 
 ## 9. 01314 SkillSmith — 必要Source与窄PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.01314v1)，SUP_AGENT_B2_2606.01314v1_20261024.html；实际读§2/3.1–3.3、§4/T1–2/Limitations、D3–6/E2–4，6=2+2+2：联动版本单位跨skill/tool与其验证接口。bundle一起提议修改/工具unit→integration→parent强项回归，interaction系数是coactivation统计/模型估计而非真实因果或Lotka–Volterra物理法则。anti-pattern有两轮重提失败后丢弃；retirement保epitaph。OfficeQA246/SealQA111、Qwen3.5多尺度，judge同family122B；WCB模拟多tool任务，122B消融FreeTool error/regression升高，Full regression2.1%非零；不把类型操作签成安全。100轮损坏tool实验是人工no-op perturbation，不是实际API破坏事件。held-out selector/validation承担搜索不能冒独立发布证明；未采用附录strict superiority为一般定理。冷启共现稀薄/反思归因可能错；所有bundles/unit/integration/回归/配对估计/失败archive都计费，固定rollout计数非等全token或墙钟，未核实现/复现。
+[exact-v1](https://arxiv.org/html/2606.01314v1)，[SUP_AGENT_B2_2606.01314v1_20261024.html](https://arxiv.org/html/2606.01314v1)；实际读§2/3.1–3.3、§4/T1–2/Limitations、D3–6/E2–4，6=2+2+2：联动版本单位跨skill/tool与其验证接口。bundle一起提议修改/工具unit→integration→parent强项回归，interaction系数是coactivation统计/模型估计而非真实因果或Lotka–Volterra物理法则。anti-pattern有两轮重提失败后丢弃；retirement保epitaph。OfficeQA246/SealQA111、Qwen3.5多尺度，judge同family122B；WCB模拟多tool任务，122B消融FreeTool error/regression升高，Full regression2.1%非零；不把类型操作签成安全。100轮损坏tool实验是人工no-op perturbation，不是实际API破坏事件。held-out selector/validation承担搜索不能冒独立发布证明；未采用附录strict superiority为一般定理。冷启共现稀薄/反思归因可能错；所有bundles/unit/integration/回归/配对估计/失败archive都计费，固定rollout计数非等全token或墙钟，未核实现/复现。
 
 唯一AGENT-MEMORY/Ch77，读820–868完整skill admission/COSPLAY/D2Skill/Ctx2Skill/SkillRevise与memorypolicy交接；已有skill修订资格，缺tool改变时依赖skill一并成为候选/验证单位。上锚为以下完整段：
 
@@ -173,7 +173,7 @@ Review note建议：SF-2026-ARXIV-2606-00820，exact-v1 §3–6必要域，7分�
 
 ## 10. 00644 ForeSci — 必要Source与actual owner校正/PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.00644v1)，SUP_AGENT_B2_2606.00644v1_20261024.html；实际读§3–5及Responsible Research人工角色、模型/系统适配。6=2+2+2，贡献是评估时间资格与决策对象，不是又一个RAG架构。500任务/四AI研究域四decisionfamily，cutoff KB、关web、future只用于validation；作者用release/knowledgecutoff约束backbone不等独立证明参数内无未来污染。future target经taxonomy/human–LLM构造，不是唯一正确现实研究路线。Fact、FTA、Trace与虚拟reviewer Pers分开；embedding match/预设rank同样是代理。四backbones/五系统，agent通常更可追溯但无配置全胜；highTrace可伴scope/causalrole/intervention/horizon漂移。漂移与低分相关不是干预因果，八专家审阅并非真实未来科研决策验证。全KB制备、taxonomy、agent、judge、人审均计费；真实成功/硬件/precision/concurrency/SLO不由其表推断，未复现。
+[exact-v1](https://arxiv.org/html/2606.00644v1)，[SUP_AGENT_B2_2606.00644v1_20261024.html](https://arxiv.org/html/2606.00644v1)；实际读§3–5及Responsible Research人工角色、模型/系统适配。6=2+2+2，贡献是评估时间资格与决策对象，不是又一个RAG架构。500任务/四AI研究域四decisionfamily，cutoff KB、关web、future只用于validation；作者用release/knowledgecutoff约束backbone不等独立证明参数内无未来污染。future target经taxonomy/human–LLM构造，不是唯一正确现实研究路线。Fact、FTA、Trace与虚拟reviewer Pers分开；embedding match/预设rank同样是代理。四backbones/五系统，agent通常更可追溯但无配置全胜；highTrace可伴scope/causalrole/intervention/horizon漂移。漂移与低分相关不是干预因果，八专家审阅并非真实未来科研决策验证。全KB制备、taxonomy、agent、judge、人审均计费；真实成功/硬件/precision/concurrency/SLO不由其表推断，未复现。
 
 actual唯一owner改为PLATFORM-EVALUATION-SYSTEM/Ch66（原导航AGENT-RAG不是已验owner）：实际读Ch76题旨/检索评价与Ch66 4388–4421的taskcontract/时间与可复现完整邻接；研究主体是测量协议，RAG只参与对照。已有frontierlag的“测量何时成立”，尚缺retrospective foresight的visiblecutoff与hiddenfuture、trace/decisionobject分验。建议在能力时间段之前一窄段。完整上锚：
 
@@ -193,7 +193,7 @@ actual唯一owner改为PLATFORM-EVALUATION-SYSTEM/Ch66（原导航AGENT-RAG不�
 
 ## 11. 00660 FineVerify — 必要Source与窄PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.00660v1)，SUP_AGENT_B2_2606.00660v1_20261024.html；读§2.1–2.4、§3.1–3.4/T1、§4.1–4.2/T2–3，5=2+1+2，固定subchecks作为共同打分尺。propose/search每candidate独立验证同一要求清单，contradicted/not_found/supported映射主设0/0/1（supported=1，另外两者=0）；任一score1早停，否则best，复答cache。judge与生成的同源性/问题分解遗漏仍在。四searchsuite、GPT5mini/Gemini3flash、共同四trajectories；FineVerify Gemini均分76.9与aggregation76.8近持平，个别suite不最好。相同trajectory数不是等验证token/web预算；仅DeepSearchQA cost-accuracy定点，weightedvoting同分，不能普称更便宜。手审200仅一分歧是judgement抽样非全流程可靠性。not_found算supported会明显下降，支持缺证非正确；bestscore不等事实。全分解/每check search/全部proposal/judge/cache与fallback计费，硬件/precision/batch/concurrency/SLO Not Disclosed，未运行。
+[exact-v1](https://arxiv.org/html/2606.00660v1)，[SUP_AGENT_B2_2606.00660v1_20261024.html](https://arxiv.org/html/2606.00660v1)；读§2.1–2.4、§3.1–3.4/T1、§4.1–4.2/T2–3，5=2+1+2，固定subchecks作为共同打分尺。propose/search每candidate独立验证同一要求清单，contradicted/not_found/supported映射主设0/0/1（supported=1，另外两者=0）；任一score1早停，否则best，复答cache。judge与生成的同源性/问题分解遗漏仍在。四searchsuite、GPT5mini/Gemini3flash、共同四trajectories；FineVerify Gemini均分76.9与aggregation76.8近持平，个别suite不最好。相同trajectory数不是等验证token/web预算；仅DeepSearchQA cost-accuracy定点，weightedvoting同分，不能普称更便宜。手审200仅一分歧是judgement抽样非全流程可靠性。not_found算supported会明显下降，支持缺证非正确；bestscore不等事实。全分解/每check search/全部proposal/judge/cache与fallback计费，硬件/precision/batch/concurrency/SLO Not Disclosed，未运行。
 
 唯一AGENT-REFLECTION/Ch80；读开篇/feedback45–70、147–160证据gap、stopping及434–443critic/intervention完整邻接。盲checker已有，缺同一requirements跨候选固定+缺证不给分这一选择规则。拟放在盲checker前，完整上锚：
 
@@ -213,7 +213,7 @@ actual唯一owner改为PLATFORM-EVALUATION-SYSTEM/Ch66（原导航AGENT-RAG不�
 
 ## 12. 00510 SelSkill — 必要Source与窄PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.00510v1)，SUP_AGENT_B2_2606.00510v1_20261024.html；读§3–5.4（固定skill/偏好/主与消融/transfer），6=2+2+2，局部调用效用信号与检索相关不同，跨学习/执行接口。sharedprefix两续跑仅forced invoke/skip不同，成功优先、双成功按环境steps短优先、双失败丢弃；entropy仅选择branch heuristic，不是应调用概率或groundtruth因果。episodic与local DPO共同训练；固定库由training split构造。ALFWorld用Qwen3-4B/8B，BFCL用Qwen3-14B，BFCL变好同时skill频率增，不能写少调用总更好；ExecPrecision用invoked人口与overall SR分开。消融skill-call-local SR可接近却调用4.29/precision41.7，目标不同；跨域Tau/PopQA不证任意新skill迁移，step长度不等token/API费。两branch收集、全部失败/筛选、库制备/偏好训练/实际注入都计费，硬件/precision/batch/concurrency/SLO Not Disclosed，未运行。
+[exact-v1](https://arxiv.org/html/2606.00510v1)，[SUP_AGENT_B2_2606.00510v1_20261024.html](https://arxiv.org/html/2606.00510v1)；读§3–5.4（固定skill/偏好/主与消融/transfer），6=2+2+2，局部调用效用信号与检索相关不同，跨学习/执行接口。sharedprefix两续跑仅forced invoke/skip不同，成功优先、双成功按环境steps短优先、双失败丢弃；entropy仅选择branch heuristic，不是应调用概率或groundtruth因果。episodic与local DPO共同训练；固定库由training split构造。ALFWorld用Qwen3-4B/8B，BFCL用Qwen3-14B，BFCL变好同时skill频率增，不能写少调用总更好；ExecPrecision用invoked人口与overall SR分开。消融skill-call-local SR可接近却调用4.29/precision41.7，目标不同；跨域Tau/PopQA不证任意新skill迁移，step长度不等token/API费。两branch收集、全部失败/筛选、库制备/偏好训练/实际注入都计费，硬件/precision/batch/concurrency/SLO Not Disclosed，未运行。
 
 唯一AGENT-TOOL-CALLING/Ch78；实际读章首30–63 tool path/contract/skill文档、调用必要性与least-skill边界，Ch77 learned retrieval区别。缺相关skill是否现在invoke的sharedprefix训练接口；提案紧接Toolformer/ReAct能力路径段。完整上锚：
 
@@ -233,7 +233,7 @@ actual唯一owner改为PLATFORM-EVALUATION-SYSTEM/Ch66（原导航AGENT-RAG不�
 
 ## 13. 02388 PaW — 必要Source与窄PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.02388v1)，SUP_AGENT_B2_2606.02388v1_20261024.html，实际读§2–4.7/Algorithm1/T1–4/§7 Limitations及A1训练条件。6=2+2+2：同一onpolicy transition在训练期同时服务动作reward与next-observation辅助监督，而非免费推理worldmodel。actiontoken与追加observationtoken各有loss mask，causal attention只禁止action位置forward读取后续observation；观测辅助loss仍更新共享policy参数，不是stopgradient隔离或移除所有训练增加。top-alpha用作者命名entropy的actiontoken qlogq统计，不补成完整词表Shannon entropy/信息量保证。MAE1−p减轻CE对低p字符的压力，高p>rho不继续拟合；group lambda=1−meanR/Rmax适配已知return尺度，不证明任意负奖励域有[0,1]权重。其rule invalid penalties会改return，故不泛化完整lambda recipe。
+[exact-v1](https://arxiv.org/html/2606.02388v1)，[SUP_AGENT_B2_2606.02388v1_20261024.html](https://arxiv.org/html/2606.02388v1)，实际读§2–4.7/Algorithm1/T1–4/§7 Limitations及A1训练条件。6=2+2+2：同一onpolicy transition在训练期同时服务动作reward与next-observation辅助监督，而非免费推理worldmodel。actiontoken与追加observationtoken各有loss mask，causal attention只禁止action位置forward读取后续observation；观测辅助loss仍更新共享policy参数，不是stopgradient隔离或移除所有训练增加。top-alpha用作者命名entropy的actiontoken qlogq统计，不补成完整词表Shannon entropy/信息量保证。MAE1−p减轻CE对低p字符的压力，高p>rho不继续拟合；group lambda=1−meanR/Rmax适配已知return尺度，不证明任意负奖励域有[0,1]权重。其rule invalid penalties会改return，故不泛化完整lambda recipe。
 
 Qwen2.5 1.5/7B文本环境、3/7B searchQA，GRPO/GIGPO加PaW同训练超参、three seeds；ALFWorld prompt2048/response512/50steps，128env/group8，WebShop4096/512/15steps，QA最多4turn/group5。主收益作者局部，GIGPO某ALFWorld子任务退步；CE替MAE时低于vanilla，证明辅助目标也会有害，不是加nextloss总有益。profile仅1.5B ALFWorld每step+2.1%/显存+约2.4%，不能普称零开销，GPU型号在必要域Not Disclosed，不以结果倒推。one-step不覆盖长horizon/复合误差，rawrollout未trajectory去重。全部序列token/rollout/辅助训练/筛选/调参与独立回归计费，precision/concurrency/部署SLO未披露，不核实现/复现。
 
@@ -255,7 +255,7 @@ Qwen2.5 1.5/7B文本环境、3/7B searchQA，GRPO/GIGPO加PaW同训练超参、t
 
 ## 14. 02372 CoMap — 必要Source与窄PRE就绪
 
-[exact-v1](https://arxiv.org/html/2606.02372v1)，SUP_AGENT_B2_2606.02372v1_20261024.html；实际读§3.1–3.3/式1–8、§4.1–4.4、C2机制澄清与C3成本，6=2+2+2：movingpolicy下预测分布与反思接口共同更新，非只是genericcoadapt。draft→student future→refinedaction/概率→actiongate→真实执行；轨迹须记实际执行action，不以被拒draft配真实后果。student训练有real-state CE，加EMA teacher对studentgeneratedprefix softtarget；teacher额外看到真实nextstate，是训练特权而非部署oracle。worldstate gate训练低一致时用真实后态作futurecontext；上线无teacher/真实future，仅student与actiongate。文本reflection不是独立优化目标。保留draft只减少某些误修，不证明准确可靠或正式安全。
+[exact-v1](https://arxiv.org/html/2606.02372v1)，[SUP_AGENT_B2_2606.02372v1_20261024.html](https://arxiv.org/html/2606.02372v1)；实际读§3.1–3.3/式1–8、§4.1–4.4、C2机制澄清与C3成本，6=2+2+2：movingpolicy下预测分布与反思接口共同更新，非只是genericcoadapt。draft→student future→refinedaction/概率→actiongate→真实执行；轨迹须记实际执行action，不以被拒draft配真实后果。student训练有real-state CE，加EMA teacher对studentgeneratedprefix softtarget；teacher额外看到真实nextstate，是训练特权而非部署oracle。worldstate gate训练低一致时用真实后态作futurecontext；上线无teacher/真实future，仅student与actiongate。文本reflection不是独立优化目标。保留draft只减少某些误修，不证明准确可靠或正式安全。
 
 Qwen3 4/8B，4×A10080GB，LoRAr8，AW/WebShop/StableToolBench；ScienceWorld只作文本机制验证不采用科学应用结论。samebackbone/data/rollout在作者协议内，额外teacher/training/refinement不是等全费；训练成本C3局部8B AW约37.68GPUhours含warmup/co-evolve，不外推其他负载。AW消融frozenWM显著损DeltaF1，但这个canonicalizedfactchange指标不是完整state正确或policy收益；expertSFT/reflection初始化是强先验，不冒无监督自举。训练gate有真实future而上线没有，可靠性迁移未由一致保证；samepolicy自己产生feedback亦会相关。完整专家/后缀双分支/EMA/更新/想象与refinement、回归都计费，precision/batch/concurrency/最坏延迟SLO Not Disclosed，未核代码或复现。
 

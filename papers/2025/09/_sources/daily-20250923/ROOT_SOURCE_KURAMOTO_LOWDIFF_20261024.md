@@ -8,8 +8,8 @@
 
 | 精确v1原件 | 实际字节/SHA256 | 原请求事实 |
 | --- | --- | --- |
-| `REPAIR_20261024_CORE_KURAMOTO.raw` | 345183 / `5a744515a7af952a67fee31c65b01cf796781a313e4194eb84fdd8a2d44755ef` | `https://arxiv.org/html/2509.15328v1`，2026-10-23T21:12:45.089138–45.902269Z，200/exit0 |
-| `REPAIR_20261024_CORE_LOWDIFF.raw` | 220562 / `9b2fbda85690f13316616ac10b2d200220a6b5b5638ee590642cd0bae81f8b00` | `https://arxiv.org/html/2509.15342v1`，2026-10-23T21:12:46.038402–46.982527Z，200/exit0 |
+| [`REPAIR_20261024_CORE_KURAMOTO.raw`](https://arxiv.org/html/2509.15328v1) | 345183 / `5a744515a7af952a67fee31c65b01cf796781a313e4194eb84fdd8a2d44755ef` | `https://arxiv.org/html/2509.15328v1`，2026-10-23T21:12:45.089138–45.902269Z，200/exit0 |
+| [`REPAIR_20261024_CORE_LOWDIFF.raw`](https://arxiv.org/html/2509.15342v1) | 220562 / `9b2fbda85690f13316616ac10b2d200220a6b5b5638ee590642cd0bae81f8b00` | `https://arxiv.org/html/2509.15342v1`，2026-10-23T21:12:46.038402–46.982527Z，200/exit0 |
 
 两份同名request的URL/bytes/SHA均已实际逐项复算匹配。这是原始取得时间，不是论文公开时间。未核图像像素、代码/运行或复现；不扩其他科学应用、后续版本和引用论文。
 

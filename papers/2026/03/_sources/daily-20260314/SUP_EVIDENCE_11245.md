@@ -1,6 +1,6 @@
 # 11245 用户模拟：必要 Source 与具体已有覆盖提案
 
-mar14_supplement，精确[2603.11245v1](https://arxiv.org/html/2603.11245v1)。原HTML `SUP_NECESSARY_11245.raw`/UTC/status见`SUP_NEXT_SOURCE_MANIFEST_RESULT.json`。完整题摘/十一作者/v1history/可见当前事件说明为`SUP_ABS_11245`，最新v2不存在具体纠错宣告，不由版本号扩比；未识别具名更早正文信号。Mar13官方上下界夹证见`SUP_DATE_SECOND.md`及`SUP_DATE_11245.raw`，v1 Wed19:12:31UTC晚截止；不单用Submitted或Registered当首次公开。
+mar14_supplement，精确[2603.11245v1](https://arxiv.org/html/2603.11245v1)。原HTML [`SUP_NECESSARY_11245.raw`](https://arxiv.org/html/2603.11245v1)/UTC/status见`SUP_NEXT_SOURCE_MANIFEST_RESULT.json`。完整题摘/十一作者/v1history/可见当前事件说明为`SUP_ABS_11245`，最新v2不存在具体纠错宣告，不由版本号扩比；未识别具名更早正文信号。Mar13官方上下界夹证见`SUP_DATE_SECOND.md`及`SUP_DATE_11245.raw`，v1 Wed19:12:31UTC晚截止；不单用Submitted或Registered当首次公开。
 
 ## 实际必要读取与评分
 

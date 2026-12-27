@@ -5,7 +5,7 @@
 Daily2025-09-17补Sep16 BJT。作者明确未GET/未Methods/无在途单让12152，L明确接受后仅本首次必要Source；136/L177 AB/day/current有效层复用，不第三。v1 **Beyond PII: How Users Attempt to Estimate and Mitigate Implicit LLM Inference**.
 
 - Primary: https://arxiv.org/html/2509.12152v1
-- Saved `REVIEW_SOURCE_12152V1_20261023.raw` / `.headers` / `.request.json`
+- Saved [`REVIEW_SOURCE_12152V1_20261023.raw`](https://arxiv.org/html/2509.12152v1) / `.headers` / `.request.json`
 - Single GET200/exit0/212489B/.389399s.
 - SHA256 `67a848ef79be072ffa1692a51067e60e143b50393c2dd4e860d1c6eaec04c40c`.
 - UTC18:27:57 start/completion clock observations on2026-10-23, BJT10/24; second-resolution observations, not fabricated exact transfer timestamps. Existing filename convention retained.

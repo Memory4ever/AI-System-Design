@@ -55,7 +55,7 @@
 
 ## 5. DWDP 必要 Source / PRE
 
-已实际读 `SUP_2604.01621v1.html` §2–5 与附A的直接反证，首轮输出少量截断后补完整 §4.3.2/§5.1；并读作者 `SUP_DWDP_20261013.md` 拟采用命题/两段逐字 PRE。采用可支持范围为独立请求执行、attention复制/永久专家分存、按层取回全部未常驻expert、双buffer与local-ready、TensorList免merge及copy-engine仍有源热点/功耗争用。§3 max(compute,prefetch)为理想近似，16K为batch1特定转折；小片争用模型不授精确耗时或一般保证。
+已实际读 [`SUP_2604.01621v1.html`](https://arxiv.org/html/2604.01621v1) §2–5 与附A的直接反证，首轮输出少量截断后补完整 §4.3.2/§5.1；并读作者 `SUP_DWDP_20261013.md` 拟采用命题/两段逐字 PRE。采用可支持范围为独立请求执行、attention复制/永久专家分存、按层取回全部未常驻expert、双buffer与local-ready、TensorList免merge及copy-engine仍有源热点/功耗争用。§3 max(compute,prefetch)为理想近似，16K为batch1特定转折；小片争用模型不授精确耗时或一般保证。
 
 实际核 §5 NVL72/DeepSeek-R1 NVFP4 expert+FP8 KV/作者TensorRT-LLM路径、context-only 与 end-to-end数据分开、固定Decode/变Prefill GPU配置、Table5高TPS/user退步与Table6 medianTTFT含队列显著升；不拼“更少GPU→TTFT改善”、不把copy-engine不占SM写成零干扰，不授upstream已发布/复现。7分最低深入投入与当前采用命题一致，Source限定通过。
 
@@ -97,7 +97,7 @@ E.3用每depth全部候选数wd计算qd再连乘，没有解释已选parent的�
 
 ## 8. Memory02280 必要证据未支持层
 
-实际读 `SUP_2604.02280v1.html` §III–VI全部必要方法/配置/结果/限制：TablesII/IV/V明写prior reportedresults，TableIII Ours仅不等号>93.3%、>91.2%、>0.643及“稳定/更低context”，没有自身model、budget、样本和运行配置；§V-C所谓ablation重述不同priorstudy，不是本方法组件对照。引用不同benchmark数字不能支持该算法同协议收益或归因。§III-G Δ=|M|-B→0只涉容量topK截断，不推出taskperformance或无振荡；exponential衰减也不是此性质证明。
+实际读 [`SUP_2604.02280v1.html`](https://arxiv.org/html/2604.02280v1) §III–VI全部必要方法/配置/结果/限制：TablesII/IV/V明写prior reportedresults，TableIII Ours仅不等号>93.3%、>91.2%、>0.643及“稳定/更低context”，没有自身model、budget、样本和运行配置；§V-C所谓ablation重述不同priorstudy，不是本方法组件对照。引用不同benchmark数字不能支持该算法同协议收益或归因。§III-G Δ=|M|-B→0只涉容量topK截断，不推出taskperformance或无振荡；exponential衰减也不是此性质证明。
 
 已通知作者性能/稳定中心实证资格不能采用，可精确隔离等待“本方法model/budget/sample配置、可归属同协议results与真正组件对照/必要证明”，不把它标访问受阻、用降分避审或把prior结果冒称新验证。方法式(2)recency/frequency/semantic topK是否已有具体正文覆盖尚未核，不能预先NC；本项owner处置仍普通待办。
 
@@ -137,7 +137,7 @@ Brief02155实际读精确v1 §3/4/6/7/8的机制/配置/对照/关键反侧，�
 
 ## 11. ReadMore 具体 Source / NC
 
-实际完整读 `SUP_2604.01535v1.html` §2/§3.1–3.4、Tables1–5与Limitation：WorkArena L1 330题/33类型×10seeds、15步、id-based action/Playwright/AgentLab，HTML有CSS、AX压缩、能力proxy与thinking budget/format对照。HTML收益非所有模型/任务；z-index/布局因果是作者假说未直接消融，不能照作已归因。history/diff固定AX，gpt-oss120b high的hist9diff46.4略低于hist046.7，不授全模型历史/diff必增；约三分之一input token只AX/作者参考设置，不当全部HTML或生产延迟保证。
+实际完整读 [`SUP_2604.01535v1.html`](https://arxiv.org/html/2604.01535v1) §2/§3.1–3.4、Tables1–5与Limitation：WorkArena L1 330题/33类型×10seeds、15步、id-based action/Playwright/AgentLab，HTML有CSS、AX压缩、能力proxy与thinking budget/format对照。HTML收益非所有模型/任务；z-index/布局因果是作者假说未直接消融，不能照作已归因。history/diff固定AX，gpt-oss120b high的hist9diff46.4略低于hist046.7，不授全模型历史/diff必增；约三分之一input token只AX/作者参考设置，不当全部HTML或生产延迟保证。
 
 实际 Ch78 L594–638完整局部邻接、L622/624真实同family正文与L820–837本人末注已比较；Ch77/79相邻交接未变，复用§10有效层。正文用“可能”保HTML/CSS解释的边界，明确context窗口≠能用好、history与revision/diff顺序、固定AX/能力proxy/无production SLO，与此受限采用相符。Source与 AGENT-TOOL-CALLING 具体NC通过，非同主题或引用判断，无需新写/POST。不授全网站召回、代码复现或DAY。
 
@@ -167,7 +167,7 @@ root锁内作者写后，本人实际读 Ch52 L148–163完整邻接、原153/15
 
 ### 13.1 01965 重开后受限主线 Source
 
-实际完整读 `SUP_2604.01965v1.html` §3–4.2/Tables2–4。研究可揭所列base模型中同一模型with/without retrieval的judge-quality下降而citation从零变非零、给定foreign corpus的PubMedQA OS低于Orig/Zero；只采用这种RAG质量/证据分账，不泛化为科学应用主线。域错配为作者解释，未单独控制embedding/噪声/长度各因素；router/18KGtemplate无单独对照，不归因完整系统收益。
+实际完整读 [`SUP_2604.01965v1.html`](https://arxiv.org/html/2604.01965v1) §3–4.2/Tables2–4。研究可揭所列base模型中同一模型with/without retrieval的judge-quality下降而citation从零变非零、给定foreign corpus的PubMedQA OS低于Orig/Zero；只采用这种RAG质量/证据分账，不泛化为科学应用主线。域错配为作者解释，未单独控制embedding/噪声/长度各因素；router/18KGtemplate无单独对照，不归因完整系统收益。
 
 正文§3.3/4.1称compactFT为3B，Table2 footnote LoRAFT为Llama3.1 8B，未统一；base3B为3.2而8B为3.1，非pure size控制。因此不采用“检索可替modelscale”、FT模型归属/因果或纯scale结论。5分受限Source可继续具体owner比较（尚未提供PRE/NC），不为局部反证升级所有规模主张；日期以实际原DOI与官方下上界组合定点核，不继承作者标签。
 
@@ -177,7 +177,7 @@ root锁内作者写后，本人实际读 Ch52 L148–163完整邻接、原153/15
 
 ### 13.2 APEX 必要中心反证
 
-实际读 `SUP_2604.02023v1.html` III–VIII方法/威胁与IX–XIII必要测量/限制。IX-C六scenario次数为40+30+20+20+10+10=130，不是declared120/baseline/360total；TableIII按次数有success60/130=46.15%，不是TableII52.8%；70blocked本身与scenario合数相符，但整体人口不一致。III均时按这些次数加权为265.74ms，不是II477ms。TTL300、sleep2且10成功只测withinTTL，不是过期拒绝。
+实际读 [`SUP_2604.02023v1.html`](https://arxiv.org/html/2604.02023v1) III–VIII方法/威胁与IX–XIII必要测量/限制。IX-C六scenario次数为40+30+20+20+10+10=130，不是declared120/baseline/360total；TableIII按次数有success60/130=46.15%，不是TableII52.8%；70blocked本身与scenario合数相符，但整体人口不一致。III均时按这些次数加权为265.74ms，不是II477ms。TTL300、sleep2且10成功只测withinTTL，不是过期拒绝。
 
 事务CHALLENGED→INITIATED→SETTLED→CONSUMED、HMAC/ledger consume方法可保描述；UPI为模拟、single-nodeSQLite、client request选择baseline、排除真实bank/多节点/secretkey攻破均明示，不授productionsecurity或复现。6分中心measurement争议隔离可接受，不减分/EX；不把访问顺利当实证完成。恢复条件为一致request/rawlogs人口、拟采用expiry/安全边界的必要测试或明确撤回相关保证，不要求通用production proof/全附件。此时不支持性能/安全headline、Books或正面coverage断言。
 

@@ -4,7 +4,7 @@
 
 ## 08105：同一sink图样的两种计算（5分）
 
-必要原件 `SUP_2606.08105v1_20261025.html` §2–6，单head线性toy、DINOv2/OpenCLIP与LeJEPA三seed frozen-backbone dense probes。v1是gating+registers，不采用当前metadata后版position-free global pathway。近零sink value配合近零residual update支持NOP-like；非零value配合低stable-rank output支持broadcast-like，二者可在同一个pretrained ViT共存。Registers可同时承载两类功能，不等于消灭sink；gating+registers的dense分割probe改善而ImageNet classification几乎不变。
+必要原件 [`SUP_2606.08105v1_20261025.html`](https://arxiv.org/html/2606.08105v1) §2–6，单head线性toy、DINOv2/OpenCLIP与LeJEPA三seed frozen-backbone dense probes。v1是gating+registers，不采用当前metadata后版position-free global pathway。近零sink value配合近零residual update支持NOP-like；非零value配合低stable-rank output支持broadcast-like，二者可在同一个pretrained ViT共存。Registers可同时承载两类功能，不等于消灭sink；gating+registers的dense分割probe改善而ImageNet classification几乎不变。
 
 边界：理想perfect-sink近似与实际spectrum不可混用；rank-1 update是已假设单dominant sink后的诊断，并非唯一因果解释。Lemma4不采用“加公共向量严格降低variance”的强叙事：完全公共加量只平移均值，不能据此宣称LLM普遍oversmoothing定律。未读无关附录/实现、未复现，不把可视化或局部mIoU当生产收益。
 

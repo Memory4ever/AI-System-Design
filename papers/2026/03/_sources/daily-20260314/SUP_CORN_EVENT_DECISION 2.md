@@ -2,7 +2,7 @@
 
 本轮作者mar14_supplement；非作者最终事件校准待root。只核首包明确的record-and-replay差额，未全PDF/版本diff/全部实验重审。
 
-实际原件：`SUP_CORE_12118.raw`精确2603.12118v1，`SUP_EARLY_CORN_CORE.raw`精确2512.14098v1，`SUP_EARLY_CORN_ABS.raw`及`SUP_EARLY_CORN_REPO.raw`。当前稿§2.2（inspect_source B54–57）与先稿§5.2（B202–204、B234）直接对读：
+实际原件：[`SUP_CORE_12118.raw`](https://arxiv.org/html/2603.12118v1)精确2603.12118v1，[`SUP_EARLY_CORN_CORE.raw`](https://arxiv.org/html/2512.14098v1)精确2512.14098v1，`SUP_EARLY_CORN_ABS.raw`及`SUP_EARLY_CORN_REPO.raw`。当前稿§2.2（inspect_source B54–57）与先稿§5.2（B202–204、B234）直接对读：
 
 - 当前record phase把unit task调用替换为placeholder，matching object ID恢复请求subgraph/data dependencies，dispatcher执行，replay phase同invoke方法返回real result。
 - 先稿§5.2已经写出同一record mock results→按mock object匹配subgraph和dependencies→Task Dispatcher→replay real results流程，且显式说record不执行模型计算。

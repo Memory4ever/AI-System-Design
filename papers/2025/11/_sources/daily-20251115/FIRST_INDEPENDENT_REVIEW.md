@@ -52,9 +52,9 @@ Buddy必要门控还存在局部文字冲突：原HTML L149禁止`TAE<=tau`替�
 
 另外实际读[第二批14](raw-arxiv-second-exact-v1.xml)、[第三批12](raw-arxiv-third-exact-v1.xml)全部完整题摘及[current36 metadata](raw-arxiv-current-signals.xml)。合计36完整v1题摘（Buddy补原HTML）；35作为具体潜在机制/局部反证保留、PALMS范围关闭的漏斗合理，不是35确定当窗候选或35 Evidence完成。EnchTable/MTAttack、CP-WBFT等安全与理论主张不因日期隔离获安全保证；未来accepted/晚版本不倒填，未遍历全版本史或实施攻击。
 
-ParoQuant .10645v1准入通过，拟2+2+2=6可保持。完整题摘及[§4.1原HTML](raw-paroquant-v1.html)已读：每轮pairs互不重叠才允许并行，不同轮顺序仍不能任意交换；多轮rotation加scaling、activation inverse与kernel联合成本是具体增量，不是正交变换成熟等价事实。第一层k_proj的10%pair观察不授全层等效；2.4%与<10%数字仍待作者最低必要评价/实现核，未授标准Evidence或Books缺口。
+ParoQuant .10645v1准入通过，拟2+2+2=6可保持。完整题摘及[§4.1原HTML](https://arxiv.org/html/2511.10645v1)已读：每轮pairs互不重叠才允许并行，不同轮顺序仍不能任意交换；多轮rotation加scaling、activation inverse与kernel联合成本是具体增量，不是正交变换成熟等价事实。第一层k_proj的10%pair观察不授全层等效；2.4%与<10%数字仍待作者最低必要评价/实现核，未授标准Evidence或Books缺口。
 
-Instella .10628v1不整体标已审重复。亲读完整题摘与[Table5](raw-instella-v1.html)，以及[March原说明](raw-web-18.json) L51/59～66、[Long/Math必要旧核心](raw-web-19.json)。三seed合并的做法早已披露，不是Nov新算法；v1逐seed均值65.5/65.8/65.6与合并66.6有可继续判断的局部新验证信息。保留该潜在证据，不自动把全报告训练配方/MI300X重新算新机制；未核等预算单run或seed选择，不授无成本集成因果。此项须作者定点完成事件差额/最终准入，v2 submitted11/14不证明公开或重要修订。
+Instella .10628v1不整体标已审重复。亲读完整题摘与[Table5](https://arxiv.org/html/2511.10628v1)，以及[March原说明](raw-web-18.json) L51/59～66、[Long/Math必要旧核心](raw-web-19.json)。三seed合并的做法早已披露，不是Nov新算法；v1逐seed均值65.5/65.8/65.6与合并66.6有可继续判断的局部新验证信息。保留该潜在证据，不自动把全报告训练配方/MI300X重新算新机制；未核等预算单run或seed选择，不授无成本集成因果。此项须作者定点完成事件差额/最终准入，v2 submitted11/14不证明公开或重要修订。
 
 其他潜在题摘方向可沿[逐项理由](ARXIV_SCREENING.md)继续必要工作，不为剩余日期项读全部methods。Methodological Pitfalls .10381是position paper，真正拟采用的新反证需核具体示范/结论条件，不能仅把预训练目标与正确性不同这一成熟提醒计高分；没有凭摘要直接关闭它。
 
@@ -87,7 +87,7 @@ Instella .10628v1不整体标已审重复。亲读完整题摘与[Table5](raw-in
 
 **Language Drift：标准Evidence及最终仅报告通过。** 本次再次实际读Ch20“格式损失要先定位在Prompt，还是Decoder”的现有三路径控制、格式/内容分账及额外调用/tokens/延迟边界，核作者新末节与README§3/4确实只保留gold-context语言切片的局部诊断。新验证仍为6分贡献，不因Books选择关闭；现有判断不需被新案例改写，且SCD乘系数控制保证未证，因而仅报告成立。不授SCD实现/普适因果，Books实际0，无POST需求。
 
-**ParoQuant：标准Evidence及最终仅报告通过，原6分保持。** 本次独立亲读[exact-v1原HTML](raw-paroquant-v1.html)的§4.1～4.3、§5.1～5.3全部三类质量表/在线Table3/消融Tables4～5，以及A.3、A.4完整三GPU表和A.6评价设置；核[请求identity](raw-paroquant-v1.html.request.json)，未执行artifact或实验复现。原有§3第一层观察与完整题摘已核，不重复所有方法附件。
+**ParoQuant：标准Evidence及最终仅报告通过，原6分保持。** 本次独立亲读[exact-v1原HTML](https://arxiv.org/html/2511.10645v1)的§4.1～4.3、§5.1～5.3全部三类质量表/在线Table3/消融Tables4～5，以及A.3、A.4完整三GPU表和A.6评价设置；核[请求identity](raw-paroquant-v1.html.request.json)，未执行artifact或实验复现。原有§3第一层观察与完整题摘已核，不重复所有方法附件。
 
 - Eq6独立pairs每通道最多出现一次，只支持轮内无依赖；多轮和scaling仍按顺序执行。Eq9使用原层输入X与已量化前层的X'作output reconstruction，第二阶段同时优化weight/quantizer，不能把全部质量增益归于rotation、将局部loss说成端到端无损证明或任意交换跨轮次序。
 - 原质量表有局部提升，也有对FP16/其他方法的退步：Paro/AWQ reasoning Avg61.9/59.5的差为2.4百分点，不是相对2.4%；小样本GPQA/AIME均值不提供普适显著性。A.6实际区分Base模型PPL、三seed reasoning与MMLU-Pro单seed、lm_eval non-reasoning，不能把这些协议合并成同一任务质量或把长序列误差累积认定唯一因果。作者最终采用包没有正面引入这些更强主张。

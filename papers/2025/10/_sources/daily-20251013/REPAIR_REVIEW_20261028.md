@@ -27,7 +27,7 @@ writer 随后来信明确 reader 独占 09309/09827/10560/15962/2512.05119；取
 
 ### 规则原件与传输
 
-实际恢复 [2025-01-06 官方 availability 原版](reader-availability2025-github-20261028.raw)，GitHub contents API 固定 ref `46793211923f3e84140efe04524a250a93b2577b`、raw Accept：HTTP200/exit0/2428 bytes，已完整读。首次 raw.githubusercontent.com HTTP000/exit35/0 bytes、无保存原件，真实失败不伪为全文；之后上述替代已成功。文档载明最终 ID 不能在公告前分配、不可 back-date、ID 月为首次公告月，以及 Eastern US 公告表与 moderation 可能延期。2025-10 的 America/New_York 是 EDT（UTC-4）；周四14→周五14提交最早周日20，周五14→周一14最早周一20。延期只推晚，不能把 schedule 当已实际公告。
+实际恢复 [2025-01-06 官方 availability 原版](../../../11/_sources/daily-20251112/R1105_rules2025.raw)，GitHub contents API 固定 ref `46793211923f3e84140efe04524a250a93b2577b`、raw Accept：HTTP200/exit0/2428 bytes，已完整读。首次 raw.githubusercontent.com HTTP000/exit35/0 bytes、无保存原件，真实失败不伪为全文；之后上述替代已成功。文档载明最终 ID 不能在公告前分配、不可 back-date、ID 月为首次公告月，以及 Eastern US 公告表与 moderation 可能延期。2025-10 的 America/New_York 是 EDT（UTC-4）；周四14→周五14提交最早周日20，周五14→周一14最早周一20。延期只推晚，不能把 schedule 当已实际公告。
 
 [DataCite 日期定义原件](reader-datacite-dates-definition-20261028.raw) HTTP200/exit0/51980 bytes；实际核 registered/created 定义域（并经官方网页 L18–27 交叉核），未称整站全文。registered 是 global handle server 的 findable 登记，created 可早于注册；不以 created 或 Updated 冒公告。
 

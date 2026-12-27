@@ -329,7 +329,9 @@ exact-v1 §2.1–2.3/3.5/4–8必要层（[原件](../_sources/daily-20260721/SU
 
 ### [Precise but Uncoupled: Reviewer Precision Does Not Guarantee Critique Uptake in Multi-Agent Math Reasoning](https://arxiv.org/html/2607.15388v1)
 
-exact-v1 §3.3–3.4/4.2/6（[原件](../_sources/daily-20260721/SUP_RAW_V1FIRST_20261114_3.json)）对4,181 Omni-MATH题比较one-shot、iterative、PER与broadcast；主actor/evaluator同gpt-oss-120b。PER reviewer precision .861高于broadcast .644，却只有.336/.935的operational answer-transition coupling，repair .051/.286；这拆开detect→uptake→repair，不证明critic‘理解’或数学oracle。PER也更能抵抗错误critique，不能把提高uptake一概当好。
+exact-v1 §3.3–3.4/4.2/6（[原件](../_sources/daily-20260721/SUP_RAW_V1FIRST_20261114_3.json)）对4,181 Omni-MATH题比较one-shot、iterative、PER与broadcast；主actor/evaluator同gpt-oss-120b。PER reviewer precision .861高于broadcast .644，却只有.336/.935的operational answer-transition coupling；该读数是共享答案的变化，包含软件选择器，不能当作 agent 亲自修订或采纳。PER也更能抵抗错误critique，不能把提高uptake一概当好。
+
+**2026-12-24 定点更正：** [v2 §4 与 Appendix B.5](https://arxiv.org/html/2607.15388v2)用独立事件拆开 reviewer 检出、agent 写出的候选、软件替换及最终选定；原 v1 的修复口径不直接比较这几个事件，作者也撤回了所有按题内部调用和 token 成本比较。提交/首次公开日期及 Ch80「已有覆盖」不变；不从这组修订推出哪种协议普遍占优。
 
 ACK要求会被表面遵从，EMB把feedback放工作context部分恢复，但不全面胜base PER；PER-v-broadcast是完整协议差而非单一路由因果。同model/outer budget不等内部calls、tokens或墙时匹配，主evaluator同源与reduced replication限制迁移。**Books：已有覆盖。** Ch80当前“反馈错误类型与原正确candidate保持”（约68–78行）和“触发/读取/反对/修订/最终accept分别记账”（约130行）已承载该闭环选择，Ch82的whole-protocol comparison提供交接；不再写重复的反思口号或把局部比例变控制阈值。
 

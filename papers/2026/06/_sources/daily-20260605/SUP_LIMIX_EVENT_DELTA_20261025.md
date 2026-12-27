@@ -4,7 +4,7 @@
 
 官方notice `https://arxiv.org/abs/2606.04485v1` GET200/44457bytes，实存`SUP_2606.04485_NOTICE_20261025.html`，SHA256 `d00ab2d8e23463057e175725faa8e05a9e6a346bfe1e2e40a3fb96c40e7b290f`。完整当前页未见withdrawn/removed/correction说明；v1 Jun03 06:07:33UTC，v2 Jun04 07:27:03UTC、ICML accepted为当前comment，不借v2或接受日期搬移旧事件。本文精确v1标题LimiX-2M: Mitigating Low-Rank Collapse and Attention Bottlenecks in Tabular Foundation Models。
 
-官方HTML `https://arxiv.org/html/2606.04485v1` GET200/897422bytes，原件`SUP_2606.04485v1_20261025.html`；SHA256 `0190c4c8e4409645456ff9a72f9fa8def5662c2b9be087c8b4cb684a647414df`。首次必要读§3–4/Eq1–10、§5/T1–6关键条件与反侧、A/Prop3.1、B1–5/TheoremB1/PropB2、C1/C3/C4/C6及C7方法文字，不全表逐dataset/全refs/上游理论或复现。C4出现**作者称main experiments Sep2025、2M released Oct2025**的新firstpublic/dedup信号，不能忽略后仍把RBF/SNF和2M当本日新release评分。
+官方HTML `https://arxiv.org/html/2606.04485v1` GET200/897422bytes，原件[`SUP_2606.04485v1_20261025.html`](https://arxiv.org/html/2606.04485v1)；SHA256 `0190c4c8e4409645456ff9a72f9fa8def5662c2b9be087c8b4cb684a647414df`。首次必要读§3–4/Eq1–10、§5/T1–6关键条件与反侧、A/Prop3.1、B1–5/TheoremB1/PropB2、C1/C3/C4/C6及C7方法文字，不全表逐dataset/全refs/上游理论或复现。C4出现**作者称main experiments Sep2025、2M released Oct2025**的新firstpublic/dedup信号，不能忽略后仍把RBF/SNF和2M当本日新release评分。
 
 ## 有限恢复：仅同一模型/原报告/原实现，不研究其他2025材料
 

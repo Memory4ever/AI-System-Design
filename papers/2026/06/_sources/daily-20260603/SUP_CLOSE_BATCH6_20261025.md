@@ -4,7 +4,7 @@
 
 ## 02358 CHIMERA — 必要完成，原Ch49单段差额提案
 
-[v1](https://arxiv.org/html/2606.02358v1) / [原件](SUP_CLOSE_2606.02358v1_20261025.html)。已读完整短正文I–III/T1–2/全部figure captions，未核图像素/RTL或实物复现。2+2+2=6：原有峰算力/单cluster局部tile判断→本芯片的两bank交错shared L2及narrow-control/wide-bulk联合仲裁→扩cluster时须把bank冲突与control等待单列，而非加物理总带宽。不是把成熟QoS原则本身当新增，也不因MCU小而排除Transformer系统consumer。
+[v1](https://arxiv.org/html/2606.02358v1) / [原件](https://arxiv.org/html/2606.02358v1)。已读完整短正文I–III/T1–2/全部figure captions，未核图像素/RTL或实物复现。2+2+2=6：原有峰算力/单cluster局部tile判断→本芯片的两bank交错shared L2及narrow-control/wide-bulk联合仲裁→扩cluster时须把bank冲突与control等待单列，而非加物理总带宽。不是把成熟QoS原则本身当新增，也不因MCU小而排除Transformer系统consumer。
 
 22nm实芯，12mm² die但本研究子系统3.19mm²/60%logic utilization；表拿3.19对别人die面积不可泛称100×同边界效率。TAC16×64INT8 dot、2048op/cycle，8通用核+1DMA核，128KiBTCDM，2KiBweightdoublebuffer，256KiBshared L2的2×128KiBbank；512bitbulk与32bit控制通路。多clusterMATMUL扩展/约2×是**仿真**、物理带宽相同的interleaving对照，不是多cluster实芯吞吐全测。20,000host narrow reads与并发DMA同region/burst sweep为实测QoS；正文34-cycle worst-case但图caption为measured average，仲裁bounded-priority额度未披露，不能授形式WCET或任意持续narrow流量的硬界。固定narrow priority还须system regulation，否则wide starvation。
 
@@ -16,7 +16,7 @@ actual完整读[Ch49](../../../../../books/part-05-inference-system/49-tensorrt-
 
 ## 00289 Inner Product Aware Quantization — 必要完成，Ch49原表示组单段差额提案
 
-[v1](https://arxiv.org/html/2606.00289v1) / [原件](SUP_CLOSE_2606.00289v1_20261025.html)。实际读§1–5、Defs1.1–2/3.1–2、B/C完整证明、D.3/D.3.1及Table1、F.8/Alg11/LemmaF.23；不冒D全部精确/近似证明、F1–7全部proof或代码/复现。2+1+3=6：平均重构误差→固定无偏独立舍入下的平均/最坏方向方差两个不同codebook目标，并给出数据适配预处理的可行算法选择→不能用相同MSE或最坏方差签尾部输入/模型质量。
+[v1](https://arxiv.org/html/2606.00289v1) / [原件](https://arxiv.org/html/2606.00289v1)。实际读§1–5、Defs1.1–2/3.1–2、B/C完整证明、D.3/D.3.1及Table1、F.8/Alg11/LemmaF.23；不冒D全部精确/近似证明、F1–7全部proof或代码/复现。2+1+3=6：平均重构误差→固定无偏独立舍入下的平均/最坏方向方差两个不同codebook目标，并给出数据适配预处理的可行算法选择→不能用相同MSE或最坏方差签尾部输入/模型质量。
 
 固定Q、每坐标无偏独立相邻点舍入，坐标方差v_i=(q_up−w_i)(w_i−q_down)；单位球worst input variance=max_i v_i，已知输入分布average variance=sum E[x_i²]v_i，仅在此独立舍入类成立；一般相关舍入有covariance项，C reduction证明优化一般average rounding distribution困难，不是单个weighted MSE必NP-hard。B用单位球+一维最小方差与basis-vector下界证明独立舍入是worst-case minimizer，**非唯一**。原§1.1两个概率写反（Q={0,1},w=.25按印式均值.75），Def3.1漏单位球、§3.3上界把MDV/ADV记号混用；B明确“概率选到无偏”与单位球足以支撑上述窄数学对象，不能把原印公式照做recipe或无说明自修作者实现。
 

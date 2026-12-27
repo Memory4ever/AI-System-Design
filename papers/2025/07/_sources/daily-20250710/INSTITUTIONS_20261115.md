@@ -24,7 +24,7 @@
 
 ### Seed目录目标切片已实际恢复
 
-实际原件`seed-public-papers.html`含公开`window._ROUTER_DATA`但仅18条最新记录、has_more=true/total247；`?page=10`未改变返回，不声称翻页成功。按原站公开runtime（`seed-directory-runtime.js`）确认GET接口`/api/get_article_list_v2`、article_type1论文/2博客、publish_year/page_token/count/order_desc及论文`x-tt-locale: US`头。首次无locale请求只返回total94/has_more、没有正文list，未作零命中。补用原站同一接口与locale，论文offset40实际返回May17至Mar22，offset20返回Jun20至May20，offset0返回Dec15至Jun26；只读目标两侧，07-10信息论CoT紧邻07-04遥操、06-27Hessian，07-09无条目。博客offset0返回Dec24至Jun25，07-14紧邻06-28无07-09。每页原JSON保next token/has_more/total94或45，不将跳到较早页的探路当全列表读完，也不扩旧论文Methods；目标被实际两侧界定，所约定目录slice已处理。
+实际原件[`seed-public-papers.html`](../daily-20250709/seed-papers.html)含公开`window._ROUTER_DATA`但仅18条最新记录、has_more=true/total247；`?page=10`未改变返回，不声称翻页成功。按原站公开runtime（[`seed-directory-runtime.js`](../../../08/_sources/daily-20250804/SEED_MAIN.js)）确认GET接口`/api/get_article_list_v2`、article_type1论文/2博客、publish_year/page_token/count/order_desc及论文`x-tt-locale: US`头。首次无locale请求只返回total94/has_more、没有正文list，未作零命中。补用原站同一接口与locale，论文offset40实际返回May17至Mar22，offset20返回Jun20至May20，offset0返回Dec15至Jun26；只读目标两侧，07-10信息论CoT紧邻07-04遥操、06-27Hessian，07-09无条目。博客offset0返回Dec24至Jun25，07-14紧邻06-28无07-09。每页原JSON保next token/has_more/total94或45，不将跳到较早页的探路当全列表读完，也不扩旧论文Methods；目标被实际两侧界定，所约定目录slice已处理。
 
 ## 本次恢复前已观察的动态目录限制
 

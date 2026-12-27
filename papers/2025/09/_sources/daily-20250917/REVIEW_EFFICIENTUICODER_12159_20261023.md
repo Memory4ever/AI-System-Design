@@ -5,7 +5,7 @@
 Daily2025-09-17补Sep16 BJT。作者166明确未GET/未Methods/无在途单让，L217接受，仅本首次必要Source；177/作者136完整AB、exact-v1/day/current有效层复用，不第三。v1标题为 **EfficientUICoder: Efficient MLLM-based UI Code Generation via Input and Output Token Compression**；后版标题不回填。
 
 - Primary: https://arxiv.org/html/2509.12159v1
-- Saved: `REVIEW_SOURCE_12159V1_20261023.raw` / `.headers` / `.request.json`
+- Saved: [`REVIEW_SOURCE_12159V1_20261023.raw`](https://arxiv.org/html/2509.12159v1) / `.headers` / `.request.json`
 - Actual single GET: 200/exit0/441688B/0.767540s.
 - SHA256: `d0aeee05d1191de0495686e385d76e5b6fa4bbe2ee9719b6514b673bd736c151`.
 - Request clock observations UTC2026-10-23 18:04:01–02, alreadyBJT10/24; second-resolution observations not fabricated exact request times. Filename remains this ongoing daily log convention.

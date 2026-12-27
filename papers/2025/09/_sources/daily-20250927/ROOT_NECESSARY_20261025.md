@@ -4,7 +4,7 @@
 
 ## 2509.20714v1：密码学不可伪造不等完整模型防护
 
-[精确v1](https://arxiv.org/html/2509.20714v1)，`ROOT_CORE_2509_20714_20261025.raw`，245753B/SHA256 `1ab714e98d742ee9545e46939eca94832956197de48973b24d1174d76bfb3145`；实际UTC2026-10-25T06:27:16.585152～06:27:20.513238。root实际完整读II–VI，含威胁模型、TheoremII.1及IV.1/IV.3证明、Alg1–2、T1–2及相关F1–6说明；未读所引Goldwasser原证明、不继承其white-box保证，匿名仓库未核/未运行。本文自己的黑盒/组件修改边界决定采用范围。
+[精确v1](https://arxiv.org/html/2509.20714v1)，[`ROOT_CORE_2509_20714_20261025.raw`](https://arxiv.org/html/2509.20714v1)，245753B/SHA256 `1ab714e98d742ee9545e46939eca94832956197de48973b24d1174d76bfb3145`；实际UTC2026-10-25T06:27:16.585152～06:27:20.513238。root实际完整读II–VI，含威胁模型、TheoremII.1及IV.1/IV.3证明、Alg1–2、T1–2及相关F1–6说明；未读所引Goldwasser原证明、不继承其white-box保证，匿名仓库未核/未运行。本文自己的黑盒/组件修改边界决定采用范围。
 
 **实际机制与权限。** 不是用训练把密码关系学进权重，而是在classifier旁接精确signature-verification circuit，再由输出路由选择classifier或另一输出。三个防御分别是：已签trigger让auditor看到指定label；有效凭据才读到classifier结果；每个distributed copy绑定不同key/trigger标签以形成可辨识指纹。原classifier参数不动解释了其有限benign质量和classifier-only微调后仍有trigger，不证明模型本体含不可移除水印。声明安全对象是保留完整wrapper且仅有black-box access的一方，不是拿到权重/运行代码者。
 
@@ -44,7 +44,7 @@ C.2把J=||T C_uy||²/L与归一谱matching宣为等价最优化也缺scale/对�
 
 ### 2509.21081v1：共享前缀的表示可以不同于私有历史
 
-[精确v1](https://arxiv.org/html/2509.21081v1)，`ROOT_CORE_2509_21081_20261025.raw`，150411B/SHA256 `03b225458b0c1927e45812e4a6c28bbf3ae98858d76128d37d768335ef80485a`，UTC2026-10-25T06:58:20.527216～06:58:21.666810。root实际完整读§2–4/6、T1–2、相关F1–8caption/正文和A.1–A.2，未§5全部引用史、图像素、代码/设备或复现。前式/图1只有示意，没有本文完整张量证明，以下不私补为已核实现。
+[精确v1](https://arxiv.org/html/2509.21081v1)，[`ROOT_CORE_2509_21081_20261025.raw`](https://arxiv.org/html/2509.21081v1)，150411B/SHA256 `03b225458b0c1927e45812e4a6c28bbf3ae98858d76128d37d768335ef80485a`，UTC2026-10-25T06:58:20.527216～06:58:21.666810。root实际完整读§2–4/6、T1–2、相关F1–8caption/正文和A.1–A.2，未§5全部引用史、图像素、代码/设备或复现。前式/图1只有示意，没有本文完整张量证明，以下不私补为已核实现。
 
 **机制与局部成本。** MLA的latent缓存较小，但吸收上投影后每query的attention维度和运算更多；共享前缀若能跨query复用展开K/V，较大HBM载荷可由复用摊销。不是“所有decode都compute-bound”，而是不同batch/共享比例/硬件roofline改变瓶颈。原文称matrix multiplication commutative不正确，此处能用的是合法的结合/线性变换次序、shape和RoPE/noPE分责，不授任意矩阵交换。共享prefix在naive prefill已产生的展开K/V保留，nonshared继续latent PE/noPE；decode各用naive/absorb分支，随后在兼容输出空间按各自softmax分母/LSE合并。各分支自行归一后简单平均不等全局attention；表示、scale、position/mask、模型/adapter和prefix身份均须相合。本文文字“identical”是作者的功能等价宣称，不是root核过bitwise/梯度或全部sampling与cache生命周期。
 
@@ -58,7 +58,7 @@ T1对selfattention排除projection：naive shared读一次大K/V、private随B�
 
 ### 2509.21275v1：切分/打包与重算共同决定流水线容量
 
-[精确v1](https://arxiv.org/html/2509.21275v1)，`ROOT_CORE_2509_21275_20261025.raw`，364993B/SHA256 `49dc43b1df75e2db8d9bc46c2bbb2cdbf85f371781566a4cb7db93bcdf63fae5`，UTC2026-10-25T06:59:00.294007～06:59:02.150964。root实际完整读§2–5/7，式1–20/Alg1–2/T1–3/直接F1–13caption/正文、A/B；未§6全历史引用、像素/源码或训练复现。仅v1八作者InfiniPipe/EPP，不倒填后版Concertina/DPP/新增MEPipe对照、作者或代码。
+[精确v1](https://arxiv.org/html/2509.21275v1)，[`ROOT_CORE_2509_21275_20261025.raw`](https://arxiv.org/html/2509.21275v1)，364993B/SHA256 `49dc43b1df75e2db8d9bc46c2bbb2cdbf85f371781566a4cb7db93bcdf63fae5`，UTC2026-10-25T06:59:00.294007～06:59:02.150964。root实际完整读§2–5/7，式1–20/Alg1–2/T1–3/直接F1–13caption/正文、A/B；未§6全历史引用、像素/源码或训练复现。仅v1八作者InfiniPipe/EPP，不倒填后版Concertina/DPP/新增MEPipe对照、作者或代码。
 
 **问题、机制与状态。** batch-level PP长序列激活过大，token-level PP太细又使GEMM等算子利用率下降；真实长短混合使单凭token数不均衡。同步flush/1F1B内，以profiled cost model给最长序列的work-balanced mesh：切长序列为带context length的slice，将短序列BFD打包或填一个长序列tail，避免两个tail绑定两套长前驱。chunk={C,S}是成本描述，不可替代原sequence/position/mask/target身份；packed独立序列要隔离attention，同一长序列forward按先slice、backward按逆slice传依赖，前缀K/V以及dKV有不同生存期。不是把历史KV当推理cache任意释放，也不是改sequence objective。
 
@@ -82,7 +82,7 @@ writer55/58中20616、21154尚未开始的必要域由root明确接受，未重�
 
 ### 2509.20616v1：固定专家路径的改进不等于所有任务成功率改进
 
-[精确v1](https://arxiv.org/html/2509.20616v1)，`ROOT_NECESSARY_20616_HTMLv1_20261025.raw`及同名request JSON；UTC2026-10-25T09:52:53.852153～09:52:54.276449，HTTP200/exit0，261051B，SHA256 `0f0e804c544dbec9b12c29c72d4a5e60a32e798f1032a257e7b149d14e1e189e`。root实际读S2–S5、定义2.1–2.4/3.1–3.3、式1–21、Theorem3.2/3.3与corollary证明、T1–4及设置。未读被引[19]全部证明，未核代码、图像素或复现。writer已见current-v2措辞变化的信号保持版本限定，本包未抓v2，不倒填后版结论。
+[精确v1](https://arxiv.org/html/2509.20616v1)，[`ROOT_NECESSARY_20616_HTMLv1_20261025.raw`](https://arxiv.org/html/2509.20616v1)及同名request JSON；UTC2026-10-25T09:52:53.852153～09:52:54.276449，HTTP200/exit0，261051B，SHA256 `0f0e804c544dbec9b12c29c72d4a5e60a32e798f1032a257e7b149d14e1e189e`。root实际读S2–S5、定义2.1–2.4/3.1–3.3、式1–21、Theorem3.2/3.3与corollary证明、T1–4及设置。未读被引[19]全部证明，未核代码、图像素或复现。writer已见current-v2措辞变化的信号保持版本限定，本包未抓v2，不倒填后版结论。
 
 论文把多轮确定性环境MDP与专家state/action上的单轮bandit分开。唯一最短成功专家轨迹、确定性转移及终止约定下，沿该固定轨迹成功的概率可写成各专家动作条件概率之积；若每个必经状态上的对应动作概率都不下降，这条路径的概率不下降。其前提不是训练过程自动保证的事实：仅在专家状态训练，不推出所有状态改善；Assumption3.1的all-states改善更强，不是已证泛化。多条等长成功路径存在时，偏离唯一标注动作不等于任务失败；即使一条路径变好，其他成功/恢复路径的概率下降仍可能使总成功率下降。最多保留具名固定路径的条件结论，不把路径乘积当任意环境全局任务成功率恒等式。
 
@@ -94,7 +94,7 @@ Qwen2.5-1.5B-Instruct，SFT8epoch/batch8，single-turn GRPO50epoch/batch256/LR1e
 
 ### 2509.21154v1：共享prefix可重组估计量，不等于获得语义过程奖励
 
-[精确v1](https://arxiv.org/html/2509.21154v1)，`ROOT_NECESSARY_21154_HTMLv1_20261025.raw`及同名request JSON；UTC2026-10-25T09:52:54.416282～09:52:54.955495，HTTP200/exit0，285189B，SHA256 `5ef28fc7fca745f6ca8475e6fbbcf66343b36d3d6473aeef2fb5c7372b3a31fe`。root实际读S2–S5、AppendixA/B、式1–8、Theorem1完整证明、T1及直接F1–3caption。未读全部C树例、代码、图曲线像素或复现。原5分保留。
+[精确v1](https://arxiv.org/html/2509.21154v1)，[`ROOT_NECESSARY_21154_HTMLv1_20261025.raw`](https://arxiv.org/html/2509.21154v1)及同名request JSON；UTC2026-10-25T09:52:54.416282～09:52:54.955495，HTTP200/exit0，285189B，SHA256 `5ef28fc7fca745f6ca8475e6fbbcf66343b36d3d6473aeef2fb5c7372b3a31fe`。root实际读S2–S5、AppendixA/B、式1–8、Theorem1完整证明、T1及直接F1–3caption。未读全部C树例、代码、图曲线像素或复现。原5分保留。
 
 在固定采样轨迹、相同prefix/current token、同一归一化权重及非零group标准差下，各样本的likelihood ratio与KL项相同，未裁剪线性policy项可以按prefix分组，把重复的outcome advantage加总写为数量乘平均值。这是估计量的代数重组，不是新增语义verifier、真实因果credit或步骤正确性。mu=1且更新起点current=old时ratio数值1，但求导仍对当前policy求导，不能把ratio detach成常数1而称无梯度。
 

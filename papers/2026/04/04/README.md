@@ -119,11 +119,11 @@
 
 ### [Novel Memory Forgetting Techniques](https://arxiv.org/abs/2604.02280v1)
 
-本窗新增5分。[精确v1](../_sources/daily-20260404/SUP_2604.02280v1.html)§III–VI/TablesII–V：TablesII/IV/V标prior reportedresults，TableIII的Ours仅以大于prior数字/“稳定”描述，无自身model/budget/样本运行及可归属同协议实验；§V-C ablation实际重述priorstudy。§III-G容量截断不证明任务性能或不振荡。[Ch77](../../../../books/part-07-agent/77-memory.md)实际正文已承载weighted relevance/tokenbudget/recency非真值，但不把此方法覆盖当作本论文性能实证。中心measurement/稳定主张争议隔离，不进Books、不授性能；仅在自身配置、同协议可归属结果与真正组件消融到达时定点重开。[实际独核](../_sources/daily-20260404/SUP_REVIEW_20261013.md)。
+本窗新增5分。[精确v1](https://arxiv.org/html/2604.02280v1)§III–VI/TablesII–V：TablesII/IV/V标prior reportedresults，TableIII的Ours仅以大于prior数字/“稳定”描述，无自身model/budget/样本运行及可归属同协议实验；§V-C ablation实际重述priorstudy。§III-G容量截断不证明任务性能或不振荡。[Ch77](../../../../books/part-07-agent/77-memory.md)实际正文已承载weighted relevance/tokenbudget/recency非真值，但不把此方法覆盖当作本论文性能实证。中心measurement/稳定主张争议隔离，不进Books、不授性能；仅在自身配置、同协议可归属结果与真正组件消融到达时定点重开。[实际独核](../_sources/daily-20260404/SUP_REVIEW_20261013.md)。
 
 ### [APEX](https://arxiv.org/abs/2604.02023v1)
 
-本窗新增6分。[精确v1](../_sources/daily-20260404/SUP_2604.02023v1.html)III–VIII明示single-node SQLite事务、HMAC、spend与challenge-settle-consume、模拟UPI无真实bank，方法描述不能签发生产保证。IX-C各场景40+30+20+20+10+10=130，却报120/baseline与总360；TableIII共70 blocked，对应60/130=46.15% success，不是TableII的52.8%，scenario均时加权亦约265.74ms而非477。TTL300秒、sleep2秒且10次成功只测withinTTL，不支持expired rejection。作者/reader实际必要Source均核；中心measurement/安全评价资格争议隔离，不进Books、不采用性能/通用security。定点重开需一致request人口/rawlogs及拟采用expiry/replay边界的必要测试，不要求无关production附件。
+本窗新增6分。[精确v1](https://arxiv.org/html/2604.02023v1)III–VIII明示single-node SQLite事务、HMAC、spend与challenge-settle-consume、模拟UPI无真实bank，方法描述不能签发生产保证。IX-C各场景40+30+20+20+10+10=130，却报120/baseline与总360；TableIII共70 blocked，对应60/130=46.15% success，不是TableII的52.8%，scenario均时加权亦约265.74ms而非477。TTL300秒、sleep2秒且10次成功只测withinTTL，不支持expired rejection。作者/reader实际必要Source均核；中心measurement/安全评价资格争议隔离，不进Books、不采用性能/通用security。定点重开需一致request人口/rawlogs及拟采用expiry/replay边界的必要测试，不要求无关production附件。
 
 ### [Do We Need Bigger Models for Science? Task-Aware Retrieval with Small Language Models](https://arxiv.org/abs/2604.01965v1)
 

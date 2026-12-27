@@ -35,8 +35,8 @@
 
 本次有限GET实际exit0/HTTP200：
 
-- [6159组件](carver-mimo-6159.4efb0769.js)，25477bytes；URL为`https://cdn.cnbj1.fds.api.mi-img.com/aife/mimo-blog-fe/doc_build/static/js/async/6159.4efb0769.js`。
-- [8557首页调用](carver-mimo-8557.2d420be2.js)，7920bytes；URL为同一async目录的`8557.2d420be2.js`。
+- [6159组件](../../../10/_sources/daily-20251015/SUP_MIMO_BLOG.raw)，25477bytes；URL为`https://cdn.cnbj1.fds.api.mi-img.com/aife/mimo-blog-fe/doc_build/static/js/async/6159.4efb0769.js`。
+- [8557首页调用](../../../10/_sources/daily-20251015/SUP_MIMO_HOME.raw)，7920bytes；URL为同一async目录的`8557.2d420be2.js`。
 - [Agent真实文档索引](carver-minimax-agent-llms.txt)，7421bytes；URL为`https://agent.minimax.io/docs/llms.txt`，由12 Agent原首页的Documentation Index实际引用发现。没有遍历索引全部文档/未来文章。
 
 两MiMo请求开始前实际clock为2026-10-04T21:27:45+08:00；Agent索引本轮另取，未单独记录其请求起始clock，不补造秒值。以上bytes为工具原download输出、不是Unicode字符数。

@@ -4,7 +4,7 @@
 
 ## 01967 SAPO — 2+1+2=5；Ch29单段提案
 
-[v1](https://arxiv.org/html/2606.01967v1) / [原件](SUP_CLOSE_2606.01967v1_20261025.html)。实际读§3–5/Alg1/T1–3、C1/C4/C5、D/E及F主表反侧。任务前生成20个paraphrase，以**当前checkpoint**在250/1000当前任务带target训练样本上的response CE筛选最低loss的一份，再训整任务；不是逐step持续优化prompt，也不是softprompt参数训练。评价该任务也使用所选prompt，因此in-task差额混有elicitation变化，旧/未来任务仍保各自原prompt。Semantic同义/等长只是生成约束，meta-prompt还允许换length/style，未有全面独立保义证书，不补“严格同语义无混杂”。
+[v1](https://arxiv.org/html/2606.01967v1) / [原件](https://arxiv.org/html/2606.01967v1)。实际读§3–5/Alg1/T1–3、C1/C4/C5、D/E及F主表反侧。任务前生成20个paraphrase，以**当前checkpoint**在250/1000当前任务带target训练样本上的response CE筛选最低loss的一份，再训整任务；不是逐step持续优化prompt，也不是softprompt参数训练。评价该任务也使用所选prompt，因此in-task差额混有elicitation变化，旧/未来任务仍保各自原prompt。Semantic同义/等长只是生成约束，meta-prompt还允许换length/style，未有全面独立保义证书，不补“严格同语义无混杂”。
 
 Llama2-7/13B、Qwen3-8/14B，q/v LoRA rank8、EWC更大rank40，10epoch/Adam1e-4、batch64、8H20/ZeRO2、maxinput1536/output128；precision未披不补。SuperNI各1000，TRACE各3000，统一ROUGE-L含code/分类后处理不等execution正确。小规模2seed、大规模单seed；三paraphraser局部消融3runs。T1有FWT/BWT反退，F表亦有负项，故“all metrics universally improve”和“lowloss最差安全”不采用；§3.3出现负相关不能变成任何任务普适排序。SAPP highloss对照没有等预算随机paraphrase/固定独立evaluationprompt全因子，不把全部改善唯一归动态选择；前20/后50池nested不是独立重采总体保证。
 
@@ -16,7 +16,7 @@ actual完整读Ch29 Catastrophic forgetting的压力/回退起始组、早期欠
 
 ## 00271 HeLoCo — 2+2+2=6；actual同family具体NC提案
 
-[v1](https://arxiv.org/html/2606.00271v1) / [原件](SUP_CLOSE_2606.00271v1_20261025.html)。实际读§3/式1–19、§4/T1、Limitations、A2局部证明/A3算法/A4–5设置。Worker从theta−eta*mu*m的lookahead出发，返回的是相对该出发点的位移；arrival时每parameter tensor与**当前**outermomentum比cos。低norm跳过、充分对齐不改、负向只削掉反momentum分量、弱正向再归一旋向momentum；rho arrivalweight另乘，不能把局部方向校正叫修复目标人口偏差。
+[v1](https://arxiv.org/html/2606.00271v1) / [原件](https://arxiv.org/html/2606.00271v1)。实际读§3/式1–19、§4/T1、Limitations、A2局部证明/A3算法/A4–5设置。Worker从theta−eta*mu*m的lookahead出发，返回的是相对该出发点的位移；arrival时每parameter tensor与**当前**outermomentum比cos。低norm跳过、充分对齐不改、负向只削掉反momentum分量、弱正向再归一旋向momentum；rho arrivalweight另乘，不能把局部方向校正叫修复目标人口偏差。
 
 A2只证非退化块signedmomentum分量不减、norm不增，不证明F下降/全异步收敛，也不保证历史momentum对新域是正确方向。五worker/15M TinyGPT/GPT2 tokenizer/mC4五语言；§4.1 20inner/100outer、4A100节点，§4.2 80inner/300outer、5H100，pace是受控模拟而非真实WAN。非IID语言与worker速度对应会改支持，DyLU同参与率另改局部训练量。A5 AsyncNesterov LR.07而HeLoCo/MLA.7、sync平均/asyncsqrtK/K权重，不是同所有配置纯校正因果；多seed区间/precision未完整披露。T1 extreme sync固定token仍更好；(1,1,15,15,15) HeLoCo较MLA退约1%，abstract把3.3%称wallclock而正文/T1主同token栏需分开，不采用headline普遍性。A4约15min runtime与T1 4800–19200s pace time口径不同，不能合成实机端到端提速。只采用方向/采样分责与局部几何，不采用真实网络或最优性能保证；全通信、block scan、momentum/worker state及收敛回归计费。
 
@@ -24,7 +24,7 @@ actual完整读Ch36 rescaled-async binding、jointavailability两段、enrollmen
 
 ## 01412 GPTQ-intrinsic LoRA — 2+1+2=5；Ch49单段提案
 
-[v1](https://arxiv.org/html/2606.01412v1) / [原件](SUP_CLOSE_2606.01412v1_20261025.html)。实际读§4.2/Alg3/4.3的主bound与投影证明、§5/Alg4、§6/T1–3与C完整numerics；未读所有信息论lowerbound证明/nearoptimal比较，故不采用标题“nearoptimal”或finitealphabet全域最优。旧初提D3借lowerbound大词，本次实际拟用是联合art构造及有效性条件，按2+1+2=5，不为少读/Books改分。
+[v1](https://arxiv.org/html/2606.01412v1) / [原件](https://arxiv.org/html/2606.01412v1)。实际读§4.2/Alg3/4.3的主bound与投影证明、§5/Alg4、§6/T1–3与C完整numerics；未读所有信息论lowerbound证明/nearoptimal比较，故不采用标题“nearoptimal”或finitealphabet全域最优。旧初提D3借lowerbound大词，本次实际拟用是联合art构造及有效性条件，按2+1+2=5，不为少读/Books改分。
 
 固定L后把X增为[X,XL]、W增为[W;0]，只量化前N行，保后r行全精度R在同GPTQ sweep吸收误差；L取H主eigenvectors，可不显式存X，但增广H因XL依赖本来奇异，lambda/eigen+QR数值支路要绑定。理想infiniteuniformgrid、L=Vr、fixedcalibration/投影下error上界换成残余谱与lambda项；finiteclipping/低bit不直接继承。Bid-Up保持**同一grid**、顺序逐coordinate精确最小化，固定Q的最优rank补偿与之交替才有同一个layer surrogate不增。重新校准grid会改可行集、不能援引同保证；C实际两步用相同dampedH，因此对应regularized目标，randomized lowrank求解/有限数值/后量化LR不自动获得理想exact guarantee，decrease也不证明全局最优。
 
@@ -36,7 +36,7 @@ actual完整读Ch49 SVDQuant/Nunchaku及FLRQ联合rank/clipping完整两段、Lo
 
 ## 00428 CP adapters — 2+1+2=5；Ch30单段提案
 
-[v1](https://arxiv.org/html/2606.00428v1) / [原件](SUP_CLOSE_2606.00428v1_20261025.html)。实际读§3–7/式1–7/T1–5与边界。一个2048²投影LoRA rank步储4096；CP把row/col分别32×64，四normalizedfactor+lambda储193（不是intrinsic自由度），c项unfold后matrixrank≤c但每方向是Kronecker-structured，细步来自表达约束而非免费任意rank。48 q/v projections总count/Adamstates可复算，base/activation/总内存/执行另计，不是模型压缩。
+[v1](https://arxiv.org/html/2606.00428v1) / [原件](https://arxiv.org/html/2606.00428v1)。实际读§3–7/式1–7/T1–5与边界。一个2048²投影LoRA rank步储4096；CP把row/col分别32×64，四normalizedfactor+lambda储193（不是intrinsic自由度），c项unfold后matrixrank≤c但每方向是Kronecker-structured，细步来自表达约束而非免费任意rank。48 q/v projections总count/Adamstates可复算，base/activation/总内存/执行另计，不是模型压缩。
 
 OPT1.3B/fp16、SST2/RTE/BoolQ，traincap1000/dev500/eval最多1000（实际872/277/1000），5000step/每1000挑bestdev，LoRA LR1e-4/CP2e-4预定未fullsweep，base3seed、selected cells10seed。CP13个testedc/LoRA6个r，U_A(B)用heldout evaluation上max是描述曲线而非deploymentselection，无等searchbudget优胜证书。SST2低预算plateau最初c2不能由3seed宣布最优、BoolQ仍略逊LoRA、RTE差不因增c消失，只有SST2小tensorization检查，不外推所有形状/任务。GPU/latency/SLO未披不补，所有grid、dev选点、seed确认、重构/反向计费，未核代码/复现。
 

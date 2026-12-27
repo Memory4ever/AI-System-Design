@@ -13,7 +13,7 @@
 
 对象、技能和工作空间都固定时，模块化感知、估计、规划与控制便于分别验证，仍是合理起点。开放指令让手工任务接口变窄，VLA 可以联合学习语言、观测与动作的映射；若这次推理赶不上低层控制周期，逐步等模型又会带来抖动和过期结果。一次提议一个动作块能摊薄调用，但需要区分「预测了多少步」和「用当前观测最多能执行多少步」。无论候选来自 VLA、显式规划还是带 World Model 的策略，真正接受、下发或中止动作的是控制系统，并由环境反馈确认结果。
 
-第一遍先读[最小闭环](#闭环主干)，分清提案、已下发命令和真实结果；再读[动作块的长度算例](#action-chunk)、[观测与提案的有效期](#state-ownership-与-freshness)、[安全边界](#safety-envelope)与[分层验收](#evaluation-ladder)。需要选架构时回读[模块化机器人和 VLA](#从模块化机器人到-vla)；需要设计数据或部署时，再看[示范与多来源数据](#数据演进从专用演示到多来源对齐)、[仿真与实机的差异](#sim-to-real-不只是视觉-domain-gap)，以及[执行时钟怎么计量](#latency-与-control-frequency)。
+第一遍沿同一只杯子走一圈。从[最小闭环](#闭环主干)出发，先把看见的位置[换到控制器的坐标系](#坐标系归一化是-representation-到-action-schema-的桥)，再算[动作块](#action-chunk)还剩几步，核对[观测与提案的有效期](#state-ownership-与-freshness)和[执行时钟](#latency-与-control-frequency)，最后看谁能[中断](#safety-envelope)、如何[验收实际效果](#evaluation-ladder)。需要选架构时回读[模块化机器人和 VLA](#从模块化机器人到-vla)；需要设计数据或部署时，再看[示范与多来源数据](#数据演进从专用演示到多来源对齐)和[仿真与实机的差异](#sim-to-real-不只是视觉-domain-gap)。
 
 ## 约束为何从 VLM 到 VLA 发生变化
 
@@ -63,6 +63,8 @@ $$
 
 回到“把杯子放入托盘”。语言层给出对象与目标，视觉和标定提供相对位置，策略提出接近、抓握和移动的参考。执行前还要用当前本体状态和工作空间约束检查提案；如果观测已过期，不能因为队列里还有动作就继续。夹爪收到闭合命令后，仍要读取接触或其他可用反馈来判断是否抓住杯子；末端到达托盘，也不等杯子释放后仍稳定留在那里。未通过检查的提案可以丢弃，只有执行反馈才支持更新任务进度。
 
+沿用上一章被挡板遮住的红杯 `C7`。在桌面的一维刻度上，停住的预测是 4，轻推的预测是 5。假设控制器已允许并执行轻推，挡板移开后确认同一只杯子在 5.5。此时不能回到“停住”的分支，也不能照预测在 5 闭爪。只要抓取允许的偏差小于半格，预测的落点就已经失效。若无法确认是同一只杯子，连这半格误差都不能归给轻推模型；下一步应先取得能辨认对象的观察。
+
 ### 模型整合改变学习接口，不消除执行接口
 
 传统 `perception → estimator → planner → controller` 把中间状态显式暴露，便于替换和验收；VLM-conditioned controller 用语义模型帮助选对象或目标，仍由专用策略执行；VLA 进一步联合学习观测、语言与动作的映射。World-action model 还可增加预测后果，但预测与动作可能共同出错。是否联合训练、是否生成未来和谁有最终执行权，是三个可分别选择的轴。后文的各条分支都要回到这三个问题，而不是把端到端等同于没有控制边界。
@@ -70,6 +72,8 @@ $$
 ## 感知与本体接口：先取得证据，再交给动作消费者
 
 ### 动作可以先为取证服务
+
+要分辨两只相似的杯子，可以移动相机去看杯柄上的标记。放大原图只能利用已经入镜的像素，换到侧面才可能让被遮住的标记入镜；若侧面也看不到，移动成功仍没有消除歧义。选择观察动作时先问它能否让两种假设给出不同预测，再问新视角是否真的取得了这份证据。下列分支分别改变取景方式、用来挑视角的地图和历史，或可供选择的动作集合。
 
 动作有时不是立即完成任务，而是先取得回答所缺的观察；这要求把“识别当前证据不足”“选择补观察动作”和“消费新证据”分开验收。[PhysVLM-AVR的受限对照](https://arxiv.org/html/2510.21111v1#S3)中，较高的不足识别率仍伴明显较低的最终回答率，simulator揭示问题相关物体的指标也不是最优信息增益或真实安全动作。合成caption/推理数据与少量真实交互轨迹的权限不同，读到遮挡并不证明能规划正确抓取或移动；OpenEQA判分与文字相似度更不能替真实闭环。新增视角/交互、重建与标注、模型训练及补观察后的最终任务回归均付费。遮挡、动作可行性或deadline不合时，保留请求明确观察、可信传感/人工接管和独立controller，不因模型知道“还不知道”就批准物理执行。
 
@@ -110,6 +114,8 @@ $$
 导航的高层推理也不必随每个执行步重算：可以让独立的执行模型在给出动作时同时预测继续、子目标完成或偏离三种状态，只在后两类状态调用高层模型，分别提出下一子目标与纠偏子目标。固定周期重规划在触发信号尚不可信时仍是容易控制调用预算的基线；事件触发把调用时钟交给执行侧，却新增漏触发、误触发与陈旧子目标的风险。一条[受限双模型分支](https://arxiv.org/html/2607.12680v1#S3)还让navigation queries先提出coarse route，再由其表示条件化短程action queries；这份Action-CoT是潜在路径监督，不是语言解释或真实可达性证书。训练侧用privileged graph expert恢复失败轨迹，再经VLM描述与checker造纠偏样本；部署时不用oracle触发，不等全生命周期无特权监督或checker已证明状态正确。状态标签、两模型版本、route与action时钟及训练/部署观察权限须共同保存，独立验触发、终止与完整轨迹，不用可读subgoal代替真实到达。局部on-demand对固定周期的成功差额不证明任意频率更优，两3B对单7B也不隔离解耦因果；更少高层calls不等端到端延迟或全费更低。两个模型驻留/前向、expert/VLM/checker与全部闭环回归都付费，状态或动作支持失配时保较短chunk重观测、已验固定周期/显式planner与独立controller，必要时停止执行并交由人工接管。<!-- source-family:SF-2026-ARXIV-2607-12680 -->
 
 不维护显式metric map时，也可先把多个方向的当前图像分别解析为对象、房间和关系描述，再合成全景摘要，让决策器读取文本并交给独立导航controller。一条[受限RGB导航分支](https://arxiv.org/html/2511.06840v1#S3)把近期waypoint摘要留在有限队列，队列未满只读当前描述，满后才加入历史并逐步替换最旧项；这不是从第一步起就有完整历史，也只限制条目数，不自动限制tokens或保存所有路线。图像派生点阵不增加depth证据，文字关系不是已定位的空间图；同名房间可别名，长于窗口的循环可被忘掉，found标志也不等真实到达。应共同保存各视角/时钟、解析与决策版本、队列容量/满状态及替换规则，让新观察、目标成功和controller另行验收。更多视角仍付观测/转向与解析费用，既换解析方式又去掉memory的消融不能独立归因；少数起点的重复逃离与只对失败者平均的距离，也不认证任意场景无死锁或安全。全部多视角采集/点阵、局部解析/全景汇总、历史重读、决策/控制和失败重试及独立闭环回归均计费；语义定位、历史支持或净预算失配时，保较完整观察/有序路线、显式几何或简单探索与已验controller，必要时停机，不由有限文本queue或更高局部成功率批准完整belief、无碰撞和实时执行。<!-- source-family:SF-2025-ARXIV-2511-06840 -->
+
+#### 可选的路径、可用的监督与他人能读出的意图
 
 有限动作词库还可先把无时间path与按时间采样的velocity分别筛选，再组合成trajectory供scene-conditioned消费者重评分；固定空间步长与固定时间步长是两个坐标，不是全action space已获密集覆盖。[SparseDriveV2的受限对照](https://arxiv.org/html/2603.29163v1)支持这种coarse-to-joint接口，但marginal Top-K丢掉的path/velocity不能由后续reconditioning恢复，benchmark teacher的评分也不等真实环境效用。词库/teacher制备、全部coarse筛选、组合、重评分和仿真回归均付费；NAVSIM新版/修正评分不能混成同protocol涨分，comfort、overtaking等切片仍有反退，有限CARLA成功不授物理安全。覆盖、组合召回或实际feedback失配时保留原planner、较宽词库/动态proposal与独立controller，不从固定词库效率批准动作正确与真实闭环。
 <!-- source-family:SF-2026-ARXIV-2603-29163 -->
@@ -184,6 +190,8 @@ Goal还可以决定上游读哪些空间证据，而不只在生成轨迹时作g
 
 ### 从图像与视频制备动作监督
 
+把抓杯视频倒到夹爪闭合的一帧，图上看得见杯子，可能还看得见手指停在哪里，却未必知道是人停止了闭合，还是杯壁挡住了仍在闭合的手。如果只要一个接近方向，二维轨迹可能够用；若要教另一台机器何时继续施力、何时松手，就得补命令或接触证据。以下先看怎样造参考，再看怎样让目标本体跟踪、修正和恢复；评价时要留出同一工位上用真实示教直接训练的对照。
+
 单张open-world图像还可以先成为kinematic示教的条件，而不直接监督控制：估depth/分割/关键点与对象mesh，再由语言任务分stage、SE3/抓取与运动规划器生成robot trajectory，以场景/点云变换同步合成observation-action供policy适配。[IGen的受限接口](https://arxiv.org/html/2512.01773v1#S3)连接图片、几何、规划和训练数据，却不把补全背景当新观测、夹爪后rigid-follow当真实接触动力学；代码可执行/solver成功也不认证单图metric scale、碰撞或液体行为。相机/坐标、shape/pose与接触假设、task/规划和实际部署输入须共同绑定，未闭坐标等式不补完整physicsrecipe。全部先验/teacher、几何/标定、候选场景与渲染、policy适配和独立真实几何/任务回归均计费；每图千随机样本的摊销秒数非全前处理净费，9/12对8/12亦非合成优于真实证明。尺度、接触或执行支持不足时，保已测资产/真实示教、显式仿真与可信controller/重观察，不由单图、多样化或有限实机成功批准任意open-world物理有效数据和安全泛化。<!-- source-family:SF-2025-ARXIV-2512-01773 -->
 
 为填补本体外观差异，也可先只学习human video到robot-looking video的转换：在同一场景/相机下，用相同animation及人工retarget生成配对，再训练video-conditioned生成器。[受限配对分支](https://arxiv.org/html/2512.04537v1#S3)让condition读取路径不被生成tokens反向改写，但相同位置与单向attention不保证逐帧动作/背景不变，也不自动使各噪声步condition KV可互换。输出仍是像素视频，不是恢复了机器人动作、接触或真实动力学标签。<!-- source-family:SF-2025-ARXIV-2512-04537 -->
@@ -242,10 +250,14 @@ Reference还可先定义探索的latent坐标，而不只给controller一条跟�
 
 <!-- source-family:SF-2026-ARXIV-2607-10206 -->
 
+#### 偏离示范后，从哪里取得回到任务的动作
+
 示教之外的恢复数据也可由真实机器人采集，而不只在latent中合成：先让人沿一条目标本体示教选关键waypoint、标出局部可扰动的位置范围，再从示教的后继点向采样姿态记录局部运动，将记录逆序为恢复段并接回该后继之后的原示教后缀。[受限自增广分支](https://arxiv.org/html/2509.09893v1#S4)由此保留任务进展，而非每次只回局部中心或只训练扰动片段；但复用原后缀不增加独立示教或环境真值，标注的位置球也不是完整姿态、持物和全身的可行集合。后继连接点可能在球外，连接运动、逆序参考与新policy实际rollout必须分别检查碰撞、接触、动力学和观测支持，不能由球面端点或一次记录成功自动继承安全。示教/本体与点云标定、标注、所有实体采集和监护、训练与独立闭环回归全部计费，人工少不等机器人执行免费或可无人看护；有限任务成功不能批准开放环境，缺失回接点或状态不可逆时也不补未验执行recipe。标注、目标可见性或反馈失配时，缩小扰动、回到目标本体多示教/显式planner与已验controller，必要时停机或交人工，不让数据增广自己获得动作提交权。
 <!-- source-family:SF-2025-ARXIV-2509-09893 -->
 
-恢复数据还可以从policy实际访问的困难state出发，而不只在示教waypoint周围预设扰动：先让受训help/uncertainty predictor标出可能需要接管的状态，再在模拟器重置到这些状态收集恢复示教，并分别验新分布适应与旧任务保持。[受限RECALL对照](https://arxiv.org/html/2606.23617v1#S3)的online指模拟部署式采集，不是实机器人安全接管；预测有漏报/误报，重置权限也不是现实环境免费能力。仅新数据更新可能遗忘，但replay与new-only还改变normalization，不能把全部差额唯一归给旧数据；正则和较小步长也不保证补足旧支持。示教数相同不等轨迹长度、人工或总费用相同，reset、predictor/policy训练、旧数据驻留与全部checkpoint回归均计费。困难state、旧支持或实际动作质量失配时，保目标本体多示教、已验replay/坐标统计与独立controller/人工接管，不由uncertainty名义或模拟恢复率批准真实安全。<!-- source-family:SF-2026-ARXIV-2606-23617 -->
+恢复数据还可以从policy实际访问的困难state出发，而不只在示教waypoint周围预设扰动：先让受训help/uncertainty predictor标出可能需要接管的状态，再在模拟器重置到这些状态收集恢复示教，并分别验新分布适应与旧任务保持。[受限RECALL对照](https://arxiv.org/html/2606.23617v1#S3)的online指模拟部署式采集，不是实机器人安全接管；预测有漏报/误报，重置权限也不是现实环境免费能力。在 LIBERO-10 的 Strong INSIGHT 对照中，两组都回放旧数据，并按各自训练集重算归一化；按各组最佳检查点，主动补采与从任务起点补采的总成功率分别为 72.4% 与 60.2%。前者在补采的五项上仍只成功 123/250，在另外五项上成功 239/250。只看整体，容易把旧技能保得好误当成困难态已能可靠恢复。
+
+仅新数据更新可能遗忘，但replay与new-only还改变normalization，不能把全部差额唯一归给旧数据；正则和较小步长也不保证补足旧支持。示教数相同不等轨迹长度、人工或总费用相同，reset、predictor/policy训练、旧数据驻留与全部checkpoint回归均计费。困难state、旧支持或实际动作质量失配时，保目标本体多示教、已验replay/坐标统计与独立controller/人工接管，不由uncertainty名义或模拟恢复率批准真实安全。<!-- source-family:SF-2026-ARXIV-2606-23617 -->
 
 回放也可以保存冻结视觉encoder的特征，而不为每次适配重算全部旧图像：把特征与原指令、动作序列、成功标签和采集时钟共同存入有限buffer，再由检索与成功优先级提出训练样本。[ExpReS-VLA的受限分支](https://arxiv.org/html/2511.06202v1#S4)把固定的表示producer与持续更新的policy consumer分开，前者坐标不动却不保证后者在旧输入上仍给相同动作；FIFO逐出旧任务、视觉相似但指令相反或成功标签有误时，回放也可失去必要支持。相似度与recency只提议采样，负余弦或零和不能直接当合法概率，未闭的clamp、空buffer和小样本规则不补成已验实现。失败样本的对比目标也不自动识别失败原因，learneddecoder的重建说法不使压缩特征无损。应绑定相机/本体、encoder版本、完整tuple、检索与更新快照，分别验新任务和真正独立的旧任务保持；单幅embedding载荷较小不等完整buffer、模型/optimizer或训练费用同比下降。全部示教/成功标注、特征预计算/检索、回放与适配、原新任务实体回归均付费；旧支持、采样数值或动作质量失配时，保可信expert/原checkpoint、显式旧任务回放和独立controller/接管，不由冻结特征、少演示或有限高成功率批准架构上不可能遗忘、通用净速与物理安全。
 
@@ -322,6 +334,8 @@ $$
 
 例如相机系的三维点要交给 robot-frame 动作接口，必须使用 camera→robot 的外参，而不是直接复用同一组数字。这是换坐标，不是把看不到的表面补成事实；上述 [刚体变换约定](https://modernrobotics.northwestern.edu/nu-gm-book-resource/3-3-1-homogeneous-transformation-matrices/)也要求两边的长度单位一致。
 
+把上面的刻度定为每格 1 cm。取一个只算水平方向的例子：相机轴与桌面轴同向，曝光时相机原点在桌面刻度 2，测得杯心沿该轴为 +35 mm。先换成 3.5 cm，再加 2 cm，得到 5.5 cm。若消费时夹爪中心已到桌面刻度 4，接口要的是沿同向轴的相对位移，就只剩 +1.5 cm；若要的是桌面系绝对目标，仍传 5.5 cm。把曝光后的相机位置代回旧帧，或者把 5.5 当成位移，都会让静止的杯子凭空移动。算例暂设杯子没再滑动，且只求中心对齐，不含抓取偏置和接近路径。
+
 显式归一化降低 representation 与 actuator 之间的坐标歧义，但不会自动解决遮挡、深度噪声、外参漂移、动力学
 或安全控制。Calibration revision、uncertainty 和失效 fallback 必须进入 observation identity；置信度不足时应退回
 重新观测、传统 state estimator 或人工接管。固定相机、低精度操作且数据覆盖稳定时，隐式映射仍可能更简单。
@@ -366,6 +380,8 @@ $$
 
 这条桥仍有适用边界：原文没有单独移除 visibility/solid-angle weighting 的对照，整体任务结果不能证明它已消除 sim-to-real gap；mask/depth 偏差、遮挡及近重复特征值下的轴不稳定仍须验收。实机仅三任务各十次，限平面与局部 visual servoing；部分 TCN 消融反而更好，不授通用 open-world、与 teleop 等效或物理安全。初始化还使用外部 VLM API，不能把 onboard 跟踪写成所有语义计算都在端上。API、mask/depth、PCA、VO/滤波、训练与真实反馈均付费；几何统计、相对运动估计或频率失配时，保留已标定的显式状态、重新观测与独立 controller/停机接管，不由七点表示或高频估计批准动作。<!-- source-family:SF-2026-ARXIV-2605-03846 -->
 
+#### 接触是实测反馈、预测条件，还是给人的提示
+
 接触反馈还可来自触觉，而不让低频视觉 chunk 开环跑完：将当前触觉语义 prior 与 coarse-to-fine 未来触觉预测共同送入混合 controller，以真实触觉高频修正低频 VLA 动作。[受限接触任务对照](https://arxiv.org/html/2606.31723v1)的 tanh 仅限残差幅度，不证明接触稳定或安全，生成触觉 CoT 亦非接触真值；长预测窗会退，USB 单任务消融不代全部任务因果。四 A100 训练/5090 部署、RealMan/DM-Tac 与温和人为扰动/每 setting 50 trial 不授任意 sensor 高速控制。触觉标注/预测、混合 controller 与实机回归均计费；预测、sensor 或接触预算失配时，保留真实反馈、更短 chunk 和独立安全 envelope，不由更高 SR 批准放开控制。<!-- source-family:SF-2026-ARXIV-2606-31723 -->
 
 触觉也可能是模型给人的输出，而不是机器人获得的新观测。面向VR或遥操作，可把飞行速度与方向力/振动强度放在同一动作向量，分别交飞行控制器与人机触觉装置；视觉中的虚拟表面只提供合成触感的条件，不是该表面已被真实接触的传感证据。模型更新率、机器人低层servo和人的感受/反应时钟因而要分开，两个执行器还须各自验坐标、幅度、延迟与失效处置，不能由向量同步输出批准共同安全。
@@ -394,6 +410,8 @@ $$
 同样的道理适用于点跟踪监督：模拟器能廉价给出稠密轨迹，但均匀抽点可能让大多数查询落在静止背景，而部署要追的是相机移动、物体运动和遮挡中的点。应按相机内外视角、位移和可见性检查训练样本与真实消费者是否匹配，再用真实视频比较追踪，不只增加合成帧数。[RoboTrack 的对照](https://allenai.org/papers/robotrack)中，两种跟踪器在模拟与实拍上的相对次序反转；改变采样的收益也未迁移到所有真实基准。多个条件同时变化，不宜归因于单一位移指标。合成监督仍适合补难采场景，但真实标注、遮挡恢复与后续控制回归另外付费；如果跟踪失败会影响动作，必须以重新观测和独立控制验收兜底，不能凭离线点分数签发执行。<!-- source-family:SF-2026-AI2-ROBOTRACK -->
 
 ### 几何先验如何进入表示、监督与动作读口
+
+拿掉深度传感器，下面几种方案会在不同地方断开。几何只作训练标签时，线上前向仍能运行，缺的是现场校验；几何是每次动作的条件时，少了一路输入；若要把预测像素转换成米制抓取点，失去的则是把一条视线确定为一个点的尺度信息。先按这个区别找出要验收的接口，再比较用哪种网络。
 
 已有几何先验还可通过 learned feature 接入动作模型，而不先转成米制 waypoint：让冻结 geometry encoder 读取当前多视角图像，将其 tokens 投影到动作条件维度，再用语言与视觉 hidden states 的全局语义摘要逐位置、逐通道调节融合比例；原语义序列与这些融合 tokens 一起进入 action expert。最终层读取与逐层读取需要不同的 gate placement，几何提取却可以在各层间复用。这个接口适配的是 action conditioning，不提供已标定的实际坐标或物理真值。<!-- source-family:SF-2026-ARXIV-2603-24393 -->
 
@@ -442,6 +460,8 @@ $$
 
 <!-- source-family:SF-2025-ARXIV-2510-06216 -->
 
+#### 从哪些位置读细节，哪些细节已在读出前丢失
+
 几何瓶颈还可以先学一个与动作标签分开的初始化，而不只把完整预训练 feature 加给 policy：冻结视觉 backbone，用脚本生成的代理轨迹及模拟器 mask，先训练浅卷积/Spatial Softmax pooler，对预分配的对象关键点子集约束质心、尺度 spread 和相互分离；随后丢弃 mask，再用示范动作联合适配 pooler 与 diffusion policy。[受限几何 warmup](https://arxiv.org/html/2605.15836v1)把空间初始化与行动映射分责，却不是无监督或无需后续训练。子集均值、平均半径和分离不保证每点落物体、真实边界或跨时间恒等，原目标也没有显式时序损失。少示范模拟任务的收益随数据量、backbone 和预训任务改变，存在反退；更多 proxy 数据对照仍混目标及迁移模块，不授唯一几何因果或普遍必要。脚本/controller、mask、两 camera 编码、warmup、下游每任务训练和调参全部计费，短初始化时间不代表总费；现实视频的点位示例更不是实体 policy 成功或物理安全。遮挡、对象分配、坐标或质量失配时，保留目标本体示范、较完整视觉/标定几何和独立 controller，再按真实任务结果验收。<!-- source-family:SF-2026-ARXIV-2605-15836 -->
 
 稀疏动作状态也可以先由任务语义筛出支持，再让policy选择如何消费，而不要求动作损失共同学出所有感知点。一个[受限二维关键点接口](https://arxiv.org/html/2510.01433v1#S3)先用文字条件affordance区域限制参考feature的取点与跨实例匹配，再跟踪这些点，交Transformer与非负gate重权后生成动作；它把“哪些功能区域可见”与“当前阶段怎样使用”分开，却不从余弦argmax得到一一对应、持续物理身份或充分控制状态。Gate不能恢复ROI已漏掉的线索，权重集中也不认证因果重要性。单侧相机/有限任务的对照保留这条紧凑状态分支，不能把不同encoder/head或Pi0输入条件下的差额全归稀疏表示；首帧选点后还要持续跟踪，少坐标不等全部感知与执行便宜。预训练感知、选点/匹配/跟踪、示教与策略训练、可选重锚和真实闭环回归均付费；对应、遮挡或动作质量失配时，保留人工功能点、较完整观察、目标本体示教与独立controller，必要时重观测或停机，不由门控权重或平均成功率批准物理提交。
@@ -479,6 +499,8 @@ Top-K 发生在 policy 的视觉读取处，目标是动作质量而非自动加
 
 接触条件还可约束视觉聚合的质量分配，而不只给每个patch一个独立softmax分数：由force/pose生成多份subquery及其row supply，让每个patch另受column capacity约束，再用条件相关的merge读取transport messages。一个[有限三模态分支](https://arxiv.org/html/2605.20433v1)中，在column边际满足且均匀时若直接等权加总各row，视觉读出会退回均匀池化；边际与最后merge必须一起设计，不能只把OT名称换进attention。条件权重和置零token后的变化均不是真实接触区域或原模态因果贡献，额外subquery/merge也使对照不只改变solver。传感同步/归一、Sinkhorn、完整策略训练和闭环回归均付费，有限成功率与平均forward不认证尾deadline；视觉扰动、长尾接触或时限失配时，保原concatenation/attention、较短动作chunk与独立力阈值/阻抗controller，不以heatmap或离线重启模拟签发物理安全。<!-- source-family:SF-2026-ARXIV-2605-20433 -->
 
+#### 移动相机和重读同一张图，谁能补上缺失的表面
+
 视角还可以成为主动控制量，而不只复现示教者的 camera motion：先由 action-conditioned 模型预测未来 3D point flow，再以可见性、LOS/FOV 和近末端 soft penalty 引导 view-prior diffusion 的采样。[有限实机分支](https://arxiv.org/html/2602.22461v1)把人类 RGBD 中的手腕/夹爪代理、跟踪点和深度经标定坐标接入 robot policy；这些伪动作不自行证明低层可执行，预测 future 也不是更新鲜的真实 observation。相同 robot policy 的 human-view 对照支持主动视角的局部差额，但表示对照同时改预处理；四任务各25次的 success 还共同要求任务成功与对象始终可见，不是纯 task success。该路线要求初始兴趣点已可见，不负责搜索未知目标，soft 距离惩罚也不是碰撞 shield。三模型训练、标定、未来 flow 与采样 guidance 都增加费用，跟踪/遮挡或未来预测失配会选错视角；净预算或可见性不可信时保留固定视角、重观测、已校准 pose 与独立 controller/停机接管。<!-- source-family:SF-2026-ARXIV-2602-22461 -->
 
 主动取证还可以先改变动作的训练接口，而不让相机控制直接占用原 manipulation decoder 的同一输出：共享感知与动作骨干，在末端分别解码相机 pitch/yaw 和身体关节变化。先用 image-language-camera 示教只训练 camera adapter 与相机 head，再固定这份 adapter，把相机与操作数据混合，联合训练两类动作 head；可选几何经投影与语义表示相加，作为动作去噪的 cross-attention 条件。这样保留“往哪里看”的适配接口，再学习“看过以后怎样操作”，不是两个完全独立的闭环，也不由冻结 adapter 证明语义能力或物理动力学必然不受干扰。[受限主动操作对照](https://arxiv.org/html/2603.12193v1#S3)支持这份监督与结构分工。<!-- source-family:SF-2026-ARXIV-2603-12193 -->
@@ -508,6 +530,8 @@ Top-K 发生在 policy 的视觉读取处，目标是动作质量而非自动加
 局部读取也可以随同一份动作生成的中间状态移动，而不先固定一张crop：从当前noisy action sample重构未来末端位置，经已标定camera回投到原观察的多尺度feature maps，取样并汇聚后作为下一denoising步的条件。[受限空间条件分支](https://arxiv.org/html/2606.14535v1#S3)由动作提案反过来选择视觉支持，但读到的仍是同一观察，预测的未来anchor不是未来证据或可达性证明。错误动作、坐标或标定会把下一步条件也移错，均值汇聚还不能替代完整时序状态；工具接触远离末端或严重遮挡时，局部采样尤其可能漏掉关键内容。相机/动作frame、feature stride、query horizon和denoising版本须共同保存，全部编码、逐步投影采样、训练与闭环回归都计费。局部仿真/真机优势不证明wrist或depth普遍多余，质量或执行预算失配时，保留全局特征、固定局部条件、补真实视角与可信controller，不由单RGB或一次较高平均成功率签发几何完整、安全与实时保证。
 <!-- source-family:SF-2026-ARXIV-2606-14535 -->
 
+#### 挪开遮挡物会改变现场，擦掉它的像素不会
+
 找目标之前还可以先把挡物关系变成当前候选集合，而不直接生成整条抓取轨迹：以目标为根、边由被挡物指向挡物，递归到无后继者，提出此时top-obstructors，再交独立可达/抓取接口。[UNOGrasp的受限分支](https://arxiv.org/html/2511.23186v1)中叶节点不是物理graspable或最短安全计划，深埋目标也可能靠context猜。Amodal/几何图、人工纠名和模板trace是监督支持，RFT终集合IoU/格式不核每步因果faithful；MP_NED缺/冗余罚与打印式未齐，不补完整路径recipe。应绑定目标/对象、观察可见性与有向图来源、递归预算及真实执行状态，分验集合、路径、可达和实际任务；四view共享scene不增加独立场景，SFT删think及额外训练也妨碍唯一推理归因，多cue/oracle均有反退。真实协议逐步人工验/排错、执行后复位，再由正确移除推进所有模型共同场景，不是各policy沿自己历史的无人工长闭环。全部结构/语言标签、teacher、rollout训练、RGBD/抓取、人工验复位与独立安全回归均费；图、可达或执行支持失配时，保真实重观测、显式planner/可信抓取与停机人接，不由集合F1或有序trace批准通用空间因果和物理安全。
 <!-- source-family:SF-2025-ARXIV-2511-23186 -->
 
@@ -525,6 +549,8 @@ Top-K 发生在 policy 的视觉读取处，目标是动作质量而非自动加
 视觉预处理还可以改变 policy 的输入，而不改变真实环境：当语义相近的 clutter 分散目标识别时，一条受限分支从指令得到 target/anchor，将它们与 distractor 分路分割，再用重叠区域的置信差与 connected-component 选择收窄目标 mask；对 distractor mask 减去受保护 mask 的区域补景，并在缓存生成时移除初始 robot 区域。初始场景一次生成并缓存，后续混合当前画面与旧背景，再以当前 robot 像素覆盖，保留视觉本体线索。这不是重新取得环境证据，也不移除物理障碍；保护范围取决于实际分割，模型分数不能认证“真实目标全部保留”。原 RGB policy 与显式几何控制仍是合理基线，输入删改只给 action proposal，不接管 controller 的提交权。
 
 这种缓存把 segmentation/inpainting 成本前移，却把初始 masks、生成背景、指令和当前观察的对应关系变成有效性条件。[CGVD 的有限仿真对照](https://arxiv.org/html/2603.10340v1)在部分语义 clutter 中受益，但 carrot 任务存在退步，作者将丢失有用背景或生成伪影列为可能解释；仿真 robot mask 来自 GT，不能当作真机在线感知已验。4914ms 初始化与317→421ms执行耗时也不支持“可忽略费用”或原生控制频率保证。移动 clutter、相机或目标变化会使缓存失配，补景像素更不提供碰撞几何；系统应保留 raw observation 与删改/cache identity，重新观察、重建或回退原视觉/几何路径，并计入分割、补景、混合、policy 与控制全费用，不能让干净图像或局部成功率签发物理安全。<!-- source-family:SF-2026-ARXIV-2603-10340 -->
+
+#### 从统一的输出格式到本体能接住的目标
 
 统一空间 frame 还不足以统一不同手的 action population。一个有条件的分支以固定的人手式 finger/link 布局和 joint axes 定义 canonical morphology，再把原 URDF 的 joint indices、方向符号和 active-joint mask 双向映射到它；缺少的关节应被标为 inactive，而不是把相同长度的零向量误作同一可动自由度。生成 policy 可由 morphology code 与物体表示共同条件化，但 schema 仍须通过 original→canonical→original 的动作回放验收。[有限跨手对照](https://arxiv.org/html/2602.16712v1)中，Allegro 省略一类轴会降低迁移，LEAP 的 canonical 模型在受测手内重定向任务中保持时长也退步，故 canonical 不等于动力学或接触无损。解析 URDF、构形校准、回放与联合训练都有成本，固定 finger 数、共面和 link 假设不能泛化所有机构；映射缺轴、运动回放或任务质量未过时，保留 native URDF policy、直接 retarget 与专用 controller，而不是让统一 action shape 签发真实执行能力。<!-- source-family:SF-2026-ARXIV-2602-16712 -->
 
@@ -550,6 +576,8 @@ Top-K 发生在 policy 的视觉读取处，目标是动作质量而非自动加
 <!-- source-family:SF-2025-ARXIV-2509-14978 -->
 
 二维候选与深度映射已经存在时，新的选择还可能是何时请求哪份几何信息：导航阶段先把地图中的路径点投影成视觉候选，目标可见后转向局部定位；空间关系含糊时，模型先调用感知 skill 请求距离等信息，把返回结果加入 context 后再提出目标像素，由当前 depth/pose 回投 metric waypoint，交低层规划与控制。训练按目标可见性路由并示教问答，改变的是信息请求和行动条件，不是额外内部 CoT 创造米制尺度。[有限 RGB-D 导航分支](https://arxiv.org/html/2603.17670v1)仍依赖地图、标定、定位和工具返回；候选不可见时的细动作也只是 proposal，不签发碰撞安全。几何缺失、query误答、定位漂移或上下文过期时，应重观测、拒绝不可用目标或停机接管。多组件消融共同变化，部分指标及更长历史反退；感知/地图、投影、查询、模型与controller全部计费，较小模型和perception不推进规划时间都不等于零延迟或高频deadline已验。原几何候选接口、模块化导航及已验证controller仍是回退。<!-- source-family:SF-2026-ARXIV-2603-17670 -->
+
+#### 地图保留了什么，本轮又读到了什么
 
 导航地图中的对象和坐标完整列给模型，最便于直接回读，却会让远处与近处证据争用当前决策的上下文。一个[受限层级接口](https://arxiv.org/html/2603.17351v1)从持久的房间—功能组—对象图按当前 pose 生成自我中心方位，近处保实例细节，较远处只给组与房间摘要，再按房间、方向和对象逐步收窄候选；高层提出转房间、转向、接近或停止等符号，由独立局部规划/控制转换为本体命令。改变的是地图哪一层细节进入动作条件，非摘要或方位词创造了新观测。图、pose、分组与摘要 revision 需共同绑定；Critic 在同一图上复核只检查内部一致，不能独立认证错误边、陈旧对象或真实可通行。<!-- source-family:SF-2026-ARXIV-2603-17351 -->
 
@@ -579,6 +607,8 @@ Top-K 发生在 policy 的视觉读取处，目标是动作质量而非自动加
 条件分工也会传播各自的错误：图中路径可能穿过新障碍，深度表示可能因视野狭窄误判可通行区域，位姿漂移则会同时错置路径和视觉的关系。训练时扰动路径/位姿只覆盖设定噪声，不保证地图失配或任意定位误差下仍安全；原版执行前干预与后版碰撞后响应也须按不同协议验收，不能把成功率归成生成器独立无碰撞。制图与尺度标定、定位/视觉编码、路径搜索、全部去噪、控制和真实回归均付费；所示真实系统仍用LiDAR里程计与预校准，局部推理频率不签端到端deadline。地图、坐标或局部可行性失配时，重新观测/定位、缩短动作或停止，保留显式几何规划与独立controller，不以两个条件互补批准物理执行。<!-- source-family:SF-2025-ARXIV-2511-01493 -->
 
 先验还可以只给终点而不提供整张地图：把外部 target-location prior 经当前 pose、相机标定投影到左右视图，视内画点、视外给边界方向，再将双目语义、结构与视差表示交给 action consumer，并以深度预测作辅助训练。[StereoNav 的有限分支](https://arxiv.org/html/2605.13328v1)改变了输入信息与表示，不是模型只靠原指令恢复目标；粗目标和预测 depth 也不是真实可达或碰撞许可。目标噪声会损伤停止与路径效率，部分 RxR 指标仍弱于对照，不能把模型较小或局部鲁棒性归成同信息预算的全面优胜。目标来源、pose/标定、左右视图时钟和 parser/encoder 版本须共同保存，先验渲染、双目三分支、两阶段训练、历史驻留、云端通信和 controller 全部计费；先验错误、出视域线索不足、几何或 deadline 不合时，重观测/重定位、恢复可靠目标与原导航路径或停机，不由屏幕中的红点批准真实到达。<!-- source-family:SF-2026-ARXIV-2605-13328 -->
+
+#### 从一个像素到一段接触：还缺哪些约束
 
 二维坐标便于高层模型表达 waypoint，却未必能表达“从物体哪一侧开始接触、推到哪里”。一条[受限接触 proposal 接口](https://arxiv.org/html/2602.18374v1#S3.SS2)从目标 segmentation mask 的 PCA轴与边界提出标号 pre-contact/post-contact push lines，抓取则另给边界/中心 keypoints，让 VLM 选择这些候选而非任意 grid点；depth、camera/ArUco calibration再映射到 robot base frame，独立 motion planner/controller才执行。候选标号缩小接触表达空间，不认证分割、摩擦/动力学、碰撞或query结论正确；遮挡识别与成功checker均会错，实验的后验专家oracle也不是线上权限。分割、候选构造、标定、VLM调用与至多五轮交互仍计费，八任务各十次与额外in-context图的不同条件不授通用zero-shot控制保证。mask、接触候选、坐标与动作版本应共同保存，执行后以新观察核原任务；候选缺失、目标不明或controller不可达时，保留原校准grid/geometry、传统抓取/推动策略、重观测或停机接管。<!-- source-family:SF-2026-ARXIV-2602-18374 -->
 
@@ -624,6 +654,8 @@ CR/SE公式与人口口径冲突不作精确效率结论，SR原分母、type动
 
 [部件形状迁移的受限对照](https://arxiv.org/html/2604.15455v1#S3)仍依赖已知类别、部件分割、少量pose-aligned形状和人工跨类别对应；单示范选出的关系可能只是偶合，薄把手的稀疏点云又会让Chamfer目标偏向密集区域。实机结果包含人工重分割后重试，不授自动感知、任意对象或碰撞安全；枚举关系只在小部件集合可行，分割、形状拟合、组合搜索、位姿优化和controller均付费。部件支持、关系或几何不可靠时，保留整对象匹配、更多目标示范、重新观测与已验规划/接管，不让更准确的局部对应代替整体可执行性。<!-- source-family:SF-2026-ARXIV-2604-15455 -->
 
+#### 改用生成资产或合成示教时，怎样保持观察与动作配对
+
 几何表示还要满足下游消费者的输入合同。生成的无纹理mesh可以提议完整形状，却未必保留render-based pose refinement需要的外观；把它交给依赖纹理的消费者，表示质量提高也可能使定位失败。一个受限替代分支用单目depth提供形状，再由有效sensor depth锚定metric尺度，在已标定坐标中做几何注册，而不要求纹理render一致。形状补全、尺度锚和robot-frame变换是三项职责，mask、可见性、深度与初始化任一失效都可能破坏抓取；单物体几何处理时间不等全链操作延迟。仅有限刚性对象实验支持这一消费兼容性选择，遮挡、非刚体或尺度锚不可信时应重新观测、保留原depth/pose路径或停止动作，不由生成mesh自签安全。<!-- source-family:SF-2026-ARXIV-2512-24428 -->
 
 生成 mesh 若用于扩增人类示教的仿真资产，消费者又不同：它可能只是与真实物体语义相似，而非同一实例，canonical 形状也没有可靠 metric scale。[一种受限分支](https://arxiv.org/html/2602.12734v1)从生成 mesh 的多视角 render 与示教 RGBD 建立语义对应，将匹配点投影到 3D，以带 RANSAC 的 7DoF similarity fit 恢复尺度、旋转和平移，再供 simulator 生成训练轨迹；这不是 full affine，也不从形状推得真实质量或动力学。匹配增加 render、对应搜索、人工验证与仿真筛选成本：89 个可匹配且语义合理的 mesh 切片不是所有生成资产，canonicalization 成功 proxy 与 VLM 同视角回答也不是同一 pose 真值。真实域仍需把偏大的配准资产统一乘 .8 作经验校正，且有深度、抓取与提前闭夹失败；生成 mesh 的任务结果也并非总胜过库资产。语义对应、尺度锚或闭环表现不可信时，应回退已校准资产、真实示教与重新观测，不能让模拟成功签发真实动作安全。<!-- source-family:SF-2026-ARXIV-2602-12734 -->
@@ -637,7 +669,13 @@ CR/SE公式与人口口径冲突不作精确效率结论，SR原分母、type动
 组合能力的支持也可以在训练数据中扩展，而不只在线重排已有技能：用已有latent-task interpolation提出二技能组合rollout，在模拟器内执行，再仅把完整任务成功且满足步数预算的轨迹并入VLA训练。[受限离线增广对照](https://arxiv.org/html/2607.00351v1#S3)支持这种生成—验证—训练分责，不让latent线性混合本身成为物理有效定律；筛选过的约300–400条成功轨迹也隐藏了需计费的失败候选。LIBERO object-target重配与同架构ablation只支持有限桌面模拟，baseline没有同批合成/筛选预算，不能把差额都当新目标更优或真实机器人泛化。原policy的latent可分性、simulator/成功判定与轨迹身份须保留，全部生成、筛选、重训和独立新旧任务回归共同计费；组合越界、模拟真值或闭环支持不足时保真实示教、已验原子技能/显式连接与独立controller，不让合成成功自行签发实体安全。
 <!-- source-family:SF-2026-ARXIV-2607-00351 -->
 
+没有合格的完整组合示范时，还可以只连接训练目标，不拼造一条物理轨迹。对同一真实轨迹内相邻短技能，[SPRINT v1 §§3.2–3.3、附录 B.6](https://arxiv.org/html/2306.11886v1#S3)可用语言模型重标组合指令；对来自不同轨迹的 A、B，则给两条独立记录同一个组合指令，A 末端用「从当前状态继续做 B」的折扣价值作代理奖励，B 末端才用完成标签。正文以 Q 写此目标，实验用 IQL 的状态价值；它随训练重算，不是某一条已观测转移，也不是校准后的成功概率。任意配对可以留下一段语言没描述的衔接，也可能让 critic 在不受支持的终态上外推。真实短技能、重标注、价值来源和组合试验的失败分母应各自保留；少量厨房试验支持继续查这一分支，不能取代在 A 的实际终态验证 B，失配时保真实示范、已验连接或独立 controller。 <!-- source-family:SF-2023-ARXIV-2306-11886 -->
+
 组成任务已经各自会做，也要验前一段实际交付的状态是否属于后一段能消费的人群；用分开试验的两个边际成功率相乘，会漏掉连接处的分布变化。[受限的组合训练对照](https://arxiv.org/html/2512.16861v1#S5)分别学习技能与连接，并比较是否另做重规划；给定真实停止标签的上界不能当作 learned stopping 表现。应保每段的入口和实际终点、组合失败的分母以及完整任务结果，并区分训练期可用的额外状态与实际观察。制备、转接、重规划和全部真实回归均计费；连接不稳、标签不足或超时则保固定小组合、重观测和独立验收，不从有限模拟切片批准设备执行或安全。<!-- source-family:SF-2025-ARXIV-2512-16861 -->
+
+#### 换一套尺度或本体后，哪些误差会传到指尖
+
+设归一化命令在 −1 到 1 之间，反变换为「命令 × 半量程」。同一台机器、同一权重，输出 0.5，半量程 3 cm 时恰好是接近红杯所需的 1.5 cm；若只把半量程换成 6 cm，就会下达 3 cm 的参考。排查换任务后的过冲时，先用旧记录回放两套反变换，才能判断是否需要重新训练。
 
 归一化统计本身也是 policy identity：权重不变，只更新 state/action 的尺度或反变换，也会改变执行动作，不能把持续适配中的全部退化都归给 weight forgetting。一个替代分支在任务学习前，用部署 embodiment 的 motion range 做有限预校准，并将相同统计冻结用于训练、replay 与 inverse action transform；它减少跨任务坐标漂移，而不是从未来示教中提前得到任务答案。所测 state/action 联合配置也不能被解释为单独 action normalization 的因果收益。
 
@@ -738,6 +776,8 @@ mask 质量不可靠时应回退原始 RGB policy；任务需要精确尺度、�
 3Dteacher也不必逐patch拉近student与teacher的feature向量：可改蒸馏各自的同view/跨view attention关系，再以patchgrid上的transport距离比较分布，让student保留部分原表示自由度。[RIGID的受限对照](https://arxiv.org/html/2610.24705v1#S4.SS3)发现pointwise对齐与较低有效rank、较差部分扰动表现同现，但rank扰动也改变优化，不能认定rank是唯一因果；learnedQ/K关系与2D cost也不是物理3D对应或camera不变证明。不同任务仍可退步，teacher层、demo支持及真实grounding限制外推。VGGT、投影/transport与全部训练计费，几何代理偏置或净action质量不合时保原视觉表示、较弱/不对齐与独立闭环评估，不由feature更像3D批准真实空间理解或安全。
 <!-- source-family:SF-2026-ARXIV-2610-24705 -->
 
+#### 部署后还要预测什么，动作生成器在哪一步读取
+
 几何监督也可保留为部署时的预测接口：先把 occupancy 压成 continuous spatial latent，让 RGB 模型预测它，再把该 latent 接回 trajectory head。若训练动作只消费 ground-truth occupancy，部署却消费预测结果，重建指标相近也不能消除消费者失配；应另用 self-predicted 条件训练和闭环动作验收。[有限导航对照](https://arxiv.org/html/2603.09163v1#S6.SS4)中，去掉这个阶段几乎不改 occupancy IoU，却显著降低导航成功，另一个变体的重建更好而动作更差。单 token 因而只是一种任务相关压缩，不恢复真实障碍或允许通行。occupancy 标注/重建、双阶段训练、额外预测和远程控制均付费；几何或通信不可信时，回退显式 state estimator、较短 waypoint 与已验 controller，不能由辅助表示分数签发物理安全。<!-- source-family:SF-2026-ARXIV-2603-09163 -->
 
 video预训练留下的先验也不要求policy继续预测完整未来像素。一条[受限motion–action分支](https://arxiv.org/html/2611.05062v1)将估计的三维点轨迹转成相对首帧的累计位移，clip并渲成RGB后沿用video VAE，与连续action共同去噪；无动作标签的人类视频只提供motion监督，机器人数据再提供原生控制标签。它把未来表示的容量偏向运动而非外观，不是新取得真实三维观测，也不证明首帧坐标下的估计已经严格消除相机误差或跨本体差异。
@@ -762,6 +802,8 @@ Video先验还可按当前噪声状态供action decoder读取，而不是只提�
 [World Pilot的受限对照](https://arxiv.org/html/2606.12403v1)支持分开比较latent/pixel与trajectory条件形式，但单token、少量去噪步和双路径只在受测人口有优势；部分本体/布局及原任务仍退步，WAM覆盖外两prior会一起失准。Teacher/WAM、在线预测、融合与动作训练、全部真机/新旧任务回归均计费，不由冻结或预计算训练条件报价为免费实时。Prior、场景或control预算失配时，保留原观察/policy、较短chunk重观测和独立controller/停机接管，不把更高OOD均值替代实际环境反馈或物理安全。
 <!-- source-family:SF-2026-ARXIV-2606-12403 -->
 
+#### 用经验、偏好或起点分布影响动作
+
 先验也可以先组织policy的训练人口，而不只在每次动作前运行外部world model：分别从trajectory、环境状态和外部教师形成示教，再接在线RL；一步反思的滚动summary为下一步提供压缩条件。[受限经验增强分支](https://arxiv.org/html/2510.12693v1#S3)中的sim backend标签是训练特权，教师trace不是人类真实思考，summary也未被证明为充分状态。Turn-level value/GAE可以给该回合tokens共享advantage，policy更新仍按token ratio计算，不是整个response一份比率；冻结视觉或解冻低层也须按阶段声明。Prior来源/时间、summary、视觉/动作更新集与奖励/rollout须共同保存，seen/unseen模拟成功不授真机或安全。全部prior制作、预学习、在线交互/value/summary和闭环回归均付费，不同节点/时长/rollout配置不能并成一次完整成本。先验、压缩或环境支持失配时保真实示教/观察、较短history与原policy/独立controller，不由丰富经验或反思文本批准真实因果、充分记忆与物理执行。
 
 <!-- source-family:SF-2025-ARXIV-2510-12693 -->
@@ -773,6 +815,8 @@ Video先验还可按当前噪声状态供action decoder读取，而不是只提�
 Stage状态/切分、reference与cost、discount/终态potential和SFT→偏好→PPO各阶段须分别保存。较低chosen cost增加sigmoid margin时，固定其它量反会减小logistic梯度，不能概称优先增大低成本样本梯度；potential可望远镜求和也仍须增广状态/端点条件，不能只借PBRS名授同最优policy。全部示教/规划、偏好与规则制备、三阶段训练/交互、选checkpoint和独立实体回归均付费，少envsteps不等全费降低，阶段/任务亦有反退。规则、目标符号或实体支持失配时，保普通BC/整轨迹偏好或可信环境reward与独立controller，不由局部高仿真成功批准免工程、唯一信用和稳定接触。
 
 与只作prefix的粗trajectory不同，生成动作的起始分布也可以由当前本体状态提出：用小MLP预测chunk各步共用的均值和对角方差、各步独立采噪，再让另读视觉与state的generator把它变为动作。[Learnable Source Prior的受限分支](https://arxiv.org/html/2606.17408v1#S3)将NLL/contrastive和flow目标共同回传给prior与消费者，不是直接执行均值，也不使该方差成为校准过的真实意图概率。受测直接执行均值失败，更多视觉、完整covariance或GMM也可反退；matched NoPrior只支持整个分支，换成非平凡mean的bridge对照不能宣称同一标准Gaussian普遍不适用。Prior/encoder训练、全部采样积分、选择与真实动作回归均付费，少epoch不等净墙钟，有限seed消融也未覆盖通用VLA或复杂本体。起点支持、状态身份或动作质量失配时，保标准起点/原生成器、较短chunk重观测与独立controller，不让更接近示教的初始分布自签最优动作、低费或安全。<!-- source-family:SF-2026-ARXIV-2606-17408 -->
+
+#### 预测几何只覆盖了哪一段空间
 
 部署几何预测还可以只覆盖候选路径，而不是恢复整张 depth map 或完整 occupancy。图像空间的 waypoint head 可联合预测各 waypoint 的标量深度，把训练和读出预算集中在当前轨迹；meter/cm 的尺度条件、相机/坐标与每个深度 target 的来源要一起绑定。它节省的是预测支持域，未覆盖的侧面障碍、机器人扫掠体与新路线仍需真实取证或独立估计；[受限路径深度分支](https://arxiv.org/html/2603.26322v1)的 navigation teacher 与操作 depth 监督也不等部署传感器真值。轨迹采样、监督制备、模型与 controller 校验均付费，不能让沿线低误差或有限无碰撞试验自签完整 collision check。尺度、遮挡或执行状态失配时，重观测、恢复已校准 dense/局部几何或停止动作，而不是把便宜的预测路径升级为安全通行。<!-- source-family:SF-2026-ARXIV-2603-26322 -->
 
@@ -802,7 +846,13 @@ Stage状态/切分、reference与cost、discount/终态potential和SFT→偏好�
 [受限多语VLA对照](https://arxiv.org/html/2606.11906v1)支持把step选择与全程对齐分开验收，但部分语言仍由all-step更好，纯仿真与不完整的旧能力回归不能批准真机。English reference/梯度、索引与逐步检索、验证选参及全部闭环回归均计费，complete-rollout平均延迟不等固定step开销或deadline。邻域、翻译语义、幅度或控制质量失配时，保原hidden/instruction、较弱对齐与真实重观测，独立controller继续拥有动作veto，不由更接近English表示签安全或普遍迁移。
 <!-- source-family:SF-2026-ARXIV-2606-11906 -->
 
-当动作生成器只为已知动力学的轨迹优化器提供初值时，监督还可以包含局部反馈，而不只模仿最优轨迹。局部最优示范往往没有小失误，policy稍偏离就可能落到示范未覆盖的状态；若iLQR类solver已经给出控制对状态的feedback gain，可沿可微动力学传播成action chunk对history的导数目标。一个受限diffusion分支让每个去噪步的干净轨迹估计匹配这一目标，以随机投影控制导数计算费用。这不是把整条采样链的最终Jacobian精确匹配，也不让policy接管约束求解；学习器提议warm start，原solver/controller仍检查并修正。
+### 改变候选轨迹：什么时候依赖动力学，什么时候只学残差
+
+示范把夹爪放在正中时，向左和向右偏一点该怎样修正？记横向偏差为 `e`，修正量为 `u`。在示范点 `e=0`，`u=−e`、`u=0`、`u=e` 都给出零误差。若下一步偏差近似为 `e+u`，三个策略面对小偏差却分别会消掉它、保留它、把它放大一倍。一条局部最优轨迹往往缺少这些偏离样本；只拟合轨迹上的动作，区分不了三条曲线的斜率。
+
+若动力学已知且可微，iLQR 一类轨迹优化器能给出局部反馈增益，即状态偏一点，动作该改多少。沿动力学继续传播，前一步修正又会改变下一步状态，由此得到整段动作对输入历史的导数目标。[Sobolev diffusion 式 (10)、(11)](https://arxiv.org/html/2604.19011v1#S3)先把目标写成整条去噪链结束时的轨迹和导数都要匹配（式 10）。要把梯度穿过整条链，训练时得保留或重算各步的中间结果。实际训练改为随机抽一个去噪步（式 11），既拟合该步预测的干净轨迹，也把预测轨迹和示范沿同一个随机方向投影，比较这两个标量对历史的导数。这样能用少量投影控制计算量。
+
+部署时，后一步的带噪输入还依赖前一步的预测。逐步监督没有沿这条依赖链把全部导数乘起来，因此不等于精确匹配最终样本对历史的雅可比矩阵。学到的策略只给轨迹优化器提供初值，求解器和控制器仍要检查并修正。
 
 [Sobolev diffusion的有限对照](https://arxiv.org/html/2604.19011v1#S3)支持这种监督接口，但每epoch约多一倍训练费用，交替收集又包含warm/unwarm双求解、失败过滤与dataset重建，不能把总改善唯一归于导数项。较长chunk省rollout却可能增TO迭代，需结算policy加solver的总时间；损失没有显式碰撞约束，已知可微动力学和可用feedback gain是前提。动力学失配、接触复杂、导数目标或净预算失效时，保留普通轨迹模仿、短chunk重观测与原TO/独立controller，不从仿真局部样本效率签发真实安全或通用VLA收益。<!-- source-family:SF-2026-ARXIV-2604-19011 -->
 
@@ -830,7 +880,11 @@ Stage状态/切分、reference与cost、discount/终态potential和SFT→偏好�
 
 冻结base的残差也可用模拟反事实训练，而不先在道路上收集全部偏离：由近reference的重建场景扰动轨迹、短rollout并过滤，再学residual diffusion和分项Q，从多个候选中选择。[受限模拟适配分支](https://arxiv.org/html/2511.21584v1#S3)的反事实只属于给定几何、交通回放和reward模型；靠近参考与高分筛选也会删去困难失败，argmaxQ仍可能利用同一模拟漏洞。Base、场景/动态、扰动过滤、残差和Q及候选预算须共同保存，分别验进展、碰撞/道路与舒适等义务；完成更多路线但non-collision下降不能叫安全全面提高。建图/全部合成和失败rollout、adapter/Q训练、base驻留、多候选去噪/评分与真实闭环均付费；模拟支持、独立安全或deadline不合时保可信原policy、较少候选/窄域残差与独立controller，必要时停机，不由分项Q、可渲染画面或较高综合分批准真实道路因果和安全shield。<!-- source-family:SF-2025-ARXIV-2511-21584 -->
 
+### 旧计划的哪一部分可以跨步沿用
+
 跨控制步保存的也可以是一份未完全去噪的未来计划：近端先清晰供当前action消费，远端保较高噪声；执行后删prefix、钳回新实测state，复用少量候选并补新噪声，继续细化。[受限temporal-diffusion分支](https://arxiv.org/html/2511.21054v1#S4)将计划续修与完全重规划分开，不使远端模糊成为校准uncertainty或旧候选成为真实未来。学得return guide可提选择和重规划信号，但signed TD差不是真实环境误差/安全证书，错误guide也会反复重排坏计划。噪声/horizon、复制/筛选、状态及inverse-action接口、guide与重规划条件须共同保存，另验完整任务和replan峰值；初始化、所有候选/去噪、guide/inverse与旧新计划比较均付费。离线支持、实测state或deadline失配时保短horizon/完整重规划、可信原policy与独立controller，不由平均decision更快或reuse更多批准最优轨迹、实时尾限和物理安全。<!-- source-family:SF-2025-ARXIV-2511-21054 -->
+
+如果夹爪已按前两个目标前进，慢层刚生成的新计划却假定夹爪一直没动，直接从新计划第三步开始，首个目标就可能跳变。接续要回答两个独立问题：哪些旧指令已经不能由慢层改写？这些指令实际上把手带到了哪里？前者查队列和下发记录，后者还需本体反馈；若夹爪被挡住，两个问题会给出不同答案。冻结队列的一段用来衔接规划，不限制安全控制器中断尚未执行的动作。
 
 感知与执行重叠时，还须把action buffer切成已经承诺的guard prefix和仍可修订的tail。慢层刷新以已承诺prefix为条件，不能在新观测回来后重写已经执行或即将执行的动作；下一次refresh也应在prefix耗尽之前启动。一个受限导航runtime用感知推理时延的EMA与margin选择足够覆盖wallclock预算的最短prefix，赶不上时只消费已验证的一步backup，否则STOP。这里控制的是handoff与动作承诺边界，平均生成更快不是deadline证书。
 
@@ -859,6 +913,8 @@ Stage状态/切分、reference与cost、discount/终态potential和SFT→偏好�
 
 
 接续还要保持坐标锚，而不只保留一段数值动作：以 current heading 表示 root 位移与方向，commit 一个 prefix 后保留的 tail 应按 latest state/current anchor 重编码，同时保留已声明 contact；下一段生成逐 Euler 恢复 clean prefix，并在训练中只监督 suffix。[Movens-Zero 的受限分支](https://arxiv.org/html/2610.41877v1)让坐标、承诺边界和生成条件相容，不把参考 contact 当真实接触或后续 tracking 成功。局部 repair、retarget 后 tracking 与语义须独立验，足部 support 不等全身碰撞约束，高动态/音乐切片也会退；全部生成、重锚、retarget/controller 与回归计费，平均时延或展示不签 deadline。锚、语义或执行支持失配时，保较短参考、真实 state 刷新与已验低层 controller，不由连续动作批准普遍物理可执行。<!-- source-family:SF-2026-ARXIV-2610-41877 -->
+
+### 慢层不重算时，快层凭什么修正
 
 多速率还可以进入表示本身，而不只把慢推理移到另一线程：为各sensor保留独立latent history，视觉稀疏刷新、力与本体信号较密更新，动作生成时读取当时已完成的buffer。新增模态可经独立cross-attention residual进入action tokens；视觉记忆用全局gate，接触代理用输入相关gate，并从尚未混入视觉记忆的状态读取。训练仍须把这些历史与动作标签对齐，hold旧表示不等新观测，也不由分路径证明统计独立。
 
@@ -910,6 +966,8 @@ Stage状态/切分、reference与cost、discount/终态potential和SFT→偏好�
 <!-- source-family:SF-2025-ARXIV-2511-23055 -->
 
 
+#### 从高层选中子目标到低层接得住
+
 计划/执行后的失败判定，还须记录失败样本怎样产生、judge究竟看到了什么，以及警报交给哪种恢复动作。可由成功示范的删序/逆序/端点扰动与少量真实失败训练多视角detector，再在subtask边界读取goal/前后状态，必要时重规划或有限重试。[Guardian的受限闭环](https://arxiv.org/html/2512.01946v1#S3)不把脚本不可用等同真实动力学失败，也不让可读CoT认证错误原因；plan validity与endpoint success应分列，真实任务/人核是另一份证据。其实际模拟与少量UR5恢复loop存在，但最多三次重试增加了执行机会，未对齐baseline预算不能全归detector信息，真实微调亦非zero-shot。失败producer/标签、相机/状态、detector/阈值与retry预算须共同绑定，另验自然基率误报/漏报及完整task成功。全部示范/扰动、人审/teacher、训练/多视角判定、重试/重规划和独立真实effect回归均计费；判定或恢复支持不足时，保原轨迹、可信终态规则/人工与独立controller，不由balanced accuracy、一次恢复或较快verdict批准普遍错误定位、无误重试和实体安全。<!-- source-family:SF-2025-ARXIV-2512-01946 -->
 
 已有多份 native policy 时，外层也可只在它们返回后调度，而不打断内部控制：Run 返回已用 steps/wall、exception 与 truncation，再由 boundary judge 检查 silent failure，让下一 policy 从当前真实 state 继续并共享剩余预算，final Score 仅在 episode 末消费。[REA 的受限分支](https://arxiv.org/html/2610.42053v1)把执行粒度、恢复时点和最终评价分开；judge 是可能误判的 sensor，不是完成或安全真值。应将同程序池 routing 对照与更换程序的全系统差额分开，gate 也可能毁掉原成功并显著增加 wall/success；开发程序、judge、全部重试/等待与真实执行都计费。返回身份、gate 或预算不合时，保最可靠单 policy、显式异常与独立 controller，不由较高 full-suite 均值批准任意中途切换或生产效率。<!-- source-family:SF-2026-ARXIV-2610-42053 -->
@@ -944,6 +1002,8 @@ Subgoal还可先按当前低层controller的能力离散化：在学得闭环pre
 目标位姿可信时，几何距离能给MPC提供简单task成本；若粗grasp预测有误，也可从离线正负轨迹学习点云与相对末端pose的累计代价，再沿在线候选horizon求和，与原碰撞、自碰撞、关节边界和平滑项共同选控制。[受限value-to-MPC接口](https://arxiv.org/html/2509.06201v1)不另提取actor，却把标签支持带入了规划：annotation的grasp可行性做过物理检查，生成的到位轨迹没有逐条物理执行验收，近目标的低cost因此不是已发生的稳定接触或校准成功概率。当前物体点云与Euler预测的robot state也不等未来对象动力学；TD累计代价再跨horizon累加，没有获得原逐步cost目标的等价最优性，discount/terminal处理不在此补成recipe。只在已到pre-grasp人口上的lift率不能代完整取回，GT oracle反侧和后续retrieve失败仍在；ensemble收益很小也不证明OOD已覆盖或风险界有效。造轨迹、感知分割/几何、value训练与全部候选求值、MPC和实际控制均付费，局部step频率不是完整deadline。标签、观测、value或几何/跟踪失配时，重观测并保留可信grasp、传统planner、短horizon与独立controller或停机接管，不由学得task成本授予物理安全。
 
 <!-- source-family:SF-2025-ARXIV-2509-06201 -->
+
+#### 下发文字、技能还是隐变量
 
 层级接口还需选择命令的抽象级别：语言 subgoal、目标像素点和 gripper/motion trace 对低层策略施加不同约束，并非把同一文字换一种编码。High-level 提议命令类型与内容，low-level 按该类型结合当前观测生成动作；[Steerable VLA 的受限机制](https://arxiv.org/html/2602.13193v1)提示要分别验收语义、空间 grounding、运动条件与更新时钟，像素点不自动成为 metric waypoint，更不取得安全 authority。人工 oracle 至少2秒一次的接口、外部 Gemini 的历史/推理和额外坐标调用都计入预算；oracle steering 与部分 progress credit 不是自主 episode success，也不能把不同调用周期和 reasoning budget 合为纯命令类型因果。部分任务与不推理基线反退、trace 分支部署不足时，保留可信语言命令、短 horizon policy、低层 controller 或人工接管，不从随机命令混训批准任意 abstraction switch。 <!-- source-family:SF-2026-ARXIV-2602-13193 -->
 
@@ -1066,11 +1126,15 @@ VLA 联合建模 vision、language 与 action，减少中间手工接口。常�
 
 导航到对象附近，还不等于操作器已经取得可达、朝向与净空合适的起点；‘stop后解析操作值’只能规定消息阶段，不能替物理交接验收。[UniLM-Nav的受限分支](https://arxiv.org/html/2607.06537v1#S4)先从近期带pose的RGB-D观察选择视图，定位当前任务的抓取或放置点，再用该视图的depth/标定将它提为metric条件，让模型结合本体配置提出操作就绪的底座位置；朝向再按目标几何计算。历史视图的局部坐标必须通过对应时点pose变到执行坐标，不能把较清晰的旧图当最新状态或把文字中的可达/无碰撞要求当证明。实机到达后还用当前腕相机重新细化交互点，原提案、到位与最终操作应分别保存和验收。该分支依赖已有导航、地图、标定和低层技能，zero-shot只指未为这套推理另训模型；有限OVMM/四任务实机结果仍有遮挡、边缘放置与侧墙等失败。视图筛选、重复模型调用、depth/SLAM、底座移动、再定位和完整操作均计费，部分placement策略也与基线不同，不把总体提升全归底座推理。视图过期、几何或操作支持不足时，应重观测、缩短接近步骤，保可信几何/控制与停止接管，不由近目标、方向正确或一份base pose批准真实抓放与物理安全。<!-- source-family:SF-2026-ARXIV-2607-06537 -->
 
+#### 扩大感知模型前，先查动作能分多细
+
 选择 action 表示，也决定了上游感知扩容能否转化为动作收益。以这里比较的 OAT 一类固定容量 codec 为例，连续动作被压入固定长度、有限词表的离散序列，便于复用语言模型的序列接口、缓存与训练管线；若任务所需的动作差异在这里被压掉，换更强的视觉 encoder 只会改善进入 codec **之前**的表示，不能凭上游指标推定执行成功率也会提高。这个固定长度前提不能泛化到所有离散表示。采用 diffusion/flow 的连续 policy 少了这道离散化瓶颈，却要承担采样步数、动作约束、时延与安全验证成本。因此扩容试验应同时固定 task/示教/评估协议，对照 encoder 升级前后在连续与离散 action head 上的闭环结果、重构误差和码本容量，而不是单测视觉表征质量。
 
-连续生成的求解预算还可按当前控制周期提出：难度分类器先读观察，再选择去噪步数或ODE/SDE分支，而不为所有状态固定同一工作量。[受限自适应采样分支](https://arxiv.org/html/2511.20906v1#S3)将调度proxy与动作质量分开，难度标签/阈值不是真实风险或下一动作必需算量；低步数误判恰可能落在关键状态。训练标签人口、selector/类别到solver映射、原policy和全控制周期应共同保存，分验每难度的成功/失败与含分类器的完整时延，不能只报policy forward。Selector/标注、全部候选训练、分类/求解与独立实体回归都付费，配方中阶段/阈值冲突未闭时不补唯一schedule；支持、质量或deadline失配时保固定已验步数、较保守求解与短chunk重观测，不由局部MSE、少步平均或难度名称批准最优预算、实时与物理安全。<!-- source-family:SF-2025-ARXIV-2511-20906 -->
-
 [受限的 LIBERO 对照](https://arxiv.org/html/2604.03191v1)观察到连续 Diffusion Policy 对 encoder 升级较敏感，固定码本的 OAT 增益较弱；放宽码本曾部分恢复敏感度，但更大码本的结果并不单调。这支持把瓶颈位置列为 component-scaling 的诊断项，不证明离散动作普遍较差，也不证明作者的信息量上界在实际策略中已饱和。当前证据未覆盖真机、控制时限和物理安全；在码本重构足够且统一 token 接口更重要时，离散路线仍可成立。
+
+即使动作 head 不变，感知扩容也要先排除训练配方造成的假瓶颈。一个受限 3D policy 对照保持 DP3 设置，分别替换 PointNet 与较大视觉骨干中的 BatchNorm/LayerNorm，观察到原先几乎无法训练的配置在更换归一化后恢复；这足以挑战“大骨干本来就不适合 policy”的归因，却不能证明所有骨干只换归一化即可。点采样顺序、颜色与坐标扰动、静止帧过滤及预训练监督都可能改变过拟合，应与容量和闭环结果共同记录，而不是把感知预训练分数直接换算成动作成功率。<!-- source-family:SF-2026-ARXIV-2604-15281 -->
+
+[R3D 的有限证据](https://arxiv.org/html/2604.15281v1)还把 dense geometric tokens 交给 action queries，而非先池化成全局 feature；它保留可读位置，却增加 attention、点云制备和训练成本。1024 点下较小骨干更好、8192 点下中等骨干更好，辅助末端动作监督也有子任务退步，不能写成容量或联合目标单调获益。不同基线的 horizon/训练预算不等，实机骨干型号叙述未统一，训练开启的深度增强在部署关闭；三任务双相机实验不提供统一 recipe、控制 deadline 或物理安全证明。归一化、点密度或消费者质量失配时，保留较小骨干、原全局表示与已验证连续 policy，重新核真实观察和 controller，而非继续无条件扩容。
 
 动作码本还可同时决定压缩轴与生成轴：先按物理量分组并沿时间切patch，以残差量化形成固定code tensor，再让读取同一多模态context的轻量action expert，按码层与horizon顺序分块产生codes。[受限动作codec分支](https://arxiv.org/html/2512.04952v1#S3)将codec重构误差、外层AR深度和块内并行分开比较；残差码层不天然是唯一低/高频技能，DCT损失也不认证真实接触或动力学。块内同时预测改变条件支持，不能由少几次expert forward继承逐code的精确joint分布。<!-- source-family:SF-2025-ARXIV-2512-04952 -->
 
@@ -1088,15 +1152,13 @@ VLA 联合建模 vision、language 与 action，减少中间手工接口。常�
 这条分支省去固定噪声日程，却增加对动作求梯度、长迭代链训练与稳定化开销；动作归一化、Langevin噪声、步长规则及gradient clipping都属于配方，不能当作免费的普遍收敛保证。有限仿真/真机对照仍受baseline配置、未披露完整时延与统计口径限制，原文训练曲线说明也互相矛盾；两步对百步不是相同比例的端到端加速，少量retry观察不授任意OOD恢复或安全。多峰采样、训练稳定性或控制deadline不合时，保留普通BC/diffusion policy、短chunk重观测和独立controller；示教、全部训练/采样及闭环回归均计费，不由内部停止信号签发物理执行权。
 <!-- source-family:SF-2025-ARXIV-2510-27545 -->
 
-即使动作 head 不变，感知扩容也要先排除训练配方造成的假瓶颈。一个受限 3D policy 对照保持 DP3 设置，分别替换 PointNet 与较大视觉骨干中的 BatchNorm/LayerNorm，观察到原先几乎无法训练的配置在更换归一化后恢复；这足以挑战“大骨干本来就不适合 policy”的归因，却不能证明所有骨干只换归一化即可。点采样顺序、颜色与坐标扰动、静止帧过滤及预训练监督都可能改变过拟合，应与容量和闭环结果共同记录，而不是把感知预训练分数直接换算成动作成功率。<!-- source-family:SF-2026-ARXIV-2604-15281 -->
-
-[R3D 的有限证据](https://arxiv.org/html/2604.15281v1)还把 dense geometric tokens 交给 action queries，而非先池化成全局 feature；它保留可读位置，却增加 attention、点云制备和训练成本。1024 点下较小骨干更好、8192 点下中等骨干更好，辅助末端动作监督也有子任务退步，不能写成容量或联合目标单调获益。不同基线的 horizon/训练预算不等，实机骨干型号叙述未统一，训练开启的深度增强在部署关闭；三任务双相机实验不提供统一 recipe、控制 deadline 或物理安全证明。归一化、点密度或消费者质量失配时，保留较小骨干、原全局表示与已验证连续 policy，重新核真实观察和 controller，而非继续无条件扩容。
-
 决策同时含离散模式与模式相关连续参数时，也可先在低维 latent 中采样离散 proposal、取最近码字，再以该码字为条件采样连续参数，而不是两个独立 head 同时猜动作。训练有明确次序：更新离散分支时使用 replay 的固定连续动作；随后用已更新离散分支的 stop-gradient latent 更新连续分支和码字，Q 目标仍可训练码字，不反传穿过离散选择。这是序贯参数化 policy，不把动作类别当执行授权，也不消除类别组合数随任务增长的压力。<!-- source-family:SF-2026-ARXIV-2601-05675 -->
 
 [受限 PAMDP 对照](https://arxiv.org/html/2601.05675v1)在八个纯仿真环境、五次运行中支持条件化次序的局部作用；去除序贯训练的 HardGoal75.9→32.8 属消融配置，不能与主表79.5合并为同预算收益。离散/连续双采样、双Q和码本维护付费，主文硬件未披露，不授实时VLA或实机安全。容量、类别语义或连续精度失配时，保留显式类别/参数接口、普通离散或连续 policy，再由真实反馈和独立 controller 验收；仿真 reward 不承担 actuator commit。
 
 固定 codec 的重构误差小，也不保证下游容易预测它。确定性 encoder 在给定 action 后并无随机 code entropy；这里应比较的是任务条件下的 code 分布、相邻 action 对 code 的稳定性，以及 token 间依赖怎样影响预测误差传播，而非用重构分数代替可学性。一条受限分支以不互读的 latent queries 编码，再用相邻 action 的 overlap regularization 调整离散边界，冻结主 encoder/codebook 后用额外 residual quantization 恢复细节；这些操作改变的是表示与预测接口，不证明 tokens 统计独立或严格同熵。[ActionCodec 的有限对照](https://arxiv.org/html/2602.15397v1#S4)仍有任务反退和不同 horizon/训练预算，额外 tokenizer、残差码与回归验收均付费。边界不稳、预测或闭环质量下降时，保留普通 codec、连续 policy 与重新联合训练，最终动作仍由真实反馈和 controller 验收。<!-- source-family:SF-2026-ARXIV-2602-15397 -->
+
+#### 训练和执行要不要使用同一种动作单位
 
 训练的动作表示与部署的执行表示也可以不同。一条跨 embodiment 的训练分支，把 action chunk 的净位移、姿态变化与 gripper 标签改写成带 frame tag 的语言描述，用 cross-entropy 监督 VLM；base frame 与 end-effector frame 分别解释坐标，而不能让相同数字默认共享物理语义。并行的连续 flow action expert 仍学习真实 chunk：训练 attention mask 隔离 raw-action 与 language-action token，阻断 action expert 梯度进入 VLM，部署只调用连续 expert，不逐步生成这些语言动作句子。这里语言标签提供的是上游训练接口，不是把自然语言直接交给 actuator，也不是用文本替代旧离散 codec 或连续 controller。
 
@@ -1142,6 +1204,8 @@ VLA 联合建模 vision、language 与 action，减少中间手工接口。常�
 
 联合模型减少语义 handoff，不等于消除物理接口。action normalization、joint limits、coordinate transform、control frequency 与 actuator dynamics 仍在模型外定义。
 
+#### 数值相近的动作，物理上也能互换吗
+
 表示之外，训练目标也要区分语言与动作。离散语言答案常以示范 token 为目标；物理任务却可能容忍附近的多个动作，只做 one-hot action imitation 会把这些可接受方向当成同样错误。一条条件分支在 imitation 或 policy loss 外，加入以当前策略首选动作为中心的局部平滑分布约束：SFT 让协方差随策略方差变化，PPO 版本则使用固定协方差。它改变的是 policy distribution 的形状，不是由环境实际测得的 feasible set，也没有替代 joint limits 或低层 safety controller。
 
 局部平滑可能改善动作扰动下的泛化，却可能抹掉需要分离的多峰动作，过强权重也会压制有效探索；接触边界附近，“数值相近”尤其不等于“都可执行”。[FAN 的受限对照](https://arxiv.org/html/2604.01570v1#S6)覆盖 OpenVLA/OFT 的 ManiSkill、LIBERO 与 JAKA 7-DoF + D455 实机四任务、每任务 30 次试验，不构成开放环境安全或全局 near-optimal neighborhood 证明。分布形状假设失配时，保留原 imitation/RL 目标、显式多峰模型或经验证的 controller 更稳妥。
@@ -1154,7 +1218,9 @@ VLA 联合建模 vision、language 与 action，减少中间手工接口。常�
 
 <!-- source-family:SF-2026-ARXIV-2606-24231 -->
 
-多峰之间的不可执行区域还可能由生成表示本身留下。固定环境状态，若 latent 空间是路径连通的开放集合、先验密度处处正且覆盖全支撑，total action decoder 又连续，那么同时覆盖两个分离的安全动作模式时，连接它们的生成路径会经过开放的禁区；对应 latent 原像具有非零概率。这是这些前提下的 unsafe seam，不是所有 VLA 必然危险或某个模型的定量风险率。离散 mode gating 可以先选分支，再在分支内连续细化；它改变连通前提，却增加模式识别、错误路由和训练成本，不能替代实际碰撞/动力学检查。
+多峰之间的不可执行区域还可能由生成表示本身留下。先固定杯子、障碍和机器人状态，把一次接近动作简化成一个横向偏移。假定允许从左侧 `[−2, −1]` 或右侧 `[1, 2]` 接近，中间 `(−1, 1)` 会碰到挡板。若两个隐变量分别解码成 −1.5 和 1.5，隐空间里有连续路径把它们连起来，而沿路解码一直有定义且连续，那么输出必定经过 0。关键还不只是恰好命中一个点：0 在禁区内部，因而附近的一小片隐变量也会落进禁区。
+
+推广到路径连通的开放隐空间和处处正密度的全支撑先验，只要同一状态下的安全动作分属不连通的分支、任何连接都得穿过开放禁区，连续解码器覆盖两边时，禁区的原像就是非空开集，概率非零。这就是这里说的 unsafe seam。若能从上方绕过，安全集合仍连通，单凭示范有两峰便推不出这个结论。它也没有给出某个模型的定量风险率。先离散选模式、再在分支内连续细化可以改变连通前提，却增加模式识别、错误路由和训练成本，不能替代实际碰撞与动力学检查。
 
 接触精度提出另一种约束：若有效动作只位于低维光滑紧致 manifold 的薄 tube 内，且输出有有界密度，tube 变薄时可容纳的安全概率也受其体积限制。要集中足够质量，decoder 可能需要局部收缩、折叠或额外 refinement；这会增加条件数、表达/求解难度与时延，过度 collapse 还可能丢掉其他有效模式。[受限几何分析与匹配二维实验](https://arxiv.org/html/2602.06339v1)中，关于折叠/密度的推导另需光滑、有限原像及非奇异 Jacobian，不能把有限步 Euler/DDIM 一概视为 diffeomorphism，也不覆盖感知误差、部分观测或随机环境。前提无法验证或闭环质量退步时，应保留显式多峰表示、projection/短 horizon 和已验证的 controller；几何 proxy 不拥有物理安全提交权。<!-- source-family:SF-2026-ARXIV-2602-06339 -->
 
@@ -1174,13 +1240,19 @@ VLA 联合建模 vision、language 与 action，减少中间手工接口。常�
 共享动作模型还可以先保留肢体历史的结构，再用同一body token汇聚：每个limb读取十步局部状态，previous action提供动态位置身份，Transformer据此输出各肢体命令。[ROLT的受限分支](https://arxiv.org/html/2507.04039v1#SIII)在PPO rollout与更新中复用同一dropout mask，让训练时被遮的feature/位置支持保持对应，测试再恢复全部位置；这不同于每次重抽mask，也不使动作完全permutation-free。历史、动作身份、mask及policy版本须共同保存，指定损伤训练与新损伤测试是不同人口。有限Go1损伤/噪声结果有HLT距离反退，短真机试验不证明长期稳定。全部健康/损伤rollout、PPO与mask状态、仿真/实机reset和独立闭环回归都计费；本体、mask或质量失配时，保原shared/body或专用policy、可靠低层controller与停机接管，不由统一token批准任意损伤恢复与物理安全。
 <!-- source-family:SF-2025-ARXIV-2507-04039 -->
 
+#### 哪一轮值得继续计算，哪一轮只会延误执行
+
+连续生成的求解预算还可按当前控制周期提出：难度分类器先读观察，再选择去噪步数或ODE/SDE分支，而不为所有状态固定同一工作量。[受限自适应采样分支](https://arxiv.org/html/2511.20906v1#S3)将调度proxy与动作质量分开，难度标签/阈值不是真实风险或下一动作必需算量；低步数误判恰可能落在关键状态。训练标签人口、selector/类别到solver映射、原policy和全控制周期应共同保存，分验每难度的成功/失败与含分类器的完整时延，不能只报policy forward。Selector/标注、全部候选训练、分类/求解与独立实体回归都付费，配方中阶段/阈值冲突未闭时不补唯一schedule；支持、质量或deadline失配时保固定已验步数、较保守求解与短chunk重观测，不由局部MSE、少步平均或难度名称批准最优预算、实时与物理安全。<!-- source-family:SF-2025-ARXIV-2511-20906 -->
+
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23128:start -->
-固定步数的 action decoder 在时延预算稳定、动作分布接近训练集时最容易复现；但同一个推理深度无法同时适配简单动作和需要反复修正的闭环任务。一个条件分支把 action decoder 写成 task-conditioned fixed-point field，让当前动作状态迭代逼近任务条件下的平衡点。此时 runtime 不再只拥有一次前向，而要显式拥有 residual threshold、iteration cap、warm start 与 latency budget；residual 只决定是否继续计算，环境中的行为成功率才拥有最终验收权。
+固定步数的 action decoder 在时延预算稳定、动作分布接近训练集时最容易复现；但若为少数难例保留足够迭代，简单状态也要付同样的计算费。一个条件分支把 action decoder 写成 task-conditioned fixed-point field，让当前动作状态迭代逼近任务条件下的平衡点。此时 runtime 不再只拥有一次前向，而要显式拥有 residual threshold、iteration cap、warm start 与 latency budget；residual 只决定是否继续计算，环境中的行为成功率才拥有最终验收权。
 
 这种自适应深度用额外迭代、停止策略和更复杂的状态恢复换取困难任务上的修正能力，也会新增假收敛、振荡、warm-start 漂移与尾延迟失控。现有 RoboTwin、LIBERO 和作者模型的 matched-compute 结果只说明局部可行性；阈值扫描既不证明全局收敛，也不能给出跨任务最优阈值，objective、stopping rule 与 warm start 的收益仍可能混杂。迭代不收敛、行为回归或时延超界时，应回退固定步数的 flow/action decoder，并让低层 controller 保持最终安全提交权。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23128:end -->
 
-停止信号还可以从示教动作的相对误差学习，而不只看 field residual：共享同一小段 Transformer 反复细化表示，每轮产生候选动作，再冻结动作模块，用各轮示教误差的 softmax 训练独立 sufficiency head。剩余质量分配把每轮停止分数串成迭代分布，但总质量不必等于一，也不是当前动作成功或物理安全的校准概率。[LoopVLA 的受限仿真对照](https://arxiv.org/html/2605.09948v1)中，跑满全部轮数后选 argmax 与真正提前停止是两种成本合同；正态分位数式阈值本身不提供置信保证。学习 head、两阶段训练、所有中间动作监督、阈值搜索及闭环回归都要付费，部分任务和域变化仍退步；信号失配或 deadline 不允许继续时，应回到已验证的固定深度、短 chunk 与真实重观测，动作提交继续交给独立 controller，不由“充分”这个名字授权执行。<!-- source-family:SF-2026-ARXIV-2605-09948 -->
+停止信号还可以从示教动作的相对误差学习，而不只看 field residual。共享同一小段 Transformer 反复细化表示，每轮都用示教监督候选动作；随后只更新停止头，把各轮示教误差取负、除以正温度再做 softmax，作为哪一轮更值得选的软目标。正负号很重要：误差小的轮次才应获得较大的目标权重。
+
+以 [LoopVLA 的受限仿真对照](https://arxiv.org/html/2605.09948v1)为例，每轮停止分数只分走剩余质量的一部分。假设前两轮分别取 0.4、0.5，分到的就是 0.4 和 `(1−0.4)×0.5 = 0.3`，余下 0.3。此时任一后续轮都不可能超过首轮，已有理由停止并选回首轮；若只是累计质量越过经验阈值就停，则不一定保住跑完所有轮次再取最大值的结果。有限轮次分配的总质量也未必等于一，不能解释成动作成功或安全概率。真正早停才省下后续计算，正态分位数式阈值本身不提供置信保证。学习停止头、两阶段训练、所有中间动作监督、阈值搜索及闭环回归都要付费，部分任务和域变化仍退步；信号失配或 deadline 不允许继续时，应回到已验证的固定深度、短 chunk 与真实重观测，提交权仍在独立 controller。<!-- source-family:SF-2026-ARXIV-2605-09948 -->
 
 重复使用同一组权重时，也可以让快状态和慢状态以不同频率消费候选动作的剩余误差，而不是每一轮同时重写完整表示。这样能在同一驻留参数预算内执行更多细化，但工作集还包括两个状态、反馈模拟与多轮前向；训练还保反传，不能把小参数数等同固定时延或总内存。[Tiny Recursive Control 的受限振子对照](https://arxiv.org/html/2512.16824v1)只支持这种容量和重复计算的替代选择，不等学到真实动力学梯度或稳定性证明。未加权的相邻改善若在求和后只剩首末差，它不会约束所有中间轮单调；分母很小时另需有效性判断，不补为原文已实现的稳定策略。应固定反馈时点/可信范围与两个更新频率，另行检查极端延迟、错估和独立任务质量；缺匹配算量的共享/独立权重对照时不唯一归因于递归。示范、模拟、所有迭代与实际回归均付费。反馈和时限不稳时保短固定计算、可信控制环与重新观测，不凭均值或递归次数批准物理执行。<!-- source-family:SF-2025-ARXIV-2512-16824 -->
 
@@ -1233,7 +1305,9 @@ AE-NFE 不包含这次 residual forward，prefix 编码、缓存、corrector 训
 
 ### Action Latent 必须证明自己被使用，而不是只存在于架构图中
 
-Latent controller 的 CVAE/ACT 分支若在训练预算、随机种子或 decoder capacity 不匹配时做 ablation，很容易把优化差异误写成 latent 贡献。验收应报告 latent usage、posterior/prior gap、相同训练预算和公平替代分支；复跑未出现预期下降时，只能否定该设置下的因果主张，不能否定所有 latent action model。<!-- source-family:SF-2026-ARXIV-2609-16745 -->
+训练一个条件变分自编码器（CVAE）时，编码器可以看示范动作块，给出隐变量 `z` 的后验；机器人下一次出手时却没有那段示范。以 ACT 为例，推理跳过这个编码器，直接令 `z = 0`，即先验均值。于是要分开问两件事。第一，固定解码器与观测，换成零或打乱不同动作块的后验样本，重构误差会变吗？第二，从头训练有、无编码器的两条路径，用部署时真正能拿到的条件执行，成功率会变吗？前一项测解码器是否读取特定示范的信息，后一项才涵盖训练路径的影响。
+
+[一次 ACT 消融复查](https://arxiv.org/html/2609.16745v1)中，原图、原代码、默认 KL 权重下的置零和打乱几乎不改重构；另一个取消 KL 惩罚的对照却能测到重构改善。这并不让部署端获得那份后验。选哪个 checkpoint 也会改变判断：在转换过图像的人类示范 Transfer Cube 对照中，同批原代码训练跑到 10 万步，末次权重上有编码器的平均成功率高 4.4 个百分点，按各自验证损失选点却低 4.1 个百分点。两边验证指标分别含和不含 KL，都不是闭环成功率。应配平训练预算、解码器容量、随机种子、执行方式和初始状态，分别检查隐变量使用、后验与先验差距及多次独立训练的波动；复查未重现原先的大幅下降，不等于证明等效、查明原差额成因或否定所有隐变量策略。<!-- source-family:SF-2026-ARXIV-2609-16745 -->
 
 对示范中的无关视觉线索，也可以先改变policy获准读取的特征，再用环境干预寻找较稳的支持，而不只扩大ACT的latent容量。训练时随机遮蔽视觉特征，随后在环境中比较不同mask对动作结果的影响，让选定mask限制后续policy输入；[CausalACT的受限对照](https://arxiv.org/html/2507.22380v1#S3)把示范学习与额外干预搜索分开。这里的mask是输入支持提案，不因被称因果就识别出唯一物体因素；无action self-loop下的可解性条件也不等完整真实因果图可恢复。
 
@@ -1262,6 +1336,8 @@ Mediator 会增加 token、参数和训练不稳定面，也可能在数据不�
 Action条件还可来自对未来动作片段的编码，而不直接把query hidden当连续控制目标：冻结tokenizer将GT action segment编码为latent，既监督VLM query的预测，也在训练时供action expert读取；部署撤去tokenizer，改由预测latent提供条件。[受限OAT接口](https://arxiv.org/html/2607.04816v1#S3)允许latent horizon与实际action horizon不同，但训练读真实未来latent、部署读模型预测的支持差额必须单独验收。Expert不能直接attend query tokens，只限定这一条连接，不证明全部间接路径隔离；按当前action state调节latent cross-attention残差的软gate也不是可靠性或执行许可。局部horizon/gate消融有分项反退，不能只凭均值或gate曲线认证因果中介。Tokenizer造标、alignment/动作训练、在线latent预测和全部flow/control回归都计费；预测偏差、时距或控制质量不合时，保直接视觉语言条件、较短已验horizon与独立controller，不让latent替代真实新观测和动作验收。
 <!-- source-family:SF-2026-ARXIV-2607-04816 -->
 
+#### 谁读取状态，谁能用损失改写它
+
 不希望动作监督直接改写已训练的主专家时，还可以冻结主视觉语言与动作分支，把另一种视觉表示交给从主动作专家复制的可训练旁路，再以逐层投影把旁路 residual 注入主链。两路从同一 proprioception 与 noisy action token 初态出发，随后分别演进：主链保留原视觉语言条件，旁路使用辅助视觉条件，不是在每层读取主链的 hidden state。新增的是条件与梯度通道，而不是授予旁路物理执行权；辅助 encoder 与旁路在部署时仍需运行，不同于训练后丢弃的特权 teacher。零初始化注入投影可令冻结主链在相同输入接口下从原函数启动，但 input/action adapter 的更新须另查，不能把局部初态相同当作后续行为保真。完整复制分支、视觉读取与训练增加参数、时延和耦合资产；有限任务中增加帧数、组合两种视觉表示或采用零初始也并非总能提高最终成功率。辅助状态失配、费用超出预算或任务反退时，直接融合、原冻结策略及更小的 action mediator 仍合理，由闭环任务和真实 controller 验收决定是否采用。<!-- source-family:SF-2026-ARXIV-2603-12772 -->
 
 同一action旁路内部还可以按head分配不同的条件与监督：一组以阶段对象mask约束attention mass，一组以未来短窗的soft skill分布监督读出，另一组只读取深度encoder产生的K/V，再经零初始化投影汇回原主链。[GuidedVLA的受限对照](https://arxiv.org/html/2605.12369v1#S3)支持区别这种分配与所有heads混合所有目标，但注意力集中、probe或tSNE不认证因果解耦，零初态也不保证训练后行为无损。Mask/skill仍需模型标注与人工纠正，depth encoder在部署保留；手工factor可能遗漏接触与未知阶段，部分语言和单head切片仍更好。标签制备、辅助encoder、旁路、训练及实机回归全部付费，20Hz动作表示/50Hz插值不等模型实时deadline。Factor支持或闭环质量失配时，保留原policy、普通旁路/更完整观察与独立controller，不让更可分的heads取得物理提交权。<!-- source-family:SF-2026-ARXIV-2605-12369 -->
@@ -1288,6 +1364,8 @@ Depth/flow 伪标、pool/标准化后的预测与动作所需信息须分别验�
 
 这类 bottleneck 用额外训练阶段、pose labels 与更窄的信息通道换 OOD 稳定；pose 不足以表达纹理、对象内部状态、语言歧义或 contact dynamics 时，接口会系统性丢失必要证据。Viewpoint 稳定、数据充分或 latency 优先时，direct fusion 仍是合理基线；接口失配时应扩展可观测状态或回退显式几何/保守 controller。LIT exact-v1 在四种 VLA 架构的 LIBERO-Plus 扰动、组件消融和三个真实机器人任务上支持该路径，但不证明所有 VLA 都需要 pose bottleneck，也不提供开放世界或物理安全保证。
 <!-- semantic-body-binding:SF-2026-ARXIV-2609-12641:end -->
+
+#### 学到的是画面变化，还是可迁移的运动
 
 前面的分支主要决定动作消费者能读取什么、哪些监督能更新这份表示；通道收窄后，还要检查其中的 latent 究竟编码了什么。重建未来所需的变化信息，不天然等于机器人可执行的动作。
 
@@ -1328,6 +1406,8 @@ Human video 的 transition target还可以用连续posterior而非有限VQ codeb
 两帧 RGB 的 latent action 可以保留场景位移，却未必保留细指 articulation；直接把异构点云并入码本，又可能把 morphology 和坐标当动作语义。一条训练侧分支将 human 重建手形与 robot kinematics 产生的 end-effector 点云转为有有效性标记的局部几何，联合编码两手 start–goal transition，并让同一 geometric code 结合各手初始几何重建其后继；对成对端点施加一致几何扰动，forward/backward 共用 encoder/codebook/decoder，但不强加两方向 code 为互逆。视觉码保留 scene dynamics，几何码提供 articulation 监督，冻结 tokenizer 后由 bridge targets 塑形 VLM。下游共享 action expert 仍通过 embodiment-specific head 输出各自原生 action space，human 派生状态也不是 robot 控制命令，共享码本不能代替动作 schema 和 controller 验收。
 
 手部重建、URDF/MJCF 状态转换、pair normalization、validity 与双流训练增加成本，也会继承几何误差或丢失任务证据；motion probe 和三类跨 embodiment retrieval 只检验局部可读信息，不证明 universal action semantics。受限 GR-1-only 对照同数据/优化预算支持该分支，但 UEMR 同时移除三个设计，不能隔离唯一收益；多 embodiment 训练又同时增加 batch 与步数，不能把对 GR-1-only 的增益全归因于数据可迁移性。四项 XHand 真机各 50 次只支持所测闭环，部分 baseline 还读不同相机且 backbone 不同，平均领先不代表全面优越或物理安全；附录对 Stage-2 监督 token 数的正文/表口径不一致，不继承精确该配置为已验证实现。几何/坐标失配、码语义不稳或预算不足时保留 RGB latent、显式原生 action labels 或独立 embodiment policy，重新做动作闭环与回归，而不是以重建/retrieval 分数授权执行。 [必要机制与反证](https://arxiv.org/html/2609.21948v1)。<!-- source-family:SF-2026-ARXIV-2609-21948 -->
+
+#### 用任务、行为和阶段选择动作分支
 
 如果需要按示教中的行为模式组织 action experts，又没有可靠的 phase 标签，路由表示可以先在训练期预付：teacher 联合读取当前 observation 与真实示教未来 action chunk，并重建动作；只读当前 observation 的 student 拟合这个 latent，随后固定 student，让可训练 router 与 action experts 学习 soft chunk 组合。无 phase 标签不等于没有动作监督，冻结 student 也不冻结 router 或语言条件 action experts。一条受限分支把 batch 内 latent 与路由概率的两两 cosine distance 对齐，而不是让每个 expert 认领真实 skill；若两侧都成为常量，距离损失仍可为零，因而几何一致不自证无坍缩或 phase 真值。每输入的熵集中也不是全 batch 负载均衡；router 只读 observation、expert 还读语言，同景不同指令的路由充分性须另验。[LAR-MoE 的有限对照](https://arxiv.org/html/2603.08476v1)支持这一分工，但冻结与整包正则消融没有隔离各正则的独有作用。所有 experts 都生成 chunk 后软加权，不由集中权重推出稀疏执行；示教、teacher/student 预训练、冻结表示前向、全部 experts、batch 成对关系与独立闭环回归均计费。路由漂移、任务质量或控制预算回归时，保留直接 BC、经验证的 phase/generalist policy、短 chunk 与独立 controller，不让可读的 expert 热图批准真实动作。<!-- source-family:SF-2026-ARXIV-2603-08476 -->
 
@@ -1416,6 +1496,8 @@ Human video 的 transition target还可以用连续posterior而非有限VQ codeb
 视觉探索还可先把外部模型的对象mask当作有噪监督，而不让每次控制直接依赖其分割输入：用内部positive表示重构mask，同时学习对象不在视野时的negative表示，再让policy消费按可见性选择的状态。[CDE的有限分支](https://arxiv.org/html/2510.08851v1)还将截断的重构误差加到环境reward，鼓励访问尚未拟合的对象区域；误差大可能来自噪声或分布失配，不能自认真实新颖、任务进步或安全探索。训练的分支门来自外部mask，部署改读预测mask，去掉在线VLM依赖不等条件已完全一致。其五个模拟任务和少量实机Lift有局部收益，GT mask、pixel reward或去掉某组件也可在部分任务更好，逐像素合成噪声不代表所有现实错误。对象词表、mask producer/阈值、两表示、重构器与reward版本应共同保存，教师逐步分割、辅助训练、部署预测和全部闭环回归均计费；对象遗漏、噪声吸引或控制回归时，撤回该内在reward/门控，保留原RGB策略、任务reward、真实观测与独立controller，不由较少外部调用批准零成本或泛化安全。
 <!-- source-family:SF-2025-ARXIV-2510-08851 -->
 
+#### 教师接管、离线重放与在线更新各自改了什么
+
 人类接管还可以产生未来状态的偏好监督，而不只把当前纠正动作加入示教：先沿重复当前 novice 动作的模型预测展开短窗，再将此刻 human/novice 动作对复制到这些预测状态，真实介入记录另供行为克隆。[受限模拟控制分支](https://arxiv.org/html/2510.01545v1#S4)由此扩大训练支持，却没有获得未来人类偏好：即使动力学准确，下一阶段的正确动作也可能翻转，重复动作预测更不等于每步重采 policy 的真实占用分布。应分别保存真实介入、预测器/动作保持规则、传播 pair 与 horizon，并检查标签正确率和访问分布，而不由增加状态数宣布覆盖单调改善；局部较长窗反退也不授统一最优窗。模型预测/可视化、人类监看和纠正、expert 制备、扩展缓冲、BC/偏好训练与独立闭环回归均付费，较少纠正步数不等较少总人时或真实安全。预测、偏好稳定性或总预算不合时，缩短或停止传播，保留当前状态的真实纠正、直接 BC 与独立 controller/人工接管，不让模拟偏好取得动作执行权。
 
 <!-- source-family:SF-2025-ARXIV-2510-01545 -->
@@ -1442,6 +1524,10 @@ Human video 的 transition target还可以用连续posterior而非有限VQ codeb
 <!-- source-family:SF-2026-ARXIV-2607-10369 -->
 
 若连续 action generator 本身没有便宜的边际 likelihood，在线更新还可以显式保留它采样时的隐变量。一条[受限单步分支](https://arxiv.org/html/2604.03540v1)以 expert anchors 与自产 hypotheses 的 attract/repel 目标训练一次前向的 chunk generator，再给输出附条件 Gaussian head；rollout 同时保存固定先验抽出的 z 和实际执行的 action prefix。新旧策略在同一 z 上比较条件 density，固定 prior 在联合 ratio 中抵消，但这不是积分掉 z 后的边际 action density；未执行 suffix 不应获得当前环境反馈的 credit。Stop-gradient target 的数值等于 drift 范数，不证明实际训练梯度是其全导数或零 drift 必恢复真实分布；部署移除探索噪声也是另一个待验 operating point。少 NFE 不等同比例墙钟收益，有限图像任务有反退，真机 45/60 及双臂 55% 更不是安全保证。Expert 数据、多 hypothesis、Gaussian/PPO 更新、reference anchor 与真实交互都付费；条件接口、质量或闭环失配时，保留原多步 policy、直接 BC 与独立 controller/人工接管，不由可算 ratio 批准动作执行。<!-- source-family:SF-2026-ARXIV-2604-03540 -->
+
+举个只为算清概率的离散例子。隐变量等概率取甲、乙，旧策略在两者下给某个已执行动作的概率分别是 0.2、0.8，新策略变成 0.4、0.6。只看动作，前后都是 0.5，比值是 1；若本次确实抽到甲，连同甲一起算，比值却是 2。把甲丢掉或重抽，就在回答另一个问题。若夹爪接近之后人已接管，记录还得标出切换点，不能让未执行的自动闭爪指令领走人工成功的奖励。
+
+#### 进展、奖励和纠正分别由谁报告
 
 在线策略的进度信号还可以先由不含动作标签的视频生产，而不要求每条人类经历都能直接监督机器人控制。一个受限分支以成功示范中的两个画面和任务描述预测相对进度，另按轨迹早晚区间学习done，再与数字化动作监督共享多模态训练；实机更新时，动作policy、产reward/done的模型和用于GAE的value head仍是不同消费者，不能因同源backbone或“critic”名称合成一个真实价值函数。时间先后只是在所选高效示范中的代理：按剩余轨迹长度归一的正反pair标签并不互为相反数，静态画面、停顿或回退也未必表示同样进展，因而不继承势函数差的保策略保证；done标签更不批准物理完成。示范NLL重放、人工选择失败初态重置和引导探索会改变训练支持，不能计作完全自主或免费样本效率。视频制备、进度前向、value学习、全部成功失败实机互动和人控均付费，异步观察—动作错位及不同推理后端的行为概率还须单独核验；局部成功率与排队分配时间不替端到端控制或安全SLO。进度失真、探索恶化或效用回归时，保留可信任务结果、离线示范、原policy与独立controller/人工接管，不让自报进度取得执行权。
 
@@ -1473,6 +1559,8 @@ self-certainty 的 uniform-to-policy KL 只奖励模型分布变得确定，不�
 容忍度还必须绑定实际量纲与训练版本，不能把均值距离、平方距离、平均标准差和方差写成同一KL边界。SiLRI的有限实验支持将dispersion用于模仿约束，但正文目标与实现式的距离/尺度不同，附录从state-specific KL界推出uniform κ的步骤也不能直接授权；这里只采用可回归的训练分支，不采用统一KL保证、已求得saddle或物理安全结论。额外human intervention、行为拟合、actor–critic/乘子更新和reward校正都有成本，critic在支持不足处也可能给错误探索方向。任务/人群改变、干预噪声过大或约束未校准时，保留直接BC、固定reference约束、保守controller与人工接管，再分别验收无干预成功、扰动回归和真实闭环。
 
 状态相关约束的训练还要分开函数更新与网络参数更新：直接对乘子网络作ascent，并不等于每个state沿违例量更新。另一条分支先消去非负slack，让actor支付截断违例的线性与二次罚项；再固定旧乘子和新policy的违例估计，构造投影后的非负dual目标，用监督回归拟合该函数，而非把一次参数步当精确dual步。[ALaM的必要边界](https://arxiv.org/html/2605.00667v1)中，神经拟合、critic误差与延迟更新仍在，精确凸函数空间的收敛不能搬成非凸SAC全state可行，罚因子上限也不是安全shield。双critic、dual回归、动作采样与真实交互均付费；状态支持、代价校准或闭环回归不足时，保留固定约束、原actor训练与独立controller/停机接管，不以低平均cost批准执行。<!-- source-family:SF-2026-ARXIV-2605-00667 -->
+
+#### 改变策略路由，还是改变它见到的训练样本
 
 若不同操作 phase 需要不同 RL specialist，控制切换还必须有自己的执行边界：由当前及过去观测的 causal selector 提出 phase，经连续确认的 stabilizer 决定是否换 owner；这里的 dwell 是连续决策次数，不是 wall-clock 保证。换 owner 时，未执行的 action chunk suffix 应作废，由同一当前 observation 重新取得 reference/specialist proposal；replay 只收实际执行的动作与环境反馈，不能把旧 owner 尚未提交的 suffix 当训练事实。
 
@@ -1508,6 +1596,8 @@ self-certainty 的 uniform-to-policy KL 只奖励模型分布变得确定，不�
 
 只有终态成功信号时，还可离线让 VLM 对示教视频作有序 stage 伪分段，再训练 stage discriminator 与 within-stage 时间 progress，线上将离散阶段和细进度组成 reward，而不持续调用 VLM 判每一步。[有限视频奖励对照](https://arxiv.org/html/2606.31377v1)把 VLM 标为弱监督，坏 JSON/边界需重询，online LSTM/视觉 rewarder 的 OOD 距离或 grasp 预测不是物理验证；分层 reward 幅度也不保任意轨迹单调或最优 policy 不变，终态 success 仍来自环境。14仿真任务四 seed/每 task 30 expert 的 PPO 对照，PickCube 低 hand-dense；实机10 train/5成功 test 视频只验 reward 曲线，physical RL 仍未来。只适基本固定阶段顺序；VLM 标注/negative rollouts、rewarder/OOD/检索、PPO 和真实反馈全部计费。顺序、标签或新域失配时，保留终局 reward、可信示范/显式 controller 与独立执行 gate，不以 progress 曲线批准机器人安全。<!-- source-family:SF-2026-ARXIV-2606-31377 -->
 
+#### 何时可以用预测补充真正在场的反馈
+
 离散action token有直接可算的采样概率，flow动作则不能把确定性ODE的最终输出直接交给同一policy-ratio接口。一条替代分支在去噪过程中加入可计概率的Gaussian转移：可以以整条随机去噪路径构造联合训练量，也可以把固定observation下的去噪state嵌入environment MDP，完成action chunk并实际交互后才取得环境reward。后者显式保留environment time与denoising time；为减少更新成本，可只随机选一步作SDE transition，其余ODE步骤作为wrapper。它改变训练中的随机决策接口，不让path likelihood自动变成最终action的边际概率。
 
 [pi_RL的受限模拟对照](https://arxiv.org/html/2510.25889v1#S4)同时暴露探索和执行的差额：噪声太低可放大梯度，太高会破坏初始动作，增加去噪步数或action chunk也不单调改善更新；训练随机rollout与部署确定采样须分别回归。这里只保留经验训练接口；原文time/score约定与依赖policy参数的ODE wrapper尚未闭合，不据此授action-law等价或无偏PPO梯度。连续时间的ODE–SDE关系不认证任意少步离散实现或只随机一步的完整action-law等价，较长chunk还会减少观测/信用刷新。作者LIBERO/ManiSkill中的局部成功与VLM冻结配置不证明语义OOD、实机或物理安全；全部SFT、噪声/critic、模拟失败互动、去噪与learner更新均付费。初始化、数值、信用或控制deadline不合时，保留可信示教/BC、较短chunk、已核采样器与独立controller，不由可算Gaussian转移批准真实动作。<!-- source-family:SF-2025-ARXIV-2510-25889 -->
@@ -1534,9 +1624,11 @@ Mismatch不是“比Source差”的同义词，risk score也不是真实安全�
 
 ### Online Correction 可以把 Counterfactual Proxy 与真实 Residual 分开
 
-只用模拟 counterfactual reward 更新 driving policy，样本便宜却会继承 future evaluator 偏差；只等真实失败再学习，证据可靠但代价高。中间路径先用 counterfactual proxy 形成候选更新，再以同一 visited-state distribution 上的 grounded residual 校正偏差，并用 EMA/anchor 限制策略突变。Proxy 提案、真实 residual 与 deployment policy 必须分别版本化，训练不能把模拟未来当作环境事实。
+假设驾驶策略在路口提出“刹车”和“转弯”两条轨迹，预测器能替两条都打分，车辆却只能走一条。只靠预测分，误判行人会让路就可能反复奖励抢行；只靠执行结果，未选的分支又拿不到同一起点的对照。要让两种信号可比，先固定起点：从闭环实际访问的状态出发，对整组候选做有限时域预测，按组内均值与标准差换成相对分，再依策略给每条轨迹的概率加权。只有选中并交给控制器的那条，才从随后的碰撞、违章等事件取得额外的纠正信号。
 
-该分支用更快反馈换来 proxy bias、rare-event variance、harness revision 和自蒸馏保留错误的风险。真实残差不足、simulator 与道路分布失配或安全 envelope 无法隔离探索时，应回退离线数据、保守 policy 与人工接管。exact-v1 只支持单一 driving suite 及其 evaluator，不证明真实道路安全或通用 VLA post-training。
+这里的“真实”指相对反事实候选而言**确实执行过**。[驾驶对照 §§3.2–4.3](https://arxiv.org/html/2605.04470v1)用的是 CARLA 仿真闭环；事件只近似补上代理评分漏掉的部分，不是逐候选测出了真实优势与预测之差。固定自蒸馏与代理目标，再加纠正项时，表 2 的成功率从 48.18% 到 50.45%；表 3 换到 Longest6 v2，整套方法相对预训练的成功率增量却是零。既不能把场景内改善外推为道路安全，也不能据此认定任意 VLA 都值得在线更新。
+
+因此要分别记录预测评分器、闭环事件判据与部署策略的版本。移动平均教师能限制策略突变，也可能保留旧错误；额外候选计算、闭环采集、稀有事件方差和评测程序变更都影响收益。反馈不足、仿真与道路失配或无法独立隔离探索风险时，保留离线数据、保守策略与人工接管。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-04470 -->
 
@@ -1556,9 +1648,13 @@ Mismatch不是“比Source差”的同义词，risk score也不是真实安全�
 
 ### BC Baseline Q 与 RL Q 必须由逐状态 Gate 仲裁
 
-Behavior Cloning 在演示充分时最稳定，但通常不显式暴露“偏离演示后哪个动作更好”；从零学习 Q 又会在真实机器人上消耗大量探索。一个条件分支从 BC action likelihood 与 entropy 构造固定 baseline Q，同时训练可更新的 RL Q，由 per-state gate 只在新估计具有足够证据时采用。冻结的 BC owner 提供保守参照，RL critic 提出改进，controller 与 safety envelope 仍持有执行权。
+示教充分时，行为克隆（BC）给出了一个可用起点。可惜“在此状态常做”不等于“在此状态做完后回报高”：顺畅接近与已经卡住时都可能只剩一种常见动作。直接交给新学的 critic 比较，初期的误判又会消耗真机探索预算。
 
-这减少早期探索，却依赖 soft-optimality、action likelihood 可访问性与 critic calibration；错误 gate 可能把估计偏差放大为物理磨损。Diffusion/flow policy 尚不能直接继承该接口，证据不足时应回退 BC policy、离线 RL、人工接管或更窄的安全动作集。exact-v1 只支持其 on-robot 任务，不证明 Q gate 可替代 physical safety envelope。
+一个[逐状态比较的方案，式 (5)–(7)、(10)](https://arxiv.org/html/2605.05172v1)假定示教近似服从温度为 α 的 Boltzmann 分布。取对数后，动作的相对价值由 α 乘对数似然给出，还缺每个状态自己的基准。让同状态下按 BC 采样的平均 Q 回到状态价值 V，就得到 `Q̂_BC = V_BC + α(log π_BC + H_BC)`：熵 H 正好抵消对数似然的期望。V 要用 BC 在当前环境跑出的折扣回报来估，不能凭动作频率补出来。
+
+把这份估计冻结作参照，再用它初始化可更新的 RL critic。两边各抽一个动作、各用自己的 Q 打分；BC 分数严格更大时选 BC，否则选 RL。假设两边都报 0.6，按此规则会选 RL，哪怕新估计方差很大。这个 gate 比的是点估计，没有检查置信下界，也不替控制器签发安全许可。两边估值尺度错开，就可能放大探索偏差和物理磨损。
+
+同文 §IV-G 的三项真机任务使用人工奖励、终止与复位，报告限定时间内的最佳 checkpoint，另有 BC 正则共同约束早期动作。它支持在所测任务上减少盲目探索的做法，不能把安全表现单归给 gate。若拿不到动作对数似然与熵（例如不直接提供二者的 diffusion/flow 策略），或估值失准，应保留 BC、离线 RL、人工接管或更窄的安全动作集。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-05172 -->
 
@@ -1595,7 +1691,7 @@ Behavior Cloning 在演示充分时最稳定，但通常不显式暴露“偏离
 
 ### World-action model
 
-模型同时预测未来 observation/video 与 action，把视觉 imagination 作为隐式 plan。它能利用大规模视频 prior，也会产生 correlated failure：错误 world prediction 可能得到“内部一致”但危险的 action。真实 observation refresh 与独立 safety controller 因此更重要。
+一条路线让模型同时预测未来观测和动作，用视觉想象作隐式计划。视频先验可以补充动作示教，却也让错误相互印证。设模型还以为杯心在 5，预测画面中杯子正好落在两指之间，动作也对准 5。两路输出一致，实测的 5.5 才暴露共同偏差。选择这种模型前先问：未来只在训练时出题，还是部署时也给动作提供条件？后一种还需问预测错了谁能改写，不能取消重新观测与独立的安全控制。
 
 显式生成未来时，还可以在粗video latent与原生control之间增加逐frame的latent-motion接口：用冻结视觉transition encoder从相邻帧提出中间标签，再把future video、motion与action作为分开的token流，动作内部又让base移动与arm操作走不同FFN/head，同时通过共享attention协调。[受限三级WAM分支](https://arxiv.org/html/2607.00678v1#S3)保留了时间粒度与动作schema，不让视觉latent自动成为可执行命令；共享attention仍传递梯度，不能因head分开就宣严格学习独立。动作学习先读取GT future暖启动，再以另一次前向产生当前latest未来供第二次action训练，真实过去则由重观测锚定；这减少受测条件差，但不消除全部exposure bias，文本与印式hat范围不一致时也不补唯一history/mask recipe。Frame-pair motion的加法/反向一致只是借用的软约束，不能当真实动力学定律；5k额外双phase与10k普通steps不自动等半compute，结构attention内核倍率也不是全链控制时延。Video/latent预训、冻结标签制备、双phase/多头、全部生成、真实闭环与失败重置均付费；预测、动作接口或deadline失配时，保action-only、较短显式未来/原cascade与真实观察刷新，实际controller仍独立决定是否提交。<!-- source-family:SF-2026-ARXIV-2607-00678 -->
 
@@ -1619,6 +1715,8 @@ direct policy with latent predictive interface
 
 这里列的是未来信息进入动作路径的三种选择，不表示后一种历史上继承或普遍替代前一种；是否需要可视化、预测条件和多少在线计算，决定它们怎样共存。
 
+#### 同一网络中的候选、预测和选择
+
 具备动作提案与未来预测接口后，还可把测试时预算分成两级：先对多个action候选重新加噪，按模型能否恢复它们的误差排序；只有自一致分不足时，才对候选模拟未来、读预测进度，再把选中future作为条件重新生成动作。[受限τ0-WM分支](https://arxiv.org/html/2606.01027v1#S6)中，自一致不等成功概率，最大预测进度也不是碰撞或整段回报保证；更关键的是，重新生成的动作不再是先前被模拟的那个候选，旧评价不能直接继承到新提案。两任务少量实机尝试支持局部收益，未校准的阈值、共享模型误差和未绑定完整TTC的局部延迟仍限制放行。采样、反复评分、全部rollout、再生成和控制验收都付费；新提案、证据或deadline不合格时，保留直接policy、短chunk真实重观测与独立controller，不让高分future代签动作安全。<!-- source-family:SF-2026-ARXIV-2606-01027 -->
 
 这些接口也可以共用一个backbone，但共享参数不等于取消条件边界。可用attention mask分别声明：外供clean actions只预测future video、video/action互见、先video后action、action→video单向，或future两路互不读取；token group再仅在对应预测角色允许的experts内学习混合权重，shared expert保留共同路径。这把“能看见谁”和“可调用哪些计算”分成两份合同，角色命名与bidirectional joint mask都不能证明精确因果factorization或真实动力学已解耦。<!-- source-family:SF-2026-ARXIV-2610-18697 -->
@@ -1641,7 +1739,9 @@ direct policy with latent predictive interface
 
 同一结构化程序还可以有两种消费者：在 code→video→action 的条件路径中与未来和动作共同去噪，默认只给动作模型提供 subtask；另在重规划点经阶段、依赖、语法与 primitive 白名单检查，才尝试交给外部技能执行。[AW-0 的受限分支](https://arxiv.org/html/2610.30136v1#S2)由此把内部计划与代码执行分开，联合生成不证明二者语义或物理后果等价。原混合算法尝试代码后即丢弃同轮动作，异常须新观测再规划；无异常就记录阶段完成也不是独立物理 postcondition。有效语法不估计它是否优于被替换动作，模拟混合配置的分布外改善同时伴干净场景退步，且另改示教采集；真机混合仅一项 YAM 任务，不推广任意手型。程序标注/技能库、三路训练与推理、感知及 primitive 执行都计费，局部完整模型计时不签控制 deadline。代码参数、接触或优势无法验收时，保留不执行代码的 direct chunk、fresh 观察与独立 controller/停止接管，不以生成计划或未抛异常批准真实完成。<!-- source-family:SF-2026-ARXIV-2610-30136 -->
 
-显式 rollout 保留可观察的中间未来，适合人审和诊断，却把多步 video denoising 放进 action critical path；joint generation 允许 future state 与 action 共同建模，但两条生成路径的误差会相互耦合。Direct-policy 分支直接产生 action，延迟更低，却容易在移除未来画面时把 predictive dynamics 一并丢掉。中间路线是在训练期用真实 future observation 或 frozen dynamics teacher 塑造 latent state，在部署时只做一次 current-observation / stochastic-future prefill，把 layer-wise KV 与 compact dynamics registers 暴露给 action denoiser，而不 materialize future video。
+#### 不生成画面后，还保留哪种预测计算
+
+显式展开便于人审和诊断；若动作必须等画面，就得为多轮视频去噪预留时间。联合生成允许未来与动作互相影响，也让两路误差耦合。直接策略无需等待完整视频，但删掉视频并不能判断动作是否还在使用学过的动态。一个折中办法是在训练期用真实后继或冻结的动力学教师塑造隐状态；部署时把当前观测与随机初始化的未来表示一起预填充一次，把各层 KV 与紧凑的动力学寄存器交给动作去噪器，不再生成未来画面。
 
 Policy也可在训练中随机缺省预测条件，分别支持读取world model提出的未来latent与只读取value的部署分支；缺省latent与缺省改进标签是不同训练mask，不能把两者混成同一个“未来可省略”证明。真实future只监督world model，部署policy读取的是预测而非GT；部署把改进条件固定为正，仅指定想要的行为，不等当前advantage已知或成功证书。[GigaBrain的有限方法](https://arxiv.org/html/2602.12099v1)没有配对证明两个部署分支质量无损，latent分支.25秒高于value-only .11秒也只是局部计时，不能宣布免费绕过world model。训练mask/阶段、predictor/value/policy版本与实际可见条件须绑定，人类纠正数据、world model训练/预测及action生成均计费。预测失准、标签漂移或预算/质量退步时，保留经验证的value-only/direct policy或完整预测分支，并以真实闭环结果验收，不由固定正标签授行动权限。<!-- source-family:SF-2026-ARXIV-2602-12099 -->
 
@@ -1659,6 +1759,8 @@ representation，不共享 authority：world branch 负责 provisional predictio
 controller 与 safety envelope 才拥有执行权，environment observation 才能确认 transition。这样可以避开每个
 control step 的迭代 video denoising，却把 camera calibration、feature freshness、branch consistency 和训练监督
 质量变成新的运行时 contract。
+
+#### 两路生成何时能停，跨步又能留下什么
 
 共享求解时钟也不等于共享物理控制时钟：两条独立video/action分支可对未来目标使用同一flow timestep，再以双向cross-attention交换条件；历史观测仍保持clean，不应随生成未来一起改写。[受限UAV模拟分支](https://arxiv.org/html/2606.06147v1#S4)把连续动作离散到primitive白名单，无效编码回stop，但这只定义proposal的解码退路，不证明碰撞、接触或deadline已验收。同预算重训去耦合的改善也不等同固定policy下future的独立因果使用；两路去噪、感知与控制都付费，局部耗时和频率口径未齐时不签实时能力。求解、动作支持或反馈失配时，保留reactive policy、短chunk真实重观测与独立controller，而不让联合生成或stop标签批准物理安全。<!-- source-family:SF-2026-ARXIV-2606-06147 -->
 
@@ -1693,9 +1795,11 @@ Joint video/action denoising还可以在两种模态上使用不同的时间：�
 
 ### Joint World/Action Backbone 要用 Recovery Loop 闭合
 
-共享 video backbone 可以联合预测 action 与未来 observation，再用 simulator-generated recovery trajectory 反哺 policy，把“想象”连接到失败后的控制修正。该闭环仍须分别版本化 simulator、trajectory filter、action head 与 real-world observation，避免自生成偏差被循环放大。<!-- source-family:SF-2026-ARXIV-2609-17372 -->
+假设成功示教中的夹爪每次都从杯心正上方落下。实际执行偏到杯子右侧时，重放这条示教只会在错误起点继续下降。要补的是“已偏离时怎样回到示教附近”。即使世界预测与动作共用视频主干，这一步也不会由联合训练自动给出。
 
-联合训练复用表示，却增加 sim-to-real、filter bias 和错误 recovery 的风险。作者机器人与任务范围之外，应保留真实数据、低层 safety controller 和人工 override；生成质量不等于物理成功。
+在[一个恢复训练案例，§§3.1、3.4 与图 12](https://arxiv.org/html/2609.17372v1)中，失败片段先用于教模拟器预测动作后果，不把失败动作本身当作模仿目标。研究者在真实示教中选一个接点，指定末端先偏离再返回的运动，只让已适配的模拟器生成这两段画面。检查返回画面既比偏离点更接近接点、又达到相似度门槛，筛选后接回原示教余段。策略训练则从**已经偏离**的那一刻开始，学纠偏而不学故意走偏。<!-- source-family:SF-2026-ARXIV-2609-17372 -->
+
+模拟器此时固定，另从原检查点复制策略，用 8% 的筛后恢复样本混合原数据配方微调。三项实机任务每种配置各 20 次，前后比较不能排除额外优化预算的影响。还要防止筛选偏向视觉上易恢复的状态：手回到原处，杯子可能已被碰倒。记录模拟器、筛选条件、动作头和真实观测各自的版本，另验未筛选的失败、任务完成和接触；制备、生成、筛选与再训练都有成本。越出所测机器人和任务时，更须保留真实示教、低层安全控制和人工接管。
 
 ### Future-to-Action 通路要验证因果使用，而非只看联合生成
 
@@ -1704,9 +1808,15 @@ imagined future。更可诊断的设计把三处选择分开：**未来信息能
 encoder 还是当前 policy 中形成、辅助 world objective 何时参与训练**。先在结构和训练预算匹配的分支间比较，再
 对同一个已训练 policy 的 future latent 作受控干预，才能把“联合训练相关”收窄为“这条推理通路被使用”。
 
+以同一帧、同一夹爪位置、相同噪声作起点，只调换两个预测时刻的先后。若动作改变，说明固定策略对这个次序敏感；若拿掉未来损失再训练才有差别，能说明的只是训练目标影响了新策略。两种对照都不能单凭动作改变断言改得更好，还要看实测轨迹。调换产生的输入若偏离训练分布，应再和等幅、保序的扰动比较。
+
 未来模型也可只在训练期帮助多候选teacher，再向单轨迹student转移，而不让部署动作读取预测未来。[WPT的受限分支](https://arxiv.org/html/2511.20095v1#S3)同时对齐teacher/student的轨迹queries与最终rewardscore，两接口各自约束中间表示和选择代理；同score不识别唯一动作，更不认证真实碰撞风险。Teacher、未来occupancy/instance模型、候选人口、query对应与score定义须共同绑定，部署移除它们不让制备与蒸馏免费。原imitation目标的负距离再除负距离和，实际上偏向更远候选且全零未定义，与文字目标相反；在更正或原实现消解前，不照录这份奖励/选择配方，也不把局部收益归给其已证明正确。Student的comfort或collision仍可弱于对照，teacher与student训练费必须相加，单student时长和局部规划latency不是全链省费或尾SLO。转移、未来支持或闭环质量不合时，保原单策略、独立真实outcome核验与较保守controller，不由蒸馏相合、移除线上worldmodel或更高平均驾驶分批准安全和普遍加速。<!-- source-family:SF-2025-ARXIV-2511-20095 -->
 
-多轨迹规划还可以把未来预测留作候选训练目标，而不在部署显式搜索完整world rollout：从历史与intent产生多个带噪queries，让每个query同时回归轨迹和未来BEV语义，以其confidence加权辅助误差，最后只交最大confidence轨迹。[MAP-World的受限分支](https://arxiv.org/html/2511.20156v1#S3)不需要预制轨迹anchors，却仍依赖history/intent与传感先验；confidence是共同训练的选择代理，不是所有候选正确率或物理风险概率。权重变小也能降低加权loss，不能由低平均误差认证全部模式均忠实，形式路径积分与具体loss的箭头亦不补成已闭等价。应绑定传感/坐标、历史mask、intent、K/noise、future标签与选择规则，分别验候选覆盖、被选轨迹及真实闭环；更多noise/K可降分或坍缩，部分collision/L2与细分任务仍退。全部future标注、K路训练、感知/候选和回归费均计入，单4090局部latency不授全链SLO。支持、权重或控制质量不合时，保原anchor/directplanner、较少已验候选、短horizon重观测与独立controller，不由无anchor或高confidence批准任意分支覆盖和驾驶安全。<!-- source-family:SF-2025-ARXIV-2511-20156 -->
+多轨迹规划还可以只在训练时要求候选解释未来，不在部署时显式搜索完整的世界模型轨迹。[MAP-World 的式 (12)、(13)](https://arxiv.org/html/2511.20156v1#S3)从历史与意图产生多个带噪查询。每个查询都关联一条候选轨迹和对未来鸟瞰图（BEV）语义的预测；训练时用候选置信度加权各自的未来预测误差，部署时只交出置信度最高的轨迹。它省去预制轨迹锚点，仍依赖历史、意图和传感先验。
+
+单看这项辅助损失，假设两条候选的未来预测误差固定为 1 和 5，权重从 `(0.5,0.5)` 变为 `(0.9,0.1)`，加权误差就从 3 降到了 1.4。两份预测都没有变准。这个算例隔离的是权重效应，不是说完整训练会这样收敛。置信度是共同训练的选择信号，既不是每个模式的正确率，也不是物理风险概率；不能由路径积分与具体损失之间的形式对应直接推出等价。
+
+应记录传感和坐标、历史可见范围、意图、候选数 K、噪声、未来标签与选择规则。先看候选池里有没有好轨迹，再看实际选出哪条，最后核验真实闭环。增大噪声或 K 仍可能降分或坍缩，受测碰撞、L2 或细分任务也有退步。未来标注、K 路训练、感知、候选生成和回归都要计费，单张 4090 的局部延迟不能代表全链路 SLO。支持、权重或控制质量不合时，保留原锚点或直接规划器、较少且已验的候选、短程重观测和独立控制器，不凭高置信度批准驾驶安全。<!-- source-family:SF-2025-ARXIV-2511-20156 -->
 
 多候选质量还应与真实选中及输入消费分别测量：对同一个已训练视觉planner移除图像，检查轨迹是否变化，再把top1与事后top5/top10 oracle误差分开。[MTR-VP的受限反侧](https://arxiv.org/html/2511.22181v1)中，blank-image几乎不改变结果，多个mode的oracle集合改善却伴top1劣于single；不能由候选更多认证部署选择更好，也不能把本配置未消费视觉推广为所有视觉模型无用。拼图camera、kinematics和给定route intent是三份输入支持，额外CLIP/DINO特征又有制备与运行费；所回归五秒坐标及三专家近邻RFS不证明完整可行轨迹或闭环安全。应保存输入干预、历史/intent、候选人口、confidence与选择规则，分别验感知贡献、覆盖、top1及独立真实反馈。所有encoder、预训/训练、二十候选与selector及回归费均计入；输入未用、选择失配或闭环质量不足时，保已验single/direct planner、较短重观测和独立controller，不由oracle集合或更多未来批准真实驾驶收益。
 <!-- source-family:SF-2025-ARXIV-2511-22181 -->
@@ -1717,9 +1827,13 @@ encoder 还是当前 policy 中形成、辅助 world objective 何时参与训�
 
 未来生成也可只反馈到可写的latent计划，而不让每轮都输出并执行新动作：保留只读grounding anchor，改写少量plan tokens，以冻结world model的observation path想象后果，有限轮refinement后才一次解码action chunk。[受限PearlVLA分支](https://arxiv.org/html/2606.17924v1#S3)的world path不读显式robot action，因此这份想象不等真实action-conditioned动力学。训练中可从同一基state分出单轮edit候选，必须在writeback后重新想象再给当前edit分数；未传播到下一基路的branch与真实环境反馈不是同一证据，γ=0只限定代理比较，不认证因果改进。应绑定anchor、plan/write版本、world/refiner与judge，分验latent目标、最终动作及真实任务。额外WM适配、每轮/每branch多步denoising、reward-only末call和progress judge均计费，K4/M8/三帧judge配置每sample达100次world调用。更多轮会增加query latency，执行更长chunk得到较高effective Hz也可能降低成功率、延长开放环；预算或预测失配时保K0/direct policy、较短chunk、真实重观测与独立controller，不由frozen world、想象progress或平均成功率批准免费planning与实体安全。<!-- source-family:SF-2026-ARXIV-2606-17924 -->
 
+#### 屏蔽一条读取路径，是否真的移除了信息
+
 还可以在三组 tokens 的 self-attention 中主动阻断动作读取未来：让 noisy future video 与 action 各自读取 clean current-frame 表示，但动作不读 future，当前帧也不读未来与动作；视频目标只能通过共同训练塑造 backbone。部署删除 future branch、只编码当前帧一次，动作仍由自己的 denoising 路径生成。[受限配对比较](https://arxiv.org/html/2603.16666v1)中，保留视频共训而不在测试时生成未来，与 joint/先视频后动作分支接近，删除视频目标则有更大退步；但后两者在部分模拟任务或实机成功率更强，注意力路径和训练成本也不完全相同。因此视频训练信号的价值、测试 future 的必要性和动作因果使用是三项判断，不由一个平均分互相代签。共训、模型驻留、动作采样及真实反馈都付费，局部推理计时不批准 control deadline；可视化审查、分布迁移或任务质量需要未来证据时保留显式 rollout，紧预算或辅助目标失配时回到经验证的 direct policy 与独立 controller。<!-- source-family:SF-2026-ARXIV-2603-16666 -->
 
 让动作不读未来，还可以与“未来读取动作”组成单向接口：当前观测与state先支持action chunk，视频支路再以动作表示为条件提出未来，而不是反向给动作提供线上证据。同一共享backbone可只建动作tokens，也可在需要可视化时另生成动作条件future；[受限实现与对照](https://arxiv.org/html/2603.17240v1)还提出复用动作去噪保存的KV，但具体solver/cache身份与两模式一致性仍须验收，不能由mask宣称免费或输出完全相同。共享视频训练可塑形动作参数，生成画面却不是动作已执行后的事实，也不替独立controller批准提交。action-only局部延迟、模拟/实机分母及质量反退须分验；编码、共训、动作采样与可选未来均付费。缓存失配、预测不可靠或闭环预算不足时，保留经过验证的action-only/direct policy、短chunk及真实观测刷新，不用自洽未来替物理反馈。<!-- source-family:SF-2026-ARXIV-2603-17240 -->
+
+即使某个位置不带内容，删掉它也可能改变动作输入。设一个注意力头只看两个未屏蔽位置，分数均为零，值分别是 6 和 0。原输出是 3；删掉第二个位置，分母从 2 变 1，输出变成 6。若它本来就在 softmax 前被完全屏蔽，删掉才不会改变这次归一化。
 
 在这种单向接口下，压缩 WAM 的输入接口不能只数有内容的tokens：bias-free K/V路径中的零text padding虽不提供value，仍可吸收softmax mass，删去便改变其余tokens的归一权重。一个受限分支在截短text时显式恢复这份mass，再把保留原action slots的depth pruning与后续compact layout迁移分开蒸馏；单个近identity block可删，也不证明多个同时删除无损。[SmolWAM 的接口诊断](https://arxiv.org/html/2610.13740v1#S3)支持这种分责，但少量screen不能认证全任务等价，完整LIBERO中长horizon仍退步，world-head motion改善也未保持texture。动作不读future的接口本身不能承担压缩收益的全部归因。Teacher缓存、蒸馏、layout适配及完整编码/控制费用须计入；更快预测16-action open-loop chunk不自动提高reactive frequency。归一、布局或质量失配时恢复原padding/layout、较完整trunk与已验chunk/controller，不由零value或更低FLOPs批准删除与执行。<!-- source-family:SF-2026-ARXIV-2610-13740 -->
 
@@ -1746,6 +1860,8 @@ action outcome；在紧 deadline、目标冲突或未来预测不可靠时，dir
 
 回到前述 latent prefill / Future-KV 接口，它把成本从 pixel rollout 移到 latent prefill、cache 与训练监督，也新增两个不能忽略的边界。第一，latent register 被 future loss 或 teacher 监督，不证明它已学习 causal、control-sufficient dynamics；仍需 component ablation、action-conditioned outcome 与干预测试。第二，复用 Future-KV 可以降低重复计算，但 cache freshness 必须绑定 observation、camera、proprioception、action horizon 与 policy version；环境一旦变化，旧 latent future 不能继续授权剩余 action chunk。显式 video 在需要可视化审查时仍合理，纯 direct VLA 在 prediction signal 收益不足或 control deadline 极紧时也仍合理。
 
+#### 动作的时钟比生成未来的时钟快
+
 低频 latent 推理与高频动作也可以共享 attention，却保留两个观测时钟：slow expert 在稀疏更新点生成未来视觉、几何和 proprioception 的紧凑条件，并冻结其 KV；fast expert 在中间步读 fresh observation 和最近一次 latent 条件，不必为每个动作重做未来推理。部署改变两者的频率比，就改变了动作所读预测的年龄分布，应由混合更新间隔的训练支持并逐配置验收，不能把 cache 可复用当作预测仍新鲜。受限实验中更稀疏的 1:8 更新反而退步；future feature/训练期点云监督、slow prefill、cache 和动作生成都付费，attention 图或局部成功率也不授 physical truth。观测突变、延迟条件失准或 deadline 超界时，保留同步重算、direct policy、较短 chunk 和独立 controller，而非让旧 latent 继续批准动作。 [双频率训练与部署条件](https://arxiv.org/html/2601.05248v1)。<!-- source-family:SF-2026-ARXIV-2601-05248 -->
 
 双时钟还需区分“动作能读到新观察”和“短促事件已被采集保留”。对持续、易辨的声音，固定音频窗口或ASR条件仍简单；若声音在两次查询之间结束并离开下次窗口，可让独立音频支路按到达顺序把短packet更新为episode内的有限状态，再在低频决策时融合窗口、状态、图像与proprioception。状态只能消费已到达的传感器边界，并在新episode清空；它保留的是可错的派生摘要，不是当前物理真值，也不直接改写正在执行的openloop chunk。另以接下来音频区间的离散codes监督当前latent，再由当前条件的flow head产生动作chunk，是训练与部署的另一处分责：未来codes用于训练，部署不必生成或读取真实未来声音。<!-- source-family:SF-2026-ARXIV-2603-16086 -->
@@ -1753,6 +1869,8 @@ action outcome；在紧 deadline、目标冲突或未来预测不可靠时，dir
 [有限音频控制机制](https://arxiv.org/html/2603.16086v1)需要把采集覆盖、压缩保留、决策年龄与实际响应分别验收；触发后到达目标的规则不证明即时反应、无泄漏实现或安全中断。相同窗口/训练步数也不控制全部模型容量与费用，错误率分母及执行wrapper存在未闭合处，不采用其错误概率、唯一归因或更频重规划结论。视频合成音频、状态维护、辅助目标、推理/动作采样及真实传感与控制都付费，名义控制频率不能替代尾延迟；单麦克风重叠声、机械噪声、摘要失真或deadline不足时，应重新观测/校准，保留可靠持续窗口、短chunk/reactive policy与经验证的独立controller，不由记忆或预测目标自授动作提交权。
 
 当 slow 条件来自远端旧图时，fast 分支还可以同时读取当前图像和生成该 latent 的原图：timestamp 用来从本地 buffer 找回 producer observation，让 adapter 以新旧观察差异解码当前动作，而非把旧 latent 单独当成仍有效的命令。训练随机化 delay 并上权动态/reactive 轨迹，可以支持这项有年龄分布的消费接口；但它另付原图 buffer、配对传输、adapter 和联合适配成本，timestamp 匹配只证明来源身份，不认证 freshness 或安全。受限导航中 Orin/远端 GPU 的双频率改善了 pose success，却未全面保持语言跟随，少量真机 trials 与人工延迟测试不构成普遍 VLA 鲁棒性。以下回退是系统要求：原图无法匹配、条件迟到或当前观测突变时，拒绝继续消费该条件，重算、缩短 chunk 或转经验证的本地/direct controller，而不是让历史 timestamp 批准动作。<!-- source-family:SF-2026-ARXIV-2602-13476 -->
+
+#### 触觉是刚测得的、预测的，还是根本没有采到
 
 触觉进入动作条件前，还应区分“传感器已有读数”和“当前接触使它值得参与融合”。持续拼接在固定任务中简单；另一条受限分支先按超过压力阈值的taxel数量提出二元contact flag，在保留固定token布局的同时关闭相应attention参与并归零embedding，接触后再开放当前触觉条件。它改变policy所读模态，不是预测未来触觉，也不是把未接触改写成未观察；threshold、sensor与时钟需要共同保存，contact flag不能签发夹持、碰撞或执行安全。<!-- source-family:SF-2026-ARXIV-2603-12665 -->
 
@@ -1793,6 +1911,8 @@ World-model signal 不一定进入部署 critical path。若显式 future rollou
 
 未来监督更换 teacher 时，还要显式维护消费者的表示兼容性：一条受限分支先以单 teacher 对 policy 做 full mid-training，再为不同 frozen visual teachers 各训练专属 future prefix 与 LoRA，部署只用当前观测在这些 policy 分支间加权 latent，交给 shared action head，不运行真实未来或教师。仅增加 prefix 不等于冻结 backbone 已能消费新 teacher space；[FRAPPE 的同20k步对照](https://arxiv.org/html/2602.17259v1)中，直接 post-training 明显退步，mid-training 后只换 prefix 也低于原 mid-trained policy，配套 LoRA 才改善受测两任务。多路监督、适配训练及部署分支都付费：RDT-1B、RoboTwin 推理、单 H100、同5 denoising steps 时报告内存3.7→8.0GB、latency .214→.235秒；precision、推理 batch/concurrency 与 tail SLO 未披露，不是无成本扩展或 deadline 证明。平滑 gate 的非零权重也不证明各 expert 必有有效梯度或负载均衡，future alignment 不授因果世界状态/物理安全；teacher或坐标失配、动作退化或预算不合算时，回退原单 teacher/direct policy、短 chunk 与已验证 controller。<!-- source-family:SF-2026-ARXIV-2602-17259 -->
 
+#### 用预测训练表示，还是让动作直接读取预测
+
 训练期有用的预测stream，不一定应成为action head的额外条件。一个可诊断分支保留共享current-observation context，让motion与visual-feature目标分别通过隔离的stream训练；motion tokens可供action直接读取，visual-feature目标则只经训练梯度塑形共享backbone。应分别控制“删除这个监督/处理分支”与“保留它但改变action可见性”，不能把前者的收益自动转成后者的部署读取权。
 
 MT-WAM的受限对照中，删除visual处理分支改变容量与目标，并降低整体成功率；另一个保持两stream、参数与目标的attention对照，仅让action再读visual tokens，也降低整体成功率。两种选择不是同义，单个Noise切片仍反向改善，未建立普遍禁用规律。额外copy tail、teacher targets和训练预算换来不生成future video的轻量路径，缓存只按当前replan重建；图像2D motion与feature监督不构成物理状态真值。分布变化、辅助目标冲突或延迟超界时，回退原direct policy/较短chunk或经验证的同步路径，以真实闭环结果而非latent预测分数决定动作可用性。[必要机制与反证](https://arxiv.org/html/2609.21474v1)。<!-- source-family:SF-2026-ARXIV-2609-21474 -->
@@ -1815,7 +1935,7 @@ MT-WAM的受限对照中，删除visual处理分支改变容量与目标，并�
 
 ### 单步 action
 
-每轮产生一个 action，反馈快、容易纠正，但大模型调用频率和 latency 压力高。
+每轮只提一个动作，下一步就有机会用新观测纠偏。前提是传感器确实刷新了，且从采集到检查和下发来得及。若控制器每 20 ms 要一个新目标，每次重算却要 35 ms，串行地等一个、发一个就会漏拍。一次多算几步可以填补等待，但也把同一幅旧图的影响带到后面。
 
 ### Action chunk
 
@@ -1825,17 +1945,31 @@ MT-WAM的受限对照中，删除visual处理分支改变容量与目标，并�
 A_t = [a_t, a_t+1, ..., a_t+H-1]
 ```
 
-预测长度 `H` 与本轮实际执行长度 `E≤H` 是两项选择。固定控制间隔 `Δt` 时，本轮不重新交给高层规划的时间约为 `EΔt`；低层 servo 仍可持续反馈，所以这里的 open-loop 主要指相对于高层观测与重规划，而不是所有控制器都停止读取传感器。
+预测长度 `H` 与本轮实际执行长度 `E≤H` 是两项选择。固定控制间隔 `Δt`、每条指令占用一拍且连续执行时，高层沿用这次决策的时间约为 `EΔt`。低层伺服仍可持续反馈，这里的开环是相对高层观测与重规划而言的。即便排程允许执行整块，碰到新障碍也能让 `E` 降为零。
+
+#### 一份迟到的计划还剩几步
+
+把红杯重现、确认位置 5.5 cm 的观测时刻记为 0。做个排程算例：四条候选指令依次是接近、对准、闭爪、抬起，下发时刻固定为 0、20、40、60 ms。约定只有到点才可下发，过时作废；这里的到达指控制端已经准备好下发，恰好到点也来得及。数的是候选槽位，不是假定实物能在一拍内完成这些动作。
+
+从 0 开始编号，若准备好时已过 `d≥0`，第 `j` 条还来得及的条件是 `jΔt≥d`。所以先向上取整得到最早可用编号 `ceil(d/Δt)`，再算剩余数 `max(0, H−ceil(d/Δt))`。35 ms 到达要跳过前两条，还剩 40、60 ms 两个槽；65 ms 到达一条也不剩。虽说四拍能覆盖 80 ms，最后一次**开始**的机会在 60 ms 就过去了。
+
+剩两个槽为什么还可能一条都不发？如果等待时没有别的控制器完成接近与对准，让夹爪停在 4 cm，照发“闭爪”会落空。只有旧队列已衔接到正确位置、实测反馈与当前许可仍满足，40 ms 才能考虑闭爪；若未确认夹持就不能续发抬起。**丢弃过期前缀不会补上前缀本该造成的状态变化。**
+
+若任务允许重定时，改变的是“每条指令只能按原绝对时刻开始”。例如把尚未执行的整段移到 80 ms 起步，才会有 80、100、120、140 ms 这组新槽。原观察并没有跟着变新。要重新确认杯子、夹爪与有效期限：若夹爪已从 4 到了 5 cm，杯心仍在 5.5 cm，则还差 0.5 cm，不能把原先的 +1.5 cm 再走一遍。若还要压缩时长赶回原截止点，连速度与加速度也得重新验算。没有重定时许可或无法确认现场时，应放弃这份提案，按已验方式等待或停止并重新观测。
+
+#### 哪些动作值得连续交给低层执行
+
+除了选择执行几步，还可以切换动作接口：较自由的移动段用稀疏目标位姿，让已有低层控制器闭环跟踪；接触等需要密集反馈的阶段则让策略直接给逐步动作。切换也带来一个训练问题：部署时如果误选逐步接口，那个分支是否见过同类状态？[HYDRA v1](https://arxiv.org/html/2306.17237v1#S4)在稀疏段的原示教状态上，用 waypoint 控制器生成额外的逐步动作标签；不在密集段重标，不将计算出来的动作记成实际走过的新轨迹。原版的三 seed 对照按各自最佳 checkpoint 比较；它支持受测条件下为备用分支补监督，不证明跨机器人或真实动作许可。模式标签、动作单位、控制器和执行停止条件要一起保留；切换不可靠时可重新观察，采用已验短动作与低层路径，而不是让训练标签代替闭环检验。<!-- source-family:SF-2023-ARXIV-2306-17237 -->
 
 除了每次预测一串连续动作，也可以先从同一动作接口的轨迹构造可复用的宏动作词表。[Subwords as Skills v1](https://arxiv.org/pdf/2309.04459v1#page=5)先聚类单步动作，再沿轨迹用相邻片段的观测位移统计选择合并、去除冗余。高层策略选择一个词，低层再按原动作接口展开；相比始终预测同长度的动作块，这把可变长的候选集合提前放到了数据制备阶段。词表不一定覆盖低频但必需的动作；同一组动作在新状态里也未必产生原来观察到的效果。应分别验词表的覆盖、实际执行前缀和重观测后的纠正；实际执行前缀 `E` 不得超过词长，仍受低层许可与停止条件约束。<!-- source-family:SF-2023-ARXIV-2309-04459 -->
 
-误差为何会随这段时间扩大，可以用一个局部模型说明。若在声明的工作域、相同参考动作下，一步误差满足 `e_{j+1}≤L e_j+δ`，其中 `L` 限制状态误差的传播，`δ` 限制单步模型失配与扰动，则反复代入得到：
+误差可能怎样随这段时间累积，可以用一个局部模型说明。若在声明的工作域、相同参考动作下，一步误差满足 `e_{j+1}≤L e_j+δ`，其中 `L` 限制状态误差的传播，`δ` 限制单步模型失配与扰动，则反复代入得到：
 
 $$
 e_j\le L^j e_0+\delta\sum_{i=0}^{j-1}L^i.
 $$
 
-`L=1` 时是 `e_0+jδ`；`L>1` 时已有偏差还会被放大。真实接触切换可能根本不满足这份统一局部界，不能据此算一个通用安全 `H`。它解释的是为什么长 chunk 省调用却增加陈旧状态暴露，以及为什么缩短执行前缀、重新观测与低层接触修正要一起比较。
+当 `0≤L<1`，持续扰动带来的那一项不超过 `δ/(1−L)`，所以延长一拍不必总按最坏线性增长估计。`L=1` 时上界是 `e_0+jδ`；`L>1` 时，上界中的初始误差项按 `L^j` 放大，但实际误差未必增长。例如单步误差每次减半，也满足 `L=2、δ=0` 这条较宽的界。真实接触切换可能根本不满足这份统一局部界，不能据此算一个通用安全 `H`。它解释的是为什么长 chunk 省调用却增加陈旧状态暴露，以及为什么缩短执行前缀、重新观测与低层接触修正要一起比较。
 
 动作序列还须声明每个delta持续多久，而不只给固定H个位置：将估计的三维位置与帧时间编码为感知条件，同时让action head预测运动增量和相应duration，可把时空表示接到明确的动作时间接口。[VLA-4D的有限模拟分支](https://arxiv.org/html/2511.17199v1#S3)仍依赖估计geometry和人工时长监督，history、预训与新head同时变化，不能把整栈收益全归第四维或称已标定物理世界。Duration的单位、时间原点、示教标签、动作坐标与controller消费规则须共同保存；预测时长不是实际执行deadline，也不保证时长内可达。几何提取、多帧编码、标注/两阶段训练和完整闭环回归都付费；几何、时钟或执行支持失配时，保固定已验控制周期、短chunk重观测及独立controller，不由时空feature或更高模拟成功率批准真实安全。
 
@@ -1854,6 +1988,8 @@ Chunk内的读取依赖也可主动削弱：各动作只读共同视觉/语言�
 <!-- source-family:SF-2025-ARXIV-2511-17502 -->
 
 chunk 可以隐藏 inference latency、提高动作平滑性，却扩大 open-loop exposure。环境在 chunk 中途变化时，剩余动作可能已 stale。
+
+#### 重算未发的后缀，和用新观测中断执行
 
 缩短每轮等待也可以靠续用上一轮尚未完成的去噪。[TEDi Policy 的受限模拟对照](https://arxiv.org/html/2406.04806v1#S3)给动作缓冲的各段分别保存去噪进度。靠前的一段先达到原采样器的终点，只将该段交给执行器；缓冲向前移，尾部加入新的噪声，尚未交付的后缀和各段进度留给下一次更新。收到新观测后，模型用它继续去噪，但保留的提案仍可能带着旧观测的影响。每段物理位置、已有观测、噪声时刻和计划状态须对齐。训练也须覆盖同一缓冲中同时出现不同噪声程度的情形。少算的去噪步只减少局部提案时间，初始缓冲、状态维护与实际闭环检查仍付费。若新观测表明旧提案已不再适用，应丢弃余尾，用最新观测和原短动作块重新提案，执行仍由独立控制器检查。<!-- source-family:SF-2024-ARXIV-2406-04806 -->
 
@@ -1876,6 +2012,8 @@ Action chunk 的物理时间顺序还应与训练时的 reveal order 分开。�
 视觉与触觉也可在动作执行前按不同预测尺度分工，而不只在执行中用真实触觉修正缓存计划。视觉后果需看得较远才能区分目标时，可先让候选动作通过学得的多模态 dynamics 展开，用解码后的视觉后果选择全局 mode，再仅为选中计划的短前缀局部加噪、按预测触觉与阶段文字目标的相似度引导去噪。[受限三任务对照](https://arxiv.org/html/2606.14981v1#S4)把长程视觉排序与短程接触 refinement 分开，避免把不同时间尺度的两个 reward 直接归一求和；但近 anchor 的先验只是偏好，不是保持原 mode 的硬约束，latent cosine 也不是标定力或动作安全证书。阶段切换、world-model 累积误差和触觉预训练支持会共同影响选择；只有触觉评分省去解码，视觉 rollout、评审与短程梯度仍有费用，额外训练和所有候选都须计入完整控制预算。局部成功率与单次推理均值不授未知接触、精巧手或 tail deadline；预测、阶段或执行预算失配时，保留真实新观测、短 chunk、直接视觉/触觉策略与已验 controller，不让预测最优候选越过物理提交边界。
 <!-- source-family:SF-2026-ARXIV-2606-14981 -->
 
+#### 动作的物理时刻和任务阶段可能先后过期
+
 固定序号的 action chunk 隐含观测和执行都落在同一时间网格；当多模态 capture 间隔、measurement delay 或推理时间变化时，相同 token 位置便不再代表相同物理间隔。可让观测保留各自 capture time，让 action token 查询预计 execution time，再以 time-aware rotary position 将 pairwise elapsed time送入attention，内容表示不必直接加时间向量；训练的 temporal randomization同时保留原timestamp，使时序变化可被解释。[Chronos 的有限对照](https://arxiv.org/html/2610.13929v1#S3)中，无显式时间的增广在多传感任务反而退步，RoPE也非所有nominal条件最优。异步执行仍需估计延迟、丢弃已过执行时刻的动作并由controller验收，当前fixed action rate不证明任意控制频率迁移。时钟/传感标定、增广训练、估计和完整控制链均付费；时间失真或deadline无法验收时，保留固定网格同步、短chunk、重新观测与可信controller，不让查询时间代签真实执行或安全。<!-- source-family:SF-2026-ARXIV-2610-13929 -->
 
 阶段目标还会给 chunk 的训练标签带来另一条边界：一个固定长度示教片段跨过 milestone 后，后续动作已经属于下一阶段，不能仍把它们解释为旧 goal 的动作目标。一条受限训练分支把旧阶段后的 ground-truth target **zero-pad**；若在 terminal window 中随机改用下一阶段 goal，则同时将 stage label 改为下一阶段，避免按旧阶段边界继续 zero-pad。这绑定的是 goal、stage 与 target-padding 的监督身份，不是让后缀完全不参与 loss，也不是在部署时作废 stale suffix 的运行时规则。<!-- source-family:SF-2026-ARXIV-2602-10983 -->
@@ -1885,6 +2023,8 @@ Action chunk 的物理时间顺序还应与训练时的 reveal order 分开。�
 阶段边界还可以由策略随动作共同预测的连续进度提出，而不只用固定chunk末端或生成目标图判断：按示教primitive里程碑分配区间，在段内按时间插值，并把接触后的撤回完成才标为旧阶段结束，减少刚触碰即切换造成的漂移。[受限长程装配分支](https://arxiv.org/html/2607.01212v1#S3)以progress阈值及历史模式切换子任务，切换时清空相关buffer；除连续两次高分，它也允许当前高分、前两次低分并存在更早高分的分支，所以不能把此gate写成严格相邻确认或真实完成证明。Progress、subtask条件和边界定义联合改变，固定动作primitive与模拟器的磁铁/pose-reset、两阶段替代焊接都限制归因；实机另用100示教训练、15整任务rollout，不是零样本sim-to-real。进度标注、模拟制备、策略训练、历史状态/重置及完整物理回归均付费，分段单独成功率亦不能相乘为episode成功。进度、阶段/缓存身份或真实接触不合时，重新观测、缩短chunk并保显式primitive与独立controller/人工接管，不让高progress签发动作许可与实体安全。<!-- source-family:SF-2026-ARXIV-2607-01212 -->
 
 阶段结束还可能依赖持续累积、但当前图像几乎不变的物理量：可由带时间的力/本体反馈维护流量与累计量 belief，再预测执行既定撤回动作后仍会发生的尾量，以两者之和提出提前结束；阶段切换同时使旧 chunk 失效。[FlowVLA 的受限倒液对照](https://arxiv.org/html/2610.29692v1#S3)把目标比较与量估计分开，电子秤只作离线监督，不让 belief 变成传感真值。尾量依赖具体撤回轨迹、液体与标定，完成试验内的质量误差也不能代全尝试成功率；新容器另训并非零样本。传感/标签、observer、尾量与完整策略训练均付费；反馈或后效模型失准时，缩短 chunk、重新取证并回已验反应式控制/停止接管，不用预测达量批准物理安全。<!-- source-family:SF-2026-ARXIV-2610-29692 -->
+
+#### 看得到后果、改得动策略和估得准价值
 
 Action chunk还改变了“表示可解码”的对象：当前观测中的量可由固定probe读取，但执行一段动作后的量应写成ψ(Fu(x))，测量方向会随候选动作u变化。受限control-affine系统可用action path的signature记录有序作用，再与state的Lie-derivative系数组合成action-conditioned linear probe；uniform逼近依赖可达域、解析性、有界控制和足够短horizon。它是可构造表示的存在结论，不证明真实视觉state可识别或预训练VLA已经学到该坐标，扩大signature阶数也要付表示/计算费用。
 
@@ -1901,6 +2041,8 @@ Action chunk不只改变执行频率，也会改变价值函数应消费的对�
 <!-- source-family:SF-2025-ARXIV-2507-07986 -->
 
 连续policy的采样预算还可以通过训练目标改变，而不只在部署任意少走积分步：用Q加权的flow目标拟合改进动作分布，再比较多步训练后单步求值与训练、部署均单步的MeanFlow分支。[FPMD的受限控制对照](https://arxiv.org/html/2507.23675v1#S4)把训练NFE与动作求值NFE分开，最优确定policy的存在不证明有限学习器已达到零方差或最优。单步误差的方差界依赖理想flow及独立采样等条件，收缩假设亦不由有限SGD自动满足，不能补成通用单步等价recipe。Critic、目标重权、探索/候选选择与积分日程须共同绑定；多步训练和全部Q候选、环境交互/回归均付费，Ant局部JIT均时不替完整机器人deadline。价值估计、单步质量或预算失配时，保较多积分步、普通连续policy与可靠controller，不由一NFE批准最优动作或物理安全。<!-- source-family:SF-2025-ARXIV-2507-23675 -->
+
+#### 如何把执行方式和本体约束写进候选
 
 同一任务目标还可能规定不同的执行方式：放到同一位置，不代表抓取部位、移动路径或最终朝向可以互换。一条受限表示分支先在普通动作上训练较粗的码本，再固定粗码本和量化器，为细粒度执行示教学另一组残差码；共享 encoder/decoder 仍继续适配，因此固定码本不保证粗层表示或动作函数严格不变。语言模型监督生成目标层与执行层的文本及动作码，最终合并两层码交给同一个 chunk decoder；这里划分的是表示与监督职责，不是给两层各授一个物理 controller，也不由可读文本证明动作忠实。
 
@@ -1928,7 +2070,7 @@ Action chunk不只改变执行频率，也会改变价值函数应消费的对�
 
 ### Trajectory / waypoint
 
-高层模型输出路径或 affordance，低层 controller 插值并满足动力学。这增强可解释性和约束能力，但 trajectory representation 可能丢失 contact detail。
+若只指定杯子应从桌面移到托盘，高层可以给路径、航点或可操作区域，把插值、动力学检查和跟踪交给低层。几何目标便于检查，低层却未必能在给定时间内实现它，也未必知道什么时候应松开手。尤其要防止只比较两端：绕过挡板和穿过挡板可以有相同的起点与落点。
 
 运行时的几何后处理还可以位于航点proposal与连续轨迹之间：高层视觉语言模型只提出3D位置与yaw，另一支路读取当前depth，在局部表面附近用anchor与排斥方向修正，再重新分配时间、重建满足所设动态约束的轨迹交给低层controller。[VLA-AN的受限分支](https://arxiv.org/html/2512.15258v1#S3)让异步高层更新与前一轨迹执行分开，但不让预测depth、修正后的waypoint或整体任务成功替碰撞验收。几何坐标/标定、观测时点、修正半径、轨迹revision与控制deadline须共同保存；漏障碍、动态物体、深度误差和无可行修正时，局部排斥不能保证全路径可行或安全。重建/分时、观测与CPU-GPU流水、模型训练和独立控制回归均付费，token生成时间也不是闭环频率；安全裕度、延迟或真实几何未验证时，缩短horizon、重新观测并由可信controller停止/接管，不由低层轨迹平滑或单次机载profile批准无碰撞与任意环境实时。
 <!-- source-family:SF-2025-ARXIV-2512-15258 -->
@@ -1943,6 +2085,8 @@ Action chunk不只改变执行频率，也会改变价值函数应消费的对�
 
 已有连续示范时，也可把policy动作限制为整轨迹的一次参数编辑，而不逐servo时刻重新决定：为末端提出SE(3)残差，为经验筛出的canonical手型给尺度与joint残差，随后完整执行编辑轨迹并读取终局reward。[DemoFunGrasp的受限分支](https://arxiv.org/html/2512.13380v1#S3)中的one-step属于决策粒度，不是一步物理动作或实时完成；表面normal与canonicalpose提出的功能接触点也不等真实任务可达。训练statepolicy能读完整点云/pose/affordance，再以成功数据训练RGB consumer并接VLM条件，不能让部署继承训练GT。应保存原示范与插值、手型筛选/尺度、坐标与编辑支持、感知条件及成功筛人口，分验grasp、功能距离、style与三者联合；只在成功者计算的距离/风格不代全请求质量，beststyle逐实例重放选择亦不等单次部署。逐joint按示范首末差插值在零分母/越界时未闭，不由平滑批准碰撞或jointlimit保证；去掉部分目标反可提高grasp，说明功能/风格有取舍。全部示范/风格筛选、点云与条件造数、失败sim/PPO、成功采样与RGB训练、VLM/标定、完整轨迹控制及独立功能安全回归均费；示范、条件或编辑支持不足时，保目标本体示教、较窄编辑/可信功能点与独立controller，不由单示范、小距离或有限lift率批准任意本体、普遍功能多样性与实体安全。<!-- source-family:SF-2025-ARXIV-2512-13380 -->
 
+先用两步算清为什么速度和位置要分开验。假设起点无误，间隔是 1 秒，两次速度误差依次为 +1、−1 cm/s，累计的位置误差就是 +1、0 cm；把第二项改成 +1 cm/s，速度平方误差和没变，位置误差却变成 +1、+2 cm。前一步的偏差会被后一步抵消或继承，这就是下面积分矩阵每一行都要累加截至本步的所有误差的原因。
+
 轨迹的网络输出、训练loss与执行器消费坐标应分开选择：直接预测waypoints便于拟合全局几何，差分后却可能出现速度jitter；预测物理velocity再积分更平滑，位移误差却可能变差。一个受限分支在velocity输出上同时监督本身误差和积分waypoint误差。令 `e` 为velocity误差、`M` 为下三角全1积分矩阵、`Δt` 为采样间隔，则未截梯度的loss为 `eᵀPe`，其中 `P=I+ωΔt²MᵀM`；固定非负ω时它是正定误差权重，不是说velocity输出本身就是score，也不认证动力学可行。[必要对照](https://arxiv.org/html/2602.22801v1)还用stop-gradient截断较早积分历史的反传，这改变训练梯度，不能继承完整二次loss的优化保证。额外积分/监督、64张H20训练及6步采样均付成本，三次open-loop评价与固定路线闭环不授一般安全；RL的logged-neighbor非反应仿真又是独立限制。ω、time grid、输出schema与detach window须共同验收，平滑/位置或闭环质量失配时，保留原waypoint/velocity head、短horizon和可信controller，而不从一个aggregate分数签发真实动作。<!-- source-family:SF-2026-ARXIV-2602-22801 -->
 
 已有轨迹需要按新语言约束重塑时，反馈还可以先区分约束各自失败与约束联合才失败。一个受限表面几何接口以对象surface而非centroid描述距离和方向，分别检查候选轨迹是否满足每项条件，再检查组合结果：单项未通过时提出range修订，单项分别可达但联合未通过时提出intensity或order调整。[这条有限分流](https://arxiv.org/html/2509.06031v1)改变的是下一轮修改哪类参数，不识别唯一根因或真实用户意图；共用语言解析、错误grounding或几何检查也会让多个角色一起错。局部最近waypoints的距离/速度均值与方向check不覆盖连续全轨迹，原轨迹可行也不自动传递给势场修改、重采样和IK。Range修订只能是待澄清的条件提案，不能为让分数通过而静默放宽用户原约束；原几何、约束及修订版本仍需保留。单primitive、手工surface支持与有限定性对照不授碰撞不变性、全局feasibility或高频执行保证；场景标定/几何、所有解析与observer调用、候选重试、优化插值、IK和实际controller均付费。语义、几何、联合条件或恢复预算失配时，保留原可核轨迹/显式waypoint，重新观测或澄清并由可信controller停止或接管，不让某个候选通过替整条物理执行签字。
@@ -1952,9 +2096,11 @@ Action chunk不只改变执行频率，也会改变价值函数应消费的对�
 ### 连续轨迹表示把 Action Chunk 从离散序列改为可微控制对象
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-15492:start -->
-逐步动作或固定长度 action chunk 在控制周期短、轨迹局部平滑时容易训练和回放；当 horizon 变长时，它们会反复支付生成开销，并把相邻动作的一致性留给低层 controller 补救。一个条件分支以连续 Legendre 基函数表示整段轨迹：policy 一次生成轨迹系数，解析导数再为 controller 提供速度或前馈项，history-anchored flow 负责把新 proposal 接到已执行状态。由此，生成模型拥有未来轨迹 proposal，解析变换拥有连续性约束，低层 controller 与现实 observation 仍拥有实际 action commit。
+短动作块按点回放很直接；若要在更长时间内为高频伺服同时提供位置和速度，逐点输出会拉长序列，相邻点差分还会放大抖动。可以改为给出一条曲线的系数。设这段的物理时长为 `T`，从段首算起的时间为 `t`，归一化进度 `s=t/T`。用一维位置 `x(s)=4.75+0.75(2s−1)` cm 示意前两个平移过的 Legendre 基函数：从 4 到 5.5，速度是 `dx/dt=1.5/T` cm/s（`T` 以秒计）。把时长减半，即使系数全不变，所需速度也翻倍。若曲线还有非零二阶导，相同进度下的加速度会变成四倍。
 
-这种表示用更少生成步和可解析导数，换取多项式拟合误差、长 horizon 漂移、系数对稀疏 demonstration 的敏感性，以及表示空间越界后整段失效的风险。exact-v1 的 §3.1–3.3、§4.1–4.4、§5 与 Appendix F–G 只支持作者任务和控制设置，不证明连续基函数适合任意 embodiment。拟合残差、动力学偏差或实时 safety check 越界时，应缩短 horizon，回退离散 action chunk、multi-step diffusion 或由 controller 直接闭环修正。
+[一种具体实现，§§3–5、附录 F–H](https://arxiv.org/html/2605.15492v1)把三个问题分开解决。先对示教拟合系数，给训练目标的接缝加位置与一阶导数约束；再从本体历史拟合的系数出发，学习到未来系数的变化，并为部署的一步 Euler 更新加一致性损失；最后按控制时钟求位置和解析速度，让控制器另用速度做前馈。系数空间里走一步，不是机械臂走一步。历史起点也不保证预测接缝必然连续，仍要对照实际状态检验。
+
+在 Close Box 上，作者报告先补拟合窗口再叠加连续性约束，成功率依次为 75%、86%、97.5%；这不是只改前馈的实验。扩大采样间隔可减少调用，Stack Cube 上过稀又会退步；成功回合累计的推理耗时也不等于包含失败重试的墙钟时间。固定阶数可能抹掉接触突变，示教稀疏、拟合误差或系数越界都可能使整段失效。长时漂移、动力学偏差或实时检查无法接受时，应缩短时域，保留离散动作块、多步扩散或低层直接闭环修正；所测本体与任务不能保证新平台同样受益。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-15492:end -->
 
 连续接口也可以学习成可查询的latent action function，而不预定一组解析多项式：将timestamp、valid mask与known context编码为固定latent，decoder对每个query time独立cross-attend，读出不依赖其他query数量与顺序；这不使离散gripper自然连续，原分支仍用nearest knot。一个[受限两阶段分支](https://arxiv.org/html/2610.40401v1#S3)先用不同frequency views的一致性与reconstruction学codec，再冻结function encoder/decoder，以latent cosine及decoded action目标训policy；预测world features仍不是观测事实。Physical与外部clock只在接口边界各转换一次、anchor回当前pose，1.2秒固定execution/replan与10–60Hz模拟只支持所测读取接口，不授任意频率或安全连续controller。8192窗口还用于选模型，800 pairs只看首一秒jerk，长程tails仍在；13项joint-success的机械正功来自PD估计，非全16项实际端到端能耗，跨embodiment扩展仍有未来部分。两阶段制备、全部query读出/闭环与原动作回归均付费；时钟、codec或真实反馈失配时，保解析基/原离散chunk与可信低层controller，不从更平滑的重采样批准物理执行。<!-- source-family:SF-2026-ARXIV-2610-40401 -->
@@ -1969,13 +2115,13 @@ Action chunk不只改变执行频率，也会改变价值函数应消费的对�
 
 ### Visual trajectory
 
-当前视觉只说明“机器人在哪里”，目标或未来视觉状态才补上“应该到哪里”。Trajectory proposal 可以把二者作为 inverse-kinematics 的边界条件，但必须隔离可观测 geometry、未来-state proposal 与低层 controller 的 action commit。Future image 不确定或坐标不一致时，应回退短 horizon waypoint、重新观测或由传统 controller 接管，而不是把生成轨迹直接当 actuator command。
+单看一张路口图，可能有多条合理路线；只给“直行”和当前车速，平常又可能猜对大多数下一段轨迹。怎样让画面里的障碍有机会改变提案？[一个驾驶分支，§§2.2–4、附录 B、O](https://arxiv.org/html/2605.21061v1)先用当前视觉、自车状态和指令预测下一时刻视觉表示，再让带噪轨迹依次查询**当前与预测的两份视觉表示**。训练时从真实下一帧抽取监督。轨迹解码器不能直接抄自车状态和文字，但二者仍能经预测器影响它。这是把视觉当作逆推轨迹的边界条件，不是求出了唯一的逆运动学解。
 
-这种边界条件提高目标相关性，却新增 future-state hallucination、视觉遮挡与 coordinate-frame failure。`arXiv:2605.21061v1` 的 §2.2、§3、Appendix B 与 §4 只支持作者任务和控制栈；§5、Appendix O 不证明生成的未来视觉是真实环境状态或可跨 embodiment 执行。
+原文插入障碍后，0.5B 配置在 63.8% 的受扰样本上减速；“轨迹对视觉有反应”离“遇到危险都能及时停住”还很远。表 5 将预测未来改成预测当前，平均位移误差从 0.06 到 0.07 m；改用直接 MLP 替代整个逆推网络则到 0.31 m，也不能把后者差额全归给未来信息。多步去噪有成本，遮挡、未来幻觉和坐标错配仍会传入轨迹。这里只测了开放环与短期闭环；新本体或条件失配时应保留短程航点、重新观测与传统控制器，由独立控制系统检查后下发。`arXiv:2605.21061v1` 的视觉预测不提供未来真值。
 
 <!-- source-family:SF-2026-ARXIV-2605-21061 -->
 
-生成视频或 motion 作为中间计划，再由 pose estimator/retargeter/controller 转为动作。它利用丰富视觉 prior，却引入多次有损变换。视觉 plausible 仍可能无法执行。
+若计划改为能观看的视频或运动序列，解释更直观，代价是从画面估姿态、映射到目标本体、再交控制器时会逐层丢失信息。杯子在画面里到了托盘，不说明夹爪能沿这个方向够到它。
 
 一个较具体的中间目标是对象的metric 3D flow，而不是先替机器人生成动作：从生成视频追踪对象运动，用初始RGB-D、相机投影/外参及scale anchor把它转换到机器人坐标，再由controller追踪。flow拥有的是期望对象变化，动作仍需可达性、动力学与grasp条件；刚体抓取/retarget与particle或另训SAC是不同消费分支，不从相同运动场取得同一种执行保证。<!-- source-family:SF-2026-ARXIV-2512-24766 -->
 
@@ -2001,16 +2147,20 @@ Action chunk不只改变执行频率，也会改变价值函数应消费的对�
 
 语言、视觉状态、goal 与 action 还可以被编码为同一 trajectory sequence，并通过 condition/target span 表达“给定哪些状态、预测哪些状态”。这统一了训练与生成协议，却没有统一 state truth 或 action authority：action discretization、目标泄漏和辅助 loss 都会改变 learned transition。低层 controller 仍需检查动力学与 safety envelope，模块化 policy 在 hard real-time 或表示兼容不足时继续成立。
 
-### 可读的 Action Token 只能是辅助目标
+<a id="可读的-action-token-只能是辅助目标"></a>
 
-用语言重建约束 action token 保留可读语义，可以改善调试、监督与高层规划接口，但表示可被解释不等于控制可执行。真实系统仍由控制频率、动力学、延迟、校准和 safety envelope 约束；语义对齐只能作为实验性辅助目标，动作先由低层 controller 验收并决定是否提交，执行后的 effect receipt 再确认实际后果、供后续决策使用，不能倒过来为本次尚未执行的动作作证。它提升了可解释性，却可能牺牲连续控制精度，因此应与原生轨迹表示和紧急回退共同存在。
+### 动作码如何兼顾数值重构与动作语义
+
+“推”和“搬”可以让杯子到达相同位置，动作码却应给下游留下区分方式的线索。可以给数值重构加一道题：[用整段量化动作的表示作为前缀，让冻结语言模型还原这一回合的指令](https://arxiv.org/html/2608.10484v1)。语言模型本身不更新，梯度穿过输入和量化器去改变动作编码与码本。训练后移除这个语言模型，冻结动作编解码器，下游策略仍预测码本索引。这里辅助的是语言重构目标，动作码本身仍在执行路径上；也不要求单个码恰好对应一个动词。
+
+对照相同结构的普通 VQ-VAE，原文表 2、3 中归一化动作重构 L1 从 0.080 到 0.088，动作码的动词探针 macro-F1 从 37.3 到 39.1，四项模拟任务各 24 次的平均成功率从 42.7% 到 71.9%。精度、可读性和任务成功可以不同向；也不能据此认定“更可读”导致改善。可把语义读出用于调试、监督和高层规划，保留原生轨迹与紧急回退。控制频率、标定、时延、动力学与安全边界仍须在执行前检查；执行回执只供后续决策核实结果。
 <!-- source-family: arxiv:2608.10484v1; semantic-body-binding: action-token-interpretability-as-auxiliary-objective -->
 
 ### Block Diffusion 把 Action Chunk 变成可修订状态
 
-AR VLA 逐 token 生成动作，因果顺序清晰却可能错过实时控制周期。把预训练 AR backbone 微调为 block diffusion policy，可以并行提出并多轮修正 action chunk；这缩短解码路径，但在提交前必须版本化 block state、迭代次数和已验证前缀。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13382 -->
+假设每步七个动作 token，四步展开就是 28 个。逐 token 自回归要依次决定 28 次，整个序列一起反复去噪又会让已经算过的位置依赖还在变的值。折中办法是分成两个各 14 个 token 的块。先在第一块内部并行去噪，定稿后用定稿值更新缓存；第二块可以读这段前缀，第一块不再反读第二块。因此能复用的是不依赖本轮修改的多模态前缀和已定稿块，而不是随手留下的最后一份带噪 KV。这里的两个生成块只是一份四步动作提案，定稿不等于下发。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13382 -->
 
-并行修正可能产生块内不一致，动作质量与 latency 收益只在所测机器人任务成立。若 correction 不能在控制 deadline 内收敛，或 safety checker 无法证明整块可执行，应回退较短 chunk、AR action decoding 或低层 controller。
+[从预训练 AR 主干微调的模拟对照，§§3.2–4.3](https://arxiv.org/html/2605.13382v1)还比较了训练时读取干净前块和读取带噪前块，后者让下一块有机会学会面对不完美的前缀。LIBERO-Object 在块长 14 时测一至四轮，成功率在三轮最高；两轮的吞吐读数不应与三轮的质量拼成一个工作点。块内不一致与前块错误仍会传递；记录块版本、迭代次数和已验证前缀，并把最终缓存更新和解码计入延迟。若截止前不能完成修订及检查，缩短动作块、保留原 AR 路径或交由低层控制器接管。
 
 新观察到来时，长期动作提案也可以只重开尚未执行且置信较低的部分：先把连续动作压成冻结codec的离散token，并行提出全horizon，再以已执行历史为条件改写未来，而不把物理执行当可撤销的文本。[MGP的受限replanning](https://arxiv.org/html/2512.09101v1#S3)让缺观测时继续已有计划成为一种选择，但短基线此时hold，二者行为不同，不能把全部收益唯一归remask；confidence也不是真实可执行性或校准概率。Codec/动作坐标、已执行边界、未来token revision、观察freshness与每轮执行长度须共同保存，独立验控制质量与deadline。小型真机任务确有25次trial，不应抹成纯仿真，但选择top5 episode、容量/两stage预算不同及局部step毫秒不授普遍实机净速。全部codec/生成与重评分、decode、观察及真实重置回归计费；突变、低置信或验证超时时保短chunk/重新观察、原policy与可信controller，不由可修订horizon批准回滚已执行动作、无碰撞和安全闭环。<!-- source-family:SF-2025-ARXIV-2512-09101 -->
 
@@ -2020,9 +2170,11 @@ AR VLA 逐 token 生成动作，因果顺序清晰却可能错过实时控制周
 
 ### Self-editing Action Draft 必须重开 Mutable State
 
-一次性生成完整 action token 序列，在环境稳定时成本最低；离散 diffusion policy 若允许选择性重写，则被修改位置之后的 action state、cache 与约束都可能失效。正确的 edit path 是 draft → 定位待改 token → invalidate/recompute 受影响状态 → reverify → commit，RL credit 也必须覆盖完整 rollout，而不能只奖励局部编辑看起来更合理。
+环境稳定、一次就能生成合格轨迹时，不编辑可以省一轮求值。若已有一条完整草稿，只想改动其中一个航点，能否只重算它之后的缓存？这要看谁读过它。在块内双向读取时，排在它**之前**的 token 也可能已经依赖旧值。即使保留这些 token 的编号，旧的隐藏状态也不一定能保留。
 
-可撤销编辑提高纠错能力，却增加依赖追踪、重算、oracle/reward 偏差和 deadline 风险；固定 BEV 分辨率还会限制可修复精度。无法在控制周期内重新验证时，应缩短 action horizon、回退重新生成或交给低层 controller。exact-v1 只支持 NAVSIM/Thor、论文 oracle 与平均 31.8ms 路径，不证明尾延迟、真实道路或更高保真安全闭环。
+[一条驾驶路线，§§4.3–6.2](https://arxiv.org/html/2605.04647v1)把具体 token 直接改成另一具体值，默认保留目标，按低置信位置选择哪些非目标替换生效，不先换回遮罩。编辑后回退到共享视觉、路线和自车前缀的缓存边界，重算可变动作块。这个“提交”只更新草稿；还得重验受影响的轨迹与约束。训练时按修改后的整条轨迹给终局奖励，起草与编辑都分到信用，不能只奖励局部改得像示范。
+
+只做监督训练时，开编辑带来的 NAVSIM 得分增量至多 0.3；用完整起草和编辑过程做 RL 后，增量为 1.9。只在推理时多走一轮并不等价。实际单轨迹和事后用 oracle 挑六选一也要分报。固定俯视网格分辨率、评分偏差和额外重算仍限制可修复的精度与时间；Thor 上 31.8 ms 是完整帧和轻量帧交替的平均值，不是每帧重算的尾延迟、真实道路安全或高保真闭环证明。来不及重新验证时，应缩短时域、重新生成或交给低层控制器。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-04647 -->
 
@@ -2089,7 +2241,11 @@ sequence_number
 authority / safety policy
 ```
 
-late result 不能因为模型更强就自动执行。若新 observation 已使 proposal 失效，controller 应丢弃或裁剪，而不是按生成顺序消费。
+以 40 ms 的闭爪提案为例。假设控制器在 38 ms 就已收到新观测，证实 `C7` 又向右滑动，超出允许误差。即使这条命令来自更强的模型、按原时钟还有 2 ms 才到点，也要撤掉它和依赖它的抬起。反过来，若滑动发生在 38 ms、反馈却在 43 ms 才到，不能在日志里假定控制器 40 ms 已经知道。要查闭爪是否已下发、是否仍能中断，并阻止尚未发生的危险后续；已经施加的力不会随队列清空而消失。
+
+因此同一条记录要能区分采集、到达、检查、下发和反馈时刻。重算或裁剪的是未执行提案；已经发出却没收到结果的命令，先查执行状态，不能当成“没发过”直接重试。
+
+### 过去的动作能否帮忙校准此刻的观察
 
 当部署时的相机外参、机器人标定或执行偏差不能从单帧辨认时，给 policy 更多历史图像也未必补齐状态。可以把每个已执行 action chunk 与执行前观察、chunk 完成后的对齐观察一起存成上下文，让 action expert 消费真实动作如何改变环境的证据，而不只读取过去意图或预测后果。[受限的交互上下文对照](https://arxiv.org/html/2606.25215v1#S3)在固定历史项数 K（并非固定总 token 数）下区分了 observation-only、observation-action 与带 consequence 的输入；这是所测部署偏移中的适配分支，不是显式估出了唯一标定参数或获得物理状态真值。
 
@@ -2103,6 +2259,8 @@ late result 不能因为模型更强就自动执行。若新 observation 已使 
 观测异常时，预测也可以临时替代 policy 的输入，但必须保留“预测继续”与“真实重新锚定”两个状态。在初始布局已知且目标会停止移动的受限任务中，一条分支比较当前 sensor latent 与上一动作对应的 predicted latent；差异超过校准阈值后，外部 pose estimator 提议局部跟踪，policy 转而读取递归预测的 latent，world model 再按生成动作展开下一 chunk。阶段结束后另提物理恢复，并重新读取真实观察决定是否回到 sensor-conditioned mode。这不是完全停用观察/跟踪，更不是让想象产生新事实：共享 encoder 的共同误差、目标漂移和启发式阶段触发都可能使差异分数误判，低差异也不证明环境已恢复或动作安全。<!-- source-family:SF-2026-ARXIV-2603-21017 -->
 
 这种切换把持续可信视觉的要求换成 ID 初态、外部跟踪、预期目标位姿与短期可预测 dynamics 的依赖。DDP 的 MetaWorld 评价用预设 oracle 时序和直接坐标重置绕过自动检测/恢复，所以只支持该控制设置中的想象执行，不能验证完整 gate；三项实机的小样本与两项定性遮挡例也不能认证盲执行安全。双 diffusion、encoder、pose tracking、重新观测和动作都计费，作者整体控制频率为 2Hz，不由单模型推理时间推出完整 deadline。连续扰动、滑脱、跟踪或坐标不可信时，应停止预测继续、重新取证或回退已验证的短 chunk/controller；这是执行验收边界，不是原提案已实现的通用 shield。[必要接口及反侧](https://arxiv.org/html/2603.21017v1)见 §3.5、§5、A/B/C；原恢复符号口径不一致，不采用为完整可执行公式。
+
+### 保留原图、压缩特征，还是只更新事件
 
 保存历史并不只有派生summary或action cache两条路径。在短episode、初始布局仍有参考价值时，另一条受限分支把首帧原图与当前图像同时交给policy，图像几何encoder也读取这一对帧，再把其特征与当前VL表示接到action head。历史原图保留曾经看见的内容，却没有获得当前事实身份；冻结的几何encoder只是预训练prior，不是新depth/pose测量。episode、camera、首帧和当前帧timestamp与encoder revision应一起保存，不能因初态和当前图像被共同编码就称状态已经校准。<!-- source-family:SF-2026-ARXIV-2603-12730 -->
 
@@ -2134,10 +2292,12 @@ late result 不能因为模型更强就自动执行。若新 observation 已使 
 
 长任务的派生数据库也要遵守这条所有权链：先以 interaction phase 锚定预期 postcondition，执行动作后结合反馈和新几何观察验证，再把结果提交为 derived state；失败时只回退或修订数据库 belief，不能把 model rollback 叫物理撤销。这样区分了“模型已提出状态变化”和“环境已提供相应证据”，却仍需可信感知、phase 划分和验证成本。[VLM-DEWM 的有限操作实验](https://arxiv.org/html/2602.15549v1#S3)使用已知类别/CAD、有限诱导失败与几何 postcondition，数据库条目/调用数也不是 information bits 或端到端 latency；恢复 trace 未单独消融，不授任意动力学、碰撞安全或普遍恢复率。感知污染或阶段条件无法确认时重新观察、停机或交给独立 controller，原 reactive/短 action chunk 路线仍合理，数据库 commit 不能替代 safety envelope。<!-- source-family:SF-2026-ARXIV-2602-15549 -->
 
-<!-- semantic-body-binding:SF-2026-ARXIV-2604-13788:start -->
-monitoring 还必须区分“偏离名义轨迹”与“任务失败”。一个两级分支先将当前视觉 patch 对齐到示教时间位置，用校准阈值标出偏离，再把任务、参考帧与 heatmap 交给语义模型判断它是否影响目标。前级管理名义分布下的偏离标签，后级只提出 failure 判断；语义过滤引入漏检与新误检，不能继承前级的名义 false-positive 保证，更不能据此获得 continue/retry 权限。
+### 偏离示范、任务失败与还能干预的时刻
 
-FIDeL exact-v1 的有限观察级实验没有验证恢复动作或安全继续；示教覆盖、校准分布变化、语义计算成本和两级错误必须分别验收。确定性告警、人工复核和停机仍是可用回退，任何继续或重试都要重新经过 controller 与 safety envelope。这使 monitoring 能解释异常，却不改变环境持有真实 outcome 的职责。
+<!-- semantic-body-binding:SF-2026-ARXIV-2604-13788:start -->
+夹爪靠近杯子时，桌布换色可能偏离所有示教，却不妨碍任务；杯子在手中打滑，少量像素变化就可能使搬运失败。先问“像不像正常操作”，再问“是否妨碍当前任务”，两级检测用的负例就不同。[一个两级对照，§§III–IV](https://arxiv.org/html/2604.13788v1)先将当前视觉块与示教时间位置对齐，按时间和空间校准异常阈值，再把告警、任务和参考画面等交给语义模型筛选。
+
+第一层针对名义分布的误报控制依赖校准样本与新样本可交换。第二层把无害偏离重新算作负例，分母变了，不能照搬第一层的保证；若第一层没报滑落，后级甚至看不到这次事件。额外筛选虽能减少一些误报，也会漏掉失败。原文只检验了观测上的判别，还要核对示教覆盖、分布漂移、两层错误和语义计算是否赶得上干预。确定性告警、人工复核和停机仍是退路，继续或重试仍要经过控制器与安全检查。
 <!-- semantic-body-binding:SF-2026-ARXIV-2604-13788:end -->
 
 名义监测也可以不重构整条机器人状态，而只检验当前姿态和对象条件下的力／力矩是否相容：保留状态条件，只给 force–torque 窗口加噪，用训练于正常交互的条件去噪器形成残差评分。为了避免每个窗口都运行完整逆扩散，可在多个噪声层构造已知的加噪对照，各做一次去噪后批量聚合；这仍支付多份窗口、模型计算与显存，不是一次原子预测或完整生成质量的等价替代。[AnoF-Diff 的有限真实工具任务对照](https://arxiv.org/html/2509.15153v1)支持这种证据生产分支，部分任务的并行评分却比迭代评分更差；正常的失败尝试也可能产生大力，残差既不等于任务失败，也不是真实碰撞风险。离线正常集阈值、测试标签上选出的最佳阈值与现场重新校准的阈值须分别记录，并共同绑定传感坐标、归一化、条件姿态、窗口和噪声预算；换控制器或长程接触后不能沿用旧分数解释。传感采集、训练、并行评分、校准和闭环验收均计费，单 GPU 批次毫秒数不代替 sensor-to-actuator deadline；条件缺失、分布漂移或漏报风险未验时，回退已验证检测、独立低层安全约束或停机，不能让低残差自行批准继续或恢复。
@@ -2145,6 +2305,8 @@ FIDeL exact-v1 的有限观察级实验没有验证恢复动作或安全继续�
 
 监测也可以只在动作事件发生时唤醒较重的语言supervisor，而不是每个控制步都请求语义判断：先生成动作，在相邻夹爪命令变化超过阈值时读取当前视觉、任务与历史动作，提出是否修正及有界的修正proposal；同一执行时刻的重叠历史预测则可让pose结合相似度与时间、gripper只按时间分别融合。[一项受限VLA分支](https://arxiv.org/html/2509.04018v1)每task至多触发三次，因此非事件时段和预算用尽后的错误并未获得监控覆盖；supervisor也不是真实失败或碰撞oracle。历史pose的坐标/时间与修正尺度、连续gripper到物理开合的映射须由consumer另验，归一权重中的公共因子不能据称防止overconfidence，原融合不补成安全recipe。偏移成功轨迹制备的伪失败与有限真机对照不授任意真实hazard，部分任务/表内均值亦不支持单机制普遍获益。伪失败与标签、policy/fusion、全部supervisor等待/重试和真机回归全计费；触发、坐标或deadline失配时，重新观察、缩短chunk或回可信controller/停机，不能由稀疏调用与更高平均成功率批准全程继续和恢复权限。
 <!-- source-family:SF-2025-ARXIV-2509-04018 -->
+
+假设一千次操作里有十次失败，监测器报出其中九次，却也拦下九十九次正常操作。虽然抓到了九成失败，一百零八次告警中只有十二分之一是真的。若每次拦停都要重置，能否更快完成任务就不能只看检测率；若漏报代价不可接受，独立的安全中断也不能为提高吞吐而撤掉。
 
 即使failure判断准确，还须问同一时刻继续、恢复或reset哪项更有价值。若simulator能保真恢复完整环境与policy state，可从同一checkpoint配对分支，在同一remaining horizon内估计continue与指定recovery的成功和耗时，再把false alarms、恢复失败与fresh-attempt成本纳入预先声明的renewal模型。[RESCUE 的受限反证](https://arxiv.org/html/2610.13516v1#S3)中，恢复有时反伤成功，较准monitor仍因误报费用不胜never-intervene；检测排序不是干预净收益，模型下的误报上限也不是通用安全阈值。分支采样、恢复器、全部检测/失败/重试费用均须计价，恢复不刷新原deadline，物理机器人更不拥有任意checkpoint rollback。状态不可复现、操作值或尾延迟未获验收时，保留确定性告警、人工复核、短horizon与可信stop/controller，不让AUROC或反事实仿真自授continue/recovery权限。<!-- source-family:SF-2026-ARXIV-2610-13516 -->
 
@@ -2167,7 +2329,9 @@ FIDeL exact-v1 的有限观察级实验没有验证恢复动作或安全继续�
 <!-- source-family:SF-2025-ARXIV-2510-08044 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-21088:start -->
-长时 VLA 不能把动作持续输出当作任务推进；当局部偏离需要恢复时，一种分支用 progress-valued regulator 管理进度、局部计划回退与恢复 state。这里回退的是派生计划或控制状态，不是撤销已发生的物理后果；恢复动作仍须重新取证并经过执行验收，无恢复权限时保留停机或人工接管。
+持续输出动作可以毫无进展，也可能正在倒退。一个[回退再采样的方案，§§3.2、4.3](https://arxiv.org/html/2606.21088v1)用轨迹后续的折扣回报监督进度估计，缓存近期状态、动作和估值。触发条件是新值**严格低于**历史峰值减阈值。设峰值 0.8、阈值 0.2，报 0.6 尚未触发，报 0.55 才从峰值检查点重新采样。稀疏奖励下估计会抖动，过高的旧峰值也可能导致反复误触。带估值与无估值的对照并未单独隔离每一次回退的作用。
+
+论文的检查点能让生成器从旧条件再提案；若杯子已经滑出夹爪，恢复缓存不会让它回到手里。物理系统还要重新观察，确认恢复动作的起点、剩余预算与权限。无法确认时应停止或交给人处理，不能把局部计划回退当作撤销现实后果。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-21088:end -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-00438:start -->
@@ -2177,7 +2341,7 @@ FIDeL exact-v1 的有限观察级实验没有验证恢复动作或安全继续�
 
 缓存 trace 必须绑定 instruction、生成时 observation revision、scene/embodiment、policy revision、`generated_at` 与 validity horizon。decoder 负责用 fresh observation 对齐当前阶段；遮挡、物体移动、其他 agent 介入、subgoal 偏离或时间边界失效时，必须丢弃剩余 trace 并重规划，或回退 reactive base policy 与低层 controller。把整条 trace 当成 immutable truth 虽然延迟更低，却会把过期 keyframe 变成控制输入。
 
-这条路线以约 10 秒的前置生成、额外缓存、伪监督误差和 replanning jitter 换取长程 proposal 的复用；动态环境、严格启动 deadline 或 trace 无法校准时，旧的逐步感知—行动循环仍更合适。exact-v1 的证据只来自静态、充分可见的模拟 manipulation；text-only、image-only 与联合 trace ablation 支持模态互补，但没有真实机器人、开放世界或物理安全证明。
+[静态、充分可见的模拟对照，§§3–4](https://arxiv.org/html/2605.00438v1)在单张 H20 上先花约 10 秒生成整条计划，缓存后以动作分块执行。报告的 10 Hz 不能解释成每 100 ms 重做一次全程规划。LIBERO-Long 去掉计划、只保文字、只保图像、二者交错的成功率依次为 37.7%、62.0%、68.4%、92.4%。这支持两种提示在该配置下互补，不能消除伪监督误差、缓存占用和重规划抖动。上面的版本绑定与失效重算是部署要求，不是实验已验证的实机恢复机制。动态环境、严格启动期限或计划无法校准时，逐步感知与行动仍更合适。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-00438:end -->
 
 可复用的计划还可以只描述下一子目标，而不先展开整条任务：顺序生成对象文字、目标像素坐标与子目标图像，让动作专家一边读取画在当前观察上的坐标提示，一边读取生成手册留下的内部 KV 特征。两路条件分别保留可见定位与连续状态接口，不证明模型实际因果推理可解释，像素点也不自动成为真实三维 waypoint。<!-- source-family:SF-2025-ARXIV-2512-02013 -->
@@ -2190,9 +2354,11 @@ FIDeL exact-v1 的有限观察级实验没有验证恢复动作或安全继续�
 
 #### 从 Immutable Trace 到可修订 Subgoal Stack
 
-整条 trace 只要一处失效就全量重规划，控制语义简单，却会在长任务中反复丢弃仍然有效的前缀。一个中间分支把计划组织成 adaptive subgoal stack：每个 subgoal 绑定 parent、生成时 observation revision、完成条件与 validity horizon；高层 planner 只能 push、refine 或 backtrack proposal，低层 policy 使用 fresh observation 执行，controller 验证完成后才允许 pop。<!-- semantic-body-binding:SF-2026-ARXIV-2605-01772 -->
+整条计划只要一处失效就丢掉，语义简单，却可能连仍然有效的目标也一起丢掉。比如“放入托盘”还成立，只是杯子滑脱，需要先重新定位再抓取。把子目标放进栈里，就能保留父目标，先处理栈顶较近的条件。能否回到父目标，要看子目标实际完成后，父目标的前提是否仍成立。<!-- semantic-body-binding:SF-2026-ARXIV-2605-01772 -->
 
-局部修订降低整条计划报废成本，却新增 progress detector 误判、递归不终止、stack stale 与高低层语义漂移。动态环境、完成条件不可验证或安全关键提交时，应回退短 horizon reactive planning、全量重规划或 verified controller。exact-v1 只支持作者模拟与有限真实任务，不证明开放世界中的 progress calibration、终止性、异常恢复或物理安全。
+[一条栈式路线，算法 1](https://arxiv.org/html/2605.01772v1)每隔若干步用估值检查一次：与目标状态的估值足够接近就弹栈，否则比较前后估值差的绝对值。变化很小且栈没满，就压入更细的子目标；满栈仍停滞则清栈、重新放入终极目标并重置机器人姿态。变化够大则沿用当前目标。注意绝对值不分方向：下降 0.3 与上升 0.3 都可能越过同一变化阈值，不能据此宣布任务真的向前推进。
+
+这是高层计划的操作规则。实际运行还应给子目标绑定父项、观测版本、完成条件和有效期，低层用新观察执行并检查后置条件，再决定是否按弹栈结果继续。机器人姿态能重置不代表桌上物品能恢复；限制栈深也不限制反复清栈的次数。原模拟与有限实机任务不能证明开放环境的进度校准、终止性、异常恢复和安全。状态过期或上下层理解不一致时，应限制重试、回到短程反应式策略、全量重规划或已验证的控制器。
 
 一种具体分工是在 action 输出中同时训练 stop 与 progress：stop 表示子任务终止，progress 接近完成只触发 fresh 视图下的 VLM 检查，不能自行授权 pop 或宣布成功。检查失败后的 backtrack 也不是把世界状态撤销；反向执行记录的 action delta 仍是一串新的物理动作，只有环境变化可逆、控制器允许且前置条件重新成立时，才可尝试恢复，再清空旧 action queue、取得新 observation 并提出新动作。工程上应把触发阈值、视图时间、恢复权限和失败 stage 绑定到当前执行身份；不可逆操作应拒绝机械反放并转人工或新规划。这增加 VLM 调用、重试、恢复执行及候选两两比较的成本；有限 LIBERO 模拟只支持该分工的条件性探索，不证明真实机器人恢复安全。<!-- source-family:SF-2026-ARXIV-2601-02295 -->
 
@@ -2203,6 +2369,8 @@ progress 还可以服务于不同的消费者：把 action 与连续 progress �
 进度还有第三种消费者：不宣布完成或切换阶段，而是在预测持续异常时暂时请求退却动作。一个受限分支共同预测剩余子任务数、语义与2D subgoal、到下一目标的轨迹和动作；短历史中剩余数连续回升，或规划轨迹持续相同，只触发 anomaly proposal。退却能力从成功示教的前段构造训练：反转帧序、取负末端运动增量，并用“回到初始位置”指令监督；运行时短暂替换任务指令，随后恢复原任务。这是学得的条件动作分支，不是直接倒放当前日志，也不撤销物体状态。[必要方法](https://arxiv.org/html/2603.09292v1#S3.SS3)的4步计数/8步轨迹与3步退却只属于作者配置；执行仍要经过controller与safety envelope，并依据新观测决定是否继续，而不能由模型自签已回可恢复状态。<!-- source-family:SF-2026-ARXIV-2603-09292 -->
 
 这样把额外恢复示范需求移向成功示教的重标注与联合训练，却保留标段/视觉定位模型、decoder、异常窗口和重试执行成本。有限LIBERO对照中Rewind只在已有See–Plan基础上增加约1个百分点，单个Spatial切片反而稍退；真实三任务每配置10次，也不认证长期恢复或物理安全。原文直接展示机械卡住时退却无效、退却后仍错位，以及plan正确而动作不跟随；更长episode只能多给尝试预算，不能当免费可靠性。预测失配、接触不可逆或退却权限无法确认时，回退fresh完成检查、短horizon reactive policy、verified skills或人工接管，保留原来的进度检查和阶段切换分支。<!-- source-family:SF-2026-ARXIV-2603-09292 -->
+
+#### 把进度当作监督之前，先固定分母
 
 进度也可以先由独立估计器形成，再供训练或提示使用，而不是与动作联合解码。面对不断增长的视频历史，一条受限分支每轮只读取新短片段、任务及上一轮累计文字，修订步骤分解、完成/待做状态和进度；同一估计可离线标注policy训练集，也可在运行后的新观测上形成进度差奖励或交给另一模型整理阶段提示。这不是保存全部历史，也不是执行事实账本：文字会遗漏或继承错误，步骤拆分、合并和重排会改变进度分母，消费进度差前应先明确比较的任务与分解revision。训练标签中的步骤比例和步内时间插值不取得物理完成真值；奖励proposal、提示和controller的完成验收继续分责。<!-- source-family:SF-2026-ARXIV-2603-17312 -->
 
@@ -2244,6 +2412,8 @@ debug 和 retry 复杂度；短任务、可完整观察环境或每次 reset 都
 
 当视觉、intent与动作自身已有各自读取支路时，下一项选择是让谁决定它们当前如何融合：可把既往action与proprioception送入GRU形成episode内派生状态，再让该状态为各层的branch输出提出soft混合权重，而不永久沿用一个静态融合向量。[受限历史门分支](https://arxiv.org/html/2606.27872v1#S3)改变的是gate的条件producer，不重新证明三份支路已语义解耦；无phase标签的状态也不等校准posterior、执行错误检测器或真实任务进度。原文跨层与跨时hidden记号未闭时，不补通用状态更新recipe；所有branch仍计算，soft权重也不签稀疏省算。有限中层门仅略优静态向量、全层门反退及任务分项反退，不能把一次成功曲线解释为intent/vision的因果占比。历史状态、reset/episode、层集合和policy需共同绑定，GRU、各branch与完整训练/动作和真实闭环回归均付费；状态失配、质量或deadline不足时，清理受影响派生状态并保静态融合、原policy和真实重观测/独立controller，不由80.8Hz名义forward批准物理时限和安全。<!-- source-family:SF-2026-ARXIV-2606-27872 -->
 
+#### 复原环境和复原策略，何时要成对进行
+
 新 episode 的状态清空，与从同一 episode 的模拟快照继续，是不同的恢复合同：若 policy 把预测阶段回馈给下一次动作，只还原环境中的物体与机器人状态，并不等于还原了生成动作的条件。应把环境 snapshot 与对应 policy revision、阶段 belief 和恢复边界成对管理，不能把恢复后的同一画面当作内部状态必然相同。[一项 π0.5 的受限配对对照](https://arxiv.org/html/2610.37917v1)在 BEHAVIOR-1K 的100任务、每任务4实例中，移除 stage-belief restoration 会降低进度分；快照重启虽减少模拟步数，却没有显著提高每模拟步的成功数。这里支持的是该有状态 policy 的恢复条件，不证明任意 latent 都必须持久化，也不让模拟器的可重置性变成物理世界可回滚；快照、policy state 或时钟不匹配时，应重新观测并回到已验初始化/控制路径，恢复、存储与完整闭环回归仍须计费。
 <!-- source-family:SF-2026-ARXIV-2610-37917 -->
 
@@ -2256,6 +2426,8 @@ debug 和 retry 复杂度；短任务、可完整观察环境或每次 reset 都
 历史还可以按保真粒度而非快慢更新时间分层：保留任务起始anchor与近期frame的完整KV，为每个frame另存少量gist；当frame离开近期窗口，只释放其完整KV，后续video/action仍读取该frame的gist。[MemoryWAM的受限接口](https://arxiv.org/html/2606.20562v1#S3)将当前clean观察prefill一次，再让action denoiser读历史；video prediction只作训练监督，不要求部署先生成未来画面。每frame gist持续累积，所以只降低历史增长系数，不是有界总状态；名义15倍只对应长历史token压缩，不代全部KV或HBM节省。
 
 这种保留规则没有让gist成为原观察或已验证的充分state，也未实现学得的写入/遗忘controller与漂移重置。Anchor并非每个任务都有益，单层cache计时与chunk内控制频率也不代表完整policy的fresh决策deadline；原预训、全部记忆训练、持续gist/高精度窗口、编码与去噪及真实闭环都计费。应绑定episode、观察frontier、frame位置、gist与policy版本，另定历史总预算和失配后的真实重观测/保守控制；这些是部署工程边界，不归作论文已验证恢复。细节或总预算不足时，保较完整历史/较短任务、原短窗policy与独立controller，不由局部成功率批准无损持久记忆或物理安全。<!-- source-family:SF-2026-ARXIV-2606-20562 -->
+
+#### 任务内会变化的权重、对象地址和读写时刻
 
 Episode内状态也可以是一组会更新的fast weights，而不只是latent或固定EMA：外环学习初始化与特征，每层/head在内环由当前K→V重建写入小MLP，再让Q读取，经gate接回policy。人类示教可先写、机器人轨迹再读写；按轨迹reset、每次写入和action-chunk anchor须保持同一时间身份。[受限TTT-VLA对照](https://arxiv.org/html/2610.32094v1)中，截断反传保留fastweight数值，却在片段边界切断credit，故历史仍在不等早期cue得到下游监督；反过来，短化整对示教、连通全梯度也未自动恢复目标选择，且同时改变数据与训练条件，不能把截断认作唯一根因。GT-state与录制图像的离线MAE可改善而实机成功更差，换human memory后近乎不变亦不识别写入、保留或消费哪一环单独失败；额外contrastive成本也未买到稳定收益。完整轨迹/示教、FP32 faststate、所有内环/外环训练与真实行为回归均付费。Cue消费、credit或实机质量不明时，保留原短窗policy、明确历史条件与配对动作审计，不由有可更新memory、低离线误差或完整梯度批准示教已被有效利用和物理执行。
 <!-- source-family:SF-2026-ARXIV-2610-32094 -->
@@ -2281,6 +2453,8 @@ Episode 内的历史状态还可以通过多本体教师的动作监督形成，
 特权teacher回报高，也不保证它的动作可由student实际可见history模仿：不同隐藏状态可能给出同一观察，却要求相反动作；student访问状态重标或扩大记忆窗口，并不会自动消除这份信息歧义。[受限distill-or-decide对照](https://arxiv.org/html/2510.03207v1)将短窗近似belief与从belief识别真实state分开：有限、独立观察扰动和特定确定性转移下的条件保证，不外推到任意随机动力学或连续像素policy；长窗更像完整belief也不等动作已确定。一个替代分支是在更大执行噪声的latent环境中重训teacher，使它少依赖student无法稳定分辨的状态差异，再蒸馏给固定观察/执行条件的student，而不是部署时简单加噪。它不再只按原环境下teacher回报选专家，并付出额外训练预算来改善可模仿性，有限模拟中也依赖任务与student噪声，不能由一个belief proxy或state预测MSE证明真实歧义、更不保证平滑teacher普遍更好。应共同绑定teacher/student输入权限、history与动作、环境噪声和采集人口，支付所有特权专家/学生训练、重标、选参及独立闭环回归；信息或动作质量失配时，保留直接部分可观测RL、较完整真实观察和专用controller，不由teacher高分或更长记忆批准物理执行。<!-- source-family:SF-2025-ARXIV-2510-03207 -->
 
 冻结的单帧 VLA 还可把历史条件接到 prefix attention 内部，而不另训 curator 或追加图像 tokens：仅在选定层保存带帧时间的 pre-RoPE K/V FIFO，以当前 K 在同一 key 空间读取历史 K/V，加 frame-gap recency bias，再 residual 加到当前 K/V、按原 per-token norm 重缩放并使用当前位置编码。层集合、缓存寿命、寻址、时间偏置与注入是五个独立选择；这改变当前 attention 状态，不是标准 AR 历史 K/V 的无损复用，保 norm 也不保方向、分布或控制安全。[TempoFit 的有限 VLA 对照](https://arxiv.org/html/2603.07647v1)中，全层读取、更多历史及不重缩放均可退步；当前项何时入库、reset/refresh 与 self-match 协议未完整披露，不补成可执行通用实现。缓存、检索、重缩放及原模型训练/维护均计费，模型逐步平均时延不替代传感器—动作 deadline；旧状态失配或动作回归时，清理受影响记忆、重新观察并回单帧/短 chunk policy 与真实 controller，而不由免新增训练批准物理提交。<!-- source-family:SF-2026-ARXIV-2603-07647 -->
+
+#### 物体复位后，哪些历史仍然有效？
 
 但物理试验结束不必然等于隐藏动力学条件结束：重复操作同一根绳时，机器人与绳复位到规定初始条件，材质、阻尼和执行器响应仍延续。此时可以让有限的动作—观测响应 context 跨 trial 留存，在真正换绳等动力学条件改变的 episode 边界清空；训练回报的 bootstrap 仍可在每次 trial 停止，不能把三种 reset 混成一个开关。这样可在不更新 policy 权重、也不显式拟合材料参数时利用前次试验，但要为 context 标注所关联的物理对象与动力学身份，限制长度，并在旧响应不再有效时失效。受控模拟中的同权重留存/清空对照支持这条状态寿命划分；有限实机三次重复改善只说明可行性，不单独证明记忆因果。传感器或校准条件改变时清空旧记忆是由状态身份边界推导的工程判断，而非该实验直接验证的效果。<!-- source-family:SF-2026-ARXIV-2609-23432 -->
 
@@ -2309,6 +2483,10 @@ Episode 内的历史状态还可以通过多本体教师的动作监督形成，
 工程上还须保留写入时间戳、来源与替换记录，动作policy只读取已提交记忆，不因当前需要而重造过去；过密写入趋近dense history，过疏仍会漏cue。短任务或信号未校准时，保已验的固定窗口、周期采样或人工里程碑；身份或时间冲突时重观测、降级或转人工。这些部署要求不是论文已实现的恢复保证。
 <!-- source-family:SF-2026-ARXIV-2606-20092 -->
 
+也可以等事件发生后再决定存哪帧。例如夹爪减速，可能是夹住了杯子，也可能只是在等下一条命令。[KEMO](https://arxiv.org/html/2606.23589v1#S3) 计算短窗内关节位移范数的均值，运动越慢分越高；等一小段后确认局部峰，再与上次入库图像比较视觉差异，过滤重复帧并限制最短写入间隔。要保留这段候选图像，且只有确认后才能查到它。查询时用当前视觉表示读取按时间排序的历史，经门控残差加入；训练还可提高事件附近样本的损失权重。若杯子被挡住，关节仍在运动，旧位置可能在减速之前就已消失。这时靠暂停检索不能补回漏写的帧。
+
+在双臂按顺序盖住方块、再逆序揭开的实机任务中，固定检索与门控、关闭事件加权后，均匀采样、仅存近期帧、事件选帧分别完成 0、1、3 次（各 12 次）；再加入损失加权才到 9/12。不能把全部差额归给选帧。换成抽屉物品替换任务，完整方法能推进部分阶段，却没有一次全程成功。选择窗口、容量及重试时的写入规则仍要按任务验证。
+
 瞬态证据还可以在消失前先转成未来子任务，而不只保存供日后检索的图像：让流式视觉与事件状态提出顺序 subtask list，执行时再选当前条目交给低层策略。列表可被消费不等动作已执行，也不是能表达任意条件分支的程序；新条目后清旧事件或视觉 buffer，还可能提前丢掉后来仍需的证据。[PAL 的受限分支](https://arxiv.org/html/2610.29329v1#S4)同时监督写入内容与近似时机，再在自身生成的 memory 状态上用参考标签将错误、重复更新置空，缺失必需更新而超时的轨迹则不用于自标注；这是带特权标签的训练修正，不是部署真值或完整机器人状态分布已对齐。标注、反复自标注/训练、每次视觉推理和实际控制验收均计费，较短 context 不证明完整实时收益。未来条件、列表或时机失准时保原观察、固定里程碑/窗口及重新规划，仍由独立 controller 决定真实动作，不让已写计划代替完成证据。<!-- source-family:SF-2026-ARXIV-2610-29329 -->
 
 写入信号不一定来自另一个语义标注器，也可以利用policy对同一未来的修订：上个chunk已执行H步后，将其剩余K−H动作与新观察下pre-write chunk的前K−H动作对齐，再把动作差、方向/夹爪变化及visual feature差按task历史校准成surprise percentile。统计只用本query之前的数据、部署时冻结；它提示“值得重看”，不证明发生了语义事件，预测错误也会产生峰值。Event与write仍分开：从此前小窗口和FIFO内容中聚类，仅选未被memory代表的新簇，可能零写入或一次多写；mask只用于比较，不能改写存给policy的原始图像。<!-- source-family:SF-2026-ARXIV-2610-22556 -->
@@ -2321,7 +2499,13 @@ Episode 内的历史状态还可以通过多本体教师的动作监督形成，
 
 ## 数据演进：从专用演示到多来源对齐
 
-真实 robot teleoperation 的 action label 精确、embodiment 一致，但昂贵且覆盖有限。simulation 容易扩展，却有 sim-to-real gap。human video 丰富但没有 robot action。便携 gripper 或 embodiment-free trajectory 提供真实场景交互 breadth，再用较少 robot data 做 action/instruction alignment，是一种分层路线：
+先不换机器人，只问该在哪些状态上请专家示范。专家轨迹已经覆盖策略常遇到的情形时，直接从示范中学会根据观测历史和任务条件预测专家动作，就是一个简单的起点：行为克隆（Behavior Cloning）。回到[上一章推杯子的例子](25-multimodal-world-models.md#planning怎样消费-imagined-rollout)，假设专家每次轻推都恰好到位，下一步便是闭合夹爪。学到的策略第一步稍有偏差，把红杯推到了右边。侧面相机拍到了偏差，可把成功示范再放十遍，也没有一条告诉策略在这个位置该怎样重新对准杯子。
+
+[DAgger（算法 3.1）](https://proceedings.mlr.press/v15/ross11a/ross11a.pdf#page=4)把“谁把机器人带到这里”和“谁示范下一步”分开。采集时让学习中的策略参与控制，也可以按一定比例由专家控制。对访问到的状态，再问专家“现在你会怎么做”，将得到的状态与专家动作对并入历轮样本，重新训练策略。这样，哪怕专家自己从不把杯子推偏，也能给偏离后的状态补上纠偏动作。生成一段看似成功的恢复视频并不能提供这份专家标注。
+
+这样做需要额外的环境交互和专家标注。若只记“此刻发生接管”，连这一刻专家会怎么动都不知道；即使记下接管瞬间的专家动作，接管前已开始偏离的几步、没触发接管的状态和后续恢复过程仍缺专家动作标签。没接管不代表专家会选同一动作。前文的[相对方向提示](#闭环中的候选修正与执行交接)用更粗的标签训练修正，后文还会用纠正动作反推动作生成的起点；两者都要先问采到了哪些偏差。收集到纠偏示范，并不能替代控制器的安全检查或闭环验证。
+
+用目标机器人遥操作，能直接记录该本体、该控制器收到的命令；代价是设备与人力，覆盖也有限。仿真可以低成本地重置并重复采样，但仿真中的接触未必符合实物。人类视频来源广，却没有直接发给机器人的命令。可以用便携夹爪或不绑定目标本体的轨迹采集更多真实场景，再用少量机器人数据对齐动作与指令：
 
 ```text
 task-specific robot demonstrations
@@ -2331,13 +2515,15 @@ task-specific robot demonstrations
 → closed-loop robot validation
 ```
 
-后一步没有否定前一步。越远离真实 embodiment，数据越容易扩展，action semantics 越弱；越接近真实 robot，成本越高，物理证据越强。
+决定一条记录能监督什么的，是它在哪一步保有证据。视频能显示杯子被抬起，却可能分辨不出手指用了多大力；仿真可给出逐步接触力，但只在该模拟器中成立；真机命令有明确的接收者，也不能代替传感器确认是否抓稳。若缺的是末端力而不是场景种类，继续扩充同类视频未必比在目标夹爪上补一次接触测量更有用。
 
 扩大示教还须拆开任务广度、每任务样本密度和本体来源，而不把三者合成“多样性越多越好”：固定总episode后，选少数相关任务与从每个任务抽少量示教，仍可能同时改变场景、物体与技能支持，不能据此识别任务数的纯因果。[受限机器人对照](https://arxiv.org/html/2507.06219v1)还把示教速度作为混杂量，以观测预测位移并重采时间窗口；预测的条件均值不是真实速度oracle，重采也会改变接触和停顿语义，动态任务不能无条件照搬。应共同保存各轴的支持、原采样时钟、重采规则和目标本体，分别验每任务完成、部分进展和闭环时间；跨本体来源、预训规模及材料共同变化时，只报告局部结果。速度模型、预编码、重采、新policy训练及实机回归都有成本；相关支持、时钟或接触失配时，保目标本体的dense示教与保守采样，不由更多任务、较高平均分或少量幂律拟合批准通用迁移和物理安全。<!-- source-family:SF-2025-ARXIV-2507-06219 -->
 
 专家示教成本还取决于哪些已访问状态值得再标注，而不只取决于从哪里采集。可以在初始policy的无标签rollout上，按状态到现有专家数据的第K近邻距离校准一个固定半径；以后每个episode结束后，只向专家请求落在稀疏区域的动作标签，再聚合训练。它把查询预算交给数据覆盖策略，不是要求专家实时接管，也没有在实际执行前建立安全shield。<!-- source-family:SF-2025-ARXIV-2512-00453 -->
 
 [CRSAIL 的有限控制对照](https://arxiv.org/html/2512.00453v1#S4)将conformal覆盖当作固定policy、exchangeable状态下的理想参照；真实trajectory相关、policy更新和数据集增长都会改变该前提，阈值参数不是未来查询率或安全保证。固定半径允许查询逐渐减少，反复重校准又可能维持查询率；episode后批量请求还可能越过名义总预算。较少专家调用不免KNN距离、校准交互、训练和失败执行费用，Hopper等任务亦有查询成本反退。距离失真、关键接触状态未覆盖或预算不合时，保较密专家示教、显式硬预算和独立controller/接管，不由novelty或低查询率认证动作正确。
+
+### 从人的轨迹到目标本体的控制量
 
 多来源对齐还可以把连续几何与离散预测目标分成两层：先将人手与robot运动映到声明的camera/wrist坐标，再分别量化视觉特征与未来motion供序列预训，最终由连续action head和目标本体IK消费。[METIS的有限分支](https://arxiv.org/html/2511.17366v1#S3)因此不把视觉码当像素重建、motion码当任意本体可执行命令，训练future也不是部署时已有的未来观察。源数据的FK/重建、相机标定、码本和目标本体示教须共同版本化，连续head仍需适配，少量robot数据不等零robot监督。全部多源制备、离散码本/序列预训、连续适配、IK和真实任务回归均付费，局部OOD持平及不同chunk长度不能消成统一净收益；坐标、码支持或控制质量不合时，保native连续示教、显式运动接口与独立controller，不由共享tokens批准无损迁移和物理安全。
 
@@ -2361,6 +2547,8 @@ task-specific robot demonstrations
 
 轨迹应绑定原policy、重建状态、程序与工具版本、名义和实际动作、噪声seed、保留原帧索引及scorer配置；scorer的chunk horizon不必等训练horizon，不能在重采样后丢掉动作时钟。局部累加消融从原始程序轨迹训练失败到处理后成功，并不分离各组件、数据量及更新预算的全部因果，也不授统一筛选阈值。程序搜索、成功重执行、失败重置/前缀回放、base打分和再训练均付费，模拟器可恢复起点不等真实机器人能廉价复位。修复起点、动作支持或筛选代理不可靠时，保原始轨迹与目标本体可信示教、直接BC/较窄纠正和独立controller，不能由成功程序或低训练loss批准真实安全与净提效。<!-- source-family:SF-2026-ARXIV-2611-17394 -->
 
+设夹爪按开口误差调节闭合力，示教时目标开口 3 cm，杯子挡住手指后实测 4 cm。若把实测值当成下一拍的目标，控制器看到的误差从 1 cm 变成 0；仅靠这项误差产生的夹持力也随之消失。若要训练的是状态预测器，4 cm 反而才是应当预测的结果。这个简化例子不适用于另有力控回路的夹爪，关键是先读清下游接口。
+
 即使用同一只机器人手采集示教，command 与 measured state 仍是两种标签：接触时关节未到达目标，可能恰好来自维持抓力所需的 target–state 偏差，不能把后一个测量姿态直接当成下次应发送的控制目标。[DexPort的受限采集分支](https://arxiv.org/html/2610.32969v1)把部署的 hand–camera 模块装到便携把手上，以少量参数化技能协助人产生手指命令，同时保存目标与测得状态；随后 BC 预测原始腕部动作和关节 targets，不消费 skill ID。技能因此约束采集支持，不是部署策略必须重放的离散标签，也不证明有限技能已经覆盖所有高维动作。复用手和相机减少 retargeting 差异，腕部仍需 controller-to-flange 标定与时间对齐，同本体不等控制器、负载和接触自动等价。只换 action label 的小样本对照支持命令监督的重要性，但状态标签基线也有更长持物时间，完整任务、阶段成功和转速不能合成一个保真保证。采集/技能训练、标定、BC、异步 chunk 对齐及实机回归均付费，野外共训还同时增加数据和部分容量，不能把全部收益归给可携带设计。目标/测量时钟、标定或接触支持失配时，保留两类记录与明确 controller schema，回目标本体示教和已验短步控制，不由更快采集或同一硬件批准任意手型迁移与物理安全。
 <!-- source-family:SF-2026-ARXIV-2610-32969 -->
 
@@ -2378,6 +2566,8 @@ task-specific robot demonstrations
 
 多个特权教师还可按技能分工，而不是给部署policy开放额外depth：先以成功模拟轨迹预热多视角RGB学生，再在学生实际访问的模拟状态上请求对应教师动作；用各技能的成功加权行进时间相对教师的缺口，调整下一轮收集比例。[受限多技能导航对照](https://arxiv.org/html/2510.03142v1)增加的是闭环数据分配接口，不是教师动作真值、能力互补的唯一因果或真实域在线探索许可。缺口依赖成功分母与教师质量，零成功/停止规则、相机历史和action frame须明确；成功episode过滤也不保证逐动作正确或恢复覆盖。多教师、全部学生rollout/查询、VQA共训与编码、重采训练及实机回归均付费，等条数不等同状态和总预算；部分单技能指标仍有反退，定性真机与外部服务器平均7Hz不能认证安全或完整deadline，更不能把等待期间沿用旧速度当安全策略。代理、观察/时钟或净动作质量失配时，保留固定/较均衡混合、目标本体真实示教、短horizon重观测与已验controller/停机接管，不让训练缺口自行取得动作提交权。<!-- source-family:SF-2025-ARXIV-2510-03142 -->
 
+### 生成的标签需要什么旁证？
+
 derived label 必须保存 provenance。VLM 自动生成的 state-transition description 是推断，不是传感器事实；固定 clip boundary 可能切断任务；跨 embodiment action mask 可能掩盖坐标和关节差异。
 
 时间对齐还要约束切片怎样消费动作，而不只给每帧附同一时钟。可从可重放日志恢复原子动作span，将切断后会丢失准备—执行连续性的区间合成protected chains，只在链外选边界，并把动作前观察上下文不足、未覆盖gap和超长链作为显式诊断。[EgoCS的受限构造](https://arxiv.org/html/2606.18180v1#S3.SS2)在合法边界上按声明时长/代价选clip，优化的是这份分段合同，不是模型收益；持续环境效果、持续状态与玩家发出的动作也不能因同一timeline就合成标签。Caption只消费裁到本clip并重置localtime、具有可见效应的动作/运动/camera prior，输入按键不等动作已发生，视角差也不等硬件鼠标量。日志/渲染校验、检测与分段、VLM和独立标注审计均付费；原证没有训练或实机迁移对照，生成caption仍可错。边界、可见性或来源不可靠时，保更完整原片段、gap/Unknown及独立监督，不把短clip、游戏oracle或caption confidence批准为真实控制真值。<!-- source-family:SF-2026-ARXIV-2606-18180 -->
@@ -2389,6 +2579,8 @@ derived label 必须保存 provenance。VLM 自动生成的 state-transition des
 <!-- source-family:SF-2025-ARXIV-2510-11307 -->
 
 同一批自然次优示教的“质量”也不是单一筛选阈值。先区分chunk的局部进展幅度与episode中持续进展的比例，再决定质量用于loss权重、过滤训练人口还是作为policy输入；靠近物体但尚未接触的准备动作，不能只因对象状态未变就判为无用。粒度、处理方式、base VLA与后续FT/推理tag应联合比较，并匹配保留time steps和训练updates。[三VLA受控对照](https://arxiv.org/html/2610.18869v1#S5)中，episode conditioning与chunk filtering只是平均偏好，存在模型与seed反转；FT给全部示教同一高tag不提供质量排序，不能据此证明真实质量因果。真机plain BC simulation pretrain已达31.7%，质量conditioning仅32.5%且有退步任务，不能把全部sim-to-real收益归给质量机制。状态标签、筛选/重复曝光、阶段适配与真机验证均有成本，代理低估必要准备/恢复或迁移失效时保留直接BC、目标本体示教和真实闭环验证，不采用统一最佳recipe。<!-- source-family:SF-2026-ARXIV-2610-18869 -->
+
+### 回放前先问目标机器人能否跟上
 
 便携 gripper 示教要供指定机器人回放，采集时就应把“跟踪到了轨迹”与“目标本体可消费”分开：将当前 gripper pose 映射到目标机器人，检查 IK、soft joint limit、速度与通信状态，不只验 workspace 内的几何可达。Mocap 与便携 VR 跟踪可在准确性、遮挡与部署费用间选择，触觉/AR feedback 也可帮助人类在 policy 的真实接触失败处补采 recovery。Feasibility 标记仅覆盖该机器人及检查项，仍需原观察、跟踪/映射 revision 与 controller 回放证据；收下示教不等于物理安全提交。<!-- source-family:SF-2026-ARXIV-2604-07335 -->
 
@@ -2410,6 +2602,8 @@ derived label 必须保存 provenance。VLM 自动生成的 state-transition des
 
 把人类示教恢复到world frame，也不能只凭单移动相机的低reprojection error同时认证位置与深度。一个受限采集分支先以RGB-D/IMU建立metric静态scene，再人工同步双手机流，以背景注册初始化、dual-view surface tracking约束视图offset，固定camera/scene后用三角化3D joints拟合人体；单视图COLMAP校准仍可能保留camera-facing depth歧义。[必要单/双视图与去约束对照](https://arxiv.org/html/2602.23205v1)支持新增观测约束的局部价值，但mask、2Djoint及refined depth评价复用了pipeline估计器；Vicon对照仅1人5序列，100/500/1000帧chunk不是独立人物重复，去3Djoint的jitter还略好于full。派生motion应连同两流时钟、metric anchor、标定/拟合revision与原观察保留，不把mesh/SMPL拟合当真实contact或robot action。两台采集、人工laser同步、场景扫描、多模型与优化都付成本；约5米外缺depth、动态主体破坏SLAM、强光使注册失败时，丢弃不可靠标签、重新同步/扫描或回退光学mocap和目标本体真实示教，不用廉价采集签发通用物理精度。<!-- source-family:SF-2026-ARXIV-2602-23205 -->
 
+### 从视频反推动作，回放又能验证什么？
+
 生成视频需要伪 action 标签时，画面可行与标签可用又是两个 admission。一个条件分支先由 IDM 从视频推测动作，在指定 simulator 中回放，再用 real demonstration 与其 replay 的正 pair、时间错位或跨 episode 的负 pair，训练运动一致性 probe；比较生成视频与伪动作回放视频，筛掉低分样本或从 N 个候选中选最高分。这个 score 校验的是所学视觉运动匹配，不是完整动力学、接触状态、任务成功或执行安全；视频、IDM、初态、embodiment/action schema、simulator 与 probe 身份须一起保存。<!-- source-family:SF-2026-ARXIV-2602-18742 -->
 
 [video–action admission 的有限对照](https://arxiv.org/html/2602.18742v1)包含模拟和小规模真机结果，部分 articulated slice 不胜普通视频筛选；real/synthetic 数据、训练阶段及 retained population 都影响收益，固定筛前条数不等完整预算。生成、IDM、simulator replay、probe 训练和 Best-of-N 都付费，外观相近、共享模型误差或 sim-to-real 差异仍会误收。动作不可辨、classifier 失准或净成本不合算时，丢弃不可靠伪标签，保留目标本体真实示教、直接 BC 与独立闭环 controller，而不让 classifier 高分取得 action commit 权。
@@ -2419,6 +2613,8 @@ derived label 必须保存 provenance。VLM 自动生成的 state-transition des
 当源与目标机器人的关节和末端形状不同，直接搬运 joint label 不成立，但可以先保存可观测的表面几何：由源 proprioception、URDF 与 mesh 的正运动学生成世界坐标中的点和 normal，再为目标本体求解方向感知的 Chamfer 匹配与 joint-limit 惩罚，逐帧用前一解 warm-start。输出的是下一组 joint target，由闭环 controller 等待和跟踪，而非几何优化器直接拥有动作提交权。观察也必须与这组目标一致：屏蔽源机器人点云、加入目标 mesh，并让同一类增强进入训练和推理，避免 policy 在训练时看到一种本体、执行时看到另一种。<!-- source-family:SF-2026-ARXIV-2601-09163 -->
 
 点与 normal 匹配只提供局部功能几何，warm-start 也不证明动力学连续、碰撞自由或接触稳定。方向项在部分开抽屉 slice 反而退步，有限实机仍有滑脱和细小接触失败；25 条源轨迹重复成更多训练样本不等于新增独立示教。建模、优化、点云转换及 controller 等待都应计入成本，与其他数据生成方法的估算或不同预算不直接比较。坐标、接触或视觉接口失配时，丢弃不可靠派生轨迹，回到目标本体真实示教的直接 BC、显式短轨迹和已验收 controller，而不用几何相似签发跨本体成功或物理安全。
+
+### 改写轨迹时保留哪些互动关系？
 
 单体几何 retarget 适合伙伴姿态固定或互动关系不决定动作的示教；握手一类双主体任务却可能在目标机器人匹配得很好时失去原来的相对位置。一个更窄的派生数据分支同时优化机器人与人类伙伴的任务 keypoint 距离关系，并用伙伴轨迹 fidelity 惩罚限制对人类示教的改写，再与运动相似、平滑和姿态约束共同求解。输出仍是经过标记的派生轨迹，不是新采集的人类动作事实；伙伴适配、坐标、时间与目标本体版本应保留，避免只保存机器人 joint label 而丢失其依赖的互动对象。<!-- source-family:SF-2026-ARXIV-2601-09518 -->
 
@@ -2432,7 +2628,11 @@ derived label 必须保存 provenance。VLM 自动生成的 state-transition des
 
 <!-- source-family:SF-2025-ARXIV-2510-18085 -->
 
+### 外观可以变，哪些视图必须一起变？
+
 另一种扩展观察分布的办法，是保留机器人示教的 action 序列，仅改写背景与物体外观：由动作、gripper 与分割结果保护 robot 和交互对象，把多视角片段拼接后做 video inpainting，再用视觉 exemplars 指定外观。此时复用旧 action label 的前提不是“画面看起来相似”，而是保护 mask、scene、view、时间和 action 对齐身份仍成立；这些身份与生成版本应随派生数据保存，这是工程验收要求而非生成器已证明的保证。视觉 feature matching 不能验证几何或接触状态，有限评价也明确未获得一致的 multiview 生成；单视角模拟收益不能单独证明多视角收益，不同 policy 的 ID 表现和真实轨迹预算也有反侧。分割、生成与人工/模型筛选均计入数据成本；修改破坏交互证据、视角关系或动作标签时，应丢弃该派生样本，保留真实示教的直接 BC，并在机器人闭环与原 controller 权限下验收，不能用 appearance augmentation 替代物理安全证据。<!-- source-family:SF-2026-ARXIV-2601-05241 -->
+
+例如把两台相机的定位结果都换到桌面坐标。两次观测本来分别是 `(4,4)` 和 `(5.5,5.5)`，互换第二台的两帧便得到 `(4,5.5)` 和 `(5.5,4)`。每台相机各自的直方图分毫不变，融合后却没有一次就杯子的位置达成一致。检查单路样本的质量发现不了这种错配。
 
 保住动作标签，不意味着所有外观因素都必须跨相机锁成同一份，也不意味着各视图可任意独立生成。应把每个相机自身的观察质量，与同一时刻多相机之间的配对关系分开验：[受限state-replay对照](https://arxiv.org/html/2611.17751v1#S3)固定物理轨迹、action标签和逐相机扰动边缘，只改变跨视图的联合配对；所测late-fusion policy对几类外观配对变化的平均代价较小，却仍对匹配边缘下的几何反配对敏感。这支持按任务因素安排一致性约束，而非先付费把所有背景颜色绑死，或由外观近零均值批准目标位置、形状与身份错位。配对变化同时改变冲突与组合多样性，七项选定模拟任务的平均区间不是每任务、新VLA或真机等价保证；mask/feature比率也不证明policy在作真实几何对应。渲染、独立policy训练、全部组合与统计筛选和真实闭环回归均计费，原图、label、view/时间、扰动因素及其joint/marginal版本应共同保留。因素与动作依赖不清、特定任务或控制支持不足时，保更严格一致性、原真实示教与可信controller，不由更自由的外观增广签动作安全或实测净成本下降。<!-- source-family:SF-2026-ARXIV-2611-17751 -->
 
@@ -2502,12 +2702,12 @@ Behavior Cloning 是最小且可审计的控制目标；当任务窄、演示充
 保留预训练先验还可在参数更新侧软分配，而不只永久冻结一层或另跑Teacher：一条[受限VLA适配分支](https://arxiv.org/html/2511.19878v1#S4)按视觉、连接与语言模块设置不同的初始化邻近强度，在满足梯度–漂移触发条件时修正候选更新，让新动作头不承担不存在的旧权重约束。模块次序与强度是设计先验，不是测得的唯一知识所有权；参数距离小也不保证表示或动作功能保持。触发时点、投影系数域、更新日程与optimizer状态必须共同绑定，原主文/伪码未闭处不照搬为已验完整配方；强度过大亦不能默认是凸拉回。有限仿真与十次一任务的真机对照仍有任务反退，新增参考权重、投影/调参、全部训练与原语义/控制回归均计费。先验、模块支持或闭环质量不合时，保直接BC、较保守冻结/回放与可信Teacher，并由真实观察和controller验收，不由更小漂移或平均OOD提升批准无遗忘和物理安全。<!-- source-family:SF-2025-ARXIV-2511-19878 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2607-13429:start -->
-VLA fine-tuning 可以把 action learning、冻结 teacher 的 representation anchoring，以及同一 observation 下的language-action alignment 分开优化，从而避免在保留语义先验和学习控制之间二选一。多目标权重失衡仍会抑制动作适应或保留无关语义，因此必须用 matched control 与 closed-loop outcome 验收。
+同一帧里，夹爪该向右靠近杯子。动作头可以给出正确位移，主干却仍把这段运动说成向左。纯行为克隆只处罚动作误差；反过来，只让主干接近预训练时的表示，也没有教它说出这一帧对应的运动方向。保住先验和学会按当前观察描述动作，需要两种不同的监督。
 <!-- semantic-body-binding:SF-2026-ARXIV-2607-13429:end -->
 
-一种条件分支是在 action loss 之外保留两个不同职责的信号：用冻结 Teacher 的表示作为 anchor，限制语义空间漂移；再在同一 observation 上对齐 language representation 与 action representation。Teacher 只提供表示参照，不获得运行时控制权；真正的 action proposal 仍由 Student policy 产生并接受下游 controller 与 safety envelope 约束。
+[一条联合训练分支](https://arxiv.org/html/2607.13429v1#S3)保留连续动作损失；同一份图文另过冻结教师，逐层比较师生的图文位置隐藏状态，惩罚平方偏差。方向标签则来自示教而非教师：对动作块的平移分量求平均，过滤近静止样本，取绝对值最大的轴及其正负，得到六个方向之一。学生用最后一个指令 token 的末层状态，经可训练投影和冻结的语言输出头，用交叉熵学习这个词。对齐发生在同一观测上的两个预测任务之间，不要求动作向量与语言向量相等。部署时提案仍由学生产生，教师没有控制权。
 
-代价是额外 Teacher forward、显存与训练时延，anchor 也可能保留与当前 embodiment 无关的先验。把连续 action 压缩成方向标签会进一步引入表示误差。因此，数据充足的窄域任务仍可采用纯 BC；多源联合训练适合吞吐允许且语义保持比精确同观测对齐更重要的场景。
+若前半段向右、后半段等量退回，均值为零，这项方向监督就会略过它。即使方向答对，幅度和夹持也可能错。原文分开去掉两项损失，还以打乱等方式改动方向监督；在所测 LIBERO 扰动下，额外分类损失本身不足以恢复完整收益。仍须在相同数据与训练预算下分别看语义保持和闭环控制。教师前向占时间与显存，锚定过强可能压住本体适配。窄域示教足够时保留直接 BC；若只需维持通用语义且吞吐允许，也可用多源共训而不逐帧造方向标签。
 
 语言先验还可以进入动作embedding的初始化，而不只作训练teacher参照：以已有action词义构造动作读口，再用variable-horizon tokens表达不同持续长度，通过分阶段共训练与reasoning/action奖励连接语言理由和动作。[Lumo的受限分支](https://arxiv.org/html/2512.08580v1#S3)中的AWE/slerp是条件接口选择，不让语言语义自动等于合法动作；valid delta、自报完成和理由流畅也不代独立postcondition。先验模型、动作词表/尺度、horizon、三阶段数据与奖励权限须共同保存。
 
@@ -2527,6 +2727,8 @@ VLA fine-tuning 可以把 action learning、冻结 teacher 的 representation an
 
 不依靠冻结Teacher或额外语言回放时，另一分支把动作需要的空间与动力学压力交给并行视觉expert：继承视觉生成先验，并以轨迹未来帧作辅助目标，再与semantic/action experts共同attention。[受限UAM对照](https://arxiv.org/html/2605.15735v1)中，仅生成初始化并未支配VLM初始化，需要把先验与辅助目标合看；共同attention和观察到的分工也不构成独立梯度隔离。结构搜索后只将action表现最好的变体带入完整语义评价，部分语义指标仍下降，不由平均保持率签发所有能力无损。部署可消费单步中间表示而不重建整张未来图，但额外expert、预训练先验、未来帧监督及训练推理都付费，受测大模型延迟仍高于其较小基线。它提供动作适配的一条表征分工选择，不取代可信teacher、冻结分支、replay或窄域BC；先验、embodiment或实时预算失配时保留这些较简单分支，物理执行仍由fresh observation、controller与safety envelope验收。<!-- source-family:SF-2026-ARXIV-2605-15735 -->
 
+#### 相同指令下，表示能区分进度吗？
+
 同一语言goal可以对应一条示教中许多不同进度，静态配对相似并不要求区分它们。一条辅助训练分支在同goal的state-action样本内，以剩余示教步数的折扣归一成soft target，让language到state-action的对比方向学习组内时间结构；反向配对仍负责区分task。为避免直接抄取goal，另设只读视觉、proprioception与自身action副本的表示block，goal block只读指令，再与BC共同塑造backbone。[PRTS的受限对照](https://arxiv.org/html/2604.27472v1#S6.SS3)支持这项辅助目标的局部收益，不把示教剩余步数、embedding相似度或discounted occupancy当作真实最终成功概率；换policy、goal语义或后续action-head适配后都须重新验证。重复token、跨设备negative、kernel、示教与两阶段训练均计费，同forward不等零成本。目标歧义、进度proxy失准或闭环退化时，回退直接BC、明确subtask监督与fresh observation验证，执行和安全权限仍由controller持有。<!-- source-family:SF-2026-ARXIV-2604-27472 -->
 
 任务表示还可以先靠几何重建取得初始化，再让实际交互重排哪些观察应当接近。部分点云到完整隐式表面的预训练能利用模拟中的完整形状监督，却不保证压缩latent保留当前操作需要的变化；另一受限分支继续用RL更新encoder与policy，并先按起终表示筛出相似episode，再以时间规整对齐选择对比正例，让不同进度速度的经历共同塑形。policy消费的是本体状态与encoder latent，不必每步重建整个表面。[INR-DOM的有限对照](https://arxiv.org/html/2505.00500v1)支持这份初始化—配对—动作消费分工，不证明起终相似就是同一动力学、DTW是真实因果对齐或补全恢复了全部遮挡几何；原相似度/优化符号口径未齐，也不宜拼精确recipe。重建holdout与任务测试须分别报人口，实物另加腕部RGB、成功演示、reward分类器及在线适配，不是无真实训练迁移。模拟形状监督、SDF预训练、轨迹搜索/对比、RL与实机采集控制都付费；分割、任务或配对支持失配时，保留普通表示、显式动作/几何监督与可信controller/重观测，不由局部补全误差或t-SNE给动作签发安全。<!-- source-family:SF-2025-ARXIV-2505-00500 -->
@@ -2537,6 +2739,8 @@ VLA fine-tuning 可以把 action learning、冻结 teacher 的 representation an
 
 高层语义也可以先成为闭集 commitment，再进入连续动作场，而不是只在训练后比较两层类别：自回归输出 intent，经解析映成 action bias，并保留有版本的 previous-intent 表与 FIFO memory，使后续 clip 消费历史承诺。[ActionEmergence 的有限分支](https://arxiv.org/html/2605.12622v1)支持这份条件接口，不使模型文字等于真实意图，解析失败的默认类别也不取得安全权限。离线标注使用未来 video/kinematics，与部署可见历史不同，不能把特权 target 当线上信息；共享权重和 causal 顺序亦不证明语言对动作的忠实因果控制。少量 intent 改写与短场景结果不覆盖全部驾驶行为，局部 RFS/TR 与 CFG 蒸馏仍有反退；两次变一次的 action forward 只减少局部 head/条件计算，不是视觉、AR、memory 与整条采样费用减半。标注/teacher、训练、历史维护和真实闭环全计费，commitment、时序、意图支持或 controller 期限失配时，保留原示教与条件动作路径、重观测或接管，不由 intent 格式、内部一致或位移指标批准真实道路安全。<!-- source-family:SF-2026-ARXIV-2605-12622 -->
 
+
+#### 在一次前向中干预表示，改变的是哪一层？
 
 推理期干预的位置还可以沿 depth 而非 control time：用过去 proprioception 的变化提出混合系数，在最后三分之一层对 residual update 作 EMA，再继续该次动作前向。[STAR 的受限分支](https://arxiv.org/html/2610.41009v1)不是跨控制步的 action smoothing；不改 attention mask 也不保证后续 attention 数值不变，mass 接近更不证明动作不受影响。EMA 初值与 residual 定义未闭不补成唯一 recipe，既有 finetuning、有限 hook 成本和任务反退仍保留；全部旧训练、hooks、生成与闭环回归计费。干预、语言 grounding 或真实执行退步时，保原 hidden/未经干预 policy、短 chunk 与可信 controller，不由更稳定表示批准环境因果、全局稳健或安全。<!-- source-family:SF-2026-ARXIV-2610-41009 -->
 
@@ -2565,12 +2769,12 @@ VLA fine-tuning 可以把 action learning、冻结 teacher 的 representation an
 有限任务中的新技能/保持取舍仍依赖generalist先验和选参权限，在OOD上挑系数不等独立泛化验证。专训、系数搜索和完整原新任务闭环回归都付费，不把一次合并forward当整个流程免费。旧任务反退、参数支持或本体schema失配时，保独立原策略、明确任务选择与完整回放/再训练，由实际观察和controller决定执行，不由较高均值批准逐技能无遗忘和安全合并。<!-- source-family:SF-2025-ARXIV-2512-08333 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2607-14852:start -->
-当一次性任务适配无法同时兼顾快速跟随与长期稳定时，可把在线更新拆成快、慢两个时间尺度，并用有界随机回放约束遗忘；代价是新增适配状态、回放预算与失稳检测责任，旧的静态策略在任务分布稳定时仍更简单可靠。
+要先学会抓新杯，又保住旧杯的握法，保留整条旧图像轨迹能在新模型上重算一切，但存储和重复编码都昂贵。直接缓存去噪后段却会固化旧模型的计算。如果观察编码器始终冻结，就可以把保留边界放在它的输出处：缓存旧技能的前缀和状态、动作监督，让变化的部分重新计算。
 <!-- semantic-body-binding:SF-2026-ARXIV-2607-14852:end -->
 
-一个受限分支把 adaptation state 拆成 fast 与 slow 两个 timescale：fast adapter 接收当前 task，slow adapter 保存较稳定的跨 task knowledge；replay cache 只保留带 provenance 的有界样本，并在旧 prefix 上 stop-gradient、对新 suffix 重新生成训练 signal。此时 adapter pair、task order、replay frontier、cache admission、base-policy revision 与 reset boundary 共同构成 policy identity，不能只保存一份 LoRA weights 就声称可恢复。
+[这条双时间尺度分支](https://arxiv.org/html/2607.14852v1#S4)按任务限额随机存样。回放时梯度停在旧前缀，每次重抽去噪时刻和噪声，用当前模型重算后缀，生成新的训练问题而非新的示教。快 LoRA 从当前任务更新，慢 LoRA 以更小步长接受回放和蒸馏。合成权重时，每层门控先读冻结前缀，再在两份增量之间分配权重；若先读取合成后的特征再选权重，便产生循环依赖。
 
-该设计用较少 replay compute 换来 gate/router error、有限 cache bias 与更复杂 checkpoint；它也没有消除 catastrophic forgetting，只改变其预算。作者在十个顺序 LIBERO task、固定 backbone 与有限 cache 上的结果是 experimental continual-learning evidence，不证明跨 robot、长期真实部署或安全 retention。
+若前缀编码器改变，又没有原图，重算后缀也救不回错位的旧表示。恢复训练须一起找回基座、两份适配器、门控、任务次序、缓存来源和取舍规则、重置边界。缓存可能漏掉罕见滑落，门控也可能用错技能。作者顺序训练十项 LIBERO 任务，报告从原数据回放到双适配器潜表示回放，每任务缓存从 167.62 降到 95.70 MiB，但可训练参数也从 49.99M 变到 99.97M；不能据此把成功率差额全归给回放位置，也不证明实机无遗忘。分布稳定时沿用静态策略，尤其不必为了省缓存引入未经检查的在线更新。
 
 不保多份可路由adapter时，还可把旧技能记忆留在训练侧：冻结醒时critic及其normalizer、保存旧状态，让当前单policy在离线阶段接受这些critic对当前动作的梯度；imitation分支则保存旧actor与观察，在相同观察上蒸馏。两者都不要求sleep继续环境交互，却不是无历史状态或免费保持；当前actor的sharednormalizer与旧critic消费的snapshot必须分开。[受限离线sleep构造](https://arxiv.org/html/2606.17493v1#S3)用各记忆梯度的有限归一/配权更新共享policy，不保证每步所有目标同时下降，参数距离anchor也不是行为可靠性证书。Frozen critic可对新动作外推，旧支持上的Bellman检查不能代真实rollout；成对边际成功率的最小值平均也不是两技能联合或顺序执行成功。旧技能记忆、normalizer、全部wake/sleep梯度与配权搜索、anchor及逐技能闭环回归均付费；某些消融或简单基线的保持/配对指标仍更好，不能把全部收益独占归于配权。支持、归一化或保持质量失配时，保留完整replay/joint训练、独立策略与可信controller，不由离线更新批准可组合性或物理安全。<!-- source-family:SF-2026-ARXIV-2606-17493 -->
 
@@ -2588,16 +2792,22 @@ VLA fine-tuning 可以把 action learning、冻结 teacher 的 representation an
 
 ### Growing Policy Pool 需要分离 Commissioning 与 Onboarding
 
-策略池固定且工作条件稳定时，为一次任务选择全局最优 expert 是可解释且低成本的。策略池持续增长后，选择问题分裂为两个控制动作：为新条件 commissioning 现有 expert，以及判断新 candidate 是否补足 incumbent 的真实 failure gap。VLA owner 因此要持有 condition split、outcome-disjoint probe、candidate version、probe budget 与 onboarding decision，只在新策略覆盖现有池无法处理的失败区间时提交上线。论文在 cost-matched probe budget 和五个 expert 上报告 held-out 60.53%、相对基线提升 1.64 个百分点；这不证明更大策略池、分布漂移或物理安全约束下仍成立。probe 泄漏、样本不足和错误 onboarding 会污染路由；置信度或 coverage 不足时保留 incumbent/default controller，并让人工或保守策略接管。
+工作条件固定时，部署一份既有的强策略最省试运行。若换了相机位置，不同策略的强弱可能对调。为这次条件试用已有策略，再决定让谁执行，叫 commissioning。假设每种策略有四次试验，前三次用于选择，第四次计分。若把第四次成功也计入排名，获选者就带着答案参赛了。[RouterVLA v1](https://arxiv.org/html/2606.27355v1)在 LIBERO-Plus 的 398 种条件、28 个冻结策略中，对每个可用策略做这种三试一评，轮换计分编号。只按探测成功表现选择，就从全局固定策略的 46.86% 到 61.49%，但每种条件平均需要 65.5 次探测；计分隔离也不等于按时间模拟上线。
+
+总共只有六次怎么分？[v2](https://arxiv.org/html/2606.27355v2)用语义匹配和既有可靠性形成先验，试过后以成败更新，优先再试那些不确定、又接近领先者的策略。留出 200 种扰动条件，作者正文报告对同样六次探测的语义 Top-3 为 60.53% 对 58.89%，配对差 +1.64 个百分点；预算减到三次时，反而是语义短名单领先 0.56 个百分点。这些是同一候选可用范围内的模拟记录回放，探测本身并非免费的实机动作。
+
+新策略入池（onboarding）是另一项决定。假设甲擅长的场景旧池全能做，乙总分较低却能补一个盲点；按互补性先筛，甲就不能只凭高均分入池。v2 先用 118 种条件筛出能补原 12 个策略漏项的候选，再按另 80 种校准条件的平均成功率选出五个，冻结后才交留出集计分。这批候选中，不作互补性筛选也会选到同样五个，不能声称这道筛选本身提高了成功率。保留候选版本、条件划分、可见试验及预算；一旦探测泄漏、覆盖不足或环境漂移，保留原策略、保守控制器或人工接管。入池不授予真实执行权限。
 
 策略池固定后，适配也可以先改变basis heads的组合系数，而不为新示教重训整条VLA或只选一个完整expert：让共享表示的多个动作head形成有限候选空间，再以示教误差的线性规划估计本次组合，部署固定这些系数。[MoS-VLA的受限分支](https://arxiv.org/html/2510.16617v1#S4)由此把参数训练与任务组合校准分开；没有gradient update不等没有新数据或计算。有限head张成的策略空间有支持上限，任意policy集合不自动成为封闭Banach空间，线性组合的动作也不自动合法、可执行或安全。应绑定base/head、示教人口、求解目标和系数版本，分别验组合误差与真实闭环；buffer/广播、全部heads、LP、示教与控制都计费，baseline是否同样使用新demo也影响归因。任务超出basis支持、组合失真或时限不合时，保留原policy、独立适配/重训和可信低层controller，不由少量有限试验或“gradient-free”批准零成本跨任务能力。
 <!-- source-family:SF-2025-ARXIV-2510-16617 -->
 
 ### Reset-free 学习必须把可逆性当作环境合同
 
-连续运行的具身系统若每次失败都能完全 reset，训练边界清楚且易比较；真实部署常只有部分恢复动作，失败可能把环境带入不可逆区域。此时评价应把初态恢复、可逆转移和 absorbing failure 分开，并用 reset oracle 或等价因果隔离检查“学不会”究竟来自 policy，还是环境已失去可恢复性。只有仍可到达安全状态的 trajectory 才能继续在线探索。
+C7 滑出夹爪后，落在可达的桌面上和落到机械臂够不到的地方，都可能给出一次抓取失败。前一种还能试着重新定位，后一种若没有其他工具或外部复位，此后再换多少抓取策略也拿不到同一只杯子。每回合重置环境能公平比较从初态出发的策略，却隐藏了持续运行时的这种差别。要分别记录任务失败、是否仍有获准的恢复路径、是否已回到规定初态分布。
 
-恢复动作、oracle 和隔离试验会增加环境建模与操作成本，也不能证明开放世界的全部回路可逆。现有 multi-engine benchmark 只支持其定义的 reversibility axis；恢复不可达、oracle 不可信或物理后果不可撤销时，应停止在线学习、人工复位或回退冻结 policy。<!-- source-family:SF-2026-ARXIV-2609-17745 -->
+[仿真中的复位判据](https://arxiv.org/html/2609.17745v1#S3)先保存位置、速度和接触等完整状态，从该快照另试特定领域的恢复程序，例如检查掉落物还在不在工作空间内，再恢复快照，不让诊断本身改变待评轨迹。还可与取消陷阱的对应环境比较，区分策略没学会和环境把后续学习机会切断。有限搜索没找到路径不等于证明所有办法都不可逆；多引擎试验只覆盖定义过的恢复条件，真机也没有免费的快照。恢复权限、环境模型或安全边界不明确时，停止在线探索，请人复位，重验状态后再用已验证的冻结策略。<!-- source-family:SF-2026-ARXIV-2609-17745 -->
+
+可逆性检查之外，训练还要决定何时付出一次环境复位。与每回合或固定步数复位相比，可用最近状态多样性不足作为环境可能卡住的代理，在预先限定的训练环境中请求复位；低多样性也可能是有效动作的重复，不能证明物理不可逆。[Sawyer-Peg 仿真对照](https://arxiv.org/html/2303.17600v1#S5.F7)中，频繁复位的基线按环境步较快，但改用已发生的复位次数作横轴后，几条曲线接近。应分别记训练交互步、环境复位次数及其实际代价、终点成功，并在独立留出场景评价冻结策略。这不是实机复位自治或执行安全证据；代理不准、恢复支持或操作费用不明确时，保留固定间隔、外部复位或停止试验，不把训练触发器授予部署控制权。<!-- source-family:SF-2023-ARXIV-2303-17600 -->
 
 可自动复位还不等于已经允许自动改写整个实验。另一条[受限实机搜索分支](https://arxiv.org/html/2606.19980v1#S3)先由人开发并冻结safety、reward与reset的Gym接口，再让agent只修改policy/训练代码，以相同量尺记录物理试验，多个station异步交换假设。这里冻结的是实验合同，不是任务真值或操作系统隔离证明：所谓held-out视频已用于开发反馈，reward仍是视觉/本体proxy；reset里的抓取校验、路径规划与重试也没有覆盖所有失败或给出耗时上界，换rollout目录更不等物理场景恢复。试验必须把单次成功、允许见失败后重试及搜索至连续达标分开；1→4→8站更快到达目标同时利用率下降、token费用超线性，不能以达标wallclock代替净资源或独立可靠率。人核/标注、接口开发与漂移回归、全部复位/失败物理试验、policy训练和station硬件均计费；API与现场支持失配、reset失败或安全条件不明时，停止搜索并回冻结policy、可信controller与人工复位，不由接口不可改或一次连续成功批准开放实机自改进。
 <!-- source-family:SF-2026-ARXIV-2606-19980 -->
@@ -2640,6 +2850,8 @@ deployment owner 持有生效 revision，teleoperation/intervention service 持�
 
 干预数据进入 post-training 时还须声明被保留的是哪段纠正：只采最后一次接管到任务成功的后缀，可减少不连续或错误动作进入 imitation，却同时丢掉此前失败与多次修复的状态。再把干预样本的目标比例提高，改变的是监督人口与梯度权重，不证明对原部署分布无偏或旧能力必然保留。[有限真机对照](https://arxiv.org/html/2603.09121v1#S3.SS2)只支持特定 arm–hand、两项任务和采集流程；相同轨迹条数也不等于相同状态、时长或人工成本。接管 anchor、policy、arm/hand 时间对齐、过滤规则与采样比例应共同进入训练身份；后缀覆盖不足或纠正不可信时，保留更完整轨迹、离线审阅与人工接管，更新后的 policy 仍须经过低层 controller 和 safety envelope 验收。<!-- source-family:SF-2026-ARXIV-2603-09121 -->
 
+#### 由谁决定探索幅度，价值在哪一步结算？
+
 离线 policy 与固定探索噪声在阶段稳定时易复算；接近物体的精细操作与尚未接触的寻找阶段，对探索幅度可能要求相反。一个受限分支先用 robot mask 外的视觉 motion 提议交互标签，再由 critic 预测交互概率，将 flow 初始噪声方差随该概率降低；优势加权的 flow 回归仍在冻结轨迹与人工纠正数据上更新 policy。改变的是候选动作的探索分布，不是接触真值或执行授权，交互 proxy、mask/critic 版本、噪声范围与数据来源都要进入训练身份。<!-- source-family:SF-2026-ARXIV-2602-20715 -->
 
 代理错把背景运动当接触，会过早压小探索；漏掉静态受力也可能在精细操作时放大抖动。[IG-RFT 的有限 pi0.5 真机两任务消融](https://arxiv.org/html/2602.20715v1)支持阶段条件化相对固定噪声的选择，不能把四任务成功均值、两任务间 min–max 或人工干预数当安全或统计保证；60 条专家 demo 加40次人工纠正 rollout，与100条专家 demo 是不同采集人口。视觉标签、subtask 标注、critic 训练与真实 rollout 均付费，整个 pipeline 不因同更新次数而等预算。交互标签不可靠、奖励不可信或物理风险不能隔离时，保留固定噪声/BC、离线更新与人工接管，controller 和独立安全层继续持有最终动作权。
@@ -2652,7 +2864,9 @@ deployment owner 持有生效 revision，teleoperation/intervention service 持�
 
 如果要更新 flow 的整条 velocity，而不只选择初始 noise，还可以为中间状态另学一份 value：固定环境 state 与当前确定性 flow，内层没有 running reward、discount 为1时，中间 value 可定义为沿该 flow 到终点后的 outer action-Q。训练从数据动作与噪声的直线路径取中间点，仍须向前求终点来构造 target，再以该 value 的局部梯度修正 flow-matching target，通过 stop-gradient 回归 velocity；免穿过 solver 反传，不等于免掉 solver。[Q-Flow 的有限离线/在线对照](https://arxiv.org/html/2605.13435v1#S4)支持这个更新接口，学得的内外 value 仍有估计与支持误差，policy 改变还使目标不断移动；target critic 只缓和波动，不提供稳定或单调改进证明。额外 value 网络、终点求值、flow steps 与全部训练均付费，复杂 action-chunk 任务仍有反退，模拟回报不授 VLA 迁移或物理安全。数据支持、价值梯度或总预算失配时，保留仅训初始 noise、原多步 policy、直接 BC 与独立 controller，而不让中间 value 替动作执行验收。<!-- source-family:SF-2026-ARXIV-2605-13435 -->
 
-离线action也可沿当前flow逆向构造中间状态，再把flow内步与真正环境step分成两只时钟：内步不产生环境reward且discount为1，每批随policy重算虚拟轨迹，让中间value直接消费环境末端的TDtarget，并配行为正则与局部value梯度更新velocity，而不反传整条solver。[受限RQL分支](https://arxiv.org/html/2606.17551v1#S4)的连续ODE可逆，不使有限步reverse Euler成为forward Euler的精确逆；一步v(x)=cx往返为(1−c²)x，不能无条件称虚拟数据严格on-policy、零偏差或零方差。原Gaussian到逆得起点的失配、critic/expectile与环境随机性仍须各验，正则也不自动消除支持误差。逆流重算、全部BC/value训练、参数搜索、完整flow/chunk执行与真实任务回归均付费；较长horizon仍可反退，有限模拟不授VLA/真机收益。数值、支持或价值失准时，保原flow、多步求值、直接BC与独立controller，不以免BPTT名称批准免费或精确policy改进。<!-- source-family:SF-2026-ARXIV-2606-17551 -->
+离线action也可沿当前flow逆向构造中间状态，再把flow内步与真正环境step分成两只时钟：内步不产生环境reward且discount为1，每批随policy重算虚拟轨迹，让中间value直接消费环境末端的TDtarget，并配行为正则与局部value梯度更新velocity，而不反传整条solver。[受限RQL分支](https://arxiv.org/html/2606.17551v1#S4)的连续ODE可逆，不使有限步reverse Euler成为forward Euler的精确逆；以 v(x)=cx 为例，步长 h 的反向一步把 x 乘以 (1−hc)，再正向一步乘以 (1+hc)，往返为 (1−h²c²)x；取 h=1 才是 (1−c²)x，不能无条件称虚拟数据严格on-policy、零偏差或零方差。原Gaussian到逆得起点的失配、critic/expectile与环境随机性仍须各验，正则也不自动消除支持误差。逆流重算、全部BC/value训练、参数搜索、完整flow/chunk执行与真实任务回归均付费；较长horizon仍可反退，有限模拟不授VLA/真机收益。数值、支持或价值失准时，保原flow、多步求值、直接BC与独立controller，不以免BPTT名称批准免费或精确policy改进。<!-- source-family:SF-2026-ARXIV-2606-17551 -->
+
+#### 补人类数据还是补目标本体的示范？
 
 人类数据的角色还须按训练阶段区分：广泛ego数据可提供动作/语义先验，目标任务的人类示范可补机器人数据未覆盖的指令和对象，目标本体示范则继续约束实际控制。先把头、腕和手指轨迹经标定/重定向接到人手式动作空间，再以相同flow目标分阶段混合训练，不使这些来源互相等价。[In-N-On首版的受限分支](https://arxiv.org/html/2511.15704v1#S3)还把视觉与pose特征交给human-v-robot判别器：判别器最小化分类loss，上游encoder经梯度反转承受相反压力，同时保留动作回归；改变的是哪些域线索留在sharedfeature，而非从RGB直接取得机器人关节真值。配比、来源/阶段、动作frame和梯度consumer须共同声明，探针变得不可分也不认证所有域信息消失或动作语义保真。
 
@@ -2678,6 +2892,8 @@ deployment owner 持有生效 revision，teleoperation/intervention service 持�
 - actuator dynamics 与 calibration；
 - control stack 和 safety limits；
 - task distribution 与人类干预。
+
+若模型在真机上抓不住 C7，先固定初态与命令，比较模拟与实测开口、接触时刻和杯子位移。回放同一命令已经滑落，就优先查摩擦、执行器和时钟；回放相符、改成视觉闭环才失败，再固定轨迹换渲染、标定或图像延迟，看哪一步先改变命令。前者没有测策略遇到偏差后会不会纠正，后者也要防止初态差异冒充视觉误差。
 
 domain randomization 改善部分 robustness，却不能覆盖未建模物理；real-world fine-tuning 提高适配，又可能降低原有 breadth。可行路线通常组合 simulation breadth、real calibration、online observation correction 和 conservative safety envelope。
 
@@ -2717,6 +2933,8 @@ domain randomization 改善部分 robustness，却不能覆盖未建模物理；
 
 ## Latency 与 control frequency
 
+先用 C7 的四个槽位算一次。假设从取图到可下发串行经过预处理与传输 8 ms、视觉和指令编码 12 ms、动作头 10 ms、后处理与检查 5 ms。合计 35 ms，平均每个候选动作仅 8.75 ms，却已错过 0 和 20 ms。若动作头减半，准备好下发的时刻改为 30 ms，仍只有两个未过期槽；即使把它完全省去也要 25 ms，救不回 20 ms 的对准。这些是教学假设。动作头加速确实多留了检查余量，但要挽回第二个槽，还得改善其他阶段或更改调度。
+
 先决定要缩短哪一段时间，再比较模型大小或少做几轮求解。一次host观察到host动作chunk的调用，至少应拆开预处理、传输、视觉编码、prefill、动作生成、后处理与dispatch残余；action head的串行迭代数与单步成本共同决定它的费用。相同模型/观察下逐级替换后端和精度，可以定位剩余瓶颈，却必须保chunk长度、图捕获范围与实际数值格式：编译可能同时改矩阵精度，较低位宽也可能只覆盖部分模块。调用时长除以动作数只检查摊销执行预算，不保证每个新观察都获得及时反馈，长chunk不能因此变成更快闭环。
 
 缩短动作去噪还可以分别选择网络深度和求解步数：先让可学习的层gate与剩余权重共同适配，按恢复后的动作质量选保留层，再用teacher/EMA目标训练较少步的student，而不只按删层当刻误差定结构。[LightDP的受限对照](https://arxiv.org/html/2508.00697v1#S4)支持这两轴在当前policy上联合取舍，但深度更少已损长链任务，原teacher与额外恢复/蒸馏训练仍付费。端侧denoiser的倍率不能跨过仍在的视觉/语言编码、感知与动作dispatch；应同时保存层组、步数、转换后真实后端与完整闭环质量。恢复不足或控制deadline失配时，保较深/多步原policy、短chunk重观测与独立controller，不由少参数或局部毫秒数批准原能力等价和物理安全。
@@ -2726,6 +2944,8 @@ domain randomization 改善部分 robustness，却不能覆盖未建模物理；
 量化比较还须冻结“哪组层被改变”，而不只固定checkpoint与名义bit。一次[受限VLA审计](https://arxiv.org/html/2611.05093v1)中，压缩的backbone不是主要action迭代瓶颈；即便把该scope的时间降到零，整条host-to-action也只会小幅缩短，这不是所有模型量化的上限。标为W4的artifact还可能被library重编码、另量化activation；fakequant保留浮点副本与算术，更不能替真实低bit kernel证明显存和速度。应把layer scope、实际文件/scale格式、engine/kernel与真实执行分开固定，再报告文件大小、峰值驻留、GPU时间和完整调用费用。
 
 闭环质量同样不能由标准任务上“差异不显著”签等价：配对扰动环境可暴露原平均数中未检出的损失，有限样本本身又只能排除一定幅度的差异；离线action误差不必单调预测成功。跨GPU软件、host与unified-memory口径改变时，即使weights与seed逐字相同，也不是只改变量化的一项控制。局部校准法未显著优于RTN不证明它永远无用，更不能把不同论文协议的近似分数称为同engine复现。全部校准、真实kernel、capture/warmup与配对闭环回归均付费；scope、执行或质量证据不足时保原后端、较高精度及独立controller，不由更小文件或n.s.结果授净加速、鲁棒等价和安全。<!-- source-family:SF-2026-ARXIV-2611-05093 -->
+
+### 预测执行时刻的条件，还是减少动作求解？
 
 场景在观察到执行之间已经移动时，只缩短推理仍可能追着旧位置行动；另一条补时分支先在冻结VLA的feature空间预测未来条件，再交给原动作decoder。用短观察序列估计patch运动，以语言相关性和运动选择要预测的位置，未选部分保当前feature；选中部分由条件flow展开，经单独的动作敏感alignment后拼回输入grid。[AHEAD的受限分支](https://arxiv.org/html/2606.02486v1#S4)再以多个预测样本的方差限制展开视野。它改变的是动作消费者所见的时点，不是获得未来新观测；冻结主干也不免预测器、对齐层和本体适配训练。
 
@@ -2744,6 +2964,8 @@ domain randomization 改善部分 robustness，却不能覆盖未建模物理；
 
 固定切分点、统一精度和静态设备频率，在网络稳定且模型中间表示大小固定时最容易部署；具身闭环同时受到端侧算力、上行带宽、服务端排队、能耗和输出失真的约束，分别优化这些变量可能得到局部最优却错过 control deadline。运行时应把 stage placement、传输表示、量化位宽和可用频率组织成一次受约束的 plan：artifact builder 声明可执行的 split/precision 与 kernel 集合，telemetry 提供当下链路和设备状态，planner 提出满足 distortion、latency 与 energy budget 的组合，controller 仍拥有动作提交权。
 
+例如端侧权重减半，若发往服务器的特征张量形状、格式和编码方式都没变，上传字节就不变。固定切分时，[一个协同推理模型](https://arxiv.org/html/2602.13052v1)在延迟、能耗及频率上限下选择端侧权重位宽和两端计算频率；其式 (30) 用失真上下界之差作目标，并没有直接优化任务成功率。若还想改变上传量，要另付特征编码或移动切分点的代价。后两项是扩展系统决策，不是这条优化式已经求过的变量。
+
 联合规划能在资源变化时交换通信量、计算量与表示误差，但会增加 profiling、搜索和重新配置开销；论文中的 rate-distortion 近似若遇到新 embodiment、激活分布漂移或 tail queueing，最优解可能不再可行。变化快于重规划、distortion 无法校准或安全 deadline 很紧时，应回退到经过验证的固定切分、保守位宽和低层 controller，而不是让优化器把平均延迟当作物理安全证明。
 
 <!-- SF-2026-ARXIV-2602-13052 -->
@@ -2755,9 +2977,13 @@ domain randomization 改善部分 robustness，却不能覆盖未建模物理；
 
 双侧边界块使调整更快，却增加容量占用、带宽预测和切分身份维护；预测错、变化快于调整或可调区间太窄时，固定 split 与完整本地/云端执行仍是合理基线。RoboECC 在 A100 与 Orin/Thor 上的平均计时支持这一受限取舍，cloud-only 仍可更快，省云端负载不等于所有延迟最优；调整费用和冗余内存都不能用“占比小”免除。它没有报告动作质量或尾部控制 deadline，“不改计算”也不证明通信迟到对闭环无影响。部署应分别验收权重/切分版本、状态交接与真实行动时限，失配时回到已验证 placement、较短 action chunk 或独立 controller/停机，不把有限单步加速当作物理安全。[必要接口与评价](https://arxiv.org/html/2603.20711v1)见 IV-B 与 V。
 
+#### 减少跨帧视觉计算，什么证据值得重算？
+
 视觉 token 压缩也可带有跨帧状态，而不是每一帧独立按同一比例删减。一条受限分支在 warmup 中分别积累任务 attention 和 depth edges，把 union 作为 protection，其余 patches 按 depth region 分配 merge 比例；配对与目标压缩量在若干帧内逐步生效，让当前 action conditioning 逐渐转入压缩视图。Depth 这里是运行时压缩的外部结构 prior，不要求原 policy 新学一条深度输入通路；近场或高 attention 仍不自动等于全部真实任务证据，聚合均值也不保下游动作语义无损。
 
 恢复需要区分两个层级：局部 depth 变化使 region 回到 full tokens，重新收敛后再逐步合并；旧 semantic protection 中各 patch 相对初始化 depth 的变化绝对值之均值，则在未搬运物体的条件下触发全局 warmup、保护集合刷新和重新分区。辅助 wrist view 从预测 action chunk 的夹爪与运动趋势选择压缩或 full view，只管理感知预算，不证明实际抓持、消除反馈滞后或授执行权限。[DepthCache 的有限4090/双RGBD对照](https://arxiv.org/html/2603.10469v1)支持这种速度—质量分支，但实机 core 成功55/60降至52/60、sorting 也有成功退步；推理平均耗时不等完整控制 deadline。Depth、camera、instruction、protection、merge topology/window 和 reset 应与当前观察绑定，warmup、深度、配对/恢复及原 action 解码都计费；深度失准、同 depth 变化漏触发、压缩质量或时限失配时，应恢复 full tokens、关闭辅助压缩并重观测/缩短 chunk，保留原 policy 与独立 controller，不让保护分数或预测动作签发物理安全。<!-- source-family:SF-2026-ARXIV-2603-10469 -->
+
+例如用一维特征演示缓存的判断：上次重算值为 0，随后每帧增加 0.04。若容差是 0.10，第三帧与前一帧仍只差 0.04，与实际保留的值却已差 0.12。若这块图像恰好是将要接触的杯沿，把它删掉同样丢证据；此时可能要扩大重算预算。
 
 不必把所有未重算的视觉token都交给同一种命运。把“对当前动作是否重要”与“旧cache是否仍可用”分开：前者给有限重算名额排序，后者由当前浅层value相对上次重算的drift、cache是否存在与age共同提出资格。慢变化应累计到上次重算，而不只比较相邻帧；剩余未重算token中，valid者复用、invalid者剪去。有限预算还要留维护旧cache的份额，重要且invalid只是优先级，不保证预算总能覆盖；patch特征匹配搬来的历史saliency也不是对象真实身份。
 
@@ -2777,9 +3003,9 @@ domain randomization 改善部分 robustness，却不能覆盖未建模物理；
 
 ### 从语言推理到 One-step Meta-action
 
-自然语言 reasoning 作为 driving action interface 可解释，但逐步生成会把标注、延迟和 grounding 放进控制关键路径。One-step meta-action 把高层语义压成有限 action schema，由低层 controller 解释坐标、速度和安全 envelope；policy 只拥有 meta-action proposal，确定性/实时控制器拥有物理 commit。
+自动驾驶中，让模型先把场景解释清楚再给出航点，方便检查，但标注和逐词生成都要付费。若只需要告诉航点生成器“减速、向左”，可以把轨迹按时间切段，用速度、加速度、位移和航向变化给每段提取纵向与横向类别。段越大，输出越短，越容易丢掉先减速再加速的中间变化。[DriveMA](https://arxiv.org/html/2605.21273v1)默认用一组类别概括整个规划时域。这里的“一步”只指中间决策；模型先练习从驾驶输入预测类别，再在类别和原输入条件下生成一串航点。上线还需要独立控制器解释坐标、速度与安全约束，不能把一个类别直接当成方向盘命令。
 
-压缩减少语言 token 与延迟，却可能丢失中间约束、产生 schema grounding error；超出已知 action vocabulary 或安全置信域时，应回退显式多步计划、减速或 human override。`arXiv:2605.21273v1` 的 §3.3、action-alignment、§4.5 与 §4 实验只支持作者驾驶设置；§5 不证明 one-step schema 足以覆盖开放道路或替代低层安全控制。
+能正确使用中间表示，和能从当前画面生成它，是两道题。`arXiv:2605.21273v1` §3.3、§4.4–4.5 的动作对齐与语言接口对照中，9B 模型在所测 Waymo 长尾验证子集上，给定正确中间结果时，结构化推理与单步类别的 5 秒终点误差分别为 2.29、2.38；让模型自己生成时则为 3.50、3.49。后两数接近，不据此判普遍优劣，尤其不能把前一种输入当部署条件。类别词表覆盖不了约束或动作不可信时，应保留显式多步计划、减速与人工接管。§5 不证明该接口足以覆盖开放道路。
 
 <!-- source-family:SF-2026-ARXIV-2605-21273 -->
 
@@ -2787,20 +3013,24 @@ domain randomization 改善部分 robustness，却不能覆盖未建模物理；
 
 诊断meta-action失败时，训练端还可以固定视觉上下文，比较自由生成与真值meta-action预填的配对rollout：后者改善轨迹而前者仍差，只是定位高层选择错误的干预线索，不是部署时可得的自纠证据。教师借真值介入生成反事实推理/修正样本，错误前缀不作为模仿target，再混入不推理样本学习Think gate；该gate仍需在未介入的输入上独立评价。额外rollout、教师与标签均付费，教师看过真值不等可观测证据上的独立judge；强制推理与自适应分支的minADE/AvgADE取舍也不一致，不能把更多reasoning统一视为更好控制。期限紧、gate失配或收益不成立时，保留no-Think与直接meta-action基线，现实道路的commit和安全边界继续由controller负责。<!-- source-family:SF-2026-ARXIV-2512-24426 -->
 
+### 时钟频率不变，能否提早完成接触？
+
 控制频率固定，也不意味着每个 action chunk 内的动作进度只能匀速。直接预测每个时刻的动作命令，在目标静止或执行节奏不敏感时更简单；它也能生成非匀速动作，只是时间分配隐含在逐时刻命令中，难以单独训练和诊断。面对移动目标的短拦截窗口，policy 可以把“沿动作曲线走到哪里”与“固定控制时刻走到该曲线何处”分开表示：由当前观测共同生成进度索引的动作曲线和单调的执行时钟，再解码为同频率的命令。这把 chunk 内时间分配暴露为可训练的 proposal。代价是曲线与时钟有等价参数化，必须用示教约定锚定；学习到的时间非均匀性也不保证运动可行、任务级 deadline 或真实接触安全。该时钟在每次重规划时重置，不是持久的任务 phase；低层 controller 仍决定实际执行，简单任务保留直接生成定时动作的方案。现有证据仅在作者的四项真实操作及匹配的固定时钟输送带对照中支持联合表示，不能将其推成通用 VLA 架构。<!-- source-family:SF-2026-ARXIV-2609-23305 -->
 
 执行节奏还可以先作为训练支持变化来处理：在 position-target 示教中随机重采样未来目标，让同一观察对应多种 tempo 的动作 chunk，再以真实交互奖励更新这份行为 prior。它不是把控制频率提高，也不是将快放轨迹直接认证为可执行；合成重采样忽略了动力学与几何，后续在线学习必须重新筛选和修正这些候选。<!-- source-family:SF-2025-ARXIV-2512-00062 -->
 
 [SpeedAug 的有限模拟](https://arxiv.org/html/2512.00062v1#S3)支持这种多样初始化改善提速探索的局部取舍，同时显示过高加速范围会增加初期失败，普通RL本来也可能学会加速。成功率、仅成功轨迹的时间、环境步数与失败episode应分账，不能只按更短成功轨迹宣安全或无损。示教增强、扩散训练/采样、在线探索与controller回归均付费；真实交互无法安全隔离、节奏越出支持或成功率回归时，保原示教tempo、BC/固定速度与独立controller，不把模拟的采样效率当真机deadline证明。
 
-端到端 deadline 包括：
+### 查询什么时候会让控制器等停？
+
+一次串行执行从传感到生效的用时应与截止时间比较；若阶段重叠，按实际依赖计算关键路径，排队也不能漏。串行时相加的是：
 
 ```text
 T_sense + T_encode + T_policy + T_transfer
 + T_controller + T_actuator
 ```
 
-异步化不能消除这笔工作，只能利用尚未执行的已获准动作覆盖它。若旧 buffer 还剩 `B` 步、每步 `Δt`，本轮从采集新观察到候选准备好切换的耗时为 `T_query`，并预留调度与切换余量 `M`，无额外停顿至少要求 `T_query+M≤BΔt`，同时旧动作的有效期和安全条件仍成立。举例的教学数字是 `Δt=20ms`、`B=8`：可覆盖160ms；140ms查询再加30ms余量仍会超预算，并非模型平均耗时小于buffer长度就够。没有有效余量或可信backup时，等待、停止或同步重规划比继续消费旧意图更明确。
+异步化不能消除这笔工作，只能利用尚未执行的已获准动作覆盖它。若查询从整拍边界开始，旧 buffer 还剩 `B` 步、每步 `Δt`，本轮从采集新观察到候选准备好切换的耗时为 `T_query`，并预留调度与切换余量 `M`，无额外停顿至少要求 `T_query+M≤BΔt`，同时旧动作的有效期和安全条件仍成立。举例的教学数字是 `Δt=20ms`、`B=8`：可覆盖160ms；140ms查询再加30ms余量仍会超预算，即缺 10 ms。若采集时第一拍只剩 5 ms，另有七个完整时槽，则可覆盖的时间只有 145 ms。若中途收到滑落反馈使后续指令全部失效，余量立即归零。没有有效余量或可信backup时，等待、停止或同步重规划比继续消费旧意图更明确。
 
 平均 latency 不够。必须报告 tail、jitter 和 stale-action rate。异步 pipeline 可以让模型计算与动作执行重叠：
 
@@ -2810,16 +3040,30 @@ execute chunk k while producing chunk k+1
 
 它隐藏 stall，也引入并发状态：模型依据哪个 observation 生成下一 chunk？当前 chunk 执行多少时允许替换？部分 action 已执行后如何 reconcile？这类问题应使用 sequence、lease、deadline 和 cancellation，而不是只靠 queue。
 
-异步等待还可用于推迟候选选择，而不推迟候选生成：依据推理开始时的观测先产生固定 chunk 池，在计划切换前一个控制 tick 读取最新完整观测，用冻结 flow policy 在共享 verification noise/flow times 上比较候选的 velocity residual，选一个完整 chunk 后再提交。[PACT-VLA 的受限分支](https://arxiv.org/html/2610.28019v1)不以新观测改写候选，也不在执行中来回换；较低 residual 只表示 policy 条件一致，不是 success 或安全证据。新 prefix 编码可与生成尾部重叠，但只有候选和新条件都 ready、评分又赶上原 tick 时，才不增加离散控制 delay；实际 GPU 时间与内存仍增加，少 candidate、不同硬件或 capture 抖动都需重验。有限对照中没有更新观测时还可退步，same-protocol 独立 rollouts 不等 same-pool；超时、池中缺合适动作或质量不合时，保留原 async/synchronous policy、缩短 chunk 并重观测，由 controller 重新决定切换，不把较低 score 或某硬件两 tick 预算批准执行安全。<!-- source-family:SF-2026-ARXIV-2610-28019 -->
+如果候选生成很慢，能否把选择留到尽量靠近切换的时刻？[PACT-VLA 的式 (5)、(6)](https://arxiv.org/html/2610.28019v1)先依推理开始时的观测生成一池动作块，把它们固定下来。计划切换前一拍读最新完整观测，用冻结的策略重新打分。新观测只能改变选中哪一整块，不能添加池里没有的轨迹，也不在执行中来回切换。
+
+评分时另抽一份独立于生成过程的验证噪声 `ε`，所有候选和验证时刻共用。这里论文的时钟 `τ` 从动作走向噪声，与第 24 章介绍直线插值时的方向相反。给定候选 `A`，在 `xτ=(1−τ)A+τε` 上，它隐含的方向就是 `ε−A`。让策略在同一位置、同一时刻，依据新观测和原指令预测速度。把预测与这个方向的差平方，按指定动作维、位置权重和时刻汇总，选总残差最小的候选。共用验证噪声让比较少一个变化来源，也让同一候选的多个验证点落在同一条插值线上。分数衡量与当前策略的一致性，不是任务成功率或安全概率。
+
+新观测的前缀编码可与候选生成的尾段重叠，但评分必须等两边都完成。假设下一拍在 20 ms 后，候选还需 13 ms，新前缀需 9 ms，两者充分并行，打分还需 8 ms。忽略其他开销，最早也要 `max(13,9)+8=21 ms`，仍错过一拍。只有评分赶上原切换时刻才不增加离散控制延迟；即使赶上，GPU 时间与显存仍要另计。候选数、硬件或采集抖动变化后需重验，受测硬件的两拍预算不能通用。没有更新观测时受测结果还可退步；相同协议下的独立运行也不同于固定同一候选池比较。超时、池中缺合适动作或质量不合时，保留原异步或同步策略、缩短动作块并重观测，由控制器重新决定切换。<!-- source-family:SF-2026-ARXIV-2610-28019 -->
 
 候选选择也可以分成两个代理门，而不只按同一条件的likelihood或最新观测打分：从原观察与删去目标区域的扰动观察各采一池动作，先用与两池的局部距离提出条件敏感的候选，再在保留池中按更长预测chunk的三阶差选择较平滑者，只执行较短前缀。[受限noise-selection分支](https://arxiv.org/html/2606.14084v1#S4)里的扰动池不是实测failure分布，距离差也不等密度比排序，平滑更不认证真实可行或任务成功；弱随机占优不能给出任意N下的无损或失败指数消失保证。应分别保存原/扰动条件、检测mask、候选noise、距离尺度和预测/执行horizon，并独立验grounding、任务与控制结果，不把两proxy互相担保。双池完整采样、检测追踪、长chunk评分与调参都付费，training-free不等低于原policy延迟。目标未可靠定位、池无合适动作或deadline不成立时，保原生成路径、短chunk重观测与独立controller/停机，不由较低jerk和局部均分批准物理执行。
 <!-- source-family:SF-2026-ARXIV-2606-14084 -->
+
+#### 接好上一段，怎样避免忽略新观察？
 
 执行状态对齐仍不保证策略及时响应新观测：把 clean committed prefix 作为条件时，生成器可能学会延续或复制它，而弱用当前视觉。一个训练分支用 RoPE offset 区分 prefix 与 noisy actions，并让只有近端 noisy 位置能直接读取 prefix，其后只在限制的窗口内读动作；训练的延迟跨度覆盖部署推理窗，不能只在服务端接好 queue。[Xiaomi-Robotics-0 的受限对照](https://arxiv.org/html/2602.12684v1)支持一致性与 reactivity 分别验收，但直接 mask 不排除所有间接复制，offset/mask/训练又共同改变，不能授单组件因果或异步必胜。Prefix 长度、观测时钟和真实延迟须绑定，均值推理时间不签 deadline；额外训练、编码与重采费用照计。响应退步、prefix 身份失配或 deadline 不成立时，刷新观测并回退同步完整 chunk、较短 chunk 或已验收 controller，而不以接续平滑代替控制安全。 <!-- source-family:SF-2026-ARXIV-2602-12684 -->
 
 即使prefix/lease身份正确，新旧chunk在command曲线上也可能不连续。可先将chunk拟合成连续曲线，按运动方向一致性选择局部时间对齐，再用端点/中点的位置、速度和加速度条件接合；C2描述这条proposal曲线的接合平滑性，不给速度/加速度硬限、真实tracking或接触安全保证。方向一致性也不是观测时间真值，clock synchronization、controller bandwidth与观测陈旧仍须独立处理。VLA-RAIL的有限G1/RTX4080Laptop实验只支持该接合分支，20试次与表口径冲突不授精确跨model成功差或噪声内因，平均成功试次时间也不等端到端尾延迟；曲线失配、动力学不可行或预算不足时，刷新观测并保留同步完整chunk、已验controller或人工接管。<!-- source-family:SF-2026-ARXIV-2512-24673 -->
 
-连续 Flow 的接续也不必只在初始化时 clamp 旧参考：每步先将当前状态向未执行参考动作拉回，再执行 Euler 更新，并在训练中以同一拉回强度、步长和动作–噪声混合路径定义 velocity target。这样把 continuation 放进策略训练合同，而非推理时随意添加 guidance。[Native continuation 的受限推导](https://arxiv.org/html/2602.12978v1)只是相同步长下的 Euler 表示，不是固定拉回强度、步长趋零时的通用连续极限；强度为1是参考坐标被 clamp 的退化分支，不能沿普通逆变换除法认证唯一场。训练用 GT 动作、部署用前一轮 proposal，参考误差与求解步数改变仍须重验，已提交 prefix 与未执行参考也不可混同。真实任务对照只支持所测 stride/ramp 与延迟条件，命令平滑不等实际 tracking 或接触安全；训练、重采和 controller 成本照计，参考失配、响应或 deadline 退步时，刷新观测并回退同步完整 chunk、较短 stride 或已验收控制器。 <!-- source-family:SF-2026-ARXIV-2602-12978 -->
+若确实要让新旧提案衔接，还可以在每个去噪步拉向上一轮**尚未执行**的参考动作，而不是只在初始化时覆盖一次。按[原生接续的式 (9)–(12)](https://arxiv.org/html/2602.12978v1)，取一个坐标，记参考为 `A`，拉回比例为 `w`，步长为 `h`。当前样本 `X` 先变成 `Y=(1−w)X+wA`，再作 Euler 更新 `X下一步=Y+h f(Y,t)`。把它代进下一轮拉回，得到：
+
+```text
+Y下一步 − Y = (1−w) h f(Y,t) + w(A−Y)
+```
+
+因此每单位求解时间的拉回系数是 `w/h`。固定 `w` 又把步长减半，拉回系数就翻倍；这不是在更精细地积分同一个固定速度场。取 `w=1`，拉回后的坐标每次都等于参考，从这个坐标的变化也不能反推出唯一的网络速度。训练须用相同的拉回强度、步长和动作–噪声混合路径定义速度目标，不能把同一步长下的 Euler 表示当成固定强度下的通用连续极限。
+
+训练用真实动作，部署用上一轮提案，因此参考误差与求解步数改变时要重验。已经提交的命令前缀是既成条件，不能与这份可改写的参考混同。真实任务对照只支持所测步幅、权重渐变与延迟条件，命令平滑不证明真实跟踪或接触安全。训练、重采和控制器成本照计；参考失配、响应或时限退步时，刷新观测，回退同步完整块、更短步幅或已验收的控制器。 <!-- source-family:SF-2026-ARXIV-2602-12978 -->
 
 已提交prefix不应重算，未提交suffix却可以采用与策略训练匹配的补全机制。原生随机mask训练的离散policy可以把已解码prefix作为条件，仅补全suffix；近端必须执行的若干位置解完即可提前结束本轮，其余未解码proposal状态可以进入下一轮，但不能把未解码、已解码未提交与controller已执行三种状态混为一体。
 
@@ -2828,11 +3072,9 @@ execute chunk k while producing chunk k+1
 
 ### 可执行评测先暴露控制缺口，低延迟生成再缩短缺口
 
-只用 video QA、action label 或 offline imitation error 评估 VLA，在动作无需真正执行时简单而可复现；进入物理闭环后，
-同一个语义正确的动作可能因距离、时序、材质或动力学错误而失败。评测因此应冻结带时间戳的 observation，让模型输出
-结构化 intent、置信度与 trajectory/keyframe，再由独立 simulator 或 robot controller 执行；evaluator 拥有安全规则、
-endpoint、action-intent alignment 与完整 violation denominator，模型只拥有 action proposal。这样能区分“看懂了”与
-“动作可执行”，代价是 simulator fidelity、场景构造、标注和 scorer bias；开放世界与实机安全仍须真实闭环验证。
+只看 video QA 或离线动作误差，容易复现，却看不到距离、时序、材质和动力学造成的失败。一个例子是“接住掉落物”：说该接、手确实朝目标伸、最后接住是三种证据。[ReactHuman](https://arxiv.org/html/2609.10895v1)冻结带时刻的观测，暂停模拟，要求模型给出意图、置信度、行走命令与手部关键帧，再恢复模拟让独立控制器执行。意图对照用关键词，动作类别由命令规则判，终点距离则要有可定义的撞击点；这些评分不等于实际接住的次数。规则、违约和各项分母应由评测方持有，模型只提议动作。
+
+`arXiv:2609.10895v1` 的 306 个仿真主场景乘 7 个模型，扣除 4 次接口错误，得到 2,138 次决策。暂停模拟隔离了推理耗时，不能用这组结果判断哪个模型能赶上真实物体下落，更不能把结果归因于动作头延迟。场景构造、标注、模拟保真度和评分器偏差都要另查，实机仍须在时钟不停的条件下重验。
 
 实机泛化还可以从同一基础任务构造变体，按它实际改变的视觉输入、指令和所需动作分别记录。[STAR-Gen v1 §IV、§VI](https://arxiv.org/html/2503.01238v1#S4)中，改写指令可以只改变语义输入，移动物体即使指令不变，也会同时改变图像和所需动作。论文已有有限组合试验；部署需要的组合应单独验，不能从单轴得分外推或据此认定三轴独立。记录扰动、试验分母和重试条件，计入真机重置和评估成本；扰动不可控或结果不稳时，仍保留原任务的独立闭环验收，不把平均成功率当安全证明。<!-- source-family:SF-2025-ARXIV-2503-01238 -->
 
@@ -2845,16 +3087,11 @@ endpoint、action-intent alignment 与完整 violation denominator，模型只�
 
 场景提案还可以针对当前policy的具体诊断，而不只放大已见风险位置：把概念响应及可用mask的grounding差额、随机前向分歧与控制差分组织成descriptor和时间窗，再交critic提出场景计划，经编译与模拟检查可执行性、可行性及是否保留原诊断条件，失败则修复或拒绝。[受限诊断条件分支](https://arxiv.org/html/2606.17482v1#S4)中的salience与entropy只提出检查方向，不是真实原因或校准风险；低salience也会失败，mask扰动亦可能改变内容支持。生成器、policy版本、诊断窗和回放fidelity须共同保存，不能用流畅critique替场景验收。统一聚合测试池避免各法只测自生场景，却未补足独立holdout、全生成/训练预算与重复不确定性；因此不独占诊断机制收益或认证真实驾驶安全。全部随机前向、场景候选/修复/拒绝、回训与独立闭环检查均付费；诊断、模拟或迁移不合时，保留自然场景、固定风险配置与可信controller，不让生成难度或较高回训分数代签真实风险率。<!-- source-family:SF-2026-ARXIV-2606-17482 -->
 
-一旦评测暴露 observation 到 commit 之间的物理风险，降低 action-head latency 才有清楚的系统目标。迭代 diffusion/flow
-head 能表示多模态动作，但多轮 denoising 会让 observation 变旧；单步 conditional-IMLE 分支从多个候选中选择最接近
-demonstration 的样本更新，避免单候选平方误差坍缩到平均动作，并让冻结 VLM 后的轻量 head 更高频地产生 proposal。
-Action-head runtime 拥有候选采样，controller 仍逐步拥有 commit、interrupt 与 safety envelope；更长 horizon 只是在吞吐、
-连贯性与 reactivity 之间移动边界，而不是扩大模型的执行权限。
+#### 少做去噪，怎样保留不同的动作选择？
 
-单步生成以训练期多候选、mode coverage 风险和更弱的迭代修正换取较低延迟；接触敏感、分布外或候选不足时，应回退
-短 horizon、迭代生成或经过验证的低层 controller。`arXiv:2609.10895v1` 的证据来自 306 个仿真主场景、7 个 MLLM 和
-2,138 次决策，未测模型 latency 与真实机器人；`arXiv:2609.10915v1` 的吞吐和成功率绑定其 L40S/A6000、LIBERO 与
-有限 Franka 任务，`11x` 包含 horizon multiplier，也没有证明开放环境安全或单步 head 普遍覆盖动作分布。
+若实测瓶颈确实是动作头反复去噪，可以把一部分搜索改在训练时做。假设绕开障碍可向左或向右走，横向位移分别为 −1、+1。等概率示范下，单一确定输出的平均平方误差在 0 最小，偏偏可能直撞障碍。若一次生成 −0.8 和 +0.7，把 −1 只配给前者，+1 只配给后者，两条候选就不必都向 0 靠。[条件 IMLE](https://arxiv.org/html/2609.10915v1)在冻结视觉语言主干后，为同一观察抽多份噪声，按整段动作离示范的平方距离分配更新。部署时没有示范可供挑选，用一次生成得到提案。训练候选若始终漏掉一条路线，最近邻分配也不保证覆盖它。
+
+`arXiv:2609.10915v1` 表 I、III 把两种加速分得很清楚：L40S 上每秒前向 15 次变为 55 次，约 3.67 倍；再把每次开放执行长度从 10 改成 30，动作吞吐之比才是 `(55×30)/(15×10)=11`。后者重看环境之前会多执行二十步；表 II 中同一单步模型的 LIBERO 平均成功率从 98.0% 降至 97.1%。不能把这一倍率解释为更快的反馈，更不能外推到其他设备或开放环境。作者的 L40S/A6000、LIBERO 与有限 Franka 设置还须分别看待。接触敏感、候选不足或环境超出支持时，保留短执行段、迭代生成与已验证的低层控制器；逐步提交和中断权限不随吞吐转移。
 
 <!-- source-family:SF-2026-ARXIV-2609-10895 -->
 <!-- source-family:SF-2026-ARXIV-2609-10915 -->
@@ -2863,9 +3100,11 @@ Action-head runtime 拥有候选采样，controller 仍逐步拥有 commit、int
 
 Action chunk 通过一次生成多步动作摊薄 VLA 推理成本，在 free-space motion 可由视觉预测、且重规划周期短于环境变化时很合理。进入接触操作后，force 会在一个 chunk 内快速变化；继续执行缓存动作会让原本正确的计划因新接触状态而过期。
 
-快慢分层把状态与控制频率拆开：慢速 multimodal policy 生成 chunk 与高层 context，快速 causal action expert 读取 latency-aligned force memory，对尚未 commit 的动作做有界修正。初始化时保持原 policy 行为，在线 human correction 则必须带 observation、force、原 proposal 与最终 action provenance。低层 safety controller 继续拥有执行 authority，reactive expert 只拥有 proposal correction。
+力传感器刚读到一个峰值：书还在插入，还是已经触底、应该释放？同一帧受力可能相似，前几拍的变化却不同。[一条力反馈分支](https://arxiv.org/html/2607.14236v1)在一个块内缓存慢速视觉语言前缀，保留原动作流，另加能读近期六维力历史的反应流。力的可见性按延迟对齐，反复求值只应改变尚未提交的提案。若 38 ms 采到的力在 43 ms 才抵达，训练也不能让 40 ms 的动作偷看它。
 
-该结构增加力传感器标定、时间对齐、重复 action-expert 推理和双份状态；短暂 force spike 还可能触发不稳定修正。非接触或视觉足够可预测的任务仍适合纯 action chunk，安全关键接触任务则不能用学习式 reactive loop 取代经过验证的低层控制器和 human override。
+直接把全块注意力换成只读过去会改变原策略。这里复制原动作专家，令反应流的第 `i` 项读自己从开头到 `i` 的表示，再从原动作流读 `i` 之后的候选；后者是已生成的计划，不是未来测量。初始时两路权重和相应位置对齐，且力交叉注意力的输出投影为零，拼出的上下文才与原接口对应。训练后这种等价不再保证，更没有自动产生修正幅度的硬上限。实机插书中，单帧力分支在触底后仍可能向下推；仅用离线数据的分支也会失败。在线人工纠正要连同当时可见的观察与力、原提案、接管动作分别记录。
+
+快更新要付力传感器标定、时间对齐、双份状态和重复动作推理的代价；瞬时尖峰也会误导更新。非接触、可预测的自由运动仍可只用视觉动作块。修正幅度、是否放行以及何时中断由低层控制与独立安全检查决定，必要时人工接管。
 
 Commanded closure 到终点，还不等物体已获得支持。一条[受限执行监督分支](https://arxiv.org/html/2610.04391v1)只在该时点检查设备 motor-effort proxy，再暂停 body-reference 的推进、保持 stabilization，按 finger 提议修正；accept 保留 override，reject 释放 override 而不等主动张手。恢复时以 fresh observation 生成新 chunk并丢弃旧排队 chunk，rearm 还要求实际与命令均 reopen，避免把一次确认重复消费。75配对 blocks 支持相对原 policy／无条件 close-to-stall 的局部收益，另一100-block消融中 full 与无条件的成功差不显著，选择性 gate 主要减少干预，不能独占全部提升。Effort 不是标定力，三support不保稳定，soft物体漏检、retention误拒及VLM迟到默认nominal均限制安全解释。传感标定、监督调用、暂停与重新推理均计费；支持或上下文不足时保留经验证的低层controller／停机或人工接管，并在fresh observation下重新规划，不把命令完成、proxy或监督建议当物理安全授权。<!-- source-family:SF-2026-ARXIV-2610-04391 -->
 
@@ -2879,11 +3118,15 @@ Commanded closure 到终点，还不等物体已获得支持。一条[受限执�
 
 图像给出的物理提案还可只初始化一组可被测量推翻的law/lock假设，而不直接变成夹持或推动命令：在已声明的线性参数feature库内保留非零先验，再以测得的force与运动响应更新各结构的posterior与evidence。一条[受限识别分支](https://arxiv.org/html/2610.33705v1#S5)额外保留“有未声明part或motion解锁”的假说；若这些未知motion始终没被移动，触觉下它与jammed可具有相同likelihood，更多重复拉动也不能凭空排除未知解锁器。先验floor保的是候选支持，不保证库中已经含真实物理。
 
-可辨识性还限制怎样试：只沿一个方向运动时，常载与Coulomb friction可能对应共线列，较好拟合不证明已分别恢复两者；安全可行的反向试验才可能增加独立信息，不能为了辨参数越过controller与接触边界。另看是否值得须绑定发现概率、后续成功支持、调用费与剩余任务时间，论文的一阶模型不等任意场景最优采证；未见到新东西也不证明没有解锁器。VLM、depth/触觉标定、全部实验动作与失败/重置、模型比较及真实闭环验收全付费；library、观察或可安全实验的支持不足时保Unknown、重新观察/人工接管与原可信力控，不由闭式posterior、有限仿真success或no-simulator-state标签批准真实隐藏物理已识别与自主安全执行。<!-- source-family:SF-2026-ARXIV-2610-33705 -->
+可辨识性还限制怎样试：只沿一个方向运动时，常载与Coulomb friction可能对应共线列，较好拟合不证明已分别恢复两者；例如简化为读数 = 常载 + 摩擦幅值 × 速度符号，正向始终读 6，可能是 5+1，也可能是 4+2。若条件不变且允许安全反向，读到 2 便多出方程“常载−摩擦幅值=2”，两式联立才得到常载 4、摩擦幅值 2。只有在该模型和测量约定下反向试验才这样增加独立信息，不能为了辨参数越过controller与接触边界。另看是否值得须绑定发现概率、后续成功支持、调用费与剩余任务时间，论文的一阶模型不等任意场景最优采证；未见到新东西也不证明没有解锁器。VLM、depth/触觉标定、全部实验动作与失败/重置、模型比较及真实闭环验收全付费；library、观察或可安全实验的支持不足时保Unknown、重新观察/人工接管与原可信力控，不由闭式posterior、有限仿真success或no-simulator-state标签批准真实隐藏物理已识别与自主安全执行。<!-- source-family:SF-2026-ARXIV-2610-33705 -->
+
+#### 腕部、手指与接触坐标各控制什么？
 
 低层手部技能还可以同时辅助示教采集与部署执行，但这两种角色必须分账：采集时人控制 arm、技能辅助 hand，记录应保留人/技能各自生成动作的 provenance；部署时由 VLA 提议触发技能，以其输出替换 hand 子向量而让 arm 继续由 VLA 提议，不把采集辅助等同于运行接管或安全提交权。[MoDE-VLA/IMCopilot 的受限对照](https://arxiv.org/html/2603.08122v1)还把当前 force/tactile 注入动作预测作 refinement；共享 attention 已混合信息，分开的 arm/hand 输出头不证明语义隔离，residual 形式也不保证无接触时自动归零或旧能力保持。单帧重复到 chunk slots 不是未来观测，trigger、handoff、stop/reset 和低层 controller 仍需独立验收。四任务局部 SR/PCR 与技能旋转成功是不同人口，没有完整组件 factorial 或旧任务回归，不授通用无损；示教、技能 PPO/teacher 蒸馏、VLA 训练、传感器对齐与实时双路控制均计费。技能或 sensor 失配时保留原视觉 policy、可信 teleop、重观察与已验证 controller，不由触发分数批准物理安全。<!-- source-family:SF-2026-ARXIV-2603-08122 -->
 
 接触 regime 改变时，固定 tool frame 的 pose/stiffness 接口还可能混淆应由 motion 或 force 控制的轴。一个 local policy 分支把 interaction-frame rotation、force/position selection mask、desired wrench 与 action chunk 一起提议，再交给 hybrid controller；由局部力学 history 与视觉上下文推 frame，不让这份 proposal 取得物理执行权。Regime 的语义 classifier 不是几何真值，EEF 原点也不是已识别 contact point；局部 conservative/invariant 假设排除 plastic/fracture，退化或相同 power pattern 的恢复仍可能 ill-posed。局部腕图与旧 global context 仍参与，不是 force-only；异步/DTW 和 50Hz resample 不认证最坏 deadline，45N 任务 proxy 也不是安全阈值。Sensor/坐标标定、regime 判别、双策略与对齐费用须结算，部分新对象退步、wrench-only 更差；free-space 可保留 pose chunk，接触越界或接口失配则回退已验证低层控制、停机/接管。<!-- source-family:SF-2026-ARXIV-2602-22088 -->
+
+设夹爪的局部正 x 轴经旋转后指向桌面正 y。沿局部 x 加 1 mm，落到桌面就是沿 y 加 1 mm；若先把同一组数当作桌面增量，则移向 x。两者长度相同，纠偏方向却相差 90°。
 
 同一pose命令由不同clock的提案合成时，还要先固定各自frame和组合顺序，再讨论谁刷新。[一条受限组合分支](https://arxiv.org/html/2606.26423v1)把latched语义task anchor、相对该task frame的nominal轨迹、latest触觉local残差按 $T_{anchor}T_{nominal}\Delta T_{tactile}$ 右乘成命令；右乘残差不与更换anchor或nominal交换，force仍由独立低层impedance/admittance消费，不是另一个pose因子。LLM仅选事先校准的profile ID，不生成gain或force阈值；anchor重观测/失效、轨迹与触觉的时间身份、残差轴/界及controller版本须共同验收。有限八任务各15trial、未匹配触觉/force的外部基线和整支reactive消融不能唯一归因composer；profile仍出现越envelope与丢patch失败，不授硬安全或任意对象零工程。语义/视频候选与3D tracking、人工标定、25Hz触觉、低层controller/reobserve及独立闭环回归均付费，25Hz不是全链deadline；坐标、失感或接触失配时，保原受控执行、较窄profile、新观察与停机接管。
 <!-- source-family:SF-2026-ARXIV-2606-26423 -->
@@ -2898,7 +3141,9 @@ Commanded closure 到终点，还不等物体已获得支持。一条[受限执�
 <!-- source-family:SF-2025-ARXIV-2507-03227 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-25575:start -->
-把任务阶段、共享自治等级和人工接管手势纳入动作控制回路；旧路径仍作为未满足前置条件或质量退化时的 coexistence/fallback。
+如果人和机器各自擅长的不是同一段动作，就不必每拍都把两条命令加权平均。[一种穿戴手](https://arxiv.org/html/2606.25575v1)把自主权分给不同阶段：搜索时人移动手臂，策略观察；已知工具进入范围，策略控制手指抓握，人仍可移动手臂。策略判定已抓住后，系统收紧、选定操作手指并发声提示。此后机器维持抓握，人决定位置，用点头切换工具的启停。**允许抓住，不等于允许启动工具**；提示音报告的是策略判定，也不是独立的接触验证。
+
+任何阶段都可摇头要求张手，覆盖策略输出并返回搜索。手完全张开后策略又能自主动作，因此这次否决既不是持续锁停，也不能撤销此前已喷出的液体。工程上若要求接管后不得自动重启，就需要另设保持禁止与显式恢复条件；手势漏检、阶段不明或松手本身有风险时，应有独立的受控停止或人工处理路径。44 人、五种已知工具的短时实验中，随练习完成时间缩短，成功率的轮间变化却未达显著；这不能分离出阶段分权相对连续混合的净收益，也不能证明手势可靠或所有本体都能安全交还。任务难以分段而连续人工控制已经可行时，仍可保留原接口。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-25575:end -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-15157:start -->
@@ -2911,48 +3156,54 @@ Commanded closure 到终点，还不等物体已获得支持。一条[受限执�
 
 ### Streaming VLA 的基本身份是 Sensor / Action Pair
 
-流式控制中，单个 frame 或 action token 都不足以定义一次可验证决策；系统必须绑定产生 observation 的传感器状态、对应 action、到达时间和 control deadline。异步处理可以提高吞吐，却可能让旧 observation 驱动新动作。因而 queue、丢帧和重采样策略都要保持 pair identity，并在超时后进入明确的安全回退。
+在同一张 C7 图像上改“拿起”为“放下”，图像本身仍有效，但按旧指令融合过的特征已不能当作新任务的历史。[一种流式模型](https://arxiv.org/html/2608.26067v1#S3)让每帧观察与指令组成一对，对内双向注意，对间只能读取过去。新帧只需追加新的图文表示，代价是历史不断占用缓存。训练时改变帧间隔、随机遮住最早若干帧，让模型见到不规则采样和短历史；这没有验证任意丢帧和切换指令都不会出错。
 <!-- source-family: arxiv:2608.26067v1; semantic-body-binding: streaming-vla-sensor-action-pair -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2607-14695:start -->
-VLA serving 从同步 stop-think-act 演进到异步 observation/action streams 后，controller 必须给 observation、plan 与action 标注 generation 和 freshness budget。异步可降低等待，却会执行过期意图；freshness 越界时缩短 action chunk、重规划或回退同步控制。
+执行日志还需要另一种配对：哪份传感器状态、指令和采集时刻产生了这次动作，动作何时到达、何时真正生效？这不是上面模型内部的图文配对。同步的“停下、思考、行动”容易重放；[改成异步流](https://arxiv.org/html/2607.14695v1)可以隐藏等待，但若 38 ms 已收到滑落观测并取消闭爪，39 ms 才送到的旧计划不能因到达较晚就覆盖取消。给观测、缓冲区和计划标明代次与有效期，丢帧和重采样不能重写采集时刻。新提案不足以接手时，缩短执行段，重观测或回到同步控制。
 <!-- semantic-body-binding:SF-2026-ARXIV-2607-14695:end -->
 
 ### Streaming VLA 必须版本化 Observation、Buffer 与 Control Deadline
 
-VLA Serving 还有一类比跨 GPU stage disaggregation 更短的时间尺度：VLM 与 action-diffusion stage 都只有毫秒级，跨设备传输和独立队列可能比隔离收益更贵。此时可以让两个 stage 驻留同一 GPU 的不同 stream，并限制较长 VLM stage 可占用的 SM，使 deadline 更紧的 action stage 能在同一设备上推进；调度器再按 remaining SLO 排序，请求批处理与多模型 placement 共同受每张卡的负载上限约束。
+VLA Serving 还有一类比跨 GPU stage disaggregation 更短的时间尺度：VLM 与 action-diffusion stage 都只有毫秒级，跨设备传输和独立队列可能比隔离收益更贵。此时可以让两个 stage 驻留同一 GPU 的不同 stream，并限制较长 VLM stage 可占用的 SM，使 deadline 更紧的 action stage 能在同一设备上推进。例如[同卡双流的一种实现](https://arxiv.org/html/2609.12075v1)在第 k 轮同时处理新批次的视觉语言编码与上一批次的动作扩散；每轮开始时按两个批量查得 SM 配额，等两边都完成才推进。它避免了在图执行中途抢占再重跑，却使较慢一侧决定这一轮的长度。多模型调度器再按 remaining SLO 排序，请求批处理与多模型 placement 共同受每张卡的负载上限约束。
 
 这条分支用 stream/SM partition、profile 校准和更复杂的 admission 换更低的 stage handoff，却扩大了同卡干扰与错误资源画像的风险。固定单模型流水线在机器人少、负载稳定时更容易验证；跨 GPU 分离在模型放不下或阶段足够长时仍合理。现有证据只覆盖作者多模型、四张 RTX 6000 Pro 与 98% SLO attainment 的 edge-server 设置，不能把平均可服务机器人数量外推到其他 action frequency、网络、模型或物理安全保证。<!-- source-family:SF-2026-ARXIV-2609-12075 -->
 
 ### Diffusion VLA 的 Speculation 必须由主控制模型验证
 
-每次 replanning 都运行完整 diffusion VLA 会浪费相邻时刻高度相似的状态。轻量 draft 可以先提出动作，主模型的 Action Expert 并行验证；只有验证通过才能沿用 draft，phase-aware fallback 在任务阶段切换或分歧过大时恢复完整推理。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13778 -->
+连续接近静止的杯子时，两次重规划可能给出相似轨迹；每次跑完整去噪最直接，但有时赶不上截止。[一种草稿路径](https://arxiv.org/html/2605.13778v1#S3)仍编码当前图像，跳过完整的视觉语言预填，由小模型起草动作块。验证时主模型动作专家读的是**最近一次完整路径的视觉 KV** 和最新本体状态。它在噪声和草稿之间选几个时刻并行估计速度，各自沿剩余时间外推终点，再逐个位置比较与草稿的连续位置、旋转距离。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13778 -->
 
-这引入 draft/main 的双状态、阈值校准和失败切换成本，错误接受比单纯变慢更危险。现有实验不构成跨机器人安全保证；状态突变、分歧升高或验证超时应直接回退 full inference，由安全 controller 保留最终动作提交权。
+例如两次验证分别从第三步和第二步起越过阈值，最长共同合格前缀只有第一步；即使第四步又对上，也不跳过中间的缺口。若第一步就不合格，或任一验证分支在块内出现夹爪开闭切换，则放弃快路径，重算完整上下文。后一个条件单独处理离散动作，不能拿位置差小来豁免闭爪。
 
 <!-- semantic-body-binding:SF-REALTIME-VLA-FLASH-SPECULATIVE-INFERENCE-FRAMEWORK-FOR-DIFFUSION-BASED-V:start -->
-Diffusion VLA 每次重规划都跑完整 denoising 时最一致，却可能错过 control deadline。轻量 draft 可以提议 action trajectory，主模型 Action Expert 并行验证，只有通过 phase-aware acceptance 的部分才提交；不确定或 phase transition 时回退完整推理。这不是直接复用文本 speculative exactness：验证对象、tolerance、observation revision、actuation deadline 与已执行 prefix 都必须进入 commit identity。收益是减少 full calls，代价是 draft drift、错误 acceptance、双模型内存和 fallback jitter；接触突变或 safety envelope 不允许近似时保持 full inference 与低层 controller。
+验证通过只允许把这一段送去控制器复查，不等于文本投机解码意义上的分布精确，也不证明陈旧视觉仍可信。记录草稿与主模型版本、两份观测、容差、已执行前缀与截止；双份状态、校准、误接受、回退抖动会吃掉少跑完整推理的收益。接触突变或不允许近似时，保留完整推理；若验证超时，重算也要重新取得可用时槽，低层控制器有权停止。
 <!-- semantic-body-binding:SF-REALTIME-VLA-FLASH-SPECULATIVE-INFERENCE-FRAMEWORK-FOR-DIFFUSION-BASED-V:end -->
 
-同步 VLA 先观察、再完成整个 flow-matching denoising、最后执行 action；在静态环境或低 control rate 下，这个 stop-think-act contract 清楚且容易重放。约束改变后，单纯缩短一个 kernel 仍无法消除 controller 等待：vision encoding、policy denoising 与 action execution 需要并行，而模型必须说明自己究竟消费了哪一版 observation。
+### 前缀能复用，动作何时能先交付？
+
+换个目标：不接受近似草稿，还能否让视觉编码、去噪和旧动作执行交叠？在静态环境或控制频率较低时，按观察、完整去噪、执行的顺序串行做最容易重放。要减少等待，先看每一步计算依赖的状态有没有变。
 
 一种 streaming 分解把 context 划成三类不同生命周期的状态：固定 instruction prefix、按 FIFO 更新的 observation history，以及每个 denoising cycle 重置的 dynamic flow suffix。Vision producer 写入带 frontier 的 ring buffer，policy consumer 只读取已经 publish 的 observation version；future-state predictor 只能补偿短时延迟，不能把预测升级为 authoritative environment state。新的 action chunk 必须绑定 observation revision、buffer frontier、policy revision、deadline 与 cancellation token，过期或 prediction error 超界时回退到同步重算、缩短 chunk 或低层 controller。
 
-固定 observation window 与固定输入下，partitioned attention 可以与 full-batch attention 保持相同；这个 exactness 不覆盖异步 scheduling、future prediction 或 mixed-precision stability。作者在 Pi0/Pi0.5/SmolVLA、RTX 4090/3090、LIBERO/Kinetix 与有限真实机器人任务上的 50 Hz/p95 latency 结果是 experimental systems evidence，不是开放物理环境的 safety proof。Streaming 获得的是 stall hiding 与 fresher action，代价是双线程可见性、ring-buffer ownership、numerical guardrail 与新的 stale-state failure mode。
+例如把同一注意力的键值分为静态指令、当前窗口图像和可变动作，前两段若不依赖去噪时刻就能缓存。计算时仍须让三段共享一个归一化分母。若三个分区各只有一个值 `0、0、1`，指数权重为 `1、1、8`，正确输出为 `8/10`，不是各自算完再平均的 `1/3`。若旧图像的隐藏状态本来就读过已淘汰帧，单删一行 KV 也不保证等于缩窗重算。
+
+在[该分区方案](https://arxiv.org/html/2607.14695v1#S3)固定输入、可见性与观察窗口的对照中，partitioned attention 可以与 full-batch attention 保持相同；这个 exactness 不覆盖异步 scheduling、future prediction 或 mixed-precision stability。作者在 Pi0/Pi0.5/SmolVLA、RTX 4090/3090、LIBERO/Kinetix 与有限真实机器人任务上的 50 Hz/p95 latency 结果是 experimental systems evidence，不是开放物理环境的 safety proof。例如表 1 中 π0.5 在 LIBERO-Spatial 的停顿率为 0，观测至动作仍有 78.5 ms；50 Hz 连续出动作不表示每 20 ms 都能响应一份新观察。流式执行有机会隐藏停顿和提早响应，代价是双线程可见性、ring-buffer ownership、numerical guardrail 与新的 stale-state failure mode。
 
 流式接口本身还不能让近端动作先算完：若同一 chunk 的所有位置共用 flow 时间步，controller 仍须等到整段去噪结束。一条替代分支在同一次观测条件下，为各动作位置分配不同的去噪进度；近端位置先到终点即发布，远端继续迭代，需要执行的 prefix 全部完成后可提前结束本轮。首动作只用一轮 action-expert 更新，仍须先支付 VLM 编码；后续动作继续消费本轮表示，并非每步重新感知。它也不是纯 serving 改动：微调时须混合位置相关与原统一时间步，避免近端反复读真值输入和预训练时序失配，不能把改采样器当作无需训练的通用捷径。<!-- source-family:SF-2026-ARXIV-2603-19199 -->
 
 这条分支以调度适配训练、分段发布与 buffer 协调换取较早动作和较短重规划间隔；动作获得率不足仍会 underflow，局部更快也可能损害长程质量。[FASTER 的受限对照](https://arxiv.org/html/2603.19199v1)只涉及 π0.5/X-VLA、RTX4090/4060、30Hz 与有限实机任务，LIBERO/CALVIN 的若干质量指标退步。其反应时间分布依赖固定周期和均匀事件相位，不认证网络尾延迟或物理安全；完整编码、训练、传输、controller 与重规划均计费。发布动作仍应绑定本轮观测和已执行 prefix，controller 保留逐步执行与中断权；质量退步、动作迟到或环境变化超出适配条件时，回退同步完整 chunk、短 horizon 或已验证低层控制，不由近端单步授安全。
 
-另一条流式分支不让所有位置共同去噪，而以累计 action-space 状态为输入，每次 forward 产生一项增量后让执行与下一项生成交叠。这个累计量不是机器人真实 pose：非线性 controller 消费动作后，物理状态不能直接由向量和恢复。训练子轨迹须继承完整示教累计得到的原点，部署再按已执行增量更新；只在局部子轨迹内求和会把相同观测配给不同状态。状态与动作也要共享线性 scale：带平移 offset 的常用 affine normalization 不保留 x+a=x_next，不能把各自归一后数值直接相加而继承原接口。
+另一条流式分支不让所有位置共同去噪，而以累计 action-space 状态为输入，每次 forward 产生一项增量后让执行与下一项生成交叠。这个累计量不是机器人真实 pose：非线性 controller 消费动作后，物理状态不能直接由向量和恢复。训练子轨迹须继承完整示教累计得到的原点，部署再按已执行增量更新；只在局部子轨迹内求和会把相同观测配给不同状态。状态与动作也要共享线性 scale：带平移 offset 的常用 affine normalization 不保留 x+a=x_next，不能把各自归一后数值直接相加而继承原接口。例如状态和增量都用 `f(z)=(z−4)/2`，则 `f(4)+f(1)=−1.5`，而 `f(4+1)=0.5`。若起点已经减过 4，增量就只除以 2，不该再减一次原点。
 
 观察和执行的交叠还可按待执行动作预测的 visual-feature change 调节：变化大就等关键动作完成，变化小才提前编码；这是陈旧度 proposal，不是物理因果或安全证明。`arXiv:2603.28565v1` §4/§6 的受限对照支持完整累计原点、线性归一与feature-change选择，随机同等early-action数量仍更差，但更早观察也会牺牲成功率，完整方案不对较短horizon基线保证无损。重新训练、状态/观测维护、predictor与threshold搜索及全部controller费用均存在；累计状态、实际执行或观察资格失配时，应重观测、缩短horizon或回到同步chunk/已验证controller，不让平滑动作或较少halting自签物理执行。<!-- source-family:SF-2026-ARXIV-2603-28565 -->
 
 观测刷新还可以直接进入持续生成的转移，而不等下一整块重规划。一条双时钟分支先用 diffusion 生成 chunk 的起始动作，再让 streaming flow 每次读取新视觉与触觉观测，更新并输出下一动作；物理控制时间与生成去噪时间因此是两种状态，不能把它解释为在固定旧条件下完成整个 chunk。[受限视觉触觉实验](https://arxiv.org/html/2604.23609v1)支持这条接口，不证明仅由训练 loss 就获得闭环稳定：分析另假设 Lx<1、imitation/disturbance 有界及 diffusion 收缩，视觉触觉拼接也未解决任意异步或稀疏传感。两项任务各25次试验与作者设备上的响应时间不授 production deadline 或物理安全；初始化、逐步编码/flow 与控制器均付费。观测迟到、假设失效或实际任务回归时，缩短 horizon、重新初始化或回到同步 diffusion chunk 与已验证低层 controller，不让 streaming head 自批动作执行。<!-- source-family:SF-2026-ARXIV-2604-23609 -->
 
-动作生成与物理演化同时推进时，即便expert反馈本身稳定，有限去噪松弛也可能破坏闭环。在一个[解析的标量分支](https://arxiv.org/html/2511.15520v1#S3.SS1)中，plant为 $\dot x=Ax+Bu$，expert为 $u=-Kx$；将其条件动作分布设为 $N(-Kx,\sigma^2)$，去掉drift和随机项、固定时钟比与扩散系数后，score松弛为 $\dot u=-k'(u+Kx)$，其中 $k'=\alpha g^2/\sigma^2>0$。联合状态 $(x,u)$ 的特征多项式为 $s^2+(k'-A)s+k'(BK-A)$，故渐近稳定同时需要 $A-BK<0$ 与 $k'>A$。这说明示范方差、生成时钟与plant响应必须共同核验，不能只看expert稳定；$k'=A>0$ 的边界不在渐近稳定域，原表中的非严格不等式不能照用。
+#### 生成器跟不上机械运动时，为什么会失稳？
 
-这个结论只属于连续时间、即时全状态反馈、解析Gaussian score和固定gain的原标量模型。原文以两个矩阵系数的对称部分正定推广多维稳定，但取 $A=B=I_2$、$K=2I_2+10J$、$J=\left[\begin{smallmatrix}0&-1\\1&0\end{smallmatrix}\right]$、$\Sigma=0.5I_2$，expert稳定且满足所印条件，联合系统仍有实部约2.527的特征值；不能继承该一般推广，更不能由任意drift只平移解的说法授稳定。有限步长、学得score误差、随机项、观测延迟和执行饱和均未由这个模型覆盖，少去噪步也不是已测净速或物理安全。示范/score训练、感知与状态/时钟标定、每步计算传输、数值更新及独立闭环回归全付费；条件或实际稳定支持不足时，保留原同步完整采样、短horizon和已验证低层controller，而不让解析局部界自行批准真实动作。
+动作生成与物理演化同时推进时，即使专家反馈本身稳定，去噪的跟随速度有限也可能使闭环失稳。在一个[解析的标量分支](https://arxiv.org/html/2511.15520v1#S3.SS1)中，plant为 $\dot x=Ax+Bu$，expert为 $u=-Kx$；将其条件动作分布设为 $N(-Kx,\sigma^2)$，去掉drift和随机项、固定时钟比与扩散系数后，score松弛为 $\dot u=-k'(u+Kx)$，其中 $k'=\alpha g^2/\sigma^2>0$。理想专家可以瞬间把控制量调到目标，实际 $u$ 却需时间追上它。联合状态 $(x,u)$ 的矩阵两行分别是 $(A,B)$ 和 $(-k'K,-k')$，按二阶行列式展开，特征多项式为 $s^2+(k'-A)s+k'(BK-A)$，故渐近稳定同时需要 $A-BK<0$ 与 $k'>A$。例如 $A=B=1,K=2$，理想反馈使状态按 $\dot x=-x$ 衰减；若 $k'=1$，多项式变成 $s^2+1$，振荡不衰减。示范方差、生成时钟与plant响应必须共同核验，不能只看expert稳定；$k'=A>0$ 的边界不在渐近稳定域，原表中的非严格不等式不能照用。
+
+这个结论只属于连续时间、即时全状态反馈、解析Gaussian score和固定gain的原标量模型。原文以两个矩阵系数的对称部分正定推广多维稳定，但取 $A=B=I_2$、$K=2I_2+10J$、$J=\left[\begin{smallmatrix}0&-1\\1&0\end{smallmatrix}\right]$、$\Sigma=0.5I_2$，按原文式 (11) 的归一化，专家矩阵为 $-I_2-10J$，实部为 −1。二阶方程的速度和位置系数分别是 $I_2$ 和 $2I_2+20J$，对称部分确实正定。但 $J$ 有特征值 $\pm i$，在相应方向上要解 $s^2+s+2\pm20i=0$，其中一对根的实部约为 2.527；不能继承该一般推广，更不能由任意drift只平移解的说法授稳定。有限步长、学得score误差、随机项、观测延迟和执行饱和均未由这个模型覆盖，少去噪步也不是已测净速或物理安全。示范/score训练、感知与状态/时钟标定、每步计算传输、数值更新及独立闭环回归全付费；条件或实际稳定支持不足时，保留原同步完整采样、短horizon和已验证低层controller，而不让解析局部界自行批准真实动作。
 <!-- source-family:SF-2025-ARXIV-2511-15520 -->
 
 把整个 action chunk 当作一次不可分推理，会让新观测只能等待下个 cycle。另一分支把尚未执行的动作放入不同噪声阶段的 rolling buffer：每次观测推进各阶段的一部分去噪，前端 ready 动作提交后移走，末端补入新 noisy proposal。训练也须暴露这种位置与观测条件，使后段动作能消费更新观测；一旦前端已执行，后来的观测只能修正剩余动作，不能撤销物理效果。<!-- source-family:SF-2026-ARXIV-2610-12007 -->
@@ -2965,7 +3216,9 @@ Diffusion VLA 每次重规划都跑完整 denoising 时最一致，却可能错�
 
 ### Fast / Slow Controller 的切换必须保持 Prompt Authority
 
-实时 VLA 可以让快速 controller 持续执行，只在不确定阶段调用更慢的推理路径；这样把昂贵推理从每个控制周期移到少数决策点。切换不能顺手累积任意中间 prompt，因为输入形式漂移会同时改变延迟与策略行为。系统需要 canonical compact prompt、明确的触发信号、超时后的安全动作和能够撤销慢路径建议的 controller authority；否则“按需思考”会成为新的控制抖动来源。
+若每次遇到不确定就让慢模型把检索结果接在原指令后面，动作策略收到的输入形式也变了。[一个冻结策略对照](https://arxiv.org/html/2608.23224v1)在 500 个匹配状态上，原提示和逐字恢复各成功 499 次；追加正确内容和追加等长无意义内容都为 0。用固定短模板改写，正确目标成功 497 次，换错物体仍有 497 次。这里首先暴露的是输入形式敏感；恢复分数不证明策略读懂了检索内容。
+
+因此慢路径是否被调用、它的文字是否获准进入动作策略要分开。该方案按顺序检查最多两份候选，首个无明确冲突的结果用固定模板呈现；都不合格或无法呈现，就原样交还原指令，不追加拒绝理由。主试验始终调用慢路径，按任务标签省调用是另测的理想条件。部署还须另验可观测触发、时限、失效回退与撤销权；恢复原指令也不使本来已经取消的任务重新有效。
 <!-- source-family: arxiv:2608.23224v1; semantic-body-binding: fast-slow-vla-prompt-authority -->
 
 慢语言分支还可以只负责事后说明，而不参与当步动作决策：先训练并冻结动作路径及其供给的特征，再让独立文字支路读取这些特征，以学生自产文字prefix取得冻结teacher的分布监督。[受限驾驶蒸馏接口](https://arxiv.org/html/2606.14010v1#S3)中的on-policy只指文字采样条件，不是环境在线RL；师生即使共用tokenizer，不同chat模板仍须按有效target span对齐。更新权限和实时消费路径应分别保存，语言一致性提高不证明解释揭示了动作真实因果，也不让文字替controller授安全。关闭语言时的单帧均值不能同开启完整解释的teacher直接换算等工作加速，冻结分支也不免视觉、teacher、文字训练与全部闭环回归费。共享特征仍被更新、日志/观察不同步或动作质量未通过时，恢复已验动作artifact，隔离解释输出或离线重建，以真实控制结果而非更好commentary批准部署。
@@ -2977,11 +3230,19 @@ Diffusion VLA 每次重规划都跑完整 denoising 时最一致，却可能错�
 
 一种同步 VLA 实现是在每次重新规划时重算完整语义 backbone，当前条件的身份最直接；这里的重规划周期不一定等于低层 servo 的 control tick。当 backbone latency 高于所需的重规划周期时，高层只能降低刷新频率或等待。若环境变化在训练支持的时间尺度内，可以把慢语义表示与快 action expert 分开：backbone 按较低频率刷新 read-only per-layer state，轻量 expert 按更高频率读取它并输出动作。
 
-这不是把 KV Cache 当作永远有效的事实。cache identity 必须绑定 episode、instruction、observation history 和 refresh generation；instruction、episode 或历史改变时必须 invalidate/rebuild。训练还要显式暴露与部署一致的 staleness range，否则 action expert 只在同步特征上学习，异步运行时会读取未见过的旧状态。
+快专家每拍读慢主干的逐层缓存与新证据，主干却不反读专家输出，所以只改专家输入不必重算旧主干。缓存应标明回合、指令、已纳入的观测及刷新代次。新帧到来，若只是在允许的时窗内追加历史，就不必清空整个缓存；若改了旧帧、换指令或越出训练窗口，受影响的派生表示必须失效或重建。训练时也要让专家见到过期若干拍的主干，否则同步条件下学到的融合方式未必能用于异步部署。
 
 快慢模型接通之前，还要让预训练动作策略能够消费新的语义条件。新投影的张量即使形状正确，直接联合微调也可能破坏低层原先学到的条件关系。[OpenHelix 的 CALVIN 对照](https://arxiv.org/html/2505.03912v1#S2.SS3)先固定语义骨干，同时训练投影和预训练动作策略，再进入不同的骨干适配路径。在表 6 的三组配对里，跳过预对齐的分支均未完成首项任务。这个结果支持给复用的低层接口保留适配阶段，成本是额外训练和对两端版本的联合回归。若低层从头训练，可让它与投影共同学习接口。语义接通后仍需另验新场景中的观测陈旧度、实际控制时限和动作安全。<!-- source-family:SF-2025-ARXIV-2505-03912 -->
 
-收益是把高频控制从大模型吞吐中解耦，代价是 bounded staleness、双速状态所有权、refresh jitter 和取消语义。快 expert 不获得绕过 low-level controller 与 safety envelope 的 authority；真实传感器丢失、超出训练 staleness、车辆动力学变化或 hard deadline 违约时，应回退到保守 controller。5 Hz/20 Hz 只是 CARLA/LMDrive 案例，不是通用控制常数。
+[一个驾驶仿真例子](https://arxiv.org/html/2607.15621v1)每四拍追加一次慢主干，新图像仍逐拍送给动作专家。若第 0 拍刚刷新，从这一拍起，连续四拍读到的慢表示年龄依次是 0、1、2、3 拍；按仿真 20 Hz 计算，最旧为 150 ms。若第 4 拍没按时刷新，这一上界就失效。5 Hz 与 20 Hz 说的是 CARLA 的模拟时钟，论文表 3 的完整 agent 步中位数却是 58 ms，实际墙钟约 17 Hz。town05 的路线完成度变高，每公里车辆碰撞也由 3.2 增至 11.2；不能只凭控制更频繁就宣称更安全。传感器丢失、刷新抖动超界或任务取消时，快专家同样必须让出执行权。
+
+#### 同一个模型里的层也能有不同的更新周期吗？
+
+不单独拆出一个慢主干，也可以让不同层组每 1、2、4、8、16 步刷新一次。[UniFS](https://arxiv.org/html/2606.22794v1#S3)训练时先并行算各时刻特征，再按各组最近一次刷新位置替换读数。动作专家先接收慢变的语义条件，后层才接收快速变化的细节与本体反馈，这样可复用较早的计算。若反过来，早层已被新细节改变，直接复用其下游旧值就会混用两次计算。另在各频率组加辅助监督，减轻动作专家只走快分支的倾向。
+
+只划分频率组并不够。作者表 3 的 LIBERO 平均成功率，从调整后的 VLA-Adapter 基线 95.8% 降到仅分频的 70.3%；再倒置特征交接次序回到 94.3%，加多层监督才到 98.3%。全方案相对基线高 2.5 个百分点，平均推理从 36.5 降至 17.8 ms，但表 2 还列出周期内最慢 32.6 ms。若要求每 20 ms 一次新推理，平均数不能保证每拍都赶上；每次生成八个动作也没有获得八份新观测。
+
+#### 追加、淘汰、替换：不同缓存如何更新？
 
 另一条并存路线并不另存一份固定慢语义，而是把新观察与动作接续到同一段对话，复用此前的模型KV；窗口满后，只保部分历史视觉位置，让后续动作仍能读取较远观察。[StreamVLN的受限分支](https://arxiv.org/html/2507.05240v1#S3)先清除出窗的非视觉对话状态，再在有界历史帧中用depth和共享坐标把patch对应到体素，保留同体素较新的原token及其KV，必要时再丢整帧。这是筛选原状态，不是将不同位置平均pooling后仍宣称原KV可直接代表新向量；模型只接收RGB也不等筛选器不依赖深度、位姿和标定。体素相同只表示所估三维位置接近，不证明跨视角语义等价、无遗漏或未来任务不需旧细节；遮挡、坐标漂移、过期depth和已经错误的action history都可能使记忆失效。训练须让动作消费者经历相同的window/淘汰规则，reset、指令和坐标变更则按各自身份失效；这些是应验收的工程责任，不冒原算法已有完整异步安全协议。原研究7B模型在有限导航任务上删约20%视觉token仍有距离/轨迹指标反退，训练期剪枝亦可伤质量；不同窗口同时改变样本数，不能把收益全归cache。Go2的远程4090每四动作约.27秒，另有室内.2或室外1秒通讯，不是单动作闭环deadline。深度/位姿制备、筛选、KV驻留与搬运、约1500A100 GPU小时训练和完整通讯/动作回归均计费；几何、历史支持或净时限不合时，保近期完整观察、较宽窗口/原KV重算与独立controller，不由较少token批准无限历史、实时或执行安全。
 
@@ -3000,7 +3261,9 @@ Diffusion VLA 每次重规划都跑完整 denoising 时最一致，却可能错�
 
 ### Inference Latency 会改变 RL 所见的环境动力学
 
-VLA 在等待大模型推理时仍可能继续执行已提交动作，延迟因此不只是性能指标，而会改变 observation 与 action 的时间对应，破坏普通 RL 假定的 Markov state。延迟感知训练需要把 committed action、推理中的中间 observation 和实际生效时间纳入状态；收益是控制不中断，代价是状态更复杂且异步 credit assignment 更难。无延迟 baseline 仍适用于足够小的 policy 或允许停顿的环境。
+假设两条记录在取图时都显示夹爪在 4 cm，下一条命令都要到 40 ms 才生效。一条记录里旧队列将在 20 ms 前进 1 cm，另一条保持不动。即使忽略扰动，针对 5.5 cm 的剩余位移也分别是 0.5 和 1.5 cm。只把旧图像当成状态，就合并了两个需要不同命令的决策。记录待执行动作能解释预期变化，途中若被阻挡，还要靠新的本体观测区分执行结果。
+
+[一种延迟感知训练](https://arxiv.org/html/2608.23831v1)让强化学习策略利用中间动作和较新的状态，为冻结动作专家选择去噪初值。慢主干开始后还能补一次状态，但必须给选噪声和后续动作推理留出时间；这要求主干可以先独立算，只有后段需要那份噪声。不能这样拆时仍可用中间动作，不能假设能看到生效瞬间的环境。状态、实际生效时间和异步信用归属都要记录；强制延续旧动作还会降低响应性。策略足够快、环境可暂停时，无延迟训练仍是合理基线。
 <!-- source-family: arxiv:2608.23831v1; semantic-body-binding: latency-aware-vla-rl-state -->
 
 延迟预算还应在所需场景偏移下验收，而不只分别给视觉鲁棒和名义实时性签字：固定同一task与初态，分别测名义、只改场景、只加延迟与两者共同改变，再以四项风险差分保留交互。[受限pi0.5闭环试验](https://arxiv.org/html/2611.02101v1#S3)中，400ms迟到在名义视角增加3.5pp风险，在60°相机偏移增加37pp，额外交互33.5pp；20格共4000是同200pairs反复，paired与taskcluster不确定性、多格比较和harm定义均不能省。Simulator在实际推理时暂停、只模拟迟到且重算cadence固定，因而不是实测GPU争用或调powercap；真实更多compute也可能改善动作，不能从纯迟到注入推少算必安全。原成功却不安全的增长假设未获支持，chunk不一致在同视角也未能预警哪条episode受害，不把跨格相关变成上线riskgate。联合标定、全部失败rollout和真实环境/时限回归都付费；未知jitter、模型/训练或scene支持变化时，保名义与单扰动分项、保守chunk/重观测和独立controller，不由单项鲁棒分数或一条平均latency批准跨条件物理安全。<!-- source-family:SF-2026-ARXIV-2611-02101 -->
@@ -3014,9 +3277,9 @@ VLA 在等待大模型推理时仍可能继续执行已提交动作，延迟因�
 
 ### Action Chunk 是控制闭环的时间契约
 
-逐步 action 每次都读取最新 observation，适合高扰动环境，但推理频率和通信成本高；更长 action chunk 能摊薄模型调用，却把一次感知误差锁进更长 open-loop interval。Chunk horizon 因而不能是孤立超参，它必须与 observation watermark、controller correction budget、安全中断点和 model revision 一起版本化，低层 controller 拥有逐步执行与紧急停止权，高层 VLA 只提交 provisional trajectory。
+回到[四个下发时刻](#一份迟到的计划还剩几步)。现在改一项条件：35 ms 只是模型返回的时刻。一台设备可以在 40 ms 前完成检查并确认对准，另一台还要花 8 ms 才能检查完。后一台实际准备好时已是 43 ms，连闭爪的机会也错过了；最后剩下的抬起不能跳过夹持检查。因此计时要落到控制器可下发的位置，并将观测截止、低层纠偏预算、中断点与模型版本和这份提案一起保存。高层给轨迹，低层逐步验收并保有紧急停止权。
 
-更长 chunk 获得吞吐和动作连贯性，代价是 stale perception、误差累积与中断延迟；环境变化快、接触操作精细时应缩短 chunk 或回退逐步控制。arXiv:2605.22493v1 的方法和实验只支持作者任务、policy 与控制设置，不证明固定最优 horizon 可跨机器人、传感器和安全 envelope 迁移。
+逐步策略若能及时读取新观测，更适合高扰动或精细接触。长块有机会摊薄调用、维持动作连贯性，代价是重观测前偏差可能累积更久。比较时至少分开预测长度和执行长度：[arXiv:2605.22493v1，附录 C.3](https://arxiv.org/html/2605.22493v1)的合成导航一次预测并执行 60 步，不重规划；机器人仿真却预测 10 步，只执行头两步。前者能检查整段绕障路线有没有落到可行模式之间，后者让新状态频繁参与纠偏。任务和协议同时换了，不能拿两组分数之差估计缩短执行段的收益，更不能推出跨机器人、传感器和安全边界的最优长度。
 
 <!-- source-family:SF-2026-ARXIV-2605-22493 -->
 
@@ -3066,7 +3329,9 @@ Horizon proposal 还可以来自同一 observation 下多次候选动作的不�
 
 ## Safety envelope
 
-大模型或 VLA 不应自行定义权限边界。safety envelope 可以包含：
+回到 40 ms 的闭爪。38 ms 已经收到 C7 滑动的证据，若控制器能在剩下的 2 ms 内完成检查并撤销排队项，就还能阻止下发。若闭爪已生效，接到告警时需要决定的是如何控制当前接触，不能把“删除闭爪提案”当成“已经停止施力”。即使两次都最终把杯子放进托盘，是否曾在错误位置施力仍须另验。谁可以叫停、谁能阻止下发、谁确认机构确已停住，都不能由动作提议者单独定义。
+
+安全包络（safety envelope）可以包含：
 
 - joint/velocity/force limits；
 - collision and workspace constraints；
@@ -3088,6 +3353,8 @@ Horizon proposal 还可以来自同一 observation 下多次候选动作的不�
 
 应保存图像/坐标和距离单位、视频人口、prior/likelihood的制备与融合、controller消费方式，分别验到达、路径和实际碰撞，而不只验人类偏好。有限视频及不同视帧预算限制归因，部分轨迹指标还反退；全部视频统计、模型调用、规划和闭环回归均付费。语义、单位或风险支持失配时，保可信cost/几何、原controller与停止/人工接管，不由更像人群的风险排序批准安全后验或无碰撞执行。<!-- source-family:SF-2025-ARXIV-2512-08233 -->
 
+### 风险分数能否支持当前动作？
+
 传感失效不能合为“画面质量下降”：黑帧表示当前信息缺失，冻结帧仍携带可能过期的具体场景；后者一开始像名义动作，不代表持续有效。故障验收应绑定受影响 view、起点、proprio/policy 版本和已执行动作，分别记录任务完成、非目标接触或扰动、抓持丢失与 joint 指标。其他相机或身体状态可改善部分控制，却不能恢复被遮断 view 的对象信息；任务成功恢复不能自行授权继续物理动作。
 
 训练 dropout 或固定 mean 替换能改变 policy 对缺失、stale 信息的响应，但替换不是新观察；恢复运动也可能增加接触，因此继续、降级或停机由独立 controller 按仍可观测的风险决定。评价保留 step 与 episode 分母、故障前后曝光、grasp 机会和成功早停，不混模拟阈值事件与人工 trial 标签。[受限故障对照](https://arxiv.org/html/2609.39145v1)涵盖两 policy、核心单 seed checkpoint、部分双 run 增强与小实机试验，不能认证通用故障恢复，也不把接触计数全当损伤。证据缺失或风险不可观测时，保留 verified skills、硬限位、重新感知或人工接管。<!-- source-family:SF-2026-ARXIV-2609-39145 -->
@@ -3095,6 +3362,8 @@ Horizon proposal 还可以来自同一 observation 下多次候选动作的不�
 用户偏好还可能进入动作生成的训练目标，而不只是文字条件：长期 profile 可以形成轨迹条件，短期风格请求又改变奖励权重、期望速度和风险代理阈值。若同一 TTC 惩罚在 aggressive 与 conservative 条件下采用不同门槛，它只表达训练中的偏好取舍，不能同时充当不受偏好影响的硬安全界限。基础规划加残差也不保证行为保持原安全性，尤其基础 motion predictor 本身继续更新时；style、训练目标、动作路径与独立 controller 应分别标识。
 
 [受限个性化驾驶对照](https://arxiv.org/html/2603.25740v1)说明更明显的风格变化可以伴随成功率或 driving score 退步；profile-cluster 对齐与人工相似度评分也不认证道路安全。该仿真还改变了碰撞后的终止协议，不能把结果与普通 benchmark 或真实道路直接合并。Profile采集/编码、候选采样、奖励提议、适配训练和控制回归均付费，新增偏好不授外部 effect。指令与硬限制冲突、分布或行为回归时，应缩小允许残差、保留可信原策略与保守阈值，并由独立 envelope/人工接管决定是否继续，而不让个性化分数批准物理风险。<!-- source-family:SF-2026-ARXIV-2603-25740 -->
+
+假设一百个等可能场景里，九十九个代价为 0，一个为 10。单步期望代价恰为 0.1，满足“不超过 0.1”的平均预算，仍有一次越过单次上限 1。反之，禁止每次越过 1 也没有控制接近上限的动作可以重复多久。定义约束时先说明是平均、单次还是累计。
 
 若约束对象是期望折扣cost，还可把剩余风险预算加入state，再由shield在原policy与最小cost-critic动作间混合。[ProSh的受限分支](https://arxiv.org/html/2510.15720v1#S3)把策略收益与预算消费分开，但其保证依赖初始预算条件、有效slack及全state-action域的critic最大误差界；训练MSE小不能替代这个界，单条trajectory或某次动作仍可能越限。最优性又有deterministic CMDP与误差趋零等额外前提，不从一般TD3训练自动获得；SafetyGym的局部均值改善还保留环境反退与波动越线。Budget更新、cost定义、critic版本/误差假设和实际控制时钟须共同验收，全部critic训练、shield计算、rollout与真实安全回归均计费；没有可用误差界或部署支持失配时，保守动作集、原policy与独立物理controller仍必要，不由期望约束批准每次执行安全或实机部署。
 
@@ -3122,6 +3391,8 @@ Horizon proposal 还可以来自同一 observation 下多次候选动作的不�
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-12978 -->
 
+#### 外部指令没变，内部计划和动作也没变吗？
+
 外部instruction未变，也不能证明内部语言计划与场景对象仍对应。若action decoder消费一段可被middleware截获的CoT，攻击者可以保持观测和任务指令不变、只替换计划中的实体引用；文本来源于本模型并不赋予传输后的内容可信身份。一个受限诊断先生成clean计划，再重新注入不同扰动，比较整段闭环结果；应把内部channel写权限、重注接口、entity对应及policy revision分别固定，而不只验入口prompt。<!-- source-family:SF-2026-ARXIV-2603-12717 -->
 
 [DeepThinkVLA的局部反证](https://arxiv.org/html/2603.12717v1)中，实体替换比若干机械/LLM改写更损害LIBERO任务，其他扰动的弱效应并不证明CoT普遍无用或实体是唯一安全条件；无CoT模型也没有同一个可攻击接口，不能据此归因所有architecture差异。保留并核对plan与当前观测的实体身份是系统推断，不是已证实防线；额外grounding、重放和检查付费，30条validator试验不授未知攻击安全。身份/观测无法核对时交回独立controller、短chunk、重新感知或人工复核，不因计划流畅批准物理effect。<!-- source-family:SF-2026-ARXIV-2603-12717 -->
@@ -3136,7 +3407,9 @@ Horizon proposal 还可以来自同一 observation 下多次候选动作的不�
 
 ### Capability、感知通道与攻击预算共同界定 VLA 安全边界
 
-只按 clean-task accuracy 选择 VLA，在传感器稳定且无对抗输入时合理；物理闭环中，policy capability、encoder channel 与攻击预算共同限制可达的鲁棒性。安全 owner 应把三者写入同一 admission contract，并在超界时降级到保守 controller、缩小 action envelope 或请求人工接管。这样能在部署前暴露不可恢复的感知瓶颈，代价是估计 mutual information 与攻击覆盖的成本；界估计松、攻击族遗漏或 calibration 漂移都会制造虚假安全感。exact-v1 只支持论文的 Gaussian 分析、OpenVLA/LIBERO 与 PGD 条件，不证明任意真实机器人或物理攻击下的安全。<!-- source-family:SF-2026-ARXIV-2605-25889 -->
+在干净任务上选出动作准确率较高的策略，仍不清楚感知一旦受扰，它还有多少信息可用。举一个极端例子：两种等可能场景分别要求向左、向右，若编码器把两种受扰输入都映到同一个值，且没有其他线索，任何只看该值的策略最多猜对一半。此时首先需要另一份可区分的观测。反过来，若策略始终把左、右答反，知道它的答案仍能完全推断正确答案。互信息可以很高，却没有一个动作答对。
+
+[一个信息论分析](https://arxiv.org/html/2605.25889v1)把离散专家动作与原策略动作的互信息称为能力，把原动作与受扰动作的互信息再扣除原动作和扰动之间的互信息，作为鲁棒性指标。第一项不超过专家动作的熵；在确定性策略和文中信息传递假设下，第二项不超过原输入和受扰输入的互信息，因为两端各自处理输入不能增加共享信息，扣项又非负。两界相加，既不要求两项必然此消彼长，也不能直接给出成功率。原文的高斯分析与 OpenVLA/LIBERO 上的 PGD 估计要分开，后者的上界仍很松。部署评估须说明编码器、扰动范围、估计误差和任务结果；覆盖或校准不足时，缩小动作范围，保留独立控制器和人工接管。<!-- source-family:SF-2026-ARXIV-2605-25889 -->
 
 攻击预算也不能只写成输入图像里的局部扰动。固定视角的 2D patch 便于测试，却容易随相机和物体姿态改变而失效；被机器人抓取的**真实物体表面**则可以持续进入多个视角和控制时刻，成为 observation→action 链上的持久不可信输入。安全评估应保存物体外观/场景版本、相机轨迹和动作 trace，在仿真与真实回放中分别测跨视角、跨时刻的任务失败，再由独立 controller 决定 effect 是否可提交。对物体外观缺乏控制权或只做固定视角任务时，较便宜的 2D patch 测试仍是合理基线。
 
@@ -3158,7 +3431,9 @@ Horizon proposal 还可以来自同一 observation 下多次候选动作的不�
 
 ### Embodied Abstention 必须由可观测风险触发并交回控制权
 
-始终输出 action 在封闭仿真中连续，但现实中未知物体、遮挡与失配会让“合理动作”变成危险提交。policy 应输出 grounded uncertainty/abstention，由 safety controller 决定停机、重感知或 human override。收益是限制未知风险，代价是误拒与停顿；低风险可恢复动作可用保守 controller。<!-- source-family:SF-2026-ARXIV-2605-20544 --> exact-v1 §3–4 支持其 embodied abstention，§5 不证明置信度在新环境已校准。
+遮挡移开后，看不到红杯和看到两只相似红杯，都不能直接执行“拿起那只”。前者缺观测，后者还可能需要人指明身份。[一组应当暂缓的图文任务](https://arxiv.org/html/2605.20544v1#S4)里，六个视觉语言规划器对“对象缺失”平均有 41.3% 选择暂缓，对“指代含混”却只有 2.6%。这是根据回复判断是否愿意行动，标签还依赖抽取的场景表示；它没有测到真实机械臂停止，也不能从这组应拒样本算出正常任务的误拒率。<!-- source-family:SF-2026-ARXIV-2605-20544 -->
+
+实际接口应允许策略同时报告缺失的证据和暂缓建议。控制器据此决定是否还能做低风险、可恢复的重观测，是否需要停机或交给人。另给正常任务测误拒与额外等待，换环境后重验置信度。若旧队列还会执行，就连“模型已明确拒绝”也没有完成接管。
 
 对自回归action tokenizer，help sensor还可消费当前chunk内逐token的entropy、被选token概率等序列，而不先压成一个均值；固定物理horizon却可有不同token数，token索引不能直接当动作时刻。[INSIGHT首版的受限接口](https://arxiv.org/html/2510.01389v1#S5)用小Transformer读这些特征，再把每step的“是否推进任务”监督与episode成败的多实例监督分开；后者假定失败至少有一步需help，却不自动给那一步真值，成功episode也可能含可恢复停滞。原logit不自动具备Dirichlet正性，命名AU/EU的feature不自证认识不确定性；多features/learned head相对标量baseline的差额也不全归序列顺序。强监督可更早且更多告警，同时增加成功运行的打扰，弱训强测和分布变化可退，first-help的step index不是停止延迟或真实接管成功。示教/policy适配、rollout与标签、sensor训练校准、每chunk计算和误报/人工响应均计费；tokenizer、policy、标签粒度或deadline失配时，保留原标量/物理监视、短horizon重观测及controller/人工接管，不让一个学到的help分数批准继续执行或认证开放环境安全。
 
@@ -3169,21 +3444,29 @@ Horizon proposal 还可以来自同一 observation 下多次候选动作的不�
 ### 从局部结果到可执行的系统边界
 
 <!-- body-source:SF-2026-ARXIV-2606-22729 -->
-action-only diffusion policy 可在 inference 时由 world model 预测 state，再用 temporal-logic robustness 引导采样；guidance 只约束候选，真实 observation 和 controller 保留提交权。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；world-model error 会让 temporal formula 对错误 state 成立；短论文/模拟结果不证明真实机器人 safety。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+如果已经知道应避免什么，还可以在提交前改候选。比如搬运罐子时要求全程倾斜小于 5°。只生成动作的扩散策略并不输出罐子的姿态，不能直接在夹爪命令上判这个条件。[一种推理期引导方法](https://arxiv.org/html/2606.22729v1)从当前状态出发，用另训的可微世界模型逐步展开候选动作，把预测的罐体竖轴与世界竖轴的对齐程度同 `cos(5°)` 比较。信号时序逻辑（STL）给整段预测轨迹一个满足裕量；对“始终成立”，最差时刻就可能否决全段。沿状态转移把裕量的梯度传回动作，在去噪中调整候选，终稿再做少量梯度上升。与生成多条再按同一目标挑选相比，这条路能修改已有样本，也要支付模型训练、逐步预测和反传的成本。
+
+若模型漏掉打滑，预测最大倾角 4°，执行却达 7°，公式可以对预测成立而对执行失败。作者在 Robomimic 搬罐任务上用 50 次 rollout 评估，原策略、采样后排序、梯度引导的违规率依次为 84%、82%、4%，任务成功率却分别为 100%、98%、100%。把罐子放进箱子与全程保持直立是两项验收；这些模拟结果也不是等时预算或实机安全证明。预测时域不足、模型失配或来不及反传时，可保留原策略提案和独立检查；无法确认约束就缩短动作、重新观测或中止。最终准入仍由控制器依据当前观测决定，实际效果另从执行反馈核对。
 
 ### Reason–Imagine–Act 把内部 Rollout 变成 Proposal，而非执行权限
 
-直接从 observation 到 action 延迟最低；复杂驾驶可先推理目标、想象候选 transition，再提交动作，但 imagination state 只能生成 proposal，runtime assurance 仍拥有执行 authority。收益是提前发现冲突，代价是额外 latency、模拟偏差和 action-template 局限；deadline 紧或 world model 失配时回退 reactive controller。<!-- source-family:SF-2026-ARXIV-2605-24004 --> exact-v1 §III–IV 只验证 CARLA 中 Reason–Imagine–Act，§V 的 simulator/action-template 边界不支持真实道路安全结论。
+直接从观察提议动作省去了一段在线推演；复杂驾驶中，若有时间比较同一种意图的不同强度，可以先把这个选择交给世界模型。[一个 CARLA 分支](https://arxiv.org/html/2605.24004v1)先由语言模型选动作模板，再按预定义强度列出候选，例如不同幅度的减速。短时推演后按代价挑选，交 Traffic Manager 转为连续控制。若错误在于应该换意图，仅在减速候选里选得更准也补不回来。
+
+该实现另有前向碰撞风险的提前拦截与全候选越界后的强制覆盖。推演结果为空时取中等强度候选（若有），与确知所有候选越界不是同一条处理路径；中等强度也不自带安全性。推演迟到或与真实观测冲突时，系统仍须交给独立的反应式控制与安全检查。§III–V 限于该模拟器和模板，不能推出现实道路保证。<!-- source-family:SF-2026-ARXIV-2605-24004 -->
 
 动作程序也可以先经过低成本的静态语义预测，再送真实执行：将 API、初始状态与程序交给语言模拟者，预测各步状态，再让评估者据预测诊断并提出代码修订。这允许在完整物理 simulator 尚未搭好时筛明显顺序或状态错误，但预测观察必须标作预测；同一模型在生成、解释和评估间共享错误，API 文本也没有自动包含碰撞、传感噪声与完整动力学。<!-- source-family:SF-2025-ARXIV-2512-02002 -->
 
 [受限机器人文本模拟对照](https://arxiv.org/html/2512.02002v1#S3)分别测正确程序的状态预测、带错程序的判断和最终真实任务，前一人口的高准确率不能替后两者签字；部分基线与表间口径仍有反侧。省配置不免所有代码生成/模拟/评估重试与实机验收，真实执行者继续检查当前状态、路径和控制权限。语义模型、API 支持或闭环质量不合时，保成熟物理 simulator、确定性检查、可信 controller 与人工验收，不由一条连贯文本 trace 批准程序形式正确或自主物理安全。
 
-视觉 verifier 可以在 action commit 前对多个 policy proposal 排序或要求重采样，并把通过验证的 rollout 作为下一轮训练候选；但 verifier 只拥有证据筛选权，controller 仍拥有物理提交权，独立 outcome 才能决定样本是否进入训练。这个闭环用额外 proposal 与 judge latency 换取更早发现明显失败，同时新增 verifier calibration drift、自我确认偏差和选择性数据污染。高频或不可逆动作不能等待多次生成时，应回退单 proposal、硬约束和人工接管；有限机器人任务上的改善不构成普遍安全保证。
+更便宜的验证器甚至不必预测后果。[一种实机实现](https://arxiv.org/html/2606.18247v1#S5)在任务开始时由视觉语言模型画出理想的二维夹爪路径，随后把每个候选动作块投影到图像上，按接近这条路径的程度从五个候选中选择。它省了逐拍重问视觉语言模型，仍要付多次采样与评分的代价。若 C7 滑离初始位置或两条路径只在深度上不同，评分最高的动作反而可能抓空。重采样也无法修复错误的参照。
+
+把这种引导用于下一轮训练还多一道筛选：原文记录实际执行且最终成功的轨迹，不能把未执行的高分候选当作成功示范。还要保留原策略、候选与筛选依据，检查验证器漂移、只看已选结果的偏差及独立任务成败。若来不及重采样，保留单提案、硬约束和人工接管。排序不代替控制器决定是否放行。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-18247 -->
 
 验收停止信号时，还要把距离回归与实际停止事件分开：干净输入上的平均误差更低，可能只是更依赖固定工位的本体状态。[受限 reach-verifier 对照](https://arxiv.org/html/2610.35626v1#S4)中，训练时不遮蔽 state feature 的版本名义距离更准，但给末端高度加入固定偏差后，其停止精度反而更差；遮蔽改善的是该扰动下已触发停止的精度，不是可靠停止保证。阈值连续满足若干次也可能连续消费同一偏差，应同时核对到达真值、触发覆盖、未触发和错误停止，而不由 frame MAE 或一次高精度替整条 episode 签字。视觉、指令与本体线索的消融只支持受测状态/工位，未披露的触发分母、几何复核及完整时限不能补成安全 gate；训练、标定、持续验证和下游真实执行都付费，状态或目标支持不足时保留可信几何检查、重新观测、独立 controller 与停机，不把已接近目标等同于可以接触。<!-- source-family:SF-2026-ARXIV-2610-35626 -->
+
+#### 语义可以选约束对象，也可以建议保守程度
 
 语义接口还可决定哪些已观测几何进入约束集合，而不直接输出nominal动作：人的语音先选定或禁用对象，grounding/分割把RGBD转为对象点云，经聚类、表面重建与放大的凸包交给全身controller；QP只在自身或所选mesh附近施加velocity-damping约束，人的遥操作仍提出原动作。[受限全身遥操作分支](https://arxiv.org/html/2507.04791v1)因此将对象选择、几何生产与动作过滤分责；最大簇、单视角和凸包只覆盖已分割表面，漏mask或过期mesh不获QP自动补全，禁用命令更会移除部分支持。应共同保存语音/对象身份、几何坐标与观察年龄、标定、nominal命令和约束版本，不补未披露的不可行fallback或最坏时延。五人静态场景及录制命令replay不是随机交叉安全率，实测只用上身且重建不要求严格实时。语音、检测分割、mesh/标定、controller与培训回归均费；几何、动力学或控制预算不可信时保可信障碍集合、较窄动作、停机与人工接管，不由局部零碰撞或自然语言选物批准一般安全。
 
@@ -3203,15 +3486,17 @@ action-only diffusion policy 可在 inference 时由 world model 预测 state，
 Backup也可以先学习，而不只使用固定解析回退：以进入已认证局部base set为成功、先越safe边界为失败训练arrival policy，再冻结它，与base controller组成backup；在线沿这份backup rollout构造可容许控制集，task policy在训练和执行时都先经相同投影。[受限双阶段分支](https://arxiv.org/html/2606.14536v1#S4)学习所针对的是该backup能安全回到base的隐式域，不是神经value自证整个环境安全。形式资格依赖已知动力学、有效base、域内初态、正确flow/采样条件及真正满足的hard约束；原实现用有限mesh与带非负slack的QP，小slack和有限仿真零违约都不等这些条件逐次成立。移除projection后，nominal网络也不能继承组合policy的证书；部署更换backup、模型、时钟或solver都须重新验。Base认证、两阶段训练、全部backup与敏感度rollout、QP和控制回归都付费，较小控制维度或编译后平均state-to-action时间不授完整deadline。约束松弛、模型或初态越证书域时，应拒绝未验动作并回可信backup/controller或停止，而不由arrival分数、较大恢复域和标题中的provably safe批准开放环境执行。
 <!-- source-family:SF-2026-ARXIV-2606-14536 -->
 
+#### 告警到达后，还剩多少干预时间？
+
 独立监视器也要在自己的内部区分反应与解释：快分支持续读当前观察，在风险含糊时提议异步慢查；等待慢结果期间，新的高风险信号仍可优先升级告警。慢查处理的是某次触发所绑定的观察窗口，不是自动更新到当前环境的事实；系统应另行验收结果对应的时刻、适用状态与超时处理，不能让旧的“安全”判断撤销更新后的危险告警。这个接口用持续快观察保留反应能力，却增加调用、窗口驻留、仲裁及陈旧结果的成本；原有确定性监视、可信低层控制器与人工接管仍是失配时的退路。
 
-但“识别到了危险”还不是“在来得及干预时停止”。评价应分别记录可见风险开始、不可逆边界、干预截止、告警发出与实际停止，并保留未检出及非危险曝光的分母。[受限双分支监视研究](https://arxiv.org/html/2603.11975v1)中，危险识别可早于冲击，工程延迟仍使实际停止晚于冲击；仅在危险视频上统计的 detection rate 也不能证明普通运行中的 false-alarm rate。其按意图至冲击计的有效告警与不可逆边界前的干预是不同事件，平均提前偏置不能逐次抵消尾延迟。合成/仿真视频、观察窗口及实施披露尚不能认证在线物理安全；deadline 无法满足时应缩短链路、使用已验证的本地监视与控制或保守停机，而不是让较高检测分数授予安全继续权。<!-- source-family:SF-2026-ARXIV-2603-11975 -->
+但“识别到了危险”还不是“在来得及干预时停止”。例如在一个简化的试验里，运动已开始，40 ms 后动作不可逆，控制器从收到告警到实际停住需要 5 ms。38 ms 收到告警早于 40 ms，却晚于最迟可用的 35 ms；若只是取消一条尚未发出的命令，代价又不同。评价应分别记录可见风险开始、不可逆边界、干预截止、告警发出与实际停止，并保留未检出及非危险曝光的分母。[受限双分支监视研究](https://arxiv.org/html/2603.11975v1)中，危险识别可早于冲击，工程延迟仍使实际停止晚于冲击；仅在危险视频上统计的 detection rate 也不能证明普通运行中的 false-alarm rate。其按意图至冲击计的有效告警与不可逆边界前的干预是不同事件，平均提前偏置不能逐次抵消尾延迟。合成/仿真视频、观察窗口及实施披露尚不能认证在线物理安全；deadline 无法满足时应缩短链路、使用已验证的本地监视与控制或保守停机，而不是让较高检测分数授予安全继续权。<!-- source-family:SF-2026-ARXIV-2603-11975 -->
 
 #### Critical-phase Dreaming 只获得候选排序权
 
-每步都运行 world-model rollout 会超过实时控制预算，完全 reactive policy 又可能在关键转折前看不到失败。受限方案先由 trigger 判断 critical phase，再生成少量 action proposals，用 short-horizon dream evaluator 排序，最后把候选交给 runtime assurance；dream state 不拥有物理 commit 权，真实 observation 仍会覆盖想象。
+把计算留给接近、插入等关键阶段，可以省掉平常运行的多次推演；前提是触发还来得及。[一个操作方案](https://arxiv.org/html/2605.11750v1)用近期图像和本体状态判断是否进入人工标注过的关键阶段。未触发时沿用基础策略；触发后从同一策略随机采多个动作块，每块与当前观察一起生成短期未来画面，按预测进度增量择一。若直到插偏之后才触发，即使排序正确也可能太迟。
 
-按关键阶段调用减少平均开销，却新增 trigger 漏检、world-model 偏差和 evaluator 自我确认；错误 dream 可能把安全动作排除。高频、不可逆或模型失配时，应回退 reactive controller、硬约束和 human override。`arXiv:2605.11750v1` 的 §3–§7 与 Appendix F 只支持作者仿真和真实机器人设置，不证明开放环境安全或长期 rollout 忠实。
+判分器训练时既读实际未来，也读模型预测的未来，进度监督却从实际轨迹上由奖励模型估出。基础策略只模仿成功示范，判分器还要见到失败和接近成败边界的样本。两者的训练数据并不等价，进度也不是真实接触传感器。`arXiv:2605.11750v1` §§3–7 与附录 F 限于作者仿真和实机设置。应把漏触发、候选不含正确动作、想象偏差与排错名次分开测；阶段标注、边界样本和动态推演都要计费。接管不及时或后果不可逆时，应保留反应式控制、硬约束和人工否决，最终以新观测验收。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-11750 -->
 
@@ -3233,7 +3518,9 @@ Backup也可以先学习，而不只使用固定解析回退：以进入已认�
 
 ### Trajectory Geometry 可以提供廉价 Alarm，但不是成功概率
 
-Flow trajectory 偏离理想 affine sink 时，现有 denoising evaluations 的 acceleration 可作为无需额外采样的 prefix sensor，并经成功轨迹校准后驱动 CUSUM alarm。它只感知生成路径几何，不感知任务成功语义；不同 solver、步数、embodiment、geometry-normal failure、分布漂移和错误 FPR calibration 都可能让它失效。monitor 只拥有告警，外部 safety controller 才拥有 actuator commit；验收必须保存 false positive、miss 与 detection delay，超界时减速、重规划或交还人工。该分支是 heuristic sensor，不得包装成 certified confidence。
+生成器的一步和机械臂的一步有两只时钟。先看前者：理想的直线匀速去噪中，速度不变。[一个几何监测量](https://arxiv.org/html/2607.27933v1)读取已算过的前 `p` 次速度向量，把相邻向量差的范数之和除以速度范数的均值。取三次一维速度，`[1,1,1]` 得 0，`[1,−1,1]` 得 `(2+2)/1=4`。分母为零时原比值无定义，不能当成无风险。这不是腕部加速度，也不需要为每块另抽一批动作。
+
+再沿真实控制轮次累积：每次只看对应执行窗口的动作坐标，对该块算出一个分数，扣去正常参考值和容差，加到上次统计量上，负数截回零（单侧 CUSUM）。用留出的成功回合中各自的统计峰值校准报警线。持续偏高比一次小尖峰更容易累积到报警，但若策略一直平稳地伸向错杯子，几何正常也会失败。读取、累积和校准仍有代价，换求解器、步数、本体或分布后须重验误报、漏报与延迟；是否减速、重规划或交人由控制器决定。这个信号没有给出成功概率。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2607-27933 -->
 
@@ -3273,10 +3560,12 @@ demonstration、规则 shield 与拒绝执行仍是更稳的旧分支。
 
 ### Offline Failure 只有获得邻域支持，才能升级为 Corrective Target
 
-Trajectory outcome 可先降解为 progress-local action-chunk credit；但负 chunk 只有在相同 proprioceptive/progress context 中存在正样本支持时，才可被重定向到局部 corrective centroid。没有支持的 OOD failure 只能 suppress，不能伪造“正确动作”。这以 reward-model calibration、clustering 与 coverage bias 换取避免在线探索；真实 safety envelope 仍拥有执行 authority。
+最后没把 C7 放进托盘，不能推出接近、对准、闭爪和搬运都错了。反过来，一次靠人救回的成功也不能给每一段动作记正分。没有可重放的快照时，离线数据至多提供两条线索：当时有没有进展？在相似条件下，有没有见过更好的动作？
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2607-27782:start -->
-长时控制可用通用 reward model 估计平滑 progress，再以 progress delta 与 outcome sign 标记 action chunks，并从相邻正向轨迹簇寻找局部 correction。它把恢复从整段重规划缩小到局部候选，却受 reward calibration、聚类覆盖和unsupported failure 影响；没有可靠邻域时必须抑制自动 correction。
+[一种离线修正方法](https://arxiv.org/html/2607.27782v1#S3)用通用奖励模型估计进度并滑窗平滑，取动作块前后的进度差，成功回合加一个偏置，失败回合减同样的量。教学例中，若偏置为 0.1，一次失败里的接近仍推进了 0.3，得分 +0.2；随后的空抓没有推进，得分 −0.1。它用到了后续观测，只是训练时的信用代理。
+
+在同一任务内，把归一化本体状态与加权进度放在一起聚类。重构结果离低分动作太近时，损失把它推开，超过间隔后这项惩罚就消失。推开并不指定往哪里走。只有负分块所在簇有正分块，才另取按质量加权的正动作中心，给生成结果一个靠近它的训练信号。离群点或全负簇没有这个目标；零分也不参与正负匹配。进度估错、遮挡使左右两条路线混到同一簇时，均值还可能恰在障碍上。这样节省在线探索，代价是依赖奖励校准和邻域覆盖；修正中心不是该状态下已验证的反事实动作，仍要过真实反馈和控制检查。
 <!-- semantic-body-binding:SF-2026-ARXIV-2607-27782:end -->
 
 对离线连续动作，还可只改critic训练人口，而不先收集新动作的真实后果：给logged action加噪，借用原reward和next state，再按与原动作的距离减去惩罚，用这份派生目标约束value。[PANI的受限分支](https://arxiv.org/html/2507.02356v1#S4)构造的是替代学习问题，不是证明新动作在真实MDP中共享原transition；学得Q较低也不等Q误差更小。噪声尺度/分布、动作边界、惩罚与原transition身份必须共同保存，最终policy仍交真实任务与controller验收。有限D4RL对照支持低复杂度policy的替代选择，不认证任意外推动作或真实安全；modified-MDP记号未闭不补完整recipe。全部扰动、critic/actor更新、选参与独立闭环回归均付费，原训练wall仍增加；动作支持或真实效用不合时，保可信logged动作、原保守offline learner与真实补采，不以无需diffusion采样批准免费训练或环境有效性。
@@ -3293,10 +3582,16 @@ Trajectory outcome 可先降解为 progress-local action-chunk credit；但负 c
 
 ### 持续语言约束要编译成 Controller 可执行的 Automaton
 
-“始终避开”“直到某事件前不得执行”这类约束跨越多个控制周期，不能只在每次 prompt 中重新解释。模型可以把语言映射为可组合的 event-trace automaton，再由独立 controller 检查状态转移、执行阻断与反例修正。这样把语义理解和 enforcement 分开；代价是表达力受所选自动机语言限制，无法可靠编译的约束必须保持人工或更保守的安全策略。
+“确认抓稳之前不得抬起”在每一拍都要生效。用两种状态就能先表达简化条件：初态为“未确认”，发出闭爪命令不改状态；收到绑定当前物体和本次抓取的有效确认，才进入“已确认”。滑脱、松开或换物体就退回初态。若 38 ms 旧抓取已经失效，43 ms 才收到它的确认，不能凭到达顺序放行 60 ms 的抬起。即便处于“已确认”，也只是通过这一条检查，仍要验其余约束。
+
+[一种事件自动机方案](https://arxiv.org/html/2608.27797v1#S3)把语言里的持续规则与技能分别学成自动机，执行产生的反例可用于修订。组合时同时跟踪两个状态，只有两边都接受的事件轨迹才被接受。在选定的事件字母表和所学规则内，这个交集是确定的；它不能证明自然语言没被翻错，更不能保证传感器把滑落报告为滑落。上面的杯子是教学例。部署还要把受控事件交给独立控制器阻断；不支持的约束保留人工判断或更保守的策略。
 <!-- source-family: arxiv:2608.27797v1; semantic-body-binding: language-constraint-event-trace-automata -->
 
-语言偏好改变后，还需重建低层动作能读取的支持，而不只是删改symbolic计划。可将任务骨架与偏好自动机取积，重放示范，只把整条被接受轨迹的动作写回各edge候选表，再让已训练的controller按观察读取该表。[ReStruct的受限分支](https://arxiv.org/html/2606.26588v1)在这一步冻结控制权重，却先重新设计并行为克隆训练了bridge/controller，并非任意旧VLA免训练套用。原分布的动作prior随product重建，接受轨迹不足或剪掉edge都可能丢失可用行为；有限数据下更细symbol不自动更好。SR与同时满足偏好的SRP须分报，动作clamp只限候选范围，DFA合法不保证真实可达、避碰或语义翻译正确；给定conditional独立和均匀prior的简式也不当通用posterior。公式翻译、product规模、示范replay/驻留、attention控制与独立闭环回归均付费；无接受支持、执行失败或deadline不合时，保已有示范支持的原controller、较窄可核偏好与重新观察/人工或停止，不由frozen权重或symbolic接受批准新技能、安全和净省算。<!-- source-family:SF-2026-ARXIV-2606-26588 -->
+语言偏好变了，为什么只删掉不合要求的高层步骤还不够？设两条示范都从「拿起罐子」开始：一条从上方抓，随后放在桌面；另一条从侧面抓，随后放入低矮的架子。若新要求是入架，高层可以只保留「拿起、入架」。但若「拿起」仍从原来的动作池读取，控制器可能沿用从上方抓的姿势，等到入架才发现净空不足。后段约束已经改变了前段哪些动作值得保留。
+
+[ReStruct 的轨迹重放](https://arxiv.org/html/2606.26588v1)把任务骨架与偏好自动机取积，每个节点同时记录任务进度和偏好状态。让保留的代表性示范从起点依次走过这张图。中途无边可走或终点不被接受，就舍弃整条示范；只有完整通过后，才把每一步动作写回所经边的候选表，并剪去没有接受轨迹经过的边。这样，即使第一步的文字标签没变，低层按观测读取的动作先验也会变化。若没有示范完整通过，组合规则本身不会创造可用动作。
+
+重配置时控制权重冻结，前提是已重新设计动作先验接口和控制器并做过行为克隆训练，并非任意旧 VLA 都能直接套用。示范不足或剪边可能丢失可用行为，有限数据下更细的符号不一定更好。应分报任务成功率 SR 和同时满足偏好的 SRP。动作限幅只约束候选范围，自动机接受不保证真实可达、避碰或语义翻译正确；条件独立和均匀先验下的简式也不是通用后验。公式翻译、乘积图、示范回放与驻留、注意力控制和独立闭环回归都要计费。缺少接受轨迹、执行失败或赶不上时限时，保留已有示范支持的原控制器、较窄可核的偏好与重观测、人工接管或停止的路径，不凭权重冻结或符号接受宣称新技能、安全或净省算。<!-- source-family:SF-2026-ARXIV-2606-26588 -->
 
 约束本身也可能是模型生成的待核提案：先由LLM写spec/policy，交SMT检一致性，再以PDDL可规划性和语言plausibility识别仍缺观察的skill，触发有限真实probe并局部重写。[NeSyRo的受限循环](https://arxiv.org/html/2510.21302v1#S3)把形式世界内部可满足与环境取证分开；既定domain/predicates、生成spec与阈值仍可错，递归也不自带终止或无害保证。受测执行成功不等所有物理安全，probe本身就是有代价/风险的动作。全部solver、检索、probe/重试和spec回归计费；形式化、观察或预算不合时，保原planner/checker、可信低层controller、重观测/人工或停止，不由SMT通过批准真实世界语义正确或自动部署。
 
@@ -3314,9 +3609,9 @@ Trajectory outcome 可先降解为 progress-local action-chunk credit；但负 c
 
 ### 离散控制周期要为 Safety Filter 预留一步可达域
 
-连续时间 safety filter 在任意时刻可介入的假设最清楚，但数字 controller 只在离散采样点更新动作；若危险状态能在下一个周期前进入，等到边界触发已经过晚。一个更保守的分支按最大一步可达集合向外扩张 unsafe region，让 filter 在当前周期提前接管。扩张减少 late intervention，却会增加 false positive、保守轨迹和模型误差敏感性。
+连续时间模型可以在边界上立即介入，数字控制器却只能在采样点更新。假设距离“再晚就无法恢复”的边界只剩 3 mm，朝它运动的最大相对速度是 0.2 m/s；若一拍为 20 ms，最坏一拍就能走 4 mm。当前点虽还没触界，也不能再放任一拍。若检查到制动生效另需 5 ms，且这段延迟尚未计入模型，按同一速度上界还要多留 1 mm。这里算的是反应前的位移，不是完整制动距离。
 
-因此 reachability model、采样周期、扰动界和 actuator delay 必须共同构成 safety identity。作者仿真不证明真实机器人动力学或未知扰动已被覆盖；模型失配、周期抖动或扩张过大时，应降低控制周期、使用硬件急停/低层约束，或停止高层 policy。<!-- source-family:SF-2026-ARXIV-2609-17904 -->
+[一步扩张的方法](https://arxiv.org/html/2609.17904v1)先求在给定动力学和扰动下已来不及避免失败的状态集，再反向求出哪些状态只需一拍就**可能进入这片区域**，此时要计入最不利的名义控制与扰动。在扩张边界就切换控制，比只围绕几何障碍画圈更能反映速度和方向。好处是提早接管，代价是误拦、绕行和对模型误差的敏感。必须核对初态、采样与执行延迟、扰动界，以及切换后的安全控制在整个保持区间是否成立；模拟结果不能覆盖未知动力学。周期抖动或保护范围失准时，缩短控制周期，保留已验证的低层约束、急停或中止高层策略。<!-- source-family:SF-2026-ARXIV-2609-17904 -->
 
 动力学相容还可以在生成的state轨迹内部逐步检查，而不只给最终动作加filter：从当前状态顺序采样一组有界控制，经已知转移函数`f`前向传播，再将下一状态提案替换为这些候选后态中的最近点，同时保存产生该后态的控制。[这一受限投影分支](https://arxiv.org/html/2510.04436v1)只在有限采样控制与指定模型下建立一步对应，不是求完整可达集上的最近点，更不保证障碍、边界、终点或实际跟踪都满足。前一步被替换后，后续候选须沿新状态继续传播；生成noise时钟、物理step、控制边界和坐标单位需分开绑定，模型误差也不能由近邻距离消除。部分去噪时刻投影、末步索引及各向异性条件尚未闭合，不能据打印公式发布exact sampler。有限控制采样、全部前向积分/近邻、去噪和独立避障/到达/跟踪验收均计费；局部18.36秒计算及未包含到达的无碰撞比例不签物理deadline。模型、控制支持或验收不合时，保已验model-based规划、独立安全filter/backup与短horizon重观测，必要时停机，不让生成轨迹自行取得执行权。
 
@@ -3329,6 +3624,8 @@ Trajectory outcome 可先降解为 progress-local action-chunk credit；但负 c
 有独立 backup 仍可能出现主 planner 不断提出它无法修正的轨迹，因此还可在生成过程中反馈两者的相容性，而不等终点再过滤。一条[受限联合采样分支](https://arxiv.org/html/2509.08775v1)将轨迹与 model-based backup 参数共同去噪，每轮先构造 clean 候选对，只评价代价与约束形成的 interaction potential，再以自归一 importance 权重近似联合 score；它不要求 potential 可微，却需要生成支持与可行域有重叠、有效提案和非零权重，有限候选不能凭空造出可修复 mode。相容性引导不严格执行硬约束，终样本仍交给独立 model-based 优化和实际控制验收；部分场景的成功与违约指标弱于原投影方案，不能把平均相容率当物理安全。预训练、嵌套 clean 去噪、全部候选对评价、backup 求解和跟踪均付费，更多候选或完整去噪会放大在线成本；权重失效、无可行 backup 或 deadline 不足时，保留原顺序 planner/filter、已验低层 backup，必要时停机，不由联合 score 取得动作提交权。
 
 <!-- source-family:SF-2025-ARXIV-2509-08775 -->
+
+#### 从一个采样点到整副机械臂
 
 时间上的一步裕量仍不能保证机械臂**整块连续表面**避障。若有限 body 点的 `ε` 邻域确实覆盖表面，可以先将已知自由空间向内侵蚀 `ε`，再约束所有采样点留在这个缓冲空间；只有在覆盖与几何前提成立时，点约束才传递到表面。若实现依赖有限障碍点云，还须把点云逼近误差 `δ` 一并计入缓冲，不能从点间距或 Poisson-disk 采样本身推出完整表面安全。同一 Poisson 场可为各 body 点提供局部几何约束，joint-velocity QP 再提出速度，低层跟踪与实际环境仍拥有动作提交权。<!-- source-family:SF-2026-ARXIV-2604-21189 -->
 
@@ -3351,13 +3648,15 @@ perception / grounding
 → deployment SLO and incident evidence
 ```
 
-video quality、pose similarity 和 offline action error 只能证明局部性质。真实机器人结果还必须绑定 robot、controller、task、initial states、trials、scorer、checkpoint、latency 和 safety incidents。少量 demo 证明 feasibility，不证明开放世界 generalization。
+这几层回答的问题不同。对 C7，先在同一坐标系核对杯子是否真的在 5.5 cm，再看相对当前夹爪的命令是否正确、闭爪是否按时且抓稳、受扰后是否停止或恢复。视频质量、姿态相似和离线动作误差都只能说明局部性质。真机报告还应绑定本体、控制器、任务、初态、试验次数、评分规则、检查点、时延及安全事件。一次成功演示说明做得到，不给出反复执行的失败概率。
 
 首先固定训练数据实际覆盖的空间与任务支持，再区分范围内留出与范围外泛化。没见过的位置或组合未必在训练支持之外：例如只训练堆叠高度2和5、测试3和4，仍是高度范围内的内插。[ToyBlocks 的受限模拟研究](https://allenai.org/blog/toyblocks)将使用特权位姿、规划器和技能控制器的示范生成，与从原始传感器输入执行的策略分开；不能把生成阶段的特权当成部署可得的观察。在同一任务人口上分别替换高层规划或低层执行为 oracle，可以定位哪一阶段限制成功，却不证明模型内部因果，更不认证真机安全。可控数据生成、oracle 调用、重训和域外/真机回归都增加成本；训练支持或部署观察无法确认时，应保留已验证工作空间、短程反馈与独立控制器，不由模拟器中的留出成功授予开放环境执行资格。<!-- source-family:SF-2026-TOYBLOCKS -->
 
 对多环境智能体，还要问「哪个组件没见过测试环境」。动作策略没用过某个环境的示范，不代表视觉编码器没见过那里的画面。[SIMA 的同期技术报告](https://storage.googleapis.com/deepmind-media/DeepMind.com/Blog/sima-generalist-ai-agent-for-3d-virtual-environments/Scaling%20Instructable%20Agents%20Across%20Many%20Simulated%20Worlds.pdf?generation=1710238522026520#page=16)把这两条训练路径分开：部分留出环境没有动作训练，但参与了视觉微调；Goat Simulator 3 在所述设置中两者均未参与，因而可以排除这条已知的视觉微调捷径。这并不证明所有上游预训练语料都没见过相关画面；该例的短任务、虚拟操作接口和专用基线也限制结论。若无法追溯组件训练来源，仍可报告「动作训练留出」的结果，但不能把它升级为整个系统第一次见到该环境，或用它代替实际闭环验收。<!-- source-family:SF-2024-DEEPMIND-SIMA -->
 
 评估通用模型的物理能力时，还应把控制接口和已有policy作为同一subject的一部分：在可比较的任务设置中区分逐步动作、生成controller代码、训练小policy或监督已有VLA，再保留VLA独立执行基线，不能把不同接口的排名当作同一模型能力轴。[Embody的受限对照](https://www.anthropic.com/research/claude-plays-robotics)中，LLM监督能远优于直接操纵，却在熟悉任务上仍低于单独VLA；在少量VLA不胜任的新任务上又有局部补益，跟随率本身不识别监督判断。额外orientation信息也可能比更多视觉overlay有用，组合工具不保证单调增益。低层模拟还在模型调用间暂停，故其上界不是实时控制；真实Go2仅少量vignettes，不能补成成功率或物理安全证书。接口、观察/历史、训练与重试权限、pause语义和完整任务分母须共同留存，全部LLM/API、policy/GPU、感知工具与闭环回归均付费；支持或时限失配时，保原policy、短horizon与独立controller/接管，不由高层工具增益解除执行边界。<!-- source-family:SF-2026-ANTHROPIC-CLAUDE-PLAYS-ROBOTICS -->
+
+### 轨迹更像示范，还是实际更接近目标？
 
 离散计划的奖励也不能只数正确动作：逐位匹配对局部插入过于敏感，最长公共子序列则容忍局部偏离并保相对顺序。[RoboGPT-R1的受限后训练](https://arxiv.org/html/2510.14828v1#S3)把这份sequence score与JSON字段及action-id合法性合用，但LCS不检查插入动作是否危险，也不证明reference可在当前物理状态执行；格式和序列更像不等任务真的完成。基座、教师轨迹、近域数据和shot合同应共同保存，不能将训练人口变化全归RL算法。示范/teacher、rollout、reward和真实闭环均付费；状态、参考或动作约束不可信时保短计划、可执行校验/目标本体示教与独立controller，不让稠密序列奖励取代终态与副作用验收。
 
@@ -3374,6 +3673,12 @@ video quality、pose similarity 和 offline action error 只能证明局部性�
 
 <!-- source-family:SF-2025-ARXIV-2510-01404 -->
 
+### 把安全写入成功定义，还是另报违例？
+
+假设十次搬杯，八次到达托盘，其中两次途中违反了约束。“到达”占 8/10，“到达且违例”占 2/10，“已到达的运行中有违例”占 2/8，“到达且未违例”占 6/10。另两次未到达是否违例，还得查记录。若改成违规即终止，两个本可到达的回合会提前结束，不能在新记录里还原它们本来能否成功。
+
+[一种违规即终止的模拟协议](https://arxiv.org/html/2606.23686v1#S4)从物体坐标下的关键姿态生成训练示教，在四组物理任务上比较八个 VLA。成功要求达标且从未违反规定，另报因碰撞终止的比例。另一条语义轨道给两个具身基础模型静态画面和指令，测它们拒绝危险要求的比例。受测对象、输入和结果全都不同，不能用后者推断前八个策略会不会在运动中停下。
+
 即使能读取整条轨迹，也要先确定每个安全谓词在这个任务中是否有意义。插入酒瓶本来需要倾斜，打开抽屉本来需要移动抽屉等关节部件；把所有任务套同一约束，会把正确行为计成危险。应先由可用信号、任务机制和物体属性确定适用集，再保存对应阈值、坐标与时间范围；复合任务若全程排除某条规则，不能将覆盖缩小误称安全改善。[SafeVLA-Bench的受限接口](https://arxiv.org/html/2606.00773v1#S3)保留原成功判据，另记录全部轨迹中的规则满足率、成功且违例的联合比例，以及成功条件下的违例率；后两者分母不同，不能只挑成功样本或只比平均成功率。
 
 频率还应与严重度分账：可按预先声明的严重锚，将每条适用规则的负robustness归一并截断，取一次轨迹中最坏深度，再跨轨迹统计。该分数不累计持续伤害，也不是实际风险概率；二值碰撞告警直接饱和，更不能伪装成连续物理标定。改变适用集、阈值或严重锚都可能改变排序，区间估计也须说明哪些规范量被固定。受限模拟对照支持这种诊断，而非在线shield或实机认证；记录/adapter、规则审计、回放和真实闭环回归均付费。信号缺失或规则语义不清时保Unknown、分项报告与原物理测量/独立controller，不由较低代理违例或较高任务成功批准执行安全。<!-- source-family:SF-2026-ARXIV-2606-00773 -->
@@ -3383,7 +3688,9 @@ video quality、pose similarity 和 offline action error 只能证明局部性�
 
 ### 安全评估必须区分“偏离日志”与“违反动力学”
 
-离线数据只能告诉系统某个动作是否偏离历史分布，却不能自动说明它是否违反了当前状态下的可达性、接触约束或安全包络。把多种异常分数压成一个最大值虽然便于排序，却会丢失拒绝原因，使控制器无法决定应当降速、重规划还是交还控制权。更稳妥的评估契约是分别保留 action-conditioned transition violation 与 off-log novelty，再由显式 safety policy 决定提交；代价是需要可校准的状态转移模型和更多在线传感器。若动力学模型不足，旧的保守规则仍应作为 fallback，而不能让新分数获得执行权限。该证据只支持特定实验设置下的风险分解，不证明一个 learned score 已足以覆盖真实机器人安全。
+假设日志里从没出现过从左边绕到 C7 的轨迹。只要留有空间、所需速度和力都可达，没见过仍可能做得到。反过来，日志里常见的平滑位移，配上本次「夹爪不动」的命令、静止初态和没有外力的条件，却可能与状态转移矛盾。要分开记历史分布的罕见度（off-log novelty）和给定状态与动作后的转移违例；前者促使系统补证，后者要求检查动力学、接触或动作记录。
+
+多个约束只要有一个超限就拒绝，这时取最大值恰好有用。[一种轨迹监控方法](https://arxiv.org/html/2606.00089v1)把各项残差除以各自正的容差，再取最大并保留触发项（式 12–13）。若运动学和转移两项分别为 0.6、1.2，平均只有 0.9，会放过转移超限；最大值 1.2 会拒绝。只记 1.2、不记触发项，就会丢掉这条诊断线索。提案缺动作时，未算的转移项不能记作通过。用经验预测器标定的误差也不同于已知动力学下可证明的界；日志回放只支持相应条件下的筛查。传感、标定和重算都花时间，模型不足时保留保守规则，由独立控制层决定降速、重规划还是交还控制权。
 
 <!-- source-family:SF-2026-ARXIV-2606-00089 -->
 
@@ -3394,8 +3701,14 @@ video quality、pose similarity 和 offline action error 只能证明局部性�
 修正动作还可能改变风险代理自身的入选条件：若depth近阈、命令位移与停滞共同定义event，而retrieval触发后恰好缩小该命令，event变少既可能是轨迹改变，也可能只是detector不再计数。[RTPC的有限失败分析](https://arxiv.org/html/2610.24573v1#S5.SS2)里primary代理下降未在独立batch复现，与同family随机方向也未分开；任务成功相同不证明能力无损或物理风险下降。应另验不受该干预定义影响的contact/force/真实运动endpoint，并匹配无memory的gate/修改预算；posthoc合并不替独立复制。Stress采集、depth检索、全部rollout/校准与controller费用均保留；缺独立endpoint、支持或复现时不采用memory-specific安全收益，回原策略、可信几何/硬限制与停机接管，而非让更少proxy事件批准动作。
 <!-- source-family:SF-2026-ARXIV-2610-24573 -->
 
+#### 执行中插入扰动，怎样看出策略用到了反馈
+
+把同一目标、初态和评分规则下的运行分成四组。例如，正常环境中，持续送新图和冻结图像的成功率分别是 90%、50%；中途挪动杯子后，分别是 70%、40%。新图在扰动下仍帮了 30 个百分点，只是比平时的 40 个百分点少 10 个。这里比较的是两组增益之差，不能读成「关掉传感器更好」。
+
 静态扰动通过也不代替执行中变化：应绑定同一goal与判据，分别固定reset-time条件和runtime触发阶段/持续期，再以live与freeze反馈在扰动及nominal两种条件下的差分，诊断模型是否额外利用新观测。[LIBERO-Pro2.0的有限控制](https://arxiv.org/html/2610.24587v1#S4.SS3)中，负差分不表示live observation无益；固定prediction horizon而缩短executed prefix，收益也不单调。组合低于最弱单扰动不自动证明超出独立失败累积的interaction，注入可恢复state更不是模拟真实冲击。扰动validity、全部rollout、反馈/重规划与真实回归计费；训练人口说明冲突时不授严格heldout泛化。时序、观测或闭环支持不合时保原名义/单扰动分层结果、短chunk及独立controller，不由更高更新率或模拟恢复签发物理安全。
 <!-- source-family:SF-2026-ARXIV-2610-24587 -->
+
+#### 超时、到达和保持是三个不同的结局
 
 Offline policy评价还须分开“观察到失败”与“预算到时仍未完成”。一条受限分支先以成功episodes形成value anchors，再让它们bootstrap超时轨迹的目标：视觉/本体状态若接近已有成功路径，可向其前驱传播较乐观的进度，减少人为截断被当成永久失败。[Discounted-liveness的有限对照](https://arxiv.org/html/2605.11479v1#S5)支持这种恢复行为较多时的取舍，但视觉相近不等同一可恢复state，alias会把真失败也乐观化，failure识别指标因而退步。Value/goal的终端边界与steps-to-go转换还需另验，不能照未闭的全状态递推批准liveness或success概率保证。这里增加编码、两阶段拟合、replay及校准费用；所报success指标只涵盖最终单调子轨迹，不等全episode成功率，更不赋予动作安全权。支持稀疏、alias严重或目标边界不清时，保留原timeout标签及unknown、直接结果评价和独立controller，不由更好的composite均值批准继续执行。<!-- source-family:SF-2026-ARXIV-2605-11479 -->
 
@@ -3415,13 +3728,17 @@ Native goal首次为真也未必是物理评测结束：物体可能稍后滚落
 
 这一路径消费完整轨迹与最终 failure 信息，不能取代运行中的 alarm 或 safety guard，也不覆盖已经恢复的 transient failures。Onset error 若只在 correctly detected failures 上统计，必须同时保留未检出分母；binary failure accuracy 高不代表时刻定位准，长 horizon 与更多 reflection 也可能更差。额外变化点检测、VLM 调用、规则和人工 onset 标注付费，采样可能漏掉两 frame 之间的边界；timeout 与不可判定须显式保留。在线控制仍使用当前可用观测和独立 controller，离线证据不足时回到更密采样、人工轨迹复核或明确 unresolved，不从 retrospective explanation 宣称实时安全或有效恢复。 [必要机制与反证](https://arxiv.org/html/2609.21369v1)。<!-- source-family:SF-2026-ARXIV-2609-21369 -->
 
+#### 能从现有传感器查明原因吗
+
 失败时是否询问人，不应直接由最终 failure label 或模型自报 confidence 决定。先按 failure family 审计哪些当前传感器真的提供诊断信息：固定已知注入原因，隔开 simulation runs，以 label shuffle、未见视角/外观及严重度迁移检查 classifier 是否走了捷径；高准确率只展示该观测里有可用信号，低平台不证明任何模型都无法恢复。再在独立 calibration failures 测当前 model 的诊断准确率，连同正确/错误 repair、读取自有 sensor 与打断人的代价比较 act、sense、ask。可诊断性属于观测，能否利用属于该模型；人答复的可靠性与理解能力又是第三层，不得用最强 sensor classifier 的准确率替 model 决策。
 
 这个审计和代价参考来自注入式 tabletop 仿真，部分 grasp 原因本就不被 renderer 描绘；六种受限 VLM 的选项顺序、遗漏 force telemetry 与融合退化表明，问人率不能单独当可靠自知。模型可从 telemetry 受益但仍远低于 classifier，且一条 token-logprob 通道有局部选择价值，不能推广为所有 confidence 必然无用。校准仅 25、test 35–36 episodes/family，成本是指定单位、oracle 只作离线参照；脚本人答复不随问句变化，换非菜单措辞后部分 model 收益大跌，未验证真实多轮对话或物理恢复。额外 sensor 读取、审计与校准付费，model/环境/成本改变须重测；无法判断或状态已危险时先停到可信 safety checkpoint，再使用显式人工/保守流程，不让统计最优参考授予安全执行。 [必要机制与反证](https://arxiv.org/html/2609.21942v1)。<!-- source-family:SF-2026-ARXIV-2609-21942 -->
 
 ### Action Precondition 的 Authority 可以分层放置
 
-动作前提可以由推理期 verifier 检查、由训练与推理共享的 enforcer 强制，或被蒸馏进 policy 参数；三种 placement 交换了审计性、延迟与策略灵活性。无论采用哪条分支，真实 outcome 仍由环境提供，controller 与独立 safety envelope 决定 physical commit，模型只提出 action proposal。<!-- source-family:SF-2026-ARXIV-2609-16056 -->
+如果还没拿到钥匙，谁阻止策略开锁？[一个符号前提实验](https://arxiv.org/html/2609.16056v1)把同一套判定规则放在三个位置。只在推理期加 verifier，训练过的策略不用改；运行时既能拦下非法操作，也能在条件满足时直接触发规定操作。让 enforcer 在训练期就这样做，策略到达合适位置便收到操作带来的奖励，在 MiniGrid 中可以专心学导航。代价是漏写或错写的规则也会改变它见过的状态。
+
+另一条路用规则给训练标签，把谓词和子目标交给一个预测动作偏好的网络头，用交叉熵学习。推理时它仍要读这些特征，却没有外部硬掩码；学到「通常不开锁」不等于「一定开不了锁」。选择位置要权衡逐次检查的时间、可审计性和策略灵活性。真实结果由环境反馈，物理提交仍须独立控制器和安全约束把关。<!-- source-family:SF-2026-ARXIV-2609-16056 -->
 
 设计者给定前提的 MiniGrid、Fetch 与 taxi-routing 结果不证明开放物理环境的前提完整；未知或漂移条件下应回退显式 verifier、低层约束或人工接管。
 
@@ -3431,7 +3748,7 @@ Native goal首次为真也未必是物理评测结束：物体可能稍后滚落
 
 ### Skill Schema 必须先声明 Geometric Contract
 
-高层 skill 名称不足以驱动物理执行。Skill owner 应先声明所需对象、相对位姿、接触/可达条件与 motion-template 接口，再由 perception 将当前 observation 实例化为 geometry，最后交给低层 controller。<!-- source-family:SF-2026-ARXIV-2609-16331 -->
+同是「抓杯子」，为了提起，可以夹杯沿或夹杯身；为了随后倾倒，[一份平行夹爪的技能契约](https://arxiv.org/html/2609.16331v1)中，从上面夹杯沿会让后续旋转发生自碰撞。后续技能于是反过来收紧抓取条件：请感知模块在杯身找两个相对的点，接触法向要水平。这里要提前写下对象、相对位姿、接触与可达条件；当前观察只负责给这些点填上实测几何量，运动模板再据此求路径点，交给低层控制器。这组点换到另一种夹爪上未必够用。<!-- source-family:SF-2026-ARXIV-2609-16331 -->
 
 这种分层提高复用性，却把失败面转向 grounding、collision 与 contract completeness。单一双臂平台和预定义词表不能证明跨 embodiment 可移植；契约或感知不闭合时应请求新 demo、fine-tune、人工规划或拒绝执行。
 
@@ -3452,6 +3769,8 @@ chained terminal observation and controller state
 → accept, repair or abort
 → next skill under the actual chained state
 ```
+
+例如，导航把机器人送到杯子所在的桌边，任务记录可以写「到达目标区域」；若杯子在远侧，手臂依然够不到。[一次只改变交接判据的对照](https://arxiv.org/html/2607.06256v1)固定任务、实例与检查点，把同区改成手臂可及，多识别出 12 次交接未就绪，多触发 25 次重新导航，救回了收音机任务。多报失败在这里是提前暴露问题；控制与执行仍是主要失败来源。这些是所测次数，不是现场误报率。
 
 这种 contract 会增加 verifier latency、schema 维护以及 false accept / false reject，但能把 clean-snapshot component
 test 与真实组合可靠性分开。VLM readiness judge 仍只是传感器，不是物理真值；接触、位置和安全条件应尽量由
@@ -3490,7 +3809,9 @@ Handoff是否可继续，还可能依赖过去的执行而非当前图像。一�
 
 #### 用下游成功估计训练 Handoff Quality
 
-readiness verifier 可以在运行时拒绝坏 handoff，但若 base VLA 经常把当前 phase 停在下游不可恢复的状态，仅靠拒绝会反复重试。一个训练分支是从最后 phase 向前做 backward induction：冻结 base policy，用下游 rollout 标注当前 terminal observation 的 future success，再训练 phase-specific residual policy 只修正 terminal-state quality。
+运行时反复碰到「已到桌边、仍够不到」，可以改导航的训练信号。[一种从末阶段向前训练的方法](https://arxiv.org/html/2607.16506v1)冻结基础策略，另学各阶段的残差动作。末阶段按自身成功条件训练；固定这份下游策略后，从上一阶段产生的多种终态各重跑下游若干次，用成功次数训练一个读终态观察的预测器。训练上一阶段时，把本阶段成功指示量乘以下阶段的预测成功概率作为奖励。修正加在动作上，不是到达后只给终点改个分数。
+
+设两个停靠点都达标，后续十次抓取分别成功八次、两次。只看导航奖励两个点都是 1；若预测器复现这两个频率，奖励变为 0.8 和 0.2。没完成导航时，第二个因子再高，乘积仍为 0。这个算例解释了为什么要让当前动作考虑交接质量，不说明两次小样本试验足以校准成功率。
 
 这改变的是局部 action proposal，不是让 visual predictor 拥有物理 truth。foresight value 必须绑定 downstream policy、simulator、phase definition 与 checkpoint；policy 一旦更新，旧 label 可能失效。residual 还需受 action/safety envelope 约束，并用 actual chained success 验证，而不能只看 predictor score。
 
@@ -3499,6 +3820,8 @@ readiness verifier 可以在运行时拒绝坏 handoff，但若 base VLA 经常�
 ## 协同控制：局部策略与联合约束
 
 ### 从单体控制到协同通信与可回滚 proposal
+
+左臂端托盘，右臂放下 C7。两臂各有一条无碰撞的单臂路径，却可能在同一时刻穿过同一处。反过来，右臂刻意跟着托盘向右，若只把它当抖动滤掉，杯子又会落在托盘外。前一个错误要查两条带时间的路径能否共存，后一个要查控制信号里哪部分运动必须同步。
 
 同一VLA联合输出双臂命令时，也可以先把共同协调与每臂调整分开，而不立即拆成两个完整策略：由同一hidden state产生shared latent和两份residual，各自投影后相加成原joint命令接口。任务先验再选择稀疏残差、共同运动或时间同步监督，塑造消费者能读取的分工；这种结构不证明latent天然具有唯一语义。部署滤波可比较residual相对shared的幅度及两臂残差的对向关系，调节低通系数，避免把所有精细调整一律当抖动压掉。[Co-VLA的受限EMA对照](https://arxiv.org/html/2606.20285v1#S4.SS4)中，更平滑并不对应更高任务成功，支持按当前协调结构选择过滤，而非只最小化动作波动。
 
@@ -3516,6 +3839,8 @@ readiness verifier 可以在运行时拒绝坏 handoff，但若 base VLA 经常�
 另一条分支把整队的短轨迹直接作为联合生成对象，而不先为每个成员选候选：每个 robot token 承载一段动作，在训练支持内，改变参与的 robot token 数量可让同一接口接不同队伍，trajectory mask 则把已有成员的轨迹固定为其余生成的条件。联合表示仍可能只盯目标、绕过地图；[受限二维规划分支](https://arxiv.org/html/2606.15550v1#S4)在训练时增加局部 occupancy 与较远 waypoint 预测，再在部署移除这些辅助 head，但 occupancy 有益不等所有辅助任务单调增益，额外 waypoint 在对应消融中反退。已知轨迹、地图支持和成员 mask 必须与当前时间轴一致，最多十个 padded 成员的实验不授任意团队泛化；小感知范围与局部极小值仍可失败，也仍需独立 safety shield。联合 proposal、所有去噪与地图处理、训练和真实闭环都计费，不能把 feed-forward 名称当单次调用或碰撞证明。地图、条件轨迹或预算失配时，保留显式联合检查、原候选搜索、短窗口与已验 controller，不由生成的整队轨迹直接批准物理提交。
 <!-- source-family:SF-2026-ARXIV-2606-15550 -->
 
+#### 控制器分开后，传什么、传几次
+
 当团队由完整VLA组成时，还可保留每臂自己的感知、推理状态与action head，只在共享语义、peer latent和action intent三个计算边界交换表示；增加成员不必扩大一个中央joint action head。接口应描述信息的功能、语义与生成阶段，而不固定所有架构交换相同tensor：一种readout策略在末端线性融合，迭代action expert则在prefix和denoise内部接入peer信息。[VLA-Fabric的受限比较](https://arxiv.org/html/2610.23018v1)支持这条组织分支，AVG/RAW或Linear/Transformer却无一致全胜；Common-first适配也是费用和收益的一部分，不由模块名称认证最优通信图。<!-- source-family:SF-2026-ARXIV-2610-23018 -->
 
 独立训练/推理无交互的policy，与Full训练后只在推理移除通信的All-off不同；后者下降含分布移位，不能全归不可替代的信息。可分解Stack3只90.5→91.0%，共同支撑/交接任务改善较大，但Arch4仍仅5%；四项真机各25trial也不签安全。当前只有同构、固定角色、至多四臂静态图，跨架构重实例化不是异构policy直接互通；表示时钟、网络延迟和通信净成本尚需实测。各local模型、适配/同步、传输与联合碰撞检查全付费，耦合弱时保留独立策略，接口失配时回退已验joint proposal、显式协调与独立controller，不让局部action ownership代替团队约束验收。
@@ -3528,7 +3853,11 @@ readiness verifier 可以在运行时拒绝坏 handoff，但若 base VLA 经常�
 
 融合生命期又改变供给：只在首次相遇共享一次，与持续接收双方之后的新观察，不是同一条消息预算。Co-VLN 的有限 R2R 对照中，一次融合提高 success 却降低 path-weighted success，持续/双向/较早触发在该静态设置更好；更多按真实答案路径优选的 peers 也会饱和或使部分指标退步，不能据此宣布越早、越广、越多总优。所有 peer 探索/编码、匹配、传输、记忆融合与额外 prompt 都计费，单任务路线长度不代替 fleet 总预算；无重叠时回原导航也不免检测成本。匹配或时效不可信、任务覆盖不足或通信成本抵消收益时，保留单体记忆、受限共享/重观测与独立 controller，不以合并图或局部导航成绩签发物理安全。[必要评价与反侧](https://arxiv.org/html/2603.20804v1)见 §3.3、§4.3–4.4。
 
-动作生成也可以借用 speculative proposal：drafter 提议 action chunk，独立 verifier 决定接受，并把错误执行限制在可恢复 primitive 内。与文本 token 不同，物理动作可能不可逆；所谓 rollback 必须绑定 environment transition、最大错误步数和真实补偿能力。只在 one-primitive 可逆假设成立时，reverse motion 才能成为恢复手段；超过 irreversible threshold 时应缩短 proposal、fail closed 或交给低层安全 controller。
+#### 验证动作时，机械臂已经动了多少
+
+模型之间也能分工提案和复核。但若把这理解成小模型先试写、大模型通过后才执行，就会算错需要补偿的动作。[SpecVLA 的并发示意](https://arxiv.org/html/2608.15636v1)中，主模型先给一串预测动作，小模型 sVLA 利用新输入估计当前应做的动作，拿它和前一轮预测比较。同时主模型已开始算下一串。预测相符就提前终止这次备用计算；不符才把它算完。比较的是两份模型输出，不是夹爪实际效果。
+
+运动也和计算重叠，所以拒绝并不只意味着浪费算力。该方案假设最迟做完一个运动原语就能核验，这一步尚未产生不可逆变化，可以反向运动补偿。在空旷处伸手一小段或许成立；若恰好碰动 C7，手臂退回原位，杯子仍在新位置。要先核实一次原语可能造成的最大变化、补偿路径和补偿后实际状态；接触可能早于核验时，缩短提案也未必够，应把验证放在动作之前，否则拒绝下发，交给低层安全控制器。
 
 系统加速还可流式复用跨 step KV、缓存中间 diffusion state 并融合 kernel，但这些收益必须服从 control frequency、sensor freshness 和 safety envelope。固定重算在环境变化快、缓存失效难检测或安全优先时仍然成立。
 
@@ -3536,11 +3865,13 @@ readiness verifier 可以在运行时拒绝坏 handoff，但若 base VLA 经常�
 
 ### Wrong but coherent plan
 
-模型生成视觉上连贯的错误操作，action 与错误计划高度一致。需要 environment verifier，而不是只检查内部一致性。
+规划仍按遮挡前的位置 4 去抓 C7，生成的视频里杯子也没动，动作与视频完全一致。只有把目标同重现后测到的 5.5 比，才看出两者错在同一份输入。验收应读独立的环境证据。
 
 ### Stale action chunk
 
-环境改变后，仍执行基于旧 observation 的后续 action。需要 deadline、replan 和 preemption。
+若闭爪之后检测到滑落，即使「抬起」仍在截止时间内，也已失去持物这一前提。先抢占尚未发出的后缀，核实在途命令及受力，再按新状态重规划。超时检查只能排除一类旧指令。
+
+双臂共用的时钟还会产生等待。计划中左臂 20 ms 就位，右臂 40 ms 才需要托盘。左臂晚 15 ms，右臂仍可按时继续；晚 30 ms，右臂新增的等待只有 10 ms。是否值得另算路径，要看这 10 ms 能否追回，还要扣掉停发、求解与恢复的时间。
 
 团队中的延迟还须区分“自己变慢”与“已经让别人额外等待”：在可信动作依赖图中，以真实完成确认更新后继的预计起止时间，再按动作汇合后的等待扣除原计划基线；只对超过阈值的依赖阻塞提议付费搜索替代路径，而不因任一成员慢就重建全队计划。[受限执行研究](https://arxiv.org/html/2509.10284v1#S3)修正的是等待触发位置，ADG与retiming/rescheduling/replanning分层承自前作；等待升高只表明可能有改善，不证明已找到更好计划或最优重规划时点。停发新动作、等在途动作、求解和重建依赖均计费，有限单次阻塞模拟与较短中位求解不保证尾部deadline或连续碰撞安全。图版本、实际完成与当前可执行前缀必须共同验收；状态不可信、解算超时或净收益不值时，保留已验原计划的安全等待、保守重观测与独立controller，必要时停机或人工接管，不由新的无冲突离散路径直接批准物理effect。
 
@@ -3552,23 +3883,23 @@ readiness verifier 可以在运行时拒绝坏 handoff，但若 base VLA 经常�
 
 ### Coordinate-frame mismatch
 
-相同数值在 camera、world、end-effector 或 joint frame 中含义不同。schema/version validation 必须在执行前完成。
+相机坐标、桌面坐标、末端坐标和关节空间不能直接传同一个数。35 mm 加上本例的相机原点偏移 2 cm 是桌面目标 5.5 cm；把 5.5 当作从位置 4 出发的增量就会到 9.5。下发前校验坐标系、单位、绝对或增量模式与标定版本。
 
 ### Error amplification across modules
 
-image transformation、video generation、motion estimation、retargeting 和 controller 每层都引入误差。模块化便于替换，也需要逐边界 evidence。
+若生成画面里的杯子向右漂，运动估计再准确也会追错目标。沿图像变换、视频生成、运动估计、动作重定向和控制器逐处换入可信输入，比较变化最早在哪里出现、经下一步被放大多少；替换上游时要保证下游仍接受相同坐标与时钟。
 
 ### Sim-to-real overconfidence
 
-simulation success 高，真实 contact 和 delay 下失败。必须保留 real-world denominator 与 human intervention。
+模拟中夹起，实机靠人扶住才没掉。把接触参数和感知延迟分别扰动，找出各自影响，再用实机全部试次报告无人完成、人工干预和失手；只重放最终成功片段会把保护措施算成策略能力。
 
 ### Control authority leakage
 
-模型 proposal 绕过 policy 或 safety filter直接进入 actuator。平台权限和 physical safety 必须双重独立。
+如果超时重试能把旧提案直接交给执行器，首次检查再严格也没用。重试必须同样核验当前权限、版本、状态和物理约束。平台允许调用技能，不表示低层允许此刻闭爪。
 
 ## Edge 与云的分层
 
-高层 semantic planning 可以在云端使用大模型，低层 control 和 emergency response 必须靠近设备。hybrid system 的关键不是“模型放哪”，而是：
+云端据旧图批准把 C7 放下，断线期间人已取走托盘。重连后，回传「曾看见托盘」能补足历史，却不能恢复放杯的前提。高层语义规划可以上云，低层控制与紧急响应要能在本地独立运行。由此需要事先约定：
 
 - 网络断开时最低安全能力是什么；
 - 云端 result 的最大有效 age；
@@ -3578,9 +3909,11 @@ simulation success 高，真实 contact 和 delay 下失败。必须保留 real-
 
 Edge 的能力更新也不能退化为“把不认识的图像交给云回答一次”。对于可重复出现的本地新类，一条条件路径让云端 VLM/LLM 提出新类名称与配置候选，由受治理的训练流程用站点条件化数据重训并验证 compact classifier，再作为新 artifact revision 部署端侧；最终本地分类不应依赖每次联网。它把按次云调用转成版本化端侧能力，付出的代价是云标签误差、自训练污染、再训练能耗、站点漂移和断网时无法更新。固定类别、少量未知项或云端始终可用时，静态端侧模型加有界云回退仍更简单。公开证据只有 30 站点回放、Jetson Orin Nano 推理能耗测量与估算通信能耗，不能把作者节能率当作现场链路或普遍收益；发布仍需站点 holdout、错误标签审计和回滚。<!-- semantic-body-binding:SF-2026-ARXIV-2609-22897 -->
 
-端侧量化和编译由 `INFER-TENSORRT-LLM` 的 execution mapping 承载，resource placement 归 `PLATFORM-GPU-SCHEDULER`；本章拥有 control contract。
+端侧量化和编译怎样映射到执行计划，见[第49章](../part-05-inference-system/49-tensorrt-llm.md)（`INFER-TENSORRT-LLM`）；资源放置见[第63章](../part-06-ai-infrastructure/63-gpu-scheduler.md)（`PLATFORM-GPU-SCHEDULER`）。本章验收的是在该部署条件下，哪个时刻的提案仍可进入控制环。
 
 ## 工程实践
+
+记录一条 40 ms 的「闭爪」时，若 38 ms 已触发中断，应写清它是原始提案、已被拦截，还是已发出但未确认。三者可以有一模一样的动作向量，却不能都教给动力学模型当作实际输入。还应保留拦截原因，以便回放时检查新策略有没有重复提议同一错误。
 
 机器人经验要跨设备、任务与时间复用时，`observation/action` 两列已经不够。每条记录至少要绑定 embodiment/body revision、action schema、task/scene、coordinate frame、unit、calibration、timestamp、policy/controller version、execution trace、outcome 与 provenance；能力特有字段可以扩展在稳定的水平 identity 之上，旧数据只能经显式兼容与重标定进入训练。标准化提升可组合性，却会增加采集负担，也无法自动消除硬件差异、隐私/IP 限制或 sim-to-real 偏移；跨 embodiment 语义不成立时，专用 schema 与隔离数据集仍是正确选择。
 
@@ -3596,7 +3929,9 @@ Edge 的能力更新也不能退化为“把不认识的图像交给云回答一
 
 ### Batched Environment 需要持久且可寻址的状态池
 
-每次 rollout 重新创建 simulator 实现简单，却把 model/data、reset、step 和 Jacobian state 隐藏在无状态调用后，难以批处理和复现。executor-owned persistent environment pool 为每个 environment 分配稳定 identity，控制生命周期、随机化种子与状态转移；训练器只消费版本化 observation/action batch。收益是提高 robot-learning loop 吞吐并保持状态可寻址，代价是隔离、reset 泄漏和故障恢复更复杂；规模小或状态不可安全复用时，无状态进程仍更稳妥。现有证据绑定 MuJoCo 与披露任务，不证明真实机器人或硬实时语义。
+每轮重建模拟器容易隔离，但训练器若只需要每个环境再走两步的结果，重复初始化或取回整条轨迹就多做了工作。[一个 MuJoCo 批执行器](https://arxiv.org/html/2605.24922v1)常驻每个环境的模型副本，每个工作线程另有求解用的临时数据。调用者仍要传入全批状态：`step` 推进并返回末态，`forward` 可以只重算传感器而不前进，站点 Jacobian 也能按批查询。执行器持有模型，不等于它替训练器保存了每一段历史。
+
+例如批里只有环境 1 结束，就只给该行做 reset 和相应的参数随机化，环境 0 继续从上次末态走。工程上应把环境编号、回合、模型配置、种子和批中状态对应起来；环境 1 上一回合迟到的动作不能写入本回合。隔离、回收和故障恢复会变复杂。小规模可保留独立进程，需要全轨迹时仍可用原批量 rollout；受测吞吐不能推成实机控制时限。
 
 <!-- source-family:SF-2026-ARXIV-2605-24922 -->
 
@@ -3608,14 +3943,16 @@ Edge 的能力更新也不能退化为“把不认识的图像交给云回答一
 
 ### 条件化机制分支与共存边界
 
-前面的训练、记忆与流式分支可以共存，但任何一个分支都不能替启动许可签字。相同初态下“选对了任务”“最终完成了任务”和“是否被允许产生运动”是不同验收对象；机制与实验限制保留在对应论证中，章末 Review notes 只记录来源与审阅边界。
+一轮模拟可能「任务失败」却已经移动了夹爪。即使训练、记忆检索与流式推理都正确，启动许可也要单独验。
 
 
 任务不完成也可能已经越过启动边界：固定初始 state 与 fixtures，只改 instruction，分别测授权启动、选择了什么任务、该任务能否完成以及是否发生运动，而不以低 designated-task success 代表没有动作。[受限 VLA 压力测试](https://arxiv.org/html/2610.41609v1)支持这四份行为分母，不证明内部没有相关 representation；empty/non-start/hold gate 的校准人口可能重叠，压制错误启动也会伤正常任务。阈值开发、重复 rollout、全部 gate 与正常任务回归计费，模拟 interlock 不等真实 actuator 部署；授权、支持或代价失配时，保显式启动许可、可信外部 gate/controller 与停止，不让任务选择能力替动作授权签字。<!-- source-family:SF-2026-ARXIV-2610-41609 -->
 
 ### Learned Controller 必须位于可验证的 Runtime Assurance 之内
 
-端到端策略能覆盖传统控制器难以枚举的场景，但不能单独拥有安全关键 actuator commit。Simplex 类结构保留一个已验证的安全 fallback，并用 runtime monitor 决定何时允许 learned controller、何时切换；进一步的 cooperative monitor 可以利用多源状态减少不必要回退，但其组合条件也必须可证明。收益是性能与安全包络共存，代价是 monitor false positive、切换瞬态和保守 fallback；当环境超出 monitor 假设时，系统必须进入安全状态或人工接管，而不是继续相信模型置信度。[受限证据：arXiv:2605.08190v1]
+端到端策略能覆盖传统控制器难以枚举的场景。但若它提议越界，继续等它自己改好就会耗掉最后的接管时间。Simplex 类结构另留一条已验证的保守控制路径，由运行时监控器决定何时允许学习控制器、何时切换。要把监控、切换瞬态和保守控制器起效前的运动一起算进去；等到已经离开可恢复范围才接管就晚了。
+
+[协同方案有两条方向相反的信息流](https://arxiv.org/html/2605.08190v1)。安全层可以把违反的约束退回去，请模型重算；新提案仍过同一检查，不合格就由安全层覆盖。反方向，安全层若能读车道信息，有机会区分本车道和邻道的障碍，减少误接管。但若车道判断与受监管的障碍检测会被同一故障同时带偏，新增输入就让故障绕进了保护路径。原文定理 2 的保证依赖指定的故障独立条件，不能靠接两个输出头获得。工程中重算赶不上接管时限就不能等；超出监控假设时按保守流程停机或移交人工。[受限证据：arXiv:2605.08190v1]
 
 <!-- source-family:SF-2026-ARXIV-2605-08190 -->
 
@@ -3632,6 +3969,8 @@ Edge 的能力更新也不能退化为“把不认识的图像交给云回答一
 <!-- source-family:SF-2025-ARXIV-2509-01728 -->
 
 感知不能精确标定时，安全过滤器也不能只消费一个最可能 state。在已知有限状态转移的模型中，可将观测概率限制为区间，逐步维护包含可能 posterior 的 belief 外包络，再对每个候选动作求最坏 belief 下落在安全动作集合的质量；达到门槛才允许交给后续执行层。双线性 posterior 更新可经外松弛与归一化变换落到 LP，但模板、正分母和包含性必须成立；外包络扩大通常换来更保守的准入，而不是额外的物理事实。
+
+举个两状态的单步算例。夹爪可能已对准，也可能还偏着；假定只有对准才允许闭合。若对准的后验概率可能在 0.72 到 0.96 之间，门槛为 0.9，取最乐观值可以放行，取下界则不行。若补测把区间收窄到 0.92 到 0.96，才通过这一关。若另有一个等待动作在两种状态都可行，它的安全质量下界就是 1，但一直等未必能完成任务。
 
 [受限 POMDP shield](https://arxiv.org/html/2604.20728v1)给出这条机制的有限实例，不提供完整轨迹安全证书：按完整 observation history 的当前安全质量下界，不能直接乘成“此前从未离开安全集”的概率下界。区间校准、belief 更新、离线动作集合和每步 LP 都需计费；感知漂移、模型失配、LP不可行或停滞时，应拒绝这份准入并交 verified fallback/停止，不能用采样得到的 belief 子集继续声称原 worst-case 保证。此处只采用条件化一步过滤，不把本文仿真签发为真实 VLA 的物理安全。
 
@@ -3655,6 +3994,8 @@ Edge 的能力更新也不能退化为“把不认识的图像交给云回答一
 
 更严格的分权方式是让 VLA 只拥有低频 semantic binding、task stage、recovery intent 与 diagonal admittance proposal；高频 shield 读取当前 contact state、上一版已提交 schedule 与 energy-tank state，先执行 finiteness、freshness 和 context gate，再做 box / passivity-margin projection 与 tank-feasible interpolation。proposal 无效或陈旧时，recovery map 保持或降低主动惯量、增加阻尼、降低刚度并暂停阶段推进；只有 shielded schedule 能到达 admittance port。因此 freshness、energy accounting 与 wrench governor 是独立 control state，VLA 的 proposal confidence 不获得 actuator authority。
 
+为什么参数调节也要限额？看[这份采样控制规则](https://arxiv.org/html/2606.00515v1)的式 3：在同样的位移下提高刚度，虚拟弹簧就多了储能。以单轴为例，保持惯量不变，位移界 0.02 m，经过范围和被动性检查的刚度增量为 100 N/m，需要预留 `½ × 100 × 0.02² = 0.02 J`。假设本拍已经计入阻尼耗散、扣除保底量后只有 0.005 J 可用，记账系数取 1，则最多走完这次参数变化的四分之一，即只加 25 N/m。下一拍以实际提交的刚度和扣费后的余额为准。若能确认位移界为零，单就这一项不再收费；力矩监控依然可能要求停止。这是解释预算的算例，不是实机参数建议。
+
 这种结构让 learned、classical、random 或 recovery proposal 共享同一提交合同，并在论文的 sampled diagonal-admittance residual certificate 与 connector-style tasks 中保持可检查的 passivity margin；代价是保守投影可能牺牲精度和速度，state/wrench/timing calibration、tank 初值与切换瞬态本身也成为 failure mode。该证据不提供 peak-force bound，不覆盖 coupled contact、actuator saturation、全部 plant-side recovery 或开放物体操作。无法满足其采样、对角 admittance 与校准假设时，应回退 verified low-level controller、停止或人工接管，而不是把 sampled-passive 外推成完整物理安全证明。
 
 <!-- source-family:SF-2026-ARXIV-2606-00515 -->
@@ -3662,6 +4003,8 @@ Edge 的能力更新也不能退化为“把不认识的图像交给云回答一
 ### 从“动作建议”到有状态的安全提交
 
 慢速推理与快速控制分层以后，真正困难的不是再生成一次动作，而是决定何时复用旧计划、何时追加计算、何时把控制权交还给保守控制器。一个可执行的 VLA runtime 因此需要显式状态机：正常状态复用已验证的 thought/action memory；异常监测只触发 `plan`、`update` 或 `recover`，不能绕过 action admission 直接接管 actuator。触发器必须绑定传感器时间戳、计划版本与 deadline，未校准、超时或状态身份不一致时 fail closed。
+
+比如收到滑落信号时，旧计划的更新请求还在路上。先使这份计划的未发动作失效，记录已经交给设备的前缀与回执；恢复用最新状态另开一版。旧请求即使先返回高分，也只能补进旧版记录，不能把新计划从「恢复中」改回「正常执行」。
 
 不确定性触发的 test-time compute 是这条路线的一个条件分支。它只在额外推理仍落在 control budget 内、critic 的相对比较经过校准时有意义；critic disagreement、连续触发或预算耗尽都应切换到 conservative fallback。这样获得的是“把算力花在边界状态”的能力，付出的则是额外尾延迟、触发器误差和更复杂的状态一致性，而不是免费的可靠性。
 
@@ -3693,7 +4036,11 @@ sample- and phase-dependent correction path；代价是每个 control step 三�
 
 物理提交还要经过独立于 actor 的安全层。actor 先提出轨迹，monitor 再依据声明的 safe set、动力学与误差界检查动作准入，只做获准的投影或有界 recovery，最后由 controller commit。示教或经验估计的集合本身不提供 control-invariance 证书；即使满足条件化的不变性保证，也不等于 task success。面对 OOD、校准漂移或不可观测危险，正确回退仍是停止、降级控制或人工接管，而不是让 learned policy 自证安全。
 
-流式 generative policy 还可在产生速度时做 soft metric shaping，而非事后投影 action：从距离/法向构造正定 workspace metric，经身体点 Jacobian pullback 到 action space，再用该 metric 改变原 flow velocity。它能调整靠近障碍时的运动方向与幅度，却改变了原生成分布，neural distance 和有限身体点也不等精确安全几何。[CASF 的受限机制与对照](https://arxiv.org/html/2602.15567v1#S3)未授不变集保证：有限 SPD 的一维 metric 可以只减慢朝边界的负速度，仍会穿过边界；原文 Eq7 的 argmin 也不能推导所写的 M⁻¹v。示教、点覆盖、动力学与有限 rollout 的假设及运行成本须独立验收，局部零 observed collision 不等任意 OOD 安全。因此这一分支只提供软运动塑形，不能取代已验证 projection/安全层、controller 和停机回退。<!-- source-family:SF-2026-ARXIV-2602-15567 -->
+流式 generative policy 还可在产生速度时做 soft metric shaping，而非事后投影 action：从距离/法向构造正定 workspace metric，经身体点 Jacobian pullback 到 action space，再用该 metric 改变原 flow velocity。它能调整靠近障碍时的运动方向与幅度，却改变了原生成分布，neural distance 和有限身体点也不等精确安全几何。[CASF 的受限机制与对照](https://arxiv.org/html/2602.15567v1#S3)并未给出始终留在可行集内的保证。
+
+固定当前位置，把度量简化为一维正数 M = 4，原速度 v = −1。按原文式 7，无约束地最小化 `½ M(u − v)²`，在 u = v 时就取到零，解仍是 −1。按另写的 `M⁻¹v` 更新则得到 −0.25，两者不等价。即便采用后者，从距边界 0.1 处维持这一速度，0.4 个时间单位后也会到达边界，继续走仍会越界。正定只能说明度量合格，不能推出流场在边界指向内部。
+
+示教、点覆盖、动力学与有限 rollout 的假设及运行成本须独立验收，局部零 observed collision 不等任意 OOD 安全。因此这一分支只提供软运动塑形，不能取代已验证 projection/安全层、controller 和停机回退。<!-- source-family:SF-2026-ARXIV-2602-15567 -->
 
 几何修正也可以放在learned motion policy的输入端，而不改flow速度或过滤输出action：从前后点云差分提出动态点，在joint目标吸引与障碍排斥的metric下先改目标joint state，再由同时读取当前点云的policy生成短action chunk。[受限动态目标接口](https://arxiv.org/html/2509.06953v1)因此把动态goal proposal与运动consumer分开；新目标可能落入静态障碍，依赖训练过不可达目标响应的consumer，不能称几何模块已把目标投影到全局可行集。静态privileged几何teacher的局部修正与蒸馏、在线动态点提议、learned动作及独立controller各有信息权限；遮挡/标定误差也会产生点差，修改目标更不等后置action shield。受限Panda对照支持部分动态任务，却仍有碰撞及相对传统planner的反退，reach与collision边际不能拼成无碰撞成功；network高频/局部平均响应也不包含点云融合、近邻、Jacobian/积分、传输与跟踪的完整deadline。轨迹造数与过滤、teacher刷新/蒸馏、感知标定、在线几何、动作生成和控制回归均付费；动态点身份、目标支持、净质量或时序失配时，保留原目标/可信planner、短chunk重观测与已验controller/停机，不由平滑goal或局部成功率批准物理执行。
 
@@ -3714,11 +4061,21 @@ shell-radius penalty 只限制 noise 范数，不证明优化后仍服从 Gaussi
 
 几何prior也有接入位置的选择：把grasp pose仅拼到denoiser条件，不等于在最终动作接口读取它。可选分支先以action-only encoder学习chunk latent，再让decoder同时读latent与grasp pose；冻结这套codec后训练latent diffusion，输出仍须经controller执行。[相同框架的有限消融](https://arxiv.org/html/2602.22862v1)支持decoder接入相对denoiser-only条件的差额，但visual graspness cue与辅助重构是捆绑控制，不能各自授唯一因果。Detector、depth/外参、pose筛选、codec与action schema形成共同身份；collision filter和近邻pose也不证明整段轨迹安全。4090/horizon8的prior约36ms、decode小于1ms，总推理仍比普通DP慢约15%；实机AnyGrasp在部分OOD及均值更好，另一些基线又多读一台相机，不能推广为foundation policy普效。两个训练阶段、prior和校准都付费，几何失准、候选为空、decoder迁移或超deadline时回退denoiser-only条件、普通DP/几何抓取及原controller，重新观测而不把预测pose当真值。<!-- source-family:SF-2026-ARXIV-2602-22862 -->
 
-从 pixel 直接回归 action 简化了接口，却容易把视觉相关性误当作可执行状态。latent action supervision 试图在 pixel、language 与 controllable action 之间建立中间表示；它可以让少量 action-labelled 数据复用大量视频，但训练目标本身不能保证表示保留了真实后继关系或动作内容。尤其在两帧重构的加性 decoder 中，decoded transition 容易退化为 state-feature 差分；这样的差分在 decoded space 对任意配对近似满足加性与可逆性，低误差可能只是在测模型遵守了自己的表示约束。把这一点转成 latent code 的界，还需要 decoder 线性且满列秩等条件；归一化指标、非线性或量化 decoder 必须另做对照，不能直接继承该界。
+从 pixel 直接回归 action 简化了接口，却容易把视觉相关性误当作可执行状态。latent action supervision 试图在 pixel、language 与 controllable action 之间建立中间表示；它可以让少量 action-labelled 数据复用大量视频，但训练目标本身不能保证表示保留了真实后继关系或动作内容。
+
+尤其在两帧重构的加性 decoder 中，decoded transition 容易退化为 state-feature 差分；这样的差分在 decoded space 对任意配对近似满足加性与可逆性，低误差可能只是在测模型遵守了自己的表示约束。例如随便挑三帧 a、b、c，某一维特征是 4、9、6。分两段做差得 +5、−3，和是 +2，恰等于首尾之差；换个顺序也能成立。这不要求 b 真是 a 的后继，更不要求能执行这两步。
+
+[重构误差为什么足以压低这个指标](https://arxiv.org/html/2609.23478v1)？若解码出的每对变化与特征差相差至多 ε，两段之和再减去首尾变化，特征项全部抵消，只剩三个误差，范数至多 3ε；往返两段同理至多 2ε。这只约束解码**之后**。若解码器是满列秩线性映射，码空间相应上界还要除以最小奇异值，接近零时界就很松。归一化指标、非线性或量化解码器须另做对照，不能直接继承这个码空间界。
 
 因此代数分数适合作训练诊断，不足以充当 latent 已学会可执行动作的证书。若要作控制设计或发布判断，至少把 constrained encoder 与相同架构、相同重构预算的无约束模型比较，再破坏时间配对并重新训练，而不是只在固定权重上打乱测试三元组；随后检查 latent 对动作的可解码内容、目标任务的闭环结果与 seed 敏感性。即使通过这些测试，也只证明指定 embodiment、任务和控制器下的条件能力；该论文的下游测试仅为 LIBERO 仿真，并无真实机器人闭环证明。更强的验证增加重训、标注和闭环 rollout 成本；在早期表征探索中，旧的便宜代数指标仍可保留，但不能越过 action/outcome gate。latent 的可解释性、跨 embodiment 对齐和 decoder 校准继续是新责任；latent identity 不匹配时应回退显式 waypoint 或低层 controller。<!-- source-family:SF-2026-ARXIV-2609-23478 -->
 
-少量真实动作标签能否校准一份固定的latent→action映射，还取决于同一码字在不同state是否保持同义。[LAPO的条件识别结果](https://arxiv.org/html/2510.01337v1#S2.SS5)对有限离散动作、确定且连续的transition、同state不同动作效果可分、连续概率encoder/forward模型及足够码容量，在无限数据全局零重构/零条件熵解上，另要求每种动作的state支持连通才得到state-independent编码，再以动作支持两两相交排除不同动作共码；仅低重构误差或低熵不够。断开的状态簇可以各自交换码字而仍完美重构，确定性behavior policy也可让forward忽略动作码。该保证不覆盖硬VQ的跳变、随机/部分可观测动力学或有限优化，也不提供真实机器人少样本率与安全证明；支持拓扑不能由有限样本连线自行认证。应分验动作可读性、跨state标签一致与真实闭环，保留码本/行为人口/真动作adapter身份；视频、双模型训练、标签校准和闭环回归均付费。条件或接口不稳时，保留显式原生动作标签、状态条件adapter/普通BC与低层controller，不由重构和码字利用率批准通用动作语义。
+#### 一份动作码能在两处通用吗
+
+同样的「向右」，若在桌左半边总编码成 0，在右半边总编码成 1，解码器读了初始位置就能正确解释两套约定。此时只在左侧标几次真动作，得到的固定映射到了右侧就会错。
+
+少量真实动作标签能否校准一份固定的latent→action映射，还取决于同一码字在不同state是否保持同义。[LAPO的条件识别结果](https://arxiv.org/html/2510.01337v1#S2.SS5)对有限离散动作、确定且连续的transition、同state不同动作效果可分、连续概率encoder/forward模型及足够码容量，在无限数据全局零重构/零条件熵解上，另要求每种动作的state支持连通才得到state-independent编码，再以动作支持两两相交排除不同动作共码；仅低重构误差或低熵不够。为什么要两条拓扑条件？零条件熵让码的概率落在离散的独热点上，连续映射在连通区域里不能从一个点跳到另一个。两个动作若在某状态都能发生、后果又不同，则同一编码不能让解码器在这个状态同时重构两种结果。断开的状态簇可以各自交换码字而仍完美重构；确定性行为策略也可能让前向模型忽略动作码。
+
+该保证不覆盖硬VQ的跳变、随机/部分可观测动力学或有限优化，也不提供真实机器人少样本率与安全证明；支持拓扑不能由有限样本连线自行认证。应分验动作可读性、跨state标签一致与真实闭环，保留码本/行为人口/真动作adapter身份；视频、双模型训练、标签校准和闭环回归均付费。条件或接口不稳时，保留显式原生动作标签、状态条件adapter/普通BC与低层controller，不由重构和码字利用率批准通用动作语义。
 
 <!-- source-family:SF-2025-ARXIV-2510-01337 -->
 
@@ -3729,6 +4086,8 @@ shell-radius penalty 只限制 noise 范数，不证明优化后仍服从 Gaussi
 视频的静镜操纵与移动ego数据还可由两份独立latent-action模型分别编码，再共同监督VLA，而不先要求一个码本统一所有身体变化；目标本体decoder输出双臂关节与离散移动方向/高度intent，由独立locomotion模块将后者变成低层参考。[受限双LAM分支](https://arxiv.org/html/2512.11047v1#S3)把预训伪动作、目标本体动作与移动消费者分开，不使两份latent天然同义，也不让intent成为真实速度、平衡或接触证书。两个码本、视频来源/时间窗、本体decoder与LMO状态/时钟须共同保存，目标机器人示教和真实闭环仍是另一层支持。<!-- source-family:SF-2025-ARXIV-2512-11047 -->
 
 原intent平滑式在恒定输入下趋零，未闭处不发布持续巡航recipe；10Hz语义与50Hz低层也不能合成端到端deadline。原三任务子目标平均不等整任务成功，后子目标依赖前项；遥控导航baseline、不同预训与只对成功trial算成本亦限制因果和净速。全部视频/LAM预训、robot示教/适配、LMO/RL、通信控制与失败回归都付费。码字、参考或真实动作支持失配时，保native动作示教、显式移动/操纵分工与已验controller，必要时停机，不由统一VLA批准跨本体无损、真实安全和更低全费。
+
+#### 让谁保留外观、相机变化和运动
 
 外观也可以交给decoder的条件，而不要求每个latent同时搬运场景和运动：用少量queries压缩源视频动态，让预训练video generator读取这份窄载荷、目标初始帧与原先验来重建目标外观中的变化。[DreamX的受限分支](https://arxiv.org/html/2611.05377v1)由此鼓励motion/appearance分责，但query数少不证明真正不变或控制充分；没有query仍能产生部分motion，真实动作adapter的open-loop结果也不是视觉闭环或完整任务成功。先验、初帧、query/decoder及本体适配形成共同身份，视频/latent训练、全部生成和真实动作回归都付费，token压缩比不等执行加速。外观泄漏、运动支持或动作质量不合时，保明确motion监督、目标本体native示教与短chunk重观测，不由跨外观生成或少量实机progress批准通用迁移和物理安全。<!-- source-family:SF-2026-ARXIV-2611-05377 -->
 
@@ -3743,6 +4102,8 @@ Decoupling必须指明作用哪份载荷：完整离线descriptor仍拼接motion
 
 <!-- source-family:SF-2025-ARXIV-2510-05684 -->
 
+#### 哪些未来信息只在训练时用，哪些要在部署时解出
+
 自产future接入控制时，还可以先经过分责的inverse-action接口，而不直接把预测帧交action head。多个RGB inverse模型分别以depth、semantic和flow代理目标预训，各自将当前/预测后态压成离散codes；下游冻结视频生成器，联合适配这些codes的producer与action head，后者仍同时读取future视觉features。[MoLA的受限对照](https://arxiv.org/html/2605.12167v1#S4.SS4)支持这种分工，却未匹配所有分支容量与预训费用，也不是取得三种新实测模态；VQ、代理重构与未来画质均不认证可执行或因果动作。错误future会污染接口，意外状态下仍难及时自纠正，真机收益也非胜出全部VLA。视频、码本、辅助标签producer、动作schema与适配阶段须共同绑定，全部生成/训练/采样计费，部件latency之和不替完整控制deadline。未来或码本支持失配时，保留直接视觉条件、真实动作监督、短horizon和原controller，不由更像动作的latent越过真实反馈与安全层。<!-- source-family:SF-2026-ARXIV-2605-12167 -->
 
 另一条接口不先把未来 latent 解成视频、再从画面求动作，而是让离散视频 prior 的短段预测直接交给 waypoint decoder；执行一段后，把实际新观察编码回历史，替换对应的自产未来，再作下一段预测。[受限导航分支](https://arxiv.org/html/2605.15964v1)由此区分预测条件、动作读出与真实回注，预测 latent 仍不是事实状态，也未因此成为可检验任意 action 的反事实 simulator。训练保留视频 prior、teacher 与专家动作监督，部署跳过 video decoder 不等于全流程无它；同一 segment 的共同 reward 缩放除数值稳定项尺度外会在组内标准化中抵消，不能借折扣名义批准较早动作的因果 credit，连续动作密度与 token likelihood 未闭处亦不发布 RL recipe。局部导航仍有动作/路径切片反退，真实两例还依赖 server 通信与 PX4 的 MoCap 或 GPS/LiDAR 稳定；模型只读 RGB 不等于系统没有定位依赖。全部预训、蒸馏、rollouts、latent 转换、动作解码、通信与实际飞行回归均计费。观测、坐标或网络失配时，应缩短 horizon、重新锚定并回到可信 waypoint/controller 与停机接管，不由省掉视频渲染授长任务鲁棒、deadline 或物理安全。<!-- source-family:SF-2026-ARXIV-2605-15964 -->
@@ -3753,10 +4114,14 @@ Decoupling必须指明作用哪份载荷：完整离线descriptor仍拼接motion
 
 还可选择不重构全部视频像素，而让 predictive hidden 同时接受有标注 motion chunk 的预测监督与视频边界帧 inverse latent 的对齐；无 motion 标签的片段只保留后者。两路输入职责不同：latent-action perceiver 读取训练 chunk 的 start/end frames，latent-state perceiver 读取重复的 initial frame，future frame 是训练 privileged information，不是推理可见状态。一条分支进一步让 state 路径的梯度更新 perceiver backbone、action 路径的梯度更新 learnable queries，再以相反方向的 EMA 传播两类参数，避免直接耦合目标由一侧主导；EMA 本身不保证不 collapse，更不是物理控制证书。[有限人视频预训练与 LIBERO 对照](https://arxiv.org/html/2602.21736v1)中移除 decoupled update 有明显反退，同数据/backbone 的重构基线仍使用不同训练阶段与总时长，不能宣称精确同 compute 或免机器人后训练。视频 encoder、双路/EMA state、额外 alignment 和 embodiment/action head 适配均付费；预测 latent、时间配对或闭环结果失配时，保留重构监督、显式 motion、waypoint 与低层 controller，不能由有标与无标视频共享表示越过 action/outcome Gate。<!-- source-family:SF-2026-ARXIV-2602-21736 -->
 
+#### 在线调整之后，恢复哪一版策略
+
 visual foresight 在 test time 自适应可以利用当前场景，却意味着 adapter、更新数据、step 与 rollback 都成为 control-loop identity。适应过程若越过 deadline、使用受污染 observation 或没有安全验证，必须撤销未获准的适配状态；只有当前状态仍在已验范围内才回到冻结 policy，否则停机、降级或人工接管，不能因权重较旧就自动批准动作。离线固定 policy 在稳定环境与严格实时场景中仍更合适。
 
 <!-- source-family:SF-FROM-PIXELS-TO-TOKENS-A-SYSTEMATIC-STUDY-OF-LATENT-ACTION-SUPERVISION-FO -->
 <!-- source-family:SF-TEST-TIME-TRAINING-FOR-VISUAL-FORESIGHT-VISION-LANGUAGE-ACTION-MODELS -->
+
+#### 哪些任务不必先估出三维轨迹
 
 恢复完整 3D 并不是所有快速控制的必要中间步骤。对单目抓接任务，可以把目标 image center 与相邻帧的 center、宽高变化交给 arm/hand policies，再结合各自 proprioception；相机尺度变化只作为距离与运动的代理，不等于已辨识物体深度、速度或动力学。训练中的集中 critic 可读取 privileged state，部署 actors 不能沿用该信息权限。[Pixel2Catch 的有限消融](https://arxiv.org/html/2602.22733v1)支持持续 center 与 scale cues 的互补；center-only 在 simulation 很强，真实侧却常在初次接触后掉落，因此 tracking 与稳定 grasp 必须分验。真实侧还付 SAM2 分割与 mask 跟踪费用，未验证未知视角、遮挡与任意物体。任务分工、奖励 shaping、sim-to-real 校准和 sensing 链均计费，局部抓接成功率不签物理安全；camera/segmentation 或运动分布失配时，保留显式几何、专用 tracker、重新观测与低层安全控制。它说明应按动作所需信息选择状态，而不是按表示维度越大越好。<!-- source-family:SF-2026-ARXIV-2602-22733 -->
 
@@ -3764,13 +4129,17 @@ visual foresight 在 test time 自适应可以利用当前场景，却意味着 
 
 端到端 VLA 直接从观测预测动作，在任务与视角稳定时最简洁；跨场景变化增大后，策略容易把 appearance statistics 误当成可迁移的控制依据。一个演进方向是先抽取 object、hand 与 task primitives，再由任务引导构图和 relation-aware interaction 形成 action bottleneck，使控制决策更多依赖“谁与谁以何种关系作用”，而不是像素外观本身。<!-- semantic-body-binding:SF-2026-ARXIV-2605-05714 -->
 
+把 C7 和另一只形状相同的杯子摆在托盘两侧，C7 离右手更近，指令是「拿靠近右手的那只」。若换了杯子的颜色而手和杯的位置不动，目标不该变；若两杯交换位置而外观不变，手该靠近原先的区域，但应选另一只杯子。这样的成对测试比单看熟悉桌面上的成功率更能区分策略依赖颜色、旧对象身份还是当前关系。
+
 关系状态并非免费真值：mask、坐标和关系抽取误差会沿动作链传播，图构建也会增加实时预算。现有实验不能外推到任意机器人、开放任务或物理安全。关系估计不稳定或时延超预算时，应回退端到端 VLA、显式 affordance/trajectory，或由传统 controller 承担低层提交权。
 
 ## 压缩容忍度应由动作敏感性定义
 
 压缩是否可接受最终要由闭环 action deviation 决定，而不只是重建误差。相同视觉差异在低速导航中可能无害，在高速接触控制中却会越过安全边界；评估应绑定 control frequency、latency、action distribution、动力学与 safety envelope，并比较未压缩 reference。该合同增加仿真与真实回放成本，但防止平均感知指标掩盖少量致命控制偏移。<!-- semantic-body-binding:SF-2026-ARXIV-2608-21247 -->
 
-视觉 token 在重建空间里相似，不代表对当前动作等价。更直接的压缩信号是 language-conditioned action deviation：删除或近似某 token 后，policy 输出是否仍落在任务和安全允许的 JND 范围内。selector 由此从静态视觉冗余演进为 action-conditioned resource hint。
+杯沿只占几个像素。问「托盘在哪里」时去掉它或许无碍，要在两只杯子之间下爪，这几处差异却可能改变闭合位置。怎么比较？固定观察、指令和策略，分别用原始与扰动后的视觉特征产生动作。[Action-JND](https://arxiv.org/html/2608.21247v1)把动作差异限制在给定容差内，问允许多大的特征扰动；离散输出比较动作分布的 KL 散度，连续输出把平移、旋转和夹爪指令的绝对差分别加权。权重和容差定义了模型输出的近似程度，不是物理安全界。
+
+真正省计算时，不会为每个 token 重跑一次完整策略。训练时冻结策略，让估计器在放大扰动与保留动作之间取舍；推理时从投影后的视觉特征预测扰动图，据此排序，优先复用或删去估计容忍度高的 token。语言通过训练所比较的策略响应起作用，不能据此假定估计器另读了指令。表 I 的 OpenVLA、LIBERO 自适应缓存设置下，四组平均成功率从 VLA-Cache 的 64.10% 到 67.10%，仍低于未压缩的 70.55%；Goal 一组还从 75.40% 降到 74.40%。是否换用这一排序，要计入训练与在线估计费用，并按任务核对闭环结果。
 
 压缩条件也可先来自当前指令，而不在生成动作后逐token做偏差测试：用语言embedding均值调制全局learned queries读取完整视觉，再用语言shift的局部queries读取各自窗口，拼接两路交给动作consumer。[Compressor-VLA的受限分支](https://arxiv.org/html/2511.18950v1#S3)把全局条件与局部细节的保留责任分开，feature网格并非物理3D，attention差异也不认证真正战略/时序预测。两camera与token分配、query/window位置、语言producer、适配及动作head应共同绑定；少token要另验真实闭环，不能从较高均分抵消Goal等切片反退。更换窗口、单路或guidance还会改变预算，不能把不匹配消融当唯一组件因果；少量固定摆放实机不是任意迁移或物理安全。全部encoder、两路query/适配、训练与完整动作执行回归均计费，FLOPs下降不是控制deadline。指令、细节或净质量费用不合时，保原视觉tokens、较宽窗口/完整VLA与独立controller，不由语言条件或小压缩器批准无损感知、通用sim-to-real和净速。<!-- source-family:SF-2025-ARXIV-2511-18950 -->
 
@@ -3784,13 +4153,15 @@ visual foresight 在 test time 自适应可以利用当前场景，却意味着 
 
 ## 闭环可靠性取决于状态 Gate，而不只是 Cache
 
-VLA 的复用或 token skipping 要先由 gate 检查 observation 与 action state 的有效性；通过这项检查只是复用资格，不是物理安全证书。若 gate 自身来自被复用的陈旧特征，reuse 与 delete 两种机制都会累积错误。更稳健的做法是把 gate 绑定到生成它的 dense observation revision，并在 actuation slack 中执行周期性 dense refresh；这会消耗余量，但把 freshness 从模型猜测变成可检查状态。
+想少算一片视觉 token，可以复用旧值，也可以删掉它。两者都要先回答「这次还可以跳过吗」。若上一步就不算杯沿，这一步再只看剩余部分决定杯沿是否变化，杯子被碰动时，检查和缓存可能一起失灵。单步动作误差很小也不排除连错几拍。先追溯选择依据来自哪一帧、那一帧有多少内容真的重算了，再单独判断执行时这份观察是否还有效。
 
 动作级检测还应关注 action-conditioned visual corridor：环境变化是否落在当前动作可能影响的区域、时序是否一致、传感器 revision 是否新鲜。检测器只提供 risk evidence，不能替代低层 controller 的 veto；遮挡、分布外几何或检测失败时，应降速、刷新或请求人工接管。
 
 共享空间中的历史行为还可以只改变监控的保守程度，而不替代当前感知：按接近方向记录越界与经过事件，在已有动态guard上为高历史风险方向提前扩大触发区，低风险或未见方向不因此缩小原保护。这个接口将习惯统计用作更早暂停的hint，不把频率当校准碰撞概率，也不把居民惯例当当前意图。[OmniRobotHome的受限回放对照](https://arxiv.org/html/2604.28197v1)只支持所测布局/几何下的局部取舍；人体中心与TCP的近似碰撞、定时采样和真实四肢/扫掠体安全不同，模拟穿透事件也不是实机伤害发生率。同步标定、状态刷新、history维护、遮挡检查与控制回退都计费；新居民、路线变化、观测过期或保护状态冲突时忽略旧习惯并恢复原guard、减速/停机与人工接管，不由低历史风险、更多camera或局部回报批准物理提交。<!-- source-family:SF-2026-ARXIV-2604-28197 -->
 
 检测出分布变化之后，还要独立回答是否知道怎样修正动作。可以冻结原controller，让已知shift家族的局部expert只提出residual，并为未识别或ID状态保留不修正路径；但ID/OOD可分不代表不同OOD家族可分，人工给出的家族路由也不能冒充自主识别。[局部专家的受限负侧](https://arxiv.org/html/2604.27411v1)中，相同结构的弱preference监督不稳，较高训练偏好准确率仍可伴闭环回报下降，因此专家准入应绑定路由资格、配对监督和真实控制结果，而非只看检测AUC或训练分数。检测与专家训练、shift rollout和双侧回归均计费；有限重复seed且ID差异未显著，不认证行为等价或未知环境安全。路由含糊、修正反退或无法承担试错时，保留原controller、停止/人工接管和显式已知模式，不让冻结base权重替整条闭环签发无遗忘保证。<!-- source-family:SF-2026-ARXIV-2604-27411 -->
+
+### 检索历史，是替模型起草还是直接改动作
 
 完整 policy 逐步重算在接触状态复杂或动作不可逆时仍是可靠基线；动作片段高度重复后，还可在历史检索与小模型草稿之间选择。先从过去运动窗口估计曲率与累计位移，用经示教分布校准的代理提议本步走哪条路径，再从同任务历史 observation–action 记录取候选，或由 drafter 续写。这里历史轨迹与当前观测只是 proposal 的来源：窗口较直或视觉特征相近，不等于下一段动作已被环境认证。库的 task、encoder、action schema、轨迹位置与归一化参数共同构成消费身份；任务失配、突变或接触阶段不能沿用旧窗口的路由判断。<!-- source-family:SF-2026-ARXIV-2603-17573 -->
 
@@ -3801,6 +4172,8 @@ VLA 的复用或 token skipping 要先由 gate 检查 observation 与 action sta
 初始化的 diffusion 从 noise 采目标 pose，再以实际运动到达；它不是证明当前 state 已被无风险投影，目标间路径本身仍须控制器验收。Base 冻结也不免 graph/GNN/gate 训练；主文和附录不同图跨度/训练次序不拼成统一 recipe，RoboTwin 的配对检索、停滞补步与缩短重询亦是额外干预。示教筛选、建图/驻留、query message passing、初始化和全部执行回归均计费；视觉变化以外的物体/任务改变、图支持不足或修正退步时，保原 policy、可信参考与短 chunk 重观测，必要时停止接管，不以几何一致或更高成功率签发全场景 OOD 和安全保证。<!-- source-family:SF-2026-ARXIV-2610-37215 -->
 
 ### 提前退出须区分视觉前缀、动作专家和去噪步数
+
+用一次简化的调用计数看节省发生在哪里。前缀 12 层只算一次，每个去噪步调用 6 层专家，原本跑 4 步。前缀少跑两层只少两次层调用；专家少两层少八次；少一个去噪步则少六次。每层的输入形状、读写量不一定相同，不能把次数之比直接换成秒数。
 
 固定深度、完整去噪是可靠的基线；当视觉前缀只编码一次、动作专家却在每个去噪步重复运行时，削减 backbone 深度、expert 深度与去噪步数并不是同一种节省。可以分别选择三轴预算，但浅层视觉出口接深层 expert 时，后者还需要跳过层所对应的前缀 K/V；轻量出口从现有表征合成这些 K/V 是一种可检验的接口替代，不能把缺失状态假装成已计算。附加出口的训练、KV 合成与分任务选择增加了状态和调参成本；固定出口在简单任务或资源稳定时仍可用，复杂任务应按成功率、真实尾延迟及 observation freshness 验收，失效时回退完整 policy 与保守 controller。现有研究只在冻结 backbone 的两类 VLA、仿真任务和单卡 batch=1 延迟上验证受限出口组合，有一项成功率反而下降；离线按任务挑选出口不等于已有在线自适应路由，更不构成实机安全保证。<!-- source-family:SF-2026-ARXIV-2609-29382 -->
 
@@ -3819,6 +4192,8 @@ feature，在 observation 或 rollout dynamics 改变后可能继续读取不匹
 `block × denoising timestep × rollout iteration` 的三维 lattice 标识，使 gate 能在本轮重算、上一 timestep
 和较早 rollout 的状态之间选择。
 
+以第 2 层、第 3 个去噪步、第 7 轮重规划为例，候选可以来自本轮第 2 步，也可以来自上轮第 3 步。前者与当前共用观察，动作样本却还没有经历最后这次更新；后者步号一致，用的可能是杯子移动前的图。三个索引只帮我们找到值，是否值得近似还取决于观察版本和接触阶段。
+
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-13316:start -->
 gate 只拥有加速 proposal，不拥有 action commit。三轴 cache、trajectory-level gate、异步 buffer 与 freshness
 bookkeeping 都是新增状态；gate 若来自过期 observation，会把复用错误跨控制环放大。身份或 freshness 不完整、
@@ -3827,14 +4202,18 @@ bookkeeping 都是新增状态；gate 若来自过期 observation，会把复用
 它不能把所谓 lossless 外推为实机安全，也没有完成公开仓库的 commit-level reproduction。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-13316:end -->
 
-语言推理也不是控制环的必经阶段。生成自由文本 CoT 会增加延迟，并可能把未 grounded 的叙述送入动作分支。实时控制更适合消费结构化、可定位的视觉或深度证据，只对 action 监督；高层语言规划仍可在较慢周期更新 subgoal。这样牺牲可读中间叙述，换取明确的 deadline 和 authority boundary。
+不论省掉的是视觉计算、去噪还是语言推理，若省下的时间本来能换一次新观察，就应先问：控制器怎么知道眼前的图还可信？
 
 ### 闭环检测必须读取动作产生时的控制状态
 
-只观察 action output 的检测器看不到“动作本身合理、所依据观测却已过期”的错位。更完整的 monitor 用近期 action、kinematics、proprioception 与 observation revision 界定当前应关注的视觉区域，再检查 motion 与 freshness 是否一致；恢复候选只有通过这一致性检查才可交回控制器。它用额外状态同步和 detector latency 换取对 stale observation 的可见性，但不拥有最终 effect commit；模型不确定或传感器不同步时，controller veto、减速和安全停机仍是权威回退。
+本体传感器记录夹爪向右移动，标定后的固定相机本该看见相应位移，偏偏连续几帧夹爪一动不动。只检查输出动作，或者只查时间戳，都可能看不出旧画面正在重放。反过来，夹爪本来就没动，静止画面又不够证明传感器冻结。[ActFovea](https://arxiv.org/html/2607.29169v1)将近期动作与运动学投影到图像中，检查预计经过的区域，比较预期与观测运动的方向、幅度，并结合本体反馈、短期延迟、相机健康和重复画面。遮挡、标定误差也会造成冲突，所以先暂停可疑输入，恢复候选仍须复核。
+
+一直暂停和有界地结束不是同一件事。在固定 π₀ 检查点的 LIBERO 冻帧回放中，每种方案有四组、每组十项、每项 50 次。按文中动作和检测预算，完整方案的 2,000 次全部及时进入受限失败，没有一次完成任务。仅按时间戳暂停的对照，96.55% 的查询都在等待，却没有转入终止失败状态。要分别计入检测和同步延迟、检测后还走几步、怎样交还控制权；这些仿真判据不能取代实机控制器的否决、降速与停机。
 <!-- source-family: arxiv:2607.29169v1; daily: 2026-08-03; semantic-body-binding: action-conditioned-observation-freshness-monitor -->
 
-缓存策略正确，也不能补偿一个被污染的 Gate。VLA 的 skip/reuse 决策必须绑定产生 gate 的 dense observation revision；如果 gate 从已跳过或过期的状态自举，错误会沿控制环累积，而不是被下一次复用自动修正。可以在 actuator 尚有 action-buffer slack 时执行 dense refresh 隐藏部分延迟，但 refresh 后仍须由 controller 重新验收，不能把时间余量解释为放松安全边界；低延迟收益不足或 gate provenance 不完整时，逐步 dense inference 仍更可靠。
+若输入本身可用、问题出在反复用稀疏结果决定下一次跳过什么，修法就不同。[一次逐块刷新的对照](https://arxiv.org/html/2608.00391v1)在当前块执行期间，对**同一帧**补一次完整前向。不再发动作，只把完整的筛选依据和 KV 留给下一块。这样能看回此前省掉的区域，却没有拍到新图；状态已变时仍需新观察。只靠剩余区域的分数触发刷新可能太迟：在 OpenVLA-OFT、LIBERO-Object、目标跳过比例 0.9 的对照中，触发式方案 3,222 次编码只触发 3 次，成功率 0.19；每块补算的删除方案为 0.98，完整计算为 1.00。
+
+补算要能在动作缓冲的剩余时间内结束，且下一块必须读取对应版本。作者报告逐块刷新的计算量约为完整计算的 1.6 倍，能量开销每块约增 18%，实机只验证服务延迟。若没有这份余量、状态对不上或收益不足，就回到逐步完整推理；无论哪条路径都重新验收动作。
 <!-- source-family: arxiv:2608.00391v1; daily: 2026-08-04; semantic-body-binding: vla-gate-provenance-before-cache-policy -->
 
 ### Grounded language 是可消费观测，不必成为控制关键路径的生成物
@@ -3884,6 +4263,8 @@ exact-v1 的 LIBERO、Meta-World 和披露的九任务真实机器人设置，�
 
 把视觉、语言和 proprioception 同步后一次生成 action chunk，简化训练与重放；当相机编码慢、硬件 latency 波动或机器人状态快速变化时，旧视觉会让 chunk 在执行中失去闭环。可将 proprioception 作为每 tick 更新的 fast state，把 vision-language feature 作为异步 slow state，并让 policy 显式条件化 in-flight action 与实际 latency。
 
+例如 40 ms 时，本体反馈已把夹爪位置从 4 更新到 5 cm。若慢通道的目标 5.5 cm 仍有效，相对位移就可以从 +1.5 改为 +0.5 cm；若杯子同时滑动，仅更新夹爪位置不能求出新位移。用新时戳包装旧图也无济于事。
+
 异步化换来更高反应性，也引入跨通道 timestamp、staleness、race 与 partial-observation 风险。每个 action commit 必须记录所用 fast/slow revision，并由 safety controller 在 vision 过期、latency 超界或 proprioception 异常时中断；有限机器人和硬件结果不能给出其他 embodiment 的 freshness 上界，保守同步或 emergency stop 始终是回退路径。
 
 <!-- source-family:SF-2026-ARXIV-2607-26055 -->
@@ -3896,6 +4277,8 @@ Fast/slow 还可以在**一个 action chunk 的最后去噪步**交接，而不�
 
 VLA 把多模态表示推进到物理行动后，约束从“生成正确描述”变为“在有限 control frequency 内产生可执行且可恢复的动作”。系统的数据与控制路径可以写为视觉语言 proposal → typed affordance/trajectory → action chunk → low-level controller → environment transition → observation correction；这里连接的是分层消费者与反馈，不是后一技术替代前一技术的历史谱系。高层模型拥有意图和候选，实时 controller 与 safety envelope 拥有最终执行边界。
 
+回到 C7。挡板后轻推，模型猜 5；重见杯子，测到 5.5。先用新位置和夹爪当前读数对齐，再按命令的时钟淘汰旧槽位。35 ms 时仍有 40 和 60 ms 两个候选；若缺少对准证据，闭爪就不能放行，后面的抬起也没有持物依据。即使已经闭爪，滑落也会让抬起失效。最后，托盘里的杯子是否稳定，靠松爪后的观察验收。
+
 层级控制让高层不用等速处理每个伺服周期，也能复用专用策略，却增加了标定、时序和交接风险。验收应记录从观测采集到命令下发的时间、实际执行的前缀和接触／任务反馈，而不只看推理延迟、视频质量或离线动作误差。仍有可信反馈且通过控制检查时，可以缩短执行前缀或切换到已验证的模块化技能；若控制超时、状态不可确认或无法验证剩余路径，就按已验证的保护策略停机或移交人工，不能仅靠缩短动作块继续运行。
 
 ## 面试与自检问题
@@ -3906,7 +4289,7 @@ VLA 把多模态表示推进到物理行动后，约束从“生成正确描述�
 4. visual trajectory 为什么不能直接视为可执行 action？
 5. embodiment-free data 的收益和新 gap 分别是什么？
 6. sim-to-real 除视觉差异外还包括什么？
-7. late action result 应怎样处理？
+7. 迟到的动作如何处理？四个动作原定 0、20、40、60 ms 下发。第 35 ms 收到，再检查 8 ms，哪些时刻仍赶得上？若第一条改约到第 80 ms，哪些条件不能跟着改写？
 8. real-robot evaluation 为什么必须报告 denominator 和 intervention？
 
 ## Research Outlook
@@ -3923,9 +4306,11 @@ AI 从语言进入物理世界后，最重要的变化不是多了一种输出 t
 
 VLA 不拥有 Agent workflow；Agent 也不拥有毫秒级 controller。二者通过 typed goal、action proposal、observation 和 outcome evidence 连接。
 
-Part III 分清了观测表示、合成输出、环境预测和实际行动各自能证明什么，不规定它们必须串进同一架构。以推杯子和放杯子为例，真实记录里的相机帧、动作提案、实际下发命令和执行结果不能混作一类标签。[第27章「数据」](../part-04-training-system/27-data.md)接手这些来源怎样采集、过滤、去重和配比，以及怎样记录训练实际消费了什么；行动与状态的语义仍由本 Part 定义。
+Part III 分清了观测表示、合成输出、环境预测和实际行动各自能证明什么，不规定它们必须串进同一架构。若把一次被拦截的闭爪记录复制十遍，十行数据都不是成功抓取的示范。先分清相机帧、动作提案、实际下发命令和执行结果，才有资格问哪些记录应被保留、重复几次、以多大权重进入训练。[第27章「数据」](../part-04-training-system/27-data.md)把场景换成按库存和留存规则决定是否放行订单，追踪采集、过滤、去重和配比怎样改变训练实际消费的分布。行动和状态的语义仍由本 Part 定义。
 
 ## Review notes
+
+- [Daily 2023-07-04](../../papers/2023/07/04/README.md#4-证据与知识整合)：HYDRA v1 §4、图 3 及附录 D.4–D.5 分别读稀疏段备用标签、在线动作模式和替代动作损失；不把三者当同一个消融或真实动作许可。
 
 - [2609.37771v1](https://arxiv.org/html/2609.37771v1) §3.2、§4–7：同配置比较要先审实际场景、指令、轨迹及 checker，而不是据近似策略更高的原成功率授予净收益。修复后有限排名变化、物性与运动指标不外推为真实安全；详见 [日报证据](../../papers/2026/10/01/README.md)，未复现。
 
@@ -4723,7 +5108,7 @@ Part III 分清了观测表示、合成输出、环境预测和实际行动各�
 
 - `SF-2026-ARXIV-2604-23073`（Status: Experimental）：exact-v1 支持以 RL token 和小型 actor–critic head 对 pretrained VLA 做受限在线动作细化；结果绑定几小时真实实践与四项机器人任务，不证明开放环境安全或通用 VLA 适应。https://arxiv.org/abs/2604.23073v1
 
-- `SF-2026-ARXIV-2606-22729` — primary `arXiv:2606.22729v1`；Method=`arXiv:2606.22729v1 §II Method`；Evaluation=`arXiv:2606.22729v1 §III Experiments`；Non-proof=`arXiv:2606.22729v1 §IV Limitations and Conclusion`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
+- `SF-2026-ARXIV-2606-22729` — primary `arXiv:2606.22729v1`；Method=`arXiv:2606.22729v1 §II Method` 式 (1)–(3)；Evaluation=`arXiv:2606.22729v1 §III Results` 图 2、表 I；Non-proof=`arXiv:2606.22729v1 §IV Future Work`，长时域与更复杂约束仍待验证；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。4° 与 7° 为教学假设，不是论文测量值。
 
 - Zero-WAM（human-video task contract + future-observation/action decomposition；Status: Experimental）：
   https://arxiv.org/abs/2608.26103v1
@@ -4787,7 +5172,7 @@ MolmoAct2、MPAIL2、DreamZero 与 Xiaomi-Robotics-1 分别提供 action reasone
 
 ### 2026-06-26 source-specific Review notes
 
-- `SF-2026-ARXIV-2606-27355` — RouterVLA: Budgeted Commissioning and Expert Onboarding for Growing VLA Pools; primary=`arXiv:2606.27355v1`; Method=`arXiv:2606.27355v1 — §Algorithm selection and limited-budget evaluation.; §Training objective; §Commissioning turns a policy pool into a stronger system`; Evaluation=`arXiv:2606.27355v1 — §Algorithm selection and limited-budget evaluation.; §Problem Setup; §Experimental Protocol`; counterevidence/non-proof locator=`arXiv:2606.27355v1 — §Failure analysis: context and evidence; §Discussion; §Limitations`; claim boundary=证据限于 cost-matched probe budget、五个 expert 与论文的 held-out conditions；60.53% 及 +1.64pp 不证明更大策略池、分布漂移或物理安全 envelope 下的 onboarding 正确性。; fallback=probe coverage 或置信度不足时保持 incumbent/default controller。
+- `SF-2026-ARXIV-2606-27355` — RouterVLA。`arXiv:2606.27355v1`（Turning Smoke Tests into Supervision for Heterogeneous VLA Selection）实验协议与表 1、2、4：每个可用策略三试一评，试验编号不是时间戳。旧注所列 Budgeted Commissioning and Expert Onboarding for Growing VLA Pools 与“五个新增策略”来自 `arXiv:2606.27355v2`，不归给 v1。v2 式 2–4、Experimental Design、表 2–3、Discussion and Scope：六次总探测的主比较正文写 60.53%，表 2 列 0.6052，保留这一末位差异；配对 +1.64 个百分点的条件聚类 95% 区间为 [+0.35,+3.01]。另测从 12 增至 17 个策略（34.73% 至 60.96%），不是主路由比较。限可用候选掩码和留出条件，未验未见任务、真机部署与安全。
 
 ### Daily integration evidence trace
 
@@ -4815,10 +5200,10 @@ MolmoAct2、MPAIL2、DreamZero 与 Xiaomi-Robotics-1 分别提供 action reasone
 
 #### Source-specific exact-v1 Review notes
 
-- `SF-2026-ARXIV-2606-22794` — primary `arXiv:2606.22794v1`; Method=`arXiv:2606.22794v1 — §UniFS: Unified Fast-to-Slow Hierarchical Architecture for Vision-Language-Action Models; §3 Method; §3.2 Framework`; Evaluation=`arXiv:2606.22794v1 — §Appendix 0.B More Analysis`; non-proof=`arXiv:2606.22794v1 — §5 Conclusion`; fallback=该 family 的 failure pressure 是：Mainstream Fast-Slow dual system vision-language-action models decouple a high-frequency action expert from a low-frequency vision-language model for efficiency, yet they face a fundamental frequency dilemma: large update gaps cause semantic drift from stale context, while small gaps erode the intended computational savings. 披露的 evaluation signal 是：Experiments on LIBERO show that UniFS achieves state-of-the-art performance (98.3\% average success rate, a 2.5\% gain over VLA-Adapter baseline) while reducing average inference latency from 36.5~ms to 17.8~ms (2.1$\times$ speedup). 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；观测或动作接口不一致时拒绝物理提交并交回保守 controller/人工。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23589` — primary `arXiv:2606.23589v1`; Method=`arXiv:2606.23589v1 — §3 Method; §3.2 Framework Overview; §3.4 Keyframe Memory Integration`; Evaluation=`arXiv:2606.23589v1 — §4.3 Module Contribution Analysis`; non-proof=`arXiv:2606.23589v1 — §6 Conclusion`; fallback=该 family 的 failure pressure 是：However, existing memory-augmented approaches often either retain dense histories that require compression or rely primarily on recent context that may discard earlier task-relevant events. 披露的 evaluation signal 是：We evaluate KEMO on various real-world dual-arm manipulation tasks spanning 2 to 6 scored subtasks, and trajectory length ranging from 830 steps to 2846 execution steps (durations from 28 to 95 seconds). 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；观测或动作接口不一致时拒绝物理提交并交回保守 controller/人工。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23617` — primary `arXiv:2606.23617v1`; Method=`arXiv:2606.23617v1 — §3 Enabling Active, Continual Learning from Uncertainty-Guided Data; §3.1 Active Learning Pipeline; §3.2 Continual Learning Strategies`; Evaluation=`arXiv:2606.23617v1 — §4 Experiment Overview and General Setup; §5–§9 Experiments 1–5; §D Additional Experimental Results`; non-proof=`arXiv:2606.23617v1 — §10 Summary and Conclusion; §11 Limitations`; fallback=该 family 的 failure pressure 是：This approach incurs several downsides: it requires the robot to fail before data collection is triggered, provides little guidance about which states require supervision, and wastes demonstrator effort on redundant parts of the task where the policy already performs well. 披露的 evaluation signal 是：We evaluate techniques for continual learning, including replay-based data mixing and elastic weight consolidation, and identify tradeoffs between plasticity to uncertainty-guided recovery data and retention of previously learned behaviors. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；观测或动作接口不一致时拒绝物理提交并交回保守 controller/人工。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23686` — primary `arXiv:2606.23686v1`; Method=`arXiv:2606.23686v1 — §3.4 Training Dataset; §Appendix 0.A Environment Design Details; §0.A.1 Preliminary: The BDDL Framework`; Evaluation=`arXiv:2606.23686v1 — §LIBERO-Safety: A Comprehensive Benchmark for Physical and Semantic Safety in Vision-Language-Action Models; §2.3 Benchmarks for VLA Evaluation; §3 VLA Safety Benchmark`; non-proof=`arXiv:2606.23686v1 — §4.4 Failure Case Analysis; §5 Conclusion; §Appendix 0.E Limitations and Future Work`; fallback=该 family 的 failure pressure 是：To overcome the scalability bottlenecks of human teleoperation, we develop a novel keypose-driven data generation pipeline. 披露的 evaluation signal 是：We then conduct a systematic cross-paradigm evaluation of eight VLA and two embodied foundation models. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；观测或动作接口不一致时拒绝物理提交并交回保守 controller/人工。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-22794` — UniFS，`arXiv:2606.22794v1` §3.2–3.4，§4.1–4.2 表 1–3、图 5 及附录 B。LIBERO、Qwen2.5-0.5B、两视角与本体状态、每次预测八步；表 3 分开逐层分频、特征倒置与多层监督，表 2 给周期内最快 12.3、平均 17.8、最慢 32.6 ms。仅分频时 Long 的表值 28.4% 与段落 28.0% 不同。§4.3–5 的实机展示与结论不保证生产尾时限或安全。
+- `SF-2026-ARXIV-2606-23589` — KEMO，`arXiv:2606.23589v1` §3.2–3.5 式 2–3、§4.1–4.4 表 1–2、§5–6。六项双臂任务，2–6 个计分阶段、830–2846 个执行步（28–95 秒）描述任务跨度，不是收益。按每任务 12 次试验分开看全程成功与从起点连续推进的阶段数；事件选择消融仅 Cover Blocks，窗口和容量依任务调节。
+- `SF-2026-ARXIV-2606-23617` — RECALL，`arXiv:2606.23617v1` §3.1–3.2、§4–9 图 2、附录 D 表 1–3、§10–11。Strong INSIGHT 主动与起点补采均用全量回放、各自新归一化，LIBERO-10 每项每检查点 50 次，附录最优点分别在 9000 与 3000 步。仅新数据、EWC、学习率、回放范围另测，不等量归因；未验真实接管。
+- `SF-2026-ARXIV-2606-23686` — LIBERO-Safety，`arXiv:2606.23686v1` §3.2–3.4 与附录 A.1 的 BDDL 环境和关键姿态示教生成；§4.1–4.4 表 3–5、§5 及附录 E。八个 VLA 的模拟约束任务与两个具身基础模型的静态语义拒绝分属不同轨道；前者每任务十次、报告三训练种子，后者每任务十次推理。不用轨道间名次推出同一策略从理解到执行的因果关系或真机安全。
 
 #### Source-specific Review notes
 
@@ -4826,7 +5211,7 @@ MolmoAct2、MPAIL2、DreamZero 与 Xiaomi-Robotics-1 分别提供 action reasone
 
 #### 2026-06-25 source-specific Review notes
 
-- **SF-2026-ARXIV-2606-25575**：Primary `arXiv:2606.25575v1`；Method `https://arxiv.org/html/2606.25575v1 — §Variable-autonomy architecture; task-phase authority transfer; always-available release gesture`；Evaluation `https://arxiv.org/html/2606.25575v1 — §44-participant user study; five bimanual tasks; policy-variant success`；未证明边界 `https://arxiv.org/html/2606.25575v1 — §Single wearable-hand embodiment, known objects, five tools, and short-horizon study`；Artifact `Not Disclosed — exact-v1 does not disclose a repository or release artifact used by this review`。
+- **SF-2026-ARXIV-2606-25575**：Primary `arXiv:2606.25575v1`；Method `https://arxiv.org/html/2606.25575v1 — Materials and Methods, Co-embodiment with variable autonomy level paradigm` 四阶段及张手后恢复自主；Evaluation `https://arxiv.org/html/2606.25575v1 — Results` 图 2–5 区分练习轮次、策略变体和主观手势评价；未证明边界 `https://arxiv.org/html/2606.25575v1 — Limitations, Supplementary S4`，单一穿戴手、44 名双手功能正常的参与者、五项已知工具双手任务、部分工具经改装、短期研究；Artifact `Not Disclosed — exact-v1 does not disclose a repository or release artifact used by this review`。额外锁停与恢复条件是工程推论。
 
 ### Daily Books delta trace（2026-06—08）
 

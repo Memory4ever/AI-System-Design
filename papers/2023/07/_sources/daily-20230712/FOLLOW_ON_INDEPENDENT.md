@@ -1,0 +1,20 @@
+# 2023-07-12：后批、版差及覆盖独立复核
+
+复核者：本轮主协调对话，非报告或 Books 作者。固定北京 2023-07-11，独立复算[实存当期 CS 公告](ARXIV_CS_NEW_20230711010237.html.gz)794 个唯一锚的有序指纹与[发现记录](SOURCES.md#arxiv)相符，当前 §3/§4 同一组 27 个家族。首批准入另有回执，本次实际再看其证据要点及 22 个余项，按五/六分的必要正文、实质修订或高分的受影响推导及反证停止；不是全文逐篇复读。
+
+| 材料 | 实际复核与采用限制 |
+| --- | --- |
+| [RL 信用 #45](https://arxiv.org/html/2307.03864v1#S5)、[Miriam #253](https://arxiv.org/html/2307.04339v1#S8) | Active 250 步失败不同于可记早期提示，PyBullet 的 1.5M 步另一个短记忆评估；两作者结论不代表 LLM RL。Fig. 8 的 21/28% 是相对 sequential 的闭环关键网络开销，64/83% 是两平台总体吞吐，不混。实际 POST 只核两段。 |
+| [Read/Look/Listen #332](https://arxiv.org/html/2307.04532v1#S3)、[AnimateDiff #406](https://arxiv.org/html/2307.04725v1#S4)、[Claude 2 模型卡](https://assets.claude.com/bd2a28d2535bfb0494cc8e2a3bf135d2e7523226.pdf#page=9) | 99% 来自按受限人工种子扩展，不等人工逐题；模型遮蔽和人工可解性分账。AnimateDiff 同派生权重的 Fig. 5 定性比较不许省时间层计算。Claude 2 的 100K 服务上限、支持训练长度及 QuALITY/公开 HumanEval 比较均不可合成一个实际任务长度指标。 |
+| [Rosko #78](https://arxiv.org/html/2307.03930v1#S5)、[SVIT #153](https://arxiv.org/html/2307.04087v1#S3)、[ASR #195](https://arxiv.org/html/2307.04172v1#S4) | Rosko Fig. 10 的约 75% 指两种 CPU 上的 DLMC 参数条件；打包和真正执行分开。SVIT Fig. 3 确有位置错误，标注进入教师不等给图片。ASR Table 3 的零样本自由改写 WER 6.6 vs 6.9、DEL 1.3 vs 0.7 确有反侧；另列 Whisper TED-LIUM3，不拼同一模型/候选。 |
+| [A Stitch #104](https://arxiv.org/html/2307.03987v1#S3.T2)、[剪枝 #266](https://arxiv.org/html/2307.04365v1#S4)、[TIM #282](https://arxiv.org/html/2307.04408v1#S5) | 表 2 得到真阳性改好 `40.81/(40.81+30.04)` 和误报改坏 `0.89/(0.89+28.26)`，不能用改了的总池比例代前者。剪枝的任务相似池及同稀疏率随机对照、TIM 的去字典/去错误对变体，仍限各任务/骨干预算。 |
+| [InPars #360](https://arxiv.org/html/2307.04601v1#S4)、[TRAC #376](https://arxiv.org/html/2307.04642v1#S4.SS1) | InPars 表 1 更换生成器是部分复现，表 2 才以同合成数据看跨栈结果；标明 2,000 GPU 小时是训练数据生成费用。TRAC 最相关项不在 top-20 即剔除，不拿筛后人口签全流量；[§3.3](https://arxiv.org/html/2307.04642v1#S3.SS3) Bonferroni 与渐近 HMP 的条件不同，维持 Ch66 既有覆盖。 |
+| [Pattern Machines #404](https://arxiv.org/html/2307.04721v1)、[离线 RL #407](https://arxiv.org/html/2307.04726v1#S5)、[RoCo #410](https://arxiv.org/html/2307.04738v1#S5) | PCFG 的复杂度及合成重标保持不能读成内部算法身份；AntMaze medium-play 78.4/79.8 和实际允许的在线评估不丢；RoCo 20 次/任务的成功率、只统计成功 run 的步骤数、全部尝试的重规划数分账，模拟与实机不能合并。 |
+| [Speech-LLaMA #432](https://arxiv.org/html/2307.03917v1#S5)、[SeqBoat #739 v2](https://arxiv.org/html/2306.11197v2#A3.T5) | [eess 公告保存体](ARXIV_EESS_NEW_20230711012937.html.gz)与 cs Cross 同一个 ID；Table 1 D1 是从头 decoder-only，不是已预训练模型那一格。[SeqBoat v1](https://arxiv.org/pdf/2306.11197v1)原有主干，v2 Table 5 的 3.60/2.33 与 1.93/2.52 同以 MEGA 归一且分任务，留推理与训练开销两套口径，不复计原稿。 |
+| [URL #21](https://arxiv.org/pdf/2307.03810v1#page=8)、[嵌入式测试 #24](https://arxiv.org/html/2307.03817v1#S3)、[OptiGuide #51](https://arxiv.org/html/2307.03875v1#S4) | Fig. 4 的 0.09 是上下游 R-AUROC 的排名相关，不是风险概率；普通传感任务的编译/实际读数验证与业务求解器的数值/解释验证分别限测试范围，无安全或普适可靠性保证。 |
+| [标签规则 #55](https://arxiv.org/html/2307.03886v1#S5)、[Attention/CBOW #143](https://arxiv.org/pdf/2307.04057v1#page=8)、[CT-BERT #238](https://arxiv.org/html/2307.04308v1#S6) | §5 两种风险情形与同规则过强的反例符合 Ch20 有界采用；Lemma 1、Thm. 2 是受限加性位置/单层读出条件下重参数化，未核为通用 MoE 执行。CT-BERT 的原始类别文本与外基线 ordinal 编码同时变化，不能把全部优点归预训练。 |
+| [BeaverTails #382](https://arxiv.org/html/2307.04657v1#S3.SS1)、[Divide/Eval #411](https://arxiv.org/html/2307.04749v1#S4)、[RPDiff #412](https://arxiv.org/html/2307.04751v1#S4) | 30,207 与 30,144 是独立对象，限非操作性安全标签验收；断言修图保独立人评与调用费用。RPDiff Table 1 的仅部分 Mug/EasyRack 基线高，不用概述说所有模型成功率高，模拟与真实控制仍分开。 |
+
+覆盖抽检：注册的 14 个每日来源均有记录，复用已验证的 SSR、按日可见回放和 API 尾页，而不是把部分机构目录缺口写成零。New #4 是通常无损数据编码，不借 GPU 词收；#389 的有限问答比较不隔离通用检索机制；eess Cross #432、Replace #739 采用，#792 的只增加录用说明不搬日期。对 #762 [AdAM v2](https://arxiv.org/abs/2307.01465v2)实际读取到 `withdrawn` 且无正文，只记录撤回，不能采用为正面证据或等待后来版代替。#60 [同一 ACL 作品](https://aclanthology.org/2023.acl-long.424/)确在 [07-09 的 ACL 导入](https://github.com/acl-org/acl-anthology/pull/2600)后的 [XML 卡片](https://github.com/acl-org/acl-anthology/blob/991c2599e65354457b94100d3de63b2a02703191/data/xml/2023.acl.xml#L5183-L5195)：题名、摘要、正式标识与 PDF 文件指纹在 07-11 窗前公开，但该索引记录不自身证明当时可访问完整 PDF。保留早公开信号，不将其纳入此次正面候选或 Books，不再请求已有元数据。
+
+Books 复用 [实际四段 POST](BOOKS_POST_INDEPENDENT.md)，Ch66 沿用具体已有覆盖。上列条件与原件只到必要范围，没有本窗径改已有候选日期。终稿回读通过：#412 明列 C2F 0.31，并把高成功率限定为部分基线；#60 回读作者新增的同期作者仓、晚于本窗的 PDF 回放和早期 ACL 导入局限，只作为精确可重开的外部保留。

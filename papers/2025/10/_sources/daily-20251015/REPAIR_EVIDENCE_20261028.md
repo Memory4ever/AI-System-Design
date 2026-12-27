@@ -4,7 +4,7 @@ writer Popper。日期层复用 sole reader R3 的28精确身份合法联合日�
 
 ## 11012 COCO-Tree v1
 
-准入沿旧完整AB/校准层。2+1+2=5，标准必要读本日 `REPAIR_CORE_11012.html` §3.1–3.3、§4.1–4.3、§4.4成本与数据差异、§4.5–4.6及Limitations；未读全附件/图像素/代码、未复现。caption先分M实体，再按S分支/L深度由LLM递归生成entailed concepts，以LLM语言yes概率与VLM视觉yes概率加权评分，再greedy/beam选路径和原VLM分数融合。实体分解/概念图是模型生成的条件，不是原图事实；Table6 judge entailment不证明faithful真实推理或因果解释。
+准入沿旧完整AB/校准层。2+1+2=5，标准必要读本日 [`REPAIR_CORE_11012.html`](https://arxiv.org/html/2510.11012v1) §3.1–3.3、§4.1–4.3、§4.4成本与数据差异、§4.5–4.6及Limitations；未读全附件/图像素/代码、未复现。caption先分M实体，再按S分支/L深度由LLM递归生成entailed concepts，以LLM语言yes概率与VLM视觉yes概率加权评分，再greedy/beam选路径和原VLM分数融合。实体分解/概念图是模型生成的条件，不是原图事实；Table6 judge entailment不证明faithful真实推理或因果解释。
 
 Llama3.1-8B、temperature0、M2/S3/L3；EqBench2500测试，调参1000 disjoint EqBench-Light，ColorSwap另用train；七VLM/四bench与小样本200复刻CECE比较不能外推全任务。语言侧改善的image选择收益较弱，更多分支/深度收益饱和，失真概念和高置信误感知可自强化。§4.4写O(M*S*L)与Limitations的breadth-tree指数成本有张力，不补成严格复杂度证明；不采低资源/净加速。全部LLM生成、节点VLM评分、搜索/缓存与回归计费；硬件SKU/precision/端到端时延和重复seed不在上述必要域披露。
 
@@ -12,7 +12,7 @@ owner拟MULTIMODAL-REPRESENTATION Ch23。实际已读开篇L47–51空间关系�
 
 ## 11016 InstructUE v1
 
-2+1+2=5，标准必要复用旧最低门并实际从 `SUP_CORE_INSTRUCTUE.raw` 读§3.1–3.3/§4.1–4.4与Table2/3相关完整人口和原件AppA配置（首输出截断不当全读）。f(X,I)条件化表示、末USER token读出，AR答案学习与用户/文本contrastive共同训练，downstream labels再调instruction token的class-prototype对比目标。该label使用不等无监督指令去噪、通用零样本或不需标签。
+2+1+2=5，标准必要复用旧最低门并实际从 [`SUP_CORE_INSTRUCTUE.raw`](https://arxiv.org/html/2510.11016v1) 读§3.1–3.3/§4.1–4.4与Table2/3相关完整人口和原件AppA配置（首输出截断不当全读）。f(X,I)条件化表示、末USER token读出，AR答案学习与用户/文本contrastive共同训练，downstream labels再调instruction token的class-prototype对比目标。该label使用不等无监督指令去噪、通用零样本或不需标签。
 
 Qwen2.5-0.5B/gte-base，UserQA200M；六场景各1M、linear probe拟合/评估各半且不重合。Table2手写指令在Ant Forest、Purchasing Power、Food Preference等不必优于Universal；Table3 AvgPooling在部分场景数值更好，与正文“consistent degradation”冲突不能照录全胜。t-SNE分群不是去噪或业务因果。多源编码、合成/预训、标签/提示优化与重编码全部计费；公开必要域无独立seed CI、隐私隔离证明或完整服务成本。128 PPU是原配置口径，不改造GPU SKU。
 
@@ -26,7 +26,7 @@ owner拟AGENT-RAG Ch76的检索表示消费者，而非token lookup Ch12。已�
 
 ## 11062 Stronger Together / AT-GRPO v1
 
-2+2+2=6。实际读`REPAIR_CORE_11062.html` §4.1完整Alg1/Eq4/三个算法小节、§4.2、§5.1/§5.2角色共享反侧/§5.3完整Table3和Limitations。不同role/turn/history使普通same-question组不可比，原算法每个当前(e,i,t)观察分K支采样，组内算advantage并保留全组，执行最高reward分支继续环境；不把hash(e,i,t)本身当内容身份检查/全历史相同证明。团队加本地reward，不推无偏counterfactual credit。
+2+2+2=6。实际读[`REPAIR_CORE_11062.html`](https://arxiv.org/html/2510.11062v1) §4.1完整Alg1/Eq4/三个算法小节、§4.2、§5.1/§5.2角色共享反侧/§5.3完整Table3和Limitations。不同role/turn/history使普通same-question组不可比，原算法每个当前(e,i,t)观察分K支采样，组内算advantage并保留全组，执行最高reward分支继续环境；不把hash(e,i,t)本身当内容身份检查/全历史相同证明。团队加本地reward，不推无偏counterfactual credit。
 
 Qwen3-1.7B/8B no-thinking、单8H100、K4/T4、alpha1；SA代码/数学single-turn而MAS多轮/工具与角色不同，不署纯协作同费因果。角色共享数学局部可胜、swapped-policy大退步支持身份敏感，不支持通用角色专化。所有分支reward/环境执行、未选样本、更新/多模型驻留及回归计费，precision/完整token成本/独立CI在必要域未披露。CPU sandbox是作者设置，不授任意真实工具安全。owner拟TRAIN-GRPO Ch33组定义与树采样，不复制系统pool正文到本章；实际group owner缺额/邻接尚待具体比较。
 

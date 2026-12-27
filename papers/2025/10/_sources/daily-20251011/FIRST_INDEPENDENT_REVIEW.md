@@ -10,7 +10,7 @@
 
 用原 PDF 文本实际读本日 Sonnet4.5 card 的物理 p2 Changelog 与 p3 Abstract（149 页中只此两页）：October10 明确仅纠正 footnote24 首位作者，December3 后续选择标准变化不移入本日。此次修订贡献关闭成立，不需要为一个引用更正无差别读全卡片；日期未核时区不影响这个不采用判断。
 
-必要反侧已实际核四份本日精确原件的相关段落，不等四篇全文或正式 Evidence：RefDiv `8592.raw` 的威胁模型/指标、实验设置、迁移与评价协议；privacy `8813.raw` 的四语言、10k 翻译句、不同单语 encoder/decoder 与限制；再识别 `9184.raw` 的 aggregation、127-case TAB、背景知识/单模型/成本与限制；RL 污染 `9259.raw` 的两次生成、entropy similarity、人工污染 benchmark、模型/硬件、采样消融与 domain/scale 限制。其余七项必要 core 与有限十四来源尚待，见最终复核续点，不伪称已核。
+必要反侧已实际核四份本日精确原件的相关段落，不等四篇全文或正式 Evidence：RefDiv [`8592.raw`](https://arxiv.org/html/2510.08592v1) 的威胁模型/指标、实验设置、迁移与评价协议；privacy [`8813.raw`](https://arxiv.org/html/2510.08813v1) 的四语言、10k 翻译句、不同单语 encoder/decoder 与限制；再识别 [`9184.raw`](https://arxiv.org/html/2510.09184v1) 的 aggregation、127-case TAB、背景知识/单模型/成本与限制；RL 污染 [`9259.raw`](https://arxiv.org/html/2510.09259v1) 的两次生成、entropy similarity、人工污染 benchmark、模型/硬件、采样消融与 domain/scale 限制。其余七项必要 core 与有限十四来源尚待，见最终复核续点，不伪称已核。
 
 ## 两个可执行缺口
 

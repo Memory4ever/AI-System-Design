@@ -1,6 +1,6 @@
 # QAQ：必要actual增量 / 最低关闭提案
 
-准备者mar14_supplement，仅03-14补Mar13 BJT。11完整题摘准入与七exact-v1身份/日级事件root有效独核复用。精确v1 SUP_SOURCE_REM11_12165.raw GET200207124B/2026-10-10T03:28:02.198843Z；实际完整AB与§3 Eq1–4/全部选择实现、§4 Table1–3及直接限制、必要AppendixB role/task-framing敏感性/B236–262实读，不核v3额外Magpie/OpenR1/全部图像/代码。
+准备者mar14_supplement，仅03-14补Mar13 BJT。11完整题摘准入与七exact-v1身份/日级事件root有效独核复用。精确v1 [SUP_SOURCE_REM11_12165.raw](https://arxiv.org/html/2603.12165v1) GET200207124B/2026-10-10T03:28:02.198843Z；实际完整AB与§3 Eq1–4/全部选择实现、§4 Table1–3及直接限制、必要AppendixB role/task-framing敏感性/B236–262实读，不核v3额外Magpie/OpenR1/全部图像/代码。
 
 **拟1+1+2=4最低关闭/仅报告Books0，非EX/NC。** noisy synthetic QA只按A|Q可能混难度与破损→逆条件Q|A token-PPL差、按Q-PPL分十桶和strong-minus-weak rank挑选→改变该数据集的局部选择器配置。Design1只计此具体逆方向与分桶/disagreement recipe，不借互信息对称性、质量比数量重要、强模型authority或成本比例加重要机制分；Reach1限定code SFT-data selector，Durability2保可复用但受限的scorer身份/非单调选择命题。所读原文未建立新有效性条件、校准quality保证或普遍teacher/student认知差解释。
 

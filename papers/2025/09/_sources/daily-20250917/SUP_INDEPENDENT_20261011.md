@@ -48,7 +48,7 @@ Sep15实际DAY/FINAL后才切换本日。本人已实际重新读AGENTS、Resear
 
 ## 5. 两项机构事件实际原件校准（非DAY）
 
-实际解析SUP_anthropic_20261012.raw官方结构化slug/title/publishedOn：economic-index-september-2025-report为2025-09-15T20:33:00.000Z，即Sep16 BJT；这是真实本日原件字段读取，不复现作者浏览器。其正文SUP_anthropic-economic_20261012.raw实际读intro0–37和完整Ch3 159–230核心/限制/footnotes。窄P可保留API使用与Claude.ai协作评价分母/上下文信息约束的观察，不直接改写成就业替代或生产收益：1M August prompt-response随机抽自约半1P API usage的客户池，部分mid-session；77%是transcripts、97%是tasks，非同分母；0.38为跨task input/output长度关联，不证context使质量提高或因果边际回报；0.29是共同task集合、控制职业固定效应和Claude.ai协作份额的初步关联，不证成本无关或降价普遍弹性。尚未读其全部地理章、Clio实现或复现分析，也不把这些无关附件变本日队列。
+实际解析[SUP_anthropic_20261012.raw](../../../05/_sources/daily-20250504/SUP_anthropic_20261011.raw)官方结构化slug/title/publishedOn：economic-index-september-2025-report为2025-09-15T20:33:00.000Z，即Sep16 BJT；这是真实本日原件字段读取，不复现作者浏览器。其正文SUP_anthropic-economic_20261012.raw实际读intro0–37和完整Ch3 159–230核心/限制/footnotes。窄P可保留API使用与Claude.ai协作评价分母/上下文信息约束的观察，不直接改写成就业替代或生产收益：1M August prompt-response随机抽自约半1P API usage的客户池，部分mid-session；77%是transcripts、97%是tasks，非同分母；0.38为跨task input/output长度关联，不证context使质量提高或因果边际回报；0.29是共同task集合、控制职业固定效应和Claude.ai协作份额的初步关联，不证成本无关或降价普遍弹性。尚未读其全部地理章、Clio实现或复现分析，也不把这些无关附件变本日队列。
 
 实际读SUP_google-learn_20261012.raw Blog段0–45完整核心：标题/date为Learn Your Way、September16,2025；先grade re-level再interest examples，源个性化传播至多表示；通用image模型教育图示语义困难→专用fine-tuning确有准入，而不是教育RCT提升即模型机制。10源PDF×3配置/3专家与60名Chicago15–18岁、40分钟/3–5日保持测试均只支持该整体体验/局部评价，不归因单个视觉训练机制或保证生成完整性。旧13348v1§2.2.1/§4具名有效core和语义反侧分层复用，新官方日级门不再要求旧小时证。后续正式评分/Evidence边界/具体Books差异仍须作者包和独核，不预签已有覆盖或DAY。
 

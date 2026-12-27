@@ -54,6 +54,10 @@ assistant response
 - 拒答、澄清和安全边界。
 - 工具调用或结构化输出协议。
 
+这些目标要分别验收：答复落在允许的标签集合内，不等于模型学会了按指令判断。可固定标签集合，比较完整任务定义、去掉任务语义的定义，以及只在集合内随机猜测的基线，再测留出任务上的实例正确率。[NatInst-V2 的受限对照](https://arxiv.org/pdf/2305.11383v1#page=3)用 T5-large 发现，训练实例少时，用错配示例训练的模型仍可接近用正确示例训练的分数；但把错配示例放到推理时的 ICL 提示里，表现会下降，尤其是类比任务。训练时的监督和推理时的演示不能互推，也不能把这组 770M 模型的结果外推到其他模型与任务。<!-- source-family:SF-2023-ARXIV-2305-11383 -->
+
+错配示例改变了监督关系；若只想检验模型是否读取当前示例给出的标签映射，可以换掉类名而保留关系。训练时把同一提示中示范和目标的类名一致地换成任意符号，同时撤除任务说明，不让模型仅凭熟悉的类名猜任务。[Symbol Tuning v1 的局部对照](https://arxiv.org/html/2305.08298v1#S4.T1)在 11 个未用于所述微调的任务上，62B 在没有相关标签的测试中改善，8B 在保留有意义标签的测试中反而退步。两种训练改动同时发生，不能把收益只归给换符号或删说明，也不证明这些题未进预训练。应保留原标签任务和同预算示例作回归，再分测含义先验与临时映射；不因局部改善就替换原标签、缩小底座或假定推理更省。<!-- source-family:SF-2023-ARXIV-2305-08298 -->
+
 因此 SFT data schema 是模型接口的一部分。训练时的 chat template 与 Serving 时不同，即使可见文字近似，也可能形成 special-token、role id 或 whitespace 的 training-serving skew。
 
 ## SFT 的数学仍是条件最大似然
@@ -81,9 +85,9 @@ L_SFT
   * log p_theta(y_(b,t) | prefix_(b,t))
 ```
 
-Logits 仍是 `[B,T,V]`，loss 并没有换成新的模型输出类型。变化来自训练分布、哪些 positions 被 mask，以及更新通常从 pretrained checkpoint 而不是随机参数开始。
+单条回答的式子是求和，批量公式则把每个位置的 `m_(b,t) × log p` 先相乘再求和，最后按所有选中的预测取平均。若整个归约范围都未选中目标，这个均值没有定义，应查掩码与截断规则，不能把它报成零损失。批量时用 `T` 表示排好前缀、回答和填充后的行长，完整 logits 仍是 `[B,T,V]`；每一行可以装多条示范，`t` 指发出预测的列，`y_(b,t)` 是它应预测的下一个 token。变化来自训练分布、选入损失的位置，以及更新通常从 pretrained checkpoint 而不是随机参数开始。
 
-对某个受监督位置，设 `z_v` 是 token `v` 的 logit、`p_v=softmax(z)_v`，目标为 `y_t`，则普通 CE 对该位置 logit 的导数为 `p_v−1[v=y_t]`：目标坐标被推高，其余坐标按当前概率受到竞争。参数梯度还要经这个位置的网络 Jacobian 回传，所以“模仿回答”能同时改变理解输入、读取历史与生成输出的共享参数。这个局部推导说明了行为如何被重新加权，却没有给被模仿内容签发正确性。
+对某个受监督位置，设 `z_v` 是 token `v` 的 logit、`p_v=softmax(z)_v`，目标为 `y_t`，则单项普通 CE 对该位置 logit 的导数为 `p_v−1[v=y_t]`：沿负梯度直接调这些 logits 会推高目标坐标，其余坐标按当前概率受到竞争。进入上面的批均值时还要乘 `m_(b,t) / sum m`。实际更新的是共享参数，各位置的梯度要经网络 Jacobian 回传后相加，可能相互抵消，也能同时改变理解输入、读取历史与生成输出的方式。这个局部推导说明了行为如何被重新加权，却没有给被模仿内容签发正确性。
 
 上式以有效 target token 总数作分母，长答案因而通常获得更大样本总份额；若先按每条 response 长度取均值再按样本平均，则是另一种经验目标。Packing 也只是在一份张量中组织多条样本，不能自行决定跨样本是否可互见。模板、样本边界、attention 可见性、标签 shift 与 loss 分母须一起确定，下面用一个最小例子检查。
 
@@ -108,6 +112,21 @@ System 和 user tokens 仍进入 context，决定 assistant tokens 的条件概�
 
 若 mask 错位一格，模型可能被训练去预测角色边界而漏掉答案 token；若把 padding 也计入 loss，模型会学习无意义的 PAD 分布。SFT correctness 首先是 token-level alignment correctness。
 
+换回[上一章](28-pretraining.md)的两张订单，仍用十个位置，不另加起止符。为看清角色，每个符号代表一个带角色的教学用 token，表里写的是它的含义。两单都问库存 3 件能否发出 2 件。短单已给留存规则，长单要等用户补充。先沿用预训练的八对合法预测，再选出要模仿的部分：
+
+| 输入位置 | 这段话是谁说的 | 用这一段作目标时，在哪个位置预测 | 监督所有回答 | 每单只监督最后一轮回答 |
+| --- | --- | --- | ---: | ---: |
+| A0 | 用户：订单及至少留 1 件的规则 | 单首，无前驱 | 0 | 0 |
+| A1、A2 | 助手：可以放行 / 余 1 件，符合规则 | A0、A1 | 2 | 2 |
+| B0 | 用户：订单，缺规则 | 单首，无前驱 | 0 | 0 |
+| B1、B2 | 助手：请补充 / 至少需留多少件 | B0、B1 | 2 | 0 |
+| B3 | 用户：至少留 1 件 | B2 | 0 | 0 |
+| B4、B5、B6 | 助手：可以放行 / 余 1 件 / 满足要求 | B3、B4、B5 | 3 | 3 |
+
+若追问本身就是产品要学的行为，保留两轮，按位置平均的分母为 `2 + 5 = 7`。若第一轮来自未经审核的旧助手，只想学核准后的最终答复，保留历史而去掉两项追问损失，分母变成 `2 + 3 = 5`。短单没动，它的两项损失在平均式中的系数之和却从 `2/7` 升到 `2/5`。训练看过旧助手追问之后怎样答，并不等于训练过缺规则时主动追问。前一轮没人代问的线上表现要从 `B0` 开始测。
+
+再把 A 的规则改成至少留 2 件，保持 B 整单不动。若两单独立、位置编号不变、关闭随机性，B 的预测分布应保持不变。仅去掉 `A2 → B0` 的损失挡不住 B 读取 A 的规则；要从每层注意力中阻断跨单路径。反过来，`B3` 正是回答所需的依据，应当排除的是 `B2 → B3` 的预测损失，不能禁止本单后续位置读 `B3`。前者可用换单测试发现泄漏，后者可把 `B3` 改成至少留 2 件，检查模型能否改判为不放行。测试没看到变化也可能只是模型没利用那条边，仍要核对实际可见范围。
+
 ## 是否应该对 Prompt 也计算 loss
 
 对完整 conversation 所有有效 tokens 计算 loss，可以增加监督 token 数，并让模型学习 user/system 文本分布；response-only loss 则把容量更集中在目标输出行为。
@@ -125,6 +144,8 @@ System 和 user tokens 仍进入 context，决定 assistant tokens 的条件概�
 <!-- source-family:SF-2025-ARXIV-2507-07817 -->
 
 ### 监督位置与反向计算路径也要分开
+
+沿最后一轮看一条具体路径。预测 `B5` 时，`B4` 的注意力输出里有一项 `a × v₃`，其中 `a` 是分给 `B3` 的权重，`v₃` 是这条用户规则的 value 向量。若从这项回答损失传到注意力输出的梯度为 `g`，仅这条 value 路径就给 `v₃` 传回 `a × g`，再经 value 投影回到规则的输入表示。这条路径根本没用到让模型猜用户会说什么的损失。若把历史的 K/V 从计算图中断开，回答仍可能读到相同的值，但这部分梯度已经回不去了。
 
 Response-only loss 排除的是 prompt 上的预测目标，不是把 prompt 对参数更新的影响一并关闭：答案损失仍沿 attention、共享投影与其他计算依赖反传。常规 SFT 保留完整反向图，在目标是拟合条件回答时最自然；若训练目标要求改变模型如何使用指令，而不是主要强化 response 内部的续写路径，就需要另外定义梯度路由。一个受限分支保持普通 forward，却对 response 位置的投影、FFN、归一化等参数路径使用 stop-gradient，并额外切断 response→response 的部分反传，保留 residual 路径。模型输出相同不等于训练更新相同，loss mask、输入可见性和 backward routing 是三个不同对象。<!-- source-family:SF-2026-ARXIV-2604-10403 -->
 
@@ -214,7 +235,13 @@ Teacher的长reasoning也可以不成为模仿目标：从动作前的真实反�
 
 使用更强模型生成 synthetic demonstrations 可以扩大覆盖，却可能复制 teacher 的错误、偏好和措辞。过滤器与 judge model 也会引入自己的 selection bias。
 
-只保留成功轨迹再做 SFT，在成功标签可靠且行为策略固定时，可以理解为一种保守的 policy improvement，而不只是数据清洗。设行为策略为 \(\pi_0\)，\(Q_0(s,a)\) 是执行动作 \(a\) 后的成功概率，\(V_0(s)\) 是该状态的平均成功概率，则精确成功条件策略为 \(\pi_+(a\mid s)=\pi_0(a\mid s)Q_0(s,a)/V_0(s)\)。在固定转移、最终终止且 occupancy 有限、非终止状态可成功的离散 episodic Markov 问题中，这个分布精确解一个 \(\chi^2\) trust-region 问题：半径由成功轨迹 occupancy 加权的 action-influence \(\operatorname{Var}_{\pi_0}(Q_0)/V_0^2\) 决定；每状态在 \(\pi_+\) 下的一步期望相对 advantage \(A_0(s,\pi_+)/V_0(s)\)、\(\chi^2\) 位移与 action-influence 相等，真实成功概率弱改进，但真实整体相对收益不是这项位移本身。因此它不会靠创造原策略不支持的动作探索，低 influence 时可以几乎不改分布；这不同于保证找到最优策略。<!-- source-family:SF-2026-ARXIV-2601-18175 -->
+设在缺规则的 `B0`，旧助手各以一半概率追问或直接给结论。作个教学假设：选完这一步，之后仍由旧助手处理，两种情况下整单最终答对的概率分别是 0.8 和 0.2。只取成功单，追问占比就从一半变成 `0.5 × 0.8 / (0.5 × 0.8 + 0.5 × 0.2) = 0.8`。若新助手只在这一步照这个比例选，平均成功率变成 `0.8 × 0.8 + 0.2 × 0.2 = 0.68`，相对原来的 0.5 提高 36%。两种动作若同样容易成功，筛得再准也不会改变二者的比例。
+
+这就是只保留成功轨迹再做 SFT 的一个理想化解释。固定行为策略 \(\pi_0\)，用 \(Q_0(s,a)\) 表示在状态 \(s\) 选动作 \(a\) 后沿旧策略走到成功的概率，\(V_0(s)\) 是按旧策略选动作的平均成功率。成功标签可靠、\(V_0(s)>0\) 时，按上面的条件概率计算就得到精确成功条件策略 \(\pi_+(a\mid s)=\pi_0(a\mid s)Q_0(s,a)/V_0(s)\)。旧策略从没选过的动作不会凭空出现。
+
+为什么这是一种保守的策略改进？在旧策略支持的动作上，新旧概率之比就是 \(Q_0/V_0\)。这个比值在旧策略下均值为 1，所以它偏离 1 的均方，既是新对旧的 \(\chi^2\) 位移，也是动作对成功率的影响量（action-influence）\(\operatorname{Var}_{\pi_0}(Q_0)/V_0^2\)。换用新策略选第一步，相当于用同一比值加权 \(Q_0\)，得到 \(E_{\pi_0}[Q_0^2]/V_0\)。减去 \(V_0\) 再除以 \(V_0\)，一步期望相对优势 \(A_0(s,\pi_+)/V_0(s)\) 又等于这个影响量。例中两种动作的概率比分别为 1.6 和 0.4，均方偏离恰是 0.36。
+
+在固定转移、最终终止且状态访问次数的期望有限、旧策略在非终止状态可成功的离散 episodic Markov 问题中，论文还给出整体解释：这个分布 \(\pi_+\)精确最大化一个信赖域内的一阶改进目标，\(\chi^2\) 约束的半径由旧策略成功轨迹的状态访问量加权上述影响量确定。各状态的一步优势非负，真实成功概率也不会下降；但若后续步骤一并改用新策略，各状态被访问的次数也会变。算真实整体收益要按**新策略实际访问**加权一步优势，不能把刚才的 36% 直接许给整条轨迹。影响量很小时策略几乎不动，更谈不上保证找到最优策略。<!-- source-family:SF-2026-ARXIV-2601-18175 -->
 
 这项解释属于精确条件分布，不是有限数据、函数逼近或优化后的 SFT 必然改进证书。把连续 return 改成 top-percent 或高阈值 success 也改变目标：更大的 action-influence 只有与真实 reward advantage 足够对齐才有益，幸运的高方差轨迹可能反而被保留。过滤人口、标签目标、base policy、阈值与 held-out outcome 因而应分别检查，新增采样与验证成本仍要支付；标签不可靠或策略几乎不动时，保留经审校 demonstrations、补充可验证探索或调整采样，不用降低 SFT loss 签发部署收益。[精确理论与阈值反侧](https://arxiv.org/html/2601.18175v1)的通用随机转移拟合界还存在正文与证明的 occupancy ratio 方向不一致，故这里不采用该数值界，也不扩写成实训保证。
 
@@ -258,7 +285,7 @@ task and tool schema
 这种编译让粗反馈可进入可审计的条件监督流水线，却会把阈值误差、标签偏差、错误 goal 解释和重复配对固化进训练集；推理目标与训练目标不一致时也会产生新的 distribution shift。goal state 不稳定、反馈语义含混或条件化能力回归失败时，应回退普通 SFT、人工清洗或只保留可信 goal。现有证据只支持作者离线反馈数据、目标构造和阈值设置，不能证明自然语言目标等于真实用户意图，也不能外推为在线 RL。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-16345:start -->
-离线反馈进入 SFT 前，可以成为带版本和阈值的显式 goal；训练与推理共享 goal-conditioned interface，sample-goal admission 只是构造这种监督的一部分，而不是主机制或逐步 reward。
+[原文的阈值配对](https://arxiv.org/html/2605.16345v1)把反馈编成推理时也能指定的目标。例如给同一份合格回答同时配上宽松和严格两个目标，遍历配对一轮就读了它两次。若另一份回答只满足宽松目标，等概率抽配对时，第一份回答出现的概率是 `2/3`，等概率抽原回答则是 `1/2`。保存反馈版本、阈值和每份回答生成的配对数，才能把这种重复曝光与模型学会按目标切换分开；两种配对都没告诉模型哪一步挣到了分数。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-16345:end -->
 
 ### Demonstration 可以由当前失败轨迹反向生成
@@ -303,11 +330,15 @@ Rare-success 阶段还需要管理派生经验的生命周期，而不只是生�
 
 数值误差有距离，区间标签又只观测到一个事件；它们分别改变“错到哪里”的几何与“实际观察到什么”的似然，不能混成同一种加权 CE。
 
+例如，库存的可能值是 `00` 到 `99`。知道实际是 23 件时，把 24 和 90 看成同样的错类，可能不合补货的误差成本；只知道有二十多件时，把 23 当作唯一真值才是错误。后一种情况下，若十位为 2 的概率为 0.4，个位在 0 到 9 中的条件概率总和为 1，观察到的事件就有 0.4 的概率。无论个位均匀还是集中在 3，损失都是 `−log 0.4`；要辨认个位，还得有能把它们区分开的观测。
+
 保留原词表CE时，还可以为数字token加一条有距离结构的辅助目标，而不把所有错数字看成同等类别错误：只在gold为数字的位置，将数字子词表内概率重新归一，利用数值RBF kernel衡量它与one-hot目标的分布距离，再对两者之差r加入图Laplacian二次项rᵀLr。[受限SMMD分支](https://arxiv.org/html/2606.27731v1#S3)平滑的是预测残差而非直接平滑正确target，因此预测等于target时辅助项仍可为零；full-vocabulary CE继续约束原输出。这个局部token数轴却不自动理解负号、小数、位值或单位，digit-only与千种数字token的支持也不同，更高confidence不能代校准或算术正确性。有限算术/clock/视觉回归并非全胜，smooth-only有时更好；辅助矩阵、LoRA训练、验证选点和内存增长均付费，局部百分比overhead不等全部代价或推理加速。数值支持、语义质量或预算不合时，保普通CE、可信数值head或显式执行检查，不让距离loss批准通用数学推理。<!-- source-family:SF-2026-ARXIV-2606-27731 -->
 
 最大似然也不要求把不完整的观察捏成一个精确答案：当标签只给出四舍五入区间、上下界或timeout时，可先声明数值support、分辨率和固定宽度有序digit-token表示，再最小化兼容集合A的负对数概率`−log ∑_{k∈A}p(k|x)`。这仍训练原backbone与已有数字token，却是在受限归一化的数值分布上拟合事件，不是普通自由文本CE或强行把区间中心当真值。[受限边界边缘化分支](https://arxiv.org/html/2611.02461v1#S4)把区间分成完整prefix子树，利用任意suffix总概率为1，只求上下界路径即可汇总事件质量与gradient；单点才退化为完整序列NLL。Log-domain归并、明确端点规则及一致的prefix概率仍要实现，精确算术恒等不消除有限精度误差；局部digit未受监督也不隔离共享参数。观察只能辨别哪些bin质量、报告是否条件可忽略，决定可学到什么，不能由边界loss补出未观察真值。转换、边界路径前反向及独立质量回归均计费，当前重复prompt的实现也可能比单label CE更慢；支持、报告机制或净预算不合时，保可信精确标签、明确reporting模型或独立数值head，不从无需枚举百万值批准全面校准与免费训练。<!-- source-family:SF-2026-ARXIV-2611-02461 -->
 
 ### 同一目标的多模板梯度与反馈条件
+
+混合模板不只是在同一提示里换措辞，还可以改变模型是否在输入上下文看到示范（demonstrations），这与监督的目标答案是两回事。若实际请求既有零样本也有少样本，同一任务可以分别构造不带示范和带示范的输入，再与任务来源的采样配比分开调整。[Flan Collection 的 T5-XL 对照](https://arxiv.org/html/2301.13688v1#S3.SS2)发现两类提示在部分受测任务可以互相受益，但去掉少样本模板时部分零样本指标反而上升，不能把一个配比推广到所有任务。调配时应分别核对实际示范长度、训练 token 成本，以及已见与未见任务在两种提示协议下的质量；线上只有单一形态或混合收益不足时，仍可保留原模板分布。<!-- source-family:SF-2023-ARXIV-2301-13688 -->
 
 同一 example 的多种 prompt formulation 也可以先各算一份梯度，再决定怎样交给 optimizer，而不只把更多改写混入 CE batch。直接平均会合并逐坐标相反的更新；一条[受限梯度聚合分支](https://arxiv.org/html/2610.37683v1)将 per-template 梯度堆成矩阵，用 TIES 的 trim、符号选择与同号平均替代普通均值，或先按 DARE 随机丢弃并对保留坐标除以 1−p，再作符号聚合。它改变更新的聚合规则，不是更换最终输出类型；按参数维分片减少每卡驻留，却使每 rank 的 top-k 只是全局 top-k 的近似。省去的是 TIES 最后额外的 λ 缩放，不是取消 DARE 的 survivor rescale；完整梯度矩阵、额外 backward 与聚合仍须计费。
 
@@ -375,7 +406,11 @@ Rare-success 阶段还需要管理派生经验的生命周期，而不只是生�
 
 Demonstration中的推理也可监督连续latent分布，而不要求部署逐字复述trace：posterior读取训练CoT并行构造每步目标，problem-conditioned prior在posterior样本上teacher-force预测后续latent，并与答案/重构目标联合训练。多条有效trace可用一次采样且贯穿全轨的strategy mixture分开模式，但这种分量不认证真实语义策略；posterior均值正则、分布对齐与实际梯度平衡须分别记录，不能把改权/修正后的训练统称原ELBO。并行的是有目标的训练，不是部署的自回归latent采样；有限对照中更均匀覆盖有效答案也可能降低单次命中。目标制备、posterior/prior/decoder、全部训练与外部答案核验都计费；模式坍缩、prior失配或净质量不合时，保留显式CoT监督、单一latent路径或原verified SFT，不由紧凑latent和较快iteration批准真实推理或总成本更低。 [受限机制与对照](https://arxiv.org/html/2610.29385v1)。<!-- source-family:SF-2026-ARXIV-2610-29385 -->
 
-中间标签也可以由训练标签与固定符号约束共同反推，而不要求对符号推理器本身反传：神经网络给latent prior，推理器在当前参数与已知目标下计算posterior或其足够边缘，再将它停止梯度，作为本次神经交叉熵的软目标。[受限EM式学习分支](https://arxiv.org/html/2606.14463v1#S3)在目标概率为正、符号likelihood固定且posterior精确时，得到与边缘负log-likelihood相同的本步神经梯度；它不把符号规则认证为外部真值，也不保证任意训练轨迹相同。MAP、近似message passing、按部分约束加权的采样，或多步更新复用旧posterior，都须另验偏差、支持与最终任务，不能继承这份等价或单调保证。省去推理器的backward graph仍支付每次E-step、采样/规则求值、神经M步和独立验证；近似推理崩溃、零支持或真实质量失配时，保留可信逐latent监督、可行的精确推理或原已验训练路径，不由可插拔solver、较低局部显存或更短局部训练时间批准全局最优、grounding和通用净加速。
+中间标签也可以由训练标签与固定符号约束共同反推，而不要求对符号推理器本身反传：神经网络给latent prior，推理器在当前参数与已知目标下计算posterior或其足够边缘，再将它停止梯度，作为本次神经交叉熵的软目标。[受限EM式学习分支](https://arxiv.org/html/2606.14463v1#S3)在目标概率为正、符号likelihood固定且posterior精确时，得到与边缘负log-likelihood相同的本步神经梯度；它不把符号规则认证为外部真值，也不保证任意训练轨迹相同。
+
+这个等价可直接算出来。令 `pθ(z)` 是给定输入时网络对隐藏选择 `z` 的概率，`c(z)` 是在该选择下规则给观测标签的似然。记 `Z = Σ pθ(z)c(z)`。设 `Z > 0`，在模型概率为正、规则似然不依赖参数时，对 `−log Z` 求导，把 `∇pθ(z)` 写成 `pθ(z)∇log pθ(z)`，就得到 `−Σ [pθ(z)c(z)/Z] ∇log pθ(z)`。括号里恰是当前后验。此时用它当固定软标签即可；若在交叉熵里再对标签求导，就多走了一条原式没有的路径。
+
+MAP、近似message passing、按部分约束加权的采样，或多步更新复用旧posterior，都须另验偏差、支持与最终任务，不能继承这份等价或单调保证。省去推理器的backward graph仍支付每次E-step、采样/规则求值、神经M步和独立验证；近似推理崩溃、零支持或真实质量失配时，保留可信逐latent监督、可行的精确推理或原已验训练路径，不由可插拔solver、较低局部显存或更短局部训练时间批准全局最优、grounding和通用净加速。
 <!-- source-family:SF-2026-ARXIV-2606-14463 -->
 
 没有外部答案标签时，也可让模型学习辨认自己在指定答案条件下产生过哪些推理路径，而不把自产答案先追认为真值。一个[受限反向membership分支](https://arxiv.org/html/2607.07361v1#S3)先从同一图像/问题采样多条forward理由与答案，再按自产答案类别构造路径成员标签，以SFT/组相对反馈训练反向判别。它给出可复查的derived target，错误答案也可能形成内部一致的路径池，因此认回成员不认证原答案正确、视觉faithfulness或真正推理因果。前向条件分布的熵式又不自动为实际反向membership loss提供泛化保证；重复路径、模板及同一producer可能成为捷径。有限ID/跨数据观察仍须与独立答案和视觉支持分别比较，全部八样本、派生标签、SFT/GRPO和原能力回归均计费，少人工标签不等免训练或外证。标签身份、去重支持或真实任务质量不合时，保可信监督、原checkpoint和外部核验，不由更强自我一致或脑科学命名批准自动获得事实与通用自验能力。<!-- source-family:SF-2026-ARXIV-2607-07361 -->
@@ -431,6 +466,8 @@ Forget训练的reference也须检查可见输入，而不只屏蔽问题：在�
 这种分账还要沿语言维度保持。高资源语言的 demonstration SFT 可以改变其他语言的输出置信度，即使相应准确率近乎不变；只报告平均任务分数便会漏掉这条迁移路径。[受限多语对照](https://arxiv.org/html/2601.01362v1)以候选答案的 perplexity 归一成多选概率，在三种 2B～8B 模型与两套 29/42 语言任务中观察这一分离。这个 confidence estimator 依赖候选集合、模板和答案长度处理，不等同于模型口头自信、开放生成的事实概率或内部知识。因此 SFT release 应固定 base/tuned checkpoint、语言、任务与候选概率定义，联合检查 accuracy、校准误差和 entropy；某一语言的能力增益不能替另一语言的可靠性验收。
 
 在这个有限协议下，label smoothing 是降低过度集中的可选目标分支，而不是任意语言上的校准保证。它改变训练标签的概率目标，须把 smoothing 强度、训练混合和真实任务质量一起选择；较大强度也可能损害准确率。受测条件下的平均校准改善不能证明每个语言、每个 confidence estimator 或开放答案都有效，更不能由跨语变化反推唯一 latent 机制。普通 verified CE 在不需要该干预、校准证据不足或质量回归失败时仍合理；新增压力是把未出现在 tuning data 中的语言也纳入独立校准切片，而不是用更高 likelihood 或更低 entropy 代替正确性。<!-- source-family:SF-2026-ARXIV-2601-01362 -->
+
+即使两种语言都出现在微调数据中，也不能把两个方向视为受过同样监督：训练见过 `A → B`，并不等于见过 `B → A`。翻译 SFT 应保存有向训练对，在两种语言均见时区分同向、仅反向及两向均未见；再分别检验源语言未见、目标语言未见和两边均未见。[mFTI v2](https://arxiv.org/html/2305.15083v2#S4)表 3 中，同向的微调配置高于 8-shot ICL，而仅见反向的配置低于这一基线。加入单语数据也改了训练支持，错误过滤后的分数只能用于诊断，不能替全样本。验收时把错目标语言、复制与重复和总体质量一并看，分别计入训练数据与推理示例预算；仅反向不稳定就补定向监督、保留提示基线或收窄服务范围，不用多语总分对每个方向作承诺。<!-- source-family:SF-2023-ARXIV-2305-15083 -->
 
 跨语辅助监督也可以来自模型的预测损失，而不只来自人工语言类型表：分别训练单语LM，让每个模型读取同一组语言语料，把得到的损失profile作为language-level向量，再交给下游encoder的表示正则consumer。[Entropy2Vec的受限分支](https://arxiv.org/html/2509.05060v1)改变了辅助target的生产来源，不是用loss直接测得真实语言亲缘，也不是重新发明原LinguAlchemy正则；脚本、tokenizer、OOV处理与语料/训练预算都会影响这份向量。训练语言与下游seen/unseen人口、向量维度/归一化、辅助权重和任务目标须共同保存，拼接人工与模型特征还可能引入冗余、让部分模型退步。全部单语预训练、跨语评分与下游适配均计费，dense向量没有空值不等低资源监督充分。语言支持、辅助target或真实任务回归失配时，保留原类型特征、较弱或关闭辅助目标与普通verified微调，分别验各语种质量和校准，不由较低预测损失批准通用跨语理解。
 <!-- source-family:SF-2025-ARXIV-2509-05060 -->
@@ -517,7 +554,7 @@ Target还必须处在能看见干预的位置：若攻击文本追加在assistan
 
 [固定QA的必要对照](https://arxiv.org/html/2603.12397v1)在合成轨迹及有限Qwen3家族中发现，改写轨迹后的多种行为评价不沿同一方向变化，部分变化在no-think输出模式仍存在；这不证明自然产生的CoT普遍忠实或不忠实，也不是所有训练预算已匹配的因果定律。相同步数与超参并不匹配不同轨迹的监督token数或总compute；作者声明专家审校，不等于我们已验证其人数、一致性或数据过程，生成器与judge仍可能引入偏差，真实对抗鲁棒性也未评价。数据构造、轨迹/答案loss分账和独立行为回归均付费；轨迹审核或预算控制不足时，保留可信demonstration、单独检查答案与行为，必要时回到普通response-only或经核验的完整trace，不由单项平均分批准训练产物。<!-- source-family:SF-2026-ARXIV-2603-12397 -->
 
-长trace与短label共同蒸馏时，监督位置之外还要声明区域分母：分别计算trace与label位置的平均KL，再按λ混合，可以给两个区域固定总权重，避免长轨迹仅凭token数稀释短答案。λ=.5不是所有token等权，label位置仍读取此前完整trace；这与删除trace、只训label-only序列是不同条件。[一项受限压缩对照](https://arxiv.org/html/2606.24747v1#S4)在同一剪枝checkpoint、全权重更新下观察到格式改变同时影响teacher标签一致性与通用任务保留，不能用域内分数替通用能力签字；teacher自标也不是外部真值。LoRA与全权重的scope、rank及训练格式不同，逐级蒸馏又累计额外数据和训练，不能把全部差额归CoT或压缩比例，更不能从极小student仍会短分类推一般能力尚存。应共同版本化完整prefix、区域边界/分母、λ、压缩lineage与更新scope，支付teacher轨迹/概率、全前向和全部恢复训练及独立回归费用；标签、通用能力或总预算失配时，保原teacher、已验普通KD/可信监督与较保守尺寸，不由更低KD loss或局部sample efficiency批准通用替换。
+长trace与短label共同蒸馏时，监督位置之外还要声明区域分母：分别计算trace与label位置的平均KL，再按λ混合，可以给两个区域固定总权重，避免长轨迹仅凭token数稀释短答案。例如 6 个推导位置与 2 个标签位置各分一半总权重时，每个推导位置只占 `1/12`，每个标签位置却占 `1/4`。λ=.5 不是所有 token 等权，标签位置仍读取此前完整 trace；这与删除trace、只训label-only序列是不同条件。[一项受限压缩对照](https://arxiv.org/html/2606.24747v1#S4)在同一剪枝checkpoint、全权重更新下观察到格式改变同时影响teacher标签一致性与通用任务保留，不能用域内分数替通用能力签字；teacher自标也不是外部真值。LoRA与全权重的scope、rank及训练格式不同，逐级蒸馏又累计额外数据和训练，不能把全部差额归CoT或压缩比例，更不能从极小student仍会短分类推一般能力尚存。应共同版本化完整prefix、区域边界/分母、λ、压缩lineage与更新scope，支付teacher轨迹/概率、全前向和全部恢复训练及独立回归费用；标签、通用能力或总预算失配时，保原teacher、已验普通KD/可信监督与较保守尺寸，不由更低KD loss或局部sample efficiency批准通用替换。
 
 <!-- source-family:SF-2026-ARXIV-2606-24747 -->
 
@@ -559,7 +596,9 @@ Target还必须处在能看见干预的位置：若攻击文本追加在assistan
 
 也可以保留所有有效监督位置，让权重随学生对真实前缀下参考 token 的概率 `q` 连续变化。DFT 使用 `−stopgrad(q) log q`。在这个位置，梯度等于 `−∇q`，低概率参考 token 对原交叉熵梯度的贡献被乘以 `q`。若直接让概率权重参与反传，就会多出求导项并改变更新。推导所用的整轨迹精确匹配和实际的逐 token 权重对应不同条件，真实前缀仍来自示范，低概率也可能来自正确的罕见步骤。采用时共同记录 detach、有效位置分母和任务切片，和普通 CE 对照检查长尾能力。[DFT v1 第 9 式和受限对照](https://arxiv.org/html/2508.05629v1#S3.SS3) <!-- source-family:SF-2025-ARXIV-2508-05629 -->
 
-Token权重还会改变要拟合的分布，而不只改变同一目标的学习速度：固定一个teacher-forced context，在可自由优化的条件分布与正overlap下，weighted CE的最优解正比于数据概率乘给定权重。若每轮用当前policy概率作detached权重，且每轮都精确达到该局部最优，才得到数据概率被反复乘入的理想锐化递推；这不是有限共享参数的一次SGD必然塌缩。[受限静态分支](https://arxiv.org/html/2611.04632v1)改用冻结initial model的prior固定目标，还让prior另见训练期verified outcome或抽象规则，仅把observed-token标量权重交给只读原prompt的student，不等full-vocabulary蒸馏或部署可见答案。
+假设同一前缀下有两种合格续写，数据频率是 `3:1`，各自每出现一次就给固定权重 `u、v`。模型给第一种续写的概率为 `p`，加权 CE 除去常数倍就是 `−3u log p − v log(1−p)`。两个权重都为正时，令导数为零得 `p/(1−p) = 3u/v`。若起点两种续写等可能，每轮把当前概率当作下一轮固定权重，并且每轮都能解到最优，比例会从 `1:1` 变到 `3:1` 再到 `9:1`；若一直沿用起点的权重，就停在 `3:1`。
+
+因此，token 权重还会改变要拟合的分布，而不只改变同一目标的学习速度：固定一个teacher-forced context，在可自由优化的条件分布与正overlap下，weighted CE的最优解正比于数据概率乘给定权重。若每轮用当前policy概率作detached权重，且每轮都精确达到该局部最优，才得到数据概率被反复乘入的理想锐化递推；这不是有限共享参数的一次SGD必然塌缩。[受限静态分支](https://arxiv.org/html/2611.04632v1)改用冻结initial model的prior固定目标，还让prior另见训练期verified outcome或抽象规则，仅把observed-token标量权重交给只读原prompt的student，不等full-vocabulary蒸馏或部署可见答案。
 
 Prior对outcome的支持仍是模型条件概率，不是逐token因果信用；错误prior会扭曲目标，序列内标准化/截正与重缩放也另改weight合同，不能直接套rawprior的product公式。冻结prior虽在有限配置平均更好，仍有数学切片输online，raw privileged权重也可输普通frozenprior；代码抽象规则的平均收益不代表每个code切片都更强。需绑定prior revision/条件、gold与规则来源、response归一/空权重回退，支付全部reference评分/缓存、构造验证与新旧能力和多样性回归；静态目标不签数值稳定、无遗忘或offpolicy prefix已解决。特权支持、长尾或净质量不足时，保可信普通CE、较温和权重与独立验收，不由无外部teacher或更好均分批准免费可靠监督。<!-- source-family:SF-2026-ARXIV-2611-04632 -->
 
@@ -638,6 +677,8 @@ L_train  = E_(h~mu) [ w(h) L(h) ]
 
 这里先固定教师和访问人口 `mu`，两端分布使用可比较的词表支持。FKL 的学生 logit 梯度为 `q−p_T`，因此教师给了质量的坐标都有监督；RKL 用学生质量加权分歧，更容易强调学生已经访问的模式。这个方向性说明不是能力定理，尤其不能把只采一个 token、裁剪 ratio 或截 TopK 的实现都称为同一个精确目标。
 
+把同一前缀的三种可能续写按相同顺序排好。假设教师概率是 `(0.8, 0.15, 0.05)`，学生是 `(0.8, 0.05, 0.15)`。若把教师首选当硬标签，学生的 logit 梯度为 `(−0.2, 0.05, 0.15)`，会压低第二项；用全词表 FKL 则是 `(0, −0.10, 0.10)`，反而要抬高它。若只保存第一项和“其余”的总量，双方都是 `(0.8, 0.2)`，这份粗分布上的 KL 已经是零。要教会学生在剩余两项间怎么选，就得保留或重新取得能分辨这两项的信息。
+
 公式把后面所有分支拆成三问：谁产生 prefix、谁提供目标、哪些位置/坐标被怎样加权。离线教师轨迹和学生 on-policy rollout 改的是 `mu`；特权 context、教师快照和混合目标改的是 `p_T` 或替代 target；选位、温度、词表截断与区域分母改的是局部 `L` 和 `w`。即使最终都用 CE/KL 更新同一学生，这些选择也不能互相替代，完整教师准备、采样和回归费用同样不能省略。
 
 混合目标时，要先问混合发生在哪一层。固定同一个输入，令 `P` 和 `Q_theta` 分别是教师和学生的完整序列分布，`M = (P + Q_theta) / 2` 表示先等概率选一个模型，再由它生成整条序列。观察到前缀 `h` 后，若两者的前缀概率之和大于零，教师的权重变成 `P(h) / [P(h) + Q_theta(h)]`，学生取其余权重；用这两个权重混合各自的下一 token 分布，才得到 `M` 在 `h` 下的条件分布。比如两个模型生成这个前缀的概率分别为 `0.9` 和 `0.1`，观察到它以后，权重就是 `0.9` 和 `0.1`，而不是各半。[f-DISTILL v1 §7 的作者勘误](https://arxiv.org/html/2307.15190v1#S7)指出，报告的 JS 实验用的是逐前缀等权近似，不能把结果归给精确的整序列混合。
@@ -697,7 +738,9 @@ teacher 和 student tokenizer 不同时，teacher next-token probability 不能�
 
 该近似依赖 Unicode normalization、prefix 条件与跨 token boundary 的处理；有限数学/编程任务不能证明所有语言都忠实。shared tokenizer 仍是最简单精确的基线。必须跨 tokenizer 时，训练 artifact 应记录双方 tokenizer identity、normalization、residual mass 与 approximation rate，并用行为回归拒绝 silent mass loss。
 
-进一步的问题是：只在字符串完全相同的 common tokens 上计算 KL，虽容易实现，也能在重合率高时保留尖锐监督；但 teacher 把数字或领域词拆成多个 token、student 却用单 token 表达时，common-vocabulary softmax 可能持续压低这些未匹配但任务关键的 logits。此时应先按 token class 审计被映射概率质量与 residual mass，再选择损失：关键类别覆盖不足时，用冻结的 canonicalization、span alignment 与稀疏概率投影计算 partition-free KL；覆盖可靠时，才扩展 high-confidence mapping 形成 hybrid KL。
+比如学生把 `201` 当成一个 token，教师却依次输出 `2`、`0`、`1`。只在字符串完全相同的共同项上累加 KL，学生的 `201` 还能收到梯度吗？**关键在 softmax 的分母。** 假设学生仍在完整词表上归一，用 `q_j` 表示学生对第 `j` 项的概率，教师在共同项上的总概率为 `c`。对不在共同项中的学生 logit `z_j`，每个共同项的负对数概率求导都得到 `q_j`，加权后这一支的梯度便是 `c × q_j`。例如 `c = 0.8`、`q_j = 0.1`，直接对 logits 做梯度下降就会压低它，尽管求和式里没有它。若先截出共同项再做 softmax，这条梯度则为零。两种算法都没有直接告诉学生何时该输出 `201`。
+
+[X-Token v1 §2.4–2.6、表 2](https://arxiv.org/html/2605.21699v1#S2.SS4)分析的是前一种归一化。混合目标还有另一支按概率名次匹配未对齐项，名次相近却可能把数字和标点配成一对，完整更新不能单凭上面的正梯度预测。应先按类别审计关键 token 的覆盖、已映射与剩余概率质量。数字大量失配时，可固定文本规范化与片段对齐规则，把学生概率按稀疏映射分到教师坐标，再算不分共同与非共同项的 P-KL；映射矩阵固定还是随训练调整要另记。关键类别已覆盖时，直接配对的信号更清楚，可用最高权重的映射扩展共同项，保留混合损失 H-KL。原文两组教师配同一学生时，两种损失的平均分排序相反，不能只按总词表重合率选。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-21699:start -->
 Tokenizer 与映射 artifact 只定义概率坐标，teacher 提供监督，student optimizer 才提交参数更新，最终接纳仍由 held-out task 与多语言回归决定。投影能恢复 unmatched critical mass，却增加 span dynamic programming、稀疏映射、top-k 截断与映射漂移风险；字符串或重分词映射也不证明 token 语义等价。若 canonicalization、关键类别 coverage、residual mass 或行为回归失败，应回退 same-tokenizer distillation、带显式 residual 的 byte-level alignment，或只蒸馏经过验证的 hard sequences。现有证据只支持作者披露的 tokenizer pairs 与小模型 continued-pretraining 设置，不足以证明任意 tokenizer 都可无损对齐。
@@ -736,6 +779,8 @@ Hidden-state 蒸馏不必要求学生复制教师的全部坐标。一条替代�
 若不希望训练后丢弃的映射吸收对齐误差，还可直接把冻结 teacher 的表示随机压到 student 宽度，令 student 本身匹配这份固定目标，不再学习额外的对齐 projector。这样同一输入上的目标不随映射训练变化，残差只能经 student 参数减小；代价是放弃可学映射的适配自由度，不能因此认定所有任务信息都可由较窄坐标表达。[RAPID 的受限对照](https://arxiv.org/html/2611.04081v1#S7.SS1)所用 JL 性质只保护预先固定有限点集的距离，不保护任意新 token、语义或输出行为；其效率数字是少训练的 projector 参数占比，不是实测训练加速。短程 reasoning SFT 的任务均值接近仍伴部分任务和扩展 activation 设置退步，且随机投影与多目标权重一起变化，不构成单因素等质保证。Teacher 前向、中间 activation、冻结矩阵驻留/乘法和独立任务回归仍付费；目标信息、层对应或质量—总费失配时，保可学/受约束 projector、共同输出接口或普通输出蒸馏，不以少量训练参数或几何界批准无损知识转移。<!-- source-family:SF-2026-ARXIV-2611-04081 -->
 
 Hidden-state监督还可以改变何时要求学生追上教师的更深层，而不始终将教师末层作为同一目标：固定学生末层与共享投影，先匹配较浅教师表示，按当前CKA或最长停留轮数推进目标层；只算到当前目标深度时，也可能减少教师前向。[受限渐进蒸馏](https://arxiv.org/html/2606.19483v1#S3)中的超时推进不是掌握证明，CKA较高也不授任务能力或教师真值；白盒中间层、目标序列、投影与推进日志共同定义监督身份。相同层数和逐层dense监督对照支持这一调度取舍，却不证明所有小学生更好：完整ImageNet分类、扰动鲁棒性和部分检索仍有反退，较小数据上的收益不搬成通用规律。CKA测量、阈值搜索、投影、完整学生训练和教师制备/前向都计费，教师局部少算不等训练总时间净省。中间层不可读、晋级失配或下游回归时，保固定末层、经验证的dense/子空间蒸馏与原学生，不把更接近教师几何作为替换许可。<!-- source-family:SF-2026-ARXIV-2606-19483 -->
+
+除了何时换层，还要分开检验在哪些层匹配、用哪些输入生成教师表示。[有限的 BERT 蒸馏对照](https://arxiv.org/html/2302.01530v1#S3)中，直接截取 BERT-base 底六层的学生只匹配末个 Transformer 层时优于所测多层映射；使用另行预训练的 BERT-Small 后，差距缩小。即使只匹配末层，用 RTE 自身训练集做表示蒸馏，也可能让后续微调的训练损失降得更快、验证损失却升得更快；换辅助任务并不总能改善，STS-B 作为目标也有反例。应在同一学生初始化和留出的任务数据上分别比较层位与蒸馏输入，把额外教师前向和辅助训练计入总成本；没有留出收益时，保留已经验证的层映射和较简单的监督。<!-- source-family:SF-2023-ARXIV-2302-01530 -->
 
 如果部署过程会把小student的部分模块换成teacher模块，训练对象就不应只有最终student：相似的中间表示不保证两端模块接起来仍完成同一任务。一条[受限渐进加载分支](https://arxiv.org/html/2509.22319v1)联合训练student与双向特征converter，除标签、teacher分布和重构监督外，还随机选择teacher/student模块组合，让实际混合路径直接接受任务loss；这为先用小模型响应、再增加teacher模块提供了条件支持。双向映射不等全空间可逆，尤其高维teacher压到更低维时，重构好也不能签信息无损或任意替换顺序兼容。各端点、每个获准部署的混合配置及转换边界须分别做任务回归；若干中间阶段仍会退步，平均cross accuracy不保证每阶段或每请求单调。此处证据限视觉分类，不能移作LLM在途KV可热换的证明。Teacher制备与前向、converter和全部混合训练、加载流量/交换缓冲及独立阶段回归都计费，较早初答不等累计加载更短或实际峰值更低；接口、质量或净预算不合时，保留完整student、固定teacher或已验证的静态组合，运行时版本与状态切换另按请求生命周期验收。
 
@@ -941,7 +986,9 @@ student rollout
 → validate retention and capability regression
 ```
 
-它比整段答案蒸馏更精确，却仍继承 reference 错误、likelihood calibration 和权重阈值偏差，并增加双路推理成本。
+例如，学生已经写了“剩 1 件，可以放行”，却漏了“至少保留 1 件”这个前提。对同一前缀比较提供与不提供规则时“放行”的概率，可以调整这个已生成位置的监督；即使把它的权重提高十倍，轨迹里也没有一个目标位置要求模型说出留存下限。只有把漏掉的事实另列为监督目标，才有直接的拟合信号。反过来，加入规则后“放行”的概率上升，也可能只是因为材料里出现过这个词。把下限换成 2 件、保持库存和订单不变，检查结论是否翻转，才更贴近要验证的能力。
+
+这种做法比整段答案蒸馏更细，却仍继承 reference 错误、likelihood calibration 和权重阈值偏差，并增加双路推理成本。
 高风险事实仍需 retrieval 或外部 evidence；teacher/reference 不可靠时，应回退人工核验数据、普通 distillation
 或不做参数注入。该机制只在披露的知识注入与 retention 任务中得到支持，不证明参数已经成为可审计事实库。
 
@@ -957,10 +1004,9 @@ student rollout
 
 ### Offline Distillation 必须校正 Student 实际访问的分布
 
-固定 teacher dataset 在 student policy 与采集策略接近时简单有效；训练推进后，student 真正访问的状态可能与离线数据
-分布分离，使常见区域被过度重复、关键区域缺信号。distribution-corrected distillation 用估计权重调整离线样本贡献，
-权重器只拥有 training reweight 权，不能把估计分布冒充部署真值。它降低部分 mismatch，也引入 density-ratio 方差、权重
-爆炸和支持集缺口；重叠不足时应截断权重、补在线数据或回退普通 SFT。现有证据限作者 Method、模型和实验。
+固定教师数据在学生和采集策略常遇到相同前缀时简单有效。若要用它估计学生自行生成时的平均损失，先检查访问分布。例如，离线数据中 20% 的订单进入追问后的状态，学生自跑时却有 60%。若只分这两类状态且各类内部损失分布不变，前者权重应为 `0.6/0.2 = 3`，其余为 `0.4/0.8 = 0.5`，才能还原学生的平均值。若教师从未走到学生常犯的那种错误，再大的权重也补不出应当如何恢复。
+
+固定初始条件与环境转移时，整条轨迹的概率比是逐步条件概率比的乘积，长轨迹上的权重可能极大，少数样本就能左右结果。[DisCorD v1 §3](https://arxiv.org/html/2605.14071v1#S3)改用局部近似：对同一个教师前缀下的示范 token，分别读学生概率 `q` 和额外带推理指令的教师概率 `p`。默认温度下，对 `log(q/p)` 取 sigmoid 得 `q/(q+p)`，停止这项权重的梯度，再给该 token 的训练信号加权。它让学生相对更能生成的词占更大分量，却不是上面那种精确的访问比例校正，也可能削弱学生尚不会的关键步骤。原对照限于受测数学推理任务；须把教师制样与求分、学生训练和独立自跑验证一起计费。分布估计不可靠时可比较截断权重或普通 SFT；若缺的是失败状态本身，需另采真实轨迹。
 
 <!-- source-family:SF-2026-ARXIV-2605-14071 -->
 
@@ -970,23 +1016,17 @@ student rollout
 
 ### Teacher/Student 混合 Occupancy 是离线与纯 On-policy 之间的分支
 
-Offline SFT 使用完整 teacher trajectory，在 teacher 与 student 访问相同状态时最便宜、最稳定；长程 tool
-interaction 中，student 的早期错误会改变后续 state distribution，使稠密 teacher label 落不到部署时真正
-访问的 prefix。纯 student on-policy distillation 能覆盖这些状态，却可能在冷启动时持续产生无价值或不可恢复的
-轨迹。DAgger 提供中间分支：随 iteration 衰减 teacher intervention，在每个 turn 选择 student 或 teacher
-执行，或让 student 控制 prefix 后由 teacher 接管；无论谁执行，teacher 都为 visited state 提供 action label，
-student 再以监督损失更新。
+若已有可靠教师轨迹且状态覆盖足够，直接离线 SFT 可省去反复交互。长程工具任务里，一次走错就会改变之后看到的环境；只让学生行动又可能在冷启动时反复走到无从恢复的状态。可以把“谁实际行动”和“谁给出应模仿的动作”分开。假设学生在缺规则的 `B0` 直接作答，用户随后指出缺少依据；教师在 `B0` 给出的标签却是先追问。下轮训练状态必须接学生实际答过的话和用户的纠正，不能把未执行的教师追问接到这条反馈之前。
+
+[多轮交互对照的 v1 §3.2](https://arxiv.org/html/2605.12913v1#S3.SS2)给出两种采集方式。DAgger 式逐轮独立抽取教师或学生执行，随训练降低教师执行概率；AggreVaTe 式先抽一个学生前缀长度，之后整段交给教师接管，随训练延长学生前缀。即便教师平均各走一半，前者可先由教师追问、再由学生作答，后者不会出现这种交接顺序。两者都向教师查询每个已访问状态的动作标签，学生按这些状态与标签做监督更新。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-12913:start -->
-这里有两类不能混淆的 owner：mixture rollout policy 决定 occupancy，teacher 只提供 label，environment 或
-verifier 才决定 outcome。该分支以额外环境交互与 teacher inference、复杂 trajectory/version identity、teacher
-bias 和 context overflow 风险，换取 covariate-shift 修正与早期恢复。teacher/student occupancy 已接近且成本
-优先时，offline SFT 仍成立；teacher 不可用时可回退 student-only on-policy distillation 或 RLVR，并接受
-sparse-feedback 边界。现有证据只支持受测 Qwen3 students、固定 teacher 与 OpenHands/SWE-Gym/
-SWE-Bench Verified，不能证明跨 Agent domain 或高风险代码自动发布。
+混合策略决定实际访问哪些状态，教师既可能参与执行，也负责提供示范；环境返回实际后果，任务是否成功还要核验。混合采集以额外交互、教师推断、逐轮版本记录和上下文溢出风险换取更多恢复机会，也会继承教师偏差。若教师不能接管、但仍可在学生前缀上评分，可以只由学生执行并做 on-policy distillation。若教师连评分也不可用，就没有这一路新监督；已有可信轨迹可退回离线 SFT，有可靠结果验证器才可另选 RLVR，接受反馈稀疏的代价。原对照限受测 Qwen3 学生、固定教师与 OpenHands、SWE-Gym、SWE-Bench Verified，不证明跨 Agent 领域通用，也不授权高风险代码自动发布。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-12913:end -->
 
-混合 occupancy 内部，还可让整轮动作的实际生产者决定蒸馏方向：在 turn 边界抽取 teacher 或 student，执行该轮动作并接回环境 observation；teacher 轮按 KL(T||S) 学示范，student 轮按 KL(S||T) 约束自己的输出。[受限多轮对照](https://arxiv.org/html/2606.15912v1#S3)把这种配对与随训练退至零的接管概率结合，最后再在纯 student rollout 上训练。中途的 history 仍由此前两类动作共同形成，不能将每个 student 轮当作纯 student occupancy，或把混合状态简单拆成两份独立轨迹；teacher 的高概率也不授动作正确性。固定混合率提高 partial score 时还可能降低整任务成功，cosine 或两种 KL 的局部优势并非通用最优。教师评分与接管生成、环境交互、history 裁切和完整训练验证均付费，局部墙钟曲线不认证所有任务提速；状态支持、教师质量或预算不合时，保留可信离线示范、较弱 DAgger 或纯 student OPD，并由真实 outcome 而非较低 KL 验收。信息注入还会暴露不同于恢复部署错误的冷启动：在同一已采prefix上，reverse-KL对student极低概率token的直接logit信号可很弱，改forward-KL也不自动让后继目标prefix被访问。[受限对照](https://arxiv.org/html/2611.00852v1#S4)因此把训练loss与rollout来源分别设控制，再让停止梯度的token分歧门同时混合teacher采样与两种KL；这里改变的是信息曝光与局部更新，不是原RKL有不同最优点、目标永远学不会或teacher内容已获事实认证。双engine驻留和新增teacher采样均付费，有限同epoch/更短输出的步时接近也不授净省；新知识支持、teacher质量或预算失配时，保可信teacher-forced目标、已验混合或纯student路径，并另验完整closed-book与旧能力。
+混合 occupancy 内部，还可让整轮动作的实际生产者决定蒸馏方向：在 turn 边界抽取 teacher 或 student，执行该轮动作并接回环境 observation；teacher 轮按 KL(T||S) 学示范，student 轮按 KL(S||T) 约束自己的输出。[受限多轮对照](https://arxiv.org/html/2606.15912v1#S3)把这种配对与随训练退至零的接管概率结合，最后再在纯 student rollout 上训练。中途的 history 仍由此前两类动作共同形成，不能将每个 student 轮当作纯 student occupancy，或把混合状态简单拆成两份独立轨迹；teacher 的高概率也不授动作正确性。固定混合率提高 partial score 时还可能降低整任务成功，cosine 或两种 KL 的局部优势并非通用最优。教师评分与接管生成、环境交互、history 裁切和完整训练验证均付费，局部墙钟曲线不认证所有任务提速；状态支持、教师质量或预算不合时，保留可信离线示范、较弱 DAgger 或纯 student OPD，并由真实 outcome 而非较低 KL 验收。
+
+信息注入还会暴露不同于恢复部署错误的冷启动：在同一已采prefix上，reverse-KL对student极低概率token的直接logit信号可很弱，改forward-KL也不自动让后继目标prefix被访问。[受限对照](https://arxiv.org/html/2611.00852v1#S4)因此把训练loss与rollout来源分别设控制，再让停止梯度的token分歧门同时混合teacher采样与两种KL；这里改变的是信息曝光与局部更新，不是原RKL有不同最优点、目标永远学不会或teacher内容已获事实认证。双engine驻留和新增teacher采样均付费，有限同epoch/更短输出的步时接近也不授净省；新知识支持、teacher质量或预算失配时，保可信teacher-forced目标、已验混合或纯student路径，并另验完整closed-book与旧能力。
 <!-- source-family:SF-2026-ARXIV-2611-00852 -->
 
 <!-- source-family:SF-2026-ARXIV-2606-15912 -->
@@ -1048,6 +1088,8 @@ student samples y from original prompt x
 prefix，因此 supervision 仍覆盖 student 的 on-policy state distribution；full-vocabulary soft target 也保留
 了单一 target token 丢失的相对概率信息。以 reverse KL 为例，它更偏向 teacher 的高概率 modes，但具体
 KL 方向、token reduction 与 truncation 都会改变 objective，不能只用“distillation”一个名称代替训练合同。
+
+如果要保留的是首轮指令在后续对话中的作用，也可以不迁移整份概率分布。[Llama 2 的 Ghost Attention](https://arxiv.org/html/2307.09288v1#S3.SS3)先把同一指令附在每一轮用户消息上，请当时的模型生成示范；再构造 SFT 样本，只在首轮留下这条指令。较早各轮仍保留在输入中，但不计直接 loss；最后一轮回答使用示范的真实 token 作硬目标。因此监督的是「没有逐轮重申时还能否按首轮指令回答」，不是改变 attention kernel，也不是把早轮从最后一轮的计算中移除。生成示范和读取较长历史均要付费；论文的人评只核对人设和兴趣，最多 20 轮、总长小于 4048 tokens，不能代替中途换指令或权限回归。对于必须能撤销的约束，仍保留显式指令与独立行为检查。<!-- source-family:SF-2023-ARXIV-2307-09288 -->
 
 若特权 context 本身是采样得到的一条正确 demonstration，还要单独检查它对其他正确路径的偏置。[受限的 sampled-demo 对照](https://arxiv.org/html/2606.26091v1#S3)表明，在固定 base teacher、指定 demonstration 分布与 KL 正则的理想目标下，最优 student 按 expected pointwise conditional mutual information 倾斜，而不是只按 outcome reward 倾斜；两条同样正确的路径若与 demonstration 的相容程度不同，原概率比也可能改变。实际 EMA teacher 与自采样还增加选择反馈，理论不能直接保证它们必然坍塌；所测 graph 里更高 pass@1 仍伴更平坦的 pass@k 曲线，token entropy 也不能替功能/策略覆盖。Demonstration生成、teacher评分、多样本及独立验证均计费，更多或更丰富示范不授普遍修复；覆盖、质量或预算不合时，保留可信固定示范、独立 verifier/原 RL 与显式多样性回归，不把平均正确率替所有有效解的可采样性签字。<!-- source-family:SF-2026-ARXIV-2606-26091 -->
 
@@ -1149,13 +1191,15 @@ Top-k 截断用尾部覆盖换取可传递的监督规模，teacher entropy 的�
 
 #### Outcome Failure 不能单独定位 Perception Credit
 
-共享同一 perception state 采样多条 reasoning continuation，可用下游成功率估计该 perception 是否仍支持求解；再把 teacher-student aware-span disagreement 作为第二 witness，才允许在固定 distillation budget 内重分配 perception token 权重。两者都不是 calibrated posterior：teacher 可能共同出错，PSR 随 policy 漂移；reasoning objective 必须保持独立 owner。
+模型从一张单据图里读出库存再判断是否放行，最后答错，可能是把 3 看成了 8，也可能数字读对却算错了。固定一份感知描述，多采几条推理续写，成功比例（PSR）只能估计**当前推理器用这份描述能做对多少次**。即便采样足够多，难题、弱推理器和错误感知仍可能得到同一个低分。
+
+[受限的感知纠正蒸馏](https://arxiv.org/html/2607.28336v1#S3.SS5)再看感知区段（aware span）上师生分布的分歧：在截断的候选集上用学生与教师的对数概率差估计反向 KL，平均后截去负值并归一化，评分本身不反传。用 `(1−PSR) × 归一化 KL` 提出加权分数：两份描述都只答对四次中的一次，若第一份师生完全一致，分数是 0；第二份分歧为 0.8，分数就是 0.6。低成功率和高分歧同时出现，才有较强的理由把教师监督移到这里。教师也可能看错，甚至与学生一起看错；这不是感知出错的校准后验。
+
+原式在正的基础权重上加一份与分数成比例的增量，再除以批内感知样本的平均权重。**固定的是按感知样本计的权重总和**，推理部分的 DAPO 目标和组相对优势不随之改写。感知损失却除以该区段的有效 token 数。假设两份描述各有 2 和 6 项，归一后权重为 0.5 和 1.5，样本均权仍为 1，逐项系数之和却是 `(2×0.5 + 6×1.5)/8 = 1.25`。比较时还要核对长度和损失尺度，计入多次续写与教师求分；教师读图不可靠或策略改变后 PSR 漂移时，应与均匀监督、独立读图和推理测试对照。
 
 ### Self-distillation 也可以改变 Target Distribution
 
-Frozen model 若按自己的原分布采样，再对这些样本做交叉熵，理想期望下没有新的分布目标；有限样本仍会产生噪声，
-不能把它当作可靠的自我纠错。对生成 logits 使用 non-unit temperature 与 truncation 后再采样，才显式定义了
-不同的 self-target distribution，随后通过 SFT 改变参数；serving decode policy 仍是另一个独立选择：
+把师生换成同一个初始模型，额外信息从哪里来？固定前缀，若直接从原分布 `q` 抽样作硬标签，初始 logit 梯度在坐标 `v` 上的期望就是 `q_v − E[1[y=v]] = 0`。有限样本、重复拟合仍可改变参数，却没有理由据此期待自动纠错。若先调整温度或截断分布，再从新分布 `r` 采样，初始期望就变成了 `q_v − r_v`。改变的是自训练的目标分布，部署时怎样采样仍要另选：
 
 ```text
 base checkpoint + prompt pool
@@ -1196,7 +1240,7 @@ verifier，却仍支付 generation 与训练成本，并可能把错误代码、
 
 <!-- source-family:SF-2026-ARXIV-2606-19327 -->
 
-交互式蒸馏还须把on-policy拆成两层：此前action–observation历史由谁生成，以及在该历史下当前action的token前缀由谁生成；无论哪种配对，都可由带privileged guidance的冻结teacher在同一前缀提供固定监督。设两源分别为H/A∈{T,S}，联合权重w_HA决定训练人口，student-history比例w_ST+w_SS与student-prefix比例w_TS+w_SS只是边际。[受限self-distillation对照](https://arxiv.org/html/2610.31918v1)中，两边际相同的联合配对仍得不同结果，student历史配teacher动作较强不等于应删除所有SS：单独较弱的SS在混合中仍可有益。应共同保存teacher/指导、history policy、prefix policy、刷新轮次与累计配比，而不以一个on-policy标签替代分布身份；早TT/晚SS的课程结果只来自受测验证集，不认证通用比例或调度。教师未必能从错误prefix给出可靠续写，相同exercise/更新数也未匹配全部token、环境采集与teacher评分费。须另验独立任务成功与错误状态恢复；源资格、预算或质量失配时，保留可信TT示教、已验混合和原student，不把训练loss下降或更高student占比批准为部署能力。
+交互式蒸馏还须把on-policy拆成两层：此前action–observation历史由谁生成，以及在该历史下当前action的token前缀由谁生成；无论哪种配对，都可由带privileged guidance的冻结teacher在同一前缀提供固定监督。设两源分别为H/A∈{T,S}，联合权重w_HA决定训练人口，student-history比例w_ST+w_SS与student-prefix比例w_TS+w_SS只是边际。举例说，一半 TT、一半 SS，与一半 TS、一半 ST，都让学生贡献一半历史和一半动作前缀；但只有前一组见过学生沿自己的历史继续作答。[受限self-distillation对照](https://arxiv.org/html/2610.31918v1)中，两边际相同的联合配对仍得不同结果，student历史配teacher动作较强不等于应删除所有SS：单独较弱的SS在混合中仍可有益。应共同保存teacher/指导、history policy、prefix policy、刷新轮次与累计配比，而不以一个on-policy标签替代分布身份；早TT/晚SS的课程结果只来自受测验证集，不认证通用比例或调度。教师未必能从错误prefix给出可靠续写，相同exercise/更新数也未匹配全部token、环境采集与teacher评分费。须另验独立任务成功与错误状态恢复；源资格、预算或质量失配时，保留可信TT示教、已验混合和原student，不把训练loss下降或更高student占比批准为部署能力。
 <!-- source-family:SF-2026-ARXIV-2610-31918 -->
 
 不需要在线教师分布时，也可先把固定专家语料改造成更接近当前模型的离线监督：每题先从原问题采样，验证通过才随机保留一条；全部失败才附参考解让同一模型重述，仍无可靠正确解就保留原专家示范，最终在原问题条件下训练。三条供给分支必须分别保存生成 checkpoint、参考条件、正确性判据与选择记录；验证筛选后的自采样并非未经条件化的原策略，重述也不是没有额外信息的自我改进。随后用停止梯度的目标 token 概率重权交叉熵，只是另一种训练目标；把混合行为分母近似为一，不能继续称作精确、无偏的 importance correction。[有限数学推理对照](https://arxiv.org/html/2509.15157v1)支持这条离线数据与权重分工，未证明平均序列概率变高就降低了完整分布偏差，更新后数据仍会陈旧，部分子分支也退步。两阶段候选、参考解与验证、重写评分、训练和独立任务回归都要付费；正确判据或参考解不可靠、能力或预算回归时，保留原专家示范、普通 SFT 或已验证的概率重权路径，不用较低训练 loss 批准持续自我改进。
@@ -1252,6 +1296,8 @@ large parent
 ### 扩展输出词表时单独保护原语言分布
 
 Query→semantic ID 的监督训练在专门检索器上简单直接；若还希望同模型保留语言行为，新增 SID vocabulary 会使检索正确与原文本分布漂移成为两个验收对象。一个训练分支在原 text vocabulary 上重归一学生分布，由学生生成 text-only continuation，让冻结的原 base model 在相同学生 prefix 提供分布，再以 forward KL 保护原语言输出。Teacher 提供 token 分布而非生成 suffix；SID 监督仍训练检索，不能由较小 KL 直接批准文档事实或回答。
+
+这里保护的是**已知下一项是普通文本时选哪个词**。把旧词表简化为甲、乙，教师概率是 `(0.8,0.2)`。学生对甲、乙、新增标识符给出 `(0.4,0.1,0.5)`，只取前两项再除以 0.5，恰好又是 `(0.8,0.2)`。该位置的文本 KL 为零，开放全词表采样时却有一半概率生成标识符。因而要分别检查文本内部的概率比例和普通请求上流向新词的总概率；若服务端严格屏蔽新词，第二项风险又与全词表解码不同。
 
 Preservation 增加 rollout、base forward 与双评价成本；在线 controller 可以根据观测 KL 调下一步 loss 权重，却不是独立能力门。[SpeakGR v1 §3–5/Appendix B](https://arxiv.org/html/2609.35430v1) 只在三 backbone、两 corpus 上验证检索与 held-out 文本分布，部分 recall 仍下降，adaptive 缺 matched-average-weight 的完备归因对照；没有完整 retrieve–resolve–generate 或全能力保证。任务/语言回归不通过时，保留专用 retriever 加独立 generator、静态 preservation/replay 或原 checkpoint，不把概率保护升级为统一 RAG 能力。<!-- source-family:SF-2026-ARXIV-2609-35430 -->
 
@@ -1455,9 +1501,11 @@ advantage-conditioned anchor 在所有 reasoning policy 上优于统一 teacher 
 ### Diffusion-LM SFT 要同时决定学什么与何时学
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-22939:start -->
-统一随机 mask timestep 的 SFT 在 token 难度近似均匀时最容易实现；当不同 token 的学习阶段不同，curriculum 需要同时拥有 what（token difficulty）与 when（mask timestep）两个坐标。它们只决定监督 proposal，最终收益必须在 compute-matched baseline 与普通 SFT 下比较。
+扩散语言模型的时间步 `t` 在这里表示遮蔽比例，不是第几轮训练。图省事可以均匀抽时间步、随机遮词并监督恢复。可当大部分上下文都被遮住时，猜罕见数字可能缺乏依据；上下文几乎齐全时，常见连接词又可能太容易。于是可以用**当前还能读到多少上下文**决定**这次给哪些词监督**，不必把整批样本从易到难重排。
 
-联合 curriculum 能集中训练预算，却会引入难度估计偏差、时间表耦合和训练—推理失配。exact-v1 只支持作者 diffusion LM、数据和实验；估计不稳、额外复杂度无净收益或泛化回归时，应回退统一 sampling 或 vanilla SFT。arXiv:2605.22939v1
+[LIFT 的式 2–4 和算法 1](https://arxiv.org/html/2605.22939v1#S5)先额外多遮一部分，以模型给各处原词的概率估计难度。高遮蔽率时优先选高置信词，低遮蔽率时优先选低置信词，中间区间沿用普通随机遮蔽。举个低遮蔽率的例子：十个位置计划遮两个，先遮五个探测，挑其中最难的两个。完整做法把另外三个原词放回输入，再前向一次算这两个位置的损失。近似版 LIFT-A 直接沿用第一次前向，把另外三处损失置零。两边都只监督两处，但能读的原词数是八个和五个，损失的时间权重也是 `1/0.2` 与 `1/0.5`；省掉第二次前向换来的是有偏近似。
+
+原对照中，一味挑最易或最难的位置没有跨任务稳定优势。置信度随模型变化，选位和遮蔽时间耦合后也可能偏离实际去噪轨迹。应按相同总计算预算与普通 SFT 对比，分别看不同遮蔽率的恢复和完整生成；估计不稳、额外前向不合算或泛化退步时，仍保留均匀采样。结论限于 arXiv:2605.22939v1 所用扩散语言模型、数据与实验。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-22939:end -->
 
 ### 从平均拟合转向覆盖尚未学会的序列
@@ -1488,9 +1536,7 @@ coverage/tail 指标可能比训练集平均 loss 更合适；若数据小、噪
 
 ### 一个 Mixture 不必共享同一个 Stopping Point
 
-随机混合多个任务并使用统一 compute budget，能避免 sequential SFT 的次序遗忘，且 controller 简单；
-但各任务收敛速度不同后，同一 checkpoint 可能同时让快任务过拟合、慢任务欠拟合。预先独立测量每个任务
-的最佳 epoch 也不充分，因为移除一个任务会改变 aggregate gradient，剩余任务的 stopping point 会随之移动。
+把短单的放行判断和长单的追问任务随机混合，统一分配训练预算，能减少“先训完判断、后面只练追问”引起的遗忘，调度也简单。可若追问格式很快学会、判断例外却进展缓慢，同一个 checkpoint 就可能在前一项上过拟合，在后一项上还欠拟合。也不能先独立测出各自的最佳轮数再原样套用：二者共享参数，停止追问训练会改变下一步的合成梯度，判断任务到达峰值的时间也可能跟着变。
 
 一种实验性控制回路是保存 active dataset set、per-task held-out metric、compute cursor 与 rollback
 checkpoint：在当前 mixture 上推进一段，识别最早越过 peak 的任务，回退到它的 peak checkpoint，将其从
@@ -1577,13 +1623,13 @@ trajectory，再只把通过独立 outcome Gate 的轨迹交给 student。它能
 
 ### Scaffold 既是策略，也是训练数据生成器
 
-程序化 scaffold 可以在 rollout 时分解任务、调用工具并产生 demonstration，再通过 distillation 把部分行为迁入参数。它因此不是一次性 prompt，而是与 base model、tool contract 和 compiler revision 配对的训练 artifact。模型在移除 scaffold 后成功，只证明某些行为被内化，不证明完整策略、异常处理或权限边界已迁移。
+仍看缺规则的订单。假设外部程序先查规则，查不到就把“请向用户追问”放进模型输入，并在工具超时时安排重试。只挑查不到规则、靠用户补充才解决的成功单，每条轨迹都会包含追问，蒸馏后的助手也能把追问写得很自然。现在拿掉程序，在 `B0` 测一次：**缺规则要不要问，原先究竟是谁决定的？** 如果监督总从程序给出指令之后才开始，学生练习的是按指令提问，未必练过何时触发这条分支。
 
-scaffold discovery、数据生成、蒸馏与重新编译可以循环演进，但每轮都可能放大旧错误并改变监督分布。平台应保留无 scaffold baseline、版本 lineage 与 rollback；任务简单或外部程序足够可靠时，继续运行 scaffold 可能比把一切压入权重更可审计。
+保留原程序，并用同一批规则齐全、缺失和工具超时的请求，交叉测试适配前后的模型在有、无程序引导时各能完成哪一步。若只在收到指令后改善，可以继续让程序掌握分支；若移除引导后仍有改善，也只支持受测行为的迁移，不能顺带移交重试规则或操作权限。任务简单或现有程序足够可靠时，保留外部策略通常更容易审计。
 
 #### 外部 Scaffold 既是执行策略，也是训练数据生产者
 
-传统 SFT 把 demonstration 当成静态样本；当 rollout 由 procedural scaffold graph 生成时，数据分布同时受 base model、tool contract、scaffold 与 compiler revision 控制。平台应把这组配对关系写入 artifact identity，再通过 discovery、distillation 与受控 recompilation 演进，而不是只登记最终权重。蒸馏可降低线上对 scaffold 的依赖，却可能丢失分支条件与恢复逻辑；无 scaffold 测试只能证明受测行为，不证明策略已完整内化，遇到新工具或分布漂移时仍需回退原 scaffold 或重新生成证据。
+传统 SFT 把 demonstration 当成静态样本；当 rollout 由 procedural scaffold graph 生成时，数据分布同时受 base model、tool contract、scaffold 与 compiler revision 控制。平台应把这组配对关系写入 artifact identity，再通过 discovery、distillation 与受控 recompilation 演进，而不是只登记最终权重。例如上一轮只留下能查到规则的订单，下一轮即使模型和优化器不变，蒸馏也会少见一类需要追问的状态。每次重新编译都可能放大旧错误，故要保留无 scaffold 基线、版本沿革与可回退的模型和程序组合。遇到新工具或分布漂移时，回退原 scaffold 或重新采集证据。
 <!-- source-family: arxiv:2608.05156v1; daily: 2026-08-07; semantic-body-binding: scaffold-conditioned-demonstration-provenance -->
 
 上述分支都以更细诊断或更贴近当前 policy 换取额外采样、judge 和回归成本。现有 synthetic language、有限 survey/code、多模态任务和小模型结果不提供跨领域配方；失败时回退更代表性数据、verified targets、expert SFT、adapter 隔离或 RLVR。
@@ -1631,9 +1677,11 @@ deduplication、access control、attack-specific evaluation，必要时使用带
 ### Distillation 还要防止 Output Head 的共同偏差
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23645:start -->
-蒸馏通常把 teacher 输出当作内容监督；即使输入内容无关，只要 teacher 与 student 的 output-head 几何兼容，某些偏差仍可能沿软目标传递。监督身份因此要记录 teacher/student head、tokenizer 与目标构造，不能用总体 benchmark 强度掩盖 common-mode risk。
+训练输入与原任务无关，为什么还可能传递原任务的信号？在[双输出头对照](https://arxiv.org/html/2605.23645v1)中，教师先用分类头学习 MNIST。随后只喂随机噪声，把另一个辅助头的输出交给学生拟合。学生更新隐藏层和辅助头，分类头不参与这轮训练。两个头却读取同一份隐藏表示：为逼近教师的辅助读数而改变表示，未更新的分类头也可能读出不同结果。
 
-该诊断揭示了“无关数据也安全”的边界，却不证明所有蒸馏都会传递隐藏特征。exact-v1 的结论受作者模型、控制实验和必要条件限制；风险不可接受、head 关系不明或独立回归失败时，应回退 verified ground-truth data、独立 head baseline 或停止 distillation。arXiv:2605.23645v1
+在这项受控实验中，重新初始化学生的隐藏层后，辅助输出维度足够时仍能观察到高于随机的分类表现；重置辅助头会削弱传递，重置分类头后分类则落到随机水平。前者影响学生能否从监督中恢复信号，后者影响信号能否按原类别读出。这个区别也限制了结论：某个读出看不见，不等于信息一定不存在；双头小网络的结果也不能证明任意语言模型都会传递指定偏好。
+
+审计蒸馏还应记录师生输出头、分词器和目标构造。输入内容看似无关、总体任务分数很高，都不能排除共享偏差。读出关系不明或独立回归失败时，保留独立输出头的对照、改用核验过的真实标签，风险不可接受时停止蒸馏。证据限 arXiv:2605.23645v1 的模型与控制条件。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23645:end -->
 
 即使训练样本没有明说某种偏好，teacher 生成这些样本的分布仍可能携带 student 原本不打算学习的行为信号。只检查最终 checkpoint 或过滤可读文本，既可能错过中途短暂出现的偏好，也无法判断任务收益与无关性状迁移何时开始分叉。若 base model 是可接受的行为锚点，一个受限分支在微调早期对 student 增加相对 base 的 token-level KL 约束，再逐步放松，使后续仍能吸收目标任务；它改变的是约束施加的**时间**，不是把训练数据宣称为无害。固定 KL、晚期加权 KL 与提前停止仍应作为同数据、同预算对照，分别量 intended task、无关 trait 与其他能力回归。
@@ -1660,7 +1708,7 @@ Full SFT 更新全部参数：
 theta <- theta + Delta theta
 ```
 
-它提供最大的更新自由度，也需要保存全部 gradients、optimizer states 和新模型权重。
+在相同基座上，全量更新允许各坐标独立调整。代价是反传时要为全部参数计算梯度，使用 Adam 时还要为它们维护矩估计，交付时通常要保存一份新权重。分片能改变这些状态在各卡上的驻留量，并不减少可训练坐标数。
 
 第 30 章 LoRA 将更新限制为低秩 adapters：
 
@@ -1669,14 +1717,14 @@ theta_base frozen
 Delta theta represented by small trainable factors
 ```
 
-两者可以使用相同 SFT data 与 token loss。LoRA 是参数化和训练状态选择，不是另一种 supervision objective。
+两者都可以让这十个订单位置参与前向，按同一份掩码只平均七项回答损失。若改成五项，就连监督目标也换了，不能再把追问能力的差异归给低秩限制。LoRA 改变的是参数化和训练状态；要分辨能否省下激活内存，还得看计算图。
+
+若主要是长示范的激活占用显存，可以考虑沿序列分块。把长单切在 `B3` 和 `B4` 之间，逐块算完就丢弃历史会有两处风险。各块独立移位会漏掉由上一块末尾预测的 `B4`；即使补上这项损失、缓存历史 K/V 供后一块读取，若把缓存从计算图中断开，又会截断预测 `B5` 时回到 `B3` 的那条 `a × g` 路径。要和整段训练对齐，先用同一批短样本逐项对标签和总分母，再比逐层梯度，不能只比前向输出。跨块依赖、重算、梯度累积或端到端时间不合要求时，仍可整段反传、用激活检查点，或选择较短但语义完整的示范。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-21177:start -->
-长 demonstration 的显存压力还可以通过 chunk-wise forward/backward 分解，而不是直接截断序列。ChunkFT 类分支
-只在每个 chunk 保留必要边界状态并分段反传，试图降低 activation memory；这会把 chunk boundary、recompute、
-gradient accumulation 与数值等价性纳入训练 contract。作者报告的内存、时间和优化质量只属于披露模型与实现，
-不证明任意 attention/state 都可无损分块。跨块依赖、梯度对齐或墙钟收益不成立时，应回退普通 full-sequence
-backprop、checkpointing 或较短但语义完整的样本。
+另一种“分块”根本不切订单。若压力来自各层大小悬殊、梯度与优化器状态难以同时驻留，可以按训练所需字节把**参数张量**分片编组，一次只激活一组。完整模型照常前向，反传只为当值切片形成参数梯度；轮换时把更新后的主权重和矩估计送回主机，下一次轮到它时续用，并按这组自己的更新次数做偏差修正。这样各组都有机会更新，却不等于每步全量更新：下一组可能看到不同的样本和已变的其他权重。
+
+[ChunkFT 的算法 1 与 §4.1](https://arxiv.org/html/2605.21177v1)把梯度累积、异步搬运和状态驻留都绑到这次轮换上。它节省的是设备上的并发占用，主机状态与传输仍要付费；轮换次序、局部步数和未完成的传输也关系到能否续训。在作者用激活检查点训练 Llama 2-7B 的 BoolQ 计时对照中，它比两种按层分组的基线快，但 LoRA 仍更快。换链路或任务需重测峰值、达到同等新旧任务质量所用的时间；传输延迟无法被计算掩盖或适配不足时，保留全量更新或经验证的 adapter。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-21177:end -->
 
 若反向传播的 activation/optimizer 状态仍超预算，另一条实验分支只用前向 loss 查询估计 adapter 更新方向。固定每步查询数容易实现，但困难迭代方向噪声大、容易迭代又浪费预算；自适应查询若另用一批 probe 判断可靠性，也会吞掉节省的前向次数。复用先前扰动的 seed 与 loss response，可让历史样本同时参与当前方向估计和“是否继续查询”的决策，避免纯验证查询；但参数移动使旧 response 变陈旧，方向一致性门槛必须显式处理这种偏差。这里只改变 SFT 的更新/查询预算，不改变监督目标；受限 OPT/LoRA 实验只证明披露任务的 forward-evaluation 节省，不证明 wall-clock、收敛到反向传播解或通用预训练替代。可反传且资源足够时，原来的 BP 仍更可靠。<!-- semantic-body-binding:SF-2026-ARXIV-2609-22115 -->
@@ -1689,15 +1737,15 @@ backprop、checkpointing 或较短但语义完整的样本。
 
 若省下反向传播后，瓶颈又变成自适应优化器的两份全量moment向量，可以保存有限历史的loss投影与PRNG状态，按参数block重生随机梯度，恢复截断的一、二阶moments后更新；它与复用历史response减少查询是不同分支，也不改变监督目标。这里不保存全模型moments，却仍需要历史元数据与block级临时缓存，horizon和两项衰减率又引入重算与截断误差。[必要机制与成本反侧](https://arxiv.org/html/2605.00650v1)中，受测OPT-1.3B的额外显存约7%，每步反而更慢；质量实验与runtime测量还使用不同horizon，少forward不能直接换算同幅端到端加速。小horizon可数值不稳，恢复的moments也不是精确Adam；应联合验收质量、完整训练时间、峰值内存和截断敏感性。内存充足或重生代价过大时，原MeZO、显式moments或可反传的更新仍合理。<!-- source-family:SF-2026-ARXIV-2605-00650 -->
 
-受限微调中分别选择 data subset 与 parameter mask 会重复计算并产生两个漂移的 selector。共享 validation objective 下，可从同一 gradient interaction matrix 的行/列聚合联合导出 data utility 与 parameter importance；selection artifact 必须绑定 validation set、gradient approximation、budget 与 base revision。局部/二阶近似失效或 shared matrix 成本过高时回退单轴选择、顺序选择或全量 SFT。
+若预算只够取部分样本、更新部分坐标，分两次打分可能重复算梯度，第二次还会受第一次选择的影响。[一种联合评分方法](https://arxiv.org/html/2605.06166v1)先固定同一份权重和验证目标（新任务损失加上加权的旧能力损失）。设第 `i` 条示范在坐标 `j` 上的梯度为 `gᵢⱼ`，验证梯度为 `vⱼ`。只用这一格沿负梯度走一步，验证损失的一阶下降量就是 `η vⱼ gᵢⱼ`。同号时这一步局部有利，异号则冲突。对行求和看这条示范跨坐标的总贡献，对列求和看这个坐标跨样本的总贡献；二阶近似还要计入曲率。
 
-证据覆盖 3B–9B 模型与作者 matched-budget 比较，只支持局部 response-surrogate 近似和所测 stability–plasticity trade-off；不证明全局 bilevel optimum。 TRAIN-DATA 管理数据准入；TRAIN-SFT 是联合 selection artifact 的 canonical owner。
+这解释了为何可以共用一次打分，也指出它的边界：每行的高分可能来自最终被冻结的列，边际排名不保证选出来的子矩阵最优。作者在 3B–9B 模型上给出的同预算比较只支持局部响应近似和所测的适配与保持取舍，不证明全局双层最优。第 27 章管理数据准入，本章管理联合选择结果；后者应绑定基座版本、验证集、梯度与曲率近似及预算。近似失效或评分成本过高时，保留单轴选择、顺序选择或全量 SFT。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-06166 -->
 
 ### Trainable Layer 选择要区分 Necessity 与 Plasticity
 
-一层对当前能力“必要”，不代表它最适合继续更新；在 Transformer 与 Mamba-style SSM 上，necessity 与 plasticity 的关系甚至可能反向。layer selection 必须在目标架构内以 causal ablation、adaptation gain 和遗忘回归共同决定，不能跨架构复制排序。<!-- source-family:SF-2026-ARXIV-2609-16537 -->
+把某层旁路掉，所测任务损失大幅升高，说明已有功能依赖它。把这条路径接回、冻结原权重，功能仍可留用。要决定在哪一层花更新预算，还得另看一次适配：用各层 LoRA 权重增量的 Frobenius 范数衡量可塑性，再把它与旁路损害分别排序。[原文图 2](https://arxiv.org/html/2609.16537v1)中，受测 14B 及以下的残差 Transformer 多为负秩相关，Qwen3-32B 与 Llama-3.1-70B 却已接近零；受测 Mamba 类 SSM 则倾向正相关。这里的规模分段描述这组实验，不能拿 14B 当成换策略的阈值。更新大也未必有用；应在目标架构上按相同参数预算分别开放候选层，再比较新任务收益与旧任务回退，不能拿删层排序直接分配训练预算。<!-- source-family:SF-2026-ARXIV-2609-16537 -->
 
 语言适配还要区分读入与生成的任务方向，而不只给各层一个统一重要性排名。可固定可训练block预算，比较从输入端、输出端及两端展开的更新，并分别记录embedding与LM head是否开放；它们不包含在block计数中，因而相同k不保证相同总参数或计算。[受限低资源语言对照](https://arxiv.org/html/2604.00923v1)中，两端少量层是一条可行的静态分支，不是已确认的人脑式功能分区；不同翻译方向与顺序训练仍有退步，冻结中层也不认证推理或旧语言全部保持。免做Fisher选择器不免完整前向、反传和训练sweep成本；语言、任务或预算失配时，保留全量更新、经验证的LoRA placement及逐任务回归，不把“外层占四分之一”当作全成本节省比例。<!-- source-family:SF-2026-ARXIV-2604-00923 -->
 
@@ -1705,10 +1753,10 @@ backprop、checkpointing 或较短但语义完整的样本。
 
 ### Trainable Subspace 也是 Continual SFT 的评估变量
 
-把 fine-tuning regime 固定后比较 continual-learning 方法，在参数预算、更新深度和任务顺序稳定时最容易复算；但 full fine-tuning、只更新上层、adapter 或其他 PEFT 并不是同一优化问题。它们把梯度投影到不同 trainable subspace，因而同时改变新任务拟合、旧能力保持和可恢复的 update state。
+比较持续学习方法，先固定参数预算、更新深度和任务顺序。只更新上层就是固定一组可动坐标，在普通梯度下降中可把其余坐标的梯度投掉。训练两个低秩因子时，一个因子能让有效权重往哪里动，还取决于另一个因子的当前值。这不是把全量梯度投到某个固定平面。换一种参数化，能拟合的新任务、旧能力保持程度以及恢复训练时需要装回的状态都可能变化。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2604-21927:start -->
-所以 continual SFT 的 EvalSpec 必须把 trainable parameter set、更新深度、optimizer state 与 task order 写进 adaptation identity；方法排名若只在一个 regime 下成立，不能外推成算法本身的稳定优劣。更小的 subspace 可降低状态与遗忘面，却可能缺少目标任务所需自由度；更大的 subspace 提高可塑性，也扩大回退和旧能力损伤风险。论文只在其 task-incremental 模型与 benchmark 中展示 regime-dependent 结果，不能证明某种深度普遍最优。目标变化需要广泛表征重写时 full tuning 仍合理，数据窄、回滚与多租户 adapter 更重要时 PEFT 仍合理。
+所以 continual SFT 的 EvalSpec 必须把 trainable parameter set、更新深度、optimizer state 与 task order 写进 adaptation identity；方法排名若只在一个 regime 下成立，不能外推成算法本身的稳定优劣。更小的 subspace 可降低状态与遗忘面，却可能缺少目标任务所需自由度；更大的 subspace 提高可塑性，也扩大回退和旧能力损伤风险。[受限任务增量对照](https://arxiv.org/html/2604.21927v1)比较的是在 ResNet-18 上开放不同深度时的算法排序，不是 LoRA 与全量 SFT 的实测排名，也不证明某种深度普遍最优。目标变化需要广泛表征重写时 full tuning 仍合理，数据窄、回滚与多租户 adapter 更重要时 PEFT 仍合理。
 <!-- semantic-body-binding:SF-2026-ARXIV-2604-21927:end -->
 
 
@@ -1728,9 +1776,9 @@ backprop、checkpointing 或较短但语义完整的样本。
 
 #### Rotation-preserving 约束把遗忘风险落到敏感方向
 
-普通 SFT 允许梯度自由重排参数空间，在目标数据充足、旧能力可重训时最直接；continual SFT 的约束变成既要适配新任务，又要保护少量对 pretrained function 敏感的方向。rotation-preserving 分支把这些方向作为受保护 state，由优化器限制更新造成的旋转，而不是把所有参数一律冻结。它改变的是可训练子空间的几何约束，不是给旧能力提供绝对不变保证。
+普通 SFT 在目标数据充足、旧能力可重训时最直接。若想兼顾旧能力，又没有覆盖旧任务的数据，可以先把预训练权重 `W₀` 的前 `k` 对左右奇异向量收进两张表 `U、V`，把这些主方向作为敏感方向的候选。对选中的矩阵，在任务损失上加 `λ ‖Uᵀ(W−W₀)V‖²_F`：从 `V` 中某个方向输入，观察更新在 `U` 各方向造成的输出变化，再把变化的平方相加。这是一项软惩罚，并未命令优化器冻结这些坐标。
 
-保护敏感方向可减少部分遗忘，却需要估计和保存方向、增加优化约束，并可能阻碍新任务真正需要的表征重写；方向估计失真还会保护错误子空间。旧任务不重要或分布改变很大时，普通 full SFT 仍合理；预算紧、需要独立回滚时 adapter 仍更清楚。`arXiv:2605.10973v1` 的 §3–§5 与 Appendices C–E 只证明作者模型和任务中的 adaptation–forgetting 结果，不能外推为通用最优 SFT 几何。
+名称里的“保持旋转”也不能按字面理解。取 `W₀ = diag(2,1)`，只选第一对方向。把左上角从 2 改成 3，方向没转，却要付 `λ`；只把左下角从 0 改成 1，输入 `(1,0)` 的输出从 `(2,0)` 转到 `(2,1)`，惩罚反而为零。后文的双侧投影会排除后一种跨区更新。这里要分解权重、保存基并计算投影，方向估错会漏掉旧能力，惩罚过强又可能挡住新任务需要的改写。预算紧、需要独立回滚时 adapter 仍更清楚。[`arXiv:2605.10973v1`](https://arxiv.org/html/2605.10973v1) 的 §3–§5 与 Appendices C–E 只支持作者模型和任务中的适配与遗忘取舍，不能据此认定主奇异方向就是旧任务最敏感的方向。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-10973 -->
 
@@ -1770,9 +1818,9 @@ backprop、checkpointing 或较短但语义完整的样本。
 ### Embedding Noise 的分布本身属于训练 Recipe
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23171:start -->
-固定形状的 embedding noise 在局部平滑假设成立时是便宜的 regularizer；不同维度曲率与 tokenizer/model revision 改变后，noise symmetry、strength 和作用位置必须进入 recipe identity。噪声只提供局部扰动，held-out quality 与曲率诊断才决定是否保留。
+给输入嵌入加小扰动，可以让同一条示范在邻域内也接受监督。但把均匀噪声改成等概率的 `+1` 和 `−1` 时，即使强度旋钮不动，也要先算尺度。长度 `L`、维度 `d` 的序列有 `Ld` 个坐标，逐坐标都乘 `α/√(Ld)`。区间 `[−1,1]` 上均匀噪声的二阶矩为 `1/3`，随机符号却是 `1`。因此后者还要除以 `√3`，两者的期望平方范数才同为 `α²/3`。
 
-更匹配几何的噪声可能改善稳健性，却会放大尺度敏感、稀有 token 破坏和版本迁移失败。作者结果不证明某个分布对所有模型最优；曲率假设、质量或稳定性 Gate 失败时，应回退无噪 SFT 或已校准的 NEFTune 类基线。arXiv:2605.23171v1
+[arXiv:2605.23171v1](https://arxiv.org/html/2605.23171v1) 的算法 1–2 还改变了一件事：对同一份嵌入 `X`，用同一次采样得到的扰动 `δ` 组成 `X+δ` 和 `X−δ` 两份输入。若局部平滑、其余随机性固定，两份损失等权平均时，一阶变化逐对抵消，二阶项仍取决于扰动方向上的曲率。单次均匀噪声也关于零对称，却只在期望中抵消一阶项。要归因给配对而非噪声形状或多看了一倍输入，就要另设等强度、等计算量的独立两次采样对照。作者的受限语言任务结果不证明哪种分布普遍最优；记录分词器、模型版本、噪声位置和强度，检查稀有 token、留出质量与稳定性。扰动过大或局部近似失效时，保留无噪 SFT 或已校准的 NEFTune 类基线。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23171:end -->
 
 扰动也可以由当前任务的损失提出，而不只从固定输入噪声分布采样：在当前适配模型旁增加临时低秩分量或逐层 steering 向量，冻结内步的基座，对这些辅助分量沿本批 SFT loss 的归一梯度上升一步；再以当前未扰动 hidden 的 stop-gradient 副本为参照，约束扰动分支的跨层、生成位置表示，并与原 SFT loss 一起更新所选适配参数。[这一受限正则分支](https://arxiv.org/html/2511.13052v1#S3)改变了扰动的 producer 和参照身份：loss 上升只定义本批训练目标下的 undesirable 方向，不证明找到真实最坏或有害行为；参照随当前模型变化，也不是永久保留初始 teacher 的知识。内步冻结不等外层 LoRA 适配不更新，局部 hidden 接近更不认证语义、全部旧能力或安全不变。原有限对照中，扰动过强或正则权重失配会损伤适配与保持，部分旧任务仍低于原模型；基于关键词的少步安全测试也不能替内容危害和发布验收。辅助初始化、零梯度与高阶路径未闭时不补完整运行配方，应分别保存扰动参数化、当前参照、内外更新和任务/retain 切片；全部辅助梯度、两路前后向与 hidden 驻留、选参和回归均付费，较轻的 steering 版本仍比普通 SFT 单步更慢。支持、目标质量或总预算不合时，保留无噪或已校准输入噪声、可信 replay、较小更新及独立 adapter，不让内部一致性替新旧行为签字。
@@ -1790,7 +1838,7 @@ backprop、checkpointing 或较短但语义完整的样本。
 - 事实知识被局部错误 demonstration 覆盖。
 - 拒答边界过宽或过窄。
 
-缓解方法可能包括混入部分 pretraining/domain data、降低 update magnitude、增加数据多样性、使用 adapters 或早停。但每种方法都重新定义训练分布，必须通过 multi-slice Evaluation 验证。
+混入部分预训练或领域数据、增加示范多样性，改变的是模型会看到什么；降低更新幅度或早停，约束的是它走多远；使用 adapter 则改变能往哪些方向走。三者都要分别验收各类任务，不能把一次联合调整后的改善统称为数据更好。
 
 ### 保留压力来自哪些输入、历史与任务
 
@@ -1903,28 +1951,29 @@ Reference KL 也可以只约束由模型差值提名的输出 token 域，而不
 轨迹验收增加 checkpoint、重放与监测成本，也可能把普通采样波动误判为 rebound。现有结果只覆盖三个 base LLM、窄数据和论文规定的分阶段训练，不能给出无训练时的时间恢复规律或通用恢复速率；因此它只能收紧后续微调与发布证据，不能取代全量安全回归。re-exposure 条件不匹配、趋势不稳或生产分布不同，应继续使用 retain slices、持续监测与可回滚 checkpoint，而不是依据一次终点测量宣称 alignment 已永久写入或会自动回来。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-18309:start -->
-Fine-tuning 的 alignment receipt 应覆盖 alignment、reverse fine-tuning 与 re-exposure/re-alignment 的匹配阶段，避免把后续训练下的快速恢复误写成停训后的自发反弹，也避免把一次抑制当成稳定删除。
+要检验“重新学得快”，从反向微调后的检查点出发，给一份副本再训练，另一份不更新，只重复评估。后者估计测量波动；还要把前者的恢复曲线和最初从相近行为水平学到同一阈值所需的更新量相比，控制示范多样性、训练预算和评价器。只比三个阶段的终点，连快慢都分不出来。[受限分阶段实验](https://arxiv.org/html/2605.18309v1)讨论的是对后续更新的反应。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-18309:end -->
 
 ### Forgetting Budget 可以绑定当前 Loss，而不是固定 Learning Rate
 
-固定小 learning rate 在数据与 checkpoint 接近时简单可靠；目标域 loss 变化大时，同一步长会造成不同权重位移。以 `step size × sqrt(loss)` 近似更新风险，可让 optimizer owner 随样本难度调整学习率并设置 forgetting budget。收益是减少不必要回退，代价是 bound 假设与 per-sample 噪声；估计不稳时回退统一保守 LR 和 held-out replay。<!-- source-family:SF-2026-ARXIV-2605-20005 --> exact-v1 §3–5 支持其 bound 与实验，§6 不证明该尺度对所有 optimizer/architecture 成立。
+数据与检查点接近时，固定的小学习率简单可靠。若新任务有时很难，先问要限制什么：这里是**旧任务交叉熵在一步后至多增加多少**，不是预测这一步实际忘掉几道题。对有界输入和参数轨迹、激活函数在相关范围内一阶和二阶导数均有界的 softmax 网络，当前批次平均交叉熵 `L` 给梯度范数一个正比于 `√L` 的上界；将 SGD 的位移代入旧任务损失的局部展开，一阶和二阶项合起来给出上界 `C₁u + C₂u²`，其中 `u = η√L`，`η` 为学习率。
 
-checkpoint 已产生回退时，全量重训最清楚但昂贵；比较 base 与 adapted checkpoint 的 delta spectrum，可定位异常子空间并做受限 repair。它换来较低修复成本，却可能误删真正的领域适应；必须以原域/目标域双 holdout 和可回滚 delta 验收，无法分离时回退重训。<!-- source-family:SF-2026-ARXIV-2605-20296 --> exact-v1 §3–4 只证明作者的 checkpoint-delta repair，§5 不支持把频谱异常当作通用因果解释。
+若 `L` 变成四倍，令步长减半就能让这个界不变；预算逐步累加，不能由此推出整段训练后旧能力不变。[原文 v1 §3–5](https://arxiv.org/html/2605.20005v1) 实作改用批损失的移动平均，分母加小量并封顶学习率，避免低损失时步长失控。这也使调节滞后，不是逐样本保证。§6 不支持将该尺度直接外推到任意架构、Adam 等其他优化器；代理噪声大或新旧任务不达标时，回退保守固定步长、可信重放与独立留出评估。<!-- source-family:SF-2026-ARXIV-2605-20005 -->
+
+若手里只有已退步的模型和基座，重训最清楚却昂贵。另一条路是假设任务信号集中在少数突出的奇异分量，其余增量近似噪声。逐矩阵对 `Δ = W适配 − W基座` 做奇异值分解，按 Donoho–Gavish 硬阈值保留大的分量，再把筛后的 `Δ` 加回基座。这里分解的是**两份权重之差**，不是前文用来提议保护方向的基座本身。[原文 v1 §3–4](https://arxiv.org/html/2605.20296v1) 展示这种无重训修复；§5 不支持把谱形状当成普遍因果解释。有用的微小修正也会被删去，大幅有害更新反而可能留下。计入分解成本，保存可回滚的原增量，用原域与目标域双留出集验收，分不开时保留原检查点并重训。<!-- source-family:SF-2026-ARXIV-2605-20296 -->
 
 旧任务数据不完整时，还可把前阶段checkpoint作为每步更新的anchor，而不是事后修复谱或再训练一个replay controller。[一条受限持续指令适配分支](https://arxiv.org/html/2511.15164v1#S4)取当前参数减旧checkpoint的位移，逐parameter tensor把它的范数cap在当前gradient范数以内，再用Bernoulli(alpha)决定本步是否将它加到原gradient；旧样本replay仍参与原来的反传，零gradient的tensor按原伪码跳过。它改变训练更新而不新增部署模块，旧checkpoint、可训参数坐标、分块与replay人口因而都属于训练状态；alpha控制启用频率，并不是模型已自行学会判断何时遗忘。
+
+为什么把“当前减旧值”**加到梯度**反而会拉向旧值？以普通 SGD 为例，旧参数为 1，当前为 4，任务梯度为 −2。位移 3 被截到 2；此次启用时合成梯度是 0，不启用则参数还会增加两倍步长。若任务梯度改为 +2，启用时合成梯度就变成 +4，加速向旧值移动。这两种情况都只是在原更新上多减去一段位移，不是比较新旧任务后决定哪份答案更好。
 
 指向旧checkpoint不等于真实旧梯度：不同曲率会旋转/缩放该方向，非凸区域甚至可反向，cap也不修正这种偏差。未作逆概率重权的随机启用只缩放平均anchor力度，不能称原joint gradient的无偏估计；LoRA因子坐标与功能等价也不可混同。有限多模态任务的总体FAA改善仍伴单项退步，跨分布时更依赖replay，去随机启用的对照还同时改变平均力度，不独立证明噪声是唯一收益来源。旧checkpoint、按task增长的buffer、norm/add、全部重放训练与alpha选择和新旧任务回归都付费，无扩模不等无额外状态；坐标、代理方向或质量失配时，保可信replay、较弱anchor/较小更新、独立adapter与原checkpoint，不由参数距离批准精确记忆保持或通用稳定性。
 <!-- source-family:SF-2025-ARXIV-2511-15164 -->
 
 ### Replay Ratio 从固定超参数演进为可迁移 Controller
 
-固定 replay ratio 在域顺序已知、旧数据可保留且 target model 已完成小规模标定时最容易复算；continual SFT 的域难度和
-遗忘压力随 step 改变后，一个静态比例会在某些阶段浪费旧数据，在另一些阶段又保护不足。条件分支是先在较小 proxy
-model 上把当前 loss、旧域回归和历史 replay 状态编码为 controller observation，学习下一步 replay mixture，再把冻结的
-controller 迁移给更大 target。此时可执行 training state 不再只有 `dataset + ratio`，还包括 controller revision、proxy
-checkpoint、observation/action schema、reward 与 proxy-target compatibility receipt；target trainer 拥有执行 mixture 的
-权力，但不能在线悄然改写冻结 policy。
+旧数据可保留、任务顺序已知且已标定时，固定重放比例最容易复算。可是同样重放三成，若两个旧任务中只有一个正在退步，平均分配可能在一个任务上浪费，在另一个任务上保护不足。可以在较小的代理模型上跑完整的持续训练轨迹，逐次奖励当前任务验证损失的下降，惩罚旧任务验证损失的上升，有可用信号时再计入安全表现。控制器读取已见任务归一化的验证损失及变化、当前任务编号和进度，输出当前与历史任务的采样权重；未来任务不进观察、动作或奖励。
+
+迁移给大模型的是**冻结的决策函数**，不是代理跑出来的比例表。目标模型每次要用自己的验证信号重算权重。于是固定策略也可以在不同阶段分配不同的比例；但不能悄悄在目标模型上继续训练策略。除了数据与实际重放历史，恢复还要保存控制器版本、代理检查点、观测和动作定义、奖励及两种规模的兼容性检查。
 
 这一分离用廉价 proxy exploration 换取 target 上较少的 controller-search 成本，却新增 proxy assumption：小模型上的
 forgetting dynamics、domain order 或 reward landscape 可能不能代表大模型。Controller 还可能对 proxy 噪声过拟合，固定
@@ -1938,7 +1987,9 @@ controller、transfer 与实验设置；§9 不证明任意模型尺度、域序
 
 ### 早期 Data Exposure 可以塑造后续 Fine-tuning 的抗遗忘边界
 
-仅在最后一次 SFT 注入关键能力，会让后续微调轻易覆盖它。受限实验提示，在更早阶段接触相关数据可以改变参数到解的路径，使同一能力在之后的 fine-tuning 中更难被抹除；这不是多训练一次的同义词，而是 data order 成为 recipe identity。<!-- semantic-body-binding:SF-2026-ARXIV-2605-12705 -->
+还有一个更早的选择。设模型先通用预训练，再专门学习任务 X，最后交给下游训练 Y。同一笔 X 数据预算，是全留到第二阶段，还是挪一部分到预训练？只测第二阶段结束时的 X，可能看不出区别。应让两份模型继续学 Y，在 **Y 达到相同水平时**再比较还剩多少 X，避免把学不动 Y 当成保住了 X。
+
+[受限三阶段对照](https://arxiv.org/html/2605.12705v1)中，提早混入一部分 X 可以改善这种取舍；在所测等计算预算分配中，最优点并不在把数据全放早或全放晚的两端。提前接触与后期集中学习可以互补，也能与重放、dropout 并用。只在第二阶段多训一轮改变了总暴露量，不能代替对训练时机的检验。<!-- semantic-body-binding:SF-2026-ARXIV-2605-12705 -->
 
 早期暴露也可能造成过拟合、污染或把不希望持久的行为固化。结论只支持所测模型与能力；后续任务冲突或泛化回归时，应回退 rehearsal、adapter isolation、regularization 或显式多任务训练。
 
@@ -1951,7 +2002,7 @@ controller、transfer 与实验设置；§9 不证明任意模型尺度、域序
 - 造成无关行为变化。
 - 难以追踪、更新或删除。
 
-需要频繁更新、可引用或权限敏感的知识，通常还要考虑 Retrieval、tool 或外部 state。SFT 更稳定的角色是塑造行为和任务接口，而不是替代所有知识系统。
+把 `B3` 从“留 1 件”改成“留 2 件”。如果它是用户这次指定的条件，当前回答就应改判，下一张单却不该继承它。如果它声称修改全仓规则，就得先向有权发布规则的系统核实范围和生效版本。两种输入的字面内容相同，写进共享参数的代价却完全不同。需要频繁更新、可引用或权限敏感的知识，通常要保留检索、工具或外部状态；SFT 可以教模型何时索取、如何使用依据。
 
 ### 从低 Loss 到知识编辑，先拆开读取与写入
 
@@ -2003,18 +2054,19 @@ controller、transfer 与实验设置；§9 不证明任意模型尺度、域序
 
 [受限规则引导自训练](https://arxiv.org/html/2510.26683v1#S3)中的确认阈值以模型自身binary回答校准，闭三角也可能共享错误；低确认只提名规则与回答间的缺口，不认证事实正确或真正新知识。只有规则和前提有效时才可把推论继续交独立核验，不能让同源自评直接取得知识提交权。显式链、自然QA与混合训练的收益不同，旧能力/安全亦可反退；抽图、多问法/阈值搜索、推论筛选、QA合成、全部适配和独立回归都付费。前提、规则或保持检查不合时，保留外部可信事实、人工核验的QA和原checkpoint/RAG，不以更一致的自述批准自动知识增长。<!-- source-family:SF-2025-ARXIV-2510-26683 -->
 
-当参数内专门化确有价值时，也不必让整个 backbone 承担新领域。一个条件分支冻结 base model，让可插拔
-parametric memory 模仿 non-parametric retriever，再由逐 token router 融合 memory 与 base distribution。它把
-领域更新和回滚边界从 backbone 移到独立 artifact，却增加 memory 训练、路由、Serving 状态与跨域遗忘风险；
-router 失配或领域证据频繁变化时应回退外部 retrieval，容量足够且变更稳定时普通 SFT 仍更简单。
+当参数内专门化确有价值，也不必让整个主干承担新领域。[一种可插拔记忆](https://arxiv.org/html/2607.25614v1)先检索与当前前缀相近的上下文，把邻居的后继词汇总成教师分布，训练独立的记忆模型去拟合它。再冻结主干和记忆，训练路由器逐位置分配两者的概率权重。若主干给某个词 `0.2`，记忆给 `0.8`，各取一半便得到 `0.5`；可以通过调整路由改变依赖程度。更新和回滚边界移到了独立制品上，却增加记忆训练、路由、服务状态与跨域回退的风险。路由失配或领域证据频繁变化时，保留外部检索；容量充足且变更稳定时，普通 SFT 仍更简单。
 
 <!-- source-family:SF-2026-ARXIV-2607-25614; daily-trace:papers/2026/07/29/README.md -->
 
-可插拔memory若要与base共同预测，训练它单独复现retriever或teacher的分布，也不保证组合后更好：[受限残差蒸馏分支](https://arxiv.org/html/2611.00450v1#S3.SS2)让冻结backbone先读检索文本产生离线target，再只训练memory，使base logits加memory logits后的分布拟合target，memory本身的softmax不再是应独立消费的知识预测器。这样改变的是“学另一份答案”与“补当前base所缺的改变量”的目标和读出合同，不是把teacher变成事实；共享teacher的匹配控制主要显示保留正确答案与修复错误的取舍，不能把全recipe收益归给残差或承诺不覆盖正确答案。Base、teacher证据、target截断、memory与残差scale应共同版本化，计全部离线检索/teacher/cache/训练和逐token读出及独立旧任务回归；证据变化、接口或质量失配时关闭memory或回原文retrieval，不以较小constructionstore、冻结base或较好平均QA签发完整知识与净加速。
+但若在 softmax **之前**加分数，这套训练目标就未必合适。只看两个词，主干给第一个词 `0.2`，即胜算 `1:4`。若记忆单独给它 `0.8`，胜算 `4:1`，两组 logits 相加时对数胜算也相加，合起来胜算才 `1:1`。若期望组合后达到 `0.8`，单位缩放下记忆需要贡献的是 `16` 倍胜算，而不是独立复述目标的 `4` 倍。
+
+[残差蒸馏分支](https://arxiv.org/html/2611.00450v1#S3.SS2)让冻结的主干先读检索文本，离线产生教师分布；用截断教师分布与硬标签的混合作目标，只训练记忆，使组合后的分布拟合它。因此，记忆自身的 softmax 不再是应独立读取的知识预测器。用同一教师的对照主要显示保留正确答案与修复错误的取舍，不能把整套配方的收益归给残差，也不保证原先答对的内容不被覆盖。基座、教师证据、截断方式、记忆和推理时的残差系数应共同版本化。离线检索、教师前向、缓存与训练、逐词读出和旧任务回归都要计费；构造库较小也不等于净加速。证据变化或质量不合时，关闭记忆或回到检索原文。
 <!-- source-family:SF-2026-ARXIV-2611-00450 -->
 
 <!-- semantic-body-binding:SF-2026-MINIMAX-SPARSE-TOKEN-FORGETTING:start -->
-SFT 数据通常按任务或领域统计 coverage，这在目标行为由完整样本决定时合理，却可能漏掉更低层的输出接口：某些 token 在 pretraining 中出现过，但在 SFT 阶段几乎从未作为 target 被预测，最终 `lm_head` 对这些 token 的相对方向发生漂移。因而参数内知识保留还需要区分“token 出现在 context”与“token 作为 target 得到监督”，并把 pretrain→SFT 的 target frequency、logit/`lm_head` drift 和受影响 slice 纳入诊断。
+再往下查，还有一种看似“忘记知识”的现象可能出在输出层。假设某个词 `j` 多次出现在用户订单里，却从不充当回答目标。若完整词表上的输出矩阵可训练、与输入嵌入不共享参数，在隐藏向量 `h` 上做一次普通交叉熵反传，这个词对应行收到的是 `pⱼ h`；只有它当目标时才有 `(pⱼ−1)h`。反复读到这个词与训练模型说出这个词不是同一件事。不同位置的 `h` 和其他更新还会变化，仅凭式子不能断言该词必然退化。
+
+SFT 数据通常按任务或领域统计 coverage，这在目标行为由完整样本决定时合理，却可能漏掉更低层的输出接口：[一项实际排查](https://www.minimax.io/blog/sparse-token-forgetting)发现，某些 token 在 pretraining 中出现过，但在 SFT 阶段几乎从未作为 target 被预测，最终 `lm_head` 对这些 token 的相对方向发生漂移。因而参数内知识保留还需要区分“token 出现在 context”与“token 作为 target 得到监督”，并把 pretrain→SFT 的 target frequency、logit/`lm_head` drift 和受影响 slice 纳入诊断。
 
 向全词表机械补重复样本可以提高最低 target coverage，却会浪费 token budget、改变会话分布，且未必修复所有语言或分词结构。更稳妥的控制顺序是先定位稀疏 target 与漂移，再选择数据清洗、targeted synthesis、受控 replay 或 CPT，并用原任务和受影响 token 的双重回归判断是否发布；Korean 等反例说明单一补数策略不能当通用修复。无法建立因果边界时，外部 retrieval 或保留旧 checkpoint 比盲目扩充 SFT 更安全。
 <!-- semantic-body-binding:SF-2026-MINIMAX-SPARSE-TOKEN-FORGETTING:end -->
@@ -2055,21 +2107,21 @@ SFT 数据通常按任务或领域统计 coverage，这在目标行为由完整�
 - Tool schema 与 structured-output grammar。
 - Adapter/base checkpoint 版本。
 
-模型训练得到的是 token-level protocol。Serving 层若重新拼接字符串或重复添加 special tokens，会让模型面对训练中未见的 prefix。
+以长单为例，在用户补完 `B3` 后截出训练时实际送入模型、用来预测 `B4` 的完整前缀，和服务端开始最后一轮生成之前的 token ID 逐项对照，包括角色标记。若一端模板已加 BOS，另一层再加一次，文字看起来相同，首个分歧却已在开头。先修复协议，再比同权重、同可见范围下首步 logits；首步一致仍要检查自然停止和工具调用，因为解码器还可能在后面截断输出。
 
 请求能容纳长输出，不等于模型学会了在足够展开内容后才自然停止。先分清[长上下文的输入、输出与有效利用](../part-02-model/22-long-context.md#effective-utilization-为什么不能由长度推出)，再检查 SFT 的完整回答目标及其长度覆盖。[LongWriter 的对照](https://arxiv.org/html/2408.07055v1#S2)在同一 GLM-4-9B base 上改变 SFT 回答长度筛选，观察到可生成的回答变长；筛选也改变了样本规模和组成，所以不是回答长度的严格上界定律。附加长回译样本未复现定向长示教的收益（表 4），说明还要验请求与回答是否匹配。部署应分别测目标长度达成、自然停止与硬截断、跨段质量和实际 decode 成本；若长文示教或在线预算不足，保留较短可验输出或显式分段生成，不把调高 token 上限当作质量保证。<!-- source-family:SF-2024-ARXIV-2408-07055 -->
 
 ### Test-time Self-training 把参数更新带入请求生命周期
 
-普通 SFT 在部署前冻结参数，行为容易复现；query-conditioned test-time self-training 则从当前输入构造监督并临时更新模型，使推理能适配特定 query，却把 parameter delta、optimizer state 与 rollback 变成请求级状态。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13369 -->
+普通 SFT 在部署前结束更新。若某个新问题的解法可以从一小批相似问题迁移，[一种请求内自训练](https://arxiv.org/html/2605.13369v1)让基座先按当前问题生成若干辅助题及解答，临时初始化 LoRA，只在这些题上做几步监督更新，再用适配后的模型答原题。辅助题是否相似、解答是否可信是两个独立前提；原题缺仓库规则时，多造几张带规则的订单也不能补出本单的权威依据。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13369 -->
 
-输入诱导的更新可能污染后续请求、放大恶意样本并增加尾延迟。受限实验不能证明开放流量安全；没有租户隔离、可验证监督和原子 rollback 时，应回退 frozen inference、检索或 session-local adapter，绝不把临时 delta 静默合并进共享 checkpoint。
+临时增量和优化器状态因此属于请求。让两张互不信任的订单交错执行，再取消其中一张，检查另一张能否始终读到自己的模型版本，并在退出后验证原检查点未变；光在成功返回时复位，挡不住并发污染。辅助题生成、训练和回滚都占用关键路径，错误或恶意输入还可能被更新放大。受限实验不证明开放流量安全；没有隔离、可验证监督和原子回滚时，保留冻结推理或检索。具备隔离条件时可用会话专属 adapter，不把临时增量静默合并进共享检查点。
 
 临时更新还可以只作用于最后hidden上的一条共享向量：冻结输出矩阵后，这等价为给词表logits加一份随当前输入CE更新的bias，再在声明的episode或user-turn边界归零。[受限Agent适配](https://arxiv.org/html/2511.04847v1#S3)用它偏向眼前界面/工具的拼写与格式，不意味着已学到这些动作的真实后果。另行预探索、提炼并过滤transition规则属于context证据构建，须保原观察和探索权限，不能把它与tokenbias混成同一个无监督真值源；两路简单叠加也可能退步。全部临时梯度、较长context、探索/规则维护与独立任务回归均计费，少量可训参数不等无尾延迟，按步reset也不证明跨请求实现已隔离。输入被污染、规则陈旧或净质量费用不合时，保冻结推理、已验工具schema/原context与明确rollback，不由当前token更像界面文字批准行动正确、环境因果或生产自适应安全。<!-- source-family:SF-2025-ARXIV-2511-04847 -->
 
 若只适配可学习的输入prompt，部分工作还可以在请求到来前完成：用原prompt和类名表示作语义锚点，同时惩罚类名embedding与prompt受小扰动后的特征变化，先训练一个初始化，再沿原有test-time entropy目标更新。它改变的是起点，不是给无标签测试样本造了正确性监督，也不等于普通response SFT。[受限CLIP对照](https://arxiv.org/html/2604.27715v1#S5)中，仅稳定性目标会使分类坍缩，部分OOD准确率与校准切片仍退；更平坦的局部proxy不能认证每域置信度或任意loss的可靠性。离线预训、类名/初值与encoder版本、后续临时更新和独立accuracy/校准审计都付费，在线不多一步不等全链免费；类别、checkpoint或部署域失配时重验，并保留原prompt、冻结推理与已有TPT，不把预训起点静默当安全或正确率保证。<!-- source-family:SF-2026-ARXIV-2604-27715 -->
 
-持续无标签流也可以把“何时更新参数”和“本次推理用什么统计”分开，而不每batch都反传。[SNAP的受限分支](https://arxiv.org/html/2511.15276v1#S4)按高confidence与预测class平衡保留target样本，再用早层mean/std到移动domain centroid的距离管理memory；每隔若干batch只在该memory上运行原TTA更新。另一条推理接口以适配memory的normalization读数作参照，仅将当前batch与它差异较大的部分软收缩补回。这里保留的是target-stream状态，不是上面的source蒸馏bank；参数少更新也不意味着每次读取的是固定模型状态，选样memory、centroid、统计anchor和更新时钟都须共同版本化。
+持续无标签流也可以把“何时更新参数”和“本次推理用什么统计”分开，而不每batch都反传。[SNAP的受限分支](https://arxiv.org/html/2511.15276v1#S4)按高confidence与预测class平衡保留target样本，再用早层mean/std到移动domain centroid的距离管理memory；每隔若干batch只在该memory上运行原TTA更新。另一条推理接口以适配memory的normalization读数作参照，仅将当前batch与它差异较大的部分软收缩补回。这里保留的是target-stream状态，不同于下文部署前由源数据蒸馏出的参照库；参数少更新也不意味着每次读取的是固定模型状态，选样memory、centroid、统计anchor和更新时钟都须共同版本化。
 
 Confidence不是正确标签，预测class平衡也不保真实长尾；只比较channel均值/方差不能识别任意domain变化。论文统计假设、原印式与当前artifact的shrink/scale并未形成同一完整recipe，后者还以引用保存running buffer；若后续inplace更新共享对象，便不是已冻结的最后适配snapshot，不能由memory名称签发状态隔离。有限corruption任务有准确率反退，省的是平均batch更新费，反传仍整块发生而不保证尾延迟；相同稀疏率下memory/统计分支也增加费用。全部stream预测、原样本/特征驻留、选样/距离与统计维护、稀疏前后向和独立序列回归都付费；标签、anchor/时钟或质量预算不合时，保冻结推理、已验普通TTA/较密更新及明确reset与rollback，不由少更新或少上传批准实时、隐私或任意长流可靠性。
 <!-- source-family:SF-2025-ARXIV-2511-15276 -->
@@ -2096,9 +2148,9 @@ Training loss 只衡量对 demonstrations 的拟合。若 validation set 与训�
 
 ### Final Answer 稳定时，Reasoning Trace 仍可能先退化
 
-只验收最终答案在产品只关心结果、且 reasoning 不被消费时是合理的；一旦 trace 被 verifier、tool router 或训练下游使用，结构可能在 answer accuracy 尚未下降前先 collapse。Evaluation owner 应分别版本化 trace validity、final outcome 与 latent capability，并把模板、长度和 evaluator revision 绑定到同一 checkpoint。
+若消费者只要放行判断，答对与否就是主要指标。若核验程序还要抽取“余 1 件，满足规则”的说明，那么只写“可以放行”会通过第一项，却不给核验程序可用的输入。用同一批请求分别统计最终答案是否正确，以及说明是否完整、非空、能与答案分离；把缺失、空段和被截断分开。只在能解析的样本里算准确率，会把最需要发现的失效筛掉。模板、长度上限、解析器与评分版本要随检查点保存。
 
-多轴验收能更早发现 scaffold collapse，却增加 evaluator 偏差和对“好推理格式”的过拟合；trace 非必需或 evaluator 不可靠时，最终结果仍是主 gate，并保留隐藏能力 probe 作为受限 sensor。`arXiv:2605.21127v1` 的 §3、Appendix A、ThinkPack §4 只支持作者任务中的结构退化；§6–§8 不证明可见 trace 忠实反映模型内部推理或普遍先于能力下降。
+单独考核结构可以更早发现接口损坏，也可能让模型迎合评分器，只交出格式正确的空话。还要在留出问题上另验内容，不能把可解析率或内部探针读数当作推理能力。若过程不是交付物或评分器不可靠，仍以最终结果为主。[`arXiv:2605.21127v1`](https://arxiv.org/html/2605.21127v1) 的 §3、Appendix A、ThinkPack §4 只支持作者任务中的结构退化；§6–§8 不证明可见 trace 忠实反映模型内部推理或普遍先于能力下降。
 
 <!-- source-family:SF-2026-ARXIV-2605-21127 -->
 
@@ -2109,7 +2161,9 @@ Training loss 只衡量对 demonstrations 的拟合。若 validation set 与训�
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-05438:start -->
 ### 标签正确率不能替代结构约束
 
-普通 cross-entropy 在标签已经表达完整目标时最直接；若任务要求 transitivity、d-separation 等结构一致性，模型可以提高逐样本 accuracy，却通过 shortcut 产生彼此矛盾的全局关系。一个受限分支把可验证的 graph rule 编译为独立 semantic loss，并动态调整其权重，使“标签拟合”和“结构违反”成为两个可观察 objective。规则 owner 提交 constraint，优化器负责权衡，held-out behavior test 才判断推理结构是否真的保留。
+假设正例占九成，模型只答“是”就有九成准确率。让它看 `甲 → 乙 → 丙`，再只调换第二条边的方向：在这两张图里都问甲能否沿有向边到达丙，正确答案应从“是”变成“否”。标签齐全、正反例平衡时，普通交叉熵就是直接的基线。
+
+[一项受限实验](https://arxiv.org/html/2605.05438v1)先从题面解析图，按有向路径是否存在，或按给定条件下路径是否阻断，分别确定对应任务的规则答案。令模型给规则答案的概率为 `c`，在原交叉熵之外再加 `−log(c+ε)` 的批均值，权重随训练进度上升。这里的“结构”来自外部解析与规则，并未同时约束一批回答的联合分布。如果标签和规则给出同一个二分类答案、两项使用同一概率和分母，忽略 `ε` 后它只是在放大这项监督。要判断模型是否真会随边变化，仍要做上面的成对测试，并对照同等尺度的普通交叉熵。
 
 结构监督能揭示表面高分下的 collapse，也会引入错误规则、权重敏感性和 task-specific encoding。现有证据只覆盖 Gemma 270M 与合成的 transitivity/d-separation 任务，不能把这些规则升格为通用 causal reasoning。没有可靠结构规则时，应回退 cross-entropy、balanced slice、prediction-distribution audit 与独立行为测试，而不是用一个新的语义损失伪造普适性。
 
@@ -2117,15 +2171,19 @@ Training loss 只衡量对 demonstrations 的拟合。若 validation set 与训�
 
 ### SFT 也需要显式 Distribution-drift Contract
 
-标准 SFT 假设目标数据足以定义新行为，却可能在局部提升时破坏原能力。固定 KL reference 虽能限制漂移，但当 current model 已沿任务方向前进时，持续拉回同一个分布会制造长期 gradient conflict。一个离线折中先训练并冻结目标任务的 SFT reference；在每个 outer iteration，用 **current model 与该 frozen SFT reference** 的 probability 或 logit interpolation 构造 detached anchor，再在 inner loop 通过 distillation 近似投影到这个中间分布。变化的是 anchor 随 current model 移动，reference 本身并未被阶段性替换。
+如果直接学新任务损伤旧能力，拿最初的基座做固定 KL 参照能限制漂移，但模型越接近新任务分布，拉回基座的梯度越可能与适配方向冲突。另一种办法是先训练并冻结**目标任务**的 SFT 模型 `r`，让待训练模型从基座出发，逐步向它靠近。每轮用当前模型 `p` 与 `r` 插值得到目标 `q`，切断目标的梯度，内层用离线数据拟合 `KL(q ‖ pθ)`，再用更新后的模型重算下一轮目标。移动的是 `q`，不是 `r`。
 
-这把一次全局迁移拆成一系列局部 distribution update，并在论文假设下给出单次 KL bound；它不证明任意 optimizer、近似 inner-loop 或未测能力都获得全局 retention。系统必须绑定 frozen reference、interpolation space/系数、outer/inner step、distillation data 与回归切片；额外 reference forward 和多层循环换来更受控的步长，过强约束会减慢真正需要的能力迁移。Reference 已不再代表目标、inner projection 偏差不可控或任务很小且同分布时，应重新基准或回退普通 SFT，并用完整回归而不是训练 loss 判断能力是否保留。
+同样说“走一半”，也得问在哪个空间。两个候选中，若当前给第一项 `0.5`，参照给 `0.9`，平均概率得到 `0.7`；平均 logits 则把 `1:1` 与 `9:1` 的胜算取几何平均，得到 `3:1`，即 `0.75`。若用概率插值 `q=(1−α)p+αr`，在共同支持上，由 KL 对第一项的凸性，有 `KL(q ‖ p) ≤ α KL(r ‖ p)`。这个界约束选出来的目标，不是内层实际训练出来的模型，也不能原样套给 logits 插值。
+
+[原文 §4–5](https://arxiv.org/html/2605.04468v1) 的这份局部分析不证明任意 optimizer、近似 inner-loop 或未测能力都获得全局 retention。系统必须绑定 frozen reference、interpolation space/系数、outer/inner step、distillation data 与回归切片；额外 reference forward 和多层循环换来更受控的步长，过强约束会减慢真正需要的能力迁移。Reference 已不再代表目标、inner projection 偏差不可控或任务很小且同分布时，应重新基准或回退普通 SFT，并用完整回归而不是训练 loss 判断能力是否保留。
 
 <!-- source-family:SF-STABILIZING-LLM-SUPERVISED-FINE-TUNING-VIA-EXPLICIT-DISTRIBUTIONAL-CONTR -->
 
 ### SFT 的平均 Loss 不保证生成分布的 Diversity
 
-population cross-entropy 约束不会自动转化为有限样本的 diversity：同一目标下，模型可能欠分散，也可能在局部过分散。SFT 验收应同时测 likelihood、样本覆盖、重复/模式坍缩和任务有效性，而不是用平均 loss 推导开放生成校准。<!-- source-family:SF-2026-ARXIV-2609-16454 -->
+同一问题若有两种合法表述，真实概率为 `(0.8, 0.2)`，独立抽两次，得到完全相同表述的概率是 `0.8²+0.2²=0.68`。只学成 `(0.9, 0.1)` 时，这个碰撞率升到 `0.82`；学成 `(0.6, 0.4)` 时反而降到 `0.52`。两种拟合的总体交叉熵都比真分布高，却一个过于集中，一个过于分散。有限样本本身不决定偏差方向。
+
+[碰撞率的受限分析](https://arxiv.org/html/2609.16454v1)给出另一面：固定输入、按相同口径独立采样两次时，目标 `p` 与模型 `q` 的碰撞率绝对差至多为 `√KL(p ‖ q)`。这里 KL 是用自然对数算的总体交叉熵超出目标熵的部分，不能直接代入训练集上的平均损失。完全相同、语义相近和任务有效也不是同一事件；应分别测似然、样本覆盖、重复和实际正确性。<!-- source-family:SF-2026-ARXIV-2609-16454 -->
 
 若部署会独立采样 \(N\) 次并用可判定的答案检查覆盖率，训练目标也可以对齐这份预算。设 \(p\) 是单次生成一条已知正确 completion 的概率，则至少命中一次的概率是 \(1-(1-p)^N\)。[Direct Coverage Optimization 的受限对照](https://arxiv.org/html/2502.07154v1#S5.SS1)最小化此概率的负对数：\(N=1\) 退回普通交叉熵；\(N>1\) 时，一条已常被采到的目标不再持续占用同样的梯度权重。这不是给置信度一条硬上限，也不代表样本越多越可取。作者的 Llama3-8B 数学实验中，高采样预算的收益与小预算不一致；若模型先写推理轨迹再给答案，还得估计多个轨迹对答案概率的贡献。覆盖率只问候选里有没有正确答案，实际选择器、相关采样、搜索成本与单次质量仍需另验。没有可靠验收或服务只容许一次生成时，普通交叉熵和单次回归仍是合理基线。<!-- source-family:SF-2025-ARXIV-2502-07154 -->
 
@@ -2172,7 +2230,9 @@ claim 则应优先保留 RAG/tool authority。Knowledge-aligned SFT 的作者实
 
 ### 整体 Activation 相似不能证明内部能力未重排
 
-用平均 representation similarity 比较 SFT 前后模型，在变化广泛且稠密时是便宜诊断；稀疏 latent 只在特定 task/layer 激活时，整体相似度会把局部迁移淹没。评测应沿 layer、task 和 latent support 保存差异，并将这些内部 sensor 与最终行为、可干预性分别报告；probe 只描述相关结构，不能宣布模型真实推理机制。
+看一个二维例子。某层读数从 `(100, 1)` 变成 `(100, −1)`，整体余弦仍有 `9999/10001`，可若判断只看第二维符号，结果已经翻转。实际并不知道哪一维负责判断，不能从整体相近直接断言能力没动。
+
+[一项受限诊断](https://arxiv.org/html/2605.11426v1)把微调前后的隐藏状态送入同一套在基座上训练的稀疏自编码器，按任务与层比较稀疏特征及激活位置。固定字典便于对照，在作者受测模型中，原激活仍很相似时，这些特征的读数已能明显分化。但更新后的表示也可能只是变得不适合旧字典。整体相似度仍可低成本筛查广泛变化；局部差异要与真实行为以及干预后的变化分别报告。
 
 细粒度分析提高局部漂移可见性，却增加 probe 选择、多重比较和解释歧义，也可能把无害重参数化误判为能力改变。只关心最终结果或缺少可靠 intervention 时，行为回归仍是主 gate。`arXiv:2605.11426v1` 的 §3–§4 与 Conclusion/Limitations 只支持作者模型和任务上的 mechanistic observation，不证明相似 activation 意味着能力保留或 trace 忠实。
 
@@ -2208,20 +2268,20 @@ pretrained checkpoint
 
 ## 从机制演进到系统设计
 
-SFT 从完整 response 的统一 token loss 演进到有条件的 supervision allocation：syntax-complete block、under-modeled tail、shared-perception span 或 teacher/student aware span 都是在回答“哪些示范信号值得当前 update 消费”。样本选择器可以提出稀疏监督，但 objective 与最终能力回归仍拥有提交权。
+回到那七项回答损失。如果只剩五项能可信地监督最后一轮，先问线上谁会负责追问。若由外部程序补齐规则，可以只学答复；若模型自己必须处理缺项，应补经核准的追问示范，并从缺规则的第一轮开始放手生成。无论哪种方案，都不能靠遮掉用户标签来隔离相邻订单。
 
-更集中的梯度提高有效预算，却可能丢失 easy-sample regularization、放大 selector bias 或造成能力回退。选择器未校准、共享感知假设不成立或 tail 过窄时，应回到完整 response SFT；SFT 继续拥有行为模仿，偏好与长期 credit 交给后续分支。
+监督也可以按完整语法块、尚未学会的长尾、共享感知区间或师生差异来分配。集中预算可能让尚未学会的步骤得到更多训练，也可能放大选择偏差、失去简单样本的正则作用。选择信号未校准、共享感知假设不成立或只剩极窄的长尾时，先回到完整可信回答，按同一预算比较新任务与旧能力。筛选器只提出哪些位置值得学；回答之间的相对偏好与长期行为归因仍留给后续章节。
 
 ## 自检问题
 
 1. Pretraining 能续写文本为什么不等于稳定遵循指令？
 2. SFT 与 Pretraining 为什么可以使用同一种 cross-entropy？
 3. Response-only loss 中 prompt tokens 发挥什么作用？
-4. Loss mask 错位会产生什么训练错误？
+4. Loss mask 错位会产生什么训练错误？若上一张订单的规则混入本单，只改损失权重能阻止它吗？
 5. Chat template 为什么属于 checkpoint 接口？
 6. 少量 SFT 数据有效为什么不是固定规模定律？
 7. Synthetic demonstrations 会引入哪些新偏差？
-8. Full SFT 与 LoRA 的 objective 有什么关系？
+8. Full SFT 与 LoRA 的 objective 有什么关系？若一组监督全部回答、另一组只监督末轮，两组步骤的分母各是多少，比较还公平吗？
 9. 为什么 SFT 不是可靠的动态知识管理方案？
 10. 单目标 response 模仿为什么不直接编码相对偏好，它与监督比较标签有何区别？
 11. Context distillation 与“让 teacher 生成一条新答案再做 SFT”有什么机制差别？
@@ -2234,6 +2294,8 @@ SFT 通过 demonstrations 和 loss mask，把 pretrained model 的开放续写�
 SFT 可以显著改善指令遵循、格式和风格，也可能导致过拟合、遗忘或错误行为固化。订单验收因此要分账：能否按格式作答，是否正确处理新的库存与规则组合，资料不全时是否真的追问。这三项只验该任务，不替代安全、通用能力和 Serving 协议回归；所有适用门槛均通过才可交付冻结 checkpoint。如果目标不变但为多个任务保存整份更新太贵，[下一章 LoRA](30-lora.md)接手的是更新的表示与成本，不是再更换一次监督目标。
 
 ## Review notes
+
+- [Daily 2023-07-04](../../papers/2023/07/04/README.md#4-证据与知识整合)：mFTI v2 §4、表 3–5 支持有向覆盖回归；错误类和单语对照非 v2 首次引入，过滤后诊断不替代全样本。
 
 - `SF-2023-ARXIV-2312-10365` — [v1 §§4–6](https://arxiv.org/html/2312.10365v1#S4)，[Daily 2023-12-20](../../papers/2023/12/20/README.md)。只采 SFT 的实际计算支持变化；保 T3 计时与 OOM 口径的不一致、质量反侧和费用，未复现。
 - W14 EAST：[v1 §2–4](https://arxiv.org/html/2503.23913v1) 只采用按题的答案簇熵与位置权重、答案正确性分责；保对照持平及采样成本，不采用默认指数或零熵处理。未复现。

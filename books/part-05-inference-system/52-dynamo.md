@@ -116,7 +116,7 @@ NIXL 为 GPU、CPU 和 storage memory domains 之间的数据移动提供 transf
 9. KV events 更新后续 routing visibility
 ```
 
-这里至少有两个提交点：Prefill complete 表示 KV 已在源端形成；Decode ready 表示目标端已获得与 kernel/layout 兼容的 KV。把第一点误当成第二点会产生 race，transfer completion 与 Decode scheduling 必须形成 happens-before。
+这里至少有两个提交点：Prefill complete 表示 KV 已在源端形成；Decode ready 表示目标端已获得与 kernel/layout 兼容的 KV。把第一点误当成第二点会产生 race，transfer completion 与 Decode scheduling 必须形成 happens-before。可读的 KV 也不产生第一个输出：若 Prefill 端已选词，目标端还得拿到这枚待输入的词元；否则还需能恢复末位读出并完成采样。
 
 ## 一个两池小例子
 
@@ -284,7 +284,17 @@ observe queue / latency / KV / throughput
 
 扩容不是瞬时动作。模型加载、GPU scheduling、worker registration 和 cache warm-up 都有 delay。控制策略要考虑 delay、cooldown 和 stale metrics。
 
-例如每10秒观测一次队列，而新worker要60秒才ready，控制器若把此前每次观测都当成“上次扩容无效”，就可能连续提出六批扩容，等它们同时到达时又过量缩容。Pending capacity、已ready capacity和真实可接纳容量必须分别建账，等待期间也不能把目标replica数算作当前吞吐。缩容同样要先drain：撤销新的routing资格，完成或明确终止在途请求，再释放状态；desired state可以先更新，实际删除却受这些依赖约束。
+假设每 10 秒观测一次，刚申请的 worker 需要 60 秒才就绪。先把请求看成等量工作，不丢弃也不取消。每步开始积压 `Q` 条，又到达 `A` 条；已就绪的池子在这一步最多处理 `X` 条，步末就剩 `max(0, Q + A − X)` 条。起初队列为空，扩容在第 1 步开始时发出，直到第 7 步才可多处理 2 条：
+
+| 每步 10 秒 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 可处理上限 | 10 | 10 | 10 | 10 | 10 | 10 | 12 |
+| 每步到 12 条，步末积压 | 2 | 4 | 6 | 8 | 10 | 12 | 12 |
+| 仅前两步到 12 条，此后每步到 8 条，步末积压 | 2 | 4 | 2 | 0 | 0 | 0 | 0 |
+
+第 2 步末都积压 4 条。仅看这次观测，控制器还不知道是持续过载还是短时突发。第一种情况即使新副本到位，也只是止住增长。若要求再用三步清掉 12 条，每步要能处理 `12 + 12/3 = 16` 条。第二种情况原池就能消化突发，继续追加副本会留下空闲。若启动只需 20 秒，第一种情况从第 3 步起就能维持收支平衡，留下的积压也只有 4 条。请求长短差别大时，要改用各池预计的剩余工作量，不能按条数套算。
+
+因此，在途容量不能加进本步的 `X`，却必须带着预计就绪时间进入下一次决策。否则控制器可能把六次观察都当成扩容失败，连续申请六批，等它们陆续到位又过量缩容。固定冷却时间也分不出表中的两种负载。已就绪的副本还要核对实际接纳余量；缩容时先停止向它路由新请求，完成或明确终止在途请求，再释放状态。目标副本数可以先改，实际删除却得等这些依赖解除。
 
 ## 分布式执行的替代分支：移动哪些状态
 
@@ -375,6 +385,10 @@ MoE 的 Expert Parallel 把 token 送往持有专家的 rank；在负载接近�
 
 系统需要 request id、state generation、worker readiness、draining、transfer timeout 和 retry boundary。生成过程通常不能像幂等 GET 一样任意重放；重试可能得到不同 sampling 结果，已返回 token 也无法收回。
 
+回到 P1→D2，假设目录刚报命中，P1 随即驱逐了那段前缀。路由器可以撤销亲和偏好，改让 P2 重算；D2 不能把目录项当成可读地址。如果 P1 已经开始传输，只是 D2 的确认迟到，问题就不同了：超时只说明发送方没等到答复，不能证明 D2 未开始生成。
+
+一种保守的处理是给接管尝试编号，前端只接收当前获准代次的结果，先查已交付前缀和仍在途的读写，再决定是否换人。旧代次的结果不能追加到新流上，旧缓冲却仍要等实际访问结束才可复用。若无法确定客户端已经收到哪里，宁可标明中断、由调用方显式重试，也不要静默拼接两次采样。这是检验接管协议的故障例，不是对某一版引擎自动去重的承诺。
+
 进程失败与设备上已提交模型分配的寿命也可以分开。一个受限恢复分支由独立 GPU memory 服务保留只读权重及 reader lease，让尚未接流量的 shadow engine 预建自己的 context、communicator 和 graph；engine 崩溃而设备与 memory 服务仍健康时，提升 shadow、建立新的请求 KV，再按请求策略 replay。它保留的是模型驻留，不是旧 engine 的请求进度；未提交 allocation 不能发布，GPU reset 或模型状态损坏仍需 cold fallback。
 
 寿命分离用额外 private execution state、HBM 和故障判别复杂性换更少模型重载；事后归类为 device-preserving 的故障日志不是实时完整性证明。[Dynamo 受限恢复实验](https://arxiv.org/html/2609.25451v1)主要注入进程 SIGKILL，不能推出所有故障的可用性或外部 effect 的 exactly-once。其 Table 3 中 snapshot-only 的 DSV4-Pro 比 warm restart 更慢，所有 snapshot 项也慢于 shadow；但 shadow 从 failure injection 起计，其他路径从 container start 起计，不可混作完整恢复时钟或普遍因果倍率。lease、设备完整性或恢复预算不成立时，整组重启、健康副本和显式请求终止/重试仍是合理路径。<!-- source-family:SF-2026-ARXIV-2609-25451 -->
@@ -417,7 +431,9 @@ revision 的冗余状态恢复 coverage；最后重建 collective、buffer 与 C
 <!-- source-family:SF-2026-ARXIV-2607-10389 -->
 <!-- source-family:SF-2026-ARXIV-2607-13093 -->
 
-这类搬迁的预算还取决于状态怎样被更新，而不只看快照大小：append-only、窗口填充与原位重写的dirty working-set不同，单位时间dirty bytes还随生成速率变化。冻结边界的stop-and-copy支付暂停时间；边生成边pre-copy则必须追上新增写入，并把末轮冻结、安装与校验计入约定horizon。[Worldline的受限测量](https://arxiv.org/html/2607.10389v1#S4)据此把dirtyrate与deadline合看，但平均流量公式不保证突发、竞争和全部尾延迟，用户暂不操作也不代表模型已停止写状态。接收端口和校验器又是不同容量：并发搬迁即使逐次完整性检查通过，也可能因incast或receive-path校验干扰错过截止期；应按实际路径/receiver fan-in与校验位置测完整wall，再决定串行、分散接收、预热或拒绝。Manifest/同步点、完整控制状态、runtime/数值与布局身份须共同验收；CRC匹配及有限continuation对照不等无碰撞证明、任意跨架构bitwise或所有未来输出相同。全部shadow/prewarm驻留、pack/传输/校验/安装、失败重试和服务竞争都计费；高dirty、无临时空间、校验尾部或净收益不合时，保冻结迁移、固定placement、可承受的重算/重启或明确拒绝，不能用更快wire、分量codec测量或模型外推授生产连续性。
+为什么同样大的状态，有时能边生成边搬，有时必须停下来？设开始有 8 GiB 待搬，可用带宽为 4 GiB/s，第一轮需 2 秒。若每秒有 1 GiB 已复制区域变旧，且这些修改互不重叠，第二轮要补 2 GiB，耗时半秒，之后只剩 0.5 GiB。若每秒就有 4 GiB 不重复的区域变旧，第二轮仍要搬 8 GiB，后台复制并未缩短最后的暂停。
+
+这是固定速率的示意。反复覆写同一页可能只需补一次；只追加新状态、逐步填满窗口、原位改写整个窗口的待补量也不同。要量的是每轮结束时必须重传或补传的不同字节，而非模型写了多少次。先冻结再搬运，暂停覆盖整次复制；先预拷贝再冻结，也要为最后一轮、安装与校验留时间。[Worldline的受限测量](https://arxiv.org/html/2607.10389v1#S4)据此把dirtyrate与deadline合看，但平均流量公式不保证突发、竞争和全部尾延迟，用户暂不操作也不代表模型已停止写状态。接收端口和校验器又是不同容量：并发搬迁即使逐次完整性检查通过，也可能因incast或receive-path校验干扰错过截止期；应按实际路径/receiver fan-in与校验位置测完整wall，再决定串行、分散接收、预热或拒绝。Manifest/同步点、完整控制状态、runtime/数值与布局身份须共同验收；CRC匹配及有限continuation对照不等无碰撞证明、任意跨架构bitwise或所有未来输出相同。全部shadow/prewarm驻留、pack/传输/校验/安装、失败重试和服务竞争都计费；高dirty、无临时空间、校验尾部或净收益不合时，保冻结迁移、固定placement、可承受的重算/重启或明确拒绝，不能用更快wire、分量codec测量或模型外推授生产连续性。
 
 <!-- source-family:SF-2026-ARXIV-2607-10389:dirty-verify -->
 
@@ -432,7 +448,9 @@ revision 的冗余状态恢复 coverage；最后重建 collective、buffer 与 C
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-05718:start -->
 ## 跨组织 Cooperative Inference 先要解决 Representation Alignment
 
-同构 ensemble 或参数联邦在各方共享 architecture、encoder 或训练协议时最容易合并；独立组织持有异构 pretrained model、不能交换 raw input 和参数后，共同 logit space 不再存在。一条条件路径用双方可访问的 unlabeled data 学习 consensus embedding，再把各模型输出映射到共享表示，形成 cooperative prediction。每个模型仍拥有本地推理状态，alignment service 只拥有映射 proposal，privacy policy 与最终 selector 决定是否接纳合作结果。
+不同组织即使都预测同一组类别，内部表示也未必通用。甲能把一张图映成向量，并不意味着乙的分类头知道每个坐标代表什么。若允许共享原输入，各自前向再合并可比输出最简单；若原输入和参数都不能交换，怎样让乙也能作答？
+
+[CE-FI 首版 §III](https://arxiv.org/html/2605.05718v1#S3)用各方都可访问的无标签样本训练两道接口。先用对比学习把不同模型对同一样本的中间特征映到共同表示，再让各端的读出层从这种表示拟合本地教师的 logits。推理时，持有输入的一方发出映射后的特征，其他参与方各自读出预测，发起方再决定如何选取或合并。对齐的是中间表示；若输出坐标可比，平均 logits 仍是备选。各方仍持有自己的推理状态，对齐映射不替代隐私策略或最终选择。
 
 这种接口保留模型与输入边界，却把 representation mismatch、共享数据选择、通信与隐私攻击变成新瓶颈。作者在 image、text 与 time-series 上的结果不证明大规模通信效率、advanced privacy 或任意模型可对齐。alignment/calibration 或隐私 Gate 失败时，应回退 solo inference、同构 ensemble 或受控 parameter federation，而不是强行平均不可比表示。
 

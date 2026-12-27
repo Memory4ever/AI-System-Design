@@ -4,7 +4,7 @@
 
 ## 身份、日期、评分与实际读取
 
-[精确v1](https://arxiv.org/html/2603.11394v1)，本地`SUP_GATE_CORE_11394.raw`；完整title/8作者/AB/当前可见history为`SUP_TITLE_ABS_11394.raw/.txt`。未见当前事件具体纠错说明；可见v2/v3存在不证明重要修订，不追版差。日级arXiv夹证见`SUP_DATE_SECOND.md`及`SUP_DATE_11394.raw`：v1 Thu00:14:35UTC晚Wed截止，owning/findable registered Mar13 01:54:32UTC给同日上界，不单用Submitted/Registered当first-public，未识别具名早稿信号。
+[精确v1](https://arxiv.org/html/2603.11394v1)，本地[`SUP_GATE_CORE_11394.raw`](https://arxiv.org/html/2603.11394v1)；完整title/8作者/AB/当前可见history为`SUP_TITLE_ABS_11394.raw/.txt`。未见当前事件具体纠错说明；可见v2/v3存在不证明重要修订，不追版差。日级arXiv夹证见`SUP_DATE_SECOND.md`及`SUP_DATE_11394.raw`：v1 Thu00:14:35UTC晚Wed截止，owning/findable registered Mar13 01:54:32UTC给同日上界，不单用Submitted/Registered当first-public，未识别具名早稿信号。
 
 实际必要阅读Methods全部B20–34/Eq1、Results B35–47及Discussion/Limitations B48–55（恢复时重读B16–55连续）。不读所有临床案例/参考文献或附件。新增命题评分 **2+1+2=5**：固定题目事实但partition answer-space产生正确保持/安全abstention/true-vs-false switch三个不同测量边界，重要评价设计delta；仅局部conversation evaluator，不借用泛Agent安全或跨生命周期加Reach；人口/分母可复用。最低标准审阅已够；发现Ch66具体信息身份差额后必要深入owner，不把全主题关联当gap。
 

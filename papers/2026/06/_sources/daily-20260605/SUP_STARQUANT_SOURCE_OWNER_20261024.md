@@ -4,7 +4,7 @@
 
 ## 精确版本和必要读域
 
-[官方exact-v1 HTML](https://arxiv.org/html/2606.04945v1)已实际实存`SUP_2606.04945v1_20261024.html`，同日官方abs/notice与exact DOI原件保留复用。必要读§3 SGAT/TAC全部方法和公式、§4设置/Table1–4/消融、Limitations、A计算一致性/B校准实现/C TAC全部统计与稳定化/D W8A8表及E直接限制。未核全代码/复现实验、未扩相关引文；支持与直接反侧已足够。因state-gate的条件等价和actual-owner知识缺口而深入，保持2+2+2=6。
+[官方exact-v1 HTML](https://arxiv.org/html/2606.04945v1)已实际实存[`SUP_2606.04945v1_20261024.html`](https://arxiv.org/html/2606.04945v1)，同日官方abs/notice与exact DOI原件保留复用。必要读§3 SGAT/TAC全部方法和公式、§4设置/Table1–4/消融、Limitations、A计算一致性/B校准实现/C TAC全部统计与稳定化/D W8A8表及E直接限制。未核全代码/复现实验、未扩相关引文；支持与直接反侧已足够。因state-gate的条件等价和actual-owner知识缺口而深入，保持2+2+2=6。
 
 ## SGAT不等于无条件等价旋转
 

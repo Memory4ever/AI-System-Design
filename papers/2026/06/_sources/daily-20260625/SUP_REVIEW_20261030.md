@@ -77,7 +77,7 @@
 
 ## R3 — SPACE：实际 Source、日期、Books 差额与逐字 PRE 通过
 
-已实际读 `SUP_2606_24049_v1_20261030.html` §3–7：记录 command 与 achieved motion 的不同、state-delta BC、线性校准、按实测 delta 构造误差的 LMS；§5 中 FR3/DROID、π0.5、20K/batch64、50 rollout 与每次 reset、DROID 子集的独立训练设置、控制频率/负载/增益变动及 §7 的 force/control-modality 限制均核对。作者 Source A1 与这些原文匹配，不把观察到的位移或局部成功当通用控制安全。未核代码、复现或图像像素；本次不采用性能保证。
+已实际读 [`SUP_2606_24049_v1_20261030.html`](https://arxiv.org/html/2606.24049v1) §3–7：记录 command 与 achieved motion 的不同、state-delta BC、线性校准、按实测 delta 构造误差的 LMS；§5 中 FR3/DROID、π0.5、20K/batch64、50 rollout 与每次 reset、DROID 子集的独立训练设置、控制频率/负载/增益变动及 §7 的 force/control-modality 限制均核对。作者 Source A1 与这些原文匹配，不把观察到的位移或局部成功当通用控制安全。未核代码、复现或图像像素；本次不采用性能保证。
 
 日期已实际核 exact DOI 原件：`10.48550/arxiv.2606.24049`、`arxiv.content`、`findable`、`registered=2026-06-24T02:04:41.000Z`，与精确 v1 `2026-06-23T01:32:40Z` 身份对应。按合同适用日程的最早界 Jun24 00:00 UTC 至该 registered，整个包络落 Jun24 BJT；只限公告日，不把 registered 改名为实际发布时间，不证明其他渠道绝无更早正文。当前无具名早稿或撤回冲突。
 

@@ -42,7 +42,7 @@ root已明确续跑27→30，本段覆盖下文旧暂停与单次停止，不继
 
 最新窄恢复：本日独立重读适用上下文后，实际Qwen API200完整60项非时间排序数组，所有原date逐一检查无本窗项；MiniMax Agent Tech Blog200与完整llms.txt只列2026-05-13一篇技术文章，无历史分页。原响应/metadata/执行时刻见 `narrow-qwen-agent-fetch.json` 等；Qwen改已检查（仅该数组），MiniMax保留2025 Agent历史缺口而非零事件。正式§2/5已同步，以下旧动态入口hold只保留过程，不作为当前处置。候选/Books判断未改变，作者ready、rootFIRST/DAY仍待做。
 
-技术窄纠正：本日原`deepmind-rss.xml`的magic bytes为gzip；实际解压到`deepmind-rss-decoded.xml`、解析到`deepmind-rss-recovery.json`，100 item尾项原pubDate `Wed, 05 Nov 2025 16:59:46 +0000`。此前“返回HTML”是作者解析错误，已纠正README来源行；原响应/首次错误与两个fallback路径404保留。历史9月仍未覆盖，但不能用解析失败作为源空的依据。未跨日借用订阅结论，未改候选/Books决定。
+技术窄纠正：本日原`deepmind-rss.xml`的magic bytes为gzip；实际解压到[`deepmind-rss-decoded.xml`](../daily-20250926/deepmind-rss.xml)、解析到`deepmind-rss-recovery.json`，100 item尾项原pubDate `Wed, 05 Nov 2025 16:59:46 +0000`。此前“返回HTML”是作者解析错误，已纠正README来源行；原响应/首次错误与两个fallback路径404保留。历史9月仍未覆盖，但不能用解析失败作为源空的依据。未跨日借用订阅结论，未改候选/Books决定。
 
 作者Archimedes；仅本窗 `[2025-09-26T09:00:00+08:00,2025-09-27T09:00:00+08:00)`。启动已重读AGENTS、当前两合同、来源使用/Daily/arXiv、Prompt、ROADMAP及本月ownership路由；没有继承其他日期候选。按当前研究合同 §3、Report §3.6交root非作者校准与日级复核。
 

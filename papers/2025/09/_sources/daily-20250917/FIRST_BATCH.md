@@ -2,7 +2,7 @@
 
 最新窄差额：两项RSS已确定落窗发布的root准入仍未见本日独立记录，不自授。沿实际antischeming链接单次20秒HTTP200/2077557bytes取得`scheming-2509.15541v1.html`，实际只读完整题摘和目录，未展开方法/附录；题摘确认covert proxy、OOD/awareness/hidden-goal三类检验与残余风险。精确v1身份不反授其在17日已公开，也不将后来版本细节拼入原Blog；后续受影响核心仍普通待办。
 
-Google误排风险窄补：`learnyourway-2509.13348v1.html`单次20秒HTTP200/119782bytes；仅为决定贡献含糊点实际读§2–4（不是完整全文审阅）。§2.1只替换易个性化段落并高亮，re-level factuality/coverage依Gemini原能力，未公开新自动验证；§4为10个PDF每个3种随机配置、每组件3位专家，Accuracy/Coverage评分，不构成生成时完整性保证。§2.2.1另实际观察通用高细节图像模型在简单教育语义失准，并为此fine-tune；该局部负面/表示适用边界有潜力，应交root定点校准，不能因是教育应用或未给独立消融关闭。公开归属仍未授，不评分、不正面采用；与原“教育成绩不能直接证明系统机制”的关闭命题分开。
+Google误排风险窄补：[`learnyourway-2509.13348v1.html`](https://arxiv.org/html/2509.13348v1)单次20秒HTTP200/119782bytes；仅为决定贡献含糊点实际读§2–4（不是完整全文审阅）。§2.1只替换易个性化段落并高亮，re-level factuality/coverage依Gemini原能力，未公开新自动验证；§4为10个PDF每个3种随机配置、每组件3位专家，Accuracy/Coverage评分，不构成生成时完整性保证。§2.2.1另实际观察通用高细节图像模型在简单教育语义失准，并为此fine-tune；该局部负面/表示适用边界有潜力，应交root定点校准，不能因是教育应用或未给独立消融关闭。公开归属仍未授，不评分、不正面采用；与原“教育成绩不能直接证明系统机制”的关闭命题分开。
 
 MiniMax本日独立CN恢复HTTP200/144114bytes，真实非script正文13条至Jan15，Oct27→Jan15跨下界；撤回泛化九月目录缺口，原`minimax-cn-recovery.raw`。不继承别日覆盖、不扩成13篇正文队列。
 

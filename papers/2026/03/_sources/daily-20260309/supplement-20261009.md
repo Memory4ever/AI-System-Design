@@ -14,7 +14,7 @@
 
 | 来源 | 实际本轮范围与停止 | 结果/局限 |
 | --- | --- | --- |
-| SRC-OPENAI | 新抓官方RSS [原响应](./SUP_OPENAI.raw)，按pubDate核03/08自然日无行；原精选和相邻03/09Promptfoo保持窗外 | 已检查有限feed；不证明删去历史 |
+| SRC-OPENAI | 新抓官方RSS [原响应](../daily-20260311/SUP_OPENAI.raw)，按pubDate核03/08自然日无行；原精选和相邻03/09Promptfoo保持窗外 | 已检查有限feed；不证明删去历史 |
 | SRC-ANTHROPIC | 复用Research内PublicResearch原日期邻接03/06→03/13；03/08不在条目中，目标段停止 | 已检查有限公开目录 |
 | SRC-GOOGLE-AI | 复用DeepMind page3跨Feb～May、GoogleResearch March archive两页2/2；邻接03/06→03/10，03/08无Blog行；pubs日级目录原缺口仍在；补搜限定官方2026/Mar8仅噪声，未采用其他年份 | Blog有限段已检查；pubs历史目录受阻 |
 | SRC-META-AI | 原Research空响应/日期入口缺口；本轮curl连接重置，官方域名Mar8/2026有界补检无可用当日原始目录 | 受阻，不由搜索无结果证明零发布 |

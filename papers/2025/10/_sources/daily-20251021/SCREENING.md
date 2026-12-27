@@ -20,22 +20,22 @@
 
 下列16份精确v1均只读命题所需核心，不计16个标准/深入候选完成。未复现、未核代码、未授正面Evidence；当前v2/v3/v4/v7不覆盖历史v1。
 
-- [BadScientist](./2510.18003v1.html) §4.1/4.2及Limitations：GPT-5写稿，o3/o4-mini/GPT4.1评分，以200份ICLR记录校准阈值；GPT-5标记诚信关切。acceptance是评分阈值，不是实际录用；无代码运行、无人类复核是受控条件。关切与高分不一致的评价潜力保留，不宣称已证实现实会议被攻破。
-- [KV corruption](./2510.17098v1.html) §3.2/§6/§9：能写缓存key的partial-white-box假设；GPT2-medium、Llama2/Gemma7B，选定长度/层/噪声、三seed，T4或A100。不能推出普通提示可越权修改缓存或跨租户攻击已实现。
-- [SearchRL](./2510.17431v1.html) §3.1～3.3、§4.2、§5：3B/7B、PPO、QA exact-match奖励、local/wiki与SerpAPI top3，299有害单句、Prometheus评价/50人类核样本；拒绝与unsafe query可并存。v1只提出表示方向/安全gate作为未来方向，不能照当前v2摘要写成v1已实证mitigation；未分离预训练与retrieval的危害来源。
-- [Unlearning](./2510.17210v1.html) §3.3/4.1/4.4：retain attention增强和adapter；ToFU比噪声TDEC更适合重要token估计。作者明确behavior suppression而非representation erasure，可被探测/重新微调恢复，不写删除保证。
-- [Video bias](./2510.17247v1.html) §3.3与Limitations，另§7.2定点：16帧、三VLM多数/ensemble，42动作；US类别、单步latent-consistency协议、合成性别偏好。ensemble不能证明无judge bias，也非所有偏好优化必同样放大偏差；未遍历§7.2全部表。
-- [Iterative jailbreak defense](./2510.17006v1.html) §3.1模型/设置/评价段、Limitations、AppendixB：在线rewrite更新的拒绝判断使用208短语，8H100受控测试；未知攻击不保证，实时成本仍是限制。附录作者few-ms/低5%声明仅适用于该配置，未作普遍SLO保证，未遍历所有基准数字。
-- [SafeSearch](./2510.17017v1.html) §3.4/Limitations：在query closing token放安全reward，later-query折扣/K限制，依赖LLM judge；3B/7B及多超参数未尽查，最终答案安全不代表过程安全，也不把reward当hard授权边界。
-- [Atomic instruction](./2510.17388v1.html) §3.1/3.2/3.4与Limitations：MCQ exact-symbol协议、4bit全部、70B仅5%样本。不得把标签格式失败泛化为所有指令/模型或不受量化混杂的能力上限。
-- [Alignment calibration](./2510.17426v1.html) §3与Limitations：PT/IT权重插值、ECE与accuracy不同轴，SLERP/linear/DARE-TIES；必须开放权重，未穷尽复杂合并参数，不普遍保证API模型可恢复校准。
-- [Social thinking](./2510.17062v1.html) §3.1/4.2/4.3与Limitations：BBQ含ambiguous/unambiguous避免总答Unknown虚高，StereoSet被改写；长度相关弱，transition token并非因果证明。英语文化与300例中等人类一致性限制，不能由文字thought证明真实内部心理。
-- [SpecAgent](./2510.17925v1.html) §5.1/8：删定义仍留caller/tests可能未来信息泄漏；作者无法启动HumanEvo后用合成REPOCOD状态，非真实历史。索引时计算和更新成本不是免费，原benchmark高pass不作现实收益。
-- [Query augmentation](./2510.17139v1.html) §4.1/4.2/Limitations：BM25/E5/Contriever、Hit@20与NDCG协议、3B/7B PPO对GPT4o-mini及其他SPQE；未以相同backbone简单推成RL总劣，control dense retriever与预算差额仍有潜力。
-- [MemoryBench](./2510.17281v1.html) §2.4/3.2/6：反馈由Qwen32B与可编程动作映射模拟，只train生成feedback；on-policy只报告一天内能跑完方法。不是实际用户满意度或所有memory方法完整公平排序。
-- [MiMo routing](./2510.11370v1.html) §4.1/4.2/5.1：replay离散mask但以train logits重算gate保梯度；prefix KV旁存mask，不是简单冻结router。Qwen3-30B-A3B、Megatron/SGLang、最佳checkpoint单run评价，不授任意MoE永不collapse。官方MiMo10/21标签对应家族v2，而v1submitted10/13；v2submitted10/21 17:19:46Z在本窗后，均不以submitted当首公开。搜索仅按官方标题首屏恢复身份，不扩会议扫描。误请求 `/html/11370` 的404原件保留，不当成功材料。
-- [World-in-World](./2510.18135v1.html) §2.1/4：proposal/simulation/revision与真实新观察闭环；web priors可忽略动作、panorama增益不一致、接触物理与策略floor限制。图像合理不等预测对行动有用，MPC常识本身不当新贡献。
-- [Two to Tango](./2510.21802v1.html) §5.2/6.3/8：33人25对同seed图像评价，增并行processor反而劣化的局部负面结果；不是普遍固定总compute下无代价优势。
+- [BadScientist](https://arxiv.org/html/2510.18003v1) §4.1/4.2及Limitations：GPT-5写稿，o3/o4-mini/GPT4.1评分，以200份ICLR记录校准阈值；GPT-5标记诚信关切。acceptance是评分阈值，不是实际录用；无代码运行、无人类复核是受控条件。关切与高分不一致的评价潜力保留，不宣称已证实现实会议被攻破。
+- [KV corruption](https://arxiv.org/html/2510.17098v1) §3.2/§6/§9：能写缓存key的partial-white-box假设；GPT2-medium、Llama2/Gemma7B，选定长度/层/噪声、三seed，T4或A100。不能推出普通提示可越权修改缓存或跨租户攻击已实现。
+- [SearchRL](https://arxiv.org/html/2510.17431v1) §3.1～3.3、§4.2、§5：3B/7B、PPO、QA exact-match奖励、local/wiki与SerpAPI top3，299有害单句、Prometheus评价/50人类核样本；拒绝与unsafe query可并存。v1只提出表示方向/安全gate作为未来方向，不能照当前v2摘要写成v1已实证mitigation；未分离预训练与retrieval的危害来源。
+- [Unlearning](https://arxiv.org/html/2510.17210v1) §3.3/4.1/4.4：retain attention增强和adapter；ToFU比噪声TDEC更适合重要token估计。作者明确behavior suppression而非representation erasure，可被探测/重新微调恢复，不写删除保证。
+- [Video bias](https://arxiv.org/html/2510.17247v1) §3.3与Limitations，另§7.2定点：16帧、三VLM多数/ensemble，42动作；US类别、单步latent-consistency协议、合成性别偏好。ensemble不能证明无judge bias，也非所有偏好优化必同样放大偏差；未遍历§7.2全部表。
+- [Iterative jailbreak defense](https://arxiv.org/html/2510.17006v1) §3.1模型/设置/评价段、Limitations、AppendixB：在线rewrite更新的拒绝判断使用208短语，8H100受控测试；未知攻击不保证，实时成本仍是限制。附录作者few-ms/低5%声明仅适用于该配置，未作普遍SLO保证，未遍历所有基准数字。
+- [SafeSearch](https://arxiv.org/html/2510.17017v1) §3.4/Limitations：在query closing token放安全reward，later-query折扣/K限制，依赖LLM judge；3B/7B及多超参数未尽查，最终答案安全不代表过程安全，也不把reward当hard授权边界。
+- [Atomic instruction](https://arxiv.org/html/2510.17388v1) §3.1/3.2/3.4与Limitations：MCQ exact-symbol协议、4bit全部、70B仅5%样本。不得把标签格式失败泛化为所有指令/模型或不受量化混杂的能力上限。
+- [Alignment calibration](https://arxiv.org/html/2510.17426v1) §3与Limitations：PT/IT权重插值、ECE与accuracy不同轴，SLERP/linear/DARE-TIES；必须开放权重，未穷尽复杂合并参数，不普遍保证API模型可恢复校准。
+- [Social thinking](https://arxiv.org/html/2510.17062v1) §3.1/4.2/4.3与Limitations：BBQ含ambiguous/unambiguous避免总答Unknown虚高，StereoSet被改写；长度相关弱，transition token并非因果证明。英语文化与300例中等人类一致性限制，不能由文字thought证明真实内部心理。
+- [SpecAgent](https://arxiv.org/html/2510.17925v1) §5.1/8：删定义仍留caller/tests可能未来信息泄漏；作者无法启动HumanEvo后用合成REPOCOD状态，非真实历史。索引时计算和更新成本不是免费，原benchmark高pass不作现实收益。
+- [Query augmentation](https://arxiv.org/html/2510.17139v1) §4.1/4.2/Limitations：BM25/E5/Contriever、Hit@20与NDCG协议、3B/7B PPO对GPT4o-mini及其他SPQE；未以相同backbone简单推成RL总劣，control dense retriever与预算差额仍有潜力。
+- [MemoryBench](https://arxiv.org/html/2510.17281v1) §2.4/3.2/6：反馈由Qwen32B与可编程动作映射模拟，只train生成feedback；on-policy只报告一天内能跑完方法。不是实际用户满意度或所有memory方法完整公平排序。
+- [MiMo routing](https://arxiv.org/html/2510.11370v1) §4.1/4.2/5.1：replay离散mask但以train logits重算gate保梯度；prefix KV旁存mask，不是简单冻结router。Qwen3-30B-A3B、Megatron/SGLang、最佳checkpoint单run评价，不授任意MoE永不collapse。官方MiMo10/21标签对应家族v2，而v1submitted10/13；v2submitted10/21 17:19:46Z在本窗后，均不以submitted当首公开。搜索仅按官方标题首屏恢复身份，不扩会议扫描。误请求 `/html/11370` 的404原件保留，不当成功材料。
+- [World-in-World](https://arxiv.org/html/2510.18135v1) §2.1/4：proposal/simulation/revision与真实新观察闭环；web priors可忽略动作、panorama增益不一致、接触物理与策略floor限制。图像合理不等预测对行动有用，MPC常识本身不当新贡献。
+- [Two to Tango](https://arxiv.org/html/2510.21802v1) §5.2/6.3/8：33人25对同seed图像评价，增并行processor反而劣化的局部负面结果；不是普遍固定总compute下无代价优势。
 
 ## 本日机构查询与恢复
 

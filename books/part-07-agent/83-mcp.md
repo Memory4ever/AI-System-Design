@@ -182,7 +182,7 @@ Server 自述的 tool annotations 和 descriptions 不能作为唯一信任依�
 
 设用户只允许读取项目A，而gateway持有可读A、B的服务凭据。gateway能连接B只说明服务账号有能力，不能把B的数据作为该用户请求的合法结果；判断应同时满足用户委托范围和服务执行范围，而不是把其中较大的权限集传给模型。
 
-MCP 或其他 Agent gateway 不能把连接成功当作统一授权。每次调用应同时绑定 user persona、service persona、credential owner、delegation scope、审计主体与 offboarding 生命周期；服务凭据只能代表被授权的服务能力，不能自动继承用户全部权限。身份分层增加凭据管理和撤销复杂度，却让跨工具调用、人员离职与服务替换仍可追责；任何一层身份不完整时都应拒绝或降级为只读。
+MCP 或其他 Agent gateway 不能把连接成功当作统一授权。每次调用应同时绑定 user persona、service persona、credential owner、delegation scope、审计主体与 offboarding 生命周期；服务凭据只能代表被授权的服务能力，不能自动继承用户全部权限。身份分层增加凭据管理和撤销复杂度，却让跨工具调用、人员离职与服务替换仍可追责；身份信息不足以授权当前操作时应拒绝；只有另有可核授权的只读操作，才可在该范围内继续。
 <!-- source-family: arxiv:2608.10760v1; semantic-body-binding: gateway-user-service-persona-and-credential-ownership -->
 
 无人值守任务没有当前用户可委托时，也不必把同一个高权限服务账号交给所有 Agent。可以由受信运行平台为具体 workload 出具短期身份声明，目标资源的授权服务核对平台与该主体，再按自身策略决定是否签发窄权限 token；平台声明了想要的 scope，不等那个资源已批准。[WAG 草案 `-02`](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02)与[厂商 beta 的连接约定](https://platform.claude.com/docs/en/managed-agents/workload-authorization-grants)给出具体边界：共享目标凭据配置不等共享 Agent 身份，但该 beta 同一 Agent 与凭据下的多个 session 可共用 access token，不能把 session 日志当独立主体。认证之后仍须单独检查动作权限和实际副作用；没有受信 issuer、资源端不支持或兑换失败时，工具不获得权限。固定服务账号在低风险、主体稳定又不需细分撤销时仍较简单，beta 不证明所有 MCP 服务可互操作。<!-- source-family:SF-2026-ANTHROPIC-WAG-BETA -->
@@ -311,6 +311,8 @@ MCP 可以承载 tool/resource connection，却不定义：
 
 [MMA2A 的有限配对实验](https://arxiv.org/html/2604.12213v1)利用既有 A2A 载荷与能力声明，没有新增协议 schema；同底模的原生与文本路由在建议动作标签上有差额，换成关键词决策后差额消失，但这不是所有任务都必须采用原生模态的定理，也未验真实业务副作用。原生处理增加模型调用延迟与敏感媒体暴露，局部路由成功仍可能导致过度动作；因此任务质量、转换损失、完整调用费用和权限分验。消费者不会使用额外信号、文本已足够或预算/授权不合格时，保留文本接口、显式转码限制与独立行为检查，不从“可接收此模态”批准正确性或安全。下面的 runtime 映射继续保存对象关联与状态，委派策略与最终提交仍分别由第82章和第81章负责，而不是路由器。
 
+要判断差额出在哪里，可以让两条路传同一张工单截图。图中两行的编号相近，只有第二行带“已撤销”的标记。若转写只保留“有一行已撤销”，末端就无从知道标记属于哪一行；接收原图的成员也只有在辨认并传回正确绑定时才有帮助。反过来，若最终动作只检查有没有出现“已撤销”这个标记，两条路就可能给出相同结果。此时差额消失是因为决策规则根本没问行号，不足以说明转写没有丢信息。
+
 协议对象进入本地持久执行时，还需要显式映射。下面是本书的 runtime 接口要求，不是 A2A 已替应用实现的保证：
 
 | 远端可见对象或事件 | 本地应保存的关联 | 不能据此推断 |
@@ -323,19 +325,21 @@ MCP 可以承载 tool/resource connection，却不定义：
 
 Streaming 和 push notification 必须先核对对端声明的 capability，不能默认存在；不支持时可在预算内查询任务状态。A2A 的 Send Message 幂等性是可选保证，单有 `messageId` 不足以证明重发不会重复工作。已知 task ID 时，应先恢复观察和对账；首次提交结果不明、又没有对端明确的去重契约时，不能盲目重发带副作用的委派。产物读取、通知去重和状态恢复增加存储与协调成本，短小无状态调用继续保留原 tool 路径。
 
+换成另一次明确获准写入的委派。远端任务显示已取消，稍后却收到一条“成功”。先查成功指什么：消息已送达，只能更新传输记录；工单服务确认原操作已提交，才更新业务结果。写入可能早于取消，回执却晚到，两条记录并不矛盾。若回执无法绑定同一操作，保留未决并阻止重发；若读权也已撤销，转交另有权限的一方核验。
+
 当远端需要原生工具链直接操作多文件环境时，还可把委派对象扩展为临时workspace投影，而不是把目录内容反复序列化进消息。先协商task、资源路径、read-only/read-write与TTL，再把绝对到期和transport handle绑定到delegation identity；control消息只管理生命周期，live mount、archive、object storage或Git adapter各自承担数据访问与回传。任务状态、传输可用与产物验收仍是不同对象，不能从START或DONE推出文件effect安全或目标已完成。<!-- source-family:SF-2026-ARXIV-2602-20493 -->
 
 [有限协议原型](https://arxiv.org/html/2602.20493v1#S4.SS2)还暴露effect时点差异：snapshot transport可先staged再申请本地采用，live同步则文件操作已回写，不能靠事后review补出同一道提交门。应按transport能力选择隔离副本/只读或明确事前授权，并保存lease、快照identity、失败和清理回执；投影、状态恢复与detach/release均需预算。细粒度ACL/审计和多方冲突处理在原型中仍未闭合；权限、同步或恢复不能确认时回退原消息/只读artifact交换，由Ch81继续负责重试、补偿与最终提交，不把临时mount当隔离保证。
 
 加密会话还不能自动限制一次委派能发送多少任务消息：用户可以签署绑定session的hash-chain终值，每发送一个task-msg消耗一个可验证前像，再以Merkle根承诺多个子session的预算分配；发现服务核联系ACL，接收端另核消息顺序与时钟预算。这把传输认证、联系授权和可核销额度分开，不让新连接重置同一session总额。[受限协议设计](https://arxiv.org/html/2605.06933v1)依赖受信用户软件/密钥状态、CA、同步时钟、可用provider及至少一诚实执行端，不能约束双方恶意、证明消息内容安全或防DoS。签名预计算、证明、状态与每次验收仍付费，one-to-many还需显式分配而非复制总额度；身份、时钟或余额不能确认时拒绝该session并回到显式小额度/本地许可，不以PQ-TLS成功替业务授权或最终effect验收签字。<!-- source-family:SF-2026-ARXIV-2605-06933 -->
 
-因此，本章只拥有连接与对象映射；是否委派、交付什么证据归 [Ch82 Multi-Agent](82-multi-agent.md#message-不是-state)，重试、补偿、批准与最终提交归 [Ch81 Workflow](81-workflow.md#resume-的语义必须比有-checkpoint更具体)。远端 task 的终态是输入证据，不是可以越过本地 policy 与验收的命令。
+因此，本章只拥有连接与对象映射；是否委派、交付什么证据归 [Ch82 Multi-Agent](82-multi-agent.md#message-不是-state)，[Ch81 Workflow](81-workflow.md#resume-的语义必须比有-checkpoint更具体)负责核验批准、安排重试或补偿，并根据业务端的证据提交本地终态。远端 task 的终态是输入证据，不是可以越过本地 policy 与验收的命令。
 
 ## 协议比较必须拆开五类契约
 
-用 transport 或产品名称给 Agent protocol 分类，会把不同层的问题混在一起。更稳定的比较坐标是：counterparty 决定谁与谁通信，payload 定义传递什么，interaction state 描述请求、流式和回调如何推进，discovery 负责能力如何被找到，schema 则约束数据与错误的可解释性。认证、delivery、ordering、backpressure 与 effect semantics 仍是横跨这些维度的独立保证，不能从“同属一种协议”推导互操作。
+用 transport 或产品名称给 Agent protocol 分类，会把不同层的问题混在一起。[协议分类研究 §5.2](https://arxiv.org/html/2606.19135v1)提供了五个比较维度：通信对象（counterparty）、载荷（payload）、交互是否保留状态（interaction state）、发现机制（discovery mechanism）和消息结构可调整的程度（schema flexibility）。落实到接口，还要沿请求、流式返回和回调检查状态怎样推进，核对双方能否按同一份 schema 解释数据与错误。认证、交付、顺序、背压和副作用语义仍需分别约定，不能从“同属一种协议”推导互操作。
 
-Protocol adapter 拥有五维映射与 version negotiation，session/runtime owner 持有 delivery、ordering 与 backpressure，policy owner 仍决定 authorization 与 effect commit。
+把这五个维度用到 T-42，本书还要区分接口和执行责任。协议适配器负责五维映射与版本协商，会话和运行时负责交付、顺序与背压。策略层决定**是否允许提交**；即使授权通过，工单也可能因版本冲突而拒绝更新。**是否已经提交**，要由实际执行写入的工单系统按原操作号确认。
 
 在单进程 Agent 中，配置、连接和动作执行往往由同一应用持有，这种实现简单且便于排障。嵌入 IDE 或接入外部客户端后，则应分别确认配置来源、MCP 连接执行者与动作执行者。客户端传来 URL、headers 或 stdio command，只说明配置从哪里来，不证明连接或工具调用已转移到客户端；保留同一个 tool name/schema 而更换 backend，也只保留参数接口，不保证工作环境、权限和生命周期等价。
 
@@ -350,7 +354,7 @@ Protocol adapter 拥有五维映射与 version negotiation，session/runtime own
 <!-- semantic-body-binding:SF-2026-ARXIV-2606.19135 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-22733:start -->
-分别手写 HTTP/SSE/OpenAPI 与 MCP 适配器，在接口很少时最透明；规模扩大后，两套参数、返回值和错误 schema 容易漂移。一个条件分支以同一 typed skill definition 生成两类 adapter，让 schema identity 共享唯一来源。生成层只拥有类型与接口一致性，transport runtime 仍拥有 streaming、cancellation 和 lifecycle，policy owner 继续拥有 authorization 与 effect commit。
+分别手写 HTTP/SSE/OpenAPI 与 MCP 适配器，在接口很少时最透明；规模扩大后，两套参数、返回值和错误 schema 容易漂移。[HarnessAPI 的做法](https://arxiv.org/html/2605.22733v1)是以同一 typed skill definition 生成两类 adapter，让 schema identity 共享唯一来源。生成层只拥有类型与接口一致性，transport runtime 仍拥有 streaming、cancellation 和 lifecycle，执行前仍须按策略核验授权。两种接口即使返回同样格式的结果，也要核对业务端的提交证据，不能从类型一致推出动作已经生效。
 
 共享生成器减少 boilerplate，却增加 generator revision、最低公分母抽象和 transport 特性泄漏风险。exact-v1 只验证作者框架的 boilerplate、feature parity 与有限 compatibility，不证明生产授权或完整生命周期语义。某一 transport 的 streaming、capability 或 failure contract 无法安全表达时，应保留独立 adapter，并用 contract tests 和 schema diff 防漂移，而不是强制共用实现。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-22733:end -->
@@ -393,6 +397,8 @@ Host 把工具加入可调用集合，并不是中性的接口扩展：即使 in
 
 能力目录还可以用实际执行结果校准，而不只相信card文字：先从agent文档构造任务query，对候选执行，再把任务反馈作为检索/重排标签。这样的标签绑定任务、agent接口版本、工具权限与评判器，不是publisher声称的通用能力；只从文档生成query又会留下目录之外需求的盲区。[AgentSearch的受限对照](https://arxiv.org/html/2604.22436v1)还筛掉全成功和全失败样本，对成功却未在文档中声明对应能力的候选打折只是标注先验，不是可靠性真值。给定候选集上的oracle重排上界不等端到端召回，多子任务各找到一个可用agent也不证明已协作完成。执行探测、弱label生成、评价、刷新与在线检索均计费；接口变化、标签或召回失配时，保留原card/allowlisted目录、受预算的真实能力probe和人工选择，调用时权限与effect验收仍独立，不由检索排名批准可执行或可信。<!-- source-family:SF-2026-ARXIV-2604-22436 -->
 
+把检索和重排拆开测。假设十项任务都存在合格服务，第一阶段却只在六项任务的候选中找到了至少一个。即使有个知道每次执行结果的理想重排器，也至多为这六项选对；若实际只选对四项，余下两项才有机会单靠重排救回。若只保留候选中既有成功又有失败的题，适合检查模型会不会在有选择时挑对，却把那四次全落空从分母中抹去了。目录覆盖、候选召回和给定候选的选择质量因而要各留一份计数。
+
 <!-- SF-2026-ARXIV-2602-18914 -->
 
 工具publisher提供schema与能力说明，在目录较小且受信时可直接供选择；多server目录中则可把真正用于检索的描述作为operator另行维护的artifact。Operator将server/tool身份、自己审定的summary、schema hash和生成版本签入card，index只从该版本文本派生embedding；签名认证“谁批准了这份文本”，不认证工具实现安全或描述为真。Publisher文字仍可能通过生成器hint影响新描述，向量与card又是不同对象，不能把不复制原copy、签名有效或可重建index当作无污染/正确排名证明。
@@ -413,6 +419,8 @@ Host/Agent只提出program；受信服务端检查type/effect、sandbox与budget
 ## 跨协议组合需要检查状态转换，而不只是字段兼容
 
 字段能翻译，只解决消息可解析；如果MCP返回的外部文本经过bridge变成远端Agent的任务输入，原先属于“数据”的内容可能在下一跳被误当成授权。组合验证因而要同时表示各协议的状态、桥接动作以及桥能读取和行使的能力，检查一次转换是否越过既有权限边界。
+
+沿用远端核验的例子，把桥接前的状态写成“已读取资料、未获写入批准”。转发资料可以让远端任务变为“待核验”，却不能把本地工单变为“可写”。即使对端后来返回了格式完整的核验产物，本地也只多了一份候选证据。测试时要同时检查消息能否解析，以及每次转换后本地的写入资格是否仍未改变；仅把字段翻译前后的值逐一比对，会漏掉后一个错误。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-28690:start -->
 把每个 agent protocol lowering 为带 source/type evidence 的有限状态 IR，先做 pairwise composition 与 trace replay，再把 counterexample 编译成可执行回归；未知组合保持隔离。

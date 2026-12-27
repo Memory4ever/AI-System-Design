@@ -1,6 +1,6 @@
 # SimE：actual增量最低关闭提案
 
-准备者mar14_supplement，仅03-14补Mar13 BJT。root11完整题摘准入及七exact-v1身份/日级日期独核有效复用，不重审latestv3或倒灌新版本。精确v1 SUP_SOURCE_REM11_11211.raw GET200467249B/2026-10-10T03:22:50.970816Z，完整AB/作者及必要§III Eq1–11/B29–98、TableIII完整各行/B118–128和§IV-C B141–143、附录B320–327/D347–353实读，不声称全图像/全附录/代码。
+准备者mar14_supplement，仅03-14补Mar13 BJT。root11完整题摘准入及七exact-v1身份/日级日期独核有效复用，不重审latestv3或倒灌新版本。精确v1 [SUP_SOURCE_REM11_11211.raw](https://arxiv.org/html/2603.11211v1) GET200467249B/2026-10-10T03:22:50.970816Z，完整AB/作者及必要§III Eq1–11/B29–98、TableIII完整各行/B118–128和§IV-C B141–143、附录B320–327/D347–353实读，不声称全图像/全附录/代码。
 
 原更多adapter连接通常扩大优化可达空间→同block Atten/MLP/All组合在increment配置下有非单调结果→仅改局部配置/训练身份，准入窄P保留。**拟1+1+2=4最低关闭/仅报告Books0，非EX/NC。** Design1来自当前adapter连接位置/组合消融，不给既有CLIP/AdaptFormer、参数空间集合包含时sup不降的成熟命题或大backbone更好加分；Reach1限定CLIP-CIL组件，Durability2受限可复用配置评价。没有新重要优化条件或跨任务动态不变量可采用。
 

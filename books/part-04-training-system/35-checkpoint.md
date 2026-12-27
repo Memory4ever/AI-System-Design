@@ -36,7 +36,7 @@
 
 若重新初始化 optimizer，恢复后的下一步不是原 trajectory 的 `s+1`，而是以旧参数开始的一条新优化轨迹。它可能仍能训练，却不能称为精确 resume。
 
-以 Adam 的一阶历史为例，令 `m_s` 为已保存的一阶 moment，`beta_1` 为历史衰减系数，`g_{s+1}` 为下一梯度；下一次更新先计算 $m_{s+1}=\beta_1 m_s+(1-\beta_1)g_{s+1}$，再与二阶历史、bias correction 和学习率共同决定参数位移。两份相同的 `theta_s` 即使遇到同一 `g_{s+1}`，只要 `m_s` 不同，下一步也可以不同。Checkpoint 因而要保存决定后续状态转移的输入，而不只是当前模型函数的输出载体。
+以 Adam 的一阶历史为例，令 `m_s` 为已保存的一阶 moment，`beta_1` 为历史衰减系数，`g_{s+1}` 为下一梯度；下一次更新先计算 $m_{s+1}=\beta_1 m_s+(1-\beta_1)g_{s+1}$，再与二阶历史、bias correction 和学习率共同决定参数位移。两份相同的 `theta_s` 即使遇到同一 `g_{s+1}`，只要 `m_s` 不同，下一步也可以不同。例如令 `β₁=0.9`，下一梯度都是 `−1`。保留 `m_s=0.2` 得 `0.08`，重置为零则得 `−0.1`。在没有额外衰减、学习率与分母为正时，连这个坐标是增是减都反过来了；加载后先做一次前向看不出这个差别。Checkpoint 因而要保存决定后续状态转移的输入，而不只是当前模型函数的输出载体。
 
 所以必须区分：
 
@@ -168,7 +168,11 @@ scheduler and data cursor corresponding to s
 
 Loader 只接受已经 commit 的 manifest，不通过“目录是否存在”判断成功。Object storage 没有传统 rename 语义时，completion manifest 更重要。
 
-假设第 39 步的 manifest 已提交并校验通过，第 40 步只有 rank 0 的 shard 写完。不能用第 39 步的 rank 1 shard 补齐第 40 步，也不能从第 40 步的数据游标继续读取，同时装载第 39 步的更新状态。若没有另一份能重建第 40 步状态的已验证材料，恢复点仍是第 39 步，下一步应按该合同重新执行；即便有单独验证过的第 40 步 weights-only 资产，也只能用于另一类用途。初读可先看[分片与拓扑变化时怎样解释同一状态](#resharding-为什么比-load-更难)，再到[实际恢复检查](#load-成功不等于-restore-正确)收住这条主线；异步保存与故障代价可按需深入。
+假设第 39 步的 manifest 已提交并校验通过，第 40 步只有 rank 0 的 shard 写完。不能用第 39 步的 rank 1 shard 补齐第 40 步，也不能从第 40 步的数据游标继续读取，同时装载第 39 步的更新状态。若没有另一份能重建第 40 步状态的已验证材料，恢复点仍是第 39 步，下一步应按该合同重新执行；即便有单独验证过的第 40 步 weights-only 资产，也只能用于另一类用途。
+
+现在只改变崩溃时刻。所有分片都写完，但进程在第 6 项原子发布之前退出，按这套协议还是从 39 恢复：读者没有得到一份经确认、属于同一代的完整清单。若发布成功、只差第 7 项，`latest` 还指向 39；能独立发现并校验第 40 步提交记录的读者已可从 40 继续。两次故障留下的张量字节可以完全相同，区别在于谁有证据宣布这次保存成功。
+
+初读可先看[分片与拓扑变化时怎样解释同一状态](#resharding-为什么比-load-更难)，再到[实际恢复检查](#load-成功不等于-restore-正确)收住这条主线；异步保存与故障代价可按需深入。
 
 这个流程还隐含了一个更早的条件：各 rank 必须对“有哪些 shards、谁负责哪个 shard”达成一致。假设两个 rank 各取文件列表的一半，rank 0 看到 `[a, b, c, d]` 并取前半，rank 1 看到 `[c, d, a, b]` 并取后半，最终两者都处理 `a, b`，而 `c, d` 被遗漏。每个文件都能正常写入，并不能发现这种 ownership 错误。对相同文件集合先按稳定标识排序，可以消除枚举顺序造成的差异；但排序不证明各节点的文件集合或内容相同，因此还需要由 manifest 核对完整集合、身份和校验值。这一前提同样适用于把已有权重分配给多个发送 rank 的在线更新过程。
 
@@ -292,6 +296,8 @@ model state at s
 
 训练会重复样本并改变 mixture frequency。相反，错误跳过 cursor 会永久丢失一段数据。
 
+假设按序消费、每次更新用一批。第 39 步提交时，加载器已经把第 40、41 批放进队列，下一批待读的是 42。若只存这个读指针，重启时队列已空，更新 40 就会错用第 42 批。可以从已消费边界重新生成 40、41，也可以连同顺序和必要的随机状态保存待消费队列。两种做法交换的是重读成本与快照大小；都要让恢复后的第一次更新拿到第 40 批。
+
 需要保存的可能包括 dataset version、shard order、sample index、shuffle seed、worker/sampler epoch 和 consumed token count。分布式 worker 数变化时，还要定义 cursor 如何映射到新 worker layout。
 
 精确 replay 在 streaming dataset 上可能昂贵，但系统至少要声明恢复语义和可接受偏差，而不是静默从未知位置继续。
@@ -376,7 +382,7 @@ GPU training state
 - 多个 pending saves 的 backpressure。
 - Job 退出前 flush/commit 语义。
 
-若下一次 save 到来时前一次仍未完成，系统必须 block、drop 或 coalesce，不能无限积累 snapshots。
+若下一次 save 到来时前一次仍未完成，系统必须 block、drop 或 coalesce，不能无限积累 snapshots。假设每 10 秒产生一份快照，只有一条写入通道，每份耗时 15 秒。即使复制瞬间完成，30 秒内也只能写完两份，却又来了三份。增加一个缓冲能暂时接住差额，不能让落盘追上生产；若跳过一次保存，则必须按真正提交的步号重算故障时要重做多少工作。
 
 异步 API 返回 `Future` 也不等于 checkpoint 已经完成。训练主循环结束、进程退出或进入发布阶段之前，
 checkpoint owner 必须显式等待最后一个 pending save，并把后台异常传播到 job 终态；否则线程池的退出等待
@@ -393,6 +399,12 @@ job 标为失败或无最终 checkpoint，而不是把“已提交异步保存�
 
 保存时还可以压缩相邻checkpoint之间的表示，而不剪掉训练模型：一条[受限增量分支](https://arxiv.org/html/2511.12376v1#S3)把低精度参数相对base的非零delta与packed mask分开存，并由tracker的base/iteration及文件type区分全量与增量；loader因此消费的是一个有依赖的文件族，不是一份可独立加载的稀疏模型。若每个原值2bytes、共n项，其中q项需2byte payload，仅mask/value的容量为n/8+2q，忽略header等开销才得到q/n<15/16时省空间；base间隔和warmup改变非零率，16倍上限不是每代完整checkpoint的收益。该格式保留delta值，不证明浮点相减再加必恢复原bits，平滑loss也不代编码/逐状态验证；另一支对FP32 master与Adam moments作cluster量化，更明确改变后续更新起点，不能与model-state格式共用“lossless resume”保证。应分别保存dtype/shape、base链/步数、mask/payload及optimizer的cluster标签/scale/offset，并验完整依赖、全rank共同恢复边界与实际续训；这些是采用条件，不是论文已实现的完整原子发布认证。全部delta/量化与解码、base/多代shared-memory驻留、异步写盘和恢复回归均计费，单GPU前台save倍率不等持久commit或故障RTO，量化后局部loss退化也须保留。依赖、数值或净预算不合时，保全量已提交checkpoint/更短增量链与原精度状态，不由更小文件、MSE或某段loss接近批准精确resume和全规模净省。
 <!-- source-family:SF-2025-ARXIV-2511-12376 -->
+
+当相邻两代用不同量化配置时，压缩的不只是「哪些位置变了」，还包括「怎样排列这些变化」。[DynaQuant v1 §§4–6、Fig. 7](https://arxiv.org/html/2306.11800v1#S6)在保存时按幅值与近期梯度敏感度选择保护、置零和非均匀量化；再算两代整数桶码的差，按每个位置在**前一代**所属的桶分组编码 run-length，使迁移频繁的桶不再打断其他桶的长游程；重排本身不改变迁移率。
+
+例如六个位置的旧桶依次是 `A B A B A B`，相应桶码差是 `0 1 0 1 0 1`。按原顺序，连续相同值只有长度为 1 的六段；按旧桶聚集，A 组是 `0 0 0`，B 组是 `1 1 1`，只剩两段。三个位置的桶码发生了变化，前后并没有少一个。恢复时还要把 A 组放回第 1、3、5 位；若只拿到这两段而不知道旧桶分布，就无法唯一还原原顺序。
+
+解码器从前代桶码重建同一分组，但仍要有当前码表、受保护值及必要的代际元数据；两代桶码相同也可能在不同码表下得到不同数值。差分可逆只指重建**当代编码**，不指恢复量化前的权重，更不自动保持其余训练状态。先分别验码流重建、反复恢复后的训练质量和完整保存、回读成本；有限故障注入可节省存储，迁移表的 Pythia loss 仍有退化。前代依赖、质量或恢复时间不合时，缩短链或保留原精度全量代。 <!-- source-family:SF-2023-ARXIV-2306-11800 -->
 
 若一次稳定snapshot的搬运仍过重，还可让各块从不同step起运，再携带其后实际更新历史重建同一终点，而不把混版本块直接交给loader。[一条受限多步保存分支](https://arxiv.org/html/2511.07035v1#S4)分块传model/optimizer状态，优先送后续gradient，在CPU重放AdamW后才持久化；隐藏gradient传输还依赖原buffer在复制完成前不被下一步覆盖。重建资格须共同保存块起始step、masterweights/moments、实际unscale/clip后gradient与累积/overflow-skip、每步optimizer超参及分片身份；CPU与GPU同名更新器不证明数值顺序或逐位相同，完整RNG/data/scaler/scheduler亦不能省略。捕获开始、重建终点与durably-published时间是三只时钟，metadata最后写也不替全rank完成、checksum与失败原子发布；RPO应指最后可信版本。窗口加长会增加gradient历史、host驻留与CPU重放，前次未完还向下一次save施加backpressure；固定带宽/step模型的7或8步选择不授普适最优，吞吐恢复也不代逐状态/续训质量等价测试。全部复制/传输、pinned内存、CPU更新/SSD、等待发布和load/redo回归均付费。更新身份、buffer寿命、数值或发布条件不可核时，保上一durable版本、一致staging与原同步/异步snapshot，不由近零前台stall批准exact resume、任意故障原子性和全规模净省。<!-- source-family:SF-2025-ARXIV-2511-07035 -->
 
@@ -570,6 +582,13 @@ Tier policy 必须拥有 save acknowledgment、replica validity、promotion、re
 ### 参数坐标决定能否平均，冲突代理决定怎样提名
 
 上式默认各位置描述相容的参数角色。同一训练轨迹或共同基座能提供较清楚的对应关系，但不能保证变化互补；独立预训练则连内部坐标都未必对齐。先检查坐标，再讨论哪些增量值得保留，能避免把“tensor shape 相同”误当成“对应知识可以相加”。
+
+即使共享基座，直接加和也可能抵消同一坐标上的异号更新；直接平均还会把近零贡献计进均值分母。[TIES-Merging](https://arxiv.org/html/2306.01708v1#S4)先在各任务向量内按各坐标增量的绝对值裁去小分量，再以每个坐标上剩余增量之和的符号选方向，只平均同号且非零的增量，最后缩放并加回基座。
+
+例如在某一坐标，裁剪后各任务增量为 `[+2,+1,−4,0]`。虽然两项为正、只有一项为负，增量之和却是 −1，选的是负方向。只剩 −4 参与平均，缩放前得到 −4，而不是全体平均的 −0.25，也不是按多数票选正后得到的 +1.5。这里“谁决定方向”和“谁进入分母”分属两步。
+
+改变阈值可能改变参与者及均值分母；同号只是冲突代理，不是任务互不干扰的证明。T5-base 在不按目标验证集调参时低于同口径的 Task Arithmetic。源权重读取、阈值和倍率选参均计费，新旧任务分别做独立回归；普通线性组合若已过回归可继续使用，两种合并均未过则保留已验原模型或不合并。该规则不对齐异基座坐标；即使基座相同，也不要直接用在未经对齐的 LoRA A/B 因子上。
+<!-- source-family:SF-2023-ARXIV-2306-01708 -->
 
 若两个多模态模型部分模块有可核对的共同预训练来源，但其余结构不同，可以固定交付架构，只在角色对应的参数上插值；即使源于重复模块，也要核对角色，找不到对应就保留目标参数。[AdaMMS 首版](https://arxiv.org/html/2503.23733v1#S3)在少量无标签输入上比较相邻插值系数的回答变化，提名较稳定的候选；稳定也可能是共同错答，论文还复用了测试输入子集，不能把选参结果当独立验收。作者对照中 OCRBench 或 TextVQA 仍可低于原模型，换交付方向也不能假定效果对称。应计入参数映射与多候选推理，用另留数据复核新旧能力；回归不过就保留原已通过的模型。
 
@@ -761,7 +780,7 @@ Checkpoint 从周期性磁盘快照演进到异步保存、内存 recovery gener
 5. Completion manifest 怎样防止读取半成品？多个 rank 对文件分别排序后，为什么仍须核验共同的文件集合与内容身份？
 6. Resharding 为什么需要 global tensor metadata？
 7. Data cursor 与 RNG state 分别影响什么？
-8. 异步保存将 pause 转化成了哪些资源问题？
+8. 将快照生成间隔从 10 秒改为 20 秒，若单次写入仍需 15 秒，稳定负载下哪种积压消失？异步保存仍占用哪些资源？
 9. Load 不报错为什么不能证明恢复正确？
 10. Training checkpoint 转换成 runtime artifact 后为什么必须重新评估？
 11. 为什么相同 4-bit nominal precision 仍可能需要不同 graph/kernel contract？
@@ -773,6 +792,8 @@ Checkpoint 是训练系统的状态事务。模型参数只是其中一部分；
 分片、异步保存与分层存储提高可扩展性，也引入 commit、reshard、backpressure、failure-domain placement 和验证问题。只有经过严格 restore test，并为数值表示、graph rewrite、kernel/hardware capability 和行为证据建立明确的 artifact contract，checkpoint 才能从故障恢复机制成为可发布模型资产。
 
 ## Review notes
+
+- `SF-2023-ARXIV-2306-01708`： [v1 §4 与附录表 4](https://arxiv.org/html/2306.01708v1#A1.SS3)支持按坐标选方向和不按目标验证集调参时 T5-base 的反例。附录与主表的对照数值不一致，仅采用同口径下低于 Task Arithmetic 的方向；未复现。见[当窗证据](../../papers/2023/06/06/README.md#ties-merging-v1)。
 
 - W14 AdaMMS：[v1 §3、Algorithm 1、Tables 4–5 / §6](https://arxiv.org/html/2503.23733v1) 只采用单向映射与相邻候选提名，保测试输入依赖和任务反退；不采凸性或网格 oracle 的通用保证。未复现。
 

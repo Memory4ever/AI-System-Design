@@ -2,7 +2,7 @@
 
 执行者：root；访问日期：2026-11-06。只核 2026-06-26 自然日归属，复用 `ORG_IAB_ROOT_20261105.md` 实际展开的15张Blog卡、8项Paper与既有四项frontmatter日期；不重读窗外Methods，不修改既有候选日期或评分。
 
-无日期Blog卡不是正文不存在：本轮直接打开卡片HTTP页，再跟随页面实际 `iframe src` 到官方原文。九个卡片入口及九份iframe原件均HTTP200，保存在 `ROOT_MIMO_<slug>_20261106.html` 与 `ROOT_MIMO_IFRAME_<n>_20261106.html`。编号7是旧blog1的Flash模型说明辅助身份，不是第16张卡或新增事件。V2.6入口及其实际article另存 `ROOT_MIMO_V26_20261106.html` / `ROOT_MIMO_V26_ARTICLE_20261106.html`；HSS为 `ROOT_MIMO_HSS_20261106.html`。只读取标题、日期与必要身份，不核宣传指标。
+无日期Blog卡不是正文不存在：本轮直接打开卡片HTTP页，再跟随页面实际 `iframe src` 到官方原文。九个卡片入口及九份iframe原件均HTTP200，保存在 `ROOT_MIMO_<slug>_20261106.html` 与 `ROOT_MIMO_IFRAME_<n>_20261106.html`。编号7是旧blog1的Flash模型说明辅助身份，不是第16张卡或新增事件。V2.6入口及其实际article另存 [`ROOT_MIMO_V26_20261106.html`](../../../11/_sources/daily-20261110/mimo-v26.html) / `ROOT_MIMO_V26_ARTICLE_20261106.html`；HSS为 `ROOT_MIMO_HSS_20261106.html`。只读取标题、日期与必要身份，不核宣传指标。
 
 | 实际卡片/原文 | 官方原字段 | 原件与处理 |
 | --- | --- | --- |

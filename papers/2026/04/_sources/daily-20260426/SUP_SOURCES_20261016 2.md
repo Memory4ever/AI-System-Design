@@ -30,7 +30,7 @@
 | SRC-TENCENT-HUNYUAN | `SUP_HUNYUAN_20261016.raw.json`，POST publicList `{pageNum:1,pageSize:100,renderType:0}`，totalNum/list均9；Apr23 Hy3 preview → Apr30 Real life | 当前全部公开目录跨 Apr25；不覆盖未列作者稿 |
 | SRC-ZAI | `SUP_ZAI_20261016.raw` 当前 Research 可见 Apr7 GLM5.1 → Apr29 Scaling Pain | 两日期之间无当前目录条目；旧 release-notes 同区间事实复用，不称所有项目零更新 |
 | SRC-BYTEDANCE-SEED | 同源 `get_article_list_v2`，article_type1/count20/desc/page_token0和20，US header；`SUP_SEED_US0_20261016.raw`有18条/next20，`SUP_SEED_US20_20261016.raw`有20条/next40/has_more=true；后页日期May16→Apr15，实际Apr26 MegaScale→Apr23 TriCast→Apr22 Seed3D，跨过目标日后有界停止。默认locale首次请求只有1条，不作为全页完成依据 | 当前所见目录没有Apr25项；MegaScale 原 Apr26 不入新窗。未把全站total246当题摘队列；不是全机构/作者零研究 |
-| SRC-BAIDU-ERNIE | `SUP_BAIDU_20261016.raw` 可见 Apr15 ERNIE-Image→Apr30 Preview；旧官方唯一release2025-06-30复用 | Blog/该repo发布层跨 Apr25，不覆盖全部提交或未列论文 |
+| SRC-BAIDU-ERNIE | [`SUP_BAIDU_20261016.raw`](../../../../2025/07/_sources/daily-20250701/ernie.raw) 可见 Apr15 ERNIE-Image→Apr30 Preview；旧官方唯一release2025-06-30复用 | Blog/该repo发布层跨 Apr25，不覆盖全部提交或未列论文 |
 | SRC-XIAOMI-MIMO | `SUP_MIMO_20261016.raw` Paper八卡，Mar13 ARL→Jun29 MOPD；Blog15卡无日期 | Paper有界阴性；Blog本日资格未恢复，保外部历史限制，不以无日期卡否定潜在贡献 |
 | SRC-MINIMAX | `SUP_MINIMAX_20261016.raw` 英文可见12卡，Mar18→May26；`SUP_MINIMAX_CN_20261016.raw`中文13卡Mar18→Apr27 Agent Team（英文同题May27）；`SUP_MINIMAX_AGENT_20261016.raw`实际三卡Sep19/Sep22/Oct8 | 中文本轮不是导航失败；同题中英文日期不同但两者均窗外。Agent目录没有四月历史停点，不由单仓CLI release推全机构阴性 |
 | SRC-ARXIV | 官方 Availability实际 web读取及 `SUP_ARXIV_SCHEDULE_20261016.raw`；周五/六美东无正常公告，新Apr25北京自然日没有正常公告槽。另实际试四主题 Advanced day queries，全均返回表单错误，Announcement只支持年月；两月列表LG/AI各前2000只作查漏入口诊断，不逐项分类、不称当日池 | 四错误响应不是零命中。未取得本日异常公告/替换事件的可复核历史列表；正常日历只排正常槽，不排机构先发或特殊公告，保留该限定 |
@@ -41,7 +41,7 @@ arXiv四主题为 model/transformer；GPU/inference/distributed training；multi
 
 ## A4. ProEval 必要证据与现 owner 比较
 
-精确采用域：[机构Apr25题摘](https://deepmind.google/research/publications/238239/)、[arXiv v1](https://arxiv.org/html/2604.23099v1)，本地 `SUP_PROEVAL_V1_20261016.raw.html`。必要 §2.1–2.4、§3.1–3.3/Tables1/3/4、Appendix B 对 Theorem3 及 Assumptions1/2。当前官方 arXiv 页只给 Jun1 v2/ICML引用，没有可见撤回或纠错标记；不据此保证不存在未列勘误。
+精确采用域：[机构Apr25题摘](https://deepmind.google/research/publications/238239/)、[arXiv v1](https://arxiv.org/html/2604.23099v1)，本地 [`SUP_PROEVAL_V1_20261016.raw.html`](https://arxiv.org/html/2604.23099v1)。必要 §2.1–2.4、§3.1–3.3/Tables1/3/4、Appendix B 对 Theorem3 及 Assumptions1/2。当前官方 arXiv 页只给 Jun1 v2/ICML引用，没有可见撤回或纠错标记；不据此保证不存在未列勘误。
 
 方法：同题历史 model-score covariance 与 prompt-feature GP 是不同 prior 来源；BQ 的 acquisition 减少总体积分后验方差，失败搜索则在高错误区域兼顾 uncertainty，topic-aware生成另付generator预算。§2.2.3明确source失配会negative transfer，GMM筛选小于三模型时abstain。失败搜索偏置后的均值不是原目标人口错误率。
 

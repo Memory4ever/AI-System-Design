@@ -2,7 +2,7 @@
 
 ## 2602.16375v1 — Variable-Length Semantic IDs for Recommender Systems
 
-2+1+2=5，拟AGENT-RAG Ch76标识/解码预算差额深入。exact-v1 V3_REVIEW_2602.16375v1.html §3:155–252、评价314–395、Tables2/5反侧416–453/632–681、REINFORCE684–721/scale725–762实际读。日期桥lower2026-02-19T09:00+08，sameID Registered02:44:41Z+1秒upper10:44:42+08；事件无可见撤回/勘误。不是仅推荐场景指标：固定identifier长度→学习content/stopping分账，改变generative retrieval ID与上下文token成本。
+2+1+2=5，拟AGENT-RAG Ch76标识/解码预算差额深入。exact-v1 [V3_REVIEW_2602.16375v1.html](https://arxiv.org/html/2602.16375v1) §3:155–252、评价314–395、Tables2/5反侧416–453/632–681、REINFORCE684–721/scale725–762实际读。日期桥lower2026-02-19T09:00+08，sameID Registered02:44:41Z+1秒upper10:44:42+08；事件无可见撤回/勘误。不是仅推荐场景指标：固定identifier长度→学习content/stopping分账，改变generative retrieval ID与上下文token成本。
 
 dVAE AR共享词表+soft residual GumbelSoftmax，长度单独stopping hazard不用EOS，truncated geometric prior；expectedlength penalty减length entropy与prefixweightedreconstruction/词表KL联训。实践0.9q长度+0.1均匀prefix、βwarmup/freebits，不等纯未改ELBO或无偏hard discrete gradient。§3:164同token同语义是结构假设，不认证人类可解释，short code非unique item；downstream明确追加unique token解决碰撞。Code/stop/decoder/mapping应共同版本化为工程推断。
 
@@ -12,7 +12,7 @@ Actual Ch76:126–128已持identifier→document映射、beam剪枝和标识维�
 
 ## 2602.16481v1 — Leveraging Large Language Models for Causal Discovery: a Constraint-based, Argumentation-driven Approach
 
-2+1+2=5，拟OnlyReport，待root限定处置。exact-v1 V3_CORE_2602.16481v1.html §4:119–146/§5:149–171/§6:174–198/§7:200–202、costC3.3:1124–1129、consensusdirect1325–1329实际读。日期桥lower09:00/Registered02:47:13Z+1秒upper10:47:14+08；无可见撤回/勘误。采用有限模型评估/semanticprior配置，不重新引入科学应用路线。
+2+1+2=5，拟OnlyReport，待root限定处置。exact-v1 [V3_CORE_2602.16481v1.html](https://arxiv.org/html/2602.16481v1) §4:119–146/§5:149–171/§6:174–198/§7:200–202、costC3.3:1124–1129、consensusdirect1325–1329实际读。日期桥lower09:00/Registered02:47:13Z+1秒upper10:47:14+08；无可见撤回/勘误。采用有限模型评估/semanticprior配置，不重新引入科学应用路线。
 
 Gemini2.5Flash由metadata提议required/forbidden arrow，FlashLiteparse，五次intersection并非独立事实认证。实际先高confidenceCI永久删skeletonedge、discard冲突required，然后其余LLMconstraints是hardfacts，低confidenceCI再relax；不能照intro称一切semantic可被defeasibly推翻或已实现confidencecalibration。RandomDAG→CauseNet inducedsubgraphisomorphism+heuristiccompactness/specificity/semanticdistance，随机CPT合成data。只降低整图直接检索机会，基础CauseNet公开/关系可被记忆；GTgraph辅助LLM写metadata有语义泄漏风险，不是未见真实因果真值或污染证明。54DAG5/10/15nodes、5000samples/50data seeds但每graph同一LLMconstraintset，不能称50独立LLMtrial。observationalMEC+semanticorientation/acyclicsufficiencyfaithfulness，不授干预识别。
 

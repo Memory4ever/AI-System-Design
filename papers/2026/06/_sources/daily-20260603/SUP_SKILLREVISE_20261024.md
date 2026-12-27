@@ -10,7 +10,7 @@
 
 ## 2. 精确原件、采用命题与评分
 
-原文：[SkillRevise exact-v1 HTML](https://arxiv.org/html/2606.01139v1)。HTML-first 可正常取得，持久原件为 [SUP_SKILLREVISE_2606.01139v1_20261024.html](./SUP_SKILLREVISE_2606.01139v1_20261024.html)，SHA256 `1a2486f4ad0c752f158f2f087a8d25fc29fdcc2e372e7d85021a0a54c62b09c9`；未以 PDF、latest 或代码替代。实际读取§3.1–3.4/式1–9、§4.1–4.2/T1、§5.1–5.3/T2–4、Limitations、Appendix E；为 no-skill 反侧定点读 Appendix C，为泄漏声明权限定点读 Appendix D。§5.4仅用其设置及结论限制，不以其外部排行榜采性能。未遍历全附件、全代码或复现。
+原文：[SkillRevise exact-v1 HTML](https://arxiv.org/html/2606.01139v1)。HTML-first 可正常取得，持久原件为 [SUP_SKILLREVISE_2606.01139v1_20261024.html](https://arxiv.org/html/2606.01139v1)，SHA256 `1a2486f4ad0c752f158f2f087a8d25fc29fdcc2e372e7d85021a0a54c62b09c9`；未以 PDF、latest 或代码替代。实际读取§3.1–3.4/式1–9、§4.1–4.2/T1、§5.1–5.3/T2–4、Limitations、Appendix E；为 no-skill 反侧定点读 Appendix C，为泄漏声明权限定点读 Appendix D。§5.4仅用其设置及结论限制，不以其外部排行榜采性能。未遍历全附件、全代码或复现。
 
 拟采用的最小命题：**已有 skill 的修订权限要先由执行诊断支持 skill-level defect，再把修改绑定到当前证据、保持约束与可观察执行动作；继续搜索所用候选和最终返回的 best-observed artifact 是两种状态。** 不是新发明反思循环，也不采用“结构化修订普遍优于自由重写”或“局部 utility 证明可迁移”。
 

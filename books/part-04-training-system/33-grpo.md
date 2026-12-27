@@ -108,7 +108,7 @@ sigma_r = 0
 A_i ~= 0
 ```
 
-这一组几乎不提供区分信号。二值 reward、较小 `G` 或任务过难时，all-zero/all-one groups 会降低有效 sample ratio。
+按上式取正的 `delta`，分子全为零，任务优势就恰为零。全对和全错都没有组内方向，区别在下一步：前者可能只需定期复测，后者要查是不是采不到解、答案被截断或评分器没认出解。二值 reward、较小 `G` 或任务过难时，all-zero/all-one groups 会降低有效 sample ratio。保留这些组仍可能消耗归约分母、触发独立的 KL 项；整组跳过则要另算剩下哪些题、多少有效 token 分摊更新。
 
 同题的评分标签若是一次随机观测，尺度还可能改变同一题内两种结果的相对权重，而不只是题与题之间的权重。例如让一组回答预测同一个二元结果的概率，再用这次观测的对数似然给所有回答评分。固定一个候选预测，其他回答按同一策略独立采样时，只减组均值会把期望 advantage 按 `(G−1)/G` 缩放；再除组标准差时，两种实际结果下的奖励离散程度可以不同，近似给它们施加不同、随策略变化的逆尺度。这里的近似需要足够大的组并忽略均值与尺度的相关，不能把预测任务当确定性对错题，也不能把期望式当完整 clipped update。[受限的非生物合成对照](https://arxiv.org/html/2508.11800v1#S3.SS3)中，概率校准可以恶化而阈值准确率不变。若下游消费的是概率，应分别验校准、阈值正确率与训练预算；保留明确的 proper scoring rule 和独立校准检查，在失配时比较不除组标准差的基线，而不是据此认定 PPO 或无标准差方案普遍更好。<!-- source-family:SF-2025-ARXIV-2508-11800 -->
 
@@ -147,7 +147,11 @@ J_GRPO(theta)
 
 不同实现对 response/token normalization、KL 放置和 estimator 有差异。本章保留稳定结构，不把某个 runtime 的具体 loss reduction 当作统一定义。
 
-到这里，一次最小迭代已经闭合：`pi_old` 生成组并保存行为 logprobs，reward 产生组统计，冻结的 advantage 进入 current/old ratio，optimizer 再更新 actor。刚开始 current 与 old 相同时 ratio 为 1；复用同一批数据更新后 ratio 才逐渐偏离，clipping 与 reference KL 分别继承第32章的局部更新约束与参考锚点职责。组大小、reward、归约方式或采样人口变动后，应重新确认这条链，而不是只保留一个 GRPO 名称。
+把订单题的第一条回答带进来。生成时记录某个已采 token 在该前缀下的行为概率 0.2，训练时固定前缀重算得到 0.3。比值是**当前除以行为**，即 `0.3/0.2 = 1.5`，不是答对的概率，也不是相对参考模型的比值。令 `epsilon = 0.2`，正优势 1.225 乘上 1.5 后，大于裁剪分支的 `1.2 × 1.225`；取小值，这个位置的任务项已进入平台。若相同比值出现在第三条回答上，优势为 −1.225，较小的反而是 `1.5 × (−1.225)`，这一项仍给出压低所采 token 概率的方向。两者都超过上界，只有前者失去这一项梯度。
+
+再把筛选放到不同位置。假设第三条已正确判错，却因排队超时没有进入训练。先用三条算优势、再遮掉第三条的 loss，第二条仍是零；只拿前两条重算，均值变为 0.75、标准差为 0.25，第二条就有了约 −1 的优势。前者还须说明按原三条还是剩下两条平均，后者连比较基准都换了。即便三条全在，按式中先回答内平均再组平均，若有效长度为 4、2、2，每个位置的外层权重分别是 1/12、1/6、1/6；若合并有效 token 再平均，则每个位置都是 1/8。能否比较、是否计入损失、由谁分摊分母，是三次决定。
+
+一次更新因此要把生成版本、条件前缀、行为 logprob、评分和入选记录一起交给训练端。先按约定固定组优势，再乘当前与行为策略的比值，最后更新 actor。同步首步两策略相同时比值为 1；复用旧批或异步消费时，当前策略可能已经改变。用新权重重算分母会把 1.5 伪装成 1；保住原来的 0.2 也只能比较这个前缀下的动作，补不回没采到的新前缀或总因迟到被筛掉的长回答。要按版本滞后、长度和成败核回收率，必要时等齐一组或重新采样。第 32 章的裁剪限制这次更新的局部激励，参考 KL 另有锚点，两者都不能替代这份核对。
 
 ## 先决定采哪些题，再决定候选支持
 
@@ -192,7 +196,7 @@ J_GRPO(theta)
 
 ## 比较人口、Baseline 与尺度必须分开检查
 
-候选可生成，不意味着它们可放进同一组。先确认条件状态与 reward 可比，再决定中心与尺度；次序反过来，会让一个数值稳定的 mean/std 掩盖混合状态或混合目标。
+候选可生成，不意味着它们可放进同一组。假如订单题的一条回答已看到库存更新，另一条还在用旧库存，两句“可以放行”就可能一对一错。哪怕它们来自同一用户的同一问题，也应先分开这两种条件。再固定评分规则，问谁决定比较中心、谁决定缩放尺度：前者能让同一回答从正优势变成负优势，后者取正值时只改幅度。最后才决定这个系数给整条回答、某个动作，还是只给负责选路的 token。这样才能看出下面各分支改变的是哪一步。
 
 组内比较还依赖分组单位：在多步 Agent 轨迹中，把观察字符串相同当作状态等价，会把许多记录拆成 singleton，使 step-level 相对项退化为零；盲目合并又可能混入不同未来价值。[受限的双侧估计器](https://arxiv.org/html/2606.25556v1#S3)先用当前 actor 的 hidden-state 距离提出近似行为组，再按实际动作 key 估同动作 peer 与全组基线的差。Hidden geometry 只是可校准 proxy，不证明真实 bisimulation；动作 parser、半径和 policy 漂移均改变比较人口，不足 peer 仍须回退原估计器。额外 hidden forward、聚类和校准都付费，无新增 rollout 不等无新增计算；部分 key/半径会反退，validation peak 也不是整次部署成功。状态或动作支持不足时，保留 observation-hash/原组内基线、可靠 outcome 与独立闭环验收，不由更多可用 pairs 签发无偏 credit 或通用 Agent 可靠性。<!-- source-family:SF-2026-ARXIV-2606-25556 -->
 
@@ -403,7 +407,9 @@ Baseline 的比较人口还可以与尺度估计人口分开：保留同题 rewa
 
 前面决定谁参与比较、得到什么 advantage；现在固定这些对象，检查信号怎样进入参数更新。Reward 项停下、KL 项停下、样本被拒收和 optimizer 不再移动是四件不同的事。
 
-首先要区分估计到的散度数值与实际反传的方向。设同一 prompt 下，采样策略为 $\pi_{\mathrm{old}}$、当前策略为 $\pi$、冻结参考为 $\pi_{\mathrm{ref}}$。当旧、新策略恰好重合时，GRPO 使用的 sampled penalty 的期望值可等于 $\mathrm{KL}(\pi\|\pi_{\mathrm{ref}})$；但更新不对已采轨迹的采样概率反传。在概率单纯形上，此时它的期望梯度与 $\mathrm{KL}(\pi_{\mathrm{ref}}\|\pi)$ 的梯度等价，而不是前一个 KL 的梯度。也就是说，两个实现即使在 rollout 起点报告相同的 KL 数值，只要估计器和求导方式不同，就不能按相同 β 推断相同约束。
+首先要区分估计到的散度数值与实际反传的方向。设同一 prompt 下，采样策略为 $\pi_{\mathrm{old}}$、当前策略为 $\pi$、冻结参考为 $\pi_{\mathrm{ref}}$。在共同正支持的回答集合上，把某一回答在三者下的概率依次记作 `b、p、q`。这里看的采样惩罚是 `q/p − log(q/p) − 1`，不是任务项用的 `p/b`。当旧、新策略恰好重合时，按 `b = p` 加权求和，第一项和常数项相消，剩下的正是 $\mathrm{KL}(\pi\|\pi_{\mathrm{ref}})$。
+
+反传却固定了采样权重 `b`。先对 `p` 求导，得到 `b × (1/p − q/p²)`，再代入 `b = p`，结果是 `1 − q/p`，而直接求上面那个 KL 的导数会得到 `1 + log(p/q)`。前者与 $\mathrm{KL}(\pi_{\mathrm{ref}}\|\pi)$ 的导数 `−q/p` 只差各坐标共有的 1；概率之和固定，所有允许的微小改变量相加为零，所以这项常数在概率单纯形上不起作用。两个实现即使在 rollout 起点报告相同的 KL 数值，只要估计器和求导方式不同，就不能按相同 β 推断相同约束。
 
 [这一稳态分析](https://arxiv.org/html/2502.18548v1#S2.SS2)进一步说明为什么这一区别会影响策略：组内相对偏好取决于同组回答的分布，稳态须让这个由策略自己产生的偏好与参考惩罚同时平衡。分析在响应级分布、旧新策略重合且忽略 clipping 的条件下得到固定点；在大组极限且奖励标准差非零时，有效正则系数为 β 乘该策略下的奖励标准差。因此既不能把组归一化当成无影响的尺度换算，也不能把固定点当成有限组、同批多轮更新或逐 token 实现的收敛保证。实际比较须同时记录组统计、KL 估计器、采样版本和归约方式，再分别验证更新行为与任务质量。<!-- source-family:SF-2025-ARXIV-2502-18548 -->
 
@@ -461,21 +467,27 @@ Reference 也可承载要主动避开的分布，但这会改变其职责。若 
 
 ### Relative Advantage 还要保留数值尺度与平移身份
 
-Group-relative ranking 不足以定义可执行更新。低方差 reward group 中，归一化后的 advantage 即使符号正确，也可能小到低于优化器、混合精度或梯度裁剪可分辨的尺度；相反，off-policy scorer 的加性漂移虽然不改变 action ranking，却会改变绝对 update magnitude。稳定实现应把 reward/score 版本、group statistics、centering reference、恢复上限和 optimizer scale 写入同一 batch identity：先只移除不携带偏好信息的公共偏移，再在明确上限内恢复过小信号，最后由 KL、ESS 与 held-out outcome gate 决定是否提交。<!-- source-family:SF-2026-ARXIV-2609-19164 --><!-- source-family:SF-2026-ARXIV-2609-20807 -->
+把订单题的分数从 `[1, 0.5, 0]` 改成 `[0.51, 0.50, 0.49]`，中心化差额缩小到原来的 1/50。只减均值时，任务梯度也会同比缩小（固定样本、权重和活跃分支），独立 KL 的相对影响就变大了。若仍按章首公式除以组标准差，分母也缩小到 1/50；当 `delta` 可忽略时，优势仍约为 `[1.225, 0, −1.225]`。这次的危险恰好相反：如果评分器连 0.01 的间隔都无法稳定分辨，标准化仍会给一次偶然的排序分配很大的权重。
 
-这两类修正用更可用的梯度换来额外估计噪声，也可能放大本来就不可靠的 reward。作者实验不证明固定 centering 或 rescaling 对所有模型和任务安全；group variance 真实接近零、off-policy support 不足或校准后 regression 变差时，应跳过更新、重新采样或回退 fresh on-policy rollout，而不是强行制造 advantage。
+[MaxNorm-AC 的有界恢复](https://arxiv.org/pdf/2609.19164v1#page=5)先校准奖励可分辨的尺度。用 `u_i` 表示减同组均值或减去其余回答均值后的差额，取 `max(max_j |u_j|, τ_res)` 作分母，其中 `τ_res` 是由分辨率确定的正下限。再把商冻结为更新权重。这样可信的小差异有机会恢复到可用尺度，权重绝对值不超过 1；低于下限的差异不会被拉到满幅，全同组也不会生出方向。这只改尺度，不改 ratio、裁剪或长度归约。<!-- source-family:SF-2026-ARXIV-2609-19164 -->
+
+另一种偏移发生在求导时，与给全组奖励加同一常数无关。固定一个前缀，采样分布为 `q`，训练分布为 `p`，这里的 score 指梯度向量 `s(a) = ∇ log p(a)`，不是评分器的分数。按 `p` 抽动作时，平均 score 为 `∇Σ p(a) = 0`；改按 `q` 抽则未必。以未经重要性修正的任务项为例，`E_q[A s] = Cov_q(A, s) + E_q[A] E_q[s]`。全组优势和为零，不保证**到达这个前缀**的回答平均优势为零；于是即使该处动作与成败无关，第二项也可能推动更新。[Score Centering](https://arxiv.org/pdf/2609.20807v1#page=5)从每个 score 减去同一前缀下的 `E_q[s]`，消去这项漂移，留下的仍是采样分布下的协方差，并未恢复当前策略下的完整轨迹分布。<!-- source-family:SF-2026-ARXIV-2609-20807 -->
+
+前一种修正要检查评分复测、分辨率下限和任务梯度相对 KL 的大小；后一种要取得采样分布或检验词表近似带来的误差。两者可以分别启用，不必串行。比较时保留奖励与策略版本、组统计、居中参照、恢复上限和优化器尺度，检查混合精度与梯度裁剪后的实际更新、KL、有效样本量（ESS）及独立任务表现。奖励差异不可信、采样支持不足或回归变差时，跳过更新、重新采样或退回同步采样；这些受限实验都不保证放大信号就能改善任务。
 
 “奖励乘一个常数不会改变 Adam 更新”也只是一条条件代数：若所有历史梯度都乘相同正数、初始 moments 同步缩放，且 epsilon 可忽略，归一后的 moment 比值才近似不变。独立 KL 项、随组变化的权重或 clipping 活跃集合、非同比历史状态都会破坏前提。因而它不能抹去上面的实际尺度风险，也不能把任意 group normalization、奖励形状或短期 rescale 当无效；真实实现仍需保留这些身份并检验更新与 outcome。<!-- source-family:SF-2026-ARXIV-2601-05002 -->
 
 ### Loss Reduction 也在重写 Credit 权重
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-04077:start -->
-GRPO 已经为每条 response 计算组内相对 advantage，但最终如何聚合 token loss 仍会改变每条轨迹对 update 的实际权重。先对每条 sequence 求均值再对 batch 求均值，可以避免正负样本的贡献随长度比例漂移，却会系统性下调长 response；把所有 token 直接求均值能恢复 token-level 权重，又会把正、负样本的平均长度差耦合进梯度符号。因而 `sequence` 与 `token` reduction 不是纯实现选项，训练 artifact 必须保存聚合规则、正负长度分布、有效 token 数和 clipping identity。
+先按回答求均值，再把回答等权平均，分给每条回答的总权重相同，长回答的**每个位置**却分得更少。把所有有效 token 直接平均，则每个位置等权，回答越长，总权重越大。若长回答主要来自失败一侧，第二种归约就会增加负侧的相对权重；这不等于参数梯度必定反向，还要看每个位置的梯度向量、优势和裁剪。复算时应保留归约规则、正负长度分布、有效 token 数与裁剪记录。
 
 一个条件分支是先按 advantage 符号分组，在组内做 token aggregation，再按正负 sequence 数合并，使 sign balance 与 token weighting 分开。它增加统计与实现复杂度，也不能消除 reward error、group zero variance、importance-ratio drift 或长度本身携带的任务信号；长度差小、响应近等长时，简单 sequence aggregation 仍更易解释。`arXiv:2605.04077v1` 的 §3–§5 只支持所测数学/代码 RLVR、模型与训练设置中的偏差分解和 Balanced Aggregation，不证明跨 reward、超长 agent trajectory 或任意 clipping 配置通用最优。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-04077:end -->
 
-聚合规则还决定同组共享 prefix 是否真的消项。对相同 token 与上下文，各 completion 的 score gradient 相同，因此这段梯度可写成该共同梯度乘以 `Σ_i ω_i A_i`；`ω_i` 含实际 loss 权重、ratio 与 clipping 活跃分支。只有整个 G 都共享这段 prefix，且有效权重相同，组中心化的 advantage 才相消。只共享于正样本子集、不同长度权重或不同 clipping mask 时都没有这个保证；不能把“共同开头不更新”当所有 GRPO 实现的语义。检查真实 ancestry 与有效权重，比只检查 reward 排名更有解释力。
+回到长度分别为 4、2、2 的三条订单回答。假设它们第一个 token 完全相同，前缀和计算路径也相同；看新旧策略重合、尚未裁剪的首步。三处的 `∇ log π` 是同一个向量。按有效 token 平均，它的总系数是 `(1.225 + 0 − 1.225)/8 = 0`；按回答平均却是 `1.225/12 − 1.225/6 ≈ −0.102`。短的错误回答把同一个开头往下压，虽然它和正确回答在这里还未分叉。
+
+一般地，共享位置的任务梯度等于这个共同向量乘以 `Σ_i ω_i A_i`，其中 `ω_i` 包含归约权重、ratio 与裁剪活跃分支。全组共享且有效权重相同，中心化就保证消项。只有部分回答共享、长度权重不一或裁剪状态不同，也可能碰巧抵消，却不能再从组均值推出这一点。即便这里恰好抵消，后文位置仍可通过共享参数改变这个开头的概率。
 
 长度差还可以在采样单位上处理，而不只修改 loss reduction：让两条轨迹同步生成，在第一条遇到 EOS 时截出一对等长片段，再沿仍存活的 prefix 继续分叉；历史 prefix 只作条件输入，直接 loss mask 与本轮比较片段分开保存。已完成片段可使用其终局 reward，未完成片段则按后续续写中的最大 reward 提议信用；相同 reward 的片段对跳过。这改变 comparison pair、条件人口与信用目标，不是原独立完整回答分布上的中性长度归一，也不证明 prefix 无梯度或过程正确。[EqLen 的有限数学与代码对照](https://arxiv.org/html/2604.17328v1)支持该替代接口，但后续 max 选择、共享祖先和跨轮依赖不继承无偏或严格降噪保证；续写、验证、prefix/KV 保存和有效比较对都应计入总预算。若分叉或标签不可靠、净收益不足，保留独立完整 rollout、原 sequence advantage 与已声明的 reduction。<!-- source-family:SF-2026-ARXIV-2604-17328 -->
 
@@ -612,7 +624,9 @@ Token-level clipped objective 易把已验证序列的整体相对关系切碎�
 A_(i,1) = ... = A_(i,|y_i|) = A_i
 ```
 
-这比 learned token value 简单，也更粗糙。正确 final answer 可能包含冗余或错误 reasoning，错误 final answer 也可能包含部分有价值步骤。
+这比 learned token value 简单，也更粗糙。两条订单回答都先写出“剩 1 件”，其中一条最后把“至少”误读成“多于”，整条得零。若组里还有较好的回答，终奖广播就连正确的减法也给负系数；反过来，碰巧答对也能奖励错误的中间推理。能否在聚合时抵消，还取决于上节的长度和裁剪条件。
+
+[DeepSeekMath 的过程监督分支](https://arxiv.org/pdf/2402.03300#page=14)换了监督来源：在步骤末打分，按同题组的步骤分数做标准化，每个 token 累加结束位置不早于它的各步标准化分数。假设减法与规则判断两步标准化后分别为 +1、−1，第一步的 token 收到 0，第二步收到 −1。这样能区分前后两段，却仍要靠过程评分器识别那次误读；只给终奖加一个位置 mask 不能造出这份证据。
 
 把 trajectory-level advantage 均匀广播到所有 token 是 critic-free RLVR 的低成本起点，却会让非关键 token 消费同等 credit。Selective eligibility trace 用低熵 token mask 限制 terminal reward 的传播范围，形成稀疏的 token-credit artifact；mask/entropy policy、trajectory revision 与 optimizer update 必须共同版本化。熵与因果贡献不一致、长尾 token 被漏选或方差上升时回退 uniform credit、过程 verifier 或显式 critic。
 
@@ -800,6 +814,8 @@ Process reward、step verifier 或更细粒度 credit assignment 可以提供局
 
 若没有可信的逐句 verifier，也可用当前 policy 在候选 prefix 下的有限续写结果定位经验分叉：某处出现成功 suffix 就向后搜索，全部失败则向前搜索，在有限 anchor 上近似找到可恢复性下降的位置。内部节点按 children 的 outcome 均值形成 branch credit，与叶子所属 trajectory 的相对 credit 混合；再只对提议的 critical suffix 放宽负 advantage 的 lower clip，保留正 advantage 的 upper clip。这改变条件采样、局部 credit 和负向更新窗口，不是识别真实 first error 或证明其它 prefix 已无解。<!-- source-family:SF-2026-ARXIV-2602-09598 -->
 
+例如，某个前缀之后，每次独立续写都有 10% 的机会补救成功。只试四次，四次全败的概率仍是 `0.9⁴ ≈ 66%`。搜索会因此向前退，把一段仍有救的文字也划进要重点惩罚的后缀。即使最后的判题器完全可靠，这种定位误差也不会消失；它来自用有限次续写替代对全部后续路径的判断。
+
 [ELPO 的必要机制与反侧](https://arxiv.org/html/2602.09598v1)只在确定性代码/数学环境提供受限支持：有限 Pass@k 依赖当前 policy、decoder 与预算，稀少成功可能被判成不可恢复，多错交互也不由单边界涵盖；同 rollout 数不等同 token、工具或总训练成本。定位错误会把更强负更新施加在错误 span，entropy-gap 与分支预算也需校准；局部 clipping 消融存在表文不一致，不据此签发稳定性保证。采样支持不足、工具反馈不可靠或额外预算不合算时，保留完整独立 rollout、原 clipping 与可靠过程 verifier，而不把经验失败变成语义错误真值。<!-- source-family:SF-2026-ARXIV-2602-09598 -->
 
 局部分叉还要决定把有限续写预算投给哪些失败 prefix，而不只定位单一边界：可用“深度偏好×有限 K 次续写至少一次成功的经验 recoverability”形成采样 proposal，在难以从 root 到达与仍有机会恢复之间取舍。只以相对深度拟合的 logistic sensor 不是每个 prefix 的真实成功概率；K、decoder 与刷新人口变化都要重验。main root 轨迹和条件辅助 suffix 分别形成 advantage 与归一，再用显式 λ 控制两流比例，避免失败数量或分支数改变时静默淹没主信号。辅助 prefix 的 gradient mask 只限定 loss 人口，不免除 prefix forward 或额外串行采样，也不把局部更新变成整个 root 分布的无偏估计。[受限 DEEP-GRPO 对照](https://arxiv.org/html/2602.14169v1)支持这项预算/人口分工，不保证不可恢复失败也能获得有效修正；恢复信号不可靠、额外费用不合算或局部训练退步时，保留普通 root rollout、原 sequence objective 与可靠 verifier。<!-- source-family:SF-2026-ARXIV-2602-14169 -->
@@ -871,8 +887,8 @@ Process reward、step verifier 或更细粒度 credit assignment 可以提供局
 
 ### Group-relative 更新还要管理 Token Covariance 与异构 Reward
 
-对组内所有 token 使用同一归一化 advantage，在样本短且 credit 均匀时简单；极端 token 与组内其他 token 强相关时，
-它会放大方差。covariance-aware reweighting 根据组内更新相关性调整 token 权重，把“哪一个 token 主导梯度”变成显式
+标准结果奖励下，同一回答的有效位置共享这条回答的归一化优势；同组另一条回答的优势通常不同。短回答中各步贡献相近时，这样分配信号很方便。若沿一个固定方向看两个位置的梯度贡献 `U,V`，两者之和的方差等于各自方差之和再加 `2 Cov(U,V)`。
+因此在边际方差不变时，正协方差会比不相关时放大波动，负协方差反而抵消一部分。协方差感知的重加权（covariance-aware reweighting）根据组内更新相关性调整 token 权重，把“哪一个 token 主导梯度”变成显式
 controller state。收益是作者设置中的稳定性，代价是协方差估计噪声、额外统计和过度压制稀有关键 token；小模型、短序列
 或估计不稳时应回退标准 GRPO。证据仅覆盖至 7B 与数学任务。
 
@@ -888,7 +904,7 @@ evaluator 拥有各原子证据，optimizer 只消费冻结后的 advantage。�
 
 ### 从序列 Reward 到受约束的 Token Credit
 
-把同一个序列 advantage 广播到所有 token，在轨迹短、关键步骤不稀疏时简单且稳定；长推理会让真正改变结果的少数 token 与大量过渡 token 获得相同更新。一个条件分支是用当前策略与参考策略的有界分布距离形成 token 权重，再用 entropy gate 抑制“罕见但自信的错误偏离”，同时保持序列总 advantage 的尺度。它减少了 credit dilution，却没有证明 entropy 等于语义正确，也引入参考分布计算、温度校准和错误归因；因此它只能作为 reward redistribution proposal，最终正确性仍由 outcome/verifier contract 拥有，普通短轨迹仍可保留序列级更新。[受限证据：arXiv:2605.03327v1]
+把同一个序列 advantage 广播到所有 token，在轨迹短、关键步骤不稀疏时简单且稳定；在长推理里，真正改变结果的少数 token 与大量过渡 token 分到同一个优势系数。它们的更新贡献仍会随概率比、裁剪、归约分母与各位置的对数概率梯度而异；单看共享系数，分不出哪一步扭转了结果。一个条件分支是用当前策略与参考策略的有界分布距离形成 token 权重，再用 entropy gate 抑制“罕见但自信的错误偏离”，同时保持序列总 advantage 的尺度。它减少了 credit dilution，却没有证明 entropy 等于语义正确，也引入参考分布计算、温度校准和错误归因；因此它只能作为 reward redistribution proposal，最终正确性仍由 outcome/verifier contract 拥有，普通短轨迹仍可保留序列级更新。[受限证据：arXiv:2605.03327v1]
 
 <!-- source-family:SF-2026-ARXIV-2605-03327 -->
 
@@ -899,6 +915,8 @@ evaluator 拥有各原子证据，optimizer 只消费冻结后的 advantage。�
 ### 一条回答包含候选集合时，Reward 还要分到候选
 
 上面的 `G` 是同一 prompt 的多个**完整回答**；另一种结构是一条回答内部列出 `K` 个候选，用户只采用其中最好的一项。此时若集合 reward 是 `max`，把同一正 reward 复制给全部候选，会让无效候选搭便车。若每个候选都能由独立 oracle 评估，且集合效用对次序不敏感，可以按候选加入不同子集时的边际贡献（Shapley credit）把集合 reward 分给候选，再在各候选 token span 上实施更新；回答中的解释文本仍保留独立的 sequence reward。它解决的是**集合内候选归因**，不是替代 GRPO 组内回答比较，也不自动解决一个候选内部的 token/step 因果归因。
+
+设一条回答里只有甲、乙两项，单独得分为 1 和 0.6，空集得 0。若先加甲再加乙，甲把最高分从 0 抬到 1，乙没有增益；若先加乙再加甲，乙先贡献 0.6，甲再贡献 0.4。两种次序等权，甲得 0.7，乙得 0.3，总和恰为集合得分 1。只奖最高项会漏掉乙单独出现时的价值；给两项各发 1 又会把同一份收益算两遍。这里枚举的是**计算边际贡献的次序**，不是让用户真的按不同顺序看答案。
 
 这种分解需要稳定的候选边界、可查询的子集效用与额外计算；若候选顺序影响效用、集合 reward 不是可分解的 `max`，或只有最终点击而没有候选级 oracle，直接套公式就失去原实验的计算与归因保证。短且同质的单回答任务继续使用普通 sequence reward 更便宜。作者的 Qwen3-8B、两张 GH200 及列出的推荐/生成任务只支持该受限集合场景，不证明一般 Agent 轨迹或开放偏好训练的收益。<!-- source-family:SF-2026-ARXIV-2603-29871 -->
 
@@ -968,9 +986,11 @@ Transition 形状与训练尺度也应分开选择：在固定state、相同非�
 
 确定性生成器的训练探索还可暂放在内部 attention route，而不永久改变测试 sampler：同内容种子的配对 rollout 只改变 route，再重放各自实际访问状态，把终局偏好投到 dense velocity。[受限路由训练](https://arxiv.org/html/2610.22282v1)以 Gaussian deviation likelihood 消费离散 route 的效果，却遗漏 route probability 和后链 pathwise，因此只是 surrogate，不能借 score-function 符号自授无偏信用。去 mask、恢复原 sampler 也不保持更新前的分布；routed reward 持续上升时，dense 收益仍可先峰后降，故必须单验实际 dense 输出。Route/anchor、batch width、replay 与全部 paired rollout、decoder/reward、训练费用共同绑定，非 compute-matched GPU-hours 不证明普遍降本；dense 收益衰减、独立质量或费用回归时早停，回原 checkpoint 或已验的 sampler-space 训练。<!-- source-family:SF-2026-ARXIV-2610-22282 -->
 
-### Diffusion Policy 的 Credit 需要覆盖整条去噪轨迹
+<a id="diffusion-policy-的-credit-需要覆盖整条去噪轨迹"></a>
 
-只最大化终局高 reward 样本，会让 diffusion language policy 追逐少数 mode，探索范围逐步收缩。trajectory-balance
+### Diffusion Policy 如何在完整去噪路径与局部更新之间选择
+
+只最大化终局高 reward 样本，可能让 diffusion language policy 追逐少数 mode，探索范围逐步收缩。trajectory-balance
 分支把完整去噪轨迹及其前后向概率纳入 credit，使多个可行终点仍获得训练信号；这改变的是 trajectory distribution，
 不是给每个中间状态创造了真值。收益是维持覆盖，代价是归一化估计、探索预算和高方差；估计不稳或任务近单峰时，
 标准 outcome GRPO/离线偏好仍更合适。exact-v1 的结论限作者任务与 Appendix H 所述边界。
@@ -1039,7 +1059,7 @@ rollout tokens per prompt
 = sum_(i=1)^G |y_i|
 ```
 
-`G` 增大可以改善组内比较，却线性增加 generation、reward evaluation 和 sequence storage。长 chain-of-thought 任务尤其容易让 rollout 成为主成本。
+固定题数、回答长度分布且逐条判分时，`G` 翻倍，预期生成 token 总数、判分次数和需记录的轨迹量也翻倍。共享前缀、批量评分和流水并行会改变墙钟与峰值内存；若每条长推理都得独立续写和验证，rollout 仍可能是主成本。
 
 因此 GRPO 的系统 trade-off 是：
 
@@ -1088,7 +1108,7 @@ Prefix 上增加 scorer 是序列时间轴上的细分；若模型对同一个�
 - 统计更稳定。
 - Generation、memory 和 straggler 成本更高。
 
-最佳 group size 依赖 policy 当前成功率。若任务成功率接近 0 或 1，即使增加 `G`，有效 mixed-outcome groups 仍可能稀少，需要调整 curriculum、reward 或任务分布。
+把订单题临时改成只判对错。假定每次独立采样且成功率同为 `p`，全对概率为 `p^G`，全错为 `(1−p)^G`，剩下的才有正负对比。若 `p = 1/2`，`G` 从 2 翻到 4，单组出现对比的概率从 1/2 升到 7/8。可若总共只能生成 24 条回答，前者能采 12 题、平均 6 组有对比，后者只能采 6 题、平均 5.25 组有对比。增加组大小换来的是**每题**更可靠的比较，未必是更多有信号的题。这个算例只数混合组，不把它当作梯度质量；真实预算还要计长度和判分。若成功率接近 0 或 1，即使扩大 `G`，混合组仍可能稀少，才要考虑调整课程、奖励或任务分布。
 
 相同的初始正确率，也可能来自不同的可选策略人口：一个模型只有单一路径、在不适合的题型上失败；另一个已见多种路径，却尚未按问题选择。诊断 RL 收益时，可在固定任务和起点下同时观察策略选择比例与每种策略条件内的成功率，再比较只变 SFT 策略多样性、只变 RL 难度或题型比例的对照。可见推理模式变多或某种词频放大，可能只是问题被重新分派，不应单独叫作新算法或能力诞生。
 
@@ -1201,9 +1221,26 @@ prefix 长度、编辑差异指标与任务分布，不证明任意 reasoning wo
 response 的 advantage 都使用同组统计量，样本经由共同 baseline 相互耦合；改变或删除一条 response，会同时改变
 其他 response 的更新权重。因而这里的统计对象更接近对一组样本定义的对称核，而不是 `G` 个独立 gradient 的简单平均。
 
+只看未经标准化的分子，记组均值为 `m`，去掉第 i 条的均值为 `m_{−i}=(Gm−r_i)/(G−1)`。代回便得 `r_i−m_{−i}=G(r_i−m)/(G−1)`。例如三条奖励是 `[1,0,0]`，第一条用整组均值得到 `2/3`，去掉自身后得到 1。若删掉的是末尾那条零分，第一条明明没变，按整组中心化的系数却从 `2/3` 降到了 `1/2`。因此遇到超时样本时，要分清只是屏蔽它自己的损失，还是把它从比较基准中一起移除。
+
 这个视角仍须指定 estimator，而不能直接授予章首全部 clipped objective 相同的理论身份。[受限分析](https://arxiv.org/html/2603.01162v1)使用当前 policy 下条件 i.i.d. 的完整回答、leave-one-out reward baseline 和未裁剪 score-function gradient；含自身的 group mean 要经 `G/(G-1)` 重标度才对应此中心化对象。Reward 标准差归一、旧 rollout 的 importance-sampling reuse、clipping 与 KL penalty 均不在该推导内；相关采样或这些实现分支需要另验，不因都叫 GRPO 就继承无偏性或 oracle 最优。
 
-尤其在 ratio 被截断、mask 或正则化后，importance-weighted score 的期望可能不再为零，给 reward 加常数也可能改变更新。把 reward 与 weighted score 的 covariance 另定义为目标，可以恢复平移不变性，却不是无偏恢复原 policy gradient。[必要的中心化分析](https://arxiv.org/html/2610.22263v1)进一步区分：同 prompt 独立完整回答的 sequence estimator 中，共同 score 常量会被 group reward mean 相消；token surrogate 的均值却随 prefix 改变，累积后不再是 rollout 间的共同常量，须按所声明目标另行居中。已知 population mean、样本均值与含自身 baseline 也不能互换。词表求和和均值估计增加成本，相关采样、group std、PPO 符号相关 clip 不因这条恒等式自动获得无偏或收敛保证；条件不满足时保留 fresh 完整采样及经验证的原配方。<!-- source-family:SF-2026-ARXIV-2610-22263 -->
+U-statistic 视角把这层依赖显式化：先定义组内相对比较产生的 gradient kernel，再用 Hoeffding decomposition 区分
+一阶有效信号与高阶组内交互。它解释了为什么 group size 会通过有限样本 variance decomposition 改变 MSE，同时影响
+有效 prompt 数和 rollout 成本，也提醒实现不能用独立样本公式直接估计不确定性。收益是能够在明确的
+bounded-reward、smoothness 等假设下分析 MSE
+与有限样本行为；代价是统计估计和 batch 设计更复杂，而且理论假设并不自动覆盖 non-stationary judge、相关采样或
+distributed rollout 的版本漂移。
+
+回到上述 leave-one-out 估计器，在奖励有界等条件下，固定每次更新的采样数 `N=B*G`，增加同题回答数会减少高阶组内残差，却也减少独立 prompt 数并放大 prompt 异质性项；一阶条件内方差项在该预算下不随 `G` 单独下降。因此 budget 选择必须并列估计 prompt 间与同题内变化。它付出额外统计与探测成本；平滑性、PL 等进一步条件下的最优 group size 只是所分析上界的取舍，不是实际 clipped LLM 训练的通用最优值。条件或估计失效时，保留原实现，在匹配总 rollout 与质量目标下做有限 `B/G` 对照。
+
+这不是要求所有 GRPO 系统都采用新的 estimator。组很小、reward 简单且只做工程回归时，现有 group-normalized
+实现仍是合理 baseline；需要比较 group size、报告 gradient variance 或据此分配 rollout budget 时，才必须把组内依赖
+纳入 measurement contract。现有证据证明论文设定中的统计结构与实验趋势，不证明某个固定 `G` 对所有模型和任务最优。
+
+<!-- source-family:SF-2026-ARXIV-2603-01162 -->
+
+还要分清给谁加常数。先给全组奖励加同一常数，再按原组减均值，优势完全不变，后续裁剪也看不到这次平移。若直接拿未居中的奖励乘加权 score，则截断 ratio、加 mask 或正则化后，加权 score 的期望可能不再为零，此时奖励平移就可能改变更新。把 reward 与 weighted score 的 covariance 另定义为目标，可以恢复平移不变性，却不是无偏恢复原 policy gradient。[必要的中心化分析](https://arxiv.org/html/2610.22263v1)进一步区分：同 prompt 独立完整回答的 sequence estimator 中，共同 score 常量会被 group reward mean 相消；token surrogate 的均值却随 prefix 改变，累积后不再是 rollout 间的共同常量，须按所声明目标另行居中。已知 population mean、样本均值与含自身 baseline 也不能互换。词表求和和均值估计增加成本，相关采样、group std、PPO 符号相关 clip 不因这条恒等式自动获得无偏或收敛保证；条件不满足时保留 fresh 完整采样及经验证的原配方。<!-- source-family:SF-2026-ARXIV-2610-22263 -->
 
 如果交付目标是有限生成集合的效用，而不只是单条回答的期望 reward，还可以先独立生成 N 条完整回答，再从中构造多个大小为 n 的子集，对每个子集联合评价质量与解法差异，最后将该子集相对其它子集的分数累积到其成员。这与一条回答内部各候选的 Shapley 分账不同：这里改变的是多个完整 rollout 共同定义的训练目标，重叠子集也不是新增独立轨迹。集合构造、成员、reward 与组合采样必须进入 group identity；普通 response-wise correctness 和固定预算 pass@k 应继续分验，策略簇差异不能认证正确解法的语义覆盖。
 
@@ -1222,8 +1259,6 @@ response 的 advantage 都使用同组统计量，样本经由共同 baseline �
 
 应在相同 checkpoint、batch 与 noise 下用 matched gradient probe 比较方向、尺度与方差，再对照去归一/LOO/pathwise 分支及 held-out 质量。作者 probe 支持该配方的相对 CE 权重随退火增加；每步都触发 global clipping 时，影响是更新方向，不可称步长同比增大。探测与对照增加训练成本，且更低 estimator variance 不自动意味着更好泛化；若该诊断不适用或无质量退步证据，保留既有 normalized objective，不把小编码器的 typed-decision 结果外推为所有 LLM RL 配方失效。
 
-在这个受限对象及有界 reward 条件下，固定每次更新的采样数 `N=B*G`，增加同题回答数会减少高阶组内残差，却也减少独立 prompt 数并放大 prompt 异质性项；一阶条件内方差项在该预算下不随 `G` 单独下降。因此 budget 选择必须并列估计 prompt 间与同题内变化。它付出额外统计与探测成本；平滑性、PL 等进一步条件下的最优 group size 只是所分析上界的取舍，不是实际 clipped LLM 训练的通用最优值。条件或估计失效时，保留原实现，在匹配总 rollout 与质量目标下做有限 `B/G` 对照。
-
 训练目标也可以直接绑定部署时从k个候选中取最大reward的用途，而不只优化单次期望；从同一on-policy、iid且n不少于k的样本组枚举k子集，可用U-statistic估计max@k目标梯度。[受限max@k分支](https://arxiv.org/html/2510.23393v1#S3)的无偏条件不传给实际off-policy一阶importance近似或clipping，也不保证同时改善max@1和所有k。连续测试通过比例的max与全部tests通过是不同目标，部署还须确实拥有相应selector/oracle，不能用不可得的答案择优。应共同冻结policy、组大小、k、reward及选择规则，所有rollout、测试/排序、训练和独立质量回归全计费。样本依赖、selector支持或单次质量失配时，保普通单次outcome目标、较小k与实际可用验证，不由更高oracle best-of-N签发部署成功或无偏更新。
 <!-- source-family:SF-2025-ARXIV-2510-23393 -->
 
@@ -1235,18 +1270,6 @@ response 的 advantage 都使用同组统计量，样本经由共同 baseline �
 
 <!-- source-family:SF-2026-ARXIV-2611-03146 -->
 
-U-statistic 视角把这层依赖显式化：先定义组内相对比较产生的 gradient kernel，再用 Hoeffding decomposition 区分
-一阶有效信号与高阶组内交互。它解释了为什么 group size 会通过有限样本 variance decomposition 改变 MSE，同时影响
-有效 prompt 数和 rollout 成本，也提醒实现不能用独立样本公式直接估计不确定性。收益是能够在明确的
-bounded-reward、smoothness 等假设下分析 MSE
-与有限样本行为；代价是统计估计和 batch 设计更复杂，而且理论假设并不自动覆盖 non-stationary judge、相关采样或
-distributed rollout 的版本漂移。
-
-这不是要求所有 GRPO 系统都采用新的 estimator。组很小、reward 简单且只做工程回归时，现有 group-normalized
-实现仍是合理 baseline；需要比较 group size、报告 gradient variance 或据此分配 rollout budget 时，才必须把组内依赖
-纳入 measurement contract。现有证据证明论文设定中的统计结构与实验趋势，不证明某个固定 `G` 对所有模型和任务最优。
-
-<!-- source-family:SF-2026-ARXIV-2603-01162 -->
 
 当 rollout 很贵、group 很小时，系统可以把当前小样本统计与一个跨任务 value prior 做 shrinkage，再按“多采一次
 能减少多少估计误差”决定继续或停止。它位于无 critic 的 group mean 与完整 learned value function 之间：
@@ -1271,7 +1294,13 @@ fresh group measurement + versioned generalist prior
 组均值的 MSE 只是忽略 score-function squared norm 后的 variance proxy，population 系数分析不能直接认证随机 plug-in 系数对 clipped、normalized 或旧 policy reuse 的普适最优性。参考系数在常数 reward batch 可出现零分母，工程实现须明确数值保护及回退至可信的同题 LOO/原基线，不能照录成完整训练 recipe；这项保护是工程要求，不是作者已验证的分支。跨题统计、完整 rollout、训练与独立质量回归仍计费，有限 GSM8k 小模型/多 seed 结果不授等墙钟、显著普适胜出或免费收益。题间条件不相容、系数退化或净质量不合时，保留原同题统计与显式 critic，不能由更低 baseline MSE批准真实信用更可靠。
 <!-- source-family:SF-2025-ARXIV-2511-03710 -->
 
-Baseline的方差目标还可以显式计入score norm squared：用同题其余outputs的加权reward和权重构成LOO比值，并另用实际SNR启发式调步长。[OBLRPO的受限分支](https://arxiv.org/html/2511.23310v1)只有给定query、其它outputs独立、baseline停梯度且正分母时才保条件无偏，有限比值不等oracle最小方差；实际SNR用raw reward·score，与减baseline后的梯度不同，同批估步长又相关，不能继承固定oracle保证。Query breadth N与每题group depth G也非可互换：批均值Cov含Cov_q(E[g|q])/N及E_qCov(g|q)/(NG)，同q输出条件独立不能删前项。取q=±1、a~Bernoulli(sigmoid(theta))、theta=0、reward=qa与baseline=q/2，score=a-0.5，则每条g=q/4，同题增加G仍有方差1/16；这反驳只用Cov(g)/(NG)，不替原文私修最优预算/收敛。应保存query/组人口、score权重/LOO分母、SNR与步长时钟、reference和原质量，零分母/两次eta未闭不补执行recipe。四H200及全部rollout、逐样本score梯度/存储、估计调参与独立质量回归均费，未单拆baseline-v-LR且部分任务退，不能从小梯度签稳定因果。条件、数值或净质量失配时，保普通LOO/固定步长、显式critic和原优化器，不由有界reward或启发式名称批准全局最优与免费稳定。
+Baseline的方差目标还可以显式计入score norm squared：用同题其余outputs的加权reward和权重构成LOO比值，并另用实际SNR启发式调步长。[OBLRPO的受限分支](https://arxiv.org/html/2511.23310v1)只有给定query、其它outputs独立、baseline停梯度且正分母时才保条件无偏，有限比值不等oracle最小方差；实际SNR用raw reward·score，与减baseline后的梯度不同，同批估步长又相关，不能继承固定oracle保证。
+
+固定总采样数，多做几道题和每题多答几次也不等价。先取 `N` 道独立同分布的题，每题 `G` 个回答，给定题目 `q`、固定基线后，各回答的梯度贡献 `g` 条件独立同分布。批均值的协方差是 `Cov_q(E[g|q])/N + E_q[Cov(g|q)]/(NG)`：多答只能稀释第二项。取等概率的 q=±1、a~Bernoulli(sigmoid(theta))、theta=0、reward=qa与baseline=q/2，score=a-0.5，则每条g=q/4，若只有一道题，增加 G 仍有方差 1/16；这反驳了直接除以总回答数的算法。
+
+换回共享其他回答的留一基线，连第二项也要计入同题贡献之间的交叉协方差。固定一道题，独立抛两次公平硬币，令奖励就是各自的 0 或 1，仍用上面的 score。第一个贡献为 `(a₁−a₂)(a₁−0.5)`，第二个交换下标。两者总相等：同答均为 0，异答均为 0.5，平均值的方差是 1/16，不是独立贡献才有的 1/32。因此不能拿简例替原文推出最优预算或收敛保证。
+
+应保存query/组人口、score权重/LOO分母、SNR与步长时钟、reference和原质量，零分母/两次eta未闭不补执行recipe。四H200及全部rollout、逐样本score梯度/存储、估计调参与独立质量回归均费，未单拆baseline-v-LR且部分任务退，不能从小梯度签稳定因果。条件、数值或净质量失配时，保普通LOO/固定步长、显式critic和原优化器，不由有界reward或启发式名称批准全局最优与免费稳定。
 <!-- source-family:SF-2025-ARXIV-2511-23310 -->
 
 历史支持也可以限定在同一 prompt 的重复访问，而不是跨题共享 prior 或重放旧 trajectory：一条二值 outcome 分支为每题保存成功与失败两项统计，先折扣历史，再并入当前 policy 新采样的结果，以收缩后的成功概率及其 Bernoulli 尺度参与当前 advantage。它改变的是 baseline/scale 的证据人口，不是保存旧 response 后直接训练，也不自行决定哪些题获准 rollout。Prompt、reward、policy 漂移、访问次序、折扣系数与两项状态须共同标识；正的初始统计只使有限精确算术下的尺度非零，不认证有效梯度或永久远离退化，历史失配仍可能使偏差抵消方差收益。[受限原证](https://arxiv.org/html/2603.18444v1)的数学对照同时放宽 clipping、选择折扣与最佳 checkpoint，生成长度也变化，不能把全部提升或等更新次数归为统计器独立收益与等成本。每题状态、同步/恢复、调参与完整 token 费用应一并比较；漂移、重复访问不足或质量/总预算失配时，保留当前同题 mean/std 与数值保护、无历史分支及普通 rollout，不授无条件更低 MSE、无损或全训练稳定。<!-- source-family:SF-2026-ARXIV-2603-18444 -->
@@ -1330,7 +1359,7 @@ Prompt 重采改变的是组从哪里来，另一条分支改变同题组内的 
 
 ### Filter Predicate 不能被 Shaped Reward 伪造出对比度
 
-Group filtering 需要区分 task outcome、training reward 与 filter predicate。Shaped score 可以为 policy 提供更密的梯度，但若原始任务结果在组内没有对比，reward shaping 制造的 spread 不能冒充“这一组值得用于相对更新”；否则 filter 与 optimizer 共同改变了 objective，却仍被记录成原任务信号。<!-- source-family:SF-2026-ARXIV-2609-13866 -->
+设两条回答都算错库存，原始奖励均为 0。再按长度扣 0.1、0.3，中心化后短回答就得到 +0.1，长回答得到 −0.1。拿这个差去教模型在失败时少写一些，可以是明确的目标；但若筛选器原本要找“至少有一条成功、也有一条失败”的组，用扣分后的方差筛选就会错收这一组。应分别保存任务结果、用于更新的塑形奖励和决定组是否入选的条件，才能辨认训练信号来自正确性还是长度。<!-- source-family:SF-2026-ARXIV-2609-13866 -->
 
 这条分离增加 outcome 记录和双重指标维护成本，也受任务判定器质量限制。无法获得可信 task outcome 时，应关闭 dynamic group filter 或回退固定采样/离线检查；作者 GSM8K/MATH、Qwen2.5 与短 LoRA 训练不支持通用阈值。
 
@@ -1448,10 +1477,18 @@ RLVR 把答案是否通过 verifier 变成稳定 reward，在任务分布与当�
 ### 复用更新与效率奖励仍需分别验收
 
 <!-- body-source:SF-2026-ARXIV-2606-22570 -->
-同一rollout多次更新不只增加policy drift，也会通过ratio与advantage符号改变clip后真正参与梯度的token人口；因此相近gradient norm仍可对应不同方向，低概率token的更新优先级不能脱离off-policy程度固定。[受限ACPO对照](https://arxiv.org/html/2606.22570v1#S4)按behavior-token概率分bin，以各bin的ratio dispersion调clip窗口，而不把所有token套同一门槛。Qwen2.5三配置、三任务中2/16次更新的结果只支持该局部选择，方向subspace测量是诊断，理想化渐近推导不作普遍单调定律；token-level clipped-IS也不能直接传给unclipped或sequence-level目标。Rollout、bin统计、额外更新与独立质量回归都计费；分箱/目标或稳定性不合时，保留原clip规则与较fresh rollout，不由更多optimizer steps批准免费收益。
+复用一批回答，奖励没变，哪些位置还能更新却会变。订单题中比值升到 1.5 的正优势位置已被固定上界挡住；若同类位置的比值特别分散，它们就可能比别处更早失去梯度。于是即使总梯度范数相近，留下的位置不同，方向也可能不同。要判断低概率 token 是否值得多保留，先按行为概率和优势正负分别数一数，随着更新次数增加，哪些位置真的进入了裁剪平台。
+
+[ACPO 的做法](https://arxiv.org/html/2606.22570v1#S4)是在更新小批内按已采 token 的行为概率等宽分箱，用各箱内新旧概率比的标准差放宽该箱的裁剪窗口。按正文五箱、半宽 `0.2 + 3 × 箱内标准差` 举例，标准差 0.12 得到半宽 0.56，刚才的 1.5 又能参与正向更新；同样也放进了更多偏离旧策略的位置。分箱依据是旧概率，放宽多少取决于本批比值，低概率本身没有优先权。
+
+原文在表格问答 HiTab 上用 Qwen2.5-3B 和 7B，在算术拼题 Countdown 上用 3B-Instruct，在 ORZ 数学训练上用 7B。每批 rollout 更新 2 次与 16 次时，ORZ 的训练批和小批大小也一起改变；表 2 中 ACPO 的数学均分高于所比非对称裁剪基线，AIME24 两档却都低于它。梯度子空间夹角是诊断，理想化渐近分析不推出普遍单调规律，逐 token 裁剪的重要性比率结论也不能直接搬到无裁剪或整序列目标。要计入生成、分箱、额外更新及独立质量回归；若少样本箱的估计不稳或放宽后质量下降，先比较固定窗口与更频繁的重新采样。
 
 <!-- body-source:SF-2026-ARXIV-2606-22716 -->
-效率 RL 不应奖励所有短答案；correct-only adaptive reward 先冻结 correctness，再在正确轨迹中调节效率 credit，避免把错误的短输出当优化方向。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；单 scale/数据与 reward verifier 限制结论；correct-only gate 会牺牲错误样本中的潜在学习信号。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+如果要少生成 token，改变的是裁剪之前的奖励。设两条格式相同的回答全错，按下文所引 §4.2 的 `−βℓ`（β 为正，ℓ 为长度），长度罚把奖励变为 −0.1 和 −0.2。均值 −0.15，标准差 0.05，忽略稳定项就得到 +1 和 −1：短错答现在有了正向激励。缩小罚的系数也会同步缩小分子和标准差。对这两条不同分的样本，优势绝对值是 `σ/(σ + delta)`，不会随长度趋同而发散；[原文 §4.2 与附录 A](https://arxiv.org/html/2606.22716v1#S4.SS2)的发散解释不能由本章公式推出。真正需要检验的是反复奖励短错答后，策略是否过早结束推理。这个方向不能套到同文 §3 式 (2) 与表 1 的线性例：错答项 `−β(1−ℓ/L)` 随长度增加而升高，反倒偏向较长的错答。
+
+[Acoer](https://arxiv.org/html/2606.22716v1#S5)先判对错，只给正确回答长度相关的效率分。这样舍弃了错答间的长度差异，却没有删除错答：格式项仍在，混合组中错答仍可因低于均值而受罚。全对时也可能越压越短，所以它用正确推理长度的移动平均跟踪预算、设下限，再按滑窗准确率调节效率权重：能守住容差就慢增，跌到阈值就较快减弱。判分器若漏认长解，预算和反馈两处都会跟着偏。还要检查可执行范围：式 (6) 采用 `log(1+5(1−ℓ/B))/log 6`，长度达到预算 B 的 1.2 倍时，对数的输入就不再为正。预算设下限不等于长度有上界；这里采用的是反馈思路，不能据此推定实现怎样处理越界。
+
+这项对照在 Qwen3-1.7B 上用 NuminaMath-TIR、LoRA 和每题 16 条回答训练；评测用贪心生成，提取框内答案交给 math_verify。表 3 的 MATH-500 平均总输出从底座的 5,553 降到 2,134 个 token，准确率从 88.8% 到 88.4%，表 4 最难档则从 78.4% 到 74.6%。只奖正确率的对照还取了不同步数的检查点。单一规模、有限种子与数学判分规则下，不能由省 token 保证准确率或训练稳定性。要分难度查正确率、截断、判分失败与总生成成本；若难题丢解，先减弱或关闭效率项，与同预算的纯正确率训练复比。
 
 ## 从 GRPO 到 DAPO：后续演化不是单线版本升级
 
@@ -1476,12 +1513,11 @@ compute 组合。
 ### DAPO 把朴素 GRPO 的运行失败拆成四处修补
 
 朴素理解是：GRPO 已经有 group-relative advantage 与 PPO-style clipping，只要扩大 rollout 就能持续提升。
-但长 reasoning 训练会同时遇到 entropy collapse、全对或全错 group 的零梯度、长短 response 在 loss 中的
+但长 reasoning 训练会同时遇到 entropy collapse、仅用二元结果奖励时全对或全错组的相对优势项没有更新信号、长短 response 在 loss 中的
 权重失衡，以及截断样本被错误惩罚造成的 reward noise。DAPO 保留 group-normalized advantage 与 token-level
 importance ratio，却把这些失效点分别落到四个机制上：
 
-- `Clip-Higher` 解耦上下 clipping 边界，为低概率正优势 token 的概率上升留下更大空间；它增加 exploration
-  余量，也减弱了原对称 trust region 的保守性。
+- `Clip-Higher` 分开上下裁剪边界。对正优势位置，上界从 1.2 提到 1.3 时，概率比 1.25 仍能推动策略更新，原先在这里已进入平台。它给低概率位置留出探索余量，也放松了其他正优势位置的约束，并不按原概率筛选。
 - `Dynamic Sampling` 持续补采并过滤全对、全错的零优势 group，使每批保留 mixed-outcome prompts；它提高
   有效梯度密度，改变实际保留的题目分布；但保留率不能直接当作更新权重。
 - `Token-Level Policy Gradient Loss` 跨 batch 内所有有效 tokens 归一化，而不是先对每条 response 求均值；
@@ -1574,13 +1610,9 @@ Dynamic Sampling 的前提是补采成本可接受，并且丢弃全对/全错 g
 
 ### DAPO 之后，各分支继续修改不同约束
 
-Dr. GRPO 重新检查 estimator 本身：原 GRPO 的 group reward standard-deviation normalization 会按各 prompt
-的组内 reward dispersion 反向缩放更新，而按实际 response length 归一化会引入长度相关权重。其做法是
-去除这两项，并以固定 generation budget 作为 loss normalization，希望恢复更接近无偏 Monte Carlo 的
-policy-gradient estimator。代价是原本由标准化吸收的 reward-scale 差异重新暴露给 batch composition 和
-optimizer。它与 DAPO 的 token-level reduction 不是可以无条件叠加的两个“技巧”，而是在回答**一个 token、
-一个 response 还是一个
-固定采样预算应成为统计单位**。
+Dr. GRPO 把两处分母拆开改：只减组均值，不再让不同题的奖励离散程度反向缩放更新；累加有效 token 的损失后，也不再除以各自回答的实际长度，而可用固定生成预算归约。目的在于接近 Monte Carlo 策略梯度，但同组均值仍含自身，有限组缩放、裁剪和旧样本复用各有前提，不能由此认定整个算法无偏。先前被标准化吸收的奖励尺度差异也重新进入 batch 与优化器。
+
+只比较长度分母，保持各位置的分子不变。订单题三条回答各允许 4 个 token，实际用了 4、2、2 个。按 DAPO 的有效 token 数，每个位置权重是 `1/8`；若按每条固定预算再组平均，每个位置是 `1/12`。下一组若用满 12 个位置，两者才相等。前者让不同批的每个有效位置随本批总长度改变权重，后者让没用完预算的批次总权重变小。**每条回答、每个有效 token 和每份预留预算**是三个不同的平均单位。
 
 配对的两类prompt还可以用各组优势的L1大小估计学习信号，再向共同target重权；这里平衡的是优势proxy，不是实际梯度向量。response长度、token reduction、score-gradient方向及相关性仍决定各域真正贡献，不能由两组L1相同授gradient等权。binary reward下该proxy可化成组准确率的函数，加入不恒定format reward后就不能自动继承同一式；动态过滤还改变实际消费人口。<!-- source-family:SF-2026-ARXIV-2512-24271 -->
 
@@ -1599,6 +1631,8 @@ GSPO 再把约束单位从 token 移到 sequence：将长度归一的 sequence l
 层执行 clipping、rewarding 与 optimization。它让 trajectory-level reward 与 update unit 更一致，作者也在
 其 MoE RL workload 中报告了稳定性收益；但它不再与 token-wise trust region 等价，长序列、单 token
 异常和 off-policy skew 都必须在 sequence contract 下重新测量。
+
+沿用订单题的正优势，假设一条两 token 回答的比率依次为 `1.5、2/3`。为隔离机制，三种方法暂用相同的示意区间 `[0.8, 1.2]`，不计独立正则与外层归约。普通逐 token 裁剪让第一处进入平台，第二处仍有梯度；CISPO 则把裁过的比率冻结，乘以优势和当前 logprob，因此第一处仍给 `1.2 × A` 的梯度系数。GSPO 先算 `√(1.5 × 2/3) = 1`，整条都没触发裁剪，两个位置对各自 logprob 的系数均为 `A/2`。此时看整条比率会漏掉相反的局部漂移；若两处比率均为 1.5，几何均值是 1.5，整串联合概率比却是 2.25。一个 clip fraction 不能跨这三种更新解释同一件事。
 
 重测时，先确认裁剪比例的分母。[TRL 的一次具体合入](https://github.com/huggingface/trl/commit/03034317d0be0c259c315f5ffad71be138c17d2c)在 sequence 路径对每条回答先按有效 completion token 平均 log-ratio，裁剪日志则每条回答计一次；在多 token 的 token 路径，日志按有效 token 计数。固定裁剪标记来单看分母：两条回答分别有 1 和 4 个有效 token，若只有短回答全部被裁剪，按回答统计是 `1/2`，按 token 统计是 `1/5`。这不表示切换算法后裁剪标记会相同；只说明曲线变了也不一定是策略更不稳定。
 
@@ -1887,13 +1921,15 @@ Anchor 也可以由 reference policy 另行采样并经 outcome 筛成正确轨�
 
 <!-- source-family:SF-2025-ARXIV-2511-17405 -->
 
-### Group Size 只有在样本身份独立时才代表探索
+<a id="group-size-只有在样本身份独立时才代表探索"></a>
+
+### 怎样辨别多次采样与复制同一次采样
 
 同一 prompt 生成 `G` 条 response 时，最简单的实现是复制整条请求；但如果复制也继承了同一个随机 seed，
 多个 rollout 可能逐 token 相同。此时系统表面支付了 `G` 倍生成成本，实际只有一个样本，组内标准差与
 relative advantage 也会退化。正确的 sampling contract 应把 `prompt_id`、`sample_id`、policy revision
 和 seed derivation 一起保存：每个 sample 获得不同的稳定 seed，同时在 DP reshaping、重排和异步返回后仍能
-复算同一身份。随机 seed 只拥有探索机会，不拥有 reward 或正确性；增加随机性也不会修复 base policy 从未覆盖的解。
+复算同一身份。不同种子既不保证统计独立，也不保证解码结果不同；有相关性的分支仍可能尝试不同路径。应检查随机流、实际分叉位置和结果分布。随机 seed 只拥有探索机会，不拥有 reward 或正确性；增加随机性也不会修复 base policy 从未覆盖的解。
 
 稳定派生增加了 seed metadata 与跨 runtime 一致性要求，却避免“可复现”被误实现成“同组完全重复”。
 若任务本身确定、只需要一次 greedy rollout，`G=1` 仍更便宜；需要 group-relative credit 时，则必须先验收
@@ -1920,6 +1956,8 @@ unique completion、有效 mixed-outcome group 和实际 sampling diversity，�
 parser path 会让错误成簇出现；增加 `G` 虽增加样本数，却不一定按比例增加有效样本量，majority vote 也无法消除
 共同偏差。训练与评估应按 prompt/answer-form 切片估计组内相关性，并重放不同 verifier 下的 advantage sign，
 把“group 全对/全错”“verifier 共同误判”和“policy 真正没有区分能力”分开。
+
+八条样本是怎样折成不到两条的？用一个等方差、等相关的估算说明。每条误差的方差为 `σ²`，任意两条的相关系数为 `ρ`，则组均值的方差是 `[Gσ²+G(G−1)ρσ²]/G²`。让它等于 `n` 条独立误差均值的方差 `σ²/n`，得到 `n=G/[1+(G−1)ρ]`。代入下文的 `G=8, ρ=0.530`，得到约 1.70。这里折算的是**均值的方差**，不是说只产生了 1.70 种答案，也不是把组内标准化后的策略梯度当成同样多条独立梯度。
 
 这要求额外的人类标签、成簇统计与 verifier revision，代价高于只报 aggregate accuracy；小规模、强确定性
 checker 仍可先沿独立近似运行，但应把它写成假设而不是事实。`arXiv:2609.06386v1` 在 Qwen2.5-1.5B、
@@ -1986,11 +2024,13 @@ Self-Distilled RLVR 的数学形式支持正 multiplier 不翻转原 advantage �
 或形成真实 causal credit。可靠 token/process verifier 可用时应优先直接监督；teacher 不可靠时 sequence-level
 verifier reward 仍是安全分支。
 
-#### Teacher 权重遇到负 Outcome 时必须 Reset
+<a id="teacher-权重遇到负-outcome-时必须-reset"></a>
+
+#### 负优势时，何时重置教师权重
 
 在 student on-policy trajectory 上，teacher/student likelihood ratio 可以把 teacher 的 token-level 分布用于调节正向 update，比无条件 KL imitation 更接近 RL；但 ratio 不能获得 reward sign 的 authority。若 outcome advantage 为负，继续按 teacher likelihood 重权可能保留一个虽像 teacher、却被环境判错的 action。因此一个条件分支只在正 advantage 上使用 clipped teacher weighting，负 advantage 重置为 ordinary RL；再以 sequence-level geometric normalization 保持样本内乘性权重的尺度。
 
-这使 outcome verifier 拥有方向、teacher 只调节幅度，与“teacher 永远正确”的 OPD 不同。代价是额外 teacher forward、ratio clipping/normalization state，以及 teacher 在 student trajectory 上局部更弱时的误导；它也不扩大 student 从未探索到的 state support。Teacher 与 student 差异小、outcome reward 足够细或额外 forward 太贵时，普通 RL/OPD 仍是更简单分支。
+这使 outcome verifier 拥有方向、teacher 只调节幅度，与在所有位置无条件模仿教师分布的做法不同。代价是额外 teacher forward、ratio clipping/normalization state，以及 teacher 在 student trajectory 上局部更弱时的误导；它也不扩大 student 从未探索到的 state support。Teacher 与 student 差异小、outcome reward 足够细或额外 forward 太贵时，普通 RL/OPD 仍是更简单分支。
 
 当特权信息只是检索到的自然语言skill与mistake，而非可信答案时，还可以先检验每份条件化teacher对当前student rollout的立场，再决定是否模仿。共享当前权重的stop-gradient teachers分别读取不同PI、评分同一已采prefix；过滤格式token、裁剪gap并设neutral zone后，teacher/student平均log-probability差只表其支持还是抑制该轨迹，由有符号外部outcome再决定distill、reverse或ignore。[SGSD的受限接口](https://arxiv.org/html/2605.28791v1#S2)因此不同于负advantage时一律reset：它允许反向使用支持失败或压制成功的teacher，但retrieval相关度与gap都不取得正确性权限，整轨迹成功也不判每个token正确。
 
@@ -2000,7 +2040,7 @@ verifier reward 仍是安全分支。
 
 专家轨迹也可以只扩充高不确定prefix后的探索，而不是接管完整回答。保留self-rollout池，在候选anchor后从expert suffix分叉，只有专家池确实提供更好outcome时才加入混合组；负advantage的专家分支停止shared prefix梯度，suffix仍按其采样身份更新。这样避免同一已复用prefix因专家suffix失败被反复惩罚，却没有取消self池或赋予entropy信号“知道自己不知道”的权限。混合prefix与suffix需要各自对应的ratio，不能把专家生成当纯on-policy样本。<!-- source-family:SF-2026-ARXIV-2604-09455 -->
 
-它用专家查询、额外分支与分组/梯度mask状态换稀疏成功下的探索机会，也新增expert error、分支选择偏差与预算比较成本。[受限工具推理消融](https://arxiv.org/html/2604.09455v1)支持prefix梯度分流的重要性，但tree advantage在部分任务退步，增加expert比例也不单调；warm-up与后续RL的expert/self组成不同，不能只凭总成绩证明同预算收益。无可靠outcome、专家不适配或分支昂贵时，普通self GRPO、离线SFT或可追溯的局部teacher correction仍合理；工具副作用与最终commit继续由环境verifier决定。
+它用专家查询、额外分支与分组/梯度mask状态换稀疏成功下的探索机会，也新增expert error、分支选择偏差与预算比较成本。[受限工具推理消融](https://arxiv.org/html/2604.09455v1)支持prefix梯度分流的重要性，但tree advantage在部分任务退步，增加expert比例也不单调；warm-up与后续RL的expert/self组成不同，不能只凭总成绩证明同预算收益。无可靠outcome、专家不适配或分支昂贵时，普通self GRPO、离线SFT或可追溯的局部teacher correction仍合理；工具副作用能否执行、最终是否提交，分别取决于环境执行端的授权与提交协议，verifier 只判定结果。
 
 专家还可以不接管整段suffix，而在同词表、同一已生成prefix上逐token混合探索：令student分布为`p_t`、expert为`s_t`，用已冻结且因果可得的权重形成`q_t=(1-w_t)p_t+w_t*s_t`。高entropy只为混合比例提供proposal，不证明该token在推理中关键或teacher更正确。[受限token级指导](https://arxiv.org/html/2510.04140v1#S3)让student先草拟，再以`min(1,q_t/p_t)`的接受概率和归一化正差残差采出该混合target；即使这些条件下采样精确，轨迹也属于q而非原student law，更不自动令student的训练梯度无偏。自身rollout组与mixed组须保各自producer/版本、基准人口和概率坐标；只保mixed轨迹超过自身组均值的正信用、再退火其权重，是选择性训练目标，不是完整off-policy修正。batch熵阈值的更新时间、零方差/残差退化、拒绝后的推进与完整状态若未闭，不能从固定prefix证明补成可运行recipe。teacher预训/蒸馏、全词表评分、草拟/拒绝、全部轨迹和更新均付费；独立无teacher质量或净预算不合时，保普通on-policy GRPO、明确SFT或已验prefix分支，不以混合entropy或pass@k增加认证新理解、纯on-policy或免费探索。<!-- source-family:SF-2025-ARXIV-2510-04140 -->
 
@@ -2019,10 +2059,12 @@ verifier reward 仍是安全分支。
 
 <!-- source-family:SF-2025-ARXIV-2510-04039 -->
 
-### Critic 只有在改善后续 Solver 结果时才获得训练信用
+<a id="critic-只有在改善后续-solver-结果时才获得训练信用"></a>
+
+### 怎样判断一条评议是否帮助了解题者
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-15224:start -->
-固定外部 critique 在错误类型稳定时容易审计，但不能随 solver 的能力边界共同演化；直接联合训练 solver 与 critic 又可能让两者互相迎合。ICRL 把 critic 的 reward 绑定到“solver 读取该 critique 后是否取得更好的后续结果”，再以 distribution ratio 约束 critique-conditioned policy 向 critique-free solver 的迁移，并按角色分别计算 group-relative advantage。critic 因而只拥有建议，solver 拥有解答 trajectory，任务 verifier 才拥有 outcome。
+这里的 critic 是写出评议的角色，不是第 32 章估计状态价值的网络。固定外部 critique 在错误类型稳定时容易审计，但不能随 solver 的能力边界共同演化；直接联合训练 solver 与 critic 又可能让两者互相迎合。ICRL 把 critic 的 reward 绑定到“solver 读取该 critique 后是否取得更好的后续结果”，再以 distribution ratio 约束 critique-conditioned policy 向 critique-free solver 的迁移，并按角色分别计算 group-relative advantage。critic 因而只拥有建议，solver 拥有解答 trajectory，任务 verifier 才拥有 outcome。
 
 这种共同训练改善 credit density，却引入自我确认、critic/solver distribution shift、ratio 估计误差和双倍 rollout 成本；critic 说得像样不等于因果上改善答案。exact-v1 的 §3.1–3.2、§4.2–4.3、§5.2–5.4 与 Appendix A/B 只支持披露任务和模型。critic reward 与独立 outcome 脱钩、ratio 不稳定或角色优势塌缩时，应冻结 critic、回退外部 critique，或只对可验证 solver outcome 做 RLVR。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-15224:end -->
@@ -2055,7 +2097,7 @@ Phase boundary、mask 与 reward coupling 都属于 objective semantics。它们
 
 [有限视觉工具训练对照](https://arxiv.org/html/2604.19945v1)支持这种阶段选择，但并非所有任务都优于单路奖励：global-only、answer-only与完整分阶段方案各有反向切片，缺工具真值的数据只用于后一阶段，数据人口与调用数也不相同。工具状态标签、图像增强、judge、额外rollout和两阶段训练都计费；先答后调用只是所示投机案例，不是总体发生率或唯一因果解释。操作代理不可靠、原图shortcut未被控制或独立任务质量回归时，应保留可信任务outcome、明确工具验收与原单阶段基线，不把“更会调用”当作更正确或更省费。
 
-另一条分支先构造可验证的隐藏任务状态，再从同一状态派生公开输入、终局 verifier 和中间进度，避免三个独立生成器描述不同任务。按依赖图给已完成节点计分，并让后续节点的 credit 受其前置节点约束，可以使全失败组仍有进度差异；其中保留终局势的具体配方会显式改变目标。一项[受限环境与奖励研究](https://arxiv.org/html/2610.18868v1#S3)采用 `pass + λ·Φ(final)`，保留终局势函数，因而不是保证最优策略不变的 potential-based shaping：单条成功轨迹仍高于失败轨迹，随机 policy 的期望排序却可能翻转。构造状态、rendering round-trip、反作弊探测、独立 scorer 与 rollout 都有成本；共享隐藏规范也不能自动保证 verifier 无错或语义去污染。没有可信中间状态、进度被利用或真实终局退步时，应保留原 terminal outcome 与可核 milestone，不用更密 reward 认证无偏更新、开放环境泛化或任务已完成。
+另一条分支先构造可验证的隐藏任务状态，再从同一状态派生公开输入、终局 verifier 和中间进度，避免三个独立生成器描述不同任务。按依赖图给已完成节点计分，并让后续节点的 credit 受其前置节点约束，可以使全失败组仍有进度差异；其中保留终局势的具体配方会显式改变目标。一项[受限环境与奖励研究](https://arxiv.org/html/2610.18868v1#S3)采用 `pass + λ·Φ(final)`，保留终局势函数，因而不是保证最优策略不变的 potential-based shaping：以二元 pass 为例，若 `λ≥0` 且 `λ(Φ_max−Φ_min)<1`，再大的进度差也抵不过成功多出的 1 分，单条成功轨迹仍高于失败轨迹；随机 policy 的期望排序却可能翻转。构造状态、rendering round-trip、反作弊探测、独立 scorer 与 rollout 都有成本；共享隐藏规范也不能自动保证 verifier 无错或语义去污染。没有可信中间状态、进度被利用或真实终局退步时，应保留原 terminal outcome 与可核 milestone，不用更密 reward 认证无偏更新、开放环境泛化或任务已完成。
 
 #### Milestone 是中间 Credit 粒度，不是因果归因
 
@@ -2127,7 +2169,7 @@ terminal correctness
 离散化可以减少连续噪声被过度放大，却把 proximity function、zone boundary 与权重变成 reward contract。它只在 partial progress 可可靠定义时成立；开放式 research、语义质量和不可逆 tool action 往往没有可信“距离”。错误 proxy 会制造 reward hacking，因此 binary verifier 在 hard pass/fail 风险边界中仍不可替代。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-12667:start -->
-当 auto-rater 输出 `1..K` 的有序离散等级时，直接在整个等级上做一次 group normalization 很容易让单个离群 judgment 同时改变组均值、方差与全部样本的 advantage。一个更受限的分支把等级分解为 `K-1` 个有序 binary thresholds，对每个阈值独立归一化后再累积更新；一次 rating error 于是只污染部分 threshold，而不是整次 update。
+当 auto-rater 输出 `1..K` 的有序离散等级时，直接在整个等级上做一次 group normalization 很容易让单个离群 judgment 同时改变组均值、方差与全部样本的 advantage。一个更受限的分支把等级分解为 `K-1` 个有序 binary thresholds，对每个阈值独立归一化后再累积更新；把等级 a 错标为 b 会直接翻转 `|a−b|` 个阈值。五级制下，3 错成 4 只动一列，1 错成 5 却会动全部四列。每列还要重新计算组内统计量，其他样本的优势依旧会受影响。
 
 这个 noise-isolation 分支也引入新的 objective state：rating scale、threshold ordering、每阈值 coverage 与 rater revision 都必须进入 run identity。它不消除 judge bias、threshold bias 或 reward hacking；等级顺序不稳定、某些阈值样本退化，或任务只有 hard correctness 时，应回退 binary verifier、重复 judging 或保守 GRPO。exact-v1 的证据限 Qwen2.5-7B/Qwen3-4B、UltraFeedback/RLAIF、8×H100 训练和 4×A100 评测，不支持跨 reward scale 外推作者相对增益。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-12667:end -->
@@ -2235,7 +2277,7 @@ correctness - beta * token_count
 correctness + beta * log Q_prior(reasoning_trace)
 ```
 
-Uniform prior 可恢复线性长度惩罚；换一个 prior，就是换一套“哪些 trace 昂贵”的训练 specification。Prior checkpoint、
+若每步都从含 EOS 的固定 V 个符号中均匀抽取，L 个内容符号后终止的具体轨迹有 `log Q=−(L+1)log V`，正的 `beta` 才把这一项变成线性长度惩罚。若在有限条完整轨迹上均匀分配概率，得到的只是常数；换一个 prior，就是换一套“哪些 trace 昂贵”的训练 specification。Prior checkpoint、
 tokenizer、template、`beta` 与 verifier 必须进入 experiment identity，且 prior surprisal 不能被叫作 semantic necessity：必要但
 低频的 notation、domain term 或策略转换也可能被错误加税。Reasoning as Compression 在作者数学模型与训练 contract 中改善了
 accuracy-token frontier，但没有证明 token 减少会稳定转化为线上 latency、energy 或 capacity，也没有证明压缩后的自然语言
@@ -2283,10 +2325,16 @@ base checkpoint
 → second RL for reasoning + helpfulness + safety
 ```
 
+这里的箭头串起训练流程，不全是权重的继承。[R1 首版 §2.3.3](https://arxiv.org/html/2501.12948v1#S2.SS3.SSS3) 中，第一轮 RL 的检查点负责生成供拒绝采样筛选的回答；混合数据做 SFT 时从 DeepSeek-V3-Base 起步，交过去的是样本，不是接着更新第一轮 RL 的权重。
+
 这是一条 `Direct Evolution`，但不是“RL 取代 SFT”。Cold start 约束可读格式和语言，第一轮
 RL 扩展可验证任务上的搜索，rejection sampling 把较好的 policy experience 转回训练数据，
 general SFT 补回非 reasoning 能力，第二轮 RL 再处理偏好与安全。每一阶段解决上一阶段暴露
 的边界，也引入新的 data selection、reward-model bias、policy lag 与成本。
+
+DeepSeek-R1 论文当前 revision 相比 2025 年 v1 补充了更完整的 recipe、限制和系统细节；引用具体
+hyperparameters 或 benchmark 时必须锁定 revision。本文只沉淀跨版本仍成立的阶段职责和
+trade-off，不把作者 recipe 泛化为 GRPO 的统一定义。
 
 Distillation 还形成第三个分支：把大模型生成的 reasoning traces 用于较小模型 SFT，可以转移
 行为而不复刻原始 RL 系统；代价是学生受到 teacher 覆盖和轨迹质量上限约束。它与直接在小
@@ -2338,9 +2386,7 @@ Diffusion LM 的 scaffold 还可表现为 teacher-filled mutable canvas，再逐
 SKILL0 的作者结果支持 scaffold annealing 的一种实现；helpfulness estimate、coupled reward、visual rendering 与
 repository drift 使因果归因仍为 Experimental。
 
-论文当前 revision 相比 2025 年 v1 补充了更完整的 recipe、限制和系统细节；引用具体
-hyperparameters 或 benchmark 时必须锁定 revision。本文只沉淀跨版本仍成立的阶段职责和
-trade-off，不把作者 recipe 泛化为 GRPO 的统一定义。
+
 
 困难题在有限root采样中未出现reward时，课程还可以改变同一答案的可作答形式，而不只给原prompt更多tokens。一个[受限任务改写分支](https://arxiv.org/html/2604.04767v1)从选择题逐步走向更多选项、填空及原开放题，按当前成功率推进；它先把可达reward支持换到较易的surrogate，再单独验原任务迁移。Pass64=0不是成功概率零，更不证明凭空生成原模型没有的知识；强teacher筛选/gold一致和选项信息是额外特权，不能称无teacher或同数据预算。改写/筛选、阶段rollout、原形式评价都付费，部分测试仍反退。答案不等价、teacher/阶段信号失配或开放任务质量无益时，保留原任务、可验示教与更保守curriculum，不由surrogate高成功率批准部署能力。<!-- source-family:SF-2026-ARXIV-2604-04767 -->
 
@@ -2455,13 +2501,16 @@ Teacher 只拥有辅助信号，不拥有最终 objective；需要绑定 learner
 
 <!-- source-family:SF-2026-ARXIV-2605-17497 -->
 
-### OPD 是探索催化剂，不是能力上限扩展器
+<a id="opd-是探索催化剂，不是能力上限扩展器"></a>
+<a id="opd-是探索催化剂不是能力上限扩展器"></a>
+
+### 在受测任务里，OPD 改变了探索还是能力上限
 
 离线蒸馏或朴素 On-Policy Distillation 在 Teacher 与 Student 能到达相近状态、回答长度分布稳定时仍然合理：Teacher 给出的 token 分布可以直接成为低方差监督，不必先把整个环境改造成 RL 问题。约束改变发生在 Student 的 on-policy rollout 进入 Teacher 训练分布之外之后。此时更大的 Teacher 不必然提供更有用的梯度；Teacher/Student 分布错配会放大不可靠 token，而按 sequence 聚合的长度效应还可能让长轨迹在更新中获得不成比例的权重。
 
-因此，OPD 的状态所有权应留在 Student：先由 Student 产生自己真实可达的 rollout，再查询 Teacher 的 token-level guidance，对过大的分布差异做 clipping 或 log-compression，并由 outcome verifier 决定该轨迹能否进入更新。Prompt coverage、Teacher 版本、压缩阈值与 objective 必须共同版本化。这个机制改善的是可达状态上的探索与监督质量，不会凭空扩大 Student 的表示容量或能力上限。
+先让学生按自己的策略生成轨迹，再让教师在这些前缀上给已选 token 打分。[这项 OPD 研究的式 (3)](https://arxiv.org/html/2607.13399v1#S2) 有两处容易混淆的控制。教师与学生对该 token 的对数概率差提供方向和强度；裁剪或对数压缩这项差值，能减轻极端分歧对训练信号的支配。另一处裁剪比较的是当前学生和采样时学生的概率比，限制的是沿该信号继续更新的激励。若工程上另用终局判分器决定是否接纳整条轨迹，那是额外的筛选，并非这个蒸馏目标的前提。Prompt 覆盖、教师版本、压缩阈值与目标必须一起记录。这个机制没有增加学生的参数容量，有限预算下更常采到正确答案，也不能据此推断它的能力上限。
 
-代价是多一次 Teacher 推理、额外的阈值与 verifier 依赖；过强压缩还会抹掉少数但有价值的纠偏信号。稳定、覆盖充分的任务仍适合离线蒸馏；需要环境交互发现新状态时，RL 仍承担不可替代的探索职责。
+代价是多一次 Teacher 推理、阈值调节，若另加结果验证还要为判分付费；过强压缩还会抹掉少数但有价值的纠偏信号。稳定、覆盖充分的任务仍适合离线蒸馏；需要环境交互发现新状态时，RL 仍承担不可替代的探索职责。
 
 Student在部分成功选择上也可能优于teacher，继续降低模仿loss却逐步抹掉这份优势。因此可把成功trajectory中teacher比student更不支持的action单独标记，停止其直接蒸馏项，并以soft probability floor对抗其它更新带来的间接下降，其余选择仍用teacher指导。[SPOD的受限分支](https://arxiv.org/html/2610.25034v1#S4)说明这种保护与整条成功轨迹停学不同；episode成功不认证每步正确，teacher支持差也不是因果真值。Gate按当前参数重算但不反传，softfloor不提供共享参数下硬保持或全局收敛保证。Rollout、teacher评分、policy更新及独立任务回归均付费，有限预选任务和择checkpoint结果不授普遍超teacher。Outcome不可信、保护了偶然成功或质量反退时，保留普通OPD、可靠outcome RL与更早已验证checkpoint，不把更低KL或训练更久当能力持续提高。<!-- source-family:SF-2026-ARXIV-2610-25034 -->
 
@@ -2500,7 +2549,11 @@ On-policy distillation 让 teacher 在 student 自己的 rollout 上提供 dense
 
 ### On-policy Distillation 需要统一停止语义，并让 Teacher 有退出条件
 
-Student 与 teacher 使用不同表面 EOS token 时，逐 token distillation 会把“应该停止”误写成“token 不一致”，导致正确终止动作被惩罚。训练合同应先把多个表面 token 映射到同一个 semantic stop class，再由 decoder 保留各自词表身份；仅扩大推理解码的 stopping set 不能修复训练梯度。<!-- source-family:SF-2026-ARXIV-2609-20511 -->
+Student 与 teacher 使用不同表面 EOS token 时，逐 token distillation 会把“应该停止”误写成“token 不一致”，导致正确终止动作被惩罚。训练合同应先把多个表面 token 映射到同一个 semantic stop class，再由 decoder 保留各自词表身份；仅扩大推理解码的 stopping set 不能修复训练梯度。
+
+假设同一前缀下，教师给一种停止标记 0.6 的概率，学生给自己的两种等义停止标记 0.2 和 0.4。合成“停止或继续”两个事件，双方都是 `(0.6,0.4)`；硬把教师的停止只对到学生第一项，就会在停止总概率已经一致时仍推动学生重分这 0.6。只有两种标记在当前任务里真的触发同一后果，才应合并。若一种结束整段对话，另一种只是交给工具继续执行，这个映射反而会抹掉要学的动作差别。
+
+<!-- source-family:SF-2026-ARXIV-2609-20511 -->
 
 Teacher 也不应永久留在控制环。先独立优化 privileged teacher，再持续测量 student discrepancy 与任务 success；只有二者达到预注册 gate 且不再改善时，controller 才可退休 teacher，并保留重新启用条件。这样把 privileged information 从永久 authority 降为有生命周期的训练 actuator，代价是双模型成本、退出阈值和回归监控。现有证据只覆盖作者的 agentic RL 与 OPD 设置，不证明任意 teacher 可以安全退休；student 回归、环境漂移或 semantic-EOS 映射失效时，应恢复 teacher/离线数据或停止更新。<!-- source-family:SF-2026-ARXIV-2609-20784 -->
 
@@ -2546,6 +2599,10 @@ objective；没有匹配 anchor 或可验证 outcome 时，重新生成 high-fid
 <!-- source-family:SF-2025-ARXIV-2509-24203 -->
 
 ### Weighted SFT 何时能替代 KL-Regularized RLVR
+
+先固定一道题，令参考策略为 `q`，完整回答的奖励为 `r(y)`，偏离参考的 KL 代价系数为正数 `β`。按前面 RLHF 的最优策略关系，在归一化常数有限时，目标分布满足 `p*(y) ∝ q(y) exp(r(y)/β)`。所以从 q 采样后，用 `exp(r/β)` 给每条回答的负对数似然加权，相当于在期望中按目标分布训练，差一个与学生参数无关的常数。跨题时这个常数可能随题目改变；若要保持原来的题目权重，要按题归一。
+
+例如 q 生成“带依据的正确回答”的概率为 1/4，另一类为 3/4。两类奖励若分别为 `β log 3` 和 0，权重就是 3 和 1，加权后两类各占一半。这不要求每四次采样必有一次成功；若离线池恰好没采到第一类，重权不会凭空造出这类监督。即使两类都在，原目标相当于缩小 `KL(学生 ‖ p*)`，加权模仿却缩小 `KL(p* ‖ 学生)`。能表示目标且能求到全局最优时二者同解，不表示有限模型的梯度或训练轨迹相同。
 
 当 reference policy 固定、reward 可在其 support 上计算且优化目标确实是 KL-regularized expected reward 时，可以把目标投影成从 reference 采样的加权 SFT；这把 rollout/update 回路换成一次离线监督，降低系统复杂度。等价边界由 reference support、importance weight 和有效样本量共同决定：目标策略需要的区域不在数据中，或权重集中到极少样本时，one-shot projection 无法复制 on-policy 探索。
 
@@ -2657,7 +2714,7 @@ top-k support 与三份 checkpoint 都进入 objective identity；base 不匹配
 sign Gate 也可能丢弃有效反向信号。绝对 OPD 在没有 matched base 时更简单，outcome RL 在需要 environment
 exploration 时仍是独立分支。OPD² 的作者实验只支持其 Qwen/Gemma、短程训练与指定 benchmark 合同。
 
-但 matched-base 的 log-ratio 仍只量相对变化：当 teacher 与 base 给 student 候选 token 的绝对概率质量都趋近零时，log-ratio 和由它产生的局部更新可以不变，两个分布的 JSD/KL 与可观察行为差异却趋近零。逐 token 全量蒸馏因此会把“几乎没有行为意义的方向”也当密集奖励。一个有条件的修正是在 student 实际到访的 prefix 上计算 teacher–base divergence，只给高差异状态监督；这需要额外记录选择阈值、候选 support 和被屏蔽比例，也可能丢掉小而重要的变化。Direct-OPD 在教师行为差异普遍显著、数据稀少时仍是合理基线；选择性分支只在作者两组 teacher pair、四种 1.7B–8B student 和数学任务的八种设置中胜出七种、持平一种，不能推为跨领域最优。<!-- source-family:SF-2026-ARXIV-2609-29142 -->
+但 matched-base 的 log-ratio 仍只量相对变化：设 teacher 与 base 在两个候选上的分布分别为 `(2ε,1−2ε)` 和 `(ε,1−ε)`。当 ε 从正侧趋近零，第一个候选的 log-ratio 仍为 `log 2`，相应局部更新可以不变，两个分布的 JSD、KL 与可观察行为差异却趋近零。若还有其他候选且其余质量分配不同，仅看第一个候选并不能判断全分布接近。逐 token 全量蒸馏可能把“几乎没有行为意义的方向”也当密集奖励。一个有条件的修正是在 student 实际到访的 prefix 上计算 teacher–base divergence，只给高差异状态监督；这需要额外记录选择阈值、候选 support 和被屏蔽比例，也可能丢掉小而重要的变化。Direct-OPD 在教师行为差异普遍显著、数据稀少时仍是合理基线；选择性分支只在作者两组 teacher pair、四种 1.7B–8B student 和数学任务的八种设置中胜出七种、持平一种，不能推为跨领域最优。<!-- source-family:SF-2026-ARXIV-2609-29142 -->
 
 比较 teacher 的绝对分布与 base 变化之外，还可比较同一冻结模型在正确和错误 privileged contexts 下的分布。固定 student 自己生成的 prefix，由两个 self-teachers 重评分同一 token，对正确上下文做 attraction、对错误上下文做 repulsion；在 balanced reverse-KL 的解释公式中，共同 student 项严格抵消，留下半个 log(p_correct/p_incorrect)。这只是一条条件监督方向，不是 token correctness verifier：两 context 共同携带的风格偏移能抵消多少，取决于它们实际共享多少偏好，不能从代数消项推出纯正确性 credit。它与前述 verifier 决定 outcome sign、teacher 仅调节幅度的 RL 分支不同，不应暗中替换后者的 authority。
 
@@ -3070,7 +3127,11 @@ MoE rollout 若只保存 token、log-prob 与 checkpoint，仍可能漏掉决定
 Route replay 把 behavior-policy identity 扩展到条件计算控制流，减少 rollout/training 路径漂移；代价是 route metadata、expert 可用性、负载不均和旧路由与当前参数失配。它不能绕过 staleness gate，也不授权训练端为提高吞吐静默改路。路由缺失、expert 不可用或版本差距超过边界时，应丢弃样本、重新 rollout，或回退 current-policy routing 并把它作为不同实验分支。论文只支持披露的 MoE RL 设定，不证明任意 router、并行拓扑或异步系统都获得相同收益。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-00395:end -->
 
-固定执行路径还要分清保存什么：一条重放分支只记录rollout的Top-k expert mask，learner在这份mask内重新对当前training logits作softmax，再组合专家输出；离散选择固定，router的连续权重仍可有梯度。[R3的受限方法](https://arxiv.org/html/2510.11370v1#S4)因此减少选路差异，却不使两端gating权重、activation或token概率恒等，也不自动消除陈旧性。多turn复用还须把prefix的mask与KV共同绑定到相同模型、路由约束和实际token历史；这是由消费边界提出的工程要求，不是文本相同即可跨更新复用的证书。与额外importance校正叠加可能退步，各任务取不同best step也非一份同预算最终artifact。路由记录/传输、缓存驻留、复算与未用rollout及完整质量回归均计费；mask缺失、专家/版本不兼容或净质量失配时，重采、退回一致后端或原已验route分支，不让路径一致替分布等价和长期稳定性签字。
+固定执行路径还要分清保存什么：一条重放分支只记录rollout的Top-k expert mask，learner在这份mask内重新对当前training logits作softmax，再组合专家输出；离散选择固定，router的连续权重仍可有梯度。
+
+例如采样时选中甲、乙，权重各半。训练时两者的 logit 差若变成 `log 3`，即使仍只让甲、乙入选，重新归一后权重也会变成 0.75 和 0.25。若这两个专家对某一维分别输出 2 和 0，固定专家输出只改混合权重，就足以让这一维从 1 变成 1.5。反过来，若掩码内只有一个专家且只在掩码内归一，权重恒为 1，这条混合路径就不给路由分数传梯度。
+
+[R3 的受限方法](https://arxiv.org/html/2510.11370v1#S4)因此减少选路差异，却不使两端gating权重、activation或token概率恒等，也不自动消除陈旧性。多turn复用还须把prefix的mask与KV共同绑定到相同模型、路由约束和实际token历史；这是由消费边界提出的工程要求，不是文本相同即可跨更新复用的证书。与额外importance校正叠加可能退步，各任务取不同best step也非一份同预算最终artifact。路由记录/传输、缓存驻留、复算与未用rollout及完整质量回归均计费；mask缺失、专家/版本不兼容或净质量失配时，重采、退回一致后端或原已验route分支，不让路径一致替分布等价和长期稳定性签字。
 
 <!-- source-family:SF-2025-ARXIV-2510-11370 -->
 
@@ -3102,7 +3163,7 @@ Channel保护则改变两端共同消费的数值路径：根据前步统计挑�
 若两端数值路径无法完全统一，另一条有条件的分支不是隐藏差异，而是在同一old weights、同一token序列上测inference/train概率绝对差，把它作为token cost扣入task advantage；再用sampled batch平均与经验容忍预算比较，调节有界penalty权重。[DC-GRPO的受限配方](https://arxiv.org/html/2606.08779v1#S5)允许在任务探索与差异压制之间作经验取舍，但batch均值控制不保证每条trajectory满足硬约束，印式也不足以认证所称Lagrangian等价或收敛。预算过紧会压制学习，过松则几乎回原GRPO；六数学任务的dense/MoE、BF16/FP8结果亦非逐项都胜。双backend重算、cost metadata与阈值/权重搜索都计费，backend或数据变化须重新校准；cost不能预测任务损害、质量回归或身份不可核时，保数值路径对齐、较高精度与原更新基线，不把低平均差异当policy等价。<!-- source-family:SF-2026-ARXIV-2606-08779 -->
 
 
-纠偏还可将三个概率对象显式分开：实际 sampler 的 q、同 old weights 在 trainer 数值路径下的 p_old，以及当前 learner 的 p_θ。总 log-ratio 可拆成版本 lag 与数值差；[DLC 的受限分支](https://arxiv.org/html/2610.40945v1)只对 p_θ/p_old 的 lag 部分 clip，并对同一 clipped score 在 q 下居中，避免把固定 old-weights/engine/token 条件下的数值偏差混进同一裁剪门。组内 reward 均值为零不代表每个 prefix 下的条件均值为零，也不能只去公共偏移就宣称完整轨迹无偏。<!-- source-family:SF-2026-ARXIV-2610-40945 -->
+纠偏还可将三个概率对象显式分开：实际 sampler 的 q、同 old weights 在 trainer 数值路径下的 p_old，以及当前 learner 的 p_θ。总 log-ratio 可拆成版本 lag 与数值差；[DLC 的受限分支](https://arxiv.org/html/2610.40945v1)只对 p_θ/p_old 的 lag 部分 clip，并对同一 clipped score 在 q 下居中，避免把固定 old-weights/engine/token 条件下的数值偏差混进同一裁剪门。奖励减去组均值后在全组平均为零，不代表每个 prefix 下的条件均值为零，也不能只去公共偏移就宣称完整轨迹无偏。<!-- source-family:SF-2026-ARXIV-2610-40945 -->
 
 Top-k 与 tail 的有限实现还依赖尾部 q 与 p_old 成比例、相应 clip 不活跃等条件，prefix/continuation 和剩余 tail 项并未全部消失。旧权重 forward、概率 metadata、重同步与丢样都计费，所测短 SGD/少模型实验也未完全恢复 on-policy 质量，实际每 step 可更慢；不把局部 centering 或 ESS 阈值变成通用稳定、加速保证。支持、tail 或成本不合时，保数值路径对齐、fresh rollout、原 clipping 与同步基线。
 
@@ -3116,9 +3177,11 @@ Top-k 与 tail 的有限实现还依赖尾部 q 与 p_old 成比例、相应 cli
 一种受限的修复分支是周期性用 BF16 shadow forward 校准负优势比值的低端分位数，再结合正、负更新幅度调整另一侧边界。它保留大部分 FP8 训练路径，但额外支付参考前向、分位数估计与校准周期的成本；若样本分布或 objective 改变，边界也可能失准。现有证据只涉及作者所测的 GRPO/DAPO 模型与数学、代码任务：报告中的最高 1.5 倍是排除了 BF16 校准开销的离线训练阶段吞吐，不能当作端到端 RL 收益或普遍收敛保证。BF16 基线、数值路径对齐与裁剪校准是依次收窄不同失效面的方案，而非互相替代。<!-- source-family:SF-2026-ARXIV-2609-22870 -->
 <!-- semantic-body-binding:SF-2026-ARXIV-2609-22870:end -->
 
-### Asynchronous RL 必须把 Policy Staleness 写进 Advantage
+<a id="asynchronous-rl-必须把-policy-staleness-写进-advantage"></a>
 
-异步 rollout 提高 actor 利用率，却让 trajectory 来自旧 policy。若把所有样本当 current policy，importance ratio、group baseline 与 advantage 会混入版本偏差。Runtime 应携带 behavior-policy revision，并在 update 时校正、降权或拒绝超出 staleness window 的样本。
+### 异步 RL 如何决定旧样本能否入组
+
+异步 rollout 能提高设备利用率，代价是训练时手里的候选可能来自旧策略。把它们当作当前样本会同时误读动作概率和组内基准。保存每段真实的行为版本和 logprob 后，可以按目标约定拒收、校正或降权；不一定要改写已经算好的优势。比如订单题第三条迟到，等待原组保持了比较对象，却让本批更旧；直接把它替换成新策略的回答，则改变了另外两条答案的参照。若只允许同一版本采完整组，超出窗口后应重采。
 
 这用吞吐换校正方差、丢样和更多版本状态；环境昂贵且 drift 慢时可接受有界陈旧，质量敏感或 policy 快速变化时回退同步 barrier。staleness 数字必须与 convergence/outcome 一起验收。
 
@@ -3126,11 +3189,15 @@ exact-v1 的支持范围仅包括其披露的 GRPO 配置、模型、rollout wor
 
 <!-- source-family:SF-2026-ARXIV-2605-17570 -->
 
-### Policy Staleness 应进入 Advantage 的可信度
+<a id="policy-staleness-应进入-advantage-的可信度"></a>
+
+### 怎样用权重集中度检查校正是否可信
 
 数值路径、缓存和行为概率被记录以后，还要决定这些证据允许多大的更新：版本身份回答“样本来自谁”，ESS、门控和替代目标回答“当前还能怎样消费”。这两层都不能靠另一个更宽的 clip 阈值自动补全。
 
-异步 rollout 复用旧 policy 样本能提高设备利用率，但固定 clipping 把 trust region 与 behavior mismatch 隐藏在一个超参数里。更直接的路径用 behavior/current-policy ratio 表示 staleness，并让 ESS controller 分配本批 update trust；rollout engine 差异也必须进入 identity。它减少手调，却会被小 batch、重尾 ratio 和数值误差误导，保留高-ratio signal 还会提高方差。ESS 不稳时，应回退固定 clip/KL、fresh on-policy rollout、丢弃超龄样本并校验 trainer-rollout 数值一致性。exact-v1 不证明免调参或任意陈旧数据都可安全学习。
+固定的裁剪区间既要限制一次更新，又得应付采样和训练两端的偏差。[一条按批调节的分支](https://arxiv.org/pdf/2605.12380v1#page=5)先对本批有效回答 token 计算 `ρ = 当前概率 / 行为概率`，订单例仍是 `0.3/0.2 = 1.5`。再算相对有效样本量 `e = mean(ρ)² / mean(ρ²)`。若只有两个位置、比率为 `[1.5, 0.5]`，均值为 1，平方的均值为 1.25，故 `e = 0.8`。用均值而非总和，是把有效样本量表示成了占比。
+
+这个分支不再按正负优势选择两个裁剪目标中的小值，而是用停止梯度的 `min(ρ, e)` 乘优势和当前 logprob；两处的权重于是分别是 0.8、0.5。另以 `1−e = 0.2` 加权从当前策略到旧策略的 KL 惩罚，它约束的是本批旧策略，不是长期参考模型。即使所有位置的比率都为 1.5，`e` 也会回到 1：它量的是**已采权重有多集中**，不证明分布相同、前缀覆盖充分或样本新鲜。相同版本也要检查 rollout 引擎的数值路径。减少固定阈值调节不等于免调参；小批、重尾和数值误差会误导估计，保留高比率位置的信号也会增加方差。读数不稳时，回退固定裁剪与 KL、丢弃超龄样本或重新同步采样。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-12380 -->
 
@@ -3160,7 +3227,7 @@ entropy 不是 staleness 的充分统计量，校准错误会放进坏更新或�
 
 昂贵实验不必等整条episode结束才更新：可把相邻可信实验结果之间的主模型新动作冻结成window，以开始时history为条件，只给本窗新token分配该次结果与局部趋势的共享权重。它优化局部window目标，不自动等价完整任务回报；继承上下文、subagent及无feedback失败须分别标注。异步window还要逐token记录实际rollout概率，只对PG项校正或拒绝失配token，KL、entropy和归一分母仍按原mask保留；局部ratio不是整轨迹无偏保证。窗口化减少等待却增加切分、版本和可信feedback状态，净成本与最终实验质量需独立验收；反馈慢、噪声或状态失配时保留完整trajectory、同步barrier与原outcome credit。 受限实验中的update等待占比不等于等总预算的训练提速。 [必要方法与反侧](https://arxiv.org/html/2610.22344v1)。<!-- source-family:SF-2026-ARXIV-2610-22344 -->
 
-但版本年龄不是 train/rollout mismatch 的唯一来源，同一权重也可能因 precision 或 kernel 路径产生概率差异。除了对已经接纳的样本校正ratio，一个更保守的分支先对prompt整组做admission：以rollout policy下的概率比估计 \(\mathcal K(x)=\mathbb E[r-1-\log r]\)，只有估计drift低于阈值 \(\tau\) 才让该prompt的整组输出进入gradient。这里 \(r\) 比较current与rollout policy在同一scored对象上的概率；scoring、support与估计方法也须明确。如此得到的目标是在 \(P(X\mid\mathcal K(x)<\tau)\) 上更新，不只是对原prompt人口做importance correction；低drift更不等于样本正确或reward可靠。<!-- source-family:SF-2026-ARXIV-2512-24618 -->
+但版本年龄不是 train/rollout mismatch 的唯一来源，同一权重也可能因 precision 或 kernel 路径产生概率差异。除了对已经接纳的样本校正ratio，一个更保守的分支先对prompt整组做admission：以rollout policy下的概率比估计 \(\mathcal K(x)=\mathbb E[r-1-\log r]\)，只有估计drift低于阈值 \(\tau\) 才让该prompt的整组输出进入gradient。这里 \(r\) 比较current与rollout policy在同一scored对象上的概率；scoring、support与估计方法也须明确。若能用真实条件期望筛题，相当于在 \(P(X\mid\mathcal K(x)<\tau)\) 上更新。若用同一组回答估计漂移并更新，实际接纳的是 `P(X,Y₁:G | 估计漂移(X,Y₁:G)<τ)`：即使题目不变，碰巧抽到哪些回答也会影响入选。因此这不只是对原prompt人口做importance correction；低drift更不等于样本正确或reward可靠。<!-- source-family:SF-2026-ARXIV-2512-24618 -->
 
 这用额外scoring、整组丢样和可能的重采成本换较窄的更新支持，也会把高drift任务持续排除。因此要分别保存原prompt人口、接纳/拒收切片、阈值、behavior/current revision与数值路径，并检验有限样本估计及目标覆盖；不能把条件目标称为原人口的无偏优化。[Youtu-LLM v1 §4.2.2/Fig13](https://arxiv.org/html/2512.24618v1)只给内部math/code上的局部训练动态，未建立通用阈值、任意kernel一致性或FP16普遍优于BF16。估计不稳、拒收率过高或重要任务被饿死时，应校验数值路径、刷新rollout并退回同步/版本有界采样，而不是仅放宽阈值后宣称原目标已恢复；普通ratio/clipping在mismatch可控时仍是更简单的旧路。
 
@@ -3259,7 +3326,7 @@ Strategy generator 只提出计划，trajectory store 绑定 `strategy_id + init
 
 ### Immediate Reward、Delayed Correction 与 Staleness 是同一 Lifecycle
 
-交互轨迹的 credit 还必须对齐真实执行顺序。若环境在后续 turn 才暴露早期 action 的后果，训练 artifact 应把 reverse-turn correction 指回原 action，同时绑定产生该 action 的 policy version；不能把迟到信号平均分给当前模型的所有 token。它提高因果对齐，却依赖可追踪 action identity，并会放大长延迟与 stale-policy variance；无法建立 lineage 时应降低权重或重新 rollout。<!-- semantic-body-binding:SF-2026-ARXIV-2608-18682 -->
+交互轨迹的 credit 还必须对齐真实执行顺序。若环境在后续 turn 才暴露早期 action 的后果，训练 artifact 应把 reverse-turn correction 指回原 action，同时绑定产生该 action 的 policy version；不能把迟到信号平均分给当前模型的所有 token。它提高因果对齐，却依赖可追踪 action identity，并会放大长延迟与 stale-policy variance；身份可追但信号噪声较大时可以降权；无法建立 lineage 时应隔离这条记录或重新 rollout，降权并不能找到原动作。<!-- semantic-body-binding:SF-2026-ARXIV-2608-18682 -->
 
 长 Agent trajectory 可在 stage 完成时得到 immediate reward，再由最终 outcome 产生 delayed correction；两者
 必须绑定同一 behavior-policy/token identity。若 correction 到达时 policy 已更新，trainer 要么丢弃、降权，要么
@@ -3304,7 +3371,7 @@ Continual GUI adaptation 把 reward contract 再推进一步：新 domain、reso
 
 #### Mastered Set 需要 Acquisition–Retention Turnover Ledger
 
-只记录 checkpoint 的总正确率，在任务分布稳定、训练只关心净增益时最简单；continual RLVR 中，相同总分却可能由大量新解出题目抵消大量已掌握题目遗忘。训练控制面因此要把 item identity、所属训练/评测支集与 checkpoint 绑定，分别记录 `incorrect -> correct` 的 acquisition 和 `correct -> incorrect` 的 forgetting，并把 mastered set 的净 turnover 作为独立 gate，而不是把它折叠进平均 reward。独立 held-out ledger 只用于评价，不得把其中的失败题直接送回训练队列。
+只记录 checkpoint 的总正确率，在任务分布稳定、训练只关心净增益时最简单；continual RLVR 中，相同总分却可能由大量新解出题目抵消大量已掌握题目遗忘。训练控制面因此要把 item identity、所属训练/评测支集与 checkpoint 绑定，分别记录 `incorrect -> correct` 的 acquisition 和 `correct -> incorrect` 的 forgetting，用这两个方向分别把关。固定题集、每题等权时，新增减遗忘就是答对数之差，不能提供独立信息；两者之和才数出有多少题换了状态。各进出 10 题和一题没动，净增都是零。独立 held-out ledger 只用于评价，不得把其中的失败题直接送回训练队列。
 
 当遗忘存在可修复窗口时，一条受限分支把训练流中本轮已全对的题按概率加入 FIFO review queue，定期用 current policy 重新 rollout：仍全对的 review 题移出，已退化的题回到队尾等待后续修复。它在训练题仍被判掌握时就安排 review，而非先等遗忘发生，也不重放旧回答；掌握与退化读的是当前有限组结果，不是已确认的真实成功概率。这样以有界重访争取在低成本窗口内保持能力，却新增 item-level 历史、复测延迟、队列偏置和对 stochastic decoding 的敏感性；队列只能替换既定 rollout 配额，不能隐形增加预算或让旧题长期挤占新分布。item identity 不稳定、复测无法区分随机波动或任务本身已变化时，应回退固定 replay/canary 与 aggregate retention slice。
 
@@ -3386,7 +3453,9 @@ off-policy drift 和“临时状态何时清空”的问题。Tool-R0、EMPO² �
 
 ### Rollout Allocation 的统计单元应是 Comparison Pair
 
-GRPO 的相对优势来自组内比较，额外 token 或 rollout 若只按单条样本分配，会改变哪些 comparison pair 被观测。以 pair 为统计单元并按 inclusion probability 校正，可以在理想单步、无裁剪和无标准化条件下保持估计无偏；真实训练中的 clipping、多 epoch 与 advantage normalization 会破坏该证明。工程实现应把它标为近似并用重复实验检查偏差。
+把中心化奖励写成 `r_i−m = Σ_j(r_i−r_j)/G`，就能看到单条回答的更新里包含了哪些比较。假设原来有甲、乙、丙三条，现在等概率选两条完成评分。甲被选中的概率是 `2/3`，甲、乙同时出现的概率却只有 `1/3`，也不是两个边际概率的乘积。若要估计原来甲乙这一项的固定贡献 `c`，抽中该对时计 `3c`，没抽中时计 0，期望才回到 `c`；若某对永远采不到，权重再大也无法恢复它。
+
+以比较对为统计单元并按已知的正纳入概率校正，可以在理想单步、无裁剪和无标准化条件下保持估计无偏；真实训练中的 clipping、多 epoch 与 advantage normalization 会破坏该证明。工程实现应把它标为近似并用重复实验检查偏差。
 <!-- source-family: arxiv:2608.11368v1; semantic-body-binding: pair-level-rollout-allocation -->
 
 ### Fork Placement 要追踪 Belief Shift，而不是假设中点最有信息
@@ -3437,7 +3506,7 @@ Rubric 还可以改变 credit 的比较单位。把每条约束的响应级通�
 
 这用额外判别器训练/推理和标注偏差换更密的 credit；局部项过强会压倒整答目标，误定位则把正确 outcome 归给错误 token。受限指令遵循实验在 Qwen/Llama 小规模 policy 上支持这种分组选择，却出现部分域外能力下降，不能称普遍保持通用能力，也未验证长程 Agent。标注或收益不稳时，回退响应级 rubric 与 outcome-only GRPO。[Rubric-to-token 分组机制及消融](https://arxiv.org/html/2604.02795v1#S4.SS2)
 
-把过程代理与终局结果直接相加，在代理已可靠校准、任务确实需要相应过程时很简单；检索任务中的 embedding 相似度却可能把有效但非典型的查询分解打低分。一个条件分支由二元 outcome 控制辅助项：`r = r_outcome + β(1-r_outcome)r_process + r_format`。已通过终局合同的轨迹不再因这项过程代理被减分或额外奖励；未通过的轨迹仍可获得有界 shaping 信号。这里控制的是训练 reward 的聚合，不是证明中间步骤正确，格式奖励也仍是另一项独立信号。<!-- source-family:SF-2026-ARXIV-2604-07415 -->
+把过程代理与终局结果直接相加，在代理已可靠校准、任务确实需要相应过程时很简单；检索任务中的 embedding 相似度却可能把有效但非典型的查询分解打低分。一个条件分支由二元 outcome 控制辅助项：`r = r_outcome + β(1-r_outcome)r_process + r_format`。已通过终局合同的轨迹不再因这项过程代理被减分或额外奖励；未通过的轨迹仍可获得有界 shaping 信号。这并不自动保证成功排在失败之前：还要让每个失败样本的过程加分加上它相对成功样本的格式分优势小于 1。这里控制的是训练 reward 的聚合，不是证明中间步骤正确，格式奖励也仍是另一项独立信号。<!-- source-family:SF-2026-ARXIV-2604-07415 -->
 
 这种 residual 聚合保留稀疏终局判断的优先性，却不能让错误轨迹上的高相似度自动成为有效证据；代理仍依赖 retriever、encoder 和分解方式，并增加计算与动态权重的状态。受限问答实验中，中间奖励在需要多跳检索的任务上有益，在不需要分解的任务上反而退步，因此是否开启和如何加权应按任务切片验证，而不是统一加密 reward。终局标签不可靠、代理收益不稳或成本超过收益时，回退 outcome-only 或经独立校准的过程奖励；没有人工标注推理轨迹也不等于训练不需要最终答案真值。
 
@@ -3488,9 +3557,19 @@ normalization、两条 hidden-state 路径的一致性以及 adapter-rank coupli
 <!-- daily-20260621:train-grpo:start -->
 ### Reward 轨迹的可推导性、感知依赖与 decision density
 
-对 deterministic generator 构造 solver-grounded CoT 后，区分 forward-derivable procedure 与 information-free backtracking search；不可忠实前向化的 search 应外置为 catalog/search，再让模型做 bounded verification。 multimodal RLVR 的 answer reward 会先强化语言 shortcut，再在足够视觉证据/奖励强度下发生 watching transition；应监控 visual reliance 并在形成窗口干预。 多轮 RL 的难度由 decision density ρ 而非 raw horizon 单独决定；routine reward-equivalent turns 给 trajectory estimator 增方差但不增期望 signal，低 ρ 时需要 turn-level critic/credit。
+终局能判对错，仍不足以决定把奖励交给哪段轨迹。先看三种容易混淆的失败：示范跳过了选路，答对时没用到关键输入，或真正影响结果的动作淹没在例行步骤中。
 
-**Trade-off、failure、共存与回退。** 竞赛型同生成器 testbed、LoRA 与有限模型族不建立普遍不可学习定理；catalog escape 依赖有限结构并把 search 成本移到外部。 单一模型与 video-QA task 不给出跨模型 reward 阈值；VHS 是 temporal perturbation proxy，回答正确也不证明 grounded reasoning。 推导依赖 critic error 受控与 routine turn 真正 reward-equivalent；受控环境不证明开放 agent 能可靠标出 decision turn。 旧路径在原假设成立时继续保留；新 sensor、router、artifact 或 private runtime 未通过自身 contract 时，回退到现有 deterministic owner、supported path 或人工审批。
+**能验出解，能否照着示范找到解？** 在[一组竞赛题](https://arxiv.org/html/2606.21884v1#S4)中，训练题和隐藏测试题来自相同的确定性生成器。作者另取新数值，让求解器生成带推导的示范，用 LoRA 训练，再在公开训练集留出的真实题上贪心作答。评分器提取最后的框内答案，缺失时尝试取最后一个数，再按题型核对字符串或数值。它能判断末答，却不检查每次排除候选是否真由前文推出。查表或直接计算可以逐步示范；换成需要跨多个等式反复试错的符号算术，把搜索成功后的选择直接写进示范，模型可能连算术都算对，到了该保留还是排除候选时却只会复述惯用句。
+
+因此先在新题上遮掉示范的下一步，看已有条件能否支持这次取舍。位运算题中，筛出模型自己走通的轨迹再训练有帮助；符号算术题即使简单课程能涨分，真实难例仍少有成功轨迹可供组内比较。若结构有限，可把候选枚举交给外部搜索或预制目录，只让模型在预算内逐个核验，另算目录覆盖率和搜索成本。换了生成器就要重测覆盖；这些同源题、有限模型与适配器结果既不证明普遍不可学，也不能把留出分数当作独立的新题型测试。
+
+**答对是否用到了时序？** [视频问答对照](https://arxiv.org/html/2606.22043v1#S2)给 Qwen3-VL-8B-Instruct 的基础奖由正确性和格式组成。训练时再随机打乱同一视频的帧序，只有原答正确且扰动后答案不变才扣分。另在 640 道留出的 NExT-QA 时序五选一题上贪心生成，统计两次答案不变的比例 VHS，**这里的分母包含答错的题**。若不分清两者，模型即便只是在扰动后乱改答案，也可能显得更会看视频。
+
+固定种子时，中等扣分下 VHS 先上升再回落；从未加罚的不同检查点开始，给同样多步的干预，较早介入比捷径形成后再纠正更有效。但加大扣分时，VHS 和原题准确率都可能下降；静态线索也可能足够答题，不能由不变推定只用了语言，更不能由变答证明推理有据。应保留不扣分对照，分开测原题准确率、确实依赖顺序的题和双路生成费用。若乱序不改变答题依据，就别把不变当错，先修题和扰动；单模型的形成窗口与罚强度不能直接搬用。
+
+**多走几步，是否多做了决定？** [选门实验](https://arxiv.org/html/2606.22164v1#S3)在两次选门之间及末尾各插一次无关的选路，终局只看选对门的比例。两次选对一次，回报是 1/2；四轮中两轮真正影响回报，决策密度 ρ 也是 1/2。把两段路各延至三轮，仍只选两次门，ρ 降到 1/4，原先那一对选门结果仍得 1/2。把整条优势乘到八轮动作上，偶然与成功同行的选路也会被强化。
+
+若同一状态下各可选路径带来的**回报分布**相同，组中其他轨迹独立，选哪条路都不改变期望组优势。于是未裁剪估计中，该轮的期望贡献随动作对数概率梯度的均值一起归零；单条轨迹上的贡献却未必为零。精确的逐轮优势能让这些位置逐个归零。固定关键任务、例行选择仍有随机性且组优势未消失时，越多例行轮次，越值得检验逐轮估值能否降噪。若只是平均回报相同、选路影响后续风险，或 critic 自己有偏，这个理由就不够了。受控树上省下的训练步数也不等于抵掉了 critic 成本；开放环境分不清哪些动作无关时，先保留完整轨迹与终局对照，不凭轮数删掉动作。
 
 <!-- daily-20260621:train-grpo:end -->
 
@@ -3514,7 +3593,7 @@ count 下重分配探索预算，但最佳草稿由当前 policy 与 verifier �
 写进 objective。Reflection-conditioned RL 还需把 episode、lesson、retrieval 和 consolidation 分开版本化，避免
 把未经验证的自我解释直接固化进 policy。
 
-Block 粒度还会改变 baseline 应条件化的状态。后续 block 已读取具体 prefix，其 conditional value 未必等于原 prompt 的组均值；把同题 rollout 按最终正确/错误 outcome 分箱，再复用箱内统计，可以给局部 block 一个较便宜的近似 baseline，但只有 outcome 足以承载所需 prefix 条件时才有相应无偏解释。若箱内均值包含当前样本自身 reward，还会产生同组 self-inclusion bias，不能由“不新增 rollout”推导一般无偏 policy gradient。<!-- source-family:SF-2026-ARXIV-2602-10231 -->
+Block 粒度还会改变 baseline 应条件化的状态。后续 block 已读取具体 prefix，其 conditional value 未必等于原 prompt 的组均值；把同题 rollout 按最终正确/错误 outcome 分箱，再复用箱内统计，可以给局部 block 一个较便宜的近似 baseline，但能否不改变期望梯度，要看给定前缀后，基线乘当前动作的对数概率梯度的条件期望是否为零。按结果选箱本身就可能泄露动作信息：若奖励只有成败两值且箱内还有其他样本，即使排除自己，同箱奖励均值也就是自己的奖励，相减后信号全消失。若箱内均值包含当前样本自身 reward，还会产生同组 self-inclusion bias，不能由“不新增 rollout”推导一般无偏 policy gradient。<!-- source-family:SF-2026-ARXIV-2602-10231 -->
 
 [受限 blockwise 对照](https://arxiv.org/html/2602.10231v1)显示，confidence calibration、任务正确率和更大组的收益并不总同向；固定 batch 增加组大小还会减少独立 prompt 数。Parser/block 边界、bin 支持、局部 token reduction 与 terminal verifier 应共同版本化，稀疏箱和 outcome 不能代表 prefix value 时保留 prompt-level sequence advantage，或支付独立 continuation/critic 成本；更细 credit 不获得内容真值权限。
 
@@ -3543,8 +3622,7 @@ Entropy controller 是与 credit assignment 正交的 actuator：固定 clipping
 或 verifier 脆弱时，稀疏但可信的 terminal reward 仍优于密集而错误的 proxy。
 
 Typed Credit 之前还需要一层 **update evidence**。Aggregate KL、entropy 或 gradient norm 只能回答 policy
-变化“多大”；对同一 prefix 比较 base 与 RL policy 的 signed `Delta log p` 或完整 token-distribution divergence，
-才能描述变化朝哪个方向发生。若再做 forward/reverse cross-sampling，只在高差异位置替换 distribution，才
+变化“多大”。即使固定同一 prefix，整个词表的分布散度仍是一个数，不能告诉我们哪个候选升了、哪个降了。要看方向，需逐项比较 RL 与 base 的 `Delta log p` 的符号。若再做 forward/reverse cross-sampling，只在高差异位置替换 distribution，才
 能检验少量 token 是否对结果具有功能作用：
 
 ```text
@@ -3627,7 +3705,7 @@ Outcome-only RLVR 在工具任务早期有效，因为最终答案可验证；�
 
 重复执行多轮工具环境十分昂贵时，缓存成功轨迹或工具结果可以作为训练期的受限 experience service；但 cache hit 不是一次真实 environment transition。精确命中、模糊命中和缺失命中应成为不同 observation tier，缓存生成版本与当前 policy 必须进入 trajectory identity，来自缓存的 tool-return tokens 也必须从 policy-action mask 中排除。否则训练会把旧环境反馈、检索近似或缓存文本误当成当前策略产生的动作。
 
-缓存能降低 rollout 成本，却会改变 policy 所见的环境分布，并引入 staleness、模糊匹配误归因和 reward scale 漂移。训练应分别报告各 cache tier 的命中率、真实性能与无缓存回放结果；高风险、有副作用或强时效工具仍应 live execute。单一小模型、特定工具任务上的作者结果只说明这种分层缓存 recipe 可行，不证明缓存轨迹可替代真实交互或保持严格 on-policy。
+缓存能降低 rollout 成本，却会改变 policy 所见的环境分布，并引入 staleness、模糊匹配误归因和 reward scale 漂移。训练应分别报告各 cache tier 的命中率、真实性能与无缓存回放结果；授权范围内的时效性只读查询可重新执行；高风险操作应在隔离环境中验证，不可重复的副作用要查原执行回执，不能为训练再提交一次。单一小模型、特定工具任务上的作者结果只说明这种分层缓存 recipe 可行，不证明缓存轨迹可替代真实交互或保持严格 on-policy。
 
 随机工具返回还有比陈旧更隐蔽的边界：一次返回在同组多个 rollout 中共享，即使每条轨迹的条件 reward 分布正确，也改变了组内 reward 的**联合分布**。Group-normalized advantage 会再用这一组样本估计均值与尺度；因此缓存可能改变更新方向，而不只是增大方差。训练期复用须把独立随机源数量、cache sharing scope 和 group membership 一起记录，并与独立执行对照；可用仅中心化的 estimator 作受限控制，但它也不自动恢复完整 GRPO 的 clipping、KL 和 optimizer 语义。这个反例来自两动作、一步 on-policy 的精确有限求和及脚本化缓存审计，不是完整大模型训练测量，也不否定确定性工具结果的正确复用。<!-- source-family:SF-2026-ARXIV-2609-26866 -->
 
@@ -3690,8 +3768,9 @@ engine 实际 sampled tokens，不能把 harness 重新格式化后的文本再�
 局部 credit；trainer 才拥有 mask、advantage 与 parameter update。
 
 Tree reconstruction 减少 shared-prefix 重复训练，也允许复用无法修改的成熟 harness，却没有自动解决 credit
-assignment。Retry 产生的 dead leaf 可以删除；subagent、Context compaction 和 sibling branch 若共享同一个 terminal
-reward，贡献仍可能不可辨认。简单地把 rollout reward 广播到全部 paths 会引入 bias，PPO 对 forked state 的 value
+assignment。重试产生的死分支可以从展示路径中剪掉，但若它改变了后续上下文或预算，就不能当作从未采样。子任务、上下文压缩和兄弟分支若共享同一个终局奖励，各自的贡献仍可能无法辨认。
+
+若目标是整次联合采样的终局回报，每个采样动作的对数概率梯度只计一次，乘同一回报本身并不必然引入偏差。把树摊平成多条路径后，若重复计算共享前缀，或删掉影响终局的失败动作，就改变了这些动作的权重。PPO 对 forked state 的 value
 backup 也可能需要额外假设。ClawGym II 的作者实验只证明这种 capture/reconstruction 在两种 harness、指定模型和
 受控 verifier 下可训练；硬件、完整 lifecycle cost 与生产 SLO 未披露，不能把其 benchmark 增益写成通用结论。
 
@@ -3822,7 +3901,9 @@ Worst-task 或 improvement-aware weighting 可避免强任务掩盖弱任务，�
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-06111 -->
 
-### 训练目标必须包含部署时 Inference Controller
+<a id="训练目标必须包含部署时-inference-controller"></a>
+
+### 何时值得把部署时的推理控制器放进训练
 
 若部署会使用 reranker、verifier、search、sampling budget 或 early-stop controller，仅训练裸模型的单次输出，会造成 training/deployment mismatch：模型可能学到与 controller 冲突的概率结构。训练可在 rollout 中实际运行目标 controller，并对“模型 + controller”的最终行为优化，同时记录 controller revision 和预算。
 
@@ -3898,7 +3979,7 @@ Credit 的 action space 也必须显式声明：若 policy loss 只施加在包�
 
 这份双层门改变更新偏好，不是恢复原GRPO或保证所有正确动作概率单调；再排除最终答案 span 只放松该正则，并未移除答案的原policy loss。是否应保护哪些阶段须与tool次数和独立outcome一起验收：稳定训练也可能只学一次搜索，放松答案门又会增加检索费用。作者有限检索QA中有任务反退，旧最佳checkpoint与新训练的数据/turn条件并不全相同，条件化的相似度分析也不证明全参数优化的唯一collapse根因。旧/当前logprob求值、保留人口、span解析、正则强度、全部rollout/检索与质量回归均计费；信号、更新或预算失配时，保原mask/较弱约束与已验训练checkpoint，不由reward上涨或更高熵批准普遍稳定。
 
-若 reward std 接近 0，大量 GPU 生成的 samples 可能几乎不贡献 policy gradient。
+检查低方差组时，先数完全同分的组，再把其余组的分差与评分器的复测噪声、标准化分母的稳定项比较。前者用掉了生成预算却没有组内任务梯度；后者即使原始标准差很小，也可能在归一化后强烈放大评分噪声。应同时看实际优势、裁剪后留下的梯度和独立任务表现，再决定是补采还是先修评分。
 
 比较训练配方还要固定计算预算轴，而不只挑一个早期checkpoint的最高分：同一模型、训练人口和评价协议下，可把held-out pass rate对compute拟合为有界饱和曲线，分别估计性能上限、增长速率与中点预算，再用真正延长的run检验外推。[ScaleRL的有限数学推理研究](https://arxiv.org/html/2510.13786v1)中，短预算领先的配方会被后来者超过，组合配方的leave-one-out与原baseline上的单组件效果也不同；拟合上限不是所有任务共有的能力常数。原研究去掉极早训练区间、用同分布验证集拟合并以少量独立run估波动，这些条件不能省略，更不能把验证曲线外推直接当OOD收益。模型、数据、batch和生成上限变化后应重新核曲线，全部rollout、trainer、调参和延长验证都计费；拟合不稳定、预算不足或目标分布改变时，保留实测固定预算对照与多checkpoint比较，不由一条漂亮曲线批准普遍scaling law或长期训练投入。
 
@@ -4529,8 +4610,8 @@ ratio 粒度是彼此独立的设计轴，方法名称不能替代 objective 与
 
 - `SF-2026-ARXIV-2602-22817`（Status: Experimental）：exact-v1 的 §4.1～4.2 定义 historical-context inconsistency 与 hierarchy-of-groups optimization，§5.1～5.5 给出作者环境的结果、参数分析和消融，Appendix A～C 固定算法与训练细节，§6 不证明任意历史表示可建立可比 group 或长程生产稳定性。https://arxiv.org/html/2602.22817v1
 
-- `SF-2026-ARXIV-2606-22570` — primary `arXiv:2606.22570v1`；Method=`arXiv:2606.22570v1 §3 Analysis of Update Factors; §4 Algorithm`；Evaluation=`arXiv:2606.22570v1 §5 Experiments`；Non-proof=`arXiv:2606.22570v1 Appendix N Limitations`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
-- `SF-2026-ARXIV-2606-22716` — primary `arXiv:2606.22716v1`；Method=`arXiv:2606.22716v1 §3 Method and Reward Formalism`；Evaluation=`arXiv:2606.22716v1 §3.3 Experimental Setup; §4 Results`；Non-proof=`arXiv:2606.22716v1 §Limitations`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
+- `SF-2026-ARXIV-2606-22570` — primary `arXiv:2606.22570v1`；Method=`arXiv:2606.22570v1 §3 Key Factors in LLM RL Updates; §4 Adaptive Clip Policy Optimization`；Evaluation=`arXiv:2606.22570v1 §5 Experiments; Tables 1–2; Appendix I`；Non-proof=`arXiv:2606.22570v1 Appendix N Limitations`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
+- `SF-2026-ARXIV-2606-22716` — primary `arXiv:2606.22716v1`；Method=`arXiv:2606.22716v1 §3 Reward Design Space and Experimental Setup; §5 Acoer: Adaptive Solution`；Evaluation=`arXiv:2606.22716v1 §3.3 Experimental Setup; §4 Diagnosing Reward Collapse; §6 Results; Tables 3–4; Appendices B/E`；Non-proof=`arXiv:2606.22716v1 §Limitations`；§4.2 式 (5) 和附录 A 式 (10) 在同组两样本、总体标准差下不支持优势发散；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
 
 - Training Language Models to Cooperate with Inference-Time Controllers（arXiv:2607.23771v1；Status: Experimental）：https://arxiv.org/html/2607.23771v1
   - 证据边界：支持 Llama-3.2-3B、GSM8K/MATH500/AMC23 与作者十二种 controller/composition 下的 controller-aware GRPO；不证明 controller-agnostic、跨任务或任意 protocol shift 的普遍收益。

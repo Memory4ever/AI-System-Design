@@ -333,7 +333,7 @@ E2后续：root R5必要Source/actual owner已核，新增window-routing命题�
 
 ### E3 — DeliverBench，2611.03412v1
 
-原件[exact-v1 PDF](./pdf-2611.03412v1.pdf)23页；HTML404由原始PDF恢复，不把current v2题摘当v1证据。bundled pypdf实际读取p1–12、p18–21必要内容（§3、§4.1–4.4、§5、C/D），未作图表像素验收/运行artifact。v1题摘确认首批准入命题；Nov03有限公告界由v1 Submitted16:37:40UTC/registered10:17:05UTC（次日）构成；v2 Submitted Nov03 16:03:47UTC属于Nov04BJT窗外，不比较无必要diff、不倒灌。
+原件[exact-v1 PDF](https://arxiv.org/pdf/2611.03412v1)23页；HTML404由原始PDF恢复，不把current v2题摘当v1证据。bundled pypdf实际读取p1–12、p18–21必要内容（§3、§4.1–4.4、§5、C/D），未作图表像素验收/运行artifact。v1题摘确认首批准入命题；Nov03有限公告界由v1 Submitted16:37:40UTC/registered10:17:05UTC（次日）构成；v2 Submitted Nov03 16:03:47UTC属于Nov04BJT窗外，不比较无必要diff、不倒灌。
 
 机制：11projects/150subtasks/661inputfiles/111finaldeliverables，13领域专家重建，2–15轮新材料与脚本feedback；persistent workspace继承自己的产物，不注参考答案修复上游错误。Checkpoint保当时材料与产物版本，final以当前交付物评价artifact quality、cross-file consistency和package acceptance；后者不是checkpoint分数平均。Signed criterion weights/依赖/gates在deterministic scoring中应用；诊断分项单独归一，不可相加重构final。已有criteria只有artifact/requirements/evidence context都未变才复用judge，否则重判。
 

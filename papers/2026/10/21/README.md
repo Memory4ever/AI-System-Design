@@ -8,11 +8,11 @@
 
 ## 1. 结论
 
-本窗最终220个唯一材料家族已完成逐项处置：196项受限机制或适用边界实际融入Books并通过非作者写后复核，10项由具体既有正文承载，12项按0～4分有限关闭，2项中心主张争议隔离。数量不表示220项主张均获证明，也不代表每日常态规模。持续运行的Mini App把人类界面、后端能力与Agent调用放进同一host生命周期，但host保管凭据不等于本地应用被sandbox，发布回滚也不等于外部副作用可撤销。
+本窗当前 219 个唯一材料家族已完成逐项处置：195 项受限机制或适用边界实际融入Books并通过非作者写后复核，10项由具体既有正文承载，12项按0～4分有限关闭，2项中心主张争议隔离。数量不表示 219 项主张均获证明，也不代表每日常态规模。2026-12-24 定点撤销 1 项后来正式撤回的候选及其 Ch66 采用，见 §5；不改变其他候选归属。持续运行的Mini App把人类界面、后端能力与Agent调用放进同一host生命周期，但host保管凭据不等于本地应用被sandbox，发布回滚也不等于外部副作用可撤销。
 
 Encoder-free模型的分析将Ch23“越早融合就越强”收窄为允许交互的机会与实际融合能力分开；Ch22则补充标量关联编辑与整value修订的边界，以及混合架构中的学习竞争。Ch24区分MLM能力、任务适配和commit；Ch43区分可训练裁剪、真正删除与共同适配成本；Ch66补充训练路径对压力审计地图转移的限制。它们都是有限条件的机制/边界，不是普遍性能或安全保证。
 
-arXiv四主题696次命中去重565身份，官方12类目标日1391身份只作有界发现导航，不是当天候选或全文队列。实际完整题摘243身份，经独立准入校准排除18、留下225潜力项；其中3窗外不处理，本窗222潜力项中219进入正式候选、2项具名早稿日期资格隔离、25241按具体不采用理由有限关闭但不确认当窗归属；另加1个MiniMax发布家族，共220。研究、owner、实际写入及逐项写后复核普通待办已归零；已通过独立完整日级复核R229，完成态及最终核验保留在同一REVIEW末节。Google/Meta局部覆盖、两项日期资格及两项中心争议不支持正面采用或无遗漏。
+arXiv四主题696次命中去重565身份，官方12类目标日1391身份只作有界发现导航，不是当天候选或全文队列。实际完整题摘243身份，经独立准入校准排除18、留下225潜力项；其中3窗外不处理，本窗222潜力项中219 曾进入正式候选、2项具名早稿日期资格隔离、25241按具体不采用理由有限关闭但不确认当窗归属；另加1个MiniMax发布家族，原为 220；撤回清理后为 219。研究、owner、实际写入及逐项写后复核普通待办已归零；已通过独立完整日级复核R229，完成态及最终核验保留在同一REVIEW末节。Google/Meta局部覆盖、两项日期资格及两项中心争议不支持正面采用或无遗漏。
 
 续跑新增的长期差额包括：KL正则目标驻点不等原梯度无偏；剪枝恢复反馈可反过来修订结构选择；world model的熟悉边缘状态不保证新goal组合可规划；工具观察与可计算payload、typed读出与候选先验、输入更新与计算生命周期，以及稳定query与shared-search调度分别承担不同责任。均保留相应有限实验、反侧与费用，不据小模型/局部协议推出普遍能力或安全保证。
 
@@ -232,7 +232,6 @@ arXiv四主题696次命中去重565身份，官方12类目标日1391身份只作
 | [Compositional Activation Steering Across Languages and Behaviors with Contextual Gates](https://arxiv.org/abs/2610.24906v1) | 2026-10-20 | Fixed steering directions上学习上下文gate属于本次有限实现分支；1+1+2=4 | 已关闭 | 仅报告：低分有限关闭，不进一步采用或伪称已有覆盖 |
 | [PRECOCIAL: Pretraining with Code Curriculums via Iterative Search for Accelerated Learning](https://arxiv.org/html/2610.24970v1#S3.SS2) | 2026-10-20 | 内环若主要贵在每个candidate都重训，还可把generator搜索改成一条accepted-state链：新程序只从上个接纳的预训checkpoint继续，复制该状态做下游fine-tune/validation，改善才保留程序及预训状态，否则共同回滚；2+2+2=6 | 深入完成 | 整合：`TRAIN-DATA` [Ch27采用命题](../../../../books/part-04-training-system/27-data.md) |
 | [DeGMatch: Target-Aware Reasoning Data Selection via Deconfounded Gradient Matching](https://arxiv.org/html/2610.24963v1#S3.SS3) | 2026-10-20 | 目标梯度匹配也可能先被候选人口的共同方向支配：可先以problem相似度建target相关gate，再从gate内student梯度估mean与主成分，对candidate和target同样中心化/去主方向，最后联合方向cosine与target-span幅度排序；2+1+2=5 | 深入完成 | 整合：`TRAIN-DATA` [Ch27采用命题](../../../../books/part-04-training-system/27-data.md) |
-| [Revealing what benchmark scores hide: Jointly measuring the breadth and reliability of LLM capabilities using accessibility profiles](https://arxiv.org/html/2610.24957v1#S3.SS3) | 2026-10-20 | 重复运行还应分“同wording再采样”和“同inquiry换等义formulation”：固定其余deployment配置，对每题保存跨问法的成功分布，再分别估有限k问法里至少一次与全部成功；2+1+2=5 | 深入完成 | 整合：`PLATFORM-EVALUATION-SYSTEM` [Ch66采用命题](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md) |
 | [Over-Defense in Coding Agents Begins at Silent Forks](https://arxiv.org/html/2610.24949v1#S5) | 2026-10-20 | 若备选动作在当前oracle下确实有相同outcome，终局翻转本身就没有可定位的credit；3+1+2=6 | 深入完成 | 整合：`TRAIN-DPO` [Ch34采用命题](../../../../books/part-04-training-system/34-dpo.md) |
 | [A Symmetry-Matching Approach to Blind-Spot Reduction in Sparse Autoencoders](https://arxiv.org/html/2610.24908v1#S2.SS3) | 2026-10-20 | 稀疏字典也可按希望保留的输入变化来训练，而不只最小化重建与稀疏度：在冻结hidden state上，用指定perturbation families约束code响应的失衡，同时另测最弱尾部的相对及绝对位移；2+1+2=5 | 深入完成 | 整合：`WORLDVIEW-REPRESENTATION` [Ch5采用命题](../../../../books/part-01-worldview/05-what-neural-networks-learn.md) |
 | [The One-Pixel of Reasoning: One Truthful Relation Is Enough to Mislead LLM Agents](https://arxiv.org/html/2610.24873v1#A13) | 2026-10-20 | 即使新增句与原source一致，也不能只核这句话便批准最终推断：一条真实局部限定可把注意力引向某个充分性关系，使reader忽略问题仍需检查的另一条链；3+1+2=6 | 深入完成 | 整合：`AGENT-RAG` [Ch76采用命题](../../../../books/part-07-agent/76-rag.md) |
@@ -1121,12 +1120,6 @@ Fixed steering directions上学习上下文gate属于本次有限实现分支；
 
 采用exact-v1支持范围内的上述机制与边界，已实际写入唯一owner `TRAIN-DATA` [Ch27](../../../../books/part-04-training-system/27-data.md)，非作者实际写后复核已通过（ROOT-C2-PRE→ROOT-C1/2-POST；原样）。必要原始证据与版本/评价范围见[C2 — 2610.24963 DeGMatch](../_sources/daily-20261021/RESUME_CORE.md)及[独立复核](../_sources/daily-20261021/RESUME_CORE.md)；未核实现或复现。
 
-### [Revealing what benchmark scores hide: Jointly measuring the breadth and reliability of LLM capabilities using accessibility profiles](https://arxiv.org/html/2610.24957v1#S3.SS3)
-
-重复运行还应分“同wording再采样”和“同inquiry换等义formulation”：固定其余deployment配置，对每题保存跨问法的成功分布，再分别估有限k问法里至少一次与全部成功；均值近似相同也可能在两种需求下反序。[Accessibility Profiles的有限诊断](https://arxiv.org/html/2610.24957v1#S3.SS3)采用共享经核问法与组合比估计，不把未知真实用户措辞分布当已采全；reliable/absent只指已测集合，语义审核和backend nondeterminism仍有误差。换问法的结果不可冒充固定prompt重采样，至少一次成功也未包含识别该答案的selector。改写/校核、全部模型调用与scorer计费，较少题配多问法不保证小切片同精度；等义、独立性或人口不合时保原wording回归、逐题区间及真实用户样本，不以profile或粗排名稳定批准持续可靠。
-
-采用exact-v1支持范围内的上述机制与边界，已实际写入唯一owner `PLATFORM-EVALUATION-SYSTEM` [Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)，非作者实际写后复核已通过（ROOT-C3-PRE→ROOT-C3/4/5/6-POST；原样）。必要原始证据与版本/评价范围见[C3 — 2610.24957 Accessibility Profiles](../_sources/daily-20261021/RESUME_CORE.md)及[独立复核](../_sources/daily-20261021/RESUME_CORE.md)；未核实现或复现。
-
 ### [Over-Defense in Coding Agents Begins at Silent Forks](https://arxiv.org/html/2610.24949v1#S5)
 
 若备选动作在当前oracle下确实有相同outcome，终局翻转本身就没有可定位的credit；仍可由独立、已审的行为规则找出首次分叉，在同prefix对比刚好完成所需检查与额外检查，并另保“不得漏检”的反向pairs。[Silent Forks的有限对照](https://arxiv.org/html/2610.24949v1#S5)支持把监督放在行为分歧处，而不把wholetrajectory无奖励方差当不存在可学差异。规则限定的是这些任务的necessity/sufficiency，非任意用户未述偏好；同repo不变的备选也未穷举全部action支持。只教少做可损充分性，未被pair覆盖的行为仍会反退。Checker审核、分支采样/回放与全部训练计费，预算或规则不可靠时保显式检查要求、可靠普通pairs与独立执行验收，不由更少命令批准泛化质量或安全。
@@ -1309,7 +1302,9 @@ Tokenizer覆盖还不能只按低fertility或零UNK验收：整词压成UNK会�
 
 ## 5. 缺口与下一步
 
-本窗可执行工作为0，独立完整日级复核R229通过；以下仅保已隔离限制及其定点重开条件。196真实整合、10具体已有覆盖、12低分有限关闭及2中心争议逐项结果均已归并，不以作者就绪或标记计数替代独立验收。
+本窗可执行工作为0，独立完整日级复核R229通过；以下仅保已隔离限制及其定点重开条件。195 仍有效整合、10具体已有覆盖、12低分有限关闭及2中心争议逐项结果均已归并，不以作者就绪或标记计数替代独立验收。
+
+已撤回：[2610.24957 v2 的官方撤回登记](https://arxiv.org/abs/2610.24957v2)确认与另一稿重叠。2026-12-24 日报定点解除原 v1 候选、评分及 Ch66 正文绑定；[仍有效的相关稿 §3](https://arxiv.org/html/2607.22554v1#S3)只支持所测等义问法集合的观察量，不接替原稿的定长组合比估计、近同均值下的排名反转或原实验。邻段的 [ReliableEval](https://arxiv.org/html/2505.22169v1#S3)仍独立有效。旧作者与复核收据保留为历史记录，不作为当前采用证据。查 [12-24 的撤回处置](../../12/24/README.md#5-缺口与下一步)。
 
 以下两来源子范围、两日期资格及两中心争议均为本窗终态保留项，不支持正面证据、Books采用、Coverage/Evidence通过或无遗漏断言；只在所列原件到达或争议获解决时定点重开，不阻塞其余已核实结果。
 

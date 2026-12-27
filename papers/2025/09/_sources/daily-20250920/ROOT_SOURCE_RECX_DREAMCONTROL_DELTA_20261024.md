@@ -4,7 +4,7 @@
 
 ## RecXplore — 2509.14979v1
 
-[精确版本](https://arxiv.org/html/2509.14979v1)，[既有HTML](REPAIR_20261024_CORE_14979v1.html)/[请求](REPAIR_20261024_CORE_14979v1.html.request.json)：UTC2026-10-24T08:24:28.772548至08:24:32.222811，200/exit0，274101B/SHA256 `e29db1e385c2922c57c1bed03c4cdc42bda0afc63ee2c34eaf22928d6e424c3b`，root实际复算bytes/hash相合。
+[精确版本](https://arxiv.org/html/2509.14979v1)，[既有HTML](https://arxiv.org/html/2509.14979v1)/[请求](REPAIR_20261024_CORE_14979v1.html.request.json)：UTC2026-10-24T08:24:28.772548至08:24:32.222811，200/exit0，274101B/SHA256 `e29db1e385c2922c57c1bed03c4cdc42bda0afc63ee2c34eaf22928d6e424c3b`，root实际复算bytes/hash相合。
 
 root新增实际读§3.1/3.2/3.4、§4.1 Dataset/Evaluation、§4.2与§4.4 Setup/Analysis、§5。HTML将已读N的表1–4嵌在Evaluation段、表5–6嵌在Analysis，结构化提取时文本亦完整可见；不把这次附带显示当独立第三审表/重算原N或扩大范围。未代码、实验复现/线上推荐验证，也不重读作者已成的§3.3/3.5及全部后续N组。
 
@@ -18,7 +18,7 @@ Steam与Amazon Beauty/Fashion/Games四数据集按LLMEmb预处理。评价每个
 
 ## DreamControl — 2509.14353v1
 
-[精确版本](https://arxiv.org/html/2509.14353v1)，[既有HTML](REPAIR_20261024_CORE_14353v1.html)/[请求](REPAIR_20261024_CORE_14353v1.html.request.json)：UTC2026-10-24T08:31:46.547042至08:31:50.588884，200/exit0，441438B/SHA256 `f1e0e8f4c15f8dd5aee9b736721b8c5130f2910da22552f5f0f3125d05bfe3d1`，root实际复算相合。
+[精确版本](https://arxiv.org/html/2509.14353v1)，[既有HTML](https://arxiv.org/html/2509.14353v1)/[请求](REPAIR_20261024_CORE_14353v1.html.request.json)：UTC2026-10-24T08:31:46.547042至08:31:50.588884，200/exit0，441438B/SHA256 `f1e0e8f4c15f8dd5aee9b736721b8c5130f2910da22552f5f0f3125d05bfe3d1`，root实际复算相合。
 
 root新增实际完整读IV-C/IV-D/表III、V、VIII-B/C/表X与Pick专门修形式、IX-A/B/表XI、IX-D/表XII。原III-A/B、IV-A/B与TI/II属作者已读N，不第三。未动作视频/曲线像素、代码、VIII-D专门部署细节或全部11任务附录，不将未读域或当前演示当实验复现/执行认证。
 

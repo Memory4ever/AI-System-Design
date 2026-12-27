@@ -134,6 +134,8 @@ Runtime 需要受控的 gather context 和 modifier ownership。Embedding tying�
 
 受控访问首先保证当前需要的完整视图已就绪，再声明谁可以修改，修改后怎样让对应shards一致，最后才释放视图。只让rank0改一份临时full tensor、其它owner继续保存旧shard，并不形成全局更新；把full view的引用留到context之外，也不保证底层buffer还属于这个参数版本。读取、修改与导出因此是不同权限和生命周期，不能共用一个“拿到tensor就成功”的判断。
 
+再看那 13 个元素。假设模块把读取它们的工作交给另一条流，自己先返回。若运行时只认模块返回就把缓冲借给下一层，迟到的读者仍可能拿到长度为 13 的张量，读到的却是下一层的内容。可以把最后一次读取的完成事件纳入释放条件，也可以让外部消费者在受控区间内复制自己需要的部分并等复制完成。前者延长大缓冲的占用；后者多付一次搬运，还得给副本标明它属于哪一版。这是检查读写顺序的例子，不是说每个版本都会自动跟踪外部流。
+
 ## Mixed Precision 是状态策略
 
 DeepSpeed runtime 需要协调：
@@ -169,7 +171,7 @@ ZeRO                  reduce model-state redundancy
 activation checkpoint reduce saved forward activations
 ```
 
-二者组合常用于大模型，但代价不同：ZeRO 增加 state communication，activation checkpoint 增加 recomputation。
+两者经常组合使用，但付费的地方不同。ZeRO 改变了状态通信的对象和时机；第 39 章等宽传输的例子里，ZeRO-2 和普通 DP 每卡发送量相同，Stage 3 在释放后重新取参才多了一轮传输。激活检查点则要重算前向，若重算时参数视图已释放，两项成本还会相遇。
 
 若两个机制同时启用后 step 变慢，必须分别测量 gather/reduce time 和 recompute time。只看总 memory savings 无法定位瓶颈。
 
@@ -196,7 +198,11 @@ GPU
 
 用纯假设的小例看overlap条件：下一工作集需搬2GB，实际有效带宽20GB/s，传输至少约100ms；若可覆盖它的当前计算只有40ms，即使从计算开始就预取，到下一层仍有约60ms等待。异步只是允许两条路径重叠，没有改变较慢路径的完成时间；扩大prefetch窗口还要支付更多在途buffer。因此调优应先区分容量不够、带宽不够和预取启动太晚，而不是统一增大bucket。
 
-Optimizer state已超出host时，可以把本地NVMe与远端PFS视为同一虚拟层的不同I/O路径，而不强迫所有subgroup经过同一盘。[受限offload实现](https://arxiv.org/html/2509.02480v1)按观测读写带宽分配subgroups，在节点内限制每条tier路径的并发worker，并交替处理分组顺序以复用上一轮hostcache；梯度留在host后到update时再转精度，则把部分慢层传输换成CPU转换与host容量。这个编排只在分组更新彼此独立、相同gradient与全局optimizer条件已满足时可交换，不能把Adam局部更新推广到跨组范数/overflow或任意optimizer；低精度accumulation与异步buffer完成状态仍要另验。带宽均值也不是所有job共享PFS的保证，tier分配、梯度dtype、缓存owner/版本、prefetch/flush完成与资源竞争应进入runtimeplan。额外CPU/host/pinnedbuffer、网络与PFS写入/磨损、废弃工作及长程质量回归都付费，短iteration提速不等收敛更快或同质量更省；路径竞争、数值或恢复不合格时，保留原单tier异步offload、较小工作集/梯度累积与已验同步更新，不由“能放下”或高I/O带宽批准训练状态正确。
+Optimizer state已超出host时，可以把本地NVMe与远端PFS视为同一虚拟层的不同I/O路径，而不强迫所有subgroup经过同一盘。[受限offload实现](https://arxiv.org/html/2509.02480v1)按观测读写带宽分配subgroups，在节点内限制每条tier路径的并发worker，并交替处理分组顺序以复用上一轮hostcache；梯度留在host后到update时再转精度，则把部分慢层传输换成CPU转换与host容量。
+
+设有六个等大的子组，读一组要 1 GB，本地盘可持续读 4 GB/s，远端并行文件系统可持续读 2 GB/s。暂不计写回和启动，两路独立并发，平分任务要等 `max(3/4,3/2)=1.5` 秒，和全交本地盘一样慢。按带宽分成四组和两组，两路各用 1 秒。若其他作业把远端可用带宽压到 1 GB/s，同一分法又要等 2 秒。要平衡的是各路的**完成时间**，不是子组数；读写路径共享带宽时，也不能再用这个独立并发的例子预测工期。
+
+这个编排只在分组更新彼此独立、相同gradient与全局optimizer条件已满足时可交换，不能把Adam局部更新推广到跨组范数/overflow或任意optimizer；低精度accumulation与异步buffer完成状态仍要另验。带宽均值也不是所有job共享PFS的保证，tier分配、梯度dtype、缓存owner/版本、prefetch/flush完成与资源竞争应进入runtimeplan。额外CPU/host/pinnedbuffer、网络与PFS写入/磨损、废弃工作及长程质量回归都付费，短iteration提速不等收敛更快或同质量更省；路径竞争、数值或恢复不合格时，保留原单tier异步offload、较小工作集/梯度累积与已验同步更新，不由“能放下”或高I/O带宽批准训练状态正确。
 <!-- source-family:SF-2025-ARXIV-2509-02480 -->
 
 可复用缓存池还要按 tensor 尺寸和实际执行进度组织，而不只预留一块总容量。对静态、重复的训练图，可先 dry-run 记录使用顺序与尺寸分布，再把 GPU 与 pinned-host 空间划成按尺寸索引的可复用 buffers，以实际 layer hooks 推进预取，避免依赖容易漂移的墙钟预测；forward 末尾即将被 backward 使用的窗口也不必立即逐出。[10Cache 的受限对照](https://arxiv.org/html/2511.14124v1#S3)支持这一分支，不证明任意图无碎片或预取总能隐藏：某尺寸池耗尽时，总空闲字节仍可能不能满足当前消费者，异步搬运完成前不能复用其 buffer。尺寸/顺序、dtype、优化器与硬件须绑定，动态分支或 profile 失配时重建计划或退回较保守的普通 offload；profiling、预分配、host 占用及全部搬运均计费。较高 cache hit rate 不是同比训练加速，预分配在训练循环外也不是零准备成本，单卡局部 step-time 结果不授长期收敛或生产吞吐保证。<!-- source-family:SF-2025-ARXIV-2511-14124 -->
@@ -225,7 +231,7 @@ replicated states cause OOM
 
 ZeRO++ 探索量化与分层 communication。任何通信压缩都必须验证：额外 compute、数值影响、network topology 和目标 model scale。不能把论文中的特定 speedup 写进通用配置承诺。
 
-次级参数分片不仅要拷对，还要等它写完再取。[DeepSpeed v0.13.5 的 ZeRO++ 修复](https://github.com/deepspeedai/DeepSpeed/pull/5216.diff)按未填充的参数长度计算尾片实际拷贝量，并在拷贝后临时同步当前 accelerator stream，避免后续 all-gather 过早读取。尾部有效元素与消费端何时可读要分别检查；这个本地等待不是全局 barrier，也不规定跨 rank 的顺序，等待时间要计入整步成本。<!-- source-family:SF-2024-DEEPSPEED-5216 -->
+次级参数分片不仅要拷对，还要等它写完再取。[DeepSpeed v0.13.5 的 ZeRO++ 修复](https://github.com/deepspeedai/DeepSpeed/pull/5216.diff)按未填充的参数长度计算尾片实际拷贝量，并在拷贝后临时同步当前 accelerator stream，避免后续 all-gather 过早读取。例如十个有效元素分装进三个容量为四的槽，最后一个槽只有两个有效元素。复制四个会把填充区也当作参数，改成只复制两个仍不充分：若消费者在这两个新值写完前启动，读到的可能还是上个版本。反过来，多等一次也不能把错误的长度变对。尾部有效元素与消费端何时可读要分别检查；这个本地等待不是全局 barrier，也不规定跨 rank 的顺序，等待时间要计入整步成本。<!-- source-family:SF-2024-DEEPSPEED-5216 -->
 
 通信压缩还可能引入跨训练步的状态，而不只是换一种编码。[DeepSpeed v0.16.2 的可选 LoCo 路径](https://github.com/deepspeedai/DeepSpeed/pull/6730.diff)在多节点的量化梯度通信中分别保留节点内、节点间的误差缓冲：量化前加回旧反馈，再用本轮量化重建的误差更新缓冲。这个 ZeRO-3 步骤检测到训练数值溢出时，会删除已有的两份误差缓冲；未溢出但 loss scale 改变时，只调整已有缓冲的量化 scale。同一多节点路径未启用 LoCo 时仍用原量化归约。启用也不覆盖全部梯度：一维张量，或元素数不能被全局 rank 数的两倍整除的张量，仍走 reduce-scatter。比较时要把缓冲驻留、编解码和溢出后的数值回归计入整步成本；低位通信不保证同质量净提速，也不意味着现有 checkpoint 已保存反馈状态。<!-- source-family:SF-2024-DEEPSPEED-6730 -->
 
@@ -244,6 +250,8 @@ runtime deployment artifact
 ```
 
 Consolidation 可能消耗大量 host memory，并且得到的 weights-only artifact 不再包含 optimizer resume state。平台必须把 conversion 当作独立 job，验证 source checkpoint、target format 与 outputs。
+
+怎样分辨转换错了，还是新运行时算得不同？假设把一层从两路 TP 改为四路。先按原切分轴和全局偏移还原各有效坐标，剔除通信填充，再按目标轴切片；反向拼回去，逐坐标与原参数对照。一个头若被换到了别的头的位置，形状和总和都能通过，这一步却能发现。若坐标正确，再固定分词、输入和掩码，比较层输出、最后的 logits 和任务结果，区分归约次序带来的数值差与不可接受的行为变化。若目标是续训，还要核对优化器历史与下一次更新，不能拿导出模型的一次前向作证。
 
 ## 配置可以运行，但语义仍然错误
 

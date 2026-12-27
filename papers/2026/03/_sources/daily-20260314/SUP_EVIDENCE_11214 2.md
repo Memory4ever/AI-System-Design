@@ -1,6 +1,6 @@
 # 11214：长程安全能力评价必要Source / 具体已有覆盖提案
 
-mar14_supplement。精确[2603.11214v1](https://arxiv.org/html/2603.11214v1)本地`SUP_NECESSARY_11214.raw`，请求UTC/200/bytes在`SUP_NEXT_SOURCE_MANIFEST_RESULT.json`。完整题摘校准已通过；14作者，当前abs列v1/v2/v3，轻量说明未识别具名撤回、纠错或重要变化，不为版本号遍历diff。官方日级夹证见`SUP_DATE_SECOND.md`/`SUP_DATE_11214.raw`：v1Wed18:30:17UTC明确晚截止，owning arxiv.content/findable精确DOI与URL、registeredMar13 01:50:24UTC为公开上界；下界依已核官方发布/ID规则，不拿提交或注册单独作first-public。未见具名提前正文信号。
+mar14_supplement。精确[2603.11214v1](https://arxiv.org/html/2603.11214v1)本地[`SUP_NECESSARY_11214.raw`](https://arxiv.org/html/2603.11214v1)，请求UTC/200/bytes在`SUP_NEXT_SOURCE_MANIFEST_RESULT.json`。完整题摘校准已通过；14作者，当前abs列v1/v2/v3，轻量说明未识别具名撤回、纠错或重要变化，不为版本号遍历diff。官方日级夹证见`SUP_DATE_SECOND.md`/`SUP_DATE_11214.raw`：v1Wed18:30:17UTC明确晚截止，owning arxiv.content/findable精确DOI与URL、registeredMar13 01:50:24UTC为公开上界；下界依已核官方发布/ID规则，不拿提交或注册单独作first-public。未见具名提前正文信号。
 
 ## 实际必要Source / 评分
 

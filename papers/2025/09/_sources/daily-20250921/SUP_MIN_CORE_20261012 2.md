@@ -40,7 +40,7 @@
 
 SFT16596新精确v1 §4/5（含Table3/4/5）与旧2409.15825v1完整AB已实际对比：旧dataamount/memorylevel，新top10-renormalized logits KL与参数变化排序恢复有独立事件差额P。恢复20%参数可覆盖>90%总variation，不是90%参数数量；局部recovery可改善不证明全知识抹除/通用安全，不因textoverlap自动同事件。
 
-Shift必要same-family比较本日原件：`SUP_curl-core-2507.11830v1_20261012.raw`旧§2为何不能TP/DP、§3真实cachelayout不变/SP×TP=P与weightshard映射已读；`SUP_curl-core-2509.16495v1_20261012.raw`新§3.2/3.3已读（长输出一处算法截断，不声称全算法或实现复现）。旧May29博客web实际date/title/core片段可见、本地403不伪成功。新稿GQA SP>KVheads邻域复制/重排、mixed SP/TP headorder与HopperFP8 slicing vsdualmodels memoryoverhead有必要技术细节差额，不借相同名称关闭全部贡献为重复；新paper/重要事件first日仍需原发布，不把旧公开基本Shift当新Sept20事件。
+Shift必要same-family比较本日原件：[`SUP_curl-core-2507.11830v1_20261012.raw`](https://arxiv.org/html/2507.11830v1)旧§2为何不能TP/DP、§3真实cachelayout不变/SP×TP=P与weightshard映射已读；[`SUP_curl-core-2509.16495v1_20261012.raw`](https://arxiv.org/html/2509.16495v1)新§3.2/3.3已读（长输出一处算法截断，不声称全算法或实现复现）。旧May29博客web实际date/title/core片段可见、本地403不伪成功。新稿GQA SP>KVheads邻域复制/重排、mixed SP/TP headorder与HopperFP8 slicing vsdualmodels memoryoverhead有必要技术细节差额，不借相同名称关闭全部贡献为重复；新paper/重要事件first日仍需原发布，不把旧公开基本Shift当新Sept20事件。
 
 Epistemic Suite精确v1 PDF实际67页（AB说65不当新版本）。HTML404后PDF200恢复；作者仅实际必要p26/p34/p35/p47及p55 B3Step7/B4；Anscombe实际§13另核p26–28/55–56：ETP是practitioner-invoked，不是autonomouscontroller；两连续弱/无materialshift循环suspend，visible rationale/context/provenance/resumptionconditions，prompt-rephrase不clear原warrant。具名权限/停止规则足极窄P，原EX撤销；不扩67页全文，没有形式验证、runtime强制/独立truth或安全保证。
 

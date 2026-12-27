@@ -39,7 +39,7 @@ preference pairs
 maximize log pi_theta(y_w | x)
 ```
 
-但这丢弃了 rejected response 提供的信息。模型不知道 chosen 相对 rejected 好在哪里，也没有直接约束二者之间的 margin。
+只给“说明剩 1 件”的答案加似然，可以让它更常出现；但若两句都带有相同的放行措辞，另一句也可能跟着变得更常见。被舍弃的回答没有进入这次比较，SFT 并不直接要求两者拉开距离。反过来，即使给了胜负，模型也不知道评审究竟看中了依据还是篇幅。要学会区分这两种解释，还得靠数据中的对照。
 
 DPO 的目标是同时使用 pair 两侧，又避免显式训练 reward 和在线 RL loop。
 
@@ -81,7 +81,7 @@ J(pi | x) = beta * log Z(x) - beta * KL(pi(.|x) || q(.|x))
 
 还有一层差别不来自优化不充分。若可选策略集合不包含这个理想分布，reward 加 KL 的目标会在可行集合内选一个最接近 `q` 的策略，而 DPO 在同一集合内选的是最能拟合成对偏好的策略。这两种“最接近”不必给出同一个解：[有限回答空间的反例](https://arxiv.org/html/2407.09072v1#S3.SS3)表明，即使 reward 已知、在同一受限集合内各自求到了最优，两者仍可能不同。这个反例不否定下面从最优策略推导偏好 logit 的代数关系；它说明换成受限模型族后，不能把 DPO 的 pair loss 当作原 reward 加 KL 目标的替代验收指标。<!-- source-family:SF-2024-ARXIV-2407-09072 -->
 
-即使参考策略是共同的全局零点，离线代理和在线 KL 沿途也可能给出不同更新。[GPO 的受限分析](https://arxiv.org/html/2402.05749v1#S4)中，离线 pair margin 接近零、损失光滑且初始斜率为负时，只有零点正曲率才提供非零二阶约束；远离零点后，hinge 达到阈值便停止推开，logistic 仍给衰减而非截断的梯度，不能靠同一个 `beta` 配平。另对单个回答记 `rθ=log(πθ/π_ref)`，它不是两回答的 margin。固定 prompt，在参考策略覆盖当前策略、且梯度与积分可互换时，Eq. 8 把 KL 梯度写成按当前策略采样后对各样本 `rθ²/2` 梯度取期望；不是对随参数变动的采样分布下的平方损失期望取全梯度。改用固定离线样本会改变平均梯度的权重，高斯混合反例即使共享全局参考也有不同局部极小。应另计策略重采样、调参与质量回归，用实际分布上的漂移验收，不让离线 loss 或相同 `beta` 代签在线 KL。<!-- source-family:SF-2024-ARXIV-2402-05749 -->
+主线先沿着理想解往下走。受限策略为何可能走向另一处、离线损失能否约束在线漂移，等算出一对回答的梯度后再[回看两种目标](#改写目标之前先区分改变了哪一层)。
 
 ## 从 Reward Difference 到 Policy Difference
 
@@ -171,6 +171,8 @@ Prompt、padding 和跨样本 tokens 不应进入 response logprob。Chosen/reje
 
 Vanilla DPO 使用 sequence log-probability sum。较长 response 包含更多 token terms，因此 length distribution 会影响 log-ratio。Length normalization 或其他 variant 会改变 objective，不能悄悄加入后仍称为原始公式。
 
+长度本身不能告诉我们分差往哪边走。假设在 chosen 结尾、终止符前多写一句，原来的回答到这里本可以直接结束。重算时要把“继续写这句，再结束”的策略与参考对数比，减去“在原处结束”的对数比。若两条续写路径相对参考一样受偏爱，分差不变；若新路径比旧路径多损失 0.8，上例的 `u` 就从 0.6 变成 −0.2。被替换的终止项不能算两次。这里是在检验计分口径；改过文字的回答是否仍获偏好，要另判。
+
 ## Reference Policy 仍然存在
 
 DPO 常让 `pi_ref` 是 SFT policy 的 frozen copy。它提供两个作用：
@@ -251,7 +253,7 @@ Packing pair data 时必须保留 pair identity。若 chosen 与 rejected 被不
 
 ### 数据质量不仅是过滤低分回答
 
-Preference data quality 决定监督方向。错误、表面化或单一人群偏好会直接进入 objective。
+回到那两条订单回答。若“说明依据”的一侧总是更长，评审偏好依据和偏好篇幅都能解释同一批胜负。可以先写一条同样长、却不补依据的对照，再把依据缩到一句话，打乱展示顺序重新标注。前者问冗长本身是否获奖，后者问保住事实后能否缩短。若不同人群的答案相反，先查产品究竟服务谁；合并票数可能把稳定分歧误当随机错标。
 
 即使两份标签都忠实记录了当时的判断，也未必在回答同一个问题：当产品准则或目标人群改变时，把旧标签和新标签等权混训，拟合的是整段历史的混合偏好，不一定是当前要交付的偏好。标签机制稳定、目标本就覆盖多期，或没有可靠的标注时点时，等权使用经审校的历史比较仍是合理基线。若目标明确是时点 `T` 的偏好，可以保留 vanilla DPO 的 policy/reference log-ratio 与冻结 reference，只把标注于 `t<T` 的 pair loss 乘以 $\gamma^{T-t-1}$（$0<\gamma<1$）；相邻最近一期权重为 1，$\gamma\to1$ 回到等权。这不是学习一个能按时间预测未来偏好的 policy，而是用近时点的监督拟合当前这一份 policy。见 [NS-DPO v1 §3](https://arxiv.org/html/2407.18676v1#S3)。
 
@@ -379,7 +381,9 @@ DPO 更简单，不意味着不需要独立 Evaluation 或迭代数据闭环。
 
 ### 从独立 Pair 到 Preference DAG：只在全局顺序可信时升级
 
-独立 chosen/rejected pairs 在偏好关系局部、每条标签都能单独解释时仍是最清楚的训练事实；但同一 prompt 若存在多个等价答案和可传递的质量层级，重复 pair loss 会惩罚等价样本，也无法保存全局顺序。此时可以先按冻结的 preference signal 聚合 equivalence classes，再以 DAG 保存严格 dominance，只在跨类边上计算 local Plackett-Luce/DPO-style loss。Data owner 负责 graph construction 与 provenance，objective owner 只消费冻结图；graph revision 必须和 dataset、reference policy 一起进入 run identity。
+若每条偏好标签都能单独解释，直接用 chosen/rejected 对最容易审计。难点在于等价与未比较是两回事。例如甲、乙都正确解释了订单余量，丙只报结论。假设同一套准则明确认定甲乙等价、且都胜过丙，把甲乙也强排出胜负就会训练一个并不存在的偏好。反之，若只知道甲乙各自胜过丙，不能由此断定两者等价。
+
+只有确认同一提示下存在哪些等价类、哪些严格偏好可以传递时，才可以先按冻结的 preference signal 聚合 equivalence classes，再以有向无环图（DAG）保存类间的严格优先关系，只在跨类边上计算 local Plackett-Luce/DPO-style loss。数据侧负责建图与来源追溯，目标函数只使用冻结后的图；图的版本必须和数据集、参考策略一起记录。
 
 图结构减少重复和相互矛盾的局部比较，却会增加 graph inference、anchor bias，并可能把一次错误的传递性判断系统性放大。偏好非传递、不同主体发生冲突或图证据不足时，应保留未排序集合，回退经过审校的 pairwise DPO，而不是让算法补造不存在的全序。
 
@@ -395,6 +399,8 @@ DPO 更简单，不意味着不需要独立 Evaluation 或迭代数据闭环。
 ## 改写目标之前，先区分改变了哪一层
 
 前面的分支主要改变采样、条件或比较集合；以下再改目标本身。原始推导实际串联了三件事：KL 定义 reward–policy 映射，Bradley–Terry 定义选择概率，log loss 拟合这份概率。改变其中一项，就应重查后两项，而不是只在原 DPO 代码里替换一个系数。先看最优分布与选择模型，再看 margin、粒度和多目标更新。
+
+即使参考策略是共同的全局零点，离线代理和在线 KL 沿途也可能给出不同更新。[GPO 的受限分析](https://arxiv.org/html/2402.05749v1#S4)中，离线 pair margin 接近零、损失光滑且初始斜率为负时，只有零点正曲率才提供非零二阶约束；远离零点后，hinge 达到阈值便停止推开，logistic 仍给衰减而非截断的梯度，不能靠同一个 `beta` 配平。另对单个回答记 `rθ=log(πθ/π_ref)`，它不是两回答的 margin。固定 prompt，在参考策略覆盖当前策略、且梯度与积分可互换时，Eq. 8 把 KL 梯度写成按当前策略采样后对各样本 `rθ²/2` 梯度取期望；不是对随参数变动的采样分布下的平方损失期望取全梯度。改用固定离线样本会改变平均梯度的权重，高斯混合反例即使共享全局参考也有不同局部极小。应另计策略重采样、调参与质量回归，用实际分布上的漂移验收，不让离线 loss 或相同 `beta` 代签在线 KL。<!-- source-family:SF-2024-ARXIV-2402-05749 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-20834:start -->
 上述闭式关系依赖 preference model、reference policy 与 support 条件。条件被破坏时，DPO 可能存在满足 pairwise
@@ -419,9 +425,11 @@ pair construction、reference、policy support 与 beta 共同冻结，并用 on
 ### Reference-free Convex 分支以表达能力换取优化保证
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23244:start -->
-标准 reference-based DPO 用固定 reference 约束 policy drift，适合需要保持原模型行为的场景；reference-free convex 分支通过重写 policy class 获得更清晰的优化结构。凸性只属于重写后的表示和假设，不能反推原始深网 objective 已变成全局可解。
+标准 DPO 用冻结参考衡量生成策略的变化。如果去掉参考模型，生成器的参数优化就会变成凸问题吗？只看前面的式子，去掉两项常数并没有改变深网是怎样算出另外两项的。关键在于**改为预测什么，以及还允许哪些参数动**。
 
-更强优化保证降低搜索不确定性，却可能限制策略表达能力或改变与基础模型的兼容边界。exact-v1 只支持作者公式、模型与实验；质量、容量或安全回归时，应回退标准 reference-based DPO、SFT 或更受控的 online 路线。arXiv:2605.23244v1
+[COALA 的两阶段做法](https://arxiv.org/html/2605.23244v1#S4)先冻结预训练底座，在其特征上用 CRONOS（基于 ADMM）求解两层 ReLU 头的凸重写。到了偏好阶段，连这个头的第一层也固定。于是同一条比较的特征向量 `h` 不再随训练变化，最后一层权重 `w` 只通过内积 `wᵀh` 影响胜负。按式 9，把比较方向记为 `s`，固定缩放和偏移后，单例损失是 `softplus(γ − β s wᵀh)`。里面对 `w` 是仿射的，外面的 softplus 是凸的；若把特征提取也放开，这个理由就失效了。
+
+这里的概率是“一侧排在另一侧之前”的概率，不是底座逐词生成整条回答的概率。若两类本应相反的判断得到完全一样的特征，读出层再怎么优化也无法把它们分开。论文算法 1 的偏好步用 AdamW，定理 4.3 的速率则针对加速梯度法；两者不能互相代证。实验中的硬件也不相同，不能据此推出同卡训练提速。若需要改变生成器本身，或质量、表达能力及安全检查不通过，仍要比较有参考的 DPO、SFT 或受控在线更新。arXiv:2605.23244v1
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23244:end -->
 
 
@@ -548,6 +556,8 @@ Pair label owner 仍决定相对偏好，weight extractor 只提出 token credit
 
 另一种目标变化不调整 token 权重，而调整偏好反馈经过非线性函数的单位。令每段的 reference-relative log-ratio margin 为 `u_s`，普通 sequence DPO 先聚合为 `-log sigmoid(sum_s u_s)`；分段反馈则使用 `sum_s -log sigmoid(u_s)`，两者不等价。[一个受限分支](https://arxiv.org/html/2602.09533v1)区分 token 长度与 feedback segment 长度，通过 EOS padding 的固定段长或固定段数等分，把 prefix-wise Bradley–Terry 假设落实为局部目标；只有单段时才回到原 sequence loss。Pair、分段规则、padding 与 reference identity 因而都属于 objective artifact，而不只是 batch 实现。<!-- source-family:SF-2026-ARXIV-2602-09533 -->
 
+用两段来检查这次改动。若第一段贡献 `+3`、第二段贡献 `−2`（已含 β），整句间隔为 1，继续推大任一段的损失斜率绝对值都是 `sigmoid(−1) ≈ 0.27`。分段求损失时，第一段约为 0.05，第二段约为 0.88。把总损失除以段数能改变整体尺度，却不能消掉这两个方向受到的相对压力。若评审只看过终局，第二段真的该被如此用力地改写吗？
+
 分段增加反馈频率，却没有增加真实过程标签：把一对完整回答的偏好继承给各前缀，不证明每一步正确，异长度回答中序号相同的段也未必语义对齐。不同前缀上的 reward shift 不自动抵消，全序列 energy 的全局 Boltzmann 归一也不自动等于逐条件归一的乘积，因此不能由此保证原 reward 或原 KL 最优解不变。作者受测细度有反退，更细不是普遍更好；生成长度也可能大幅增加，粒度搜索、训练和输出成本需另计。缺乏可靠 prefix 偏好或无法承受这些代价时，保留普通 sequence pairs，或采用真正经过验证的过程标签，不把该局部目标当作免费 step credit。
 
 等长切段之外，语义边界也能定义局部反馈单位：reasoning trace 与 final response 可能一段拒绝而另一段泄露，整条偏好会掩盖这种异向失败。一条受限分支用显式结束标记分开两段，分别取得 harmfulness proxy，再为两段独立的 DPO loss 分配权重；这既不同于全序列一个 sigmoid，也没有取得真实逐步骤信用。[必要接口与有限同数据对照](https://arxiv.org/html/2602.21346v1)支持这种分责，但原文的 binary mask/连续权重命名和 pair threshold 说明不一致，段间 score 差异还可能异号或分母为零，不能直接当作已完备、非负加权的实现契约。三类 judge、额外采样与训练均有成本，proxy 可误签安全且调参会退步；权重人口、数值 guard 或独立行为未验收时，保留普通 sequence DPO 或经验证的过程标签，而不从局部 attack-rate 下降推出普遍安全。<!-- source-family:SF-2026-ARXIV-2602-21346 -->
@@ -608,6 +618,8 @@ DPO 只要求 chosen 相对 rejected 的 policy/reference margin 增大。某些
 只看 DPO loss 会掩盖模型通过哪一侧改变 margin。
 
 一个归一化分布反例就足以说明这一点。设同一 prompt 只有 chosen、rejected 和 other 三个候选，reference 对三者均为 `1/3`。Policy 从 `(0.30, 0.20, 0.50)` 变成 `(0.27, 0.10, 0.63)` 时，chosen 概率下降，但 chosen/rejected 的比值从 `1.5` 升到 `2.7`；`beta=1` 时 pair loss 从约 `0.511` 降到 `0.315`。这只是“低 loss 不蕴含 chosen 绝对概率上升”的构造，不声称任意一次 SGD 都会沿该路径；下面的梯度诊断才检查实际更新能否出现这种变化。
+
+这条路径只说明分布允许两侧一起降。要看更新为何可能走到这里，沿用前面的 `g_w` 与 `g_l`。单对样本做一次足够小的普通梯度下降，记正系数 `c = 学习率 × β × sigmoid(−u)`，则 chosen 的对数概率一阶改变为 `c (‖g_w‖² − g_w·g_l)`，未乘 β 的间隔却改变了 `c ‖g_w − g_l‖²`。若在某点只有一个可动方向，沿它两条对数概率的斜率分别为 1 和 2，更新就走 `−c`，两侧约降 `c` 和 `2c`，间隔反而增大 `c`。这才是需要分别监控两侧的原因；换成混合批次或自适应步长，应代入实际参数位移再验。
 
 相对margin改善也不保证`Δp(chosen)−Δp(rejected)≥0`，更不能仅从两者都下降推出质量必流向当前最大概率回答；概率步长还取决于各自初始概率与log-prob梯度的内积。一条[双层偏好优化分支](https://arxiv.org/html/2507.07723v1#S3)把SFT子问题及其value-function约束嵌入上层DPO，用有限内循环近似下层解，另可加入chosen NLL。它提供可试的初始化/更新协调机制，不使原稿的强概率流向命题成立，也不由有限内循环获得精确双层解。额外SFT梯度、内循环、正则与独立能力回归都付费；所测小模型GSM8K/摘要结果只支持局部取舍。初始化、概率轨迹或旧能力不稳时，保留标准SFT→DPO、已验NLL与较保守更新，而不把较低loss批准绝对单调或生成质量保证。
 <!-- source-family:SF-2025-ARXIV-2507-07723 -->
@@ -694,6 +706,8 @@ DPO的省算也应按被省掉的图分责：在head前选response位置可省�
 
 一组response共同进入preference objective时，直接保留整个group的前向图最清楚，却会同时驻留多条长序列activation；把所有正负pair展开再逐pair反传虽省驻留图，又会重复计算同一response。对只通过每条response的score `u_i(θ)` 耦合的可微group loss，可以先在同一参数点无梯度计算全部scores，得到 `c_i=∂L_group/∂u_i`，再固定系数，以 `Σ_i c_i u_i(θ)` 逐sample累积梯度。chain rule使其在该参数点保持一阶梯度，不保持原loss值或Hessian；response、reference、token reduction与参数点必须一致，全部梯度累积完才提交更新。forward随机性或score版本不同也会破坏这份等价，这是将公式落实成执行协议的额外条件，不是论文已验证所有runtime的保证。
 
+用一个二选一损失复算。设两条回答的分数已经包含参考项与缩放，`L=−log sigmoid(u₁−u₂)`。两者同分时，系数是 `(−1/2,+1/2)`。第一次只存这两个数；第二次重算第一条，反传 `−u₁/2`，释放它的图，再对第二条反传 `u₂/2`。累积结果和原损失的梯度相同，两个替代项之和却是 0，原损失则是 `log 2`。若处理完第一条就更新参数，第二条不再在原点求导；若用替代项之和监控训练，也会把尚未分出胜负误报成损失归零。
+
 [受限GroupDPO实现](https://arxiv.org/html/2604.15602v1)用额外no-grad pass和小系数状态换较低activation驻留，group-level pair interactions仍可为二次规模，并非总计算与group大小无关。其单H10080GB、gradient-checkpointing测量的memory overhead排除了初始化后的参数/optimizer base及optimizer.step临时峰值，不能写成GPU总峰值恒定；step latency反而包含optimizer，额外pass也不能省略。取样/偏好truth仍由数据owner负责，正例NLL是另一项objective选择；系数陈旧、数值不一致、二阶optimizer或额外前向成本不合适时，保留直接group graph、较小group或匹配的pair基线，并共同验收chosen likelihood、KL和任务slices。<!-- source-family:SF-2026-ARXIV-2604-15602 -->
 
 ### DPO 的分布式身份不止是梯度归约
@@ -778,7 +792,7 @@ DPO 把 online rollout 与 critic 移出主路径后，训练状态集中到 pre
 6. Sequence logprob 为什么必须正确 mask prompt 和 padding？
 7. `pi_ref` 在 DPO 中扮演什么角色？
 8. DPO 移除了 PPO pipeline 的哪些状态？
-9. Chosen absolute likelihood 为什么仍可能下降？
+9. 若两侧的对数概率沿一个参数方向的斜率由 1、2 换成 2、1，单对小步下降会怎样改变两者？若另换 reference，使 chosen/rejected 的参考概率比翻倍，原来 0.6 的 logit 在 `β=1` 时还为正吗？
 10. DPO 更简单为什么不代表 preference correctness 已解决？
 
 ## 小结

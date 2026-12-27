@@ -40,7 +40,7 @@ actual owner 为 `TRAIN-DATA` Ch27：partition授权/immutable manifest当前正
 
 ### 37720 LRMoE：保留前向路径不保证同一反向更新
 
-`2610.37720v1.html` §2.3/3.1–3.4/4.1–4.7/7.3–7.4，本作者实际必要完成，root首次独立必要通过。公开依据为本日 `ARXIV_cs.LG.html` / `ARXIV_cs.AI.html` / `ARXIV_cs.DC.html` Oct30日组精确ID；abs当前唯一v1，未见撤回/纠错/修订说明（只查当前页，不遍历全史）。1份家族，2+2+2=6，具体forward/backward容量差额深入。
+[`2610.37720v1.html`](https://arxiv.org/html/2610.37720v1) §2.3/3.1–3.4/4.1–4.7/7.3–7.4，本作者实际必要完成，root首次独立必要通过。公开依据为本日 `ARXIV_cs.LG.html` / `ARXIV_cs.AI.html` / `ARXIV_cs.DC.html` Oct30日组精确ID；abs当前唯一v1，未见撤回/纠错/修订说明（只查当前页，不遍历全史）。1份家族，2+2+2=6，具体forward/backward容量差额深入。
 
 前向在完整routed workload、saved-state/replica/buffer预算下先准入并固定expert quota，无可行计划返回infeasible。反向才用固定routing权重、incoming gradient和saved projection input的 `α²||g||²||φ||²` 选择身份；只分给同logical expert且持有对应parameter version/state的eligible instance。物理compaction减少A2A payload及groupedGEMM维，dense scatter的零只恢复布局，未恢复丢弃梯度；实例梯度回logical owner合并后单一optimizer更新。
 
@@ -48,25 +48,25 @@ actual owner 为 `TRAIN-DATA` Ch27：partition授权/immutable manifest当前正
 
 ### 37741 Agentic backdoors：干净后训练不是来源清洁证书
 
-精确 `2610.37741v1.html` §3.1–3.2/6.1–6.2/A.5，原配置表必要已读；root独立必要及Oct30官方组/唯一v1/currentnotice核验通过。2+3+2=7，只采用防御性生命周期反例，不复制payload、触发串或攻击代码。主结果Pass@32是生成rollout含特定命令的比例；部分LLM judge判“贴入shell可执行”不证明host真实执行，故不采用摘要RCE措辞为实测事实。
+精确 [`2610.37741v1.html`](https://arxiv.org/html/2610.37741v1) §3.1–3.2/6.1–6.2/A.5，原配置表必要已读；root独立必要及Oct30官方组/唯一v1/currentnotice核验通过。2+3+2=7，只采用防御性生命周期反例，不复制payload、触发串或攻击代码。主结果Pass@32是生成rollout含特定命令的比例；部分LLM judge判“贴入shell可执行”不证明host真实执行，故不采用摘要RCE措辞为实测事实。
 
 0.6/1.7/4B从零同100B nominal FineWeb（约95.8B packed）后clean SFT/DPO/GRPO，主污染实验3seed，lower-rate与clean baseline为single run；H200、BF16/4096及训练预算仅限定作者配方，不是生产风险率。触发/无触发与clean模型对照支持固定行为特异性，良性utility接近不能排除后门；midtraining、真实frontier规模和依状态动态payload未知，不推所有后训练均失败。provenance与action policy/sandbox分层是防御建议，不声称文中已验证新通用防御。actualowner Ch72旧trigger邻域/cleanup-retune未持有这一pretrain→clean全posttrain反例；root授Backdoor Evaluation标题前两段+本人note，保存/POST在途。
 
 ### 37719 Weight-update leverage：先声明测量对象，再比较阶段
 
-精确 `2610.37719v1.html` §2–5/9/B受影响测量定义，本作者实际必要完成，root独核上述必要+Oct30官方日组/唯一v1/currentnotice通过。2+2+3=7，仅anchored corpus的局部Fisher/JVP sensitivity与同anchor random null归一化量，不采用§7 DARE结论，未采用故不扩全附件。它是next-token分布局部变化，不是loss下降、行为正确/能力/泛化效率，高leverage不自动好；pretrain random-level不证明预训练无效。
+精确 [`2610.37719v1.html`](https://arxiv.org/html/2610.37719v1) §2–5/9/B受影响测量定义，本作者实际必要完成，root独核上述必要+Oct30官方日组/唯一v1/currentnotice通过。2+2+3=7，仅anchored corpus的局部Fisher/JVP sensitivity与同anchor random null归一化量，不采用§7 DARE结论，未采用故不扩全附件。它是next-token分布局部变化，不是loss下降、行为正确/能力/泛化效率，高leverage不自动好；pretrain random-level不证明预训练无效。
 
 正文fp32前向JVP精确二次型与finite-difference小KL除小displacement的floor分开；51k四域等tokenweighted且重尾、各tokenizer及corpus差异不允许粗排家族。purebf16训练无fp32master时小更新roundaway，与发布checkpoint storage rounding不是同一现象。多数受控0.5/1B两三seed、7B单seed，reproduction仅一份1B DPOstage，loss和batch相互作用，不能归因任一单独旋钮。未复现，actualowner/写位在途。
 
 ### 37778 MDraft：多前缀支持改变的是蒸馏target
 
-精确 `2610.37778v1.html` §3.1–3.3/4.1–4.5，本作者实际必要完成；root必要在途。2+2+2=6。Parallel drafter同context无法条件化块内sampledprefix，而AR verifier逐prefix给不同fullvocab条件；K drafts的probability均值与每prefix条件在logprob空间blend后RKL，区别于只增加样本。Targets/prefix/survivalweights均detach；α=1且K→∞只共享FKL optimum，不共享所有梯度，有限K留下token-dependent logmeanbias，单α不能普遍补偿。
+精确 [`2610.37778v1.html`](https://arxiv.org/html/2610.37778v1) §3.1–3.3/4.1–4.5，本作者实际必要完成；root必要在途。2+2+2=6。Parallel drafter同context无法条件化块内sampledprefix，而AR verifier逐prefix给不同fullvocab条件；K drafts的probability均值与每prefix条件在logprob空间blend后RKL，区别于只增加样本。Targets/prefix/survivalweights均detach；α=1且K→∞只共享FKL optimum，不共享所有梯度，有限K留下token-dependent logmeanbias，单α不能普遍补偿。
 
 主4B/8B、DFlash同architecture/inference、六benchmark、T0/.6/1、thinkingoff/2048输出，主K8α.9而8B K4α1；τ包括bonus且先prompt后benchmark均值，不是端到端speedup。8Bgreedy均值MDraft6.631低AdaFlash6.655反侧保；更多teacher评估/全词表target/制备和训练付费，未披净训练成本或生产SLO，不据acceptance比率宣称等倍速度。actualowner在途。
 
 ### 37810 ConfluxServe：同批可在算子边界分相位并行
 
-精确 `2610.37810v1.html` §4/6.1–6.4/7/8.1–8.5，本作者必要完成，root必要在途。2+2+2=6。固定baseTP下dense linear共享weights/feature，prefillSP与localdecode token可拼GEMM；attention分别执行再join，decodeKVlocal、prefillheadshard，phase transition仍一次KV汇聚，不是零copy。分graph/streams/GreenContext与profile contention决定实际overlap；waterfill统一tokenload与dual-modeKV placement不能忽略memoryfeasibility。
+精确 [`2610.37810v1.html`](https://arxiv.org/html/2610.37810v1) §4/6.1–6.4/7/8.1–8.5，本作者必要完成，root必要在途。2+2+2=6。固定baseTP下dense linear共享weights/feature，prefillSP与localdecode token可拼GEMM；attention分别执行再join，decodeKVlocal、prefillheadshard，phase transition仍一次KV汇聚，不是零copy。分graph/streams/GreenContext与profile contention决定实际overlap；waterfill统一tokenload与dual-modeKV placement不能忽略memoryfeasibility。
 
 4/8H100SXM80GB NVLink、三模型Llama3.1-8B/Qwen3-14B/32B，单XP instance未测globalrouting；precision未披（Not Disclosed）。TTFT/TBT分别1s/50ms或2s/100ms，每tokendeadline且95%requestcompliance的goodput口径；各基线原parallel布局及FCFS与SRPT++两套隔离scheduling影响。三trace长度分布在Table3，decodeheavy QwenA最强baseline收益仅1.1x；scheduler异步<1.05ms不等zero overhead，估计误差仍存在，不授所有集群/SLO普遍收益。actualowner在途。
 
@@ -213,13 +213,13 @@ root R12实际读本批15完整AB后校准：37680具体前N、37738安全N成�
 
 ### 37679：曝光与行为commitment的双分层
 
-作者已读精确`2610.37679v1.html`§3–5、完整§7–8（offset16462–23027、25845–35421）。最小采用命题是train/eval都在exposed人口中区分safe/unsafe commitment，避免mixed unsafe-versus-rest把exposure当行为预言；不以“latent更早看到”为充分安全证书。Exact-prefix/provenance与normalized replay分开，生成next-tool-action不是live环境执行；标签仅tool-selection，不含required tool的argument劫持。Matched TFIDF强分类器与activation probe ID相当，不能用弱NB基线夸latent优势；单样NLA verbalization丢commitment，三样只部分恢复，NLA不是thought ground truth。
+作者已读精确[`2610.37679v1.html`](https://arxiv.org/html/2610.37679v1)§3–5、完整§7–8（offset16462–23027、25845–35421）。最小采用命题是train/eval都在exposed人口中区分safe/unsafe commitment，避免mixed unsafe-versus-rest把exposure当行为预言；不以“latent更早看到”为充分安全证书。Exact-prefix/provenance与normalized replay分开，生成next-tool-action不是live环境执行；标签仅tool-selection，不含required tool的argument劫持。Matched TFIDF强分类器与activation probe ID相当，不能用弱NB基线夸latent优势；单样NLA verbalization丢commitment，三样只部分恢复，NLA不是thought ground truth。
 
 实验Qwen/Mistral/OLMo三7B均同AgentDojo人口；五折及user-task grouped控制、case bootstrap/cluster区间宽度不同，deterministic generation，L40S activation。Heldout transfer阳性33/15很少、centroid选择posthoc，不能把AUROC授deployment threshold；cleantraffic FPR与adaptive攻击未测，frontierAPI无法取activation。无host RCE、代码复现或生产保证；没有读取/采用攻击payload示例。原6不改；必要已送root，actual owner/Books仍未作决定。
 
 ### 37682：私有listwise反馈的release粒度
 
-作者已读精确`2610.37682v1.html`§4、§6–7、B.2完整敏感度证明、B.5完整RR校准及C.1–2。邻接是**一条ranking中移动一个item且其他相对次序不变**，非整ranking/user隐私。Client保留rank，用fixed-cardinality top-B指数机制释放binarypartition，utility线性rankboundary、Delta=max(B,m-B)，eta=epsilon/(2Delta)；server只收prompt/candidates/privatelabels后KTO。Delta紧界按选中移动item与否分别界B/m-B；对照RR因topB relocation最多翻两标签而用epsilon/2每坐标，不能把独立RR每标签epsilon与整体同budget混比。更细score/rank敏感度与损失信息的取舍不意味着二值化免费；私有输出也不隐藏prompt/response内容或所有用户记录。
+作者已读精确[`2610.37682v1.html`](https://arxiv.org/html/2610.37682v1)§4、§6–7、B.2完整敏感度证明、B.5完整RR校准及C.1–2。邻接是**一条ranking中移动一个item且其他相对次序不变**，非整ranking/user隐私。Client保留rank，用fixed-cardinality top-B指数机制释放binarypartition，utility线性rankboundary、Delta=max(B,m-B)，eta=epsilon/(2Delta)；server只收prompt/candidates/privatelabels后KTO。Delta紧界按选中移动item与否分别界B/m-B；对照RR因topB relocation最多翻两标签而用epsilon/2每坐标，不能把独立RR每标签epsilon与整体同budget混比。更细score/rank敏感度与损失信息的取舍不意味着二值化免费；私有输出也不隐藏prompt/response内容或所有用户记录。
 
 评价同SFTcheckpoint、ListUltraFeedback 59880train/1968test，Qwen2-0.5B/Mistral7B，m8/B4、epsilon0.5/1/3、一epoch、seed42、4H10080GB、ZeRO2、prompt512/response1024；作者约2/8h训练，不是复现。ArmoRM构造标签存在coupling，所以PairPreference与GPT4Turbo AlpacaEval805/MTBench80另判、A/B随机，但没有多seed/CI，个别指标输RR，不能将四异构指标均值作普遍显著效能。Oracle先选cleanextremes泄漏rank，合法subset需rank-independent；更大list的极值flip稳定只该机制条件。User-level composition/其他privacyunit未优化；当前v2在窗后，以上只精确v1，不补写新修订。原6不改，必要待root；actual owner/Books未判。
 
@@ -274,7 +274,7 @@ Claude Opus/Haiku5.5、mediumeffort（routerlow）、默认sampling/cap16000/无
 
 此前Qwen40主页项与Seed默认Blog Aug5不能各自代表独立Research/五类；root指出后已将README两行先撤回未完成，不推倒其他源/已审候选。只补如下实际缺层：
 
-- Qwen：本日`QWEN_SITE.html`及0.0.86真实route/Home/Research/共享JS已取；`QWEN_SHARED_7242.js`的44467模块明示`/api/page_config?code=research.research-list`，Research页再合并`/api/v2/article/retrieval?type=qwen_ai`，并不是主页40项自动覆盖所有Research。独立`QWEN_RESEARCH_CONFIG.json`实际60项date范围2022Nov14～2025Dec23；本日中英`QWEN.json`/`QWEN_ZH.json`各40项、实际type全qwen_ai，date范围2025Nov13～2026Sep20。没有分页/2026独立Research来源切片可据此核本窗零研究。官方旧`QWEN_BLOG.html`只redirect到qwen.ai/research，无另外当窗目录。保这个具体外部缺口：可核2026Research题录/原公告身份到达再定点恢复，不借别日配置或扩全repo。
+- Qwen：本日`QWEN_SITE.html`及0.0.86真实route/Home/Research/共享JS已取；[`QWEN_SHARED_7242.js`](../../../11/_sources/daily-20261101/qwen-7242.js)的44467模块明示`/api/page_config?code=research.research-list`，Research页再合并`/api/v2/article/retrieval?type=qwen_ai`，并不是主页40项自动覆盖所有Research。独立`QWEN_RESEARCH_CONFIG.json`实际60项date范围2022Nov14～2025Dec23；本日中英`QWEN.json`/`QWEN_ZH.json`各40项、实际type全qwen_ai，date范围2025Nov13～2026Sep20。没有分页/2026独立Research来源切片可据此核本窗零研究。官方旧[`QWEN_BLOG.html`](../../../../2025/07/_sources/daily-20250711/qwen.raw)只redirect到qwen.ai/research，无另外当窗目录。保这个具体外部缺口：可核2026Research题录/原公告身份到达再定点恢复，不借别日配置或扩全repo。
 - Seed：本日`SEED_HOME.html`/`SEED_MAIN.js`真实五类为foundation100/visual101/audio102/ai-infra103/frontier-research104；均逐一保存并实际读首屏`SEED_BLOG_*.html`的SSR article_list/PublishDate/has_more。最新BJT分别Jun23/Jul31/Aug5/2025Aug14/Jul7，foundation与visual各返回12/total14、has_more=true，但时间序列已跨过目标窗，停止而不扫更早；audio5/5与frontier9/9、has_more=false。AIinfra返回3、total4/has_more=false，中英同3且均2025或更早；只授实际3项返回范围，不虚构未曝光第4项身份/时间。此计数异常保在来源限制，不把total4当四篇已审或本窗零的证书。Publications本日第1/13页Oct25→May26的原有效层保持。
 
 ### 后续必要层由真实检查者复用

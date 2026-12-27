@@ -80,7 +80,7 @@ Google返回[10/17 LAVA官方正文](CICERO-lava-official-core.json)，实际读
 | SRC-ANTHROPIC | Research hydration publishedOn Oct29T01:20Z→Oct14T08Z→Oct9T13:50Z邻接已核，不扩产品发布。 |
 | SRC-GOOGLE-AI | correct category=2025&search=language+model实际20s失败；October www/canonical各有限20s+web失败，本复核canonical一次10s超时。DeepMind首Research8news/6pub；pub page1三十标题Sep2026→Nov4，retry page2实际200三十标题Oct30→Sep29→Sep24，止目标历史邻接；不把它泛化Google独立pubs全覆盖。两条official-domain有界补检实际恢复LAVA core/未知TZ日期潜力，见上节。 |
 | SRC-META-AI | 首Research reset失败；一次本日official-domain Oct17 language model/agent查询到返回页止，不以SPG Oct13等搜索片段授本窗无事件。 |
-| SRC-QWEN | 旧blog原入口与迁移/research本日200 CSR；own main/Research lazy route各200，实际articles/type:qwen_ai、zh-CN/en-US路径，仅路由无历史dates，未制造articleAPI结果。原件[CICERO main](CICERO-qwen-main.js)/[route](CICERO-qwen-route.js)。 |
+| SRC-QWEN | 旧blog原入口与迁移/research本日200 CSR；own main/Research lazy route各200，实际articles/type:qwen_ai、zh-CN/en-US路径，仅路由无历史dates，未制造articleAPI结果。原件[CICERO main](../daily-20251015/CICERO-qwen-main.js)/[route](../../../../2026/10/_sources/daily-20261007/qwen-research-chunk.raw.js)。 |
 | SRC-DEEPSEEK | own /news独立Research列表10条Jun2026→Oct21 2025→May14、Dynamics五条Dec1→Sep29→Sep22历史邻接实际读；止该范围，不用主页导航代Research，不授ShowAll未取段。 |
 | SRC-MOONSHOT | Blog26项=25article+1release聚合；own[release](CICERO-kimi-changelog.html)Nov6→Oct27→Sep5邻接，0916～1015促销期间不当首公开日期。org首页Research/Benchmarks/Infra具名current项目实际导航核，不转换42repos逐项队列或全历史。 |
 | SRC-TENCENT-HUNYUAN | 本日官方publicList page1/100/renderType0 total/list9，日期全部2026，不能借他日11条。作者称IAB有限失败，本复核另实际createBrowserTab隐藏iab目标Research，timeout_ms90000，工具实际106.8598秒timeout/kernel reset，没有可视列表；停止browser，不当0历史事件。 |

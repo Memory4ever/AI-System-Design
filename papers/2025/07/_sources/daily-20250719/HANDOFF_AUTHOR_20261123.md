@@ -39,8 +39,8 @@
 
 ## 首批作者证据
 
-- 恢复后首批作者证据 A（报告 §3–4 已写）：[BootSeer v1](./12619v1.html) §3.1–3.4/§4.2–4.4/§5.1–5.3 只核 GPU 空等和 Fig. 12 启动工况；[Mono-InternVL-1.5 v1](./12566v1.html) §III–IV/Table I/XIII 只核视觉 Q/K/V、EViP++ 与同模型有无 fusion 的 TTFT，保 4,096 输入反侧；[FlexiTokens v1 PDF](./12720v1.pdf) §2–4/Fig. 2–3/Table 3 分段率、bit/byte、语言及任务对照分开。三项作者标准完成，未代签独核；不重开先前 8+3 校准。
-- 首批作者证据 B（报告 §3–4 已写）：[iw-SFT v1](./12856v1.html) §3/Eqs. 3–10 与 §4.1/Table 1 定点纠错；[DMQ v1](./12933v1.html) §4/Fig. 4、§5.2/Table 5–7、附录 Fig. 8 只判校准与局部 GEMM；[VisionThink v1](./13348v1.html) §3、§4.3–4.4/Table 2/Fig. 5 只判自请再读与两类分母；[MindJourney v1](./12508v1.html) §3.2、§4.2–4.3/Table 1/Fig. 4 看生成视角与深搜反侧；[探针 v1 §6](https://arxiv.org/html/2507.12691v1#S6) Table 3/Fig. 1 只核聚合防御测量与低误报限制，不归档操作材料。累计 6 标准、2 定点深入，全部仍为作者证据。
+- 恢复后首批作者证据 A（报告 §3–4 已写）：[BootSeer v1](./12619v1.html) §3.1–3.4/§4.2–4.4/§5.1–5.3 只核 GPU 空等和 Fig. 12 启动工况；[Mono-InternVL-1.5 v1](https://arxiv.org/html/2507.12566v1) §III–IV/Table I/XIII 只核视觉 Q/K/V、EViP++ 与同模型有无 fusion 的 TTFT，保 4,096 输入反侧；[FlexiTokens v1 PDF](./12720v1.pdf) §2–4/Fig. 2–3/Table 3 分段率、bit/byte、语言及任务对照分开。三项作者标准完成，未代签独核；不重开先前 8+3 校准。
+- 首批作者证据 B（报告 §3–4 已写）：[iw-SFT v1](https://arxiv.org/html/2507.12856v1) §3/Eqs. 3–10 与 §4.1/Table 1 定点纠错；[DMQ v1](https://arxiv.org/html/2507.12933v1) §4/Fig. 4、§5.2/Table 5–7、附录 Fig. 8 只判校准与局部 GEMM；[VisionThink v1](https://arxiv.org/html/2507.13348v1) §3、§4.3–4.4/Table 2/Fig. 5 只判自请再读与两类分母；[MindJourney v1](https://arxiv.org/html/2507.12508v1) §3.2、§4.2–4.3/Table 1/Fig. 4 看生成视角与深搜反侧；[探针 v1 §6](https://arxiv.org/html/2507.12691v1#S6) Table 3/Fig. 1 只核聚合防御测量与低误报限制，不归档操作材料。累计 6 标准、2 定点深入，全部仍为作者证据。
 
 ## 第二批作者证据与独核索引
 
@@ -50,10 +50,10 @@
 | --- | --- |
 | ChatGPT agent 首发：[作者直播原件](./openai-agent-official-live.html)、[17:18 UTC 发布原页](./openai-agent-launch-20250717t171806.html)、[18:20 UTC 卡入口](./openai-agent-card-20250717t182019.html) | 直播 16:53:51Z 与两份原件同落 7/18 BJT。旧 Operator 已有接管，新增差额是同一代理同时跨浏览、连接器和受限联网终端的防御分责。只核 [官方卡](https://deploymentsafety.openai.com/chatgpt-agent) Product-Specific Risk Mitigations 和发布文，不取测试构造、不证明隔离。 |
 | K2 重要配置修订：[模板 diff](./k2-6a1f5e6-commit.html)、[仅说明变更](./k2-4f23950-commit.html)、[作者时间记录](./k2-model-history.json) | 06:28:42Z 的同一模板两版实际比较：上游调用 ID、已编码字符串原样承接、默认文案；07:24:53Z 的 README `2027` 为与作者时钟冲突的文字，不作日期。只核兼容性及同 ID 的关联；不重跑或改 7/11、7/15，不授转义／运行保证。 |
-| 12507 New #21，[精确 v1](./12507v1.html)，早发 ProRL 家族补充消融 | 论文链接 1.5B checkpoint 与[五月精确旧 v1](https://arxiv.org/html/2505.24864v1)同核。旧 §2 已有高温、DAPO、KL、重置；本查只收新 §5.1/Fig. 4 的 Run 1 和 Run 7 温度对照，不把其他匹配的配方重计，也不以全部 checkpoint 不同阶段证明同预算。 |
-| 12759 New #119，[ThinkLogit v1](./12759v1.html) | §3、§4.2–4.3/Table 1–3、Appendix A.1，核三路共同词表/前缀、无 warm-up 重复、改变输出长度与单位的反侧；预算强制不是严格等算，对 DPO 单独计训练。 |
-| 12885 New #189，[VAR-MATH v1](./12885v1.html) | §3/Fig. 2、§4.3.1/Table 5–6，核同模板全对与逐实例平均、最多五变体、原题与变体各自的分母。旧 7/15 复测为不同家族，不用分差签污染归因。 |
-| 13338 New #382，[Lipschitz v1 PDF](./13338v1.pdf) | §4.1–4.4/Table 1，核学习期每步的权重约束、激活与整网范数、145M 的同 0.7B token 质量反侧和 2.8B 下的松界。不采等成本、普适安全或其他理论应用。 |
+| 12507 New #21，[精确 v1](https://arxiv.org/html/2507.12507v1)，早发 ProRL 家族补充消融 | 论文链接 1.5B checkpoint 与[五月精确旧 v1](https://arxiv.org/html/2505.24864v1)同核。旧 §2 已有高温、DAPO、KL、重置；本查只收新 §5.1/Fig. 4 的 Run 1 和 Run 7 温度对照，不把其他匹配的配方重计，也不以全部 checkpoint 不同阶段证明同预算。 |
+| 12759 New #119，[ThinkLogit v1](https://arxiv.org/html/2507.12759v1) | §3、§4.2–4.3/Table 1–3、Appendix A.1，核三路共同词表/前缀、无 warm-up 重复、改变输出长度与单位的反侧；预算强制不是严格等算，对 DPO 单独计训练。 |
+| 12885 New #189，[VAR-MATH v1](https://arxiv.org/html/2507.12885v1) | §3/Fig. 2、§4.3.1/Table 5–6，核同模板全对与逐实例平均、最多五变体、原题与变体各自的分母。旧 7/15 复测为不同家族，不用分差签污染归因。 |
+| 13338 New #382，[Lipschitz v1 PDF](https://arxiv.org/pdf/2507.13338v1) | §4.1–4.4/Table 1，核学习期每步的权重约束、激活与整网范数、145M 的同 0.7B token 质量反侧和 2.8B 下的松界。不采等成本、普适安全或其他理论应用。 |
 | 13255 New #346，[AutoSteer v1](https://arxiv.org/html/2507.13255v1) | §3 的防御分责、§4.2/Table 1/Fig. 3–4 的聚合对照；核固定干预反侧、两模型纯图像检测与普通能力各自人口。不归档危害输入、构造或复现实验。 |
 | 13302 New #364，[GEA v1 PDF](./13302v1.pdf) | §2.1–2.3、§4–5/Fig. 2，核相对能耗标签不是测量，改票分母仅限初选被标为高能耗者，平局计入小模型的规则、课程样本 295/694 的限制。不采真实能耗或一般偏好因果。 |
 

@@ -82,7 +82,7 @@
 
 ## MiMo：首批准入、必要原证与唯一 owner PRE
 
-- 身份：[Full-Pipeline Inference Optimization for MiMo-V2.5 Series](https://mimo.xiaomi.com/blog/mimo-v2-5-inference)，官方HTML当前版本，页面与构建bundle frontmatter均明确`2026-05-30`；本日原件`SUP_MIMO_INFERENCE_20261021.html`、`SUP_MIMO_MAIN_20261021.js`，英文/中文同一家族，不重复计数。未见该事件页撤回/勘误信号，不遍历版本史。
+- 身份：[Full-Pipeline Inference Optimization for MiMo-V2.5 Series](https://mimo.xiaomi.com/blog/mimo-v2-5-inference)，官方HTML当前版本，页面与构建bundle frontmatter均明确`2026-05-30`；本日原件`SUP_MIMO_INFERENCE_20261021.html`、[`SUP_MIMO_MAIN_20261021.js`](../../../../2025/11/_sources/daily-20251112/mimo4752.js)，英文/中文同一家族，不重复计数。未见该事件页撤回/勘误信号，不遍历版本史。
 - 作者实际读完整导论及§1～7；拟采用证据域是§2.1双池、window-safe长度、双索引、跨层异步有效性，§2.2失败后miss/recompute与§2.3生产命中率适用边界。首批准入与必要Source已由root本日实际原证通过：传统身份兼容且物理存活的prefix可复用→SWA独立驱逐使logical tree存在但window tail已失效→命中必须额外验证对应窗口、双池容量和restore完成，而非只做token比较。3+2+3=8，深入完成。
 - 不采用：7倍/93%/95%通用收益、生产SLO、任意SGLang代码正确性、产品已经复现。原文说明MiMo-V2.5-Pro为70层/10Full/60SWA/window128；1/7是该架构大N容量主导项，不是所有phase、序列、batch的端到端速度。生产百分比缺完整流量/硬件/precision/并发/SLO及受控对照，均Not Disclosed；本次不以其认证因果收益。§6表格QPS15→30时平均latency78.39→80.28ms，因负载不同不能作因果退化对照，也不支持字面零回退的普遍声明。
 - Books上下文实际读PROJECT_CONTEXT、LEARNING_PHILOSOPHY、WRITING_GUIDE、ROADMAP，Ch51全文，Ch45生命周期与cache主线、Ch50/52相邻交接。Ch45拥有物理KV生命周期、Ch52拥有远端metadata与transfer ready；Ch51现有`Cache Tree 统一的是 Identity，不是所有状态的物理语义`已承载通用typed-state，但没有SWA窗口尾部有效长度及两独立池的可执行命中边界。唯一owner定为`INFER-SGLANG`，不复制到45/52。

@@ -20,7 +20,7 @@
 
 ## 2509.08184v1 / Selective Induction Heads
 
-[精确 PDF](https://arxiv.org/pdf/2509.08184v1)，完整原件 `2509.08184v1.pdf`；HTML 定点 §4/5.1，PDF pp10–13 §5.2–7 补足反侧。对象是已知固定 transition matrix、有限 alphabet、不可约非周期 interleaved Markov chains 与未知 lag，不是现实因果发现。三层 disentangled 构造依次提取归一转移概率、按 lag 聚合，再 softmax/copy；不是 Bayesian model averaging 的 posterior，因为累加 normalized probability 而非 log-likelihood。
+[精确 PDF](https://arxiv.org/pdf/2509.08184v1)，完整原件 [`2509.08184v1.pdf`](https://arxiv.org/pdf/2509.08184v1)；HTML 定点 §4/5.1，PDF pp10–13 §5.2–7 补足反侧。对象是已知固定 transition matrix、有限 alphabet、不可约非周期 interleaved Markov chains 与未知 lag，不是现实因果发现。三层 disentangled 构造依次提取归一转移概率、按 lag 聚合，再 softmax/copy；不是 Bayesian model averaging 的 posterior，因为累加 normalized probability 而非 log-likelihood。
 
 **§5.3 Claim1 的一般情形完整证明明确留待 future work。** 作者只对 two-lag/no-normalization、independent-lag 特例给附录证明；本次未核附录 A 全证明，不称一般 K 下已证明 MLE 收敛。§6 小 alphabet、长度128、fresh batch256、Adam LR0.001、三层构造/训练对照；单头训练模型可胜提出的构造，不能说多头机制唯一必要或普适最优。
 
@@ -34,7 +34,7 @@
 
 ## 2509.08755v1 / AgentGym-RL
 
-[精确 PDF](https://arxiv.org/pdf/2509.08755v1)，HTML 404。首次 PDF 传输不全保留为 `2509.08755v1.pdf`；另件实际续传至 11,939,091 bytes、39页可解析的 `2509.08755v1-complete.pdf`。定点 pp8–13、17–18、31–33；Fig7 p12 已实际渲染查看 `agentgym-figure7.png`，不是仅提取标题。只采用 WebArena/Deep Search 的 horizon 机制，不采用 SciWorld 数值或全五场景平均。
+[精确 PDF](https://arxiv.org/pdf/2509.08755v1)，HTML 404。首次 PDF 传输不全保留为 `2509.08755v1.pdf`；另件实际续传至 11,939,091 bytes、39页可解析的 [`2509.08755v1-complete.pdf`](https://arxiv.org/pdf/2509.08755v1)。定点 pp8–13、17–18、31–33；Fig7 p12 已实际渲染查看 `agentgym-figure7.png`，不是仅提取标题。只采用 WebArena/Deep Search 的 horizon 机制，不采用 SciWorld 数值或全五场景平均。
 
 §3.3 以 monotone interaction horizon schedule 从 exploitation 转向 exploration；Fig7 的 10-turn 对照早升后坍塌，5-turn 稳定但较低，渐增曲线局部更好。曲线没有重复 seed/CI，不能把 caption 的 variance/credit/overfitting 原因当因果辨识，也不能据图保证普遍训练稳定。WebArena Table1 中同 7B baseline 22%、ScalingInter 26%，不是 +10 percentage points；低于 o3/o4-mini。Appendix B.1 372训练/50测试，从原812中排除会修改站点状态的 Content & Config，15-turn、GRPO LR5e-7、KL1e-3、每题4轨迹、temperature1。B.2 搜索7集合400例、最大4turn、LR1e-6/KL1e-3/8轨迹；与 Fig7 的训练 horizon 应区分。A100/Ascend910B 披露，不同实验精确卡数/精度/墙钟预算 `Not Disclosed`。
 

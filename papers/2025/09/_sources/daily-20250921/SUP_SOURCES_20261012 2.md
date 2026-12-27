@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | SRC-OPENAI | Research403→RSS urllib/curl前两失败，独名retry200/784414bytes，XML1287items按pubDate换BJT自然日。Sep22合作→Sep17scheming夹Sep20，无匹配，停止feed，不审窗外正文 | RSS未收录内容不保证召回，不能全网零事件 |
 | SRC-ANTHROPIC | Research TLS失败→curl200，Next结构174唯一slug publication。实际Oct3→Sep15两条→Sep5，Sep20无publishedOn匹配，停止该目录 | 原旧Sep26夹窗说法只属旧快照；新实际停止Oct3/Sep15，非整个工程站 |
-| SRC-GOOGLE-AI | Google月页新urllib/curl/retry三次timeout；本日旧`GOOGLE_SEPT.raw`实际重读12 datedcards，Sep23→19→18→17/16/12→11，仅复用旧快照日期切片。早期category=2025未验证year选中、TLS/curl失败；注册/pubs/独名本地timeout后web首切片实际恢复1–15/11612、Year filter2025计680，未选中2025、年级字段不证day，停止首页，参数恢复失败详见下文。DeepMind新正确Publications p1/2各30datedcards，p1止Nov4未跨、p2Oct30→Sep18DIVE首次跨下界→Mar28，停止p2元数据，不读窗外论文 | Google2025筛选未成功、日级字段及月快照更新限制精确保留，不称全源不可达。必要Sep20历史日级event/修订快照到达定点重开，不扩46页/全2025 |
+| SRC-GOOGLE-AI | Google月页新urllib/curl/retry三次timeout；本日旧[`GOOGLE_SEPT.raw`](../daily-20250912/google.raw)实际重读12 datedcards，Sep23→19→18→17/16/12→11，仅复用旧快照日期切片。早期category=2025未验证year选中、TLS/curl失败；注册/pubs/独名本地timeout后web首切片实际恢复1–15/11612、Year filter2025计680，未选中2025、年级字段不证day，停止首页，参数恢复失败详见下文。DeepMind新正确Publications p1/2各30datedcards，p1止Nov4未跨、p2Oct30→Sep18DIVE首次跨下界→Mar28，停止p2元数据，不读窗外论文 | Google2025筛选未成功、日级字段及月快照更新限制精确保留，不称全源不可达。必要Sep20历史日级event/修订快照到达定点重开，不扩46页/全2025 |
 | SRC-META-AI | Research TLS/curltimeout，另官方Publications实际curltimeout；限定official域Sep20研究query首返回无可用primary。旧META.raw只有title不作新成功目录 | 当前必要历史研究入口未恢复，不是无研究/0候选证据；收到主题相关Sep20原列表/具名event才重开 |
 | SRC-QWEN | 注册qwenlm.github.io新200迁移提示及Sep23→Aug19夹窗；跟当前qwen.ai Research空壳→官方page_config200完整60date对象，新BJT Sep22Omni/TTS→Sep11Next两侧，无Sep20，停止config单页 | migration/list未收录事件不保证召回；date是原UTC字段按日换算，不设小时门 |
 | SRC-DEEPSEEK | 注册主页新200及updates TLS失败后curl200；日期Sep29→Sep22→Aug21跨下界，停止日期，不读更晚机制/普通PR | 未收录独立GitHubevent不保证召回 |

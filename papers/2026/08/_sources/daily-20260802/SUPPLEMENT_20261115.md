@@ -33,16 +33,16 @@
 | ID | 入口/原件与停止 | 结果边界 |
 | --- | --- | --- |
 | SRC-OPENAI | `https://openai.com/news/rss.xml`，[1387条完整RSS](openai-rss.xml)定位Jul30–Aug03邻接；Research入口转index/RSS，Aug01唯一具名数学成果核心由web恢复 | N1具体排除；不宣全站修订史零。 |
-| SRC-ANTHROPIC | [首页](anthropic.html)内置混合数据；`/listing/research/default/2` [24条](anthropic-page2.json)及`/3` [24条](anthropic-page3.json)，Jul28/Aug10夹窗，第三页只核已越界即停 | Research listing无Aug01列示项，未把首屏或通用query参数误当分页。 |
+| SRC-ANTHROPIC | [首页](../../../../2025/07/05/_sources/source-anthropic.html)内置混合数据；`/listing/research/default/2` [24条](anthropic-page2.json)及`/3` [24条](anthropic-page3.json)，Jul28/Aug10夹窗，第三页只核已越界即停 | Research listing无Aug01列示项，未把首屏或通用query参数误当分页。 |
 | SRC-GOOGLE-AI | [DeepMind publications](deepmind.html)首30条Jul28/Aug05；[Google Pubs](google-pubs.html)只有年级目录；精确site搜索`August 1, 2026`+language model与Research blog无命中 | DeepMind列示段已核；GooglePubs完整日级历史切片仍隔离，搜索空不是零发布证明。 |
 | SRC-META-AI | [Research原页](meta.html)动态body不暴露研究表；[publications](meta-pubs.html)实际45bytes；[Blog](meta-blog.html)、[p2](meta-blog2.html)、[p3](meta-blog3.html)真实不同列表，最新July27、p2已到2025、p3混2019，非严格时间全集 | 已读可见日期/主题与定点Aug01搜索无新cue；动态Research完整历史日片不可恢复，不能把Blog代替目录。 |
 | SRC-QWEN | [新页](qwen.html)动态；公开 `/api/v2/article/retrieval?type=qwen_ai&language=en-US` [40篇原件](qwen-v2.json)；`/api/page_config?code=research.research-list` [旧60条](qwen-old-research.json) | 实际逐项datePublished及extra.date无Aug01；两者存在窗外日期差（如Image3 Jul16/Jul21）不影响本日排除，但不改名rehost时间。先前[qwen-old.json](qwen-old.json)只是app config，完全不作research覆盖。 |
-| SRC-DEEPSEEK | [首页](deepseek.html)→[News](deepseek-news.html)研究索引Jun24/Feb25、动态Apr24/Sep10相邻；只核当窗/当前notice而不追全旧论文 | 无Aug01列示新研究，非首页无内容即零。 |
+| SRC-DEEPSEEK | [首页](../../../../2025/08/02/_sources/deepseek.html)→[News](deepseek-news.html)研究索引Jun24/Feb25、动态Apr24/Sep10相邻；只核当窗/当前notice而不追全旧论文 | 无Aug01列示新研究，非首页无内容即零。 |
 | SRC-MOONSHOT | [真正Kimi研究目录](kimi.html)，Jul16 K3/PerceptionBench之后下一Oct24，完整可见目录到2024 | 无Aug01目录事件，不以旧platform只有2025代替。 |
 | SRC-TENCENT-HUNYUAN | 既有Jul05平台Stop：受限Research目录/会话不重试或绕行；最终受限URL未确认，不泛禁整个机构。精确Aug01搜索无具名新artifact | 该历史目录片隔离；独立artifact不等该目录Coverage通过。 |
 | SRC-ZAI | [Research All](zai.html)首15项，Aug14/Jun16夹窗；未下翻窗前2025段 | 无Aug01列示项。 |
-| SRC-BYTEDANCE-SEED | [Research/Blog](seed-research.html)五blog Jul31/Aug05夹窗；[publications](seed-papers.html)page1、20/247项Jul23/Aug06夹窗 | 两入口本段无Aug01，停止page1，不把全247条扩成工作池。 |
-| SRC-BAIDU-ERNIE | 旧[blog入口](ernie.html)迁新站→[Research](ernie-research.html)18条、May09/Nov05夹窗 | 本日目录无项，未因重定向即授零。 |
+| SRC-BYTEDANCE-SEED | [Research/Blog](../../../../2025/07/_sources/daily-20250707/seed-research.html)五blog Jul31/Aug05夹窗；[publications](../../../../2025/08/_sources/daily-20250803/seed-papers.html)page1、20/247项Jul23/Aug06夹窗 | 两入口本段无Aug01，停止page1，不把全247条扩成工作池。 |
+| SRC-BAIDU-ERNIE | 旧[blog入口](ernie.html)迁新站→[Research](../../../../2025/07/05/_sources/source-ernie.html)18条、May09/Nov05夹窗 | 本日目录无项，未因重定向即授零。 |
 | SRC-XIAOMI-MIMO | [首页](mimo.html)8 papers/15blogs，route [JS](mimo-routes.js)补显式日期；无日期iframe条目定点读实际body页头 | Papers最近Jun29；Code Jun10、TileRT Jun08、Inference May30、tool repetition Sep27、HSS Dec19'25；body0 ASR/2 TTS为April2026，body1 Pro Apr27、body3 V2.5 Apr22、body4材料Sep21、body5 Flash Dec16'25、body6/7/8 Pro/TTS/Omni Mar18、body9 V2.6 Sep22，均非Aug01。只恢复日期核心，不深读窗外机制；这些日期不另认证全球精确首公开。 |
 | SRC-MINIMAX | [Blog15条](minimax.html)Jul31/Aug13夹窗；[Agent techblog](minimax-agent.html)实际迁Code列表最早Sep19 | Blog本段无Aug01；旧Agent当窗历史目录无法由迁站后列表复原，保精确缺片，不泛称源不存在。 |
 | SRC-ARXIV | [官方日程](arxiv-availability.html)：Aug01 BJT覆盖Fri12:00→Sat12:00 EDT，无常规公告；合法`client-id=arxiv.content`查询 [registered](datacite-registered.json)/[created](datacite-created.json)Jul31 16Z→Aug01 15:59:59Z，各page1 total0；[邻Jul31正控](datacite-positive.json)size1、total1421 | 0登记只是本查询，不是全球首次公开0。已实际读[CL月NAV](arxiv-cl-month.html)入口及首20个相关标题（MemoryForge、AgentMemBench、DLLM-TTS等），仅有界NAV视图；响应2000标题不等2000已筛，未读完月页、不作本日新公告清单或逐项队列；四个具名潜贡献v1按真实提交/公告界分流。 |

@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | 2511.16828v1；Nov20 22:19:53 | EEG表示的Euclidean假设→Riemannian VAE/geodesic attention/受约束latent ODE→结构先验与跨subject表示条件；不只脑科学应用指标、不采几何真实性或通用泛化 | P |
 | 2407.16026v3；Nov19 19:23:14 | 64kB约束→GELU/SoftMax自定义RISC-V指令和缩模型→编译/硬件与任务质量共同记账；35→2类使369x/10%不可同任务直比，5x时钟不直接证明5x功耗 | P |
-| 2511.15168v2；Nov20 07:45:32 | AB未给新训练规则，实际补[§III/IV/TableII/§V-C/D](SUP_CORE_2511.15168v2_20261015.html)块49–79、92–119：执行过滤/普通finetune本身不够新，但同表有filter对不同模型executability/coverage不一致，近满syntax仍DOM错绑/错误form scope。保留代码生成评价population/消费者的局部反侧P，不只新Selenium数据；不采syntactic或可执行等价任务正确/筛选普效 | P设计反侧 |
+| 2511.15168v2；Nov20 07:45:32 | AB未给新训练规则，实际补[§III/IV/TableII/§V-C/D](https://arxiv.org/html/2511.15168v2)块49–79、92–119：执行过滤/普通finetune本身不够新，但同表有filter对不同模型executability/coverage不一致，近满syntax仍DOM错绑/错误form scope。保留代码生成评价population/消费者的局部反侧P，不只新Selenium数据；不采syntactic或可执行等价任务正确/筛选普效 | P设计反侧 |
 | 2510.20098v2；Nov19 09:50:56 | 用embedding/LLM互补信号区分easy/hard，仅hard调用贵reasoning→模型选择含判定费，不把LLM token一半当端到端一半 | P |
 | 2505.15141v2；Nov20 13:34:42 | speculative参数随prefix选→MAB stopping-time regret→质量/目标验证与调参费分开；不采oracle吞吐/无损普效。Comments明示typos/affiliations corrected，必要纠正域是身份/排版，不从“corrected”扩全实验或授重大修订 | P机制；窄行政修订 |
 | 2505.10819v4；Nov19 22:23:01 | 单段程序难组合stochastic dynamics→LLM合成加权program experts→局部世界预测可组合/更新；规划消费不等环境真实状态，不采少样本/Atari普效 | P |
@@ -15,7 +15,7 @@
 | 2504.15669v4；Nov20 07:59:48 | DINO早层与SAM输出分布关系→coarse-to-fine distill/adapter单encoder＋4D correlation→统一表征的对齐条件而非多模型简单拼；不采所有fewshot/省费 | P |
 | 2511.16571v1；Nov20 17:28:32 | minority oversampling的异质结构→latent表示＋GBT velocity FM/decoder→表示大小/采样费用可比较条件；不将nearest-neighbor privacy指标当DP或无泄露 | P |
 | 2509.23584v2；Nov20 02:43:58 | 预训WANX多步恢复→one-step flow与latent/pixel时空face mask训练→生成/恢复消费者局部取舍；不采身份真实/全视频泛化或全费更低 | P |
-| 2408.15511v2；Nov20 15:34:13 | AB只讲数据/任务，实际补[§VI-B/VII/TableI–IV](SUP_CORE_2408.15511v2_20261015.html)块175–205：SkyAgent某些n-gram较高但judge分不随之；taskplan另核action顺序/landmark，scene不能代运动成功。保留具体评价盲区P，不因五任务/新城市即准入。current有SkyAgentX staged训练不自动证明其首次新增或curriculum因果；GPT评分/100子样本人审不代真实飞行/安全 | P设计反侧 |
+| 2408.15511v2；Nov20 15:34:13 | AB只讲数据/任务，实际补[§VI-B/VII/TableI–IV](https://arxiv.org/html/2408.15511v2)块175–205：SkyAgent某些n-gram较高但judge分不随之；taskplan另核action顺序/landmark，scene不能代运动成功。保留具体评价盲区P，不因五任务/新城市即准入。current有SkyAgentX staged训练不自动证明其首次新增或curriculum因果；GPT评分/100子样本人审不代真实飞行/安全 | P设计反侧 |
 | 2511.15512v1；Nov19 15:06:08 | LPDS命名目录＋shareable config执行既有语言/声学特征提取，标准化资源与模块pipeline未给新的模型/执行机制或具体可靠性条件；不把可复现愿景/科学类比当贡献 | C贡献 |
 | 2511.16345v2；Dec3 04:16:43，v1Nov20 13:28:05 | idiom list检索/人工标注/通用兼容资源及slot/sequence baseline，AB未给新学习机制/可归因失效条件；不因语言学领域或无大规模实验关闭。当前晚版不回填当窗正文/日期 | C贡献 |
 | 2511.15454v1；Nov19 14:11:44 | update magnitude＋compression contribution合入client选择/带宽/压缩联合优化→资源与供给公平不能独立选；不采79%或privacy由federated自动保证 | P |

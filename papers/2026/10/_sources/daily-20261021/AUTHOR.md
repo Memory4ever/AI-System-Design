@@ -92,13 +92,13 @@ BetaMem26554：本次web读取exact HTML仍404；[exact PDF](https://arxiv.org/p
 
 ### Seed：页面/API映射已核清，可关闭这一普通待办
 
-- 新取[Publications](https://seed.bytedance.com/en/public_papers)原件`tail-seed-public-papers.raw.html`（162360 bytes），[Research](https://seed.bytedance.com/en/research)原件`tail-seed-research.raw.html`（113836 bytes）；两次`curl --location --fail --max-time 20`均exit0。网页读取也实际显示前者Publications/Newest→oldest与后者Blog+Publications，而非从旧文件名猜类型。
+- 新取[Publications](https://seed.bytedance.com/en/public_papers)原件[`tail-seed-public-papers.raw.html`](../daily-20261022/china-seed-papers.raw)（162360 bytes），[Research](https://seed.bytedance.com/en/research)原件`tail-seed-research.raw.html`（113836 bytes）；两次`curl --location --fail --max-time 20`均exit0。网页读取也实际显示前者Publications/Newest→oldest与后者Blog+Publications，而非从旧文件名猜类型。
 - 两页`window._ROUTER_DATA.loaderData`提供可复核身份：`(locale$)/public_papers/page.article_list`的18条全部`ArticleType=1`，ID及顺序与已有`seed_blog.raw.json`的18项**完全一致**；`(locale$)/research/page.article_list`为10条精选Type1，`feedList`为10条Type2，后者ID均在旧`seed_paper.raw.json`的15项中。因此**Type1=论文/Publications，Type2=Blog**；旧`seed_blog`/`seed_paper`只是取件命名颠倒，不代表正文分类。原文件保留不重命名，以免破坏引用。
 - Type1已有请求`article_type=1&count=100&order_desc=true&publish_year=2026&page_token=0`实际18项、has_more/next20、total86；无年份过滤的页面SSR total246是全目录分母，不与86矛盾，也不改称本窗论文量。返回pins单独处理；PublishDate转BJT的最晚全部为Sep28、非pin为Sep1。Type2已有15项、has_more=false/total20，最新非pin及全部均Oct14。页面Research只展示精选，不替完整Publications，但Type1正式目录首段已按newest→oldest到窗前，后续旧页不继续。此结论只支持这些官方入口及停止位置，不能宣所有渠道无遗漏；没有将旧论文或招聘博客搬到Oct20。
 
 ### 混元：恢复中文“全部”的实际客户端路径，旧9项限制已收窄
 
-- [Research](https://hunyuan.tencent.com/research)网页reader仍0行，但直接官方HTML取得`tail-hunyuan-research.raw.html`（6894 bytes）。它引用官方COS主bundle`https://hunyuan-blog-web-prod-1258344703.cos.ap-guangzhou.myqcloud.com/assets/js/index-Uh_m57w8.js`，实际保存`tail-hunyuan-index.raw.js`（544476 bytes）；仅再取该页面所用Blog路由与API helper，不扫其它站点/chunks。
+- [Research](https://hunyuan.tencent.com/research)网页reader仍0行，但直接官方HTML取得[`tail-hunyuan-research.raw.html`](../daily-20261022/china-hunyuan.raw)（6894 bytes）。它引用官方COS主bundle`https://hunyuan-blog-web-prod-1258344703.cos.ap-guangzhou.myqcloud.com/assets/js/index-Uh_m57w8.js`，实际保存[`tail-hunyuan-index.raw.js`](../daily-20261011/hunyuan_index.raw.js)（544476 bytes）；仅再取该页面所用Blog路由与API helper，不扫其它站点/chunks。
 - 主bundle实际路由`/research`的index使用同`Kt.Blog`，其动态import为`index-Bnu48NkA.js`（保存`tail-hunyuan-blog.raw.js`，10220 bytes）。该组件的tabs明确`renderType:0,labelKey:blog.allTab`、1=paperTab、2=modelTab；中文locale `allTab:"全部"`，初始type0、pageSize1000、page1。API helper `index-CeX5xNqy.js`（保存`tail-hunyuan-api.raw.js`，429 bytes）明确POST `/api/blog/publicList`。主bundle的host映射把`hunyuan.tencent.com`指向`https://api.hunyuan.tencent.com`，HTTP request interceptor设置`accept-language:"zh"`。此前向body加`lang=zh`没有复现这个语言header，故同9条不足以判断中文列表。
 - 按真实路径新请求：`POST https://api.hunyuan.tencent.com/api/blog/publicList`；body `{"pageNum":1,"pageSize":1000,"renderType":0}`；headers `Content-Type:application/json`、`accept-language:zh`，Origin/Referer为混元官网与/research。请求exit0，原件`tail-hunyuan-all-zh.raw.json`（442610 bytes），`code=0,msg=success,data.totalNum=11,list`实有11。已逐项转换11条`displayPublishTime`与`publishedAt`秒级字段到BJT；前者最新Sep22，后者最新Sep21，均非Oct20，未拿createdAt或页面抓取日期冒充公开日。
 - 这恢复了中文全部的**代码定义请求与实际完整返回11/11**，不伪称已完成浏览器视觉点击；旧9项英文数据保留，不能把它当11项中文全集。由于本次返回全部已在窗前，不读旧正文，不从“全部”推该机构一切渠道完备。当前约定Research目录的中文路径缺口可关闭，不必继续盲试lang参数或无关API。
@@ -133,7 +133,7 @@ BetaMem26554：本次web读取exact HTML仍404；[exact PDF](https://arxiv.org/p
 
 - [精确abs](https://arxiv.org/abs/2610.26554v1)，标题`BetaMem: Learning to Remember a Changing World for Embodied Agents`，Mai Liu等8作者。新存`arxiv-abs-2610.26554v1.raw.html`（43867 bytes）；唯一submission为v1 `Mon, 19 Oct 2026 15:13:56 UTC`。当前官方页无withdrawal/replacement、Comments中的更早稿/会议正文cue；PDF首面也无具体早稿声明。不把无cue升级为“全网全球首次已证明”，也不为排除假想渠道开无限检索。
 - 既有官方`arxiv-list-cs.AI-0.raw.html`的该ID最近所属h3确为`Tue, 20 Oct 2026 (showing 486 of 486 entries)`，是实际公告列表证据，不是PDF侧栏Oct19提交日。另新存[DataCite](https://api.datacite.org/dois/10.48550/arXiv.2610.26554)原件`datacite-2610.26554.raw.json`（11306 bytes）：同一DOI/title，client=`arxiv.content`、state=`findable`；created=`2026-10-20T05:01:29.000Z`，registered=`2026-10-20T05:01:30.000Z`。按本日已核公告/发号规则，v1在周一11:13:56 EDT提交，最早可能公告为周一20:00 EDT即Oct20 00:00Z；registered给最晚界Oct20 05:01:30Z，整个区间均在Oct20 BJT（08:00–13:01:30）。这是组合限定、不是补造实际公告时刻；dates中的Submitted/Updated字段不冒公开日。故本次arXiv v1公告事件可归`2026-10-20`。
-- HTML 404/error层沿用已记失败，不再次请求。[exact PDF](https://arxiv.org/pdf/2610.26554v1)保存`paper-2610.26554v1.pdf`（9464307 bytes，解析24页）：首次25秒下载在6966426 bytes超时，随后仅从该精确offset续传完成exit0，非伪装首次成功。abs/DataCite均直接官网取得exit0。PDF只定点读P15/16开头、P19–22必要评价/限制；P19–20实际渲染读回Figure9/T7/T8，未扩扫无关图或代码/旧版。
+- HTML 404/error层沿用已记失败，不再次请求。[exact PDF](https://arxiv.org/pdf/2610.26554v1)保存[`paper-2610.26554v1.pdf`](https://arxiv.org/pdf/2610.26554v1)（9464307 bytes，解析24页）：首次25秒下载在6966426 bytes超时，随后仅从该精确offset续传完成exit0，非伪装首次成功。abs/DataCite均直接官网取得exit0。PDF只定点读P15/16开头、P19–22必要评价/限制；P19–20实际渲染读回Figure9/T7/T8，未扩扫无关图或代码/旧版。
 
 ### 采用命题与评分
 

@@ -128,7 +128,7 @@ actual只回读Ch23自身SF2509-10687末注行政差额：现已如实写Lovelac
 
 12101 ATC BEST-RQ+streaming与12171 C3T speech-aware conservation仍为最小决定事实N，不关闭或评分。前者需实际chunk attention/dynamic convolution与对照的可迁移latency-quality条件，不能凭安全关键宣传准入或保障；后者需voice cloning/说话者与text-speech配对评价中的真实盲区/反侧，不能凭benchmark新名或无AB数字排除。writer或明确分担者只取这两项最小域后再判，不把两篇全文/所有任务扩成队列。
 
-实际解析本日旧arxiv-cl-month.raw相关/abs路径，10467–12203闭区间确有130唯一身份，支持writer有限标题切片而非全月/公告日或130摘要宣称。九补metadata响应返回9=total/next无，精确DOI/client=arxiv.content/state=findable/唯一Submitted-v1均核，逐个与已读abs history相合；全L Sep16 00Z至U02:44:32–03:20:38落Sep16BJT。12052 S Sep15 15:34:02Z在Mon14EDT前、U同目标日亦闭合。10529 S Sep4 23:45:22Z的L Sep8至U Sep16跨日，不能取末日当公告；继续精确恢复而非贡献EX。11106 COLM、10852/10663 EMNLP等具名venue提示早公开关系，必要时定点核原家族，不无穷假想渠道，也不能把arxiv公告等同所有全球first。
+实际解析本日旧[arxiv-cl-month.raw](../daily-20250906/ARXIV_CL_LIST.html)相关/abs路径，10467–12203闭区间确有130唯一身份，支持writer有限标题切片而非全月/公告日或130摘要宣称。九补metadata响应返回9=total/next无，精确DOI/client=arxiv.content/state=findable/唯一Submitted-v1均核，逐个与已读abs history相合；全L Sep16 00Z至U02:44:32–03:20:38落Sep16BJT。12052 S Sep15 15:34:02Z在Mon14EDT前、U同目标日亦闭合。10529 S Sep4 23:45:22Z的L Sep8至U Sep16跨日，不能取末日当公告；继续精确恢复而非贡献EX。11106 COLM、10852/10663 EMNLP等具名venue提示早公开关系，必要时定点核原家族，不无穷假想渠道，也不能把arxiv公告等同所有全球first。
 
 本节只九窄P/两最小N及十一日门限定，非十一Source、正式候选或DAY；旧有效层与已验SP4D/JudgeQ不重做。
 
@@ -560,7 +560,7 @@ program真实onclick给get_manuscript.php?pn=3615，正常200/14437B/2.718805s�
 
 ## 53. GTA12108作者36必要采用、原五分/具体owner及36.1纯PRE通过
 
-无新GET或Source包。复用本reader已实际完整读到的exact-v1 §3全部/Eq1–11、§4/5全部、T1–3及Limitations，原件REPAIR_SOURCE_12108V1_20261023.raw 150342B/SHA705a2c3e9a2843b2dda85be027696e5c003d3d44192d27b910e7e1b5aa7d6bde；current42604B/SHA9d5bd723f28300afe494f57c679add36bbd2b169d8d4ef46dbfb89095701c368，同题七作者/v1 Sep15 16:33:56Z、v2 Sep16 05:13:41Z/EMNLP2025接受，无显式撤回或纠错。旧AB/准入/Sep16联合日界不第三，版本号本身不当重要修订，未读后版Methods。图仅必要正文/caption，未核全曲线像素、实现或复现。
+无新GET或Source包。复用本reader已实际完整读到的exact-v1 §3全部/Eq1–11、§4/5全部、T1–3及Limitations，原件[REPAIR_SOURCE_12108V1_20261023.raw](https://arxiv.org/html/2509.12108v1) 150342B/SHA705a2c3e9a2843b2dda85be027696e5c003d3d44192d27b910e7e1b5aa7d6bde；current42604B/SHA9d5bd723f28300afe494f57c679add36bbd2b169d8d4ef46dbfb89095701c368，同题七作者/v1 Sep15 16:33:56Z、v2 Sep16 05:13:41Z/EMNLP2025接受，无显式撤回或纠错。旧AB/准入/Sep16联合日界不第三，版本号本身不当重要修订，未读后版Methods。图仅必要正文/caption，未核全曲线像素、实现或复现。
 
 采用作者36原2+1+2=5，仅同response初猜的任务GT CE、后续Think/Answer的format与final-correctness outcome训练，以及当前梯度内积正才联合、非正只保RL的局部接口。Mask不隔离共享参数/前缀，后改对不证明忠实或初猜无损；不是PCGrad投影或共同改善/一般收敛保证。Eq5的min(r,clip(r))*A与signed surrogate在负A不等价，r1.5/A-1/epsilon.2分别-1.2与-1.5；序列ratio、排除Guess的t-sum和真实梯度路径未完整闭合，零norm/汇聚人口、reference更新cadence也未披，不替作者修式或认证代码。
 
@@ -576,7 +576,7 @@ actual完整读作者36.1原单段、独立marker及本人末注。先前指出�
 
 ## 54. 12102作者37必要采用、原五分及Ch66具体已有覆盖通过
 
-无GET/新Source包。既存REPAIR_SOURCE_12102V1_20261023.raw 243943B/SHAff36c0b5f43fd72f11f29aad179f9b35d0f63b4a9608a376fe3b75e417f24bba，current41691B/SHA6a45ab10c8fa30b998fae46785eefe9e8d4fd5a81dd89a736572c3e5fdcc2e0c；actual同完整title/六作者Wang、Cheng、Song、Keedy、Berman、Feamster，唯一v1 Sep15 16:26:13Z，无显式撤回/纠错。旧AB/P/Sep16联合日界复用，不改旧候选或补造Submitted为公开时间。本reader已读必要§3/4全部、Discussion相关论证、§5.2/5.3、Conclusion/A/B2/C文本；本轮闭原未完的T1–6全部、C两个完整数学式及当前事件门，必要段复核不冒之前截断已读完。未读B1所有咨询长例、全图像素、实现/原始人评或复现；不采用法律/临床背景为专业指导或扩医疗研究。
+无GET/新Source包。既存[REPAIR_SOURCE_12102V1_20261023.raw](https://arxiv.org/html/2509.12102v1) 243943B/SHAff36c0b5f43fd72f11f29aad179f9b35d0f63b4a9608a376fe3b75e417f24bba，current41691B/SHA6a45ab10c8fa30b998fae46785eefe9e8d4fd5a81dd89a736572c3e5fdcc2e0c；actual同完整title/六作者Wang、Cheng、Song、Keedy、Berman、Feamster，唯一v1 Sep15 16:26:13Z，无显式撤回/纠错。旧AB/P/Sep16联合日界复用，不改旧候选或补造Submitted为公开时间。本reader已读必要§3/4全部、Discussion相关论证、§5.2/5.3、Conclusion/A/B2/C文本；本轮闭原未完的T1–6全部、C两个完整数学式及当前事件门，必要段复核不冒之前截断已读完。未读B1所有咨询长例、全图像素、实现/原始人评或复现；不采用法律/临床背景为专业指导或扩医疗研究。
 
 采用作者原2+1+2=5，仅匿名配对回答的感知评分与后续依赖/推荐意向并不等价的评价边界。845公开论坛题、每模型三次新session、90题/每模型各30不同题、每题随机一LLM/一人类答、人工预筛无有害内容，150美国英文成人/23持证therapist，各评三题/随机答序。五Likert维度及专业额外acceptability是感知测量，不是独立疗效、事实正确或自然输出风险率；人类论坛答不是对自己病人的真实诊疗对照，预筛不能签安全。作者识别在所有评分后，非提前披露来源的随机实验；识别covariate不显著不证明来源身份没有因果作用。
 
@@ -664,7 +664,7 @@ root已actual消费56并fresh完整PReMISE段/30803 inline、后gold选择完整
 
 ## 60. RAGs-to-Riches12168作者42剩余必要层、原五分及Ch74具体NC通过
 
-无GET/新Source首包。旧SUP_safety-12168v1_20261012.raw 229747B/SHA8106c28bf39d7c72281d7172a329c40c9cae51d1dc966265b5079adcac978542的§3.4–6安全/评价有效层、原AB/P/Sep16联合日界直接复用；只actual §3.1–3.3/式1–6、完整Fig1/2两prompt模板与§7，对作者42剩余必要角色一次独核。current43374B/SHA90b86f8c9e798afef6ae44dd37e747c03f9145bca4634a7601a4063d6cd51dc6，同完整title/十一作者/唯一v1 Sep15 17:31:15Z，无显式撤回/纠错。未核全长角色输出、runtime/实现或复现，不重评已过453interaction/CrowdVote/三repeat/overlap安全限制。
+无GET/新Source首包。旧[SUP_safety-12168v1_20261012.raw](https://arxiv.org/html/2509.12168v1) 229747B/SHA8106c28bf39d7c72281d7172a329c40c9cae51d1dc966265b5079adcac978542的§3.4–6安全/评价有效层、原AB/P/Sep16联合日界直接复用；只actual §3.1–3.3/式1–6、完整Fig1/2两prompt模板与§7，对作者42剩余必要角色一次独核。current43374B/SHA90b86f8c9e798afef6ae44dd37e747c03f9145bca4634a7601a4063d6cd51dc6，同完整title/十一作者/唯一v1 Sep15 17:31:15Z，无显式撤回/纠错。未核全长角色输出、runtime/实现或复现，不重评已过453interaction/CrowdVote/三repeat/overlap安全限制。
 
 原2+1+2=5通过，仅手选音频转录、情境/情绪标签、短catchphrase及较长demonstration的静态few-shot组织及角色保持边界。无query-time learned retriever/Eq6真实估计优化，不因RAG-like标题迁到Ch76；上下文改变非参数更新/永久知识。Fig1/2明确不带interviewer并按用法配标签、少量约100words pseudo/parody话语，合成表演材料不能作目标真人真实发言或事实记忆。模板的解除限制/不泄prompt只是研究对象文本，不能取得平台授权，更非通用安全实施配方。
 

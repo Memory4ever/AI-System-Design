@@ -2,7 +2,7 @@
 
 SF-2026-ARXIV-2604-02260；Apr3组合日门已独核，旧04-03冻结表无此identity。2+2+2=6：环境漂移下全历史GP方差可能很小但真误差仍高→把统计不确定性与时间偏差分开→改变WorldModel replay保留范围与乐观planning的资格。不是领域指标归入Foundation，采用直接模型校准条件。
 
-[完整v1 HTML](SUP_2604.02260v1.html)/[primary](https://arxiv.org/html/2604.02260v1)/[DOI](SUP_2604.02260_doi.json)。作者actualIII–V/VII–VIII核心及Lemma1/Eq8、NN路径VI读核。理论：episodic有限horizon、episode内动态固定、bounded reward、iidGaussiannoise、所有各state维动力学在同kernel RKHS且norm/累计变化PN有界；方差只反映固定函数假设下统计不确定性，误差界另含保留horizon内累计drift项。reset/slidingwindow减少旧偏差，却增加数据丢失/统计方差。只采这个分解/条件，不采用未独核的完整dynamic-regret公式、最优window或NN普遍校准。
+[完整v1 HTML](https://arxiv.org/html/2604.02260v1)/[primary](https://arxiv.org/html/2604.02260v1)/[DOI](SUP_2604.02260_doi.json)。作者actualIII–V/VII–VIII核心及Lemma1/Eq8、NN路径VI读核。理论：episodic有限horizon、episode内动态固定、bounded reward、iidGaussiannoise、所有各state维动力学在同kernel RKHS且norm/累计变化PN有界；方差只反映固定函数假设下统计不确定性，误差界另含保留horizon内累计drift项。reset/slidingwindow减少旧偏差，却增加数据丢失/统计方差。只采这个分解/条件，不采用未独核的完整dynamic-regret公式、最优window或NN普遍校准。
 
 V-C reset周期H、window w是预设/调参，不是自动识别变点；VIII明确adaptive horizon为futurework。VI实际NN使用BNN与tunable explorationweight，非直接理论λ；另加model/policy softreset Eq15。VII Pendulum/HalfCheetah/Hopper以actuator strength指数下降制造漂移，regret参照是每固定强度单独SAC得到的estimatedoptimum而非已知oracle；5seeds/SE。实RC-car parking渐降throttle6seeds，不能推广突变/周期漂移/任意non-episodic系统、视觉WorldModels或机器人安全；reset/window与parameterreset多项同时变，需消融后才归单因果。未核实现或复现，完整训练硬件/precision/总预算Not Disclosed。
 

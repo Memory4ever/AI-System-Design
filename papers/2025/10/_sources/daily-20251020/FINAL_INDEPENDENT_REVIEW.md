@@ -15,16 +15,16 @@
 
 | 原件 | 实际必要位置与收窄判断 |
 | --- | --- |
-| [ATA](2510.16381v1.html) | §4.5、4.7：规则/证明器隔离不保护输入事实真实，NER/RE 偏差仍在；云端轻量 Gemini 比较不能证明端侧隐私。 |
-| [DistilLock](2510.16716v1.html) | §2、Appendix A/C：TEE 不可攻破是前提；SGX/A100、两组小模型蒸馏与三 seed，侧信道和更强蒸馏仍开放；不授所有白盒攻击防御。 |
-| [Auditing](2510.16255v1.html) | §5.2、5.3：低 FPR 阈值下非零检测不等完备检测；良性微调退化与审计者能诱出有害输出会混淆攻击判断。 |
-| [Unlearning backdoor](2510.17021v1.html) | §3、8：white-box 训练/数据/目标访问，把触发样本放入 retain 目标；固定位置文本、小规模开放权重与 MUSE/WMDP，非所有正常遗忘可被同样绕过。 |
-| [SentinelNet](2510.16219v1.html) | §3.2、6：通信可见但内部不可改；模拟攻击、监督标签和平方开销；恶意多数超出假设，自适应攻击讨论不等实证保证。 |
-| [MCP security](2510.16558v1.html) | §3.1、3.2、6.2：安全连接前提下 registry 与集成后元数据分别威胁；四 host/三模型且 Claude Desktop 例外、五次运行；GitHub API 404 不证明名字可注册，212 不作真实劫持成功数。 |
-| [Toxicity](2510.15007v1.html) | §2、3：单标签会漏监督/误罚多标签；训练部分标签与验证测试十人多数标注分开，PCA 重叠不证明完整语义。 |
-| [DeceptionBench](2510.15501v1.html) | §2.3、2.4、4：L3 是诱导多轮输入，不是 RL 更新；GPT-4o 给显式 thought/response 打标签，文字 thought 不揭示真实内部心理或部署欺骗率。 |
-| [CORE](2510.15455v1.html) | §2、3.2、4.1：以任务质量约束 UI 元素上传，摘要/历史仍传云；暴露度是元素计数且敏感度由模型标注，同屏同决策才比较，不是 DP 或不泄露证明。 |
-| [GuessBench](2510.15421v1.html) | §5.1、5.3、Limitations：passive 对照有完整目标信息；QA 过滤器使候选池剩一项后离线重算停止，不能推广为任意推理预算缩减；提示迁移和 guess agent 仍可出错。 |
+| [ATA](https://arxiv.org/html/2510.16381v1) | §4.5、4.7：规则/证明器隔离不保护输入事实真实，NER/RE 偏差仍在；云端轻量 Gemini 比较不能证明端侧隐私。 |
+| [DistilLock](https://arxiv.org/html/2510.16716v1) | §2、Appendix A/C：TEE 不可攻破是前提；SGX/A100、两组小模型蒸馏与三 seed，侧信道和更强蒸馏仍开放；不授所有白盒攻击防御。 |
+| [Auditing](https://arxiv.org/html/2510.16255v1) | §5.2、5.3：低 FPR 阈值下非零检测不等完备检测；良性微调退化与审计者能诱出有害输出会混淆攻击判断。 |
+| [Unlearning backdoor](https://arxiv.org/html/2510.17021v1) | §3、8：white-box 训练/数据/目标访问，把触发样本放入 retain 目标；固定位置文本、小规模开放权重与 MUSE/WMDP，非所有正常遗忘可被同样绕过。 |
+| [SentinelNet](https://arxiv.org/html/2510.16219v1) | §3.2、6：通信可见但内部不可改；模拟攻击、监督标签和平方开销；恶意多数超出假设，自适应攻击讨论不等实证保证。 |
+| [MCP security](https://arxiv.org/html/2510.16558v1) | §3.1、3.2、6.2：安全连接前提下 registry 与集成后元数据分别威胁；四 host/三模型且 Claude Desktop 例外、五次运行；GitHub API 404 不证明名字可注册，212 不作真实劫持成功数。 |
+| [Toxicity](https://arxiv.org/html/2510.15007v1) | §2、3：单标签会漏监督/误罚多标签；训练部分标签与验证测试十人多数标注分开，PCA 重叠不证明完整语义。 |
+| [DeceptionBench](https://arxiv.org/html/2510.15501v1) | §2.3、2.4、4：L3 是诱导多轮输入，不是 RL 更新；GPT-4o 给显式 thought/response 打标签，文字 thought 不揭示真实内部心理或部署欺骗率。 |
+| [CORE](https://arxiv.org/html/2510.15455v1) | §2、3.2、4.1：以任务质量约束 UI 元素上传，摘要/历史仍传云；暴露度是元素计数且敏感度由模型标注，同屏同决策才比较，不是 DP 或不泄露证明。 |
+| [GuessBench](https://arxiv.org/html/2510.15421v1) | §5.1、5.3、Limitations：passive 对照有完整目标信息；QA 过滤器使候选池剩一项后离线重算停止，不能推广为任意推理预算缩减；提示迁移和 guess agent 仍可出错。 |
 
 另实际打开 [CodeCRDT v1](https://arxiv.org/html/2510.18893v1) §4.3、5.2–5.4、6 与 Appendix A.5。实验只有六个 UI 任务、最多五 Agent；语义冲突是 60/600 人工抽样初步观察，评分没有人类 baseline，端到端延迟混合代码长度、网络与协调成本。没有证明 CRDT 比其他 substrate 更优。其单 winner 论证依赖验证时已经收敛；固定 50ms 等待本身不能保证任意网络已收敛或全程只有一人执行。文本最终一致性不能替代执行互斥、语义正确性或任务完成。以上是必要反侧，不作本窗正面 Evidence。
 
@@ -44,7 +44,7 @@
 - DeepSeek /news 本日原件确有十研究项，10/21 与 05/14 邻接，动态是另一列表；Z.ai 自身 LoadMore/page2 累计18条至12/07，hasMore=false，但 10 月历史段仍缺。
 - Hunyuan 原动态壳及真实 publicList 页1共9条最早2026段，保持历史缺口，不伪称浏览器完整列表已读。Seed 正确 article_type/US 头论文与 Blog 各18条，置顶识别、相邻论文10/22、10/21至10/09与 Blog10/23至09/09；total94/45非本窗数量，跨目标带即停止，不遍历全年。
 - ERNIE 两页末页与10/16、09/12邻接；MiniMax 中文单页10/27与01/15、独立 Agent 入口2026段及英文超时各保留有限权限。
-- MiMo 原首页不能单独证明 Paper 八项。本复核者实际请求并读 [ROOT-mimo-paper-data.js](ROOT-mimo-paper-data.js) 原官方6159 bundle，八 Paper 日期09/19至10/21邻接；Blog More 不当历史分页，历史缺口不变。
+- MiMo 原首页不能单独证明 Paper 八项。本复核者实际请求并读 [ROOT-mimo-paper-data.js](../daily-20251015/SUP_MIMO_BLOG.raw) 原官方6159 bundle，八 Paper 日期09/19至10/21邻接；Blog More 不当历史分页，历史缺口不变。
 
 原始来源访问与有界恢复已经实际处理；不授十四来源完整历史 Coverage。日期、访问失败和具体正文未取得部分可以按合同隔离，不继续所有归档。源码/目录日期用于导航，不自动成为首公开时刻。
 

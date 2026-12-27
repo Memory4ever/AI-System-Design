@@ -176,7 +176,11 @@ communication           = 3 GiB
 reserve                 = 4 GiB
 ```
 
-则可规划给 resident KV 与其 fragmentation 的上限约为 20 GiB，而不是 35 GiB。若第45章的示例请求每个占 1 GiB logical KV，也不能直接 admission 20 个：block waste、长度增长和峰值并发仍需 margin。
+则可规划给 resident KV 与其 fragmentation 的上限约为 20 GiB，而不是 35 GiB。若沿用第 45 章每位置 128 KiB 的配置，每条请求保留 8192 个位置，恰占 1 GiB logical KV，也不能直接 admission 20 个：block waste、长度增长和峰值并发仍需 margin。
+
+这笔预算假设工作区和通信缓冲可能同时活跃、各有独立存储，4 GiB 是不派给正常工作的安全余量。用同一批占 20 GiB 的 KV 做对照。旧路径的实际活跃峰值为 `45+20+8+3=76 GiB`。新格式省了 6 GiB 权重，却要额外展开一块 9 GiB 的临时视图。若它和原工作区、通信缓冲同时存在，峰值反而升到 `39+20+8+3+9=79 GiB`，吃掉了 3 GiB 安全余量。若这块视图用完释放后才同时申请原来的 8 和 3 GiB，峰值就只有 `39+20+max(9,11)=70 GiB`，但要查错峰是否增加等待。
+
+这时再看分配器。若临时视图从已有保留池中取得，不能把它的 9 GiB 再加到整个池的驻留量上。若分配失败，先在同一时间点查仍被使用的对象、异步工作何时放手，再看池内可用块能否拼出所需形状。只有总空闲足够而可用布局不满足时，才有理由把矛头指向碎片。
 
 这个数字只是算术示例，不对应特定 GPU、模型或 runtime。
 
@@ -260,6 +264,15 @@ Reserve 不是“浪费掉的显存”，而是为 shape variation、collective�
 
 容量约束回答同时存什么，带宽约束回答一次执行必须读写什么，两者不能相互替代。若一个 step 做 `F` 次算术操作，产生 `D` bytes 的目标层级流量，其时间至少受到 `F/P` 与 `D/B` 的约束，其中 `P`、`B` 是相同设备和执行条件下可用的计算速率与传输速率；即使允许理想重叠，也只能取两者较大值作为下界，真实依赖、启动和争用还会增加时间。驻留 bytes 不是这里的 `D`：权重可一直占 HBM 却每步重读，KV 压缩也可能在读取后产生额外解包流量。
 
+把问题倒过来：一秒至多能完成多少计算？用同一段工作量 `F` 除以时间下界，就得到 [Roofline 的两条上界](https://escholarship.org/content/qt78h8v7mr/qt78h8v7mr.pdf#page=3)。设耗时为 `t`，目标层级每搬一个字节能做的计算是 `I = F/D`：
+
+```text
+t ≥ max(F/P, D/B)    ⇒    F/t ≤ min(P, B·I)
+两条上界相交时，I = r = P/B  （FLOP/byte）
+```
+
+在交点左侧，减少这一层的流量能抬高较低的那条上界；到了右侧，再省字节也不会抬高计算上界。以 HBM 为界，若一块权重第二次读取命中 L2，这次读取就不再计入 HBM 流量，但 L2 仍要交付这些字节。换层级要同时换 `D` 和 `B`。给 `P`、`B` 标清精度、峰值或持续测量条件，算出的交点是模型的分界，不是实测速度的拐点。比如[第44章的窄投影](44-decode.md#为什么单请求难以喂满-gpu)若连足够多的并行块都排不出来，算力与带宽可能同时闲着。
+
 回到 `20 GiB` 的算例：如果新增运行形状让 workspace 峰值多占 `4 GiB`，且这个峰值会与 KV 同时驻留，那么 KV 连同其碎片的预算降到 `16 GiB`；如果峰值不共时，则应按执行时间线核算，而不是机械减两笔最高值。即使驻留预算只有 `16 GiB`，一次 Decode 在关键路径读多少仍由访问集合、复用层次和 kernel 决定，不能把 `16 GiB` 直接除以带宽当作每步时间。主线可转到[取舍](#trade-off)和[小结](#小结)，具体问题再分头查表示、分配或层级。
 
 同一次 attention 扫描内，当前的 K 块已进寄存器时，可以用计算与访存的重叠窗口，把下一 K 块从 HBM 预取到共享 L2；判据不是预取是否发出，而是实际加载下一块时它是否仍在 L2。它可能先逐出别的有效块，也可能被同批其他块在消费前逐出，导致按需加载仍得读 HBM；若带宽已饱和，提前读还会争用当前流量。[受限内核对照](https://arxiv.org/html/2504.06319v1#Sx3)支持按工作点验这条路径，不意味着减少驻留 KV 或保证请求提速。计入预取指令、共享 L2 占位与逐出造成的重复读；没有可用重叠或留存窗口时，保留按需加载的原内核。<!-- source-family:SF-2025-ARXIV-2504-06319 -->
@@ -299,8 +312,7 @@ full KV
 第二层选择与第一层不是免费相乘。它需要保存两级 importance state、校准允许的 accuracy loss，并把非连续访问、
 metadata、sorting 和 kernel/accelerator 支持纳入成本；否则省下的 bytes 会被 fragmented access 与 ranking overhead
 吃掉。可重配置 sorter 能复用两级排序 datapath，但会引入 silicon specialization，离线 per-task calibration 也不能
-自动转移到 production workload。Full KV 仍是 correctness baseline；没有专用 kernel、向量访问尚未主导或严格
-exactness 优先时，token-only retention 仍更合理。
+自动转移到 production workload。把 Full KV 作为正确性基线：若两个可见位置得分相同，值为 0 和 2，完整输出是 1；按重要性仅留一个，重新归一化后只能得到 0 或 2。要求保持原注意力结果，就要保留完整可见信息或等价重算。允许近似且已验证误差时，如果缺少专用 kernel，或向量访问尚未主导，才有理由停在较简单的 token-only retention。
 
 #### 少读 Weight 与少读 KV 的交点
 
@@ -366,7 +378,9 @@ Paging、prefix sharing 和更精确 admission 减少预留与碎片，却不改
 
 <!-- source-family:SF-2026-ARXIV-2605-28095 -->
 
-提交顺序正确，仍不保证不同精度共享同一份数据：若每个 bit-width 都独立量化并作为 cache object，低精度命中不能直接扩展成高精度，邻近 token 会重复读取同一 expert。一个受限替代把单份最大深度索引组织为 prefix-compatible tree codebook，再将各索引位存成可独立读取的 bitplanes；先由 routing 与离线误差代理选深度，再只从 SSD 补齐缺失 suffix，所有所需 plane 就绪才可执行，CPU 在寄存器重建并立即消费，不另物化整份 BF16 expert。[这条跨精度状态链](https://arxiv.org/html/2611.03173v1#S5)把 SSD、DRAM 与 compute 的身份连在一起，却不让平均 bit budget 等于实际 miss bytes；省略跨 expert 误差项、经 PAVA 修正后的 greedy 最优也只针对修正 surrogate，不是当前 token 质量或缓存最优。单份 8-bit 索引仍是 fixed-4 payload 的两倍，codebook 的小比例又以 8-bit payload 为分母，所有离线构造、校准与 host/GPU 状态都须计费。mmap 同样可以保 prefix 共享，显式管理相对它的差额同时含 residency、replacement、I/O 与 scheduling，不能归于物理不连续或一个开关；同请求/精度的隔离对照与整 runtime 对照也须分开。证据限本地 batch-one、prefill 可预热后的有限 decode，GLM 数学与 Qwen 部分质量有退，不授所有任务无损、冷启动或尾延迟 SLO。Prefix 资格、质量或净搬运不合时，保静态精度、独立已验格式与原 offload 路径，不把 bitplane 命中率自行升级为可服务能力。<!-- source-family:SF-2026-ARXIV-2611-03173 -->
+提交顺序正确，仍不保证不同精度共享同一份数据：若每个 bit-width 都独立量化并作为 cache object，低精度命中不能直接扩展成高精度，邻近 token 会重复读取同一 expert。比如 1,024 个权重，每一位平面有 128 字节。若三位索引恰好是五位索引的前三位，而且这三个位平面仍驻留，升到五位只需再取 256 字节的索引；若两种索引单独训练、编号不相容，就要另取完整的 640 字节。这里没算码本、对齐和设备最小读块，真正的 I/O 差额还得实测。
+
+一个受限替代把单份最大深度索引组织为 prefix-compatible tree codebook，再将各索引位存成可独立读取的 bitplanes；先由 routing 与离线误差代理选深度，再只从 SSD 补齐缺失 suffix，所有所需 plane 就绪才可执行，CPU 在寄存器重建并立即消费，不另物化整份 BF16 expert。[这条跨精度状态链](https://arxiv.org/html/2611.03173v1#S5)把 SSD、DRAM 与 compute 的身份连在一起，却不让平均 bit budget 等于实际 miss bytes；省略跨 expert 误差项、经 PAVA 修正后的 greedy 最优也只针对修正 surrogate，不是当前 token 质量或缓存最优。单份 8-bit 索引仍是 fixed-4 payload 的两倍，codebook 的小比例又以 8-bit payload 为分母，所有离线构造、校准与 host/GPU 状态都须计费。mmap 同样可以保 prefix 共享，显式管理相对它的差额同时含 residency、replacement、I/O 与 scheduling，不能归于物理不连续或一个开关；同请求/精度的隔离对照与整 runtime 对照也须分开。证据限本地 batch-one、prefill 可预热后的有限 decode，GLM 数学与 Qwen 部分质量有退，不授所有任务无损、冷启动或尾延迟 SLO。Prefix 资格、质量或净搬运不合时，保静态精度、独立已验格式与原 offload 路径，不把 bitplane 命中率自行升级为可服务能力。<!-- source-family:SF-2026-ARXIV-2611-03173 -->
 
 ### 双模式 Weight 与 KV 的非对称共享
 
@@ -545,6 +559,8 @@ Host侧的内存带宽还可能受设计时的引脚分工限制：一部分口�
 <!-- source-family:SF-2026-ARXIV-2607-10183 -->
 
 单次 host–GPU 拷贝也可以借同机其它 GPU 的接口，分块走直接 PCIe 或先通过同机高速互联中转，而不把原调用拆成若干对上游可见的请求。[MMA 的受限实现](https://arxiv.org/html/2512.16056v1#S3)在原执行队列保一个依赖位置，按实际空闲路径推进各块，只有全部相关传输真正完成才释放后继。设备中转需要暂存和传输依赖，优先使用直接路径也不保证任意 NUMA 或训练流量下仍有余量；队列等待和替身回调非免费。记录本地拓扑、源目标和缓冲区生命周期，分别验小拷贝的安排开销、大拷贝吞吐及真实请求的尾部，而不把带宽倍率挪作 TTFT 或模型恢复倍率。路由、缓冲、回调与竞争回归都计费；块太小、路径被占或无法保持真正完成语义时保原单路、已验返回顺序和正常重算，不由少量大块实测批准全负载线性扩展和无争用。<!-- source-family:SF-2025-ARXIV-2512-16056 -->
+
+如果 KV 页全固定在一颗 CPU 的 DRAM，再多可借的 GPU 链路也可能被单 socket DRAM 或跨 socket fabric 卡住。[Sluice](https://arxiv.org/html/2612.36934v1#S4.SS3)在页固定时按各 socket 能服务的本地传输容量拆放字节，让每组先从本地 DRAM 进入就近 GPU，再利用 GPU 间高速互联送到实际消费页。写回和取回同时发生时，后台写回在块边界给前台取回让路，并限制累计等待；直到写回真正完成，源 GPU 页仍不能当可分配空间。由此分别核 DRAM、跨 socket、PCIe 和 GPU 间流量，再在真实请求上看首 token 与 decode 的两份代价；短传输、不可控的 NUMA 放置或被占用的中转路径仍适合直连。论文的单机拓扑与重放没有证明通用公平、生产 SLO 或所有方向都能按链路数扩展。<!-- source-family:SF-2026-ARXIV-2612-36934 -->
 
 当其他应用可以随时要求回收内存，问题也从固定 offload 比例变成“释放任意一部分后，怎样尽早恢复下一次请求”。细粒度 weight/KV buffer 可以独立释放与恢复，保留较早执行的层，并让 CPU 按后续依赖准备数据；GPU 只消费已就绪的共享 buffer，分配、解压和读取才有机会与计算重叠。收益取决于真实恢复关键路径，代价包括同步、压缩质量、带宽竞争和 profile 随温度或负载漂移；共享地址并不保证无需等待，也不能防止极端压力下进程被终止。内存充足、恢复开销很小或隔离要求更强时，常驻或简单串行恢复仍更可靠。<!-- source-family:SF-2026-ARXIV-2609-01338 -->
 

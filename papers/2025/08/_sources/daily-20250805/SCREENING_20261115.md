@@ -7,7 +7,7 @@
 
 已实际读取四主题查询的完整标题与下列相关完整题摘；current DataCite题摘只作发现/初筛，准入命题以保存的精确v1题摘校正。全文仅在准入后用于必要六要素，不把824条导航变Methods队列。
 
-`datacite-language-full.json`重跑完整UTC08-03 16:00～08-04 15:59:59，仍41个，和初查精确DOI集合相同。`datacite-topic-nav.json`为该registered窗口824条的一页原件；只浏览合同十二分类的相关标题，非全824逐项审阅，非arxiv完整公告目录。cs.CL官方月导航现以`?show=2000`恢复，保存`arxiv-cl-aug-nav.html`；实际仅相关早段身份（00079至00823附近）供查漏，后续月内日不扩池，也不把月份充当公开日证。
+`datacite-language-full.json`重跑完整UTC08-03 16:00～08-04 15:59:59，仍41个，和初查精确DOI集合相同。`datacite-topic-nav.json`为该registered窗口824条的一页原件；只浏览合同十二分类的相关标题，非全824逐项审阅，非arxiv完整公告目录。cs.CL官方月导航现以`?show=2000`恢复，保存[`arxiv-cl-aug-nav.html`](../daily-20250803/arxiv-cl-202508.html)；实际仅相关早段身份（00079至00823附近）供查漏，后续月内日不扩池，也不把月份充当公开日证。
 
 已知正控为PilotRL同DOI双主题命中、Qwen当日官方core；标题补检额外发现FACTORY/00360Lucy/00370EdgeInfinite/00390SA-GCS/00489Half-Truth/00408ULT/00591Wukong/00041DevFT，不因方法名没有关键词漏掉。00370当前官方已撤回；00378CoRGI当前官方也已撤回，均排除不评分不进Books，已取v1只保原始发现，不将其旧证据当正面结论。
 

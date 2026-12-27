@@ -66,7 +66,7 @@ Meta Research本次HTTP200仅bootstrap、网页提取0行；当前确有可用IA
 
 ## S1 — 2610.28369：动态expert skipping的静态对照与实际预算
 
-精确[HTML v1](https://arxiv.org/html/2610.28369v1)已取原件`root-2610-28369v1.html`，2026-10-22T09:20:58+08；实际读§3.1–3.3/§4.1–4.3.3/Table1–2/§5–6及直接相关A.3/A.5/A.6/A.7/A.8反侧（未声称全附件已读或代码已运行）。官方cs.AI/cs.LG pastweek列表该身份上方均为Wed21，原件在arxiv-originals，不能以v1 submitted Oct20挪归属；当前页无撤回cue。
+精确[HTML v1](https://arxiv.org/html/2610.28369v1)已取原件[`root-2610-28369v1.html`](https://arxiv.org/html/2610.28369v1)，2026-10-22T09:20:58+08；实际读§3.1–3.3/§4.1–4.3.3/Table1–2/§5–6及直接相关A.3/A.5/A.6/A.7/A.8反侧（未声称全附件已读或代码已运行）。官方cs.AI/cs.LG pastweek列表该身份上方均为Wed21，原件在arxiv-originals，不能以v1 submitted Oct20挪归属；当前页无撤回cue。
 
 2+2+2=6：具体新增是静态top-k与per-modality静态控制在实测Keff匹配后难被四种动态策略稳定超越，以及校准Keff受模态配比/score分布变化而失配。Keff只计expert activation，不含router/负载/通信，也不等真实wall time；公平对照需给静态baseline同样的modality结构信号。文本Qwen3-30B-A3B/Gemma4-26B-A4B、multimodal Qwen3-VL-30B-A3B-Instruct，lm-eval/LMMS-Eval，训练集最佳/混合calibration都未使动态策略普遍胜出；局部NAEE/Allocator、MME-Cognition与sub-one-Keff为真实反例，不能写静态一律最佳。作者部分方法为尽力重实现，Ada-K无公开code/checkpoint；该限制与PPO随机性不支持全方法已被彻底否定。
 
@@ -80,7 +80,7 @@ Meta Research本次HTTP200仅bootstrap、网页提取0行；当前确有可用IA
 
 ## S2 — 2610.27895：DPO选择目标、跨规模迁移与部分训练proxy
 
-[精确v1](https://arxiv.org/html/2610.27895v1)，原件root-2610-27895v1.html已取；实际读§3完整实验合同、§4.1–4.3/Fig2–5/Table1–2及§5–6限制。官方cs.AI/cs.LG Wed21列表直接确认本窗，当前abs无撤回cue。2+2+2=6，采用有限grid中loss/规模/数据迁移不是可靠选择proxy的具体证据，不采用普遍最优超参或HPO加速宣传。
+[精确v1](https://arxiv.org/html/2610.27895v1)，原件[root-2610-27895v1.html](https://arxiv.org/html/2610.27895v1)已取；实际读§3完整实验合同、§4.1–4.3/Fig2–5/Table1–2及§5–6限制。官方cs.AI/cs.LG Wed21列表直接确认本窗，当前abs无撤回cue。2+2+2=6，采用有限grid中loss/规模/数据迁移不是可靠选择proxy的具体证据，不采用普遍最优超参或HPO加速宣传。
 
 Qwen3五规模0.6B至14B，固定Dolci SFT后主DPO数据Dolci、替代UltraFeedback，共享3×3 LR/β core并扩各规模局部grid；静态7任务与chat4任务分别aggregate，后者两judge。DPO loss跨β不可直接等值比较的混杂，作者又在固定β内比较LR，仍出现不稳定相关；chat排名一致不等真实质量，0.6B两judge相反，共享偏好未排。共享grid目标/排名随scale与dataset变化不等全域最优逆转：最优位于边界时只能说tested-grid偏好；各run单训练seed。部分target-model训练能提议排序，不是固定30%早停保证。四拟合surrogate/25搜索seed的HPO试验是离线模拟，不是新训练run或训练seed变异；其预算不含evaluation。没有采用速度/省费数字，不需由未知GPU/长度/SLO推断部署收益，完整train/eval/search成本均保留。未复现。
 
@@ -92,7 +92,7 @@ Qwen3五规模0.6B至14B，固定Dolci SFT后主DPO数据Dolci、替代UltraFeed
 
 ## S3 — 2610.27590：随机输入替换的收益依赖停止点，不等于消除记忆
 
-[精确v1](https://arxiv.org/html/2610.27590v1)，原件root-2610-27590v1.html；实际读§3–8/Table1/5、limitations以及C.4–6直接早停/weight-decay/重复epoch反侧。官方CL/AI Wed21列表直接日期，无当前撤回cue。2+1+2=5，新增同目标、同固定recipe下停止点/噪声bias与后期loss回升分账及记忆反侧，不借通用正则原则加分；具体长期差额深入。
+[精确v1](https://arxiv.org/html/2610.27590v1)，原件[root-2610-27590v1.html](https://arxiv.org/html/2610.27590v1)；实际读§3–8/Table1/5、limitations以及C.4–6直接早停/weight-decay/重复epoch反侧。官方CL/AI Wed21列表直接日期，无当前撤回cue。2+1+2=5，新增同目标、同固定recipe下停止点/噪声bias与后期loss回升分账及记忆反侧，不借通用正则原则加分；具体长期差额深入。
 
 uniform random vocab replacement只改input、target不变，主p=.15；134M/336M从头训、10k steps constant LR，主语料重复到22epochs，真实语料多三seed，loghub/road只有两seed。受控一阶Markov已知entropy，APPROX/EST/MEM是abundant-data/min/final三个参照损失的operational分解，不能冒充任意真实语料的唯一因果分解或经典bias-variance恒等式。替换降低部分后期held-out回升，但训练loss仍低、50token逐字复现比例还上升，所以不能写成不记忆或隐私保证。真实语料minimum收益小/异向，census负、SQL和log等部分统计不显著；known-source预期收缩bias与真实corpus可识别噪声不同。跨corpus有token/重复dose混杂，census唯一伤害不能给gzip通用阈值，英语同recipe control仍缺；高scale不可外推。C4最小loss是事后曲线读数，早停patience1/3常漏最低点，不能自动当实时stop-policy。未采用论文loss百分比/时间收益，不授部署质量或复现。
 
@@ -104,7 +104,7 @@ uniform random vocab replacement只改input、target不变，主p=.15；134M/336
 
 ## S4 — 2610.27889：harness提升的有限尝试覆盖，不等于能力支持扩张
 
-[精确v1](https://arxiv.org/html/2610.27889v1)，root-2610-27889v1.html；实际读§3–6的评价setup、完整trajectory多次尝试、总体/难度/域移结果与显式heuristic反例，不采用疾病/化学应用结论。官方LG Wed21确认日期。2+2+2=6；标准Source备，拟NoChange，不因已有覆盖降分或否定新验证价值。
+[精确v1](https://arxiv.org/html/2610.27889v1)，[root-2610-27889v1.html](https://arxiv.org/html/2610.27889v1)；实际读§3–6的评价setup、完整trajectory多次尝试、总体/难度/域移结果与显式heuristic反例，不采用疾病/化学应用结论。官方LG Wed21确认日期。2+2+2=6；标准Source备，拟NoChange，不因已有覆盖降分或否定新验证价值。
 
 固定solver优化harness，在相同test/task-specific scorer下重复完整执行；HotpotQA300/固定BM25，Qwen3-8B vs32B；AppWorld168，GPT-OSS120B medium vs high effort，对比不是只换harness的同总compute因果实验。pass@1是平均成功率，pass@k是有限尝试至少一次，二者可交叉且受难度切片；有限预算未到达不证明分布不支持。不同优化run与硬任务上有反侧，原文§5.2图号有自指重复，不靠图号错误补造数据。域移代码可暴露多标签输出heuristic与单标签目标冲突，但仅一inspectable例不是所有域移唯一因果。更大attempt budget还增加资源；k相同也不保证token/model/tool总费相同。本次不采用性能数字或harness普遍替代scale结论，未核实现/复现。
 
@@ -114,7 +114,7 @@ S4邻接补核：已从ROADMAP正确定位并实际读Ch65 KAI Scheduler小结�
 
 ## S5 — 2610.27241：relation readout须先排实体与首token捷径
 
-[精确v1](https://arxiv.org/html/2610.27241v1)，root-2610-27241v1.html；实际读§4 Eq5–6/method、§5主模型/关系人口、§6主对照及cardinality/frequency/type控制、§7.3相关干预设计、§8.1–8.3完整reference竞争/弱首token反侧及§9首限制。未读完全部附录或所有跨模型表，不冒称整论文全文审计。官方CL Wed21身份已核；当前v2只metadata correction不重复计重要修订，不假定未说明的任意新版逐字相同。
+[精确v1](https://arxiv.org/html/2610.27241v1)，[root-2610-27241v1.html](https://arxiv.org/html/2610.27241v1)；实际读§4 Eq5–6/method、§5主模型/关系人口、§6主对照及cardinality/frequency/type控制、§7.3相关干预设计、§8.1–8.3完整reference竞争/弱首token反侧及§9首限制。未读完全部附录或所有跨模型表，不冒称整论文全文审计。官方CL Wed21身份已核；当前v2只metadata correction不重复计重要修订，不假定未说明的任意新版逐字相同。
 
 2+1+2=5，具体增加relation-agnostic Jacobian entity readout作为LRE faithfulness负对照，不借一般“probe不是因果”原则加分。CEL用同type reference差分，NEL去参考差分；相同neutral“is known for”prompt不含relation模板或object pair，主OLMo3-7B与预定28 named-entity relations。relation级相关不证明LRE确实消费该读出；fact级弱/反相关、subject同名竞争、University等共享首token及cardinality范围限制均为必要反侧。交换subject/anchor只覆盖特定正确回答两对关系，不代表普遍因果证明。更完整answer/entity评价是建议而非本文已实现解决方案；不采用相关系数/效率或全模型机制结论，未核代码/复现。
 
@@ -176,7 +176,7 @@ root接手[精确v1](https://arxiv.org/html/2610.27954v1)，官方CL Wed21直接
 
 ## S9 — DeclineCraft28340：必要反证Source与Ch76窄PRE prepared
 
-[精确v1](https://arxiv.org/html/2610.28340v1)，原件`root-2610.28340v1.html`；官方CL Wed21，当前只有v1/38p标记无撤回纠错。3+1+2=6，设计反证域深入。实读§3–6、A.2–5拒答/深度反侧与H/I定义/paired检验/分母、G生成与judge边界；未看所有逐model表、原完整prompts/代码。不是将Minecraft应用研究单独纳入，而是RAG知识缺口评价反证。
+[精确v1](https://arxiv.org/html/2610.28340v1)，原件[`root-2610.28340v1.html`](https://arxiv.org/html/2610.28340v1)；官方CL Wed21，当前只有v1/38p标记无撤回纠错。3+1+2=6，设计反证域深入。实读§3–6、A.2–5拒答/深度反侧与H/I定义/paired检验/分母、G生成与judge边界；未看所有逐model表、原完整prompts/代码。不是将Minecraft应用研究单独纳入，而是RAG知识缺口评价反证。
 
 以2025Mar31 wiki截点构造2642pages/11612chunks可检索pre，170新pages/712chunks（抓取Sep8）仅生成不可答问题；旧page后更新不进入post。相同scenario-first generator、verifier+manual排malformed与旧fact、cap每chunk2/page10及去noveltycue得到700answerable/300unanswerable。Knowledgecutoff声明与noRAG泄漏audit只能有限探查parametricexposure，不能证明每model未见；generator选择styleAUC接近chance也不保证绝无风格shortcut。91%answerabletarget@5并非所有回答都已得到支持，postfact真实也不等模型已能证实。
 
@@ -192,7 +192,7 @@ single k5 hybrid优于noRAG的CAR；iterative自判context不足最多2轮/每�
 
 ## S10 — DAY排除抽样：28164决定事实与必要Source/PRE
 
-独立reader发现A5的“模块组合”EX未解释具体接口；root只恢复[exact-v1 method](https://arxiv.org/html/2610.28164v1#S3)，[本次原件](root-2610.28164v1.html)。原完整题摘与Wed21公开列表日期层复用，未以HTML的Oct20提交日移归属；当前原件无所见撤回/纠错标记。方法确认不只是一般未来aux：冻结3D encoder的多view特征经view queries/四帧时间slot压缩和causal mixer得到G，G的相邻差供motor queries读取并受action监督成为Z；冻结teacher后，当前输入的geometry queries拟合G，动作通路的中间表示以cosine拟合Z。未来仅训练privileged target，非推理事实或因果解耦。故原EX理由不成立，提出准入P、2+1+2=5；不是为数量改判。
+独立reader发现A5的“模块组合”EX未解释具体接口；root只恢复[exact-v1 method](https://arxiv.org/html/2610.28164v1#S3)，[本次原件](https://arxiv.org/html/2610.28164v1)。原完整题摘与Wed21公开列表日期层复用，未以HTML的Oct20提交日移归属；当前原件无所见撤回/纠错标记。方法确认不只是一般未来aux：冻结3D encoder的多view特征经view queries/四帧时间slot压缩和causal mixer得到G，G的相邻差供motor queries读取并受action监督成为Z；冻结teacher后，当前输入的geometry queries拟合G，动作通路的中间表示以cosine拟合Z。未来仅训练privileged target，非推理事实或因果解耦。故原EX理由不成立，提出准入P、2+1+2=5；不是为数量改判。
 
 潜力明确后仅补必要评价§4.3/T4–5、A.3直接encoder/weight/同框架guidance控制、B.2训练与D限制。统一表示与分工表示在相同downstream下有局部差额，但容量/预训练预算未完全独立；去分支对照中个别任务反胜，DINO对部分任务更好、更强geometry loss反退。深度probe使用派生标签，不证真实几何；同backbone受限控制不授通用因果。teacher预训练32H200/120K steps与后训练、全部特权视频/前向、评估均计费；下游precision/完整latency/concurrency/SLO未获所读证据，不采无成本或实机安全。未核代码、全部图像或复现；不再扩其他研究。
 

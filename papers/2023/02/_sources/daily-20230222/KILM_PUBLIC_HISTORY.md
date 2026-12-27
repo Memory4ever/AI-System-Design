@@ -1,0 +1,7 @@
+# KILM：代码公开事件与论文公告分开定日
+
+总协调（非 02-22 日报作者）核查。只更正这个家族的公共工件边界，不移动已确立的 arXiv 公告。对应书稿无采用或写入授权。
+
+- [02-17 23 UTC 小时的公共 GitHub 事件原始归档](https://data.gharchive.org/2023-02-17-23.json.gz) 实际解压逐记录按 `repo.name=alexa/kilm` 找到 GitHub Events API 的事件 `27174909257`，`repo.id=603225204`，`type=PublicEvent`，`public=true`，`created_at=2023-02-17T23:51:13Z`，北京时间为 02-18 07:51:13。源 gzip SHA-256 `2e480335fb3701a84176c0079baba8327a371f5b6653394066684c72a2ee348f`。[GitHub 原语义](https://docs.github.com/en/rest/using-the-rest-api/github-event-types#publicevent)明确是 private 仓被设为 public，不是创建时间、Git 提交日期或近邻捕获。相邻 22 UTC、次日 00 UTC 两原件没有匹配，不作为完整性证明。
+- [02-21 17 UTC 的同源事件](https://data.gharchive.org/2023-02-21-17.json.gz)实际找到同仓 `27237137260`，`PushEvent`，`2023-02-21T17:08:24Z`，`refs/heads/main`，`before=0c1f1e170d4a2bc2fe846f47400d073c41b269b1`，`head=606c2e072deecf70ab331b117c95c338d6393aa2`；实物回连 [较早 Git tree](https://github.com/alexa/kilm/tree/0c1f1e170d4a2bc2fe846f47400d073c41b269b1)及[固定源档](https://codeload.github.com/alexa/kilm/tar.gz/0c1f1e170d4a2bc2fe846f47400d073c41b269b1)（SHA-256 `d62077206c460a5986288282f717f4562add98212a2371de5125de8a5f3c1b2d`）。该旧头中 README 已有保留文本填空、引入实体/描述界、整段遮掉实体描述后在继续预训里恢复，并含数据预处理、预训和推理脚本入口，没有可读论文 PDF 或本文受控实验表。不可从 PublicEvent 的空 payload 单独断言该树；用旧头、同仓主支后续 Push 的 before 与先前提交时间联合限定。
+- 工件公开归北京时间 02-18；那是 02-19 日报的来源日，本回执只作定点核，不未经协调重开已验日报。此日报北京 02-21 的 [arXiv v1](https://arxiv.org/html/2302.09170v1) 是后来公开的正文，不是机制初次披露。候选裁决剩下的问题是**同数据去结构的 BART+Merge 受控比较与原能力回归是否为当窗独立实质证据**；该比较不能归给早工件，反之也不由新论文首发倒推整套机制才首次可见。日期证据缺口已解，任何采纳只限版本实质差，不重复早机制评分或未经核实称运行过代码。

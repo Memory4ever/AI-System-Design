@@ -2,7 +2,7 @@
 
 复核者：sept07_10_author；本日作者 James（sept22_25）。只校准已请求的 Robotics 家族及 Qwen3-Max/Pulse/Germany 三项代表关闭，不授日级、Evidence 或 Books 通过。
 
-本日重新完整读取 AGENTS、Prompt、Research/Report 合同、来源使用说明 Daily/arXiv、ROADMAP 和本日 checkpoint/README/scan。窗口 09/24 09:00～09/25 09:00+08。实际读 DEEPMIND_ROBOT.txt 的完整发布核心、raw 的两个原日期字段、robot-report-cover.txt 全标题/摘要及 pp1–2 引言、Qwen 原窗口配置与完整核心；另独立打开 Pulse/Germany 两原官方主体，保存在 INDEPENDENT_FIRST_CORE.json。未用09/16日期、候选或来源声明作本日证据。
+本日重新完整读取 AGENTS、Prompt、Research/Report 合同、来源使用说明 Daily/arXiv、ROADMAP 和本日 checkpoint/README/scan。窗口 09/24 09:00～09/25 09:00+08。实际读 [DEEPMIND_ROBOT.txt](../daily-20250924/DEEPMIND_ROBOT.txt) 的完整发布核心、raw 的两个原日期字段、robot-report-cover.txt 全标题/摘要及 pp1–2 引言、Qwen 原窗口配置与完整核心；另独立打开 Pulse/Germany 两原官方主体，保存在 INDEPENDENT_FIRST_CORE.json。未用09/16日期、候选或来源声明作本日证据。
 
 ## Gemini Robotics 1.5：准入通过，2+2+2=6
 

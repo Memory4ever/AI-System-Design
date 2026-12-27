@@ -2,7 +2,7 @@
 
 ## Google Learn Your Way
 
-事件原件SUP_google-learn_20261012.raw（请求/bytes/SHA同名request.json），原页标题Learn Your Way: Reimagining textbooks with generative AI，日期September16,2025。官方Blog链接2509.13348，旧本日learnyourway-2509.13348v1.html及root具名§2–4审阅与同一采用命题保持；新自然日关闭旧小时缺口，不反授论文submitted为公开。
+事件原件SUP_google-learn_20261012.raw（请求/bytes/SHA同名request.json），原页标题Learn Your Way: Reimagining textbooks with generative AI，日期September16,2025。官方Blog链接2509.13348，旧本日[learnyourway-2509.13348v1.html](https://arxiv.org/html/2509.13348v1)及root具名§2–4审阅与同一采用命题保持；新自然日关闭旧小时缺口，不反授论文submitted为公开。
 
 准入：通用高细节图像生成在简单教育图示语义上失准→专用fine-tuning/多表示内容验证→分开审美生成与任务语义适配/验收。2+2+2=6。因拟补长期知识且有语义失准负侧，深入受影响内容，非把RCT教育效果当模型机制。
 
@@ -20,7 +20,7 @@ Anscombe实际Evidence/具体PRE已通过，见唯一独核note§8/9；root随�
 
 ## Anthropic Economic Index September2025
 
-SUP_anthropic_20261012.raw的官方slug/title/publishedOn实际字段为2025-09-15T20:33:00.000Z，即BJT Sep16；正文SUP_anthropic-economic_20261012.raw为该事件。不是用页面显示Sep15移走BJT，也不继承原小时窗筛0。准入仅系统使用测量/上下文及automation分母盲区，不采就业或企业ROI：从chat人群推API workload→首次API prompt-response观察揭示长度/协作分布不同→评价人口/成本约束不可共用。2+2+2=6，标准受影响核心完成；分母/因果负侧必要实际读。
+[SUP_anthropic_20261012.raw](../../../05/_sources/daily-20250504/SUP_anthropic_20261011.raw)的官方slug/title/publishedOn实际字段为2025-09-15T20:33:00.000Z，即BJT Sep16；正文SUP_anthropic-economic_20261012.raw为该事件。不是用页面显示Sep15移走BJT，也不继承原小时窗筛0。准入仅系统使用测量/上下文及automation分母盲区，不采就业或企业ROI：从chat人群推API workload→首次API prompt-response观察揭示长度/协作分布不同→评价人口/成本约束不可共用。2+2+2=6，标准受影响核心完成；分母/因果负侧必要实际读。
 
 实际intro0–37、完整Ch3 159–230与结尾231–240。1M Aug2025随机prompt-response来自约一半1P API usage客户池，部分mid-session，不是完整任务/全部API总体。77%transcripts automation和97%tasks automation-dominant不同分母，不能作成功率/无人干预完成率；classifier/Clio只支持可见交互分类，不能认证实际执行。输入输出是O*NET每task平均且相对跨task均值标准化；1%input与0.38%output为跨task关联，不证额外context使正确性提高、质量边际递减或生产SLO。共同API/chat任务内初步控制回归1%cost对应0.29%usage下降不能当随机价格弹性，task选择/客户池/遗漏内部ROI仍限制。地理章节与完整Clio代码未作为此命题依据或全文队列。
 

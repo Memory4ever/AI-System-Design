@@ -1,6 +1,6 @@
 # 04708 VISTA：首次必要Source / actual owner / 最小PRE
 
-仅Daily2026-06-05补Jun04；作者supp_20260605_author。R33–36完整题摘/准入/精确v1联合日证复用，不第三AB/date。`SF-2026-ARXIV-2606-04708`，[VISTA: Vision-Grounded and Physics-Validated Adaptation of UMI data for VLA Training exact-v1](https://arxiv.org/html/2606.04708v1)。官方HTML实际GET200、370627bytes，本地`SUP_2606.04708v1_20261025.html`，SHA256 `ee9c45754dc4f392ab5b51d54195d7976e01fc626918587da707e08090ae1454`。
+仅Daily2026-06-05补Jun04；作者supp_20260605_author。R33–36完整题摘/准入/精确v1联合日证复用，不第三AB/date。`SF-2026-ARXIV-2606-04708`，[VISTA: Vision-Grounded and Physics-Validated Adaptation of UMI data for VLA Training exact-v1](https://arxiv.org/html/2606.04708v1)。官方HTML实际GET200、370627bytes，本地[`SUP_2606.04708v1_20261025.html`](https://arxiv.org/html/2606.04708v1)，SHA256 `ee9c45754dc4f392ab5b51d54195d7976e01fc626918587da707e08090ae1454`。
 
 实际必要读§3.1–3.4/Eq2–8、§4.1–4.4/T1–8，C.1构造说明及C.2标签过滤、D生成/训练协议与T9–11、B姿态支持及A真实dispatch接口。未展开全部VQA prompt、全像素曲线、上游模型/代码或复现；所采不依赖这些可选域。支持与直接反侧足够即停，A只核“queue pushed≠物理完成”，不开展分布式部署研究。
 

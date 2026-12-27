@@ -69,7 +69,7 @@ root实际运行已先完整阅读的只读extractor，从本日MODEL/TRAIN_S25�
 
 root从本日五主题原件逐项完整读编号55–107的题名、abstract-full及元字段，按13/13/13/14分段；最后一段FlySearch输出截断后，已单独恢复100–101完整文本，不把截断输出计完整阅读。AgentRegistry仅列五种协议/四维比较与泛化建议，未给具体新设计条件或反例，P→C；不是因综述体裁关闭。其余具体潜力和应用组合关闭与作者§7–10的窄理由相符，不采通用world model证明、TPP-SD exact分布、联邦隐私、临床/金融效用或所有场景泛化。前55与后53共108完整题摘实际读完，不等108全文、当窗候选或完整来源召回。
 
-17691的原摘要关闭理由不足，root实际完整读取本日SUP_Mimamsa_v1.html的§2末LLM/定位段、§3–5及§7，接纳C→窄P：action/object、三值precondition/purpose、对象交叠与post/pre消费以及object顺序/action并行barrier给出具体指令排序接口，潜在owner为AGENT-WORKFLOW。共享对象不等状态相容，OCS展示重复交集/量词缺口、无共享对象推论不适用于所有独立任务；未读§6全部证明，不采soundness/completeness、MIRA运行实现或真实工具安全。日期/版本仍独立保留，不因此评分或写书。
+17691的原摘要关闭理由不足，root实际完整读取本日[SUP_Mimamsa_v1.html](https://arxiv.org/html/2510.17691v1)的§2末LLM/定位段、§3–5及§7，接纳C→窄P：action/object、三值precondition/purpose、对象交叠与post/pre消费以及object顺序/action并行barrier给出具体指令排序接口，潜在owner为AGENT-WORKFLOW。共享对象不等状态相容，OCS展示重复交集/量词缺口、无共享对象推论不适用于所有独立任务；未读§6全部证明，不采soundness/completeness、MIRA运行实现或真实工具安全。日期/版本仍独立保留，不因此评分或写书。
 
 两处相反校准后新108最终贡献层81窄P/25AB-C/2W，数字与初稿相同但身份组成不同；旧66的57P/9C另计，不重复身份或移日期。作者§12最小原域准入已通过，无需重读其Methods；current/必要安全与有限新Source差额、六节DAY/完成态FINAL继续普通执行。97/132保持，不stage、commit、push。
 

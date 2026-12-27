@@ -1,0 +1,6 @@
+# 2023-03-11 Daily：Edge 与 VQ 定点独立准入
+
+复核者：03-23 至 03-31 日报作者，非 03-11 作者。仅核 New #81 与 Replace #446，不代整日或其他替换结论。[实际原榜](https://web.archive.org/web/20230310165826id_/https://arxiv.org/list/cs/new)正文为 Fri, 10 Mar，两个编号和原 ID 均对齐。
+
+- **#81 Edge Quantization：建议准入 arXiv v1。** [确版摘要](https://arxiv.org/abs/2303.05016v1)备注称它是 ICFEC 已接收短稿的扩展；没有给同内容短稿窗前公开证。[arXiv 登记](https://api.datacite.org/dois/10.48550/arxiv.2303.05016)为 `arxiv.content`、`findable`、`2023-03-10T01:54:12Z`；[IEEE 会议正式条目](https://ieeexplore.ieee.org/document/10403070)是 2023-05-01 至 05-04 批次，加入 IEEE Xplore 为 2024-01-29，[出版方 DOI 登记](https://api.crossref.org/works/10.1109/ICFEC57925.2023.00009)也给 May 的会议/publication 字段。这不是窗前发布，不能把接受或送审时钟当公开。同家族的晚期会议稿不倒推早于 v1，也不称只能收扩展稿相对后来短版的差额。 [v1 表 I/IV、§V](https://arxiv.org/pdf/2303.05016v1#page=5)实际区分 Xeon/Raspberry Pi 4B、各 runtime 与静态/动态量化，单流 p90、多流 p99、offline 是吞吐且有 batch 和精度条件；普通图像模型结果不能泛化为上线 SLO。初步 2 + 2 + 2 = 6；可映射 Ch49 的硬件、运行路径与评价口径分账。若有窗前同正文可读原件才重开全球首发；本次只认 arXiv 公开事件。
+- **#446 VQ Tokenizer v2：建议排除，不再评分。** [v1 §3.2](https://arxiv.org/html/2212.03185v1#S3.SS2)已定义真值 token 上文的 AR 诊断；[v1 Fig.4 与紧接段落](https://arxiv.org/html/2212.03185v1#S3.F4)已比较同一 baseline 与 attention 增强分支的重建及 AR 预测，并指出重建颜色与细节更一致、AR 仍只能保持大致颜色。[v2 Fig.5](https://arxiv.org/html/2212.03185v2#S3.F5)及相邻文本重述相同诊断，最多更直接强调真值上文；这不是新对照、新量化结论或不同读者，表 2–3 不变。保留旧定量及定性反侧，不把 Figure 编号变化当本窗增量；只读 HTML 图注和方法文字，未取原图。

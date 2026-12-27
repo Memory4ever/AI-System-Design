@@ -32,7 +32,7 @@ OCR窄准入通过：root从本日精确v1 HTML实际完整读题名/AB，DeepEn
 
 ## 4. OCR精确v1必要机制/训练/压缩反侧实际读取
 
-root直接实际完整读本日SUP_OCRv1.html的§3.1–3.3、§3.5、§4.1–4.2、§5及Table1–4（Table2/3浮动在§3.5，已单独完整读取，不以§4标题推表已见）。没有查看图片pixels、全Data Engine或运行代码/权重。局部window perception之后先卷积降token，再让global encoder/decoder消费；1024输入patch4096→256、动态local/global预算及padding valid数与实际数区分，支持具体表示/计算位置变化。SAM/compressor与CLIP分阶段冻结/更新的训练、Gundam-M继续训练另责，不能把全部比较视作同数据/预算控制。
+root直接实际完整读本日[SUP_OCRv1.html](https://arxiv.org/html/2510.18234v1)的§3.1–3.3、§3.5、§4.1–4.2、§5及Table1–4（Table2/3浮动在§3.5，已单独完整读取，不以§4标题推表已见）。没有查看图片pixels、全Data Engine或运行代码/权重。局部window perception之后先卷积降token，再让global encoder/decoder消费；1024输入patch4096→256、动态local/global预算及padding valid数与实际数区分，支持具体表示/计算位置变化。SAM/compressor与CLIP分阶段冻结/更新的训练、Gundam-M继续训练另责，不能把全部比较视作同数据/预算控制。
 
 Fox只100英语页、GT经本模型tokenizer计600–1300tokens、FreeOCR输出格式条件；64/100视觉tokens比较还同时改变分辨率，布局/模糊与文本长度混杂。近97%不是exact字符串无损，20倍约60%更不等合理语义遗忘；对话历史/无限上下文只是§5未来设想，没有实际长对话/下游任务证据。OmniDoc edit-distance按语言/类别与公式/表格/读序分开，Table4 Financial在Gundam明显反退、Large亦非全类单调，不能照录更高预算普胜。存在VLM encoder不使render/encode免费；压缩率也非KV/墙钟/吞吐同比收益，端到端pipeline、并发/SLO与额外训练均须分账。
 

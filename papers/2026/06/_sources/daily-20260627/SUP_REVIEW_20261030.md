@@ -297,7 +297,7 @@ root明确本队现在仅Jun27 writer可写Books：后续Source/实际owner/逐�
 
 ## R34 — AB3 两项具名改判与十二项原字段日界独核
 
-只接R26两项reopen，实际读`SUP_DECISIVE_2606.26104v1_20261105.html` §3/5/6：小matched-pair的MAGIC归因随seed/版本不稳，group-perplexity效果在词汇匹配后消失，另建词汇重合的paired-completion测stance；后者仍有declarative/concessive syntax混杂，不能叫完全隔离立场。改准入通过，具体贡献是训练数据归因/评价中主题词密度与立场的识别边界，不是推广动物福利结论或声称风格普遍因果。拟2+1+3=6合理；Apr30提交→Jun26登记尚未定日，未确认本日候选/评分。
+只接R26两项reopen，实际读[`SUP_DECISIVE_2606.26104v1_20261105.html`](https://arxiv.org/html/2606.26104v1) §3/5/6：小matched-pair的MAGIC归因随seed/版本不稳，group-perplexity效果在词汇匹配后消失，另建词汇重合的paired-completion测stance；后者仍有declarative/concessive syntax混杂，不能叫完全隔离立场。改准入通过，具体贡献是训练数据归因/评价中主题词密度与立场的识别边界，不是推广动物福利结论或声称风格普遍因果。拟2+1+3=6合理；Apr30提交→Jun26登记尚未定日，未确认本日候选/评分。
 
 实际读26366同名decisive原件完整§4/Table2/§4.1：verbose-CoT已能压低二元checklist失败率，NoT连续计数有局部额外变化，section ablation让具体子指令与对应计数相连。只采用coverage与token/提示预算的测量取舍，改准入2+1+2=5通过；不把计数、hedge或共识升级为伦理正确、真实不确定性或高质量决策。`max_tokens`相同不是realized tokens相同；Table2 haiku的uncertainty delta为+.13、grok为−.44，不随正文“多数+.65以上”概括。线性残差和局部ablation不授所有长度混因已排除，更不把本文模型名称当独立产品史证据。必要Source/实际owner/PRE仍待，不预I/NC。
 

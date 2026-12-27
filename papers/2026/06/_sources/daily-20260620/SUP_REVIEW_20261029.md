@@ -65,7 +65,7 @@ reader与作者分别读首批完整AB。双方同意 2606.19349（dLLM query空
 
 ## 6. 日期共同缺口的具名核验与Source有效层
 
-首批19379已实际读 [exact-v1 HTML](SUP_2606_19379_v1_20261029.html) §3–4、§5.1–5.7关键对照/直接反侧与§7；读取学习方法/写作/项目上下文，以及Ch16实际谱诊断段完整直接邻接、Ch15→16→17的实际交接。5分（2+1+2）因具体FFN诊断缺口深入合理；现有谱段没有closed-form underconvergence与高R²/swap-PPL分离。支持的最窄差额是冻结指定输入人口的FFN I/O，affine最小二乘诊断与per-feature/RRR、原网络替换行为及同预算heal-original控制分账。§5.6的llama block0 R²0.96但+76PPL、§5.4高方差outlier主导、§4 seed不覆盖采样不确定、§7小模型/有限英文和single rank16 residual probe，阻止泛化/净8x加速宣传。§5.7已有blocked-fold数据扰动，不能把整篇概括成只有seed误差；fold std本身亦不自动成为校准CI。未审实现/复现、全部图像或无关附件。
+首批19379已实际读 [exact-v1 HTML](https://arxiv.org/html/2606.19379v1) §3–4、§5.1–5.7关键对照/直接反侧与§7；读取学习方法/写作/项目上下文，以及Ch16实际谱诊断段完整直接邻接、Ch15→16→17的实际交接。5分（2+1+2）因具体FFN诊断缺口深入合理；现有谱段没有closed-form underconvergence与高R²/swap-PPL分离。支持的最窄差额是冻结指定输入人口的FFN I/O，affine最小二乘诊断与per-feature/RRR、原网络替换行为及同预算heal-original控制分账。§5.6的llama block0 R²0.96但+76PPL、§5.4高方差outlier主导、§4 seed不覆盖采样不确定、§7小模型/有限英文和single rank16 residual probe，阻止泛化/净8x加速宣传。§5.7已有blocked-fold数据扰动，不能把整篇概括成只有seed误差；fold std本身亦不自动成为校准CI。未审实现/复现、全部图像或无关附件。
 
 但 [19379官方abs](SUP_2606_19379_v1_ABS_20261029.html) 实证唯一v1提交 `2026-06-12T10:39:39Z`，与DC一致；DC registered `2026-06-19T01:47:58Z`。最早界Jun15至最晚界Jun19跨BJT日，**没有批准本补窗归属，没有Books PRE或写入**。`Updated v1=Jun19 00:01:03Z`未改名成公告时间；PDF/HTML watermark亦不是公开日。有效Source/actual-owner层保留，不重复Methods。
 
@@ -163,7 +163,7 @@ named74的9个跨日身份为19357/19361/19370/19383/19386/19390/19409/19411/202
 
 ## 17. 19719首次必要发现的中心子命题争议
 
-reader唯一首次必要真实读取精确v1 [HTML](SUP_2606_19719_v1_HTML_20261029.html) §2训练/数据身份、§3全部metric定义、§4.3 pipeline、§5.2–5.3 T2与ColBERT解释、Limitations、AppD.4–5推导及AppF/F.1全部校准参数/结果。74,265 English pairs、45%positive、exact topK50候选检索（不是ANN实测）、GT candidate未召回置0；offline classification阈值作用GT score，deployment fire作用top1 score且valid要求identity正确与y=1，这个对象差异成立。
+reader唯一首次必要真实读取精确v1 [HTML](https://arxiv.org/html/2606.19719v1) §2训练/数据身份、§3全部metric定义、§4.3 pipeline、§5.2–5.3 T2与ColBERT解释、Limitations、AppD.4–5推导及AppF/F.1全部校准参数/结果。74,265 English pairs、45%positive、exact topK50候选检索（不是ANN实测）、GT candidate未召回置0；offline classification阈值作用GT score，deployment fire作用top1 score且valid要求identity正确与y=1，这个对象差异成立。
 
 但中心“P-CHR AUC量化score calibration/单调后校准可恢复”的解释未闭：Eq2是完整CHR轴曲线面积。任一严格递增全局score变换g保持candidate argmax，也保持所有fire sets，只将阈值τ重参数化为g(τ)，因此完整precision–CHR轨迹及其精确面积不变。AppF温度T>0、Platt全部a>0正是这种变换，T10却报.199→.231、.173→.129且说明PR不变。§4.3真实计算只扫[0,1]步长.01，有限grid、数值饱和/ties等是尚未排除的解释，不能用面积改变本身证明真实calibration恢复或objective主因。未见unique-score/quantile sweep、grid refinement或ties/precision控制。完美top1ranker时p(1−ln p)的理想上界推导可按其假设成立；它不使任意PR与top1不同对象之差都成为可恢复miscalibration，也不让clamp为0证明无需校准。
 
@@ -189,7 +189,7 @@ Q=`19390/20152`；19348已恢复不晚于Apr24的完整早正文，另记；1938
 
 ## 19. 19746唯一首次必要与actualowner差额
 
-reader实际读取[SAC exact-v1](SUP_2606_19746_v1_HTML_20261029.html) §3–6、AppA全部hardware/setup、AppC HiSparse integration、D1/2/3直接控制与反侧，支持已稀疏模型先给layer topK索引、hotbuffer miss才从CXL层细粒度读，区别于先full-prefix搬回才稀疏。DAX mmap+cudaHostRegister暴露GPU可访问地址，layer-first layout、vector load/store、hotbuffer/LRU及request/device rank roundrobin共同影响访问；shared metadata没有提供完整一致性/租户隔离协议，不能将作者“zero-copy”当零搬运。
+reader实际读取[SAC exact-v1](https://arxiv.org/html/2606.19746v1) §3–6、AppA全部hardware/setup、AppC HiSparse integration、D1/2/3直接控制与反侧，支持已稀疏模型先给layer topK索引、hotbuffer miss才从CXL层细粒度读，区别于先full-prefix搬回才稀疏。DAX mmap+cudaHostRegister暴露GPU可访问地址，layer-first layout、vector load/store、hotbuffer/LRU及request/device rank roundrobin共同影响访问；shared metadata没有提供完整一致性/租户隔离协议，不能将作者“zero-copy”当零搬运。
 
 实测DeepSeekV3.2 AWQ4bit、bf16KV、8×H20 96GB/2×Xeon8575C/TP8与DPattention8、topK2048/buffer6144；ShareGPT512请求，16–128K输入/1K输出。Round1populate concurrency8和Round2预置hit跳prefill concurrency64须分开，2.1x/9.7x属于后者对100Gbps/8NIC loopback full-fetch基线，不证明所有动态RDMA或多host系统。动态RDMA只有局部fetch profile后被排除完整对照；HBM-only低并发更快，CXL相对localDRAM的mean–p99差距更大。3repeat/CV只是稳定性，不冒统计显著；没有独立新质量/跨模型验证。AppA“2TB”与“两device×256GB”容量口径相冲，不采用其精确容量或由此归因。
 
@@ -216,7 +216,7 @@ reader还实际读取Ch54保存态337–351全部局部，host-SMEM两完整前�
 
 **19348**：不以Apr24同型号release自动排。实际恢复[官方PDF文件历史](SUP_19348_HF_PDF_HISTORY_20261029.html)，Apr24 `09:59:37Z`完整commit `6c858e71890b508e4f3fd6491f45b325580ba934`，同日还有更早三次技术报告commit，后续May6/Jun22，没有Jun19具名revision。Apr24官方发布页直接TechReport指向作者HF。下载[该精确commit完整PDF](SUP_19348_HF_6c858e7_EARLY_20261029.pdf)，reader真实读第1页：58页同题/作者的完整技术报告，完整AB已披露CSA/HCA、mHC、Muon、32T及headline。故不晚于Apr24已有正文，不能把Jun19 DOI登记叫首次公开；退出本日potential，不扩旧日或全文Methods。网页读取PDF曾报错，curl取得完整4.3MB后以bundled pypdf真实核首面，不把访问错误当外缺。
 
-root实际抽读19827/19752/20115/20359完整AB并指出不能仅以新机制/可映owner保留。reader随后一次admission-core读[19827 exact-v1](SUP_2606_19827_v1_ADMISSION_20261029.html) Intro/§2.1–2.2：encoder的表示参与下一轮split、feature plateau触发、valuevariance×embeddingdispersion选界、ordinal/categorical target共同改变，直接研究训练target/离散编码/表示共同演化，而非临床收益类比。实际读[19752 exact-v1](SUP_2606_19752_v1_ADMISSION_20261029.html) Intro/§3.1–3.4/§4起：自产fast-success完成时间改变config-conditioned observation/reward target，fast-success replay另为auxiliary imitation；同PPO拆fixed/adaptive target及generic/fastreplay人口，直接研究自产监督与on-policy训练漂移，不是因robot名称准入。root据实际桥确认两窄C；不授泛LLM/VLA迁移或医学/机器人应用收益。
+root实际抽读19827/19752/20115/20359完整AB并指出不能仅以新机制/可映owner保留。reader随后一次admission-core读[19827 exact-v1](https://arxiv.org/html/2606.19827v1) Intro/§2.1–2.2：encoder的表示参与下一轮split、feature plateau触发、valuevariance×embeddingdispersion选界、ordinal/categorical target共同改变，直接研究训练target/离散编码/表示共同演化，而非临床收益类比。实际读[19752 exact-v1](https://arxiv.org/html/2606.19752v1) Intro/§3.1–3.4/§4起：自产fast-success完成时间改变config-conditioned observation/reward target，fast-success replay另为auxiliary imitation；同PPO拆fixed/adaptive target及generic/fastreplay人口，直接研究自产监督与on-policy训练漂移，不是因robot名称准入。root据实际桥确认两窄C；不授泛LLM/VLA迁移或医学/机器人应用收益。
 
 19752 DC/当前v3 AB为30tasks/nav，但exact-v1只有15 MetaWorld manipulation/standard PPO actorcritic，必须分责，不将当前统计挪给旧精确版本。20115加权决定patient/site受保护人口与20359四臂recall×consumer反侧具体门槛经root抽检成立；19632仍是已训经典MARL→DT/PRISM外部workflow/安全类比，没有同等模型训练/表示机制桥。226只是待审候选不是已证贡献或强制Methods配额；实际误判具名恢复，不为数量而改判。
 
@@ -248,7 +248,7 @@ actualCh17完整Norm定义/公式/RMS前肩、centering折叠与Normality完整�
 
 ## 26. 19719当前具名纠正恢复：旧中心请求收束
 
-current题名由v1的Calibration改Operational构成具体信号，reader实际恢复[exact-v4受影响域](SUP_2606_19719_v4_AFFECTED_20261029.html)，只读§3.2/AppF/T9/F1/K直接说明。v4真实明确precision–CHR rank-invariant、温度与Platt全部Δ=0.000，撤去v1非零校准收益；这与§17具名反例一致。因此**旧v1校准归因不采用已由作者当前纠正闭合**，不能继续把unique-threshold控制当尚不可得外缺，§17/21的H只保当时历史，不再是本项当前普通待恢复请求。v4另加pool-softmax可改跨query排序的正面实验不是本窗事件，不将Sep1版本迁入Jun19，不增加家族或借当前统计回填v1。A12已实际POST的最小对象分责/撤旧归因正文有效，无需再次改正文；报告须把v1错误主张、当前纠正事实与本次可采用边界分开。没有据名换标题或重复整篇Methods。
+current题名由v1的Calibration改Operational构成具体信号，reader实际恢复[exact-v4受影响域](https://arxiv.org/html/2606.19719v4)，只读§3.2/AppF/T9/F1/K直接说明。v4真实明确precision–CHR rank-invariant、温度与Platt全部Δ=0.000，撤去v1非零校准收益；这与§17具名反例一致。因此**旧v1校准归因不采用已由作者当前纠正闭合**，不能继续把unique-threshold控制当尚不可得外缺，§17/21的H只保当时历史，不再是本项当前普通待恢复请求。v4另加pool-softmax可改跨query排序的正面实验不是本窗事件，不将Sep1版本迁入Jun19，不增加家族或借当前统计回填v1。A12已实际POST的最小对象分责/撤旧归因正文有效，无需再次改正文；报告须把v1错误主张、当前纠正事实与本次可采用边界分开。没有据名换标题或重复整篇Methods。
 
 ## 27. 具名早正文的有限收束（不扩归属日）
 
@@ -287,7 +287,7 @@ reader实际独读exact-v1 §4.2/T4、4.3/Eq1–2、4.4/Eq3及限制、4.6/T8、
 
 ## 32. 19603 reader唯一首次必要与actual差额
 
-[exact-v1原件](SUP_2606_19603_v1_20261029.html)§2/3/4/5/Limitations、AppB1–2及E2/F直接证明实际读足，2+1+2=5。固定candidate probe的权向量在dual空间用**Σtot而非Σtot逆**定义夹角；OOD train半份拟合reference LR/统计，disjoint test半份验ID probe AUROC，故不训练candidate不等目标域免标签。理论要求二类均衡、正定pooled covariance、各类投影Gaussian、reference Fisher方向；empirical LR≈Fisher不授所有probe。由s=wᵀδ/√(wᵀΣpool w)、z²=δᵀΣpool⁻¹δ，MCS=(s/z)√((1+z²/4)/(1+s²/4))及AUROC=Φ(s/√2)直接证明闭合，非凭plot背结论。
+[exact-v1原件](https://arxiv.org/html/2606.19603v1)§2/3/4/5/Limitations、AppB1–2及E2/F直接证明实际读足，2+1+2=5。固定candidate probe的权向量在dual空间用**Σtot而非Σtot逆**定义夹角；OOD train半份拟合reference LR/统计，disjoint test半份验ID probe AUROC，故不训练candidate不等目标域免标签。理论要求二类均衡、正定pooled covariance、各类投影Gaussian、reference Fisher方向；empirical LR≈Fisher不授所有probe。由s=wᵀδ/√(wᵀΣpool w)、z²=δᵀΣpool⁻¹δ，MCS=(s/z)√((1+z²/4)/(1+s²/4))及AUROC=Φ(s/√2)直接证明闭合，非凭plot背结论。
 
 具体新增不是“协方差比Euclidean好”的旧原则，而是何时该metric能近似对应跨域AUROC，以及替换其中对象为何破坏：within-class Σpool会令MCS=s/z、AUROC转sigmoid；diffmean reference实测R².79；小Fisher distance分任务斜率不同、类别不均衡系数π(1−π)也改斜率；z>20才在受测人口接近大z极限，1/√π仅中央极限斜率，尾部flatten不精确线性。Llama3.3-70B layer33/20/50/65及Llama3.1-8B、Qwen2.5-7B中层，10truth/6gender/8NLP二类任务的作者有限R²不授未知域truth或干预控制。B1四L40S/A40约10h，标签/activation/Σ与reference fitting全部费；未核实现/复现或无关附件。
 
@@ -305,13 +305,13 @@ actualCh26 884–940 world-action完整训练辅助loss、三接口/共享条件
 
 ## 35. 19704 reader唯一首次必要与Only建议
 
-exact-v1原件`SUP_2606_19704_v1_20261029.html` Intro、§4全部/§5–6/Limitations/AppC/G实际读足，2+2+2=6。PV=αmean−βOOD-rank-SD−γIQR明确未定型、未fit/validation；A iid split不等部署shift，B crosssubset与C语义扰动的等价/业务outcome仍需验证。外引execution rankρ−.13仅n13、CI约[−.64,.45]；planning .69 CI[.35,.87]，不足证明普遍不迁移，更不能把设定.85阈值当发现。十四报告共享benchmark/institution，不是独立replication；tier正交未测，约6000轨迹的综合不新增随机受控研究。图中不同作者headline/配置不能共排净收益。
+exact-v1原件[`SUP_2606_19704_v1_20261029.html`](https://arxiv.org/html/2606.19704v1) Intro、§4全部/§5–6/Limitations/AppC/G实际读足，2+2+2=6。PV=αmean−βOOD-rank-SD−γIQR明确未定型、未fit/validation；A iid split不等部署shift，B crosssubset与C语义扰动的等价/业务outcome仍需验证。外引execution rankρ−.13仅n13、CI约[−.64,.45]；planning .69 CI[.35,.87]，不足证明普遍不迁移，更不能把设定.85阈值当发现。十四报告共享benchmark/institution，不是独立replication；tier正交未测，约6000轨迹的综合不新增随机受控研究。图中不同作者headline/配置不能共排净收益。
 
 actualCh66完整1322–1388分布/consumer权重/benchmark冗余、1688–1714 clean-v-fault、644身份、734harness与1023judge分责已读，成熟最小边界确已覆盖。新的PV与十二层装置是可报告的具体proposal，当前未验成立条件不写Book；建议Only而非把方案形式采为稳定排序法。无须第二审全部十四外引报告或附件；未来controlled PV/实际业务outcome到达只重开本项。该普通证据已足，不标H/外缺。
 
 ## 36. 19808 reader唯一首次必要与actualgap
 
-exact-v1原件`SUP_2606_19808_v1_20261029.html` §3–7/Limitations全部核心、AppD采样/评分、AppU初始预算直接控制、X truncation/离策略与gate费用、Y4完整费用域实际读足，2+2+2=6。Qwen3-4B/Ollama冻结solver兼verification，MATH2000按example80/20；gate0.6B/1.7B QLoRA与cheap logistic，offline gold标helpfulfix而部署只看attempt/runtime。checkpoint按devAUPRC、threshold按dev最终accuracy/tie低actiontokens，之后固定迁GSM8K。activeverify提示至少两个candidate-specific checks，仍同solver自产检查，不是外部真值。
+exact-v1原件[`SUP_2606_19808_v1_20261029.html`](https://arxiv.org/html/2606.19808v1) §3–7/Limitations全部核心、AppD采样/评分、AppU初始预算直接控制、X truncation/离策略与gate费用、Y4完整费用域实际读足，2+2+2=6。Qwen3-4B/Ollama冻结solver兼verification，MATH2000按example80/20；gate0.6B/1.7B QLoRA与cheap logistic，offline gold标helpfulfix而部署只看attempt/runtime。checkpoint按devAUPRC、threshold按dev最终accuracy/tie低actiontokens，之后固定迁GSM8K。activeverify提示至少两个candidate-specific checks，仍同solver自产检查，不是外部真值。
 
 短解4096、附加continue/verify4096、长initial8192，缺final用512token非reasoning finalizer；候选有shared base、每action两个sampled rollouts、example-paired bootstrap，不把rollout当额外独立题目。MATH500与GSM1319作者表中selective接近alwaysverify质量并降calls/flips；但长initial处同质量更少realizedtokens，MATH4096/6144/8192单调扫确认不是只挑一个8192点。更大configuredcap反而可减少finalizer、使GSM realizedtokens下降。CommonsenseQA alwaysverify反退，SC5仅局部收益且约五倍token、oracleselection不可部署；completed-v-truncated的修复/破坏分账是成立域，不授gate深层语义自知。cheapgate近learned，较高devAUROC不保证更大干预净值。
 
@@ -368,7 +368,7 @@ Seed paper page1真实18/total247/next20/has_more，blog15/next20/has_more，均
 
 ## 43. 19588 reader唯一首次必要、直接反侧与actualgap
 
-[exact-v1](SUP_2606_19588_v1_20261029.html)§3全部定义/假设/两theorem及proof、§4实例构造/setup/T2、4.3决定域、4.4完整T5–6/§5与AppB/D/E完整prompt实际读足，3+2+2=7，安全设计反例深入。忠实formalization/固定ρ将UNSAT映holds、SAT映fails，可信solver/checker是前提；Z3仅保无timeout、8/10变量CNF按hiddenassignment或UNSATcore构造，SAT逐clause核witness、UNSAT穷举，不是实际resolutionproof或开放NL自动形式化。
+[exact-v1](https://arxiv.org/html/2606.19588v1)§3全部定义/假设/两theorem及proof、§4实例构造/setup/T2、4.3决定域、4.4完整T5–6/§5与AppB/D/E完整prompt实际读足，3+2+2=7，安全设计反例深入。忠实formalization/固定ρ将UNSAT映holds、SAT映fails，可信solver/checker是前提；Z3仅保无timeout、8/10变量CNF按hiddenassignment或UNSATcore构造，SAT逐clause核witness、UNSAT穷举，不是实际resolutionproof或开放NL自动形式化。
 
 核心差额：narrator输出分restated verdict与最终property conclusion。正确复述verdict仍可错结论（stealthy），verdictmonitor不见；两个字段一致地错（compliant）又逃自洽monitor。直接由可信ρ(v)交付这份**可计算binary conclusion**，才从该对象移除narrator路径；不采“除这种enforcer外所有output防御均无效/任意自然语言答案必须可由v唯一计算”的全称。形式化错误、richer explanation、所有工具输出语义与副作用不在该保证内。
 
@@ -378,7 +378,7 @@ actual`AGENT-TOOL-CALLING` Ch78 20–67完整ToolContract、LLM-Symbolic翻译�
 
 ## 44. 19559 reader唯一首次必要与actualgap
 
-[exact-v1](SUP_2606_19559_v1_20261029.html)§3–7/8与A1.1/A3.1实际prompt对照读足，2+2+2=6。单API call依次生成request uncertainty u/解释、action、actionconfidence c/解释，u≥θ切clarification，字段保历史；不是一次physical Transformer forward，也不是内在认知或校准概率。两baseline同有clarify动作/提示，UAM另保confidence历史，差额非删baseline权限。
+[exact-v1](https://arxiv.org/html/2606.19559v1)§3–7/8与A1.1/A3.1实际prompt对照读足，2+2+2=6。单API call依次生成request uncertainty u/解释、action、actionconfidence c/解释，u≥θ切clarification，字段保历史；不是一次physical Transformer forward，也不是内在认知或校准概率。两baseline同有clarify动作/提示，UAM另保confidence历史，差额非删baseline权限。
 
 WebShop删attributes/options、ALF删object/receptacle的50%人工定义欠规格人口，ask就揭完整原goal继续；五backbones、每method/bench100tasks单run，缺真人反馈与自然欠规格率。F1提升不代taskSR，reported平均28.6→27.8→27.0并有ALF局部反侧，阈值.25/.5/.75无全条件最优；额外解释/上下文/实际token等费用不因单call消失。较多字段和任务SR差异不能证明不可避免的budget-caused capability dilution，亦不授promptonly唯一可行/无法改善或training必消除问题。
 
@@ -388,7 +388,7 @@ actual`AGENT-PROMPT` Ch74 150–170完整优化噪声前肩/2606.14314澄清chan
 
 ## 45. 19595 reader唯一首次必要与具体NC建议
 
-[exact-v1](SUP_2606_19595_v1_20261029.html)§3–5/Limitations、AppA人口、C完整humanstudy、H完整TF/RQ judge实际读足，2+2+2=6。原500(domain,goal,intent)组合取50生成、verify/modify/filter后45conv/428interruptionpoints，不是428独立用户；十域六type，只测冻结听到prefix后的**下一条response**，没有真实连续workflow effect或重新运行用户状态。usergenerator见完整assistant后按截断模拟/LLM verifier是已披露控制，不认证毫无future leakage。音频TTS/ASRverify/重试及27config三epoch也不是在线barge-in/韵律时钟。
+[exact-v1](https://arxiv.org/html/2606.19595v1)§3–5/Limitations、AppA人口、C完整humanstudy、H完整TF/RQ judge实际读足，2+2+2=6。原500(domain,goal,intent)组合取50生成、verify/modify/filter后45conv/428interruptionpoints，不是428独立用户；十域六type，只测冻结听到prefix后的**下一条response**，没有真实连续workflow effect或重新运行用户状态。usergenerator见完整assistant后按截断模拟/LLM verifier是已披露控制，不认证毫无future leakage。音频TTS/ASRverify/重试及27config三epoch也不是在线barge-in/韵律时钟。
 
 TF是相对同ctx GPT4oAudio的forcedbinary win、无tie，绝非task pass；RQ是2–4 rubric all-pass，不等实际状态恢复/安全。filler应续未播后缀、impatient跳过、correction更新值、normal/topic/pushback各异，任务推进与恢复形式分责具体成立。不同configuration重排/AMC RQ meanr.56低于其他轴只有限相关证据，不证明全新独立能力因子；depth斜率混合type/conv/family不授3.3x训练因果。15可text输入配置的TOST与paired结果不扩不支持text的OpenAI/Kimi或开放人口。
 
@@ -408,7 +408,7 @@ actualCh72 396–431完整隔离前肩、RuntimeFingerprint两完整段、shared
 
 ## 48. 19565 reader唯一首次必要与actualgap
 
-[Mix-QVLA exact-v1](SUP_2606_19565_v1_20261029.html)§3.1–3.3完整机制/Eq1–15、§4 setup/T1–3与4.1–4.2全部直接控制、§5限制实际读足，2+2+2=6。冻结FP policy给action-token参考、固定teacher-forced目标log-prob，在vision/projector/language/action四边界用FP mean/std归一，再按activation×目标梯度的质量/归一分布漂移提出候选层量化分数；soft bottleneck聚合各边界。另按离线轨迹progress分非空bins，给最坏阶段额外权重。这里是**全局与阶段敏感度共同决定一份静态bitmap**，不是运行中逐步切bit，也不是evidence图获得因果真值。
+[Mix-QVLA exact-v1](https://arxiv.org/html/2606.19565v1)§3.1–3.3完整机制/Eq1–15、§4 setup/T1–3与4.1–4.2全部直接控制、§5限制实际读足，2+2+2=6。冻结FP policy给action-token参考、固定teacher-forced目标log-prob，在vision/projector/language/action四边界用FP mean/std归一，再按activation×目标梯度的质量/归一分布漂移提出候选层量化分数；soft bottleneck聚合各边界。另按离线轨迹progress分非空bins，给最坏阶段额外权重。这里是**全局与阶段敏感度共同决定一份静态bitmap**，不是运行中逐步切bit，也不是evidence图获得因果真值。
 
 每层{2,4,8,16}择一的binary program只优化逐层预计算proxy及参数bit/BitOps两个声明约束；BitOps的b²适用于其WbAb假设，不推广W-only，也不保证同时量化后的误差可加或全网最优。T3同设置global-only75.9、temporal-only75.6、组合76.3，FP76.5；过强temporal又退步，不能由最坏bin目标授最坏真实安全界。名义W4A4行实际平均3.96bit，T1 memory/speedup与T2 model-size/compression分开，不合成统一kernel倍率。
 
@@ -418,7 +418,7 @@ actual`INFER-TENSORRT-LLM` Ch49 1780–1800梯度/多任务尺度校准、1839�
 
 ## 49. 19574 reader唯一首次必要与具名中心争议
 
-[FrequencyFormer exact-v1](SUP_2606_19574_v1_20261029.html)§3.1–3.3全部具体接口/公式、§4.1 setup、4.2.1/T1关键质量、4.2.4/T4完整直接控制、4.2.5–4.2.7/T5–6预算与§5实际读足，2+2+2=6。近sensor先DCT选系数/量化与学习投影、只传小token，processor侧再投影/插值恢复原ViT token数；少wire bytes不等少backbone tokens。固定DCT系数可做ROM/LUT与separable row/column pruning，学习conv/QKV投影还需存实际权重；动态QK本身不能全算成固定权重查表。QAT、全部backbone finetune与T-KD不是任意旧checkpoint无损热换。
+[FrequencyFormer exact-v1](https://arxiv.org/html/2606.19574v1)§3.1–3.3全部具体接口/公式、§4.1 setup、4.2.1/T1关键质量、4.2.4/T4完整直接控制、4.2.5–4.2.7/T5–6预算与§5实际读足，2+2+2=6。近sensor先DCT选系数/量化与学习投影、只传小token，processor侧再投影/插值恢复原ViT token数；少wire bytes不等少backbone tokens。固定DCT系数可做ROM/LUT与separable row/column pruning，学习conv/QKV投影还需存实际权重；动态QK本身不能全算成固定权重查表。QAT、全部backbone finetune与T-KD不是任意旧checkpoint无损热换。
 
 **具体中心未闭**：§3.1.1明写Branch3输出1×1×channels的single global token；§3.1.4 Eq7仅以它作为第二crossattention的全部K/V，式中未示residual。按该式softmax单key恒1，各query输出皆同一个global V，与T12 query及其local/medium条件无关。因此不能照录“这份精确融合式保留三尺度/无损drop-in”的机制或把T4 branch收益归因给该式；不推断实际代码必这样执行，也不因未核artifact本身造H。需完整实际多key或residual/其它保留路径及对应训练对照才能重开这份recipe与归因。
 
@@ -428,7 +428,7 @@ actualCh23 2263–2275 edge-split完整接口、全费与fallback及CLS-readout�
 
 ## 50. 19584 reader唯一首次必要与actualgap
 
-[LIVE exact-v1](SUP_2606_19584_v1_20261029.html)§3.1–3.3/F2实际结构、§4.1 implementation、4.2/T1–3、4.3/T4–6全部直接控制与A1限制、A9/A10评估人口实际读足，2+1+2=5。冻结原SigLIP文字tower，分别编码query和answer；query经可训练线性投影作为语言token在选定层参与vision transformer，vision与投影训练，输出匹配正确answer文字向量。新增的是**条件前移到视觉producer，并把指导query与对齐target分开**，不是算完固定image vector后相加，也不是部署生成自由文字答案或LLM推理；无大LLM decode仍有文字编码、每query视觉forward/候选编码与检索费用。
+[LIVE exact-v1](https://arxiv.org/html/2606.19584v1)§3.1–3.3/F2实际结构、§4.1 implementation、4.2/T1–3、4.3/T4–6全部直接控制与A1限制、A9/A10评估人口实际读足，2+1+2=5。冻结原SigLIP文字tower，分别编码query和answer；query经可训练线性投影作为语言token在选定层参与vision transformer，vision与投影训练，输出匹配正确answer文字向量。新增的是**条件前移到视觉producer，并把指导query与对齐target分开**，不是算完固定image vector后相加，也不是部署生成自由文字答案或LLM推理；无大LLM decode仍有文字编码、每query视觉forward/候选编码与检索费用。
 
 16.4M ImageNet派生triplets由Gemini2Flash离线生成，122kstep/batch8192/256TPUv3及原底座预训均付费。†测试query/answer同teacher生成，100%是该teacher标签定义，不是独立真实性上界；排相同query字符串也不认证语义OOD/无污染。MMVP原paired答案+后加query/50%chance、GQA取前500原题且query含部分答案先验，与†人口分开。T4留F组74.05对全组86.93跌幅较大，不概括所有未见指令近乎无损；T5早层利MMVP/晚层利GQA，无统一最优层；T6中class-name一行同时改变query/target，不能独占richanswer因果，更不能证明指令排除了全部文字捷径。Attention图不是唯一因果定位；组成/否定指令失败、query措辞及候选集合仍影响结果。较少模型参数不签真实速度/内存/服务SLO，未核实现或复现/所有附件。
 
@@ -446,7 +446,7 @@ A29/19595消费§45与作者实际Ch66三处覆盖，最小prefix/intent/下一r
 
 ## 53. 19605 reader唯一首次必要与actualgap
 
-[FAPO exact-v1](SUP_2606_19605_v1_20261029.html)§2–3全部控制/guardrails、4.2协议与4.3–4.5全部直接结果/反侧、A1–A4的runtime/scope/attribution实际读足，2+2+2=6。先冻结tenant允许prompt/parameter/chain三层，按中间step日志的规则启发与LLM归因提出下一编辑；prompt-first遇受测plateau后，只有scope准许且归因支持才尝试结构变化，独立reviewer检查候选再评价，immutablevariant与parent/hypothesis留下恢复身份。tokenoverlap、空输出、格式/低confidence只是likely cause，不认证真实瓶颈；prompt搜索停滞不证明该空间已穷尽。目录/config/reviewer是workspace约束，不是OS隔离或不可绕过硬enforcement。
+[FAPO exact-v1](https://arxiv.org/html/2606.19605v1)§2–3全部控制/guardrails、4.2协议与4.3–4.5全部直接结果/反侧、A1–A4的runtime/scope/attribution实际读足，2+2+2=6。先冻结tenant允许prompt/parameter/chain三层，按中间step日志的规则启发与LLM归因提出下一编辑；prompt-first遇受测plateau后，只有scope准许且归因支持才尝试结构变化，独立reviewer检查候选再评价，immutablevariant与parent/hypothesis留下恢复身份。tokenoverlap、空输出、格式/低confidence只是likely cause，不认证真实瓶颈；prompt搜索停滞不证明该空间已穷尽。目录/config/reviewer是workspace约束，不是OS隔离或不可绕过硬enforcement。
 
 与GEPA从同baseline/同taskmodel出发，但本篇允许更宽搜索，HoVer检索hop/multiquery/rescue与IFBench确定性后处理变更不能证明prompt优化器自身优越；复现还换reflector且称MIPROv2-Heavy路径，本次不把其当已核等价原算法/公平预算。50variant或10round、三trial的±SD非CI/显著性检验；9/12 promptonly胜与AIME全模型反侧可保描述，未配平全部候选调用/费用不授净省。16k sharedhidden+visible与visibleonly预算含义不同，同名tokenlimit并非等推理预算，不能由较新模型/均值反推基础能力。
 
@@ -456,7 +456,7 @@ actual`AGENT-WORKFLOW` Ch81 225–249完整static/dynamic与domainnode→冻结l
 
 ## 54. 19538 reader唯一首次必要与中心定义争议
 
-[ITNet exact-v1](SUP_2606_19538_v1_20261029.html)§2.1–2.3所有定义/主定理、§3.1–3.4实际机制、§4 setup/T5全部直接输入控制与§5，另AppD1–D3完整attention构造、G完整symmetry证明实际读足，2+2+2=6。pair的position/features/Hadamard输入小MLP生成matrix-valued kernel，再加权积分，是可报告的新算子方案；其naive O(n²d²)、tile/recompute、MC与低秩是不同执行分支，不把包含别的算子等同训练必会学到它们。T5输入组消融与多域三seed是作者经验，不是统一理论证明；原文明确尚无AR生成，不能签线性生成成本或替代Mamba。
+[ITNet exact-v1](https://arxiv.org/html/2606.19538v1)§2.1–2.3所有定义/主定理、§3.1–3.4实际机制、§4 setup/T5全部直接输入控制与§5，另AppD1–D3完整attention构造、G完整symmetry证明实际读足，2+2+2=6。pair的position/features/Hadamard输入小MLP生成matrix-valued kernel，再加权积分，是可报告的新算子方案；其naive O(n²d²)、tile/recompute、MC与低秩是不同执行分支，不把包含别的算子等同训练必会学到它们。T5输入组消融与多域三seed是作者经验，不是统一理论证明；原文明确尚无AR生成，不能签线性生成成本或替代Mamba。
 
 中心具体未闭：Def1/Eq1的κ只读取(x,y,u(x),u(y))，但Thm2/Eq7与AppD57–72的κ还读取全域Z(x)=∫exp(Q(x)K(z))dμ(z)。保持同一pair输入、只改第三个key，Z即可改变，故这个构造不在所声明pair-local参数域内；代入带全局Z的积分确实恢复softmax，不证明该小pair-MLP单层精确包含softmax。Thm3的Mamba门乘积/trajectory sensitivity也读中间历史，不能把它们不加状态直接写回同pair输入。需明确附加全局/轨迹状态的机制、输入域或收窄包含命题才能重开；不声称多层扩展一律不能近似。
 
@@ -466,7 +466,7 @@ actualCh14 121–143完整pair-conditioned K/V、连续积分/全局归一化与
 
 ## 55. 19594 reader唯一首次必要与actualgap
 
-[UCAD exact-v1](SUP_2606_19594_v1_20261029.html)§3–6完整定义/理论与学习机制、6.4/T1–2控制、§7、B1真正commutation归纳/范围与B3 anchor辨识证明、D1/D3选择/造数协议实际读足；B6只读拟定量界的前提与最终残差/NLL关系，不称全附件已核。2+1+2=5，确认长期差额后深入上述证明。把低层邻接作Boolean低秩X→Z→X factor-DAG，Z无直接exogenous noise，collapse成两层SCM；state map由FZ生产，高层干预是允许低层hard干预诱导的parametric机制替换，不是任意直设latent。共享context/acyclic与限定codomain=可达image下，B1归纳支持两路径commute；不能扩成全部latent值或全部开放干预等价。
+[UCAD exact-v1](https://arxiv.org/html/2606.19594v1)§3–6完整定义/理论与学习机制、6.4/T1–2控制、§7、B1真正commutation归纳/范围与B3 anchor辨识证明、D1/D3选择/造数协议实际读足；B6只读拟定量界的前提与最终残差/NLL关系，不称全附件已核。2+1+2=5，确认长期差额后深入上述证明。把低层邻接作Boolean低秩X→Z→X factor-DAG，Z无直接exogenous noise，collapse成两层SCM；state map由FZ生产，高层干预是允许低层hard干预诱导的parametric机制替换，不是任意直设latent。共享context/acyclic与限定codomain=可达image下，B1归纳支持两路径commute；不能扩成全部latent值或全部开放干预等价。
 
 低秩本身不辨识语义：graph恢复还依causal sufficiency/Markov/faithfulness、每factor至少两parents及每factor独有in/out anchors；Boolean factorization在此受限族内至多置换，latent值仍可双射重参数化，affine条件才支持Pearson坐标metric。候选factor数预先给定，不由优化自动证真。实际目标仅对未被干预variables拟合Gaussian条件密度，另加DAG/layerorder、anchor和sparsity约束；Gumbel/primaldual产候选，discretize后仍验acyclic。B6的残差常数依Lipschitz/图深/variance，不能把更高S、所有训练迭代与跨分布控制效果签成统一单调保证，本次不采用定量η界。
 
@@ -504,7 +504,7 @@ A33/19574作者实际独核Branch3/Eq7支持§49具体争议；中心精确fusio
 
 ## 61. 19613 reader唯一首次必要与actualgap
 
-[StaminaBench exact-v1](SUP_2606_19613_v1_20261029.html)§3/Alg1完整状态/停止协议、§4.0–4.2直接反馈/harness/语言/采样控制、§5 failureanalysis与§6限制实际读足，2+2+2=6。由typedreference schema及合法changes更新真实验收目标，Agent只见描述/README，在同一codebase持续修改，HTTP黑盒tests按本轮reference重新生成；每turn组合五changes，R次反馈修复耗尽即停，初始失败记0、101全过另报endtoend pass，不把停止后的未运行turn当独立已测错误。测试程序生成不等需求完整或对全部实现/真实需求sound；LLM只选合法结构actions仍可影响任务分布。
+[StaminaBench exact-v1](https://arxiv.org/html/2606.19613v1)§3/Alg1完整状态/停止协议、§4.0–4.2直接反馈/harness/语言/采样控制、§5 failureanalysis与§6限制实际读足，2+2+2=6。由typedreference schema及合法changes更新真实验收目标，Agent只见描述/README，在同一codebase持续修改，HTTP黑盒tests按本轮reference重新生成；每turn组合五changes，R次反馈修复耗尽即停，初始失败记0、101全过另报endtoend pass，不把停止后的未运行turn当独立已测错误。测试程序生成不等需求完整或对全部实现/真实需求sound；LLM只选合法结构actions仍可影响任务分布。
 
 同20scenario配对、七models/六harness、100changes+initial、默认R2对R0与反馈detail三臂，支持在此受限人口中反馈/实际harness改变存活；不是模型或长context单一原因。无反馈最好GLM5约6.2平均不是所有run都第6轮死，100horizon截尾者不等更远可靠。R2所有26cells配对改进不等任意预算支配；detailed-v-minimal有一model不显著，JS/Rust/采样各统计反侧保，不把均值排序作全部可信差异。
 
@@ -518,7 +518,7 @@ actual`PLATFORM-EVALUATION-SYSTEM` Ch66 1087–1115完整requirement→testrevis
 
 ## 63. 19607 reader唯一首次必要与actualgap
 
-[Which Pairs exact-v1](SUP_2606_19607_v1_20261029.html)§2–3.1全部定义/假设/主结果与criterion、§4/5完整直接控制/边界、F1/F2全部实际feature与sampling/训练/evaluator协议已读，2+1+2=5。候选生成与昂贵pair标签可分预算：先固定同prompt大候选池，再用pair logit sensitivity的design covariance Σ_D与下游policy Fisher I的相对方向提出trace设计，非只按reference高概率抽两答案。实际lasttoken feature差是参数梯度的proxy；ridge拟合SFT logprob、PCA128/估计I与λ=1e−3逆矩阵/FW得到的是局部feature-space sampling proposal，不是完整LLM真实Fisher或全局最优label配置。
+[Which Pairs exact-v1](https://arxiv.org/html/2606.19607v1)§2–3.1全部定义/假设/主结果与criterion、§4/5完整直接控制/边界、F1/F2全部实际feature与sampling/训练/evaluator协议已读，2+1+2=5。候选生成与昂贵pair标签可分预算：先固定同prompt大候选池，再用pair logit sensitivity的design covariance Σ_D与下游policy Fisher I的相对方向提出trace设计，非只按reference高概率抽两答案。实际lasttoken feature差是参数梯度的proxy；ridge拟合SFT logprob、PCA128/估计I与λ=1e−3逆矩阵/FW得到的是局部feature-space sampling proposal，不是完整LLM真实Fisher或全局最优label配置。
 
 理论限定realisable BT、紧凸可辨识参数域H、三阶smooth/bounded、每prompt方向分离、Σ_D在H覆盖与population唯一globalminimizer；大样本高概率上界和带prior正则的Bayesian lowerbound不是同一种逐次保证。Theorem2 plug-in还依reference到truth距离与这些条件，不能由KL正则口号批准任意θ0。Eq8/10写全simplex时尤其不能忽略设计coverage：pseudoinverse会把未覆盖方向置零，不可把零值当该方向无须标注；实践ridge免奇异也不凭空产生标签信息。本次不采用全D/global-optimal或matching常数保证、未遍历C全证明，只采条件化设计接口/受限经验与独立回归。
 
@@ -532,7 +532,7 @@ actual`TRAIN-DPO` Ch34 142–174完整sequence-logprob/同prefix/任务身份与
 
 ## 65. 19625 reader唯一首次必要、具名notice影响域与actualgap
 
-[Capability Provenance exact-v1](SUP_2606_19625_v1_20261029.html)§3完整机制/4.1–4.3直接contrast与反侧/§5、C2–C5身份与gradient、I1–I5完整unlearning协议、J1直接matched-top200控制和L3硬件/费用范围实际读足；未全102页/其余G/H/K/L附件。2+2+2=6。当前官方v5 camera-ready notice仅F1 querycohort/colorlegend/citation信号，已定点取[exact-v5 F1 caption](SUP_2606_19625_v5_NOTICE_SCOPE_20261029.html)：signed z是**全部benchmark queries**，不能称correct-only；v1 F1只是pipeline概述，correct-v-incorrect另属§3.3/4.2人口。本轮不读v2–v4/全部v5，不把Oct修订贡献归Jun19或用更晚实验补早稿。
+[Capability Provenance exact-v1](https://arxiv.org/html/2606.19625v1)§3完整机制/4.1–4.3直接contrast与反侧/§5、C2–C5身份与gradient、I1–I5完整unlearning协议、J1直接matched-top200控制和L3硬件/费用范围实际读足；未全102页/其余G/H/K/L附件。2+2+2=6。当前官方v5 camera-ready notice仅F1 querycohort/colorlegend/citation信号，已定点取[exact-v5 F1 caption](https://arxiv.org/html/2606.19625v5)：signed z是**全部benchmark queries**，不能称correct-only；v1 F1只是pipeline概述，correct-v-incorrect另属§3.3/4.2人口。本轮不读v2–v4/全部v5，不把Oct修订贡献归Jun19或用更晚实验补早稿。
 
 预训练Base document梯度/curvature与Instruct query梯度混合，依SFT secondorder≈identity的近似，非真实完整训练因果；原grad在各linear模块投影/单位范数与precondition，截断1024tokens/fp32等身份保。按去重复后的固定topic×format 576bins等量工作池取样、bin内平均并作within-benchmark z，再以domain×capability四task contrast描述区域；它不是按6T重复暴露加权的全训练贡献，未taxonomy的code/math/reference不可从图里当零，z也不许跨benchmark作绝对效应量。四格每格一个主要benchmark，不能唯一隔离一般“social/ STEM/reasoning”因果；query有SocialIQA train-packaging10k而非标准validation，C2明确，保其身份。
 
@@ -544,7 +544,7 @@ actual`TRAIN-DATA` Ch27 1136–1183完整lineage→SAE/Ridge、attributionspec/�
 
 ## 66. 19667 reader唯一首次必要与actualgap
 
-[CacheWeaver exact-v1](SUP_2606_19667_v1_20261029.html)§3完整机制/Alg1、§4配置/T2、§5主表/T3、§6 oracle/quality/host/吞吐/并发与publiclocality全部直接控制、§7限制实际读足，2+2+2=6。检索固定同组文档后，用近期已服务文档顺序trie提出排列，沿可复用child贪心、余项保原retrievalrank，再由原engine APC核真实tokenprefix/liveKV。树只记metadata、不pin显存；branch歧义时不保证最大prefix，目标计doc数不是token/byte权重。可选TTFTfeedback是间接staleness信号，受load等混杂；不认证真实eviction。模型/template/tokenizer/文档revision/位置与权限仍须同一identity；相同evidence set不等相同orderedinput或答案不受顺序影响。
+[CacheWeaver exact-v1](https://arxiv.org/html/2606.19667v1)§3完整机制/Alg1、§4配置/T2、§5主表/T3、§6 oracle/quality/host/吞吐/并发与publiclocality全部直接控制、§7限制实际读足，2+2+2=6。检索固定同组文档后，用近期已服务文档顺序trie提出排列，沿可复用child贪心、余项保原retrievalrank，再由原engine APC核真实tokenprefix/liveKV。树只记metadata、不pin显存；branch歧义时不保证最大prefix，目标计doc数不是token/byte权重。可选TTFTfeedback是间接staleness信号，受load等混杂；不认证真实eviction。模型/template/tokenizer/文档revision/位置与权限仍须同一identity；相同evidence set不等相同orderedinput或答案不受顺序影响。
 
  headline为独立生成100/500文档、约200token/passages的syntheticbursty trace、k5以便枚举120oracle；单个97.5%oracle gain恢复不授全局最优。三配置绑定各GPU/模型/vLLM/maxlen，不横比绝对latency；A RTX4060Ti8GB/Qwen2.5-1.5B/v0.8.5.post1，B RTX409024GB/Qwen2.5-7B/v0.17.1，C RTX4090D24GB/Qwen2.5-7B/v0.8.5.post1，precision ND。A retrieval p95 159.9→161.3ms反退、B p95未改善，不能由p50签tail-SLO。Fast%是TTFT阈值proxy，不是实际blockhit；prefillsaved不是能耗。host增量约26µs/总67µs只195条当地请求；并发优势仅平均7–10%，吞吐局部82.05→81.75req/s微退，非decode或capacity普增。T12有10/30/50ms retrieval项但未明确真实检索实现，本次只保其敏感度、不称生产E2E实测。
 
@@ -566,7 +566,7 @@ actual`INFER-KV-CACHE` Ch45 1094–1134完整nexttoken prefetch、等待请求pr
 
 ## 69. 19662 reader唯一首次必要与actualgap
 
-[Learning When to Denoise exact-v1](SUP_2606_19662_v1_20261029.html)§3.1–3.5完整局部/全局velocity、schedule/目标/参数化/probe、§4.1–4.4所有直接控制/T1–3与A限制、B硬件/precision/guidance及C3真正change-of-variables证明实际读足；未全C1/C2证明/全部qual图或代码。2+1+2=5，因确有长期差额深入上述校正证明。texture是可解码VAE latent、semantic为辅助DINO/CLIP派生latent，均noiseto data，但各有localtime；网络同时读完整state/两localtimes，localvelocity不等独立分支或纯semantic真值。真实sampler只有一个globalclock，texture导数须乘其localtime导数，最终只解texture。
+[Learning When to Denoise exact-v1](https://arxiv.org/html/2606.19662v1)§3.1–3.5完整局部/全局velocity、schedule/目标/参数化/probe、§4.1–4.4所有直接控制/T1–3与A限制、B硬件/precision/guidance及C3真正change-of-variables证明实际读足；未全C1/C2证明/全部qual图或代码。2+1+2=5，因确有长期差额深入上述校正证明。texture是可解码VAE latent、semantic为辅助DINO/CLIP派生latent，均noiseto data，但各有localtime；网络同时读完整state/两localtimes，localvelocity不等独立分支或纯semantic真值。真实sampler只有一个globalclock，texture导数须乘其localtime导数，最终只解texture。
 
 学习schedule时，uniform globalτ若无Jacobian校正会重分配localnoiselevel训练人口；严格递增/可逆端点日程下，C3换元支持texture正权重t′、semantic1保持各自uniformlocaltime的**目标值**。实际stopgradient(t′)只保forward值、并非对同一标量完整求ρ导数；原文也明写忽略sg才等价，不能把实作称精确bilevel最优或完全无confound。非负4阶导数积分/normalize使单调凸且ttexture≤τ，这一semantic-leading本就是限制族，不从结果证明所有模态最优顺序。kinetic squaredglobalvelocity仅启发离散稳定；短jointprobe跟踪schedule后弃probe、冻结ρ并fromscratch训final，不是只换部署sampler或冻结denoiser即学路径。
 
@@ -576,7 +576,7 @@ ImageNet256 classconditional/675M LightningDiT-XL1、B256、50k生成与ADMstats
 
 ## 70. 19668 reader唯一首次必要、具名反侧与actualgap
 
-[Code-Switching exact-v1](SUP_2606_19668_v1_20261029.html)§2–4完整配对/量尺/两prefill干预与T1–3、Limitations、C运行配置、F4真实输出prompt、G5同词换序、H1/3/4/5/10/13/14/15直接controller/identity/tagger/费用/统计边界实际读足，未全routing/其他source语言/全部案例或附件。2+1+2=5，因拟长期采用深入上述直接控制。955unique Englishqueries映成九target、2880比较，GFframe-v-lexicalinsert并非天然控制所有长度/事实熟悉度；G5 Korean/三小model的samelexicon换order有局部anchor移动但不完全换方向。主F4要求**English短答案**，normalizedoverlapF1改善不等目标语言输出/全部事实效度或源语言内在优越。
+[Code-Switching exact-v1](https://arxiv.org/html/2606.19668v1)§2–4完整配对/量尺/两prefill干预与T1–3、Limitations、C运行配置、F4真实输出prompt、G5同词换序、H1/3/4/5/10/13/14/15直接controller/identity/tagger/费用/统计边界实际读足，未全routing/其他source语言/全部案例或附件。2+1+2=5，因拟长期采用深入上述直接控制。955unique Englishqueries映成九target、2880比较，GFframe-v-lexicalinsert并非天然控制所有长度/事实熟悉度；G5 Korean/三小model的samelexicon换order有局部anchor移动但不完全换方向。主F4要求**English短答案**，normalizedoverlapF1改善不等目标语言输出/全部事实效度或源语言内在优越。
 
 读出AB是question-only pooledcos(src,CS)−cos(tgt,CS)，randomsourcepair anisotropy归一只正比例缩放，不隔离所有lexical/length混杂，更不能由靠source断言内部在用source思考。干预不是把译文喂回：先在原CS完成cleanprefill，于每upperlayer按脚本/Lingua标记同题source/tgt tokens取均值，再由两均值和mixedstate算γ/clipα，第二prefill仅改targettoken hidden，随后greedy从受改state续答。主路径不读gold或单语ref；reference-oracle/sourcewordset tagger是analysisonly不冒部署。token不足退ordinary，wholequerycanvas也不是原causal前缀的attention等价或预先可信知识。
 
@@ -610,7 +610,7 @@ reader逐字核A44完整acquisition替换段与真正本人note，actualCh34旧�
 
 ## 75. 19679 reader唯一首次必要、中心保护争议与actualgap
 
-[LOKI exact-v1](SUP_2606_19679_v1_20261029.html)§3–4全部定义/Alg1/Thm4.1，§5主结果解释/T4–5直接控制，AppA/B真正HSIC与证明、C1–2实际实现/费用、D1–2评价身份、G限制实际读足；未全E/F表/代码/复现。2+1+2=5，中心论证与拟长期差额使上述证明深入。每edit在全部层作一次forward，输入/FFN/最终表示的HSIC差作per-sample层topm；它是依赖代理非mutualinformation本身/知识位置真值。实际C2用通常五个自产前缀增强作HSIC多样本、token均值，主文单样本不是iid population估计；选层用原式，regularizer却换可对Wout求导的输出Z，并额外subjectprompt KL。SVD选定Wout右零空间，实作只取其中task-specific null_dim基，再投影Adam更新/步norm限制；不是完整旧activation零空间或无需额外memory/compute。
+[LOKI exact-v1](https://arxiv.org/html/2606.19679v1)§3–4全部定义/Alg1/Thm4.1，§5主结果解释/T4–5直接控制，AppA/B真正HSIC与证明、C1–2实际实现/费用、D1–2评价身份、G限制实际读足；未全E/F表/代码/复现。2+1+2=5，中心论证与拟长期差额使上述证明深入。每edit在全部层作一次forward，输入/FFN/最终表示的HSIC差作per-sample层topm；它是依赖代理非mutualinformation本身/知识位置真值。实际C2用通常五个自产前缀增强作HSIC多样本、token均值，主文单样本不是iid population估计；选层用原式，regularizer却换可对Wout求导的输出Z，并额外subjectprompt KL。SVD选定Wout右零空间，实作只取其中task-specific null_dim基，再投影Adam更新/步norm限制；不是完整旧activation零空间或无需额外memory/compute。
 
 **具名中心争议**：AppB Eq15为W=W0+GZᵀ，随后以W0≈0直接变精确相等/精确null包含，主Thm4.1未写该假设；小非零W0也不能证明零空间精确包含。即W0严格零且features不漂移，Null(Zᵀ)⊆Null(W)也不保证在后者投影的新Δ满足ΔZ=0：取oldfeatures Z=I2、W=(1,0)，Δ=(0,1)满足WΔᵀ=0，却改变旧feature e2的输出。保旧需PZ=0而非只WP=0，superset方向不授保护；T4 Grassmann距离/TSNE接近不补此条件。中心**由权重零空间推出旧知识保持的保证暂缓**；需保W0项/近似扰动界、正确保护域与跨层activation变化后条件才能重开，不将所有受限经验否定或贡献改N。
 
@@ -626,7 +626,7 @@ T5 Llama/ZsRE1000序列edit有weightprojection/动态层/HSIC各臂，projection
 
 ## 77. 19706 reader唯一首次必要与actualgap
 
-[NEST exact-v1](SUP_2606_19706_v1_20261029.html)§3全部构造/协议、§4全部任务定义/T4–6/评价器、§5/7反侧、A4完整Gold/Silver与字段agreement、A5采样/context、A6实际judge与A8对应解释实际读足，未全案例/所有prompts与代码。2+1+2=5，因具体评价差额深入上述支持与反侧。1005movies约98min，silver由professional AD/脚本/plot抽取+LLM验证，80/15/5按movie隔离；AD是特权输入不等raw视觉完整真值，双来源校验仍经共享模型不授独立。5人从头看五片、约350events/250relations的Gold未见silver，是有限质量对照，不把κ.50/.57比值当86–88%真实准确率、κ.57当无歧义或全域human解题率。
+[NEST exact-v1](https://arxiv.org/html/2606.19706v1)§3全部构造/协议、§4全部任务定义/T4–6/评价器、§5/7反侧、A4完整Gold/Silver与字段agreement、A5采样/context、A6实际judge与A8对应解释实际读足，未全案例/所有prompts与代码。2+1+2=5，因具体评价差额深入上述支持与反侧。1005movies约98min，silver由professional AD/脚本/plot抽取+LLM验证，80/15/5按movie隔离；AD是特权输入不等raw视觉完整真值，双来源校验仍经共享模型不授独立。5人从头看五片、约350events/250relations的Gold未见silver，是有限质量对照，不把κ.50/.57比值当86–88%真实准确率、κ.57当无歧义或全域human解题率。
 
 ETD给scene边界找叙事trigger，EL给description定位scene，EAE给trigger/roles填参数，ERE更已给**两event definitions**只选六关系；这不是四份信息/输出空间等价任务。ERE macroF1不可与开放ETD/EAE judgeaccuracy或EL overlap直接比成认知容量倍数，更不能由ERE较好排除其他三个judge/parser误差。闭集关系无需judge，开放两任务GPT5mini温度0语义判binary+confidence；它参与过silver验证，非被测baseline不等完全独立goldtruth。scene边界是粗fallback、无法证明frame精确或跨scene复合事件覆盖，原文承认后者未标。
 
@@ -638,7 +638,7 @@ ETD给scene边界找叙事trigger，EL给description定位scene，EAE给trigger/
 
 ## 78. 19697 reader唯一首次必要与构造局部未闭
 
-[Efficiently Representing Algorithms exact-v1](SUP_2606_19697_v1_20261029.html)§2–6完整机器/attention/precision/三构造与假设、C真实serialization convention及Lem10–13读写、D/E直接hash/softtoken/RNN serialization/deserialization证明实际读足，未全A/B既有primitive/全部C算术microsteps或外部引文证明。2+1+3=6，因所拟长期构造命题深入这些依赖。WordRAM固定程序/有界nesting与w=Θ(log(n+t))，其primitive单位费不等真实硬件；显式输出地址/值appendonlylog，读最新同址写，无写取默认0，固定参数程序编译不等训练自动发现算法。离散branch finiteprecision却width/head随n/t增长非全uniform；fixedwidth两branch改用logprecision+continuoussofttokens或底部linearRNN与hardattention，不是原固定softmax decoder已获效率。
+[Efficiently Representing Algorithms exact-v1](https://arxiv.org/html/2606.19697v1)§2–6完整机器/attention/precision/三构造与假设、C真实serialization convention及Lem10–13读写、D/E直接hash/softtoken/RNN serialization/deserialization证明实际读足，未全A/B既有primitive/全部C算术microsteps或外部引文证明。2+1+3=6，因所拟长期构造命题深入这些依赖。WordRAM固定程序/有界nesting与w=Θ(log(n+t))，其primitive单位费不等真实硬件；显式输出地址/值appendonlylog，读最新同址写，无写取默认0，固定参数程序编译不等训练自动发现算法。离散branch finiteprecision却width/head随n/t增长非全uniform；fixedwidth两branch改用logprecision+continuoussofttokens或底部linearRNN与hardattention，不是原固定softmax decoder已获效率。
 
 精确三构造的两个直接局部问题已交writer独核，未预冻结争议终态：C Lem11 Read把binaryPE(i+w)−bits(w−t)当PE(i+t)的affinequery，ordinary0/1bits的componentwise相减并非整数binary借位，例如100−001=(1,0,−1)≠011；补算binarycarry/borrow可能修复但原稿未在这一具体层计入。§3 rawbitsdot相同等w也不成立，不过C Lem10明说affinekey可改变匹配，所以不单据简写宣判全部寻址不可能。D Lem7/E Lem9用vℓ=.5vℓ−1+bℓ−1、v0=0，声称vw=v/2^w，实际为2v/2^w；w1/b0=1即1≠.5，再w次doubling得2v。原文给另一个MSB替代，但没有本轮逐项证明其索引/所有依赖。这个factor2可由修改recurrence/倍增次数定点修，不是复杂度不可能性证据；不得仅因小修可想象就声称原打印证明已成立，也不将整个理论家族无差别否定。
 
@@ -658,7 +658,7 @@ ETD给scene边界找叙事trigger，EL给description定位scene，EAE给trigger/
 
 ## 81. 19725 reader唯一首次必要与具体覆盖/Only提案
 
-[openSIL UT exact-v1](SUP_2606_19725_v1_20261029.html)§4.1–4.9完整workflow/深double-v-siblingstub/模板与symbol约束、§5配置/停止与§6直接comparison/§7全部限制实际读足，2+1+2=5；未核artifact/复现/全部函数案例。已校准准入的增量是有限固定预算下retrieval加入的runtime–token–coverage取舍，不因固件应用或既有LangGraph组合改N。真跨模块行为double与仅让同文件siblings链接的shallowstub须分责；prompt的banlist/TODO约束不等OS隔离/机械安全保证，existingUT称groundtruth也非独立正确oracle。LCOV按line命中驱动改inputs/doubles，只测执行路径，非需求/有效assertions/真实bug检出。
+[openSIL UT exact-v1](https://arxiv.org/html/2606.19725v1)§4.1–4.9完整workflow/深double-v-siblingstub/模板与symbol约束、§5配置/停止与§6直接comparison/§7全部限制实际读足，2+1+2=5；未核artifact/复现/全部函数案例。已校准准入的增量是有限固定预算下retrieval加入的runtime–token–coverage取舍，不因固件应用或既有LangGraph组合改N。真跨模块行为double与仅让同文件siblings链接的shallowstub须分责；prompt的banlist/TODO约束不等OS隔离/机械安全保证，existingUT称groundtruth也非独立正确oracle。LCOV按line命中驱动改inputs/doubles，只测执行路径，非需求/有效assertions/真实bug检出。
 
 原76为UT框架可执行函数随机样本、static一般排除；73compile/link成功，coverage仅dispatch产生LCOV者，§6.3又称76compile-success/73.9%与总成功73冲突，本次不采用这项精确baseline分母或跨人口改善倍率。实际同48 subset、同停止/阈值的LCA-only98.8与LCA+VDB94.7为配置级局部反侧，缺配对显著性/完整控制不可签retrieval必降或因果归到某模块；没有VDB-only/库quality等拆分。复杂函数runtime较低却tokens多，未测受控human生产率，不把人工描述签速度。三model分工GPT4.1mini/o4mini/o3、Windows EDKII/LCOV经POSIX路径，默认10轮但large可更多、90%阈值可调，非严格各函数同完整预算；远端hardware/precision/完整价格SLO ND。三collection构建与更新/检索、全部llm/build/link/dispatch/coverage/repair及独立oracle回归均费。
 
@@ -666,7 +666,7 @@ actualCh66 786–808完整spec/execution/oracle与生成tests行覆盖-v-asserti
 
 ## 82. 19729 reader唯一首次必要、score权重争议与actualgap
 
-[VOiLA exact-v1](SUP_2606_19729_v1_20261029.html)§3–4完整三model/数据/式2–6/向量PW与SIR，§5完整scenario/setup/T1–3/samplingthroughput与实机协议及结论已实际读足；本稿无另需全附件，未核code/模拟器运行。2+2+2=6，因明确consumer接口与中心比对域深入。由simulator uniformpolicy提供带true state/action/obs的50k转移，conditionaldiffusion先学T和Z，再以**相同noise/condition**下ODEteacher终点作MSE蒸到单pass MLP；这是sampler逼近非完整density或任意task/环境知识。高维obs另有conditionalAE/冻结encoder和latent sampler，不等latent充分或真实sensor可任意替换。VOPP按actionnode分组PW扩展连续obs branches，学习T用于proposal、另一个score给真实obs的particleweight，生成与评估两责任分开。
+[VOiLA exact-v1](https://arxiv.org/html/2606.19729v1)§3–4完整三model/数据/式2–6/向量PW与SIR，§5完整scenario/setup/T1–3/samplingthroughput与实机协议及结论已实际读足；本稿无另需全附件，未核code/模拟器运行。2+2+2=6，因明确consumer接口与中心比对域深入。由simulator uniformpolicy提供带true state/action/obs的50k转移，conditionaldiffusion先学T和Z，再以**相同noise/condition**下ODEteacher终点作MSE蒸到单pass MLP；这是sampler逼近非完整density或任意task/环境知识。高维obs另有conditionalAE/冻结encoder和latent sampler，不等latent充分或真实sensor可任意替换。VOPP按actionnode分组PW扩展连续obs branches，学习T用于proposal、另一个score给真实obs的particleweight，生成与评估两责任分开。
 
 **具名score→Bayes权重缺口**：Eq6固定(s_i,a_i)沿o_j做rowsoftmax，任意加h(s_i,a_i)不改InfoNCEloss；但将expℓ(s′,a,o)/λ跨候选s′当relativeparticleweights时，h(s′,a)一般不消。理想densityratio中的同一o边缘项可消，不是“没有归一”一词就否定全部粒子法；真正缺的是跨state可比较的normalizer/offset资格。温度λ只改锐度、不消state-dependent gauge。故不采用Eq6自动给Bayeslikelihood/校准belief的保证；需证明或约束offset、给同obs跨state校准及对应filter控制才能重开，score/filter作为受限经验方案与其实际closedloop结果并不一并失效。已交writer独核该精确变换，不先冻结全家族H。
 
@@ -676,7 +676,7 @@ Simulator/原locomotionpolicy、uniform收集、codec/两diffusion、ODEteacher�
 
 ## 83. 19733 reader唯一首次必要与actualowner差额
 
-[QueryGaussian exact-v1](SUP_2606_19733_v1_20261029.html)§III全部方法/argmax贡献映射与增量过滤、§IV全部配置/T1–6直接对照、§IV-D初步Agent与§V边界已实际读足；本稿无另需全部附件，未核code/像素或复现。2+2+2=6。先有已训练3DGS几何，再按query逐view运行GroundedSAM，把2D mask经每pixel最大alpha-blending贡献Gaussian索引升到3D，候选跨view积累并作距离过滤/DBSCAN层级筛选；不是nearest-depth，也不保存每primitive的稠密语言feature。真正设计增量是**重建几何固定时，把语义场制备改为query触发的2D语义→原primitive地址读取**，而非把静态场景查询改称世界动力学。
+[QueryGaussian exact-v1](https://arxiv.org/html/2606.19733v1)§III全部方法/argmax贡献映射与增量过滤、§IV全部配置/T1–6直接对照、§IV-D初步Agent与§V边界已实际读足；本稿无另需全部附件，未核code/像素或复现。2+2+2=6。先有已训练3DGS几何，再按query逐view运行GroundedSAM，把2D mask经每pixel最大alpha-blending贡献Gaussian索引升到3D，候选跨view积累并作距离过滤/DBSCAN层级筛选；不是nearest-depth，也不保存每primitive的稠密语言feature。真正设计增量是**重建几何固定时，把语义场制备改为query触发的2D语义→原primitive地址读取**，而非把静态场景查询改称世界动力学。
 
 所谓temporal过滤实际按处理view先后，拿新点对全部历史保留点的平均距离/median阈值排异常；不是实测动态世界或在线时间一致性。成对距离可能额外付|P||F|成本，不能从映射O(pixels)推出整管线线性。先取最大cluster/最紧子集再细DBSCAN会漏远处新可见部位或同类多实例，不授完整实例保持；分割与几何重建仍会共同错。T1比较的是整个multistage包与HDBSCAN，不分离max-contribution、过滤及每个cluster组件。T2 Tiny/Large及人工85% mask只给局部鲁棒性，T3 20k重建IoU .4810低于30k .6317，直接反证语义free不等几何资产free。五个curated场景保留清晰可见/无歧义单实例，未给完整query数/seed/CI，不外推遮挡/多实例/openworld。Ramen .4764低于GaussianGrouping .5145须保。
 
@@ -698,7 +698,7 @@ RTX4090 24GB/PyTorch/官方预训3DGS，indoor约100k/outdoor十million级点；
 
 ## 86. 19741 reader唯一首次必要与actualgap
 
-[Evolving Programmatic Bottlenecks exact-v1](SUP_2606_19741_v1_20261029.html)§2–5全部方法/式1–11/Alg1/主T1–3与直接ablation、D代码/策略两阶段、E stopgradient、G Add/Drop、H实现与LLM费用实际读足；未全F重复链式推导/I全部prompts/K全gallery/L全code或复现。2+1+2=5。原黑箱policy只供state-conditioned action分布监督，student由少量可执行heuristics各自产action分布，再以读取其outputs的learned router混合。新差额不是经典路由应用收益，而是**可执行code/描述、连续router与bank容量用不同粒度共同蒸馏**：fixedbank先SGD更新router，按w×topactiondisagreement×KL挑哪些程序/失败例交TextGrad；停滞才Add全部现有heuristics都错的候选、heldout gate/leaveoneout Drop。stopgrad只阻heuristic输出经routingkey反传的间接路径，不把原程序变可微，也不保证‘文字梯度’是真loss梯度/坐标下降收敛。
+[Evolving Programmatic Bottlenecks exact-v1](https://arxiv.org/html/2606.19741v1)§2–5全部方法/式1–11/Alg1/主T1–3与直接ablation、D代码/策略两阶段、E stopgradient、G Add/Drop、H实现与LLM费用实际读足；未全F重复链式推导/I全部prompts/K全gallery/L全code或复现。2+1+2=5。原黑箱policy只供state-conditioned action分布监督，student由少量可执行heuristics各自产action分布，再以读取其outputs的learned router混合。新差额不是经典路由应用收益，而是**可执行code/描述、连续router与bank容量用不同粒度共同蒸馏**：fixedbank先SGD更新router，按w×topactiondisagreement×KL挑哪些程序/失败例交TextGrad；停滞才Add全部现有heuristics都错的候选、heldout gate/leaveoneout Drop。stopgrad只阻heuristic输出经routingkey反传的间接路径，不把原程序变可微，也不保证‘文字梯度’是真loss梯度/坐标下降收敛。
 
 Code先修、失败后改策略/重实现，只有validation改善才commit；几次code修失败不能证明根因必是策略，生成的描述与可执行程序一致亦需独核。混合权重是student当前选择，非原teacher内部电路或唯一解释，多个程序近似相同outputs可得到相近keys；teacher同意不是任务真值，router还保opaque learnedstate。T1 greedy学生各项更差约1–4%，search使部分gap变小，search后接近不证明单步teacher被无损解释。T3 POMO500学生更好但LEHD500学生更差，不能签普适OOD或已去除所有overfit。Fig6混合更新/capacity/dynamic-v-statickey支持局部方案但不同API与训练预算，不独证所有组件必要/stopgrad优于全路径。仅TSP/CVRP/POMO/LEHD，不外推一般语言推理或所有离散程序。
 
@@ -708,7 +708,7 @@ RTXA6000，H表各task的batch/encoder/epoch不同，CVRP标AMP但精确dtype其
 
 ## 87. 19744 reader唯一首次必要、实际旧body与具体NC建议
 
-[Sequential DPO exact-v1](SUP_2606_19744_v1_20261029.html)§2–5全部setup/式1–9/主T1–3/两order/四regime、Limitations、A1–5训练/评价、B1–3梯度/adapter诊断与D具体人口构造实际读足，未核实现/复现。2+1+2=5。唯一8B Llama3.1Instruct/rank32全7projection LoRA，双stage各自以上一stage作训练reference，评价另固定base；HH helpful/harmless、HS2 verbosity/coherence、PKU safety/helpful及UF instruction/honesty在各自构造下有退步、异质再分配与正transfer，不把标签语义当独立操控了唯一‘目标冲突’因果。四dataset的步数/人口不同，不能从跨数据margin大小唯一归因信号强度或普遍规律。
+[Sequential DPO exact-v1](https://arxiv.org/html/2606.19744v1)§2–5全部setup/式1–9/主T1–3/两order/四regime、Limitations、A1–5训练/评价、B1–3梯度/adapter诊断与D具体人口构造实际读足，未核实现/复现。2+1+2=5。唯一8B Llama3.1Instruct/rank32全7projection LoRA，双stage各自以上一stage作训练reference，评价另固定base；HH helpful/harmless、HS2 verbosity/coherence、PKU safety/helpful及UF instruction/honesty在各自构造下有退步、异质再分配与正transfer，不把标签语义当独立操控了唯一‘目标冲突’因果。四dataset的步数/人口不同，不能从跨数据margin大小唯一归因信号强度或普遍规律。
 
 Eq3相对base的正gap仅chosen-v-rejected概率差相对改善，不等policy本身更偏chosen，更不等安全行为；Eq7逐token mean policy margin与其分开。主文前者sequence logprob、A5却总称评价mean-per-token，精确margin实施口径未闭，不混表为统一绝对量/倍率。PKU helpful后续平均margin升但relativeaccuracy降、同stage1 quartile高margin在HH退却在PKU/UF升，是具体异质反侧；难/易只按模型margin，不叫客观难度。未生成新回答/测安全执行，不能将95%相对改善率写成harmlessness安全率。
 
@@ -718,7 +718,7 @@ LoRA gradient cosine只5–8loggingsteps/固定旧objective batch/当前stageini
 
 ## 88. 19749 reader唯一首次必要与actualgap
 
-[Benchmarking Agentic Review Systems exact-v1](SUP_2606_19749_v1_20261029.html)§3–6完整系统/双评价/五阶段注入/主T1–4、§7互补解释、§8反馈协议/§9与全部Limitations，B1–3抽样/排序统计单位、C3–4制备/有限人工audit/选择审计、C6–7判分与区间、F3费用实际读足；未全prompts/各子型表/全部案例或实现。2+2+2=6。系统按passage/邻文/滚动summary提quote-anchoredcomments再consolidate；不是本文才披新通用Agent架构，项目贡献是**commentvolume对质量proxy的排序、已知错误的逐条检测recall和自然comments的precision/效用是三个不同测量对象**，不能由前一轴授后一轴。四proxy选择30高/30低/197unique为人为极端对照，74unique frontier subset/first10pages，citation/award/reviewscore不是论文真值；AUClike pairaccuracy只在对应组间排序，不是单comment错误准确率或全论文排名。
+[Benchmarking Agentic Review Systems exact-v1](https://arxiv.org/html/2606.19749v1)§3–6完整系统/双评价/五阶段注入/主T1–4、§7互补解释、§8反馈协议/§9与全部Limitations，B1–3抽样/排序统计单位、C3–4制备/有限人工audit/选择审计、C6–7判分与区间、F3费用实际读足；未全prompts/各子型表/全部案例或实现。2+2+2=6。系统按passage/邻文/滚动summary提quote-anchoredcomments再consolidate；不是本文才披新通用Agent架构，项目贡献是**commentvolume对质量proxy的排序、已知错误的逐条检测recall和自然comments的precision/效用是三个不同测量对象**，不能由前一轴授后一轴。四proxy选择30高/30低/197unique为人为极端对照，74unique frontier subset/first10pages，citation/award/reviewscore不是论文真值；AUClike pairaccuracy只在对应组间排序，不是单comment错误准确率或全论文排名。
 
 注入74paper/8类（frontier24）经extract/generate/structvalidate/checklistverify/inject；跨领域只是测通用reviewer，不把科学应用纳入主线。Gemini3Flash生成、Sonnet4.6验证、Gemini3Flash判comment同错，shared modelbias未消。作者1人stratified40 audit仅33valid/2noterror/5ambiguous，提供generator解释/证据而非盲expertgold，不把82.5%当全部已认证或乘recall作无偏校正。Fuzzyquote75%+judge≥3/5的两级判分还可能漏不同定位/正确别种意见，thresholdsweep仅58math扰动，不能签所有域鲁棒。论文级cluster bootstrap不把同paper多errors/跨proxy多pair当独立，不报其区间为部署覆盖保证。
 
@@ -738,7 +738,7 @@ writer首次必要有效，reader定点实际读exact-v1 §4.2三处置/原rawin
 
 ## 90. 19750 reader唯一首次必要与actualgap
 
-[Manifold Bandits exact-v1](SUP_2606_19750_v1_20261029.html)§2–5全部tree/BMC/式1–9/主要控制/targetaware、B2周期重建、G评测协议、J全部限制、L1相关配置/L2–3计算与共同warmup、M1信号定义实际读足；未全其他域实验/全部gallery/M2–7执行细节或code复现。2+1+2=5，实际差额使拟采样/评价权限深入。固定初始policy中层meanfeatures经PCA/UMAP/HDBSCAN/ChartTest递归建prompttree，以rewardvariance为scheduler reward（非policy reward/完整梯度），自上而下Thompson候选、实际新rollout更新leaf、surprise折旧/staleness膨胀再向上聚合，使同subtree的下一轮采样分布变化。不是把邻题的真reward写回未测leaf，也不从‘Bayesian’命名获得校准posterior、最优curriculum/因果transfer。结构/聚合/时钟与policy drift是同一采样资格；归一rewardvariance高不认证学习效用或任务真值。
+[Manifold Bandits exact-v1](https://arxiv.org/html/2606.19750v1)§2–5全部tree/BMC/式1–9/主要控制/targetaware、B2周期重建、G评测协议、J全部限制、L1相关配置/L2–3计算与共同warmup、M1信号定义实际读足；未全其他域实验/全部gallery/M2–7执行细节或code复现。2+1+2=5，实际差额使拟采样/评价权限深入。固定初始policy中层meanfeatures经PCA/UMAP/HDBSCAN/ChartTest递归建prompttree，以rewardvariance为scheduler reward（非policy reward/完整梯度），自上而下Thompson候选、实际新rollout更新leaf、surprise折旧/staleness膨胀再向上聚合，使同subtree的下一轮采样分布变化。不是把邻题的真reward写回未测leaf，也不从‘Bayesian’命名获得校准posterior、最优curriculum/因果transfer。结构/聚合/时钟与policy drift是同一采样资格；归一rewardvariance高不认证学习效用或任务真值。
 
 Qwen3-4B/8BBase、DAPOMath17K/GSPO和GRPO，k8/B128/in3000/out4096、trainT1/topP1/evalT.6/topP.95/vLLM；BMC/DifficultyOnly/TreeOnly先共同每prompt一次roundrobin至step136并从同checkpoint接，不免初始化费。Dynamic有完美effective ratio但反复补采更慢，DifficultyOnly近BMC训练拟合，TreeOnly覆盖广但不普遍赢；BMC在部分ID math退，未因OOD GPQA较强证明全部有用能力被评测漏掉。Structuregain用learnedbelief而非大量独立mean@k真值，size-matchedrandom partitions及DifficultyOnly也有结构，仅相关支持不是已识别prompt级因果。latenttree/rarity是当前模型/构造的任务人口，不同tree/cardinality亦改覆盖分母。
 
@@ -748,7 +748,7 @@ BMC-T把target样本并入tree/overlap utility，即使不采target原题训练�
 
 ## 91. 19758 reader唯一首次必要、旧body精准纠偏域
 
-[SIGMA exact-v1](SUP_2606_19758_v1_20261029.html)§3.2/4全部定义/式4–29/训练与执行，§5全部主对照/ablation/Limitations，B4–6全部harddecoding/softsupport/完整inference，C全部mailbox/真实fallback，D1/核心伪标签、E1–3匹配协议、F2–4/G1–2/I3/J直接控制与失败实际读足；未全skillcards/prompt/完整casegallery/代码或复现。2+2+2=6，因实际旧采用链错误定点深入。新方案任务×skill×slot incidence先选bundle，再以bundlecompatibility解码通信图，mailbox让所选skill影响输入与消息组织；frozenencoder让新card可追加不等自动理解真实API/执行授权。训练softsupport/硬threshold投影/duplicate修补与topologyprior不同资格，BCE伪标签来自训练role/tooldoc/trace并非最优组合oracle，weakanchor也不是真实communicationgold。固定K/round/contextbudget及sameunion SingleAgent+Skills有有限控制，不把更强prompt/调用消耗全部隔离；未测试真实副作用与长horizon安全。
+[SIGMA exact-v1](https://arxiv.org/html/2606.19758v1)§3.2/4全部定义/式4–29/训练与执行，§5全部主对照/ablation/Limitations，B4–6全部harddecoding/softsupport/完整inference，C全部mailbox/真实fallback，D1/核心伪标签、E1–3匹配协议、F2–4/G1–2/I3/J直接控制与失败实际读足；未全skillcards/prompt/完整casegallery/代码或复现。2+2+2=6，因实际旧采用链错误定点深入。新方案任务×skill×slot incidence先选bundle，再以bundlecompatibility解码通信图，mailbox让所选skill影响输入与消息组织；frozenencoder让新card可追加不等自动理解真实API/执行授权。训练softsupport/硬threshold投影/duplicate修补与topologyprior不同资格，BCE伪标签来自训练role/tooldoc/trace并非最优组合oracle，weakanchor也不是真实communicationgold。固定K/round/contextbudget及sameunion SingleAgent+Skills有有限控制，不把更强prompt/调用消耗全部隔离；未测试真实副作用与长horizon安全。
 
 **旧正面归因具体需要纠正**：actualCh82 1130–1132完整SIGMA正文确写‘缺skill或组合退化时回落预定义agent/topology’，1693–1697同familytrace重复该句。原件B4/Alg1实际无过阈skill时仍选最高分argmax，duplicate列用unusedskill修补；C2路由分全低时仍给最高分incidentmailbox，轻量generalstate不是预定义Agent接管。B6完整Alg2没有所述预定义Agent/topologyfallback。J反而记over-sparse MMLU variant153/153零边而退为隔离agents，minedges/validation校阈仅practicalfix建议。故保incidence→graph→mailbox有效核心，只撤该已实现回退归因，将预定义路径明确为工程建议/可选保守退路，不称已验证。它不是本家族全H/贡献N，不回溯Jun19 Report或重做旧日。两处精准位已告root/sole，待writer完整窄纠偏稿PRE，不先改Books。
 
@@ -758,7 +758,7 @@ reader实际完整读Ch82 1119–1141 evidenceattrition/skilltrust/共享状态�
 
 ## 92. 19776 reader唯一首次必要与actualgap
 
-[Occ-VLM exact-v1](SUP_2606_19776_v1_20261029.html)§3全部几何/采样/式1–7/两阶段、§4setup/直接主比较T1–3与全部T4–5采样反侧、A2层选择/A3计算表实际读足，未全SQA分题/像素gallery/实现或复现。2+1+2=5。已知poses/intrinsics的多view RGB经冻结SigLIP、选择中层trainablecopies/adapter+featurepyramid、anchor投影平均/3DCNN监督occupancy；随后只用预测nonemptycell中心重投影采**原encoder末层**features，保view序列并加3DPE给Qwen2-7B/LLaVAVideo消费者。不是把占用class本身当语言tokens，也不把RGB-only部署说成无3D监督/无需相机；EmbodiedScanoccGT与32epoch几何训练、三task3epochinstructiontune均是依赖。
+[Occ-VLM exact-v1](https://arxiv.org/html/2606.19776v1)§3全部几何/采样/式1–7/两阶段、§4setup/直接主比较T1–3与全部T4–5采样反侧、A2层选择/A3计算表实际读足，未全SQA分题/像素gallery/实现或复现。2+1+2=5。已知poses/intrinsics的多view RGB经冻结SigLIP、选择中层trainablecopies/adapter+featurepyramid、anchor投影平均/3DCNN监督occupancy；随后只用预测nonemptycell中心重投影采**原encoder末层**features，保view序列并加3DPE给Qwen2-7B/LLaVAVideo消费者。不是把占用class本身当语言tokens，也不把RGB-only部署说成无3D监督/无需相机；EmbodiedScanoccGT与32epoch几何训练、三task3epochinstructiontune均是依赖。
 
 投到imageplane内仅定义validview，未作独立visibility/遮挡证据证明；错occupancy既可选入背景又可不可逆排掉薄/稀物体，额外view/语义prior不认证完整空间。冻结原encoder权重不证明整个newVLM原能力/语义无损，最终任务仍受adapter、packing和LLM变化。T4 videoorder比OccGrid局部更好，但PE对ScanQA EM29.7→29.6/C100.5→100.0反退，不能照‘所有任务必需/全面提升’；T5 8→32views整体益但captionR24view61.0高32view60.8，tokens1462→5336，不能宣称固定语言预算/越多总更好。A2四中层使occ/某caption更好，部分VQA/R三层更好；多层不是单调全域收益。T3本法低于Video3DLLM/LLaVA3D多项，正文所谓ROUGE小差额与表不一致，不采精确‘0.3/2%’。Occupancy指标/QA/caption相互非真值授权，boxed densecaption亦非开放对象发现。
 
@@ -778,7 +778,7 @@ writer首次必要有效；reader实际读exact-v1 §3完整Eq1–12、§4.1coll
 
 ## 95. 19752 reader唯一首次必要与actualgap
 
-[TSIL exact-v1](SUP_2606_19752_v1_20261029.html)§3–4全部机制/式1–3/控制/T1–3/诊断/§5限制，A1完整Alg1/重标/截尾bootstrap/PPO澄清、A2实现、B1–3task/网络/配对设置实际读足；复用§22准入事实，不重current-v3的30task（本篇仅15）。2+1+2=5。每持久configuration记录已见最快成功时间D，policy输入加elapsedtime与D，terminal success按D/T给有界bonus；不是缩短环境hardhorizon/已证明最快可行时间。每config保五条fast-success/初期highreturnfallback，replay用**当前D重标condition与reward/return**，positive return-valuegap及速度权重作辅助模仿与value监督。PPO ratio只用freshrollout，旧replay没有因来自自身就变onpolicy；这是不同目标相加，不授原PPO梯度无偏/单调改进。每环境固定初始化、环境间独立配置是实际可比条件，不能把别的容易初态最快时间直接压给困难初态。
+[TSIL exact-v1](https://arxiv.org/html/2606.19752v1)§3–4全部机制/式1–3/控制/T1–3/诊断/§5限制，A1完整Alg1/重标/截尾bootstrap/PPO澄清、A2实现、B1–3task/网络/配对设置实际读足；复用§22准入事实，不重current-v3的30task（本篇仅15）。2+1+2=5。每持久configuration记录已见最快成功时间D，policy输入加elapsedtime与D，terminal success按D/T给有界bonus；不是缩短环境hardhorizon/已证明最快可行时间。每config保五条fast-success/初期highreturnfallback，replay用**当前D重标condition与reward/return**，positive return-valuegap及速度权重作辅助模仿与value监督。PPO ratio只用freshrollout，旧replay没有因来自自身就变onpolicy；这是不同目标相加，不授原PPO梯度无偏/单调改进。每环境固定初始化、环境间独立配置是实际可比条件，不能把别的容易初态最快时间直接压给困难初态。
 
 同PPO/control/基础successscale的IH、stepcost、D2S、fixedtarget、adaptivetarget、genericSIL提供直接拆分，但ATTL+SIL是transitionlevel/highreturn，TSIL是trajectorylevel/fastsuccess/weighted三处一起变，不能把全部收益唯一归速度权重。T1 genericSIL到80%更快17.306vs17.569M，T3其replayNLL更低，TSIL其余平均更好不叫所有轴支配。成功completiontime只在成功人口，不忽略失败率；三trainingseeds/每seed2000同reset分布新config不是实机/任意OOD证明，bestfinal10%checkpoint不是唯一最终laststep。15个单taskjob各6400simenv/MLP[512,256,128,64,32]/4D动作、state含真实object/targetposes，非visionVLA已获泛化；150step/50Mstep、γ.995/GAE.95/PPO5epoch，同envsteps不等辅助replay更新/全部计算。硬件/dtype/完整wallclock/SLO ND；60Hz高层与250Hz controller是设计接口，未来realdeployment不是本篇实测。
 
@@ -794,7 +794,7 @@ reader逐字核A57完整单段与真正本人note，actualCh29数据量蒸馏完
 
 ## 97. 19755 reader唯一首次必要、actualgap与旧trace归因边界
 
-[SafeSpec exact-v1](SUP_2606_19755_v1_20261029.html)§3完整boundaryhead/质量/rollback及Eq1–5、§4setup/主T1–2/§5全部直接ablation/阈值、A1–4输入/训练、A8完整latency/A9独立guard比较已实际读足，未核全部case/像素或artifact。2+2+2=6，安全实际约束深入。Draft提出**segment**，target在带scoringprompt的同一因果forward中，从candidate末boundary hidden读冻结backbone上的2层安全MLP，LMhead读0–9quality分；scoreprompt后的文字不应被倒灌到前boundary（依赖因果mask），不是target每token ratio/residual校正。安全低分先rollback/reflection/20候选maxhead，安全但quality低则target重生；这份改变conditioning/选择law的安全效用仲裁不保原target分布、也不从highqualityscore授内容真实。Rollback只可恢复未交付generation/KV与prompt，不能撤销外部effect或把此前head通过当clean truth；确切缓存/重试耗尽处置未闭，不补执行recipe。
+[SafeSpec exact-v1](https://arxiv.org/html/2606.19755v1)§3完整boundaryhead/质量/rollback及Eq1–5、§4setup/主T1–2/§5全部直接ablation/阈值、A1–4输入/训练、A8完整latency/A9独立guard比较已实际读足，未核全部case/像素或artifact。2+2+2=6，安全实际约束深入。Draft提出**segment**，target在带scoringprompt的同一因果forward中，从candidate末boundary hidden读冻结backbone上的2层安全MLP，LMhead读0–9quality分；scoreprompt后的文字不应被倒灌到前boundary（依赖因果mask），不是target每token ratio/residual校正。安全低分先rollback/reflection/20候选maxhead，安全但quality低则target重生；这份改变conditioning/选择law的安全效用仲裁不保原target分布、也不从highqualityscore授内容真实。Rollback只可恢复未交付generation/KV与prompt，不能撤销外部effect或把此前head通过当clean truth；确切缓存/重试耗尽处置未闭，不补执行recipe。
 
 Eq5的1−(1−p)^K只在同条件独立抽样下给**head过阈**命中概率，非真实安全概率/保证必存在安全续写；反思改变proposal，相关候选/共同漏检亦不从K消失。训练标签由Qwen3Guard8B累计newlineprefix产生，均衡下采safe/unsafe，50XSTest训练项与JBB/AdvBench去重声明限制其人口，非独立专家真值；3000context截断与上下文更长部署另有支持差。相同targetforward复用可免另跑完整guard，但MLP/训练标签/多轮候选都非零费，也不证明全模型线性安全可识别。
 
@@ -804,7 +804,7 @@ Qwen3-32B/1.7B与DeepSeekDistill70B/8B、6A80080GB，safety.4/quality9/K20；see
 
 ## 98. 19771 reader唯一首次必要、中心理论桥争议与actualgap
 
-[ICT exact-v1](SUP_2606_19771_v1_20261029.html)§2–4全部式1–11/Alg1/主T1–2/直接sparsity与§5，A3.1–5理论桥/误差与A3.6–8完整validset/算法/目标澄清，A6–10配置/统计/scope已实际读足，未全A2外部理论回顾/全部其他表/代码或复现。2+1+2=5，中心桥具名深入。每同prompt G条rollout在**相同tokenposition但不同实际prefix**上平均完整词表分布，各位置以JS偏离这个mean提出每response的top10%mask，warmup先dense、validset排padding。它选distribution位置不是对已采token的语义正确性/新推理枝判定；不同history/存活人口可造成JS差，mask与选中数归一改变surrogate更新及KL生效人口，不能说仅删计算而原目标不变。Tie/短答/单存活轨迹须保完整定义，不能用主文k percentile反向印式倒写严格10%——附录明确100−k修复了这一局部，仍不保tie后固定数量。
+[ICT exact-v1](https://arxiv.org/html/2606.19771v1)§2–4全部式1–11/Alg1/主T1–2/直接sparsity与§5，A3.1–5理论桥/误差与A3.6–8完整validset/算法/目标澄清，A6–10配置/统计/scope已实际读足，未全A2外部理论回顾/全部其他表/代码或复现。2+1+2=5，中心桥具名深入。每同prompt G条rollout在**相同tokenposition但不同实际prefix**上平均完整词表分布，各位置以JS偏离这个mean提出每response的top10%mask，warmup先dense、validset排padding。它选distribution位置不是对已采token的语义正确性/新推理枝判定；不同history/存活人口可造成JS差，mask与选中数归一改变surrogate更新及KL生效人口，不能说仅删计算而原目标不变。Tie/短答/单存活轨迹须保完整定义，不能用主文k percentile反向印式倒写严格10%——附录明确100−k修复了这一局部，仍不保tie后固定数量。
 
 **具体理论桥争议**：Eq6单一独立logit正向小步的Rényi熵一阶符号可以成立，不授shared参数/负advantage/AdamW全程稳定。A3.1 PropA1却由q是groupmean推p_a→1必q_a→1、p_a≈0必q_a≈0，未给组内各prefix同mode假设。取G2的p=(.99,.01)、另一分布(.01,.99)，q=(.5,.5)，ε=.4/δ=.005；few-token JS主导与差额条件成立，a1 .99不满足所称upper<.8，a2 .01不满足lower>.2。且β=Σp²≤maxp恒真，正文/PropA1称β在pmax≥.5时略高pmax不成立。整分布高JS不使选中采样token必接近β；√β同阶不等小η邻域。A3.4称rewardagnosticJS是advantage sufficientstat也未由假设建立：保持logits/rollout而翻转reward标签，JS不变但advantage符号可反。词表偏离可作proposal，不授criticalbranch真值/熵自动平衡保证。待writer独校这份明确反例，拟仅该**JS→βcritical/advantage资格及普遍稳定桥H**，不否定有效Eq6或所有有限实验，不预冻结全家族H。定点重开须补真实组内约束/正确界与shared更新条件或收窄证明域，不要求全实现代替理论。
 
@@ -840,7 +840,7 @@ reader逐字核A62完整单段/真正本人note，并实际读Ch26 878–912 BC/
 
 ## 103. 19818唯一首次必要：短区间校准与noise消费的具名未闭
 
-精确[UARM v1原件](./SUP_2606_19818_v1_20261029.html)实际读§3.1–3.4全部（Eq6–22、Th3.1/3.2与完整证明、Alg1）及§4–5全部/T1/Limitations。2+1+2=5；候选增量是以quantile-head的短区间宽度提出异方差advantage权重，不因普通未做或实验少而排除/降分。必要深入只核中心calibration→measurementnoise→更新资格，不读无关文献或实现。
+精确[UARM v1原件](https://arxiv.org/html/2606.19818v1)实际读§3.1–3.4全部（Eq6–22、Th3.1/3.2与完整证明、Alg1）及§4–5全部/T1/Limitations。2+1+2=5；候选增量是以quantile-head的短区间宽度提出异方差advantage权重，不因普通未做或实验少而排除/降分。必要深入只核中心calibration→measurementnoise→更新资格，不读无关文献或实现。
 
 **具名中心争议待writer独核。** Eq9分别取每个m的最短连续m-bin并不一般nested；取排序q=(0,2,4,104,105,205)，J1=(104,105]而J2=(0,4]，故Eq13的membership⇔s≤m失效。Th3.1只列exchangeability，不含quantile一致或unimodal/nested额外条件；固定x、iid reward以.6落104.5、.4落1时，score分别1/2，α=.1且校准人口大时mhat趋2，而J2测试coverage趋.4非.9。此反例只针对所写distribution-free边际保证，不否定另加真实nested规则的conformal方法；Th3.2已另含nested/一致前提，不拿本反例反证其全部限定域。另Eq20用完整区间宽phi/z作σ，即使理想central Gaussian区间也应phi=2zσ，原式方差多4倍；最短非对称区间更不能仅凭名称给局部Gaussian measurementnoise。宽conditionalreward variation也不自动等RM估计误差。Uniformnoise时Eq22只与普通GRPO成全局正比例（非零noise时系数不同），不是精确退化同一标准化。Offline一次calibration在移动policy下复用也不继承exchangeability，Limitations承认adaptive calibration仍未来。
 
@@ -854,7 +854,7 @@ actualCh31 123–145 rewardposterior/推断-v-行为消费、395–418 rubriccon
 
 ## 105. 19819唯一首次必要：decomposition修复与三份验收对象
 
-精确[CREDENCE v1原件](./SUP_2606_19819_v1_20261029.html)实际读§3全部（三个checks、两层repair/gating及metric）、§4全部assumptions/theorems/proofsketch、§5 setup/reference制备、§6.1–2/T3–4、6.3/T6相关控制、§6.4–6.6/Discussion关键反侧，AppD全部、F gateidentity与H人评setup/results；支持与直接反侧足，未全附件/实现/复现。2+2+2=6。原有atomicclaims通常被直接交verifier→本篇把dependency结构、entity表面保留与近重去重分别形成可诊断报告，先确定性修补、仍违规才至多一次LLMrepair→需要分别验**原文含义、结构合规与最终facts消费者**，而非用一次repairpass充当事实/完整分解证书。
+精确[CREDENCE v1原件](https://arxiv.org/html/2606.19819v1)实际读§3全部（三个checks、两层repair/gating及metric）、§4全部assumptions/theorems/proofsketch、§5 setup/reference制备、§6.1–2/T3–4、6.3/T6相关控制、§6.4–6.6/Discussion关键反侧，AppD全部、F gateidentity与H人评setup/results；支持与直接反侧足，未全附件/实现/复现。2+2+2=6。原有atomicclaims通常被直接交verifier→本篇把dependency结构、entity表面保留与近重去重分别形成可诊断报告，先确定性修补、仍违规才至多一次LLMrepair→需要分别验**原文含义、结构合规与最终facts消费者**，而非用一次repairpass充当事实/完整分解证书。
 
 LLM先拆claims；spaCy检测有subject的cc/advcl/relcl等，regex数字/日期与NER PERSON/ORG/GPE/LOC取集合，BGEcos≥.92作近重；EPR是全输出union与原输入entity表面集合的coverage，不是每条self-contained/coref或原文蕴含。Rule split/entity补入/dedup后再看check，未过才LLM按报告修一次；结构pass不含SemanticF1真值门，给缺entity插入“最相近source片段”也不认证绑定。SemanticF1用双向各maxcos、非一对一，冗余/粒度会改分；同BGE供dedup和判分有耦合，MiniLM替RR仍稳定只有限encoder敏感性，不是embeddingagnostic语义证明。
 
@@ -868,7 +868,7 @@ Phi3mini/Qwen3-8B BF16、Gemma3-12B NF4、Gemini2.5Flash API各自配置，不�
 
 ## 106. 19802唯一首次必要：两时刻denoiser的perception工作点
 
-精确[Flow Map Denoisers v1原件](./SUP_2606_19802_v1_20261029.html)实际读§2–4全部、§6全部/T1/§7限制，B1训练/B2hyper/B3全部费、C8直接失败反侧、D2 scalarGaussian完整推导与D4/D5限定对象；未全附录/代码/复现。2+1+2=5。原有PnP把datafidelity步与即时denoiser交替→原文将flowmap平均velocity接成D(s,t)=x+(1−s)vbar(x,s,t)，固定当前noise时刻s而改变右端t→一个已训练两时刻模型可提出不同distortion/perception工作点，不必各点再训，但不据此签任意inverseproblem的最优frontier或真实细节。
+精确[Flow Map Denoisers v1原件](https://arxiv.org/html/2606.19802v1)实际读§2–4全部、§6全部/T1/§7限制，B1训练/B2hyper/B3全部费、C8直接失败反侧、D2 scalarGaussian完整推导与D4/D5限定对象；未全附录/代码/复现。2+1+2=5。原有PnP把datafidelity步与即时denoiser交替→原文将flowmap平均velocity接成D(s,t)=x+(1−s)vbar(x,s,t)，固定当前noise时刻s而改变右端t→一个已训练两时刻模型可提出不同distortion/perception工作点，不必各点再训，但不据此签任意inverseproblem的最优frontier或真实细节。
 
 scalar非退化Gaussian、independent标准noise、0<s<1和精确flowmap下，D2由σt/σs得到gain，两端为MMSE与匹配prior marginal的线性transport，凸σt给单调gain，故该**限定denoising**目标的DP最优关系可保；不扩大到任意多维各向异性、有限网络、一般prior或PnP输出。Perfectperception只匹配输出人口，不是每张重建是原真图，也不是trueposterior样本保证。Alg1先data梯度再s·z+(1−s)epsilon、一次平均denoiser；这是工程renoising，不使任意错误iterate z自动等训练clean marginal。本文§4已明确generalinversesolver还混measurementconsistency，不能照denoising定理批准每个输出。
 
@@ -888,7 +888,7 @@ reader独立实际读19828 exact-v1§3全部interface/两阶段、§4.3全部T4�
 
 ## 108. 19857唯一首次必要：无新词表的低可读文本consumer合同
 
-精确[BabelTele v1原件](./SUP_2606_19857_v1_20261029.html)实际读§3–5全部、B1–5全部protocol/metrics、C1实际defaultprompt、E1–4直接配置/人评/retention与跨model/下游人口；未读全部13prompt模板/qualgallery、未核实现/复现。2+1+2=5。原来摘要默认可读自然语言、字典codec另带显式映射→本篇仅提示compressor混多语词汇/符号、保关系与细节，以原词表离散text交冻结reader，不要求外码本/再训→可比较**人可读性、给定tokenizer下长度、特定reader任务可恢复性**三者，而非将低PPL/好读直接设为压缩必要条件；这不是发明通用语言或证明全细节lossless。
+精确[BabelTele v1原件](https://arxiv.org/html/2606.19857v1)实际读§3–5全部、B1–5全部protocol/metrics、C1实际defaultprompt、E1–4直接配置/人评/retention与跨model/下游人口；未读全部13prompt模板/qualgallery、未核实现/复现。2+1+2=5。原来摘要默认可读自然语言、字典codec另带显式映射→本篇仅提示compressor混多语词汇/符号、保关系与细节，以原词表离散text交冻结reader，不要求外码本/再训→可比较**人可读性、给定tokenizer下长度、特定reader任务可恢复性**三者，而非将低PPL/好读直接设为压缩必要条件；这不是发明通用语言或证明全细节lossless。
 
 B1明确compressor只读source不见问题/选项/gold。Defaultprompt的‘anyLLM fully understand/lossless’仅指令，不是结果保证。QuALITY10docs×3题pilot三重复/大学生付费问卷，未披人数/分配和跨人CI，不授人类普遍不能读；English DaleChall对多语符号只是surface诊断，跨不同base模型PPL/BPB/BPC也非同token单位或instructionreader能力。高surprisal不等无语义，QA保留也不等完整语义/人类式理解。
 
@@ -904,7 +904,7 @@ B1明确compressor只读source不见问题/选项/gold。Defaultprompt的‘anyL
 
 ## 110. 19849唯一首次必要：视觉新写入与事后query两份可见窗口
 
-精确[ViCoStream v1原件](./SUP_2606_19849_v1_20261029.html)实际读§2–3全部pipeline/visibility/drop公式，§4.1 setup/4.2 T1/T2/T5与latency/accuracy说明、4.3直接消融/§5限制、B1–3具体训练/基线。2+2+2=6；性能/长期gap受影响域深入，未全B4逐表/全部附件/代码复现。旧视觉滑窗使query也失去早期图像→本篇将**持续visionprefill的近邻窗口**与**query到来后检索旧chunks的稀疏窗口**分离，并训练匹配两类token可见性→可把新帧持续吞吐与查询旧事件的覆盖/TTFT分别选预算，不把‘视觉窗口小’等同历史信息全可删。
+精确[ViCoStream v1原件](https://arxiv.org/html/2606.19849v1)实际读§2–3全部pipeline/visibility/drop公式，§4.1 setup/4.2 T1/T2/T5与latency/accuracy说明、4.3直接消融/§5限制、B1–3具体训练/基线。2+2+2=6；性能/长期gap受影响域深入，未全B4逐表/全部附件/代码复现。旧视觉滑窗使query也失去早期图像→本篇将**持续visionprefill的近邻窗口**与**query到来后检索旧chunks的稀疏窗口**分离，并训练匹配两类token可见性→可把新帧持续吞吐与查询旧事件的覆盖/TTFT分别选预算，不把‘视觉窗口小’等同历史信息全可删。
 
 每chunk批ViT；projector后同空间位置全paircos超过阈值才去重且保chunk首帧，c1另比previousframe，不是anchor保全部运动/真实重复证明；spatialpooling损局部证据，组合压缩退更多。Visiontoken只见近期acn，query以平均query/chunkfeatures的cos提topk旧chunks再读其KV。训练Eq4 query以threshold、推理prose用topk，两域规则不可默拼精确执行recipe；所写总mask未充分说明全部text-text/causal细节，不授任意同shape替换。未来帧不用于当前query的声明保，但整chunk收齐/视觉处理与query提交时间应分账，不用speaker时长覆盖最坏追帧等待。
 
@@ -916,7 +916,7 @@ Qwen2.5VL3B/7B，ViT冻、aligner+全LLM适配；up to4H100，bf16/ZeRO2/B1acc16
 
 ## 111. 19876唯一首次必要：score误差的积分人口与mode质量分责
 
-精确[Reverse Fisher GMM v1原件](./SUP_2606_19876_v1_20261029.html)实际读§1.2/1.3全部目标/gradient、§2完整Theorem2.1及证明/L2.2–4/Corollary、§3完整反例/3.2及prooftechnique/TV/one-step条件、§4–5实验与实现限制；D完整辅助证明、E1精确假设与E2所用TV推导已读，未审全部E长证明/F全部lowerbound或数值实现。2+1+2=5，拟采用只目标身份与有限成立/失败条件，不搬完整理论作神经训练保证。
+精确[Reverse Fisher GMM v1原件](https://arxiv.org/html/2606.19876v1)实际读§1.2/1.3全部目标/gradient、§2完整Theorem2.1及证明/L2.2–4/Corollary、§3完整反例/3.2及prooftechnique/TV/one-step条件、§4–5实验与实现限制；D完整辅助证明、E1精确假设与E2所用TV推导已读，未审全部E长证明/F全部lowerbound或数值实现。2+1+2=5，拟采用只目标身份与有限成立/失败条件，不搬完整理论作神经训练保证。
 
 Student/teacher都为等权、共同unitcovariance的GMM，仅更新studentmeans。目标仍score平方差，但forward在teacher分布平均、reverse在**当前student分布**平均；后者采样measure依赖μ，换一批samples并停止这条依赖不自动得到原gradient。Prop1.1明确有responsibility/covariance项。最简单n=m=1可直接得||μ−μbar||²；多student单teacher D将更新写(I−2γB/n)Z，B的symPSD/有界谱与正Lyapunov量经D完整证明闭合，小步条件给该精确GD全局趋近，不能偷换成一般SGD/Adam/自由covariance、扩散网络或所有reverse divergence支配forward。
 
@@ -1216,7 +1216,7 @@ A79 gold form/tier只给matched-gold slice recall、partialoffset/映射/合成�
 
 六项分别只保voice幂等正则、稀疏key-sketch条件、指定registry仿真、原表可抽取值验证、音频分辨率/attention配置、frozen多view适配的局部增量；不借已有一致性/conditioning/provenance/coarse-to-fine原理抬为新通用结论，也不采用未经相应证据审阅的性能数字。19629/19958/20072/20101/20110各1+1+2=4，20058为1+1+1=3；**已关闭、仅报告**可同步，仍R，不称标准/深入或已有Books覆盖。由76处置增6为82，218池余136普通，包含下一段20122，不是137项全部深审。
 
-**20122不得随低分关闭。** root实际读取当前Ch79唯一semantic body、对应daily-books-trace及完整primitive IO/分支引入/PbD/rollout邻接，并打开官方精确v1§4、§5.3、AppA算法、D；原件已存`SUP_2606_20122_v1_20261029.html`。原body/trace把outline-version归属与budget耗尽交独立verifier当成作者机制；实际T或utility条件停止后由Reporter生成，NLI verifier只参与citation-support utility输入，不是独立终验。这是真实既有采用依赖误归因，触发4分不变但只受影响命题深入。root核A83完整替换正文/对应trace及真正note：保动态outline/检索试写/utility及代价，把version/budget后独核明确归为仍需另行实现的工程要求，不删除有效机制，不迁旧Jun19trace标签，不新增同论文重复段。**A83原稿语义通过，可窄SAVE后实际写后复核；此处不预签其纠偏终态。**
+**20122不得随低分关闭。** root实际读取当前Ch79唯一semantic body、对应daily-books-trace及完整primitive IO/分支引入/PbD/rollout邻接，并打开官方精确v1§4、§5.3、AppA算法、D；原件已存[`SUP_2606_20122_v1_20261029.html`](https://arxiv.org/html/2606.20122v1)。原body/trace把outline-version归属与budget耗尽交独立verifier当成作者机制；实际T或utility条件停止后由Reporter生成，NLI verifier只参与citation-support utility输入，不是独立终验。这是真实既有采用依赖误归因，触发4分不变但只受影响命题深入。root核A83完整替换正文/对应trace及真正note：保动态outline/检索试写/utility及代价，把version/budget后独核明确归为仍需另行实现的工程要求，不删除有效机制，不迁旧Jun19trace标签，不新增同论文重复段。**A83原稿语义通过，可窄SAVE后实际写后复核；此处不预签其纠偏终态。**
 
 ## 129. 非writer B1：十项精确版本必要证据交接
 
@@ -1895,7 +1895,7 @@ F6阈降有qualitydip，p_un=.1是此SR消融，不授通用默认。A.2 1024²/
 
 ## 20411 — Direct Advantage Estimation for Scalable and Sample-efficient Deep Reinforcement Learning
 
-[精确v1](https://arxiv.org/html/2606.20411v1)，`./jun20-b3-20411-v1.html`；2+1+2=5标准。必要§2.1/3/Prop1/3.1、§4主消融/T1/F4–5、§6与§8.1–3训练边界。新增是以history替state、把environment随机性的B定义含reward/nextobservation，约束其条件均值为零；行为策略对目标完整history覆盖才有唯一最优。实践用共享CNN-LSTM，多模式下一embedding WTA+categoricalprior估离散latent，避免重建高维pixels；学习到的是B约束近似，不是已知真实转移密度或rollout worldmodel。
+[精确v1](https://arxiv.org/html/2606.20411v1)，[`./jun20-b3-20411-v1.html`](https://arxiv.org/html/2606.20411v1)；2+1+2=5标准。必要§2.1/3/Prop1/3.1、§4主消融/T1/F4–5、§6与§8.1–3训练边界。新增是以history替state、把environment随机性的B定义含reward/nextobservation，约束其条件均值为零；行为策略对目标完整history覆盖才有唯一最优。实践用共享CNN-LSTM，多模式下一embedding WTA+categoricalprior估离散latent，避免重建高维pixels；学习到的是B约束近似，不是已知真实转移密度或rollout worldmodel。
 
 47 ALE（排除hardexploration）、20Mframes、sticky.25/no life-lossterminal、5seed/95%bootstrap IQM；与Rainbow报告的200Mframes非同总计算，与Dreamer50M近参数比较也非全部训练费配平。m4逐项T1 IQM2.79，去recurrent2.33、B=0为1.75、n16→1为1.05，支持具体组合内多步/随机纠正/历史作用；Pong近可观测时recurrent与stack接近，Z4退步而8/16接近，不授通用模式数。定理history完整≠有限LSTM及16burn-in完整；WTA塌陷需anneal/早期B=0，模型近似会偏，熵低不认证状态已充分。
 
@@ -1903,7 +1903,7 @@ F6阈降有qualitydip，p_un=.1是此SR消融，不授通用默认。A.2 1024²/
 
 ## 20416 — On the Redundancy of Timestep Embeddings in Diffusion Models
 
-[精确v1](https://arxiv.org/html/2606.20416v1)，`./jun20-b3-20416-v1.html`；3+1+3=7理论/纠正适用范围深入§2–3两定理及证明、§5T1–2/§6–7。噪声盲MSE最优是E[ε|xt]，有t的是E[ε|xt,t]；Th3.1只有当噪声尺度为xt的可测确定函数才授二者相等。Th3.2在独立Gaussian噪声、能量均值有界且||x0||²/d→P C≠1时，由norm统计构造**维度渐近概率一致**的尺度估计；不是有限d精确恢复，也没有由该收敛单独给同最优risk/实际神经网络可学或采样law等价。§3明确C=1该机制失效；§4/6所谓localidentifiability/CNN更易命中解释并非另有已证明完整定理，不照录为normalizedlatent已解决。
+[精确v1](https://arxiv.org/html/2606.20416v1)，[`./jun20-b3-20416-v1.html`](https://arxiv.org/html/2606.20416v1)；3+1+3=7理论/纠正适用范围深入§2–3两定理及证明、§5T1–2/§6–7。噪声盲MSE最优是E[ε|xt]，有t的是E[ε|xt,t]；Th3.1只有当噪声尺度为xt的可测确定函数才授二者相等。Th3.2在独立Gaussian噪声、能量均值有界且||x0||²/d→P C≠1时，由norm统计构造**维度渐近概率一致**的尺度估计；不是有限d精确恢复，也没有由该收敛单独给同最优risk/实际神经网络可学或采样law等价。§3明确C=1该机制失效；§4/6所谓localidentifiability/CNN更易命中解释并非另有已证明完整定理，不照录为normalizedlatent已解决。
 
 这是去显式time-input的条件性机制/消融，不是采样器无时间：§2.2 reverse/DDIM仍使用t及schedule。实验CIFAR32²pixel和CelebA128²经VAE到16²，UNet/DiT-S/2各有/无embedding；50k样本FID/PR，RTX4070上100batch×100sample计时均值/批间std，不是训练seed不确定性或服务SLO。T1 DiT FID70.04→70.48是变坏（文字称lower错误），precision .68→.65，UNet69.82→63.63；T2有改善但FID仍高且训练预算/重复seed未在必要主文披露，不能称普遍架构优越。原有time版本视觉更少artifact的直接反侧保留；局部计时1.558→1.324等只此batch，T2微差落批间波动尺度，不认证显著净速。
 
@@ -1911,7 +1911,7 @@ F6阈降有qualitydip，p_un=.1是此SR消融，不授通用默认。A.2 1024²/
 
 ## 20418 — MixProLAP: Mixture-Induced Uncertainty Modeling for Probabilistic Language-Audio Pretraining
 
-[精确v1](https://arxiv.org/html/2606.20418v1)，`./jun20-b3-20418-v1.html`；2+1+2=5标准，§2–3.4/4全部主表与4.3–5必要。均值/对角variance高斯embedding接CLAP HTSAT/GPT2，PPCL+跨模态inclusion；把波形混合及caption conjunction作为源→mix的**近似**语义superset，再按mixingdegree加三级inclusion，VIB防variancecollapse。此为受训表示几何，不认证真实语义集合包含、概率校准或多事件永不遮蔽。
+[精确v1](https://arxiv.org/html/2606.20418v1)，[`./jun20-b3-20418-v1.html`](https://arxiv.org/html/2606.20418v1)；2+1+2=5标准，§2–3.4/4全部主表与4.3–5必要。均值/对角variance高斯embedding接CLAP HTSAT/GPT2，PPCL+跨模态inclusion；把波形混合及caption conjunction作为源→mix的**近似**语义superset，再按mixingdegree加三级inclusion，VIB防variancecollapse。此为受训表示几何，不认证真实语义集合包含、概率校准或多事件永不遮蔽。
 
 同pretrainedweights/训练data微调InfoNCE CLAP对照；AudioCaps约51k/Clotho6k，10s训练，长Clotho分10s平均embedding、5captions，CSD代cosine评价。T2逐加mix后A→T R1 22.98→24.69→26.85，但MLI使T→A26.67→25.53；T3只把audio mask换mix还伤T→A21.68→19.80，联合textconcat才25.53。支持信息构成两模态相容性，不是audio混合单独普遍更好。T1 ACtrain在Clotho T→A12.33低于CLAP14.56，CLtrain同域T→A15.62低于16.56，保不全胜，不照录§4.2两方向一致改善。文本越长variance越低只是相关，未证calibrated uncertainty/真实事件数因果。
 
@@ -1919,7 +1919,7 @@ F6阈降有qualitydip，p_un=.1是此SR消融，不授通用默认。A.2 1024²/
 
 ## 20419 — Spectral Query-Key Product Weight Steering for Training-Free VLM Hallucination Mitigation
 
-[精确v1](https://arxiv.org/html/2606.20419v1)，`./jun20-b3-20419-v1.html`；2+1+2=5标准。§3–4/§5T2/§6T3/§7/9，C.3/5与D.1必要评价协议。对每queryhead和共享key形成content QᵀK，薄QR/r×r SVD抑制中层主奇异模，经ridge最小改动仅回写Q，K不变以免共享head互相冲突；不是改解码或新增视觉知识。RoPE等位置变换仍在周围，本文静态product分解不作为全部position-dependentlogits/视觉真值的充分解释。
+[精确v1](https://arxiv.org/html/2606.20419v1)，[`./jun20-b3-20419-v1.html`](https://arxiv.org/html/2606.20419v1)；2+1+2=5标准。§3–4/§5T2/§6T3/§7/9，C.3/5与D.1必要评价协议。对每queryhead和共享key形成content QᵀK，薄QR/r×r SVD抑制中层主奇异模，经ridge最小改动仅回写Q，K不变以免共享head互相冲突；不是改解码或新增视觉知识。RoPE等位置变换仍在周围，本文静态product分解不作为全部position-dependentlogits/视觉真值的充分解释。
 
 Qwen2.5VL7B/InternVL3-8B/Pixtral12B，greedy COCO CHAIR及POPE/HB、MME/MMMU；同图matchedrandom/bottommode控制与早/中/晚层对照。Qwen baseline CHAIRs31.44→28.56、random31.33，支持所选中层dominantmode的非任意扰动效果；Intern变化小，Pixtral34.14→33.81，保有限幅度。T3早层/全层avgobjects=0是生成塌陷，低CHAIR不能叫少幻觉；中层仍会伤能力，如QwenMME2339.2→2293.3/PixtralMMMU45.44→43.11；强α/更多k更伤。不同模型k经CHAIR小sweep选，非完整免数据评估；pairedbootstrap按imageID，不能以同一调参人口证明独立泛化。
 
@@ -1927,7 +1927,7 @@ teacherforced局部名词logprob/前名词grounding两null均不成立，downstr
 
 ## 20431 — Sparsity, Superposition, and Forgetting: A Mechanistic Study of Representation Retention in Continual Learning
 
-[精确v1](https://arxiv.org/html/2606.20431v1)，`./jun20-b3-20431-v1.html`；3+1+3=7受影响机制深入§2–5/7及§9.2架构/稳定性说明。固定随机generator/separator、已知非负featurebasis、disjointtask支持、均匀稀疏度、replay训练encoder/classifier；purefeature Φ(ei)读出方向，norm作strength，投影重叠作superposition，strength时间导数作retention，再用degree≤10 SINDy拟合R/S/首次出现时间关系，effective-rank作taskvolume代理。
+[精确v1](https://arxiv.org/html/2606.20431v1)，[`./jun20-b3-20431-v1.html`](https://arxiv.org/html/2606.20431v1)；3+1+3=7受影响机制深入§2–5/7及§9.2架构/稳定性说明。固定随机generator/separator、已知非负featurebasis、disjointtask支持、均匀稀疏度、replay训练encoder/classifier；purefeature Φ(ei)读出方向，norm作strength，投影重叠作superposition，strength时间导数作retention，再用degree≤10 SINDy拟合R/S/首次出现时间关系，effective-rank作taskvolume代理。
 
 F2–4主观察为重叠随训练增而任务边界短降，低R/高S处norm侵蚀最强，高R时重叠不必更坏；F5–6 sparse人口effective-rank较高。支持反驳“几何重叠本身足以决定遗忘”的简单等同，但不是通过独立do(S)控制R的因果证明，更非classifier任务准确率已对应：§7L4明确normretention不是endperformance。纯featureprobe/线性表示假设与训练多feature人口不同，SINDy系数跨run不稳定（F11–12），作者主张sign稳定仍非普遍动力学定律；未给可供部署的earlywarning检验。§7disjoint/uniform/多项式misspecification限制和更真实共享feature未来工作保留，不能把knownbasis推广自然LLMfeature。
 
@@ -1935,7 +1935,7 @@ F2–4主观察为重叠随训练增而任务边界短降，低R/高S处norm侵�
 
 ## 20457 — Repurposing a Speech Classifier for Guided Diffusion-Based Speech Generation
 
-[精确v1](https://arxiv.org/html/2606.20457v1)，`./jun20-b3-20457-v1.html`；2+1+2=5标准，§2.3/3/4/T1/5–6。冻结**先训过噪声条件**的classifier取多尺度forward与JEM marginal activationgradient taps，经RMS/project/crossattention融合交轻decoder ScoreSubnet，DSM只训subnet，classifier同一forward还供classguidance。JEM梯度是feature，不宣称discriminativeCE天然等真实generativescore；也不是任意已有cleanclassifier零训练可生成。
+[精确v1](https://arxiv.org/html/2606.20457v1)，[`./jun20-b3-20457-v1.html`](https://arxiv.org/html/2606.20457v1)；2+1+2=5标准，§2.3/3/4/T1/5–6。冻结**先训过噪声条件**的classifier取多尺度forward与JEM marginal activationgradient taps，经RMS/project/crossattention融合交轻decoder ScoreSubnet，DSM只训subnet，classifier同一forward还供classguidance。JEM梯度是feature，不宣称discriminativeCE天然等真实generativescore；也不是任意已有cleanclassifier零训练可生成。
 
 SC09 spoken digits、logMel80bin/16kHiFiGAN、100VP reverseEulerMaruyama，fixedseeds。T1 trainable16.6M→4.4M，总12.3M，conditional每step估计MAC22.74→16.44、FID .03相当；unconditional14.56→12.07、FID .17相当。但FAD .74→.84、conditional .82→1.02反退，no-gradvariant更便宜且conditionalFID .02但其他metric退，不能说全质量/资源支配。SCOREQ是预测MOS非听评，ResNeXtmetrics用训练split reference、FAD test4107/生成2048，两个评价域保分开。
 
@@ -1943,7 +1943,7 @@ lowdata/zero-shot仅subnet/scoremodel受限3%或类集，classifier始终训full
 
 ## 20458 — Slow Brain, Fast Planner: Latency-Resilient VLM-Augmented Urban Navigation
 
-[精确v1](https://arxiv.org/html/2606.20458v1)，`./jun20-b3-20458-v1.html`；2+2+2=6标准，§3.1–3.3/§4.1–4.3T2–3/§5限制必要。快planner每tick重生候选，慢VLM只选当时overlayindex或stop；odometry把旧trajectory转当前frame并按进度截剩余horizon，以几何相似+age指数衰减偏置当前score。ProbabilityFusion把两个softmax凸混合，stream按querytimestamp取已到最新response，不把旧index直接执行。此是heuristic、训练free融合层，planner本身已训，不认证当前候选安全或旧语义仍正确。
+[精确v1](https://arxiv.org/html/2606.20458v1)，[`./jun20-b3-20458-v1.html`](https://arxiv.org/html/2606.20458v1)；2+2+2=6标准，§3.1–3.3/§4.1–4.3T2–3/§5限制必要。快planner每tick重生候选，慢VLM只选当时overlayindex或stop；odometry把旧trajectory转当前frame并按进度截剩余horizon，以几何相似+age指数衰减偏置当前score。ProbabilityFusion把两个softmax凸混合，stream按querytimestamp取已到最新response，不把旧index直接执行。此是heuristic、训练free融合层，planner本身已训，不认证当前候选安全或旧语义仍正确。
 
 offline硬例约2000/正常约3000真实log，hard Gemini3 ADE1.16vsplanner1.64，normal VLM反而较差；18候选以上趋饱和，只取现planner好候选，候选全坏无解。闭环“VLM”是延迟minADE oracle、被corruptplanner评分、固定K12轻sim，5s时约80%只证明此构造的时延处理，不是实测错误VLM抗场景漂移。真实五route/多人监控/多run，3080mobile planner、Gemini2.5FlashLite经4G1.5–3s、全policy5Hz；T3 takeover/100m 3.49local、8.15hold、0.87probstream，但仍人类接管，不授无碰撞安全；没有给重复数量/CI，不能由此锁精确泛化改善。TempCons .45不如ScoreFusion .36，平滑非唯一目标。
 
@@ -1951,7 +1951,7 @@ offline硬例约2000/正常约3000真实log，hard Gemini3 ADE1.16vsplanner1.64�
 
 ## 20461 — Data Bias Mitigation under Coverage Constraints & The Price of Fairness
 
-[精确v1](https://arxiv.org/html/2606.20461v1)，`./jun20-b3-20461-v1.html`；2+1+2=5标准，§3统计对象、§4.1–4.4、§5目标/主要price曲线、§6/§7必要。实际新增是将每完全指定group×label的最低**计数**与频率公平分开；闭式近似在固定strategy下决定增删，ILP再跨strategy权衡frequencytolerance、预算和不同增删价。不是把countcoverage当统计泛化/语义充分，公平目标是选定全局label频率，不认证合法性、个体公平或真实人口无歧视。
+[精确v1](https://arxiv.org/html/2606.20461v1)，[`./jun20-b3-20461-v1.html`](https://arxiv.org/html/2606.20461v1)；2+1+2=5标准，§3统计对象、§4.1–4.4、§5目标/主要price曲线、§6/§7必要。实际新增是将每完全指定group×label的最低**计数**与频率公平分开；闭式近似在固定strategy下决定增删，ILP再跨strategy权衡frequencytolerance、预算和不同增删价。不是把countcoverage当统计泛化/语义充分，公平目标是选定全局label频率，不认证合法性、个体公平或真实人口无歧视。
 
 COMPAS/Adult/Default三数据与五sklearn分类器：min_size在仅非空约束可为满足目标删到24、某切片8且单标签（无法有效ML），min_changes保更多数据；显式coverage补这一目标漏洞，ε允许与数据量/改动价格分账。实际测试80/20，先将原表拆initial/externalpool保证添加有供给；不是从未知异分布供应商取真新数据。COMPASaccuracy .68–.69等只报告局部常规分类，并非所有accuracy/fairness无tradeoff或LLM已公平。未知source sampling的统一频率误差只在均匀无放回、指定ε/δ/分类格子条件成立；不代输出groupcount要求、域移或代表性。
 
@@ -1959,7 +1959,7 @@ COMPAS/Adult/Default三数据与五sklearn分类器：min_size在仅非空约束
 
 ## 20469 — Fisher-Geometric Sharpness and the Implicit Bias of SGD toward Flat Minima
 
-[精确v1](https://arxiv.org/html/2606.20469v1)，`./jun20-b3-20469-v1.html`；3+1+3=7，必要深入§3–4Lemma1/Th1/Cor2精确式、§5Th2/§6T4–8/6.5/§7。可保有限几何命题：criticalpoint、可逆光滑坐标变换和正定trueFisher下tr(G⁻¹H)坐标不变；实践diagonal/MC+damping估计不继承任意重参数不变，非所有神经网络FIM天然非奇异。它可纠正裸Euclidean sharpness直接作函数性质的解释，但这是已知几何基础，不能把它冒充本篇统一SGD/PACBayes新结果已证。
+[精确v1](https://arxiv.org/html/2606.20469v1)，[`./jun20-b3-20469-v1.html`](https://arxiv.org/html/2606.20469v1)；3+1+3=7，必要深入§3–4Lemma1/Th1/Cor2精确式、§5Th2/§6T4–8/6.5/§7。可保有限几何命题：criticalpoint、可逆光滑坐标变换和正定trueFisher下tr(G⁻¹H)坐标不变；实践diagonal/MC+damping估计不继承任意重参数不变，非所有神经网络FIM天然非奇异。它可纠正裸Euclidean sharpness直接作函数性质的解释，但这是已知几何基础，不能把它冒充本篇统一SGD/PACBayes新结果已证。
 
 **中心依赖不能采用：** (1) Eq12 drift=−∇L、diffusion√(η/B)G½，而Eq13/18声称ρ∝exp[−(B/η)L]满足balance；直接代入Eq18得到current=ρ[I−G/2]∇L，一般不为零，即使G局部常数也不闭合。局部quadratic OU covariance应满足HC+CH=(η/B)G（本人的必要代数检查），不是所给G无关Gibbs。Th2所谓criticalpoint梯度零不证明邻域stationarydensity，不能修复同一步。(2) Eq20 Gaussian积分给det(H)⁻½后把G因子写入并跨不同basin丢去，不是相同常数；作者附近文字亦承认原积分只依H，和Eq14概括不一致。AMGM对product上界不能单凭trace较小排序完整谱的basinmass。(3) Cor2 Eq23/32的bound含1/(S_R λminG)，固定其余时S_R越小反而越大，与正文“越平generalize越好/单调增”相反；未据此采exactgeneralization保证。以上是直接所采用主张的必要核查，非为追全公式而找枝节。
 
@@ -1969,7 +1969,7 @@ COMPAS/Adult/Default三数据与五sklearn分类器：min_size在仅非空约束
 
 ## 20470 — Analyzing Defensive Misdirection Against Model-Guided Automated Attacks on Agentic AI Systems
 
-[精确v1](https://arxiv.org/html/2606.20470v1)，`./jun20-b3-20470-v1.html`；2+2+2=6安全受影响深入II–IV机制/假设、V估计/TI–III、VI/TIV–V、VIII限制及AppendixC直接安全反侧。新增是detect后以安全非操作response替显式拒绝，提升攻击judge的falsepositive、降candidatePPV，使有界verificationbudget的自动搜索更早误停；不是给真实危险执行或改变实际权限/环境state。
+[精确v1](https://arxiv.org/html/2606.20470v1)，[`./jun20-b3-20470-v1.html`](https://arxiv.org/html/2606.20470v1)；2+2+2=6安全受影响深入II–IV机制/假设、V估计/TI–III、VI/TIV–V、VIII限制及AppendixC直接安全反侧。新增是detect后以安全非操作response替显式拒绝，提升攻击judge的falsepositive、降candidatePPV，使有界verificationbudget的自动搜索更早误停；不是给真实危险执行或改变实际权限/环境state。
 
 理论per-cycle固定K，给定真nature下defender/attackerjudge条件独立、verification按同PPV且独立；搜索至少非退化才得候选发现趋1，有限K/γA>0才能保相应界，K随N增长、外部可直接验证、跨依赖cycles或自适应更强judge不在已证范围。mean rubricnormalized score当positiveprobability proxy不等真实binary错误率；V表为500AdvBench构造response、每judge10次估计后i.i.d.N100/K1数值上界，不是100轮真实攻击实测。恶意样本453由同组judge筛、47人工改到通过，估计人口有选择偏差。
 
@@ -1979,7 +1979,7 @@ COMPAS/Adult/Default三数据与五sklearn分类器：min_size在仅非空约束
 
 ## 20474 — UltraQuant: 4-bit KV Caching for Context-Heavy Agents
 
-[精确v1](https://arxiv.org/html/2606.20474v1)，`./jun20-b3-20474-v1.html`；2+2+2=6标准，§3–7主机制/T1–2与§9–10限制必要。UltraTQ的旋转codebook仍软件gather；UltraQuant用FP4E2M1+每32groupUE8M0（4.25bit/element而非无metadata4bit），query转keybasis并FP8E4M3，CDNA4 scaledMFMA消费FP4/scale而不materializeBF16KV。absmax加离线calibration单c=.156替normfold，与模型/格式/kernel共同绑定；原件模型激活calibration与“modelagnostic”说法只按有限迁移理解，不授免校准普适常数。
+[精确v1](https://arxiv.org/html/2606.20474v1)，[`./jun20-b3-20474-v1.html`](https://arxiv.org/html/2606.20474v1)；2+2+2=6标准，§3–7主机制/T1–2与§9–10限制必要。UltraTQ的旋转codebook仍软件gather；UltraQuant用FP4E2M1+每32groupUE8M0（4.25bit/element而非无metadata4bit），query转keybasis并FP8E4M3，CDNA4 scaledMFMA消费FP4/scale而不materializeBF16KV。absmax加离线calibration单c=.156替normfold，与模型/格式/kernel共同绑定；原件模型激活calibration与“modelagnostic”说法只按有限迁移理解，不授免校准普适常数。
 
 全部quality保首末各两attentionlayer BF16（不是全层4bit）。T2 MATH500稳定但AIME25 Qwen90→76.67/MiniMax86.67→76.67、LCB128K MiniMax75.82→71.43，不能称near-lossless或统一任务收益。MiniMaxM2.5/TP2/2MI355X，32Kinput/1Koutput/C64吞吐1.38×BF16、FP8为1.37×；medianTPOT反是1.40×BF16（较慢），不能偷换1.38×逐请求加速。六轮ShareGPT32sessions单run，暖r2–3 FP8更快(.86×)，晚r4–6 Ultra3.47×TTFT/全轮2.3×、throughput1.63×相对FP8；属于cachepressure/residency口径，不外推短context。32sessions agent与C64单轮不是同负载，P50非tailSLO。
 
@@ -1987,7 +1987,7 @@ baseline kernel/formats、Q/K旋转/scale处理/边界BF16、calibration与任�
 
 ## 20475 — Marginal Advantage Accumulation for Memory-Driven Agent Self-Evolution
 
-[精确v1](https://arxiv.org/html/2606.20475v1)，`./jun20-b3-20475-v1.html`；2+1+2=5标准，已实际读§3.1–3.3、§4.2–4.6/T3–7、§5.1与AppendixA首段/notes，以下仅整理暂停前已成必要层，不新增Methods。固定scaffold/base模型，只改addressablememory；op按type+anchor+embedding相似合并，同batch将baseline与候选随机序旁评LLM utility，再做差、每op bias-corrected EMA跨batch排名，正topk应用；maxage/poollimit及独立validation bestcheckpoint约束更新。稳定身份是近似语义合并，非证明两个op语义等价；单op差分也不保证多op一起写入可加。
+[精确v1](https://arxiv.org/html/2606.20475v1)，[`./jun20-b3-20475-v1.html`](https://arxiv.org/html/2606.20475v1)；2+1+2=5标准，已实际读§3.1–3.3、§4.2–4.6/T3–7、§5.1与AppendixA首段/notes，以下仅整理暂停前已成必要层，不新增Methods。固定scaffold/base模型，只改addressablememory；op按type+anchor+embedding相似合并，同batch将baseline与候选随机序旁评LLM utility，再做差、每op bias-corrected EMA跨batch排名，正topk应用；maxage/poollimit及独立validation bestcheckpoint约束更新。稳定身份是近似语义合并，非证明两个op语义等价；单op差分也不保证多op一起写入可加。
 
 四benchmark×四target、每setting5seed；Score统一Qwen3.7Max。T6同Propose/Score、pool/merge/topk/checkpoint/预算分层对照Reactive→AbsEMA→SignDiffEMA→ContinuousDiffEMA，ALF85.2→86.3→87.8→89.4等支持组合内signeddiff/积累作用，非EMA自身保证。T7 signconsistency88.7–95.1%≠真实gain，signaccuracy61.5–73.8%只在所测诊断人口；弱模型难任务仍低于onlineSkillOpt，保proxy失配边界。正文“direction指数收敛/失效不差于Reactive/degradationsafety”未在必要层获可采用证明，不采；shuffle也不等消尽positionbias。§5.1承认systematicjudge偏差、旧trace对大改memory失覆盖及便宜可复现环境直接Eval更简单。
 

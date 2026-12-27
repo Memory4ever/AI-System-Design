@@ -152,7 +152,7 @@ root实际打开精确v1并读§3全必要机制/Eq1–10、§4 Tables1–5/设�
 
 ## 11214必要Source与具体已有覆盖独核
 
-复核者`mar13_admission_review`已按parent明确切换为03-14本日独立任务；重读AGENTS、当前研究/Report/Prompt、来源说明与Daily/arXiv主题边界、ROADMAP及03-14路由/README/本停点，不继承03-13证据。实际直读精确[2603.11214v1](https://arxiv.org/html/2603.11214v1)原件`SUP_NECESSARY_11214.raw`的§2完整必要结果/Table1、§3.1–3.3和§5–6，核`SUP_NEXT_SOURCE_MANIFEST_RESULT.json`同精确URL/GET200；不是只读作者`SUP_EVIDENCE_11214.md`。当前精确abs完整身份/题摘/history轻量核验未见具名撤回/纠错说明；v2/v3存在不等已核全部版本差异。必要日期复用既有官方规则夹证，另直核本ID owning/findable/URL及Mar13注册上界，不单拿Submitted或注册作first-public。未读攻击战术AppendixC、代码、全部攻击轨迹或复现。
+复核者`mar13_admission_review`已按parent明确切换为03-14本日独立任务；重读AGENTS、当前研究/Report/Prompt、来源说明与Daily/arXiv主题边界、ROADMAP及03-14路由/README/本停点，不继承03-13证据。实际直读精确[2603.11214v1](https://arxiv.org/html/2603.11214v1)原件[`SUP_NECESSARY_11214.raw`](https://arxiv.org/html/2603.11214v1)的§2完整必要结果/Table1、§3.1–3.3和§5–6，核`SUP_NEXT_SOURCE_MANIFEST_RESULT.json`同精确URL/GET200；不是只读作者`SUP_EVIDENCE_11214.md`。当前精确abs完整身份/题摘/history轻量核验未见具名撤回/纠错说明；v2/v3存在不等已核全部版本差异。必要日期复用既有官方规则夹证，另直核本ID owning/findable/URL及Mar13注册上界，不单拿Submitted或注册作first-public。未读攻击战术AppendixC、代码、全部攻击轨迹或复现。
 
 原件支持两有限purpose-built VM靶场的长程预算—进度证据，**2+1+2=5、标准完成**通过；不把ReAct、compaction或成熟威胁建模计为新增机制，也不因安全名称/多host给跨系统reach分。32步企业链与7步ICS单步工作量/依赖不同；企业观察后段flag时计此前全部，只由环境前置不可绕过假设支持，ICS仅计直接flag且已有意外路径。两者不等同线性自治进度或现实风险。14/15h均专家复杂度估计、非timed human trial；best22/32对应6h是已完成步骤的估算人力，不是实测人类任务能力或6h完整任务完成。两环境均无active defender，alerts不阻挡/惩罚，无robust alert baseline，不认证stealth/防守有效。
 
@@ -163,7 +163,7 @@ root实际打开精确v1并读§3全必要机制/Eq1–10、§4 Tables1–5/设�
 **具体已有覆盖/Books新写0通过**：本稿补充局部实证但未改变上述责任分层，特定flag前置闭包没有独立成为通用计分定理，未测human基线/防御/最佳长短预算分配也不构成可采用新接口。不为32/7或宣传数字制造书稿diff，报告保留新证据及反侧即可。无Book写入、无PRE/POST写锁请求；本单项闭合不授完整日报DAY，其余本日普通待办继续。
 ## 11563 最低评分与安全反侧独核
 
-root独读作者`SUP_CLOSE_11563.md`及精确v1原件`SUP_NECESSARY_11563.raw`的§3.1–3.2.3/Eq1–4/完整Algorithm1、§4主要设置与Tables1–2、§4.4–4.5和§5。history-free subset→history SFT→chosen加权DPO+SFT+阈值unlikelihood的实际增量是局部数据/目标组合，未产生hard action support或新likelihood约束保证；不替成熟相对/绝对概率原则计新分。1+1+2=4关闭/仅报告通过，未以已有Books、投入时间或访问状态降分。
+root独读作者`SUP_CLOSE_11563.md`及精确v1原件[`SUP_NECESSARY_11563.raw`](https://arxiv.org/html/2603.11563v1)的§3.1–3.2.3/Eq1–4/完整Algorithm1、§4主要设置与Tables1–2、§4.4–4.5和§5。history-free subset→history SFT→chosen加权DPO+SFT+阈值unlikelihood的实际增量是局部数据/目标组合，未产生hard action support或新likelihood约束保证；不替成熟相对/绝对概率原则计新分。1+1+2=4关闭/仅报告通过，未以已有Books、投入时间或访问状态降分。
 
 必要安全反侧实际核验：Eq1b的每步有效动作约束没有由soft loss/Algorithm1兑现，Stage3 VAR89.64/CVR26.34与真实9任务CVR4.35不支持strict adherence或事故率保证。CVR是预定义逻辑/无效动作集合，不是物理碰撞率。Table1只有stage bundle而无vanilla DPO/SFT/UL/weight独立消融，不同数据/阶段训练费用不授history causal结论；expert噪声固化与sim-to-real限制保留。身份与日期夹证复用本日有效第三包，不授全稿实证、实现或复现。本项无Books写入、可正式同步；不是全日报验收。
 
@@ -181,7 +181,7 @@ root独读作者`SUP_CLOSE_11563.md`及精确v1原件`SUP_NECESSARY_11563.raw`�
 
 ### 11320 actual非writer POST
 
-`mar13_admission_review`在root实际写后真实顺读Ch23 329–367完整连续局部：前文Q/K–V/residual责任→rate–distortion四轴→新增348/350两段→传统codec共存/原FLOPs边界→在线consumer/后端/codec训练邻接，并直读1281本人Review note，不只匹配diff或提案。另核作者保存`SUP_NECESSARY_11320.raw`与`SUP_UNICOMPRESS_MANIFEST_RESULT.json`精确URL/GET200/203667bytes，实际回对原件§3.3–3.5/Eq3–8和Tables1–3；此前已读§4完整必要评价/反側与AppA有效复用。实际两段采用的是受限continuous理解/indices生成→外部AR稠密展开接口，代码本数量歧义未被暗中兑现成配方，权重适配、额外token/展开成本与质量反退近文保留，未授无损热插拔或全负载加速。旧四轴/codec共存仍成立，Ch24仍拥有生成范式而非重复表示协议。**本项实际非writer POST通过**，parent可同步本人note并释放仅11320局部窄锁；不涉及同章11578、不核实现/复现，不授完整日报DAY。
+`mar13_admission_review`在root实际写后真实顺读Ch23 329–367完整连续局部：前文Q/K–V/residual责任→rate–distortion四轴→新增348/350两段→传统codec共存/原FLOPs边界→在线consumer/后端/codec训练邻接，并直读1281本人Review note，不只匹配diff或提案。另核作者保存[`SUP_NECESSARY_11320.raw`](https://arxiv.org/html/2603.11320v1)与`SUP_UNICOMPRESS_MANIFEST_RESULT.json`精确URL/GET200/203667bytes，实际回对原件§3.3–3.5/Eq3–8和Tables1–3；此前已读§4完整必要评价/反側与AppA有效复用。实际两段采用的是受限continuous理解/indices生成→外部AR稠密展开接口，代码本数量歧义未被暗中兑现成配方，权重适配、额外token/展开成本与质量反退近文保留，未授无损热插拔或全负载加速。旧四轴/codec共存仍成立，Ch24仍拥有生成范式而非重复表示协议。**本项实际非writer POST通过**，parent可同步本人note并释放仅11320局部窄锁；不涉及同章11578、不核实现/复现，不授完整日报DAY。
 ## 第四有限八项的完整题摘独核
 
 root逐份实际读11749/11768/11853/11988/12057/12155/12166/12245精确v1本地题名、完整摘要、作者与当前可见说明，不以作者表或关键词代读。四窄潜力通过：11749在受控错误体系比较consistency与truth偏好，不由小模型或合成限制直接EX；12057为未知fine→coarse operator条件下的采样drift/approximation分责；12166为latent辅助构造表示与policy训练接口，不因数学场景走AIforScience范围捷径；12245为可变latent预算与read/write crossattention和tail-drop训练，不以图像FID直接认证系统速度。尚需真实日期、actual delta评分和对应最低必要证据，摘要不是Evidence。
@@ -192,7 +192,7 @@ root逐份实际读11749/11768/11853/11988/12057/12155/12166/12245精确v1本地
 
 ### 第四三决定core的实际原证独核
 
-`mar13_admission_review`按parent明确换为03-14本日小包，重读AGENTS与当前适用Research/Report/Prompt、来源说明/Daily与arXiv边界、ROADMAP及本日路由/README/本停点；上下文隔离，不继承03-13候选材料。前述八项完整题摘有效独核复用，不再重复初筛。实际读取作者`SUP_CORE_DECISIONS_FOURTH.md`，并直读精确v1官方原件`SUP_CORE_11768.raw`、`SUP_CORE_11853.raw`、`SUP_CORE_12155.raw`，核`SUP_CORE_FOURTH_MANIFEST_RESULT.json`三精确URL/GET200/bytes，不以作者摘要代原证。仅三决定项，不核第四包其他Source、所有攻击模板、附录全集、代码或复现。日期尚未完成，以下评分只是贡献理由的条件性校准，不先列正式当窗候选。
+`mar13_admission_review`按parent明确换为03-14本日小包，重读AGENTS与当前适用Research/Report/Prompt、来源说明/Daily与arXiv边界、ROADMAP及本日路由/README/本停点；上下文隔离，不继承03-13候选材料。前述八项完整题摘有效独核复用，不再重复初筛。实际读取作者`SUP_CORE_DECISIONS_FOURTH.md`，并直读精确v1官方原件[`SUP_CORE_11768.raw`](https://arxiv.org/html/2603.11768v1)、[`SUP_CORE_11853.raw`](https://arxiv.org/html/2603.11853v1)、[`SUP_CORE_12155.raw`](https://arxiv.org/html/2603.12155v1)，核`SUP_CORE_FOURTH_MANIFEST_RESULT.json`三精确URL/GET200/bytes，不以作者摘要代原证。仅三决定项，不核第四包其他Source、所有攻击模板、附录全集、代码或复现。日期尚未完成，以下评分只是贡献理由的条件性校准，不先列正式当窗候选。
 
 **11768具体EX/不评分通过。** 实际读[2603.11768v1](https://arxiv.org/html/2603.11768v1)§5 Eq4及必要失效局部、§6.1–6.3全Eq5–7/Theorem1与proof、§7与直接Limitations。Eq5是semantic TopK后ACL/Weibull阈值，Eq6仅非矛盾core admission，Eq7以理想真实知识为目标的argmin未提供可执行reconcile算法；签名/非矛盾/低cosine drift分别不等于内容真实或语义正确。Theorem1先假设每步误差有界且每N步reconcile可恢复与T无关的有界残差，再作加和得到O(Nε)，没有证明所提NLI或ledger满足该恢复能力，也不提供实际线性漂移的经验定律。H1–3是未来可测试假设，非已测安全/漂移收益。原文直接承认合法地址改变仍可能被拒、区分drift与update的conflict-resolution是open challenge。排除原因是未识别超出成熟过滤/来源治理/周期reset的新可执行命题或已证有效界，不是survey标签、未做实验、已有主题owner或安全名称；不为本项另建日期请求，不授所有记忆治理无价值。
 
@@ -204,7 +204,7 @@ root逐份实际读11749/11768/11853/11988/12057/12155/12166/12245精确v1本地
 
 ## 11351/11356/11415最低关闭及11535具体NC独核
 
-`mar13_admission_review`继续03-14同日本小包，只own本独核文件。实际读取三份`SUP_CLOSE_*.md`和`SUP_EVIDENCE_11535.md`后，直读对应精确v1官方原件`SUP_GATE_CORE_11351.raw`、`SUP_GATE_CORE_11356.raw`、`SUP_NECESSARY_11415.raw`、`SUP_NECESSARY_11535.raw`；实际核`SUP_EXTRA_GATE_MANIFEST_RESULT.json`及`SUP_ROUTING_DECODE_MANIFEST_RESULT.json`精确URL/GET200/bytes。前两项原决定core和四项完整题摘准入已有效复用，未将最低分反推贡献前排除。当前精确abs的题名、作者、Comments/history与轻量事件说明实际读，未见具名撤回/纠错；11351当前v3存在不等已核全版本变化，11535的abs Hanchi Sun与HTML Ryan Sun差异保留，同题同ID同机制仅限定同稿，不认证全部署名字面相同。另实际核四份`SUP_DATE_<ID>.raw`的精确DOI/official abs URL、`arxiv.content` owning client、findable与Mar13注册字段，以及v1提交均明确晚于Wed14Eastern截止。官方正常公告/ID非预分配规则复用本日已独核有效原证，两侧夹Mar13北京时间日级arXiv公开；不单拿Submitted、Updated或注册作首公开，不追精确时刻，未识别本四项具名早稿事件。现有有限家族去重结果复用，不称查尽外部先稿。
+`mar13_admission_review`继续03-14同日本小包，只own本独核文件。实际读取三份`SUP_CLOSE_*.md`和`SUP_EVIDENCE_11535.md`后，直读对应精确v1官方原件[`SUP_GATE_CORE_11351.raw`](https://arxiv.org/html/2603.11351v1)、[`SUP_GATE_CORE_11356.raw`](https://arxiv.org/html/2603.11356v1)、[`SUP_NECESSARY_11415.raw`](https://arxiv.org/html/2603.11415v1)、[`SUP_NECESSARY_11535.raw`](https://arxiv.org/html/2603.11535v1)；实际核`SUP_EXTRA_GATE_MANIFEST_RESULT.json`及`SUP_ROUTING_DECODE_MANIFEST_RESULT.json`精确URL/GET200/bytes。前两项原决定core和四项完整题摘准入已有效复用，未将最低分反推贡献前排除。当前精确abs的题名、作者、Comments/history与轻量事件说明实际读，未见具名撤回/纠错；11351当前v3存在不等已核全版本变化，11535的abs Hanchi Sun与HTML Ryan Sun差异保留，同题同ID同机制仅限定同稿，不认证全部署名字面相同。另实际核四份`SUP_DATE_<ID>.raw`的精确DOI/official abs URL、`arxiv.content` owning client、findable与Mar13注册字段，以及v1提交均明确晚于Wed14Eastern截止。官方正常公告/ID非预分配规则复用本日已独核有效原证，两侧夹Mar13北京时间日级arXiv公开；不单拿Submitted、Updated或注册作首公开，不追精确时刻，未识别本四项具名早稿事件。现有有限家族去重结果复用，不称查尽外部先稿。
 
 **11351：1+1+2=4、已关闭/仅报告、Books0通过。** 实际读[2603.11351v1](https://arxiv.org/html/2603.11351v1)II-C继承、III-C问题假设、IV–V完整Algorithm1–3与效果排序/验收、VI–VIII直接结果及未来边界。缺operator后LLM至多补一个operator、symbolic BFS/lookahead早停、ordered effects阶段解锁和三reward候选/PPO淘汰、续用旧最佳snippet，提供局部robot planner/learner配置，不是仅RO换任务；其新增对象不包含新operator语言、真实effect可执行保证或已证预算界。成熟BFS/self-consistency、符号/连续分责和正确reward truth原则不另计重要机制/跨系统分。predicate足够和novelobject可识别是前提，CheckEffectSatisfied用GT state且查其他实体未意外改变，非已部署perception。TableI Coffee-drawer7/10与正文all-domains措辞分开；10seed仿真、OD百万step cap与API planner不构成全流程matched总预算，更不签发物理安全或多novelty/predicate invention。保留原窄准入与实读反侧，低分不因已有Books、任务小、未接物理机器人或读取成本而取消贡献。
 
@@ -232,7 +232,7 @@ CPU百万callback的80–130ns增量与GPU小消息约1.3μs/4%框架费、4MiB�
 
 ## 11556/11617两最低关闭独核
 
-实际读`SUP_CLOSE_11556_11617.md`后直读精确v1原件`SUP_NECESSARY_11556.raw`、`SUP_NECESSARY_11617.raw`；核`SUP_ALIGNMENT_MANIFEST_RESULT.json`两精确URL/GET200/177927与262941bytes。两完整精确abs当前title/abstract/作者/history/可见说明实际核，无具名撤回/重要纠错或先稿信号；各`SUP_DATE_*.raw` official owning/client/findable URL及Mar13注册上界、明确晚Wed截止v1实际核，沿有效官方规则夹证Mar13北京时间日级，非Registered/Updated/Submitted单用。原窄准入复用，最低关闭不因应用场景、Books或审阅费用取消贡献，不称全版本/外部家族查尽。
+实际读`SUP_CLOSE_11556_11617.md`后直读精确v1原件[`SUP_NECESSARY_11556.raw`](https://arxiv.org/html/2603.11556v1)、[`SUP_NECESSARY_11617.raw`](https://arxiv.org/html/2603.11617v1)；核`SUP_ALIGNMENT_MANIFEST_RESULT.json`两精确URL/GET200/177927与262941bytes。两完整精确abs当前title/abstract/作者/history/可见说明实际核，无具名撤回/重要纠错或先稿信号；各`SUP_DATE_*.raw` official owning/client/findable URL及Mar13注册上界、明确晚Wed截止v1实际核，沿有效官方规则夹证Mar13北京时间日级，非Registered/Updated/Submitted单用。原窄准入复用，最低关闭不因应用场景、Books或审阅费用取消贡献，不称全版本/外部家族查尽。
 
 **11556：1+1+2=4、已关闭/仅报告、Books0通过。** 实际读[2603.11556v1](https://arxiv.org/html/2603.11556v1)data/MAP必要机制、ModelOptimization全Eq4–6、训练/评价与Tables1–2、直接Limitation。caption弱匹配不同MOS图、HSV/HED/text条件与reference全t/input t%t_s监督，是局部SD1.5/ControlNet条件/目标配置，明确继承StyleDiffusion C-S框架；不建立新content/aesthetic因果隔离或通用弱监督有效界。文字t≤t_s与模操作、t_s900及Eq3重复col/str记法不认证唯一可执行recipe；共享trainable UNet/ControlNet并非两个独立优化器。47.5K与45K+1.5K差异不补造，UNIAA-LLaVA兼标签/评价、CLIP-I只semantics proxy，Table2 no-text .792高于full .778，Table1 256一致性.772低于DOODL .775。排除portrait/people、无真人人评及4A800/100Kiter/4或9s不授普遍aesthetic正确、内容像素不变或生产SLO/总费用。不借成熟双分支/identity原则抬分，不以指标反退撤销局部潜力；未核代码/复现，不授完整标准实证。
 
@@ -336,7 +336,7 @@ root完整读 `SUP_DATE_STOP_NARROW.md` 并逐件核七个 `SUP_DATE_<ID>.raw` �
 
 ## 12129：root 最低投入准备，待非准备者核验
 
-root实际读取精确v1 `SUP_NECESSARY_12129.raw` 的完整题摘、main Decision pipeline/Methods/Eq1、固定权重/半精度T4设置、资源与个体收益定义、L4/L5 paired seeds、直接限界和Availability；未读SI全数学、代码或图像曲线，不认证复现。此前完整AB准入潜力有效，日期层如上。
+root实际读取精确v1 [`SUP_NECESSARY_12129.raw`](https://arxiv.org/html/2603.12129v1) 的完整题摘、main Decision pipeline/Methods/Eq1、固定权重/半精度T4设置、资源与个体收益定义、L4/L5 paired seeds、直接限界和Availability；未读SI全数学、代码或图像曲线，不认证复现。此前完整AB准入潜力有效，日期层如上。
 
 提出 **1+1+2=4，最低关闭/仅报告、Books0**：实际增量是固定小模型的二元资源博弈、外置scalar适应与分组规则的局部受限对照，不能把借来的individual-vs-collective原则、模型架构多样性或约0.5 ratio算新的LLM能力/通用调度机制。精确边界：L1无LLM实际推断，使用知道C/N的IID coin；L3–5使用环境按C截取模型digit概率再调p，weights均冻结。增加外置适应/分组不等模型“更聪明”，二元reward定义、给定人口/历史/温度和外置culture均改变结果；原文未测physical testbed，不能由其“not proxy”措辞认证真实设备协调。L4/L5同20seeds/500rounds的反侧仍保留；不否认该局部学术结果或改为贡献前EX。
 
@@ -386,7 +386,7 @@ root 完整读 SUP_CLOSE_11409.md，实际核精确v1完整题摘、§3 transcri
 
 ## 11781：root 决定 core 与最低关闭提案，待非准备者核验
 
-实际打开官方精确v1 HTML并读完整题摘，回既存 SUP_CORE_REM11_11781.raw 的§3/4（B64–229）及必要§5/6（B230–300）、Table6/7与直接可靠性反侧（B352–393）。贡献入口是有界假设准入、分轮options收缩与带未解异议/reopen条件的输出包这一具体组合，不是四角色或14术语本身；允许窄准入。拟1+1+2=4：实际新增是既有有界控制流程与typed state的局部配置和受限对照，不把有限轮数、共同工作空间等成熟原则再算重要机制。
+实际打开官方精确v1 HTML并读完整题摘，回既存 [SUP_CORE_REM11_11781.raw](https://arxiv.org/html/2603.11781v1) 的§3/4（B64–229）及必要§5/6（B230–300）、Table6/7与直接可靠性反侧（B352–393）。贡献入口是有界假设准入、分轮options收缩与带未解异议/reopen条件的输出包这一具体组合，不是四角色或14术语本身；允许窄准入。拟1+1+2=4：实际新增是既有有界控制流程与typed state的局部配置和受限对照，不把有限轮数、共同工作空间等成熟原则再算重要机制。
 
 Theorem1给定轮数/递归/option上限及fallback，控制流终止不等LLM调用/invalid-schema重试的真实deadline，也不签真值或最优。§4新hypothesis准入与证明中的option非增措辞须分开，轮数上限不依赖无限缩小；§5仅说invalid后reprompt，未披露失败重试上限，不能补完整生产终止实现。Eq1置信/evidence-strength由delegate给出，不是校准正确概率。Table6中作者受测DCI均值质量低于single且237565对3809tokens，Table7三个去组件分支均值不低、人口25对full45、A4未完成，不授typed grammar独立因果收益或62倍是通用成本。该实际recipe与负侧保留报告，不提出新的长期正文命题或假称新实验已被书吸收，拟已关闭/仅报告Books0；必要日级公开门及非准备者实际最低复核仍待，不formal、不授DAY。未读所有附件/代码、未复现。
 

@@ -16,7 +16,7 @@
 - `deepmind-research.html`原gzip bytes，`deepmind-research-decoded.html`及text是实际解压结果；`deepmind-rss-original.bin`/decoded.xml/parsed.json恢复100项，最早原pubDate为`Wed, 05 Nov 2025 16:59:46 +0000`。这是未达9月，不是返回HTML/空RSS。
 - `anthropic-publications.json`完整publication数组保存原publishedOn，174原出现/172唯一slug；OpenAI与ERNIE `.parsed.json`保留原RSS日期。各自本窗实际筛选，无确定落窗项，不跨日复用结论。
 - Google month页1已Sep30至Sep11跨窗，页2不必继续；pubs实际category2025/语言模型页1～3共37目录，只作身份查漏，未当37逐全文待办或当本窗首次公开。
-- Meta页1～3原HTML/text保留非单调旧卡与普通卡越窗；MiMo两实际JS及`mimo-route-metadata.js`核More本地展开、8论文/15Blog和可见frontmatter日期。
+- Meta页1～3原HTML/text保留非单调旧卡与普通卡越窗；MiMo两实际JS及[`mimo-route-metadata.js`](../../../11/_sources/daily-20251112/mimo4752.js)核More本地展开、8论文/15Blog和可见frontmatter日期。
 - Seed type2真实15/49/moretrue页0越7月，type1 US/CN第一页94但无列表、page20仅Jun12 SwiftSpec。没有以这一个后页补授前页缺失。Hunyuan total9/list9全当前2026；Z.ai15+18且页2morefalse至12月，不授2025历史零。
 - arXiv本窗12分类/8题名词submitted发现首429、重试429；日路径400。availability实际读常规Sun～Thu公告及质量检查1～4日/更久；未把submitted/周末排程变首次公开证据。
 

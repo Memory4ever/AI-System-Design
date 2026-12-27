@@ -30,7 +30,7 @@ root独立复核反馈已实际读取完整v1题摘/Introduction，否决“主�
 | --- | --- | --- |
 | arXiv v1 history | `Wed, 15 Oct 2025 10:14:39 UTC` | Submitted，仅说明提交。 |
 | 官方题名检索 `plotcraft-search-title.html` | `v1 submitted 15 October, 2025; originally announced November 2025` | 真实官方announcement月精度，仍不能分配02窗口。 |
-| 官方11月标题切片 `plotcraft-month-title-slice.html` | show25/skip0，含2511.00010；无单篇日期 | 仅定位材料；未扩月表为题摘队列。 |
+| 官方11月标题切片 [`plotcraft-month-title-slice.html`](../daily-20251103/arxiv-cl-title-slice.html) | show25/skip0，含2511.00010；无单篇日期 | 仅定位材料；未扩月表为题摘队列。 |
 | DataCite `plotcraft-date.json` | created=`2025-11-04T03:48:23.000Z`、registered=`2025-11-04T03:48:24.000Z`；Available/v1=`2025-11`；Updated/v1=`2025-11-04T16:55:07Z` | 注册/更新不是首次公开；登记上界在窗后，不能证明窗内，也不独自证明此前从未作者公开。 |
 | 作者项目API `plotcraft-project-meta.json` / `plotcraft-project-commits.json` | created_at=`2025-10-14T15:40:40Z`；完整当前6commit页最早10/14，10/29为eval scripts | 仓库创建/commit时刻不等public transition，不证明论文正文首公开。 |
 | 作者10/29 README精确commit `plotcraft-readme-oct29.json` | 原contents API成功；是评测脚本说明，无论文正文/首公开公告 | 支持历史artifact身份，不分配论文事件。未把artifact和论文公开混为一个事件。 |

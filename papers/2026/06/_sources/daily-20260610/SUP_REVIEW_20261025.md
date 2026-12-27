@@ -320,7 +320,7 @@ actual Ch67:277–345完整已读，AERIC samepass hazard完整binding与后capt
 
 ## 27. 其余准入定点收束及V4唯一待办
 
-07846唯一成本原定义恢复后，独立仅读本日 `SUP_GATE07846_BP2604.16469v1_20261025.html` §5 Eq3/4及 `SUP_GATE07846_SA2510.04371v2_20261025.html` §5/C.1/C.3，均仅作本次纠错依赖，不扩其他日或2025候选。BP的μΔI为co-run interference latency，且q乘整体，不是无条件货币浪费；SA的cm为其epoch launch cost、cachedmode下一步免specwindow，C.1显式计算Mspec−Mseq并扣hit节省。没有同elastic/成功复用纯增量费用误收的真实纠错，因此07846普通EV/流式实付/commitbarrier组合贡献门preN关闭、不评分；不借自称纠错升D3。停止旧Methods恢复。
+07846唯一成本原定义恢复后，独立仅读本日 [`SUP_GATE07846_BP2604.16469v1_20261025.html`](https://arxiv.org/html/2604.16469v1) §5 Eq3/4及 [`SUP_GATE07846_SA2510.04371v2_20261025.html`](https://arxiv.org/html/2510.04371v2) §5/C.1/C.3，均仅作本次纠错依赖，不扩其他日或2025候选。BP的μΔI为co-run interference latency，且q乘整体，不是无条件货币浪费；SA的cm为其epoch launch cost、cachedmode下一步免specwindow，C.1显式计算Mspec−Mseq并扣hit节省。没有同elastic/成功复用纯增量费用误收的真实纠错，因此07846普通EV/流式实付/commitbarrier组合贡献门preN关闭、不评分；不借自称纠错升D3。停止旧Methods恢复。
 
 09315独立仅读§3–4.1决定点：joint风险chainrule/Frechet与删除字段同观测异事件为成熟联合概率/观测充分性，BCI confirmation引入的acquisitionisolation/noncontrollability是该应用的标准calibration条件；未给LLM-Agent新的可复用接口/成立边界。贡献门preN关闭、不评分，不因neuro名称、小模型或理论形式排除，不进入owner。
 

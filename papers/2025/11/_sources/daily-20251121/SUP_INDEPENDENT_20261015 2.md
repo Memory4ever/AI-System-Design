@@ -138,13 +138,13 @@ Sleeper第二批标M与§9实际补读按发生顺序兼容：本人已真实读
 
 实际完整读作者 [MINIMUM§1–6](SUP_MINIMUM_20261015.md)，并逐域读其余四份本轮精确HTML原正文；Sleeper§2及supersensing§6分别精确复用本人§9/11实际域，不重原全文。辅助HTML解析只呈现原段/公式/表格，以下判断来自实际语义阅读，不由解析成功代替。
 
-FLARE：实际读 [原HTML](SUP_CORE_FLARE_20261015.html) §II-B–D/III、IV-B/TableIII/V。四filter在两端分别量化/反量化，aggregation/local training仍原precision；container一次序列化一个item与file一次读一个chunk确实改变额外buffer峰值，不等网络上已有chunk就不重组全对象。这里说的是additional transmission memory，不是整个worker驻留内存已缩成一个chunk。file的I/O时间反退与single-client/site/1B单次通信、multi-round/nonIID及安全组件兼容未验近文。M→窄P通过；不授NVFlare本日release/代码审计/工业就绪或所有LLM收益。
+FLARE：实际读 [原HTML](https://arxiv.org/html/2511.16450v1) §II-B–D/III、IV-B/TableIII/V。四filter在两端分别量化/反量化，aggregation/local training仍原precision；container一次序列化一个item与file一次读一个chunk确实改变额外buffer峰值，不等网络上已有chunk就不重组全对象。这里说的是additional transmission memory，不是整个worker驻留内存已缩成一个chunk。file的I/O时间反退与single-client/site/1B单次通信、multi-round/nonIID及安全组件兼容未验近文。M→窄P通过；不授NVFlare本日release/代码审计/工业就绪或所有LLM收益。
 
-CD-DPO：实际读 [原HTML](SUP_CORE_2511.15767_20261015.html) §II-C/D、Eq1/2及完整相邻gradient；首次合并输出截断的gradient两段已单独完整读回。可编译/双fail剔除、两temperature生成与三coverage均值先定义pair人口，beta*=beta*f(score gap)又进入两侧logits，确非只有排序标签不同，M→窄P通过。较大beta同时进入sigmoid，不能脱离当前reward margin普遍断言较大gap必更大更新；原文只给递增/归一化角色，不授完整f recipe或稳定性。评价段另明确functional coverage不证明生成covergroup语义完备，mean与best-of20不能混称同预算一致性，不采性能数字。
+CD-DPO：实际读 [原HTML](https://arxiv.org/html/2511.15767v1) §II-C/D、Eq1/2及完整相邻gradient；首次合并输出截断的gradient两段已单独完整读回。可编译/双fail剔除、两temperature生成与三coverage均值先定义pair人口，beta*=beta*f(score gap)又进入两侧logits，确非只有排序标签不同，M→窄P通过。较大beta同时进入sigmoid，不能脱离当前reward margin普遍断言较大gap必更大更新；原文只给递增/归一化角色，不授完整f recipe或稳定性。评价段另明确functional coverage不证明生成covergroup语义完备，mean与best-of20不能混称同预算一致性，不采性能数字。
 
-SHAP-guided：实际读 [原HTML](SUP_CORE_2511.16132_20261015.html) Methods（含SHAP筛TF-IDF正负词/同exemplar的naive）、Setup、seed regimes、Results及linguistic analysis必要原域。保留的是seed-dependent可复用生成选择与classification效用/词汇多样性分离，不是emotion领域换榜、SHAP因果或“responsible”标签。低seed收益减弱、两合成分支词汇/个人表达退步和holdout/cross-validation措辞未闭均保留，M→窄P通过；不授foundation预训练普效、公平、真实情绪或全语言质量。
+SHAP-guided：实际读 [原HTML](https://arxiv.org/html/2511.16132v1) Methods（含SHAP筛TF-IDF正负词/同exemplar的naive）、Setup、seed regimes、Results及linguistic analysis必要原域。保留的是seed-dependent可复用生成选择与classification效用/词汇多样性分离，不是emotion领域换榜、SHAP因果或“responsible”标签。低seed收益减弱、两合成分支词汇/个人表达退步和holdout/cross-validation措辞未闭均保留，M→窄P通过；不授foundation预训练普效、公平、真实情绪或全语言质量。
 
-LDAG：实际读 [原HTML](SUP_CORE_2511.16435_20261015.html) §3.2–3.5、Eq1–10及必要implementation/support ablation，独立完整读取Table8两数据集、w/o/w supp全fold与Mean。class-list/LLM attribute先验经softmax-GradCAM进pixel prior；support前/背景prototype和attribute projection的contrastive消费具体可核。去support在PASCAL降低而COCO上升的方向与作者描述一致，只是两数据集受限对照；不是support普遍无用或无训练零先验。frozen编码/解码器仍有可学projection/fusion与训练loss/预算，M→窄P通过，不因“LLM描述+SAM”名称采用全部效果。
+LDAG：实际读 [原HTML](https://arxiv.org/html/2511.16435v1) §3.2–3.5、Eq1–10及必要implementation/support ablation，独立完整读取Table8两数据集、w/o/w supp全fold与Mean。class-list/LLM attribute先验经softmax-GradCAM进pixel prior；support前/背景prototype和attribute projection的contrastive消费具体可核。去support在PASCAL降低而COCO上升的方向与作者描述一致，只是两数据集受限对照；不是support普遍无用或无训练零先验。frozen编码/解码器仍有可学projection/fusion与训练loss/预算，M→窄P通过，不因“LLM描述+SAM”名称采用全部效果。
 
 本轮五M已按具体最小域关闭为受限P（Sleeper包含明确中心评价争议），不再留“尚未做最小门”的普通待办。此层不等正式日期资格、标准/深入Evidence全通过或Books；新标题补检的另七M及current必要资格仍各自普通，不用44/54等算式替语义。不得以本节将其他尚未读的AB或全文全部盖章。
 
@@ -182,7 +182,7 @@ v3明确报告：排除Hanoi N>12以回应长度界限，强调first failing mov
 
 不等待整队列，实际读取作者已保存的两份精确v1原HTML最小必要域，给后续M归并直接使用；本节不是作者尚未保存决定的预签。
 
-TopoReformer15807：实际读 [原HTML](SUP_CORE_2511.15807_20261015.html) Methodology/Eq1–4/Auxiliary Training、OCR attack/setup/ablation、adaptive说明及完整Table3列头/五模型两分支。既有persistent-homology loss与重建后classifier期望不完全一致，原稿另以TopoAE latent投影进入VAE bottleneck，并用classifier-label CE训练恢复分支；保留的是几何净化/任务消费的分责与冻结/辅助梯度路径这一受限潜力，不因OCR/数字任务直接关、不以“topology”名称授通用防御。
+TopoReformer15807：实际读 [原HTML](https://arxiv.org/html/2511.15807v1) Methodology/Eq1–4/Auxiliary Training、OCR attack/setup/ablation、adaptive说明及完整Table3列头/五模型两分支。既有persistent-homology loss与重建后classifier期望不完全一致，原稿另以TopoAE latent投影进入VAE bottleneck，并用classifier-label CE训练恢复分支；保留的是几何净化/任务消费的分责与冻结/辅助梯度路径这一受限潜力，不因OCR/数字任务直接关、不以“topology”名称授通用防御。
 
 必要边界：训练不只是无监督净化，还消费label/固定classifier logits；OCR word级直接失败后切字符/auto-padding/reassembly，且OCR评价明确省略Reformer，不能把图示三组件全链与MNIST/EMNIST、OCR配置混为同一被测对象。Auxiliary warmup对encoder/decoder冻结措辞未闭，不授完整复现recipe；作者的global Lipschitz-like解释不是鲁棒性定理。Table3第一百分比列是ASR（非clean accuracy），有明显非零残余；BPDA削弱亦保留，不能称所有adaptive已防御/无损。未核代码或攻击操作，不读全部图/实验。这些必要原域已实际读，不应再因“未做安全最小段”扩全文；最终潜力/范围归并须沿上述真实消费者边界。
 
@@ -208,11 +208,11 @@ TopoReformer的源/方法/必要安全反侧§16有效，作者明确局部consu
 
 实际完整读 [CURRENT2](SUP_CURRENT2_20261015.md) 十二提案与角色说明，不把它们授新日事件。原完整AB分层实际核四份：2502.18515v2、2403.12065v2、2503.01814v2、2511.07968v2；另两决定性最小原域如下。其余current只核作者具体链，不声称十二全部AB已二读或三十四current已全方法通过。
 
-Smartify2502.18515：实际读 [精确v2 HTML](SUP_CORE_2502.18515v2_20261015.html) §3.3/3.4/4/4.1与完整五角色prompt表。Auditor→plan→语言分库RAG生成→同底层Refiner→重用Auditor/迭代是已知角色串联；“modified classifier enforce”没有给出可核权限/拒绝/验证协议，不以该措辞授无新漏洞。原域没有构成独立设计条件，贡献C通过，不因智能合约领域关闭、不采Pass@1或安全修复效果。实际可见HTML页头v2 Nov20与正文`date: August 24, 2026`并存，不能擅自认证2025逐字内容；本次不择有利值，不实施代码/攻击或删共享旧采用链。
+Smartify2502.18515：实际读 [精确v2 HTML](https://arxiv.org/html/2502.18515v2) §3.3/3.4/4/4.1与完整五角色prompt表。Auditor→plan→语言分库RAG生成→同底层Refiner→重用Auditor/迭代是已知角色串联；“modified classifier enforce”没有给出可核权限/拒绝/验证协议，不以该措辞授无新漏洞。原域没有构成独立设计条件，贡献C通过，不因智能合约领域关闭、不采Pass@1或安全修复效果。实际可见HTML页头v2 Nov20与正文`date: August 24, 2026`并存，不能擅自认证2025逐字内容；本次不择有利值，不实施代码/攻击或删共享旧采用链。
 
 WPFM2403.12065的原AB是异构时序embedding/self-supervised/LLM交互的战略框架与下一步，未给可核新机制/适用条件，贡献C通过，不因为无线通信或proposal无实现关闭。作为对照，LLMInit2503.01814明确直接扩CF维度的collapse与选择坐标初始化的表示消费问题，TimeFlow2511.07968明确分解velocity/额外随机训练项，保留这些受限P；不把推荐/时序题材自动C，也不授free lunch、确定性ODE不能从随机初值生成分布或所有SDE优越。
 
-Legal-CoT2511.07979：实际读 [精确v3 HTML](SUP_CORE_2511.07979v3_20261015.html) §4.3、完整Table3/列头及相邻讨论。相同H-CoT提示相对Std对不同模型方向确实不同；IRAC参考路径召回和R1-judge coherence是两个测量对象，不是独立法律正确性。S-CoT另有先自拟路径的协议，不能与固定H-CoT只归因一个认知变量；原“Hydra/Transformer并行”仅作者解释，未给内部因果干预。此具体提示/评价条件反侧P通过，不采法律指导、路径唯一真值/认知机制或headline数字，不扩全部法律附件/新法规。
+Legal-CoT2511.07979：实际读 [精确v3 HTML](https://arxiv.org/html/2511.07979v3) §4.3、完整Table3/列头及相邻讨论。相同H-CoT提示相对Std对不同模型方向确实不同；IRAC参考路径召回和R1-judge coherence是两个测量对象，不是独立法律正确性。S-CoT另有先自拟路径的协议，不能与固定H-CoT只归因一个认知变量；原“Hydra/Transformer并行”仅作者解释，未给内部因果干预。此具体提示/评价条件反侧P通过，不采法律指导、路径唯一真值/认知机制或headline数字，不扩全部法律附件/新法规。
 
 Current两包的分层准入/必要域按上述实际范围通过，重要修订/公开日期仍另核；已观察标题尾的普通工作继续，不用34＝30P4C的算式替任何未读原Methods、所有版本diff或最终日门。
 
@@ -224,9 +224,9 @@ Current两包的分层准入/必要域按上述实际范围通过，重要修订
 
 AutoBool2602.00005实际AB为直接以retrieval measure作RL监督而不需目标Boolean query，保留检索生成/评价预算的P；没有gold query不等没有relevance标签/监督，也不授医学有效性、expert等效或全费更低。ID前缀与v1history Nov21并存不自动改日期/版本。最后两原AB中，vMFCoOp确有LLM/CLIP语义先验与球面分布对齐的P，Rep-GLS有report不确定表达→adaptive smoothing的监督P；只采机制潜力，不授任意LLM/CLIP兼容、医生措辞为真实概率或clinical效果。09540v3当前Comments实际明确该extended version未peer-reviewed，AAAI oral身份不授该版本全部证据，重要扩展/公开归属仍未核，不因此展开全版本diff。
 
-Selenium15168v2：实际读 [原HTML](SUP_CORE_2511.15168v2_20261015.html) §IV-C/V-B–D、完整TableII与必要TableIII。syntax、headless执行、正确字段覆盖是不同consumer；原具体例子有wrapper/input、hidden/disabled、同名跨form错绑，不能以语法有效授目标效果。TableII中filter对不同模型的execute/coverage方向不一致，支持该局部过滤/评价人口反侧P，不是从新Selenium资源名称准入、不把过滤普遍提效或可执行等于正确当结论；未操作浏览器或读代码复现。
+Selenium15168v2：实际读 [原HTML](https://arxiv.org/html/2511.15168v2) §IV-C/V-B–D、完整TableII与必要TableIII。syntax、headless执行、正确字段覆盖是不同consumer；原具体例子有wrapper/input、hidden/disabled、同名跨form错绑，不能以语法有效授目标效果。TableII中filter对不同模型的execute/coverage方向不一致，支持该局部过滤/评价人口反侧P，不是从新Selenium资源名称准入、不把过滤普遍提效或可执行等于正确当结论；未操作浏览器或读代码复现。
 
-AeroVerse2408.15511v2：实际读 [原HTML](SUP_CORE_2408.15511v2_20261015.html) VI-B完整评价对象/100例每任务人核描述、TableI完整列头与含SkyAgent的各模型行。较高BLEU/SPICE与judge Scene排序并不一致；Plan judge另要看action序列、landmark及方向，scene文本质量不认证运动/飞行成功。保留这一具体指标/消费边界P，不因新城市/五任务本身加分，judge与子样本人核不授真实飞行/安全；没有读全TableII–IV或断言SkyAgentX课程机制为本次首次新加。
+AeroVerse2408.15511v2：实际读 [原HTML](https://arxiv.org/html/2408.15511v2) VI-B完整评价对象/100例每任务人核描述、TableI完整列头与含SkyAgent的各模型行。较高BLEU/SPICE与judge Scene排序并不一致；Plan judge另要看action序列、landmark及方向，scene文本质量不认证运动/飞行成功。保留这一具体指标/消费边界P，不因新城市/五任务本身加分，judge与子样本人核不授真实飞行/安全；没有读全TableII–IV或断言SkyAgentX课程机制为本次首次新加。
 
 上述尾部按真实分层范围通过，未读其余16P/四P的全Methods，也不因这次P决定授本窗公开或Books。作者尚在处理原观察AUV题名及必要日期；本节不把其未做工作先隔离外部，不预DAY。
 

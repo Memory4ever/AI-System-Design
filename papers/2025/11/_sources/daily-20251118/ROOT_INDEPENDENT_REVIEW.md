@@ -20,10 +20,10 @@
 - [InsideVOLT 13751v1](https://arxiv.org/html/2511.13751v1)：实际§4.3/5.2。IR层规划之后，late branch inversion、predicate reload和divergent select等仍可能破坏split/join；last-MIR safety net有具体正确性职责，不仅抽象层次描述。psort指令增加及ZiCond访存密度导致部分负载变慢亦保留；SimX条件不证明普遍生产加速。
 - [HPCAgent 10860v1](https://arxiv.org/html/2511.10860v1)：实际§3.2/3.3/3.4、§4.1.1/4.7、§5.2/5.3及相关Table3。HPCBugKG→AST并行模式→测试recipe→执行反馈有具体增量。Listing3的`ASSERT_FALSE(is_consistent)`与描述一致结果应通过存在文本矛盾，不能据此授oracle正确，也不能断言真实代码已被执行验证。多个模型/至多五轮候选预算不支持脱离配置的公平因果收益。
 - [Conformal 11472v1](https://arxiv.org/html/2511.11472v1)：实际§3与Limitation。扰动后的预测稳定性估计难度、uniform-mass bins及组条件阈值支持保留机制潜力；TSS仍受基分类器精度和ground-truth rank分布影响，不能当无条件自适应保证或临床结论。
-- [Negative Bias 10881v1](root-core-2511.10881v1.html)：实际相关context/IDK/CoT分析与Discussion；context不必消除冲突，IDK收益在模型间不同，CoT可加重否定偏置。知识探测与attention分析不证明因果归因；这些反侧已核而非仅重复摘要。
-- [LLM Grader 10819v1](root-core-2511.10819v1.html)：实际§4配置和§5。固定GPT-4o调用、人类评分的分工作业与rubric条件；高总体相关并不意味着258份回答逐项评分一致，过高/过低分及均值偏差必须保留。不能将两位评分者误作每份双重独立标注。
+- [Negative Bias 10881v1](https://arxiv.org/html/2511.10881v1)：实际相关context/IDK/CoT分析与Discussion；context不必消除冲突，IDK收益在模型间不同，CoT可加重否定偏置。知识探测与attention分析不证明因果归因；这些反侧已核而非仅重复摘要。
+- [LLM Grader 10819v1](https://arxiv.org/html/2511.10819v1)：实际§4配置和§5。固定GPT-4o调用、人类评分的分工作业与rubric条件；高总体相关并不意味着258份回答逐项评分一致，过高/过低分及均值偏差必须保留。不能将两位评分者误作每份双重独立标注。
 - [Collatz 10811v1](root-core-2511.10811v1.html)：实际训练设置涉及奇数输入、固定seq2seq结构和多进制实验。计算结构的局部泛化有潜力，非解决Collatz猜想或通用LLM数学可靠性；只核收到的训练设置段，不声称完整反例/证明已读。
-- [Honesty 11500v1](root-core-2511.11500v1.html)：实际§3.3交叉惩罚评价及§6.1。有限惩罚格点并非全部对角最优、单1.7B和可验证Kn/Knpuzzle的边界，不支持全局Pareto最优或任意领域的诚实保证。
+- [Honesty 11500v1](https://arxiv.org/html/2511.11500v1)：实际§3.3交叉惩罚评价及§6.1。有限惩罚格点并非全部对角最优、单1.7B和可验证Kn/Knpuzzle的边界，不支持全局Pareto最优或任意领域的诚实保证。
 
 TIM10899和MMA10909身份、精确v1及采用边界未变：复用root在17日实际读过的受影响必要核心，不继承17日来源或日级完成。TIM仅高风险工具/过程偏置受限结论；MMA仅随机测试、舍入/subnormal等数值规格局部，不当完整厂商ISA。其他日期隔离潜在项不要求逐篇全实验或全owner对读；必要原文不足时没有授正面采用。
 

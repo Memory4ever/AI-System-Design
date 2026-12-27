@@ -122,11 +122,11 @@ arXiv 旧查询仅 submittedDate Sep27 01UTC 至 Sep28 01UTC、12分类及8题�
 
 ### Tiny-QMoE 的必要决定事实及中心反证
 
-本轮已实际读保存精确v1 `SUP_ABS_TINY_20261013.raw` 及 `SUP_CORE_TINY_20261013.raw` §3–5/Listings1–4/Table1–4/Conclusion；中断前已读层直接保存判断，不无差别重读全文。Listing1回写的是浮点dequantized weights，而Listings2/3压缩前直接cast uint8；Listing4只恢复uint8序列，展示链中未保留/应用原量化scale/zero和shape恢复，不能由此支持“恢复原参数恰好相同”。此外top_k=65535、code从1开始与0xFFFF raw逃逸符存在潜在码字碰撞。这里是展示代码链的具体矛盾，不是声称已跑作者实现或所有代码必错。权重文件大小不是含字典、工作buffer及解压层的峰值内存；Xeon6130/V10032GB下多选log-likelihood每例latency不授4–8GB手机在线生成。需要支撑中心采用的替代材料仅是可追溯packed表示/scale-zero恢复、码字无歧义与实测内存口径，而非全文所有附件。本日日期尚不确定，当前不采用中心收益、不写Books，保留争议而非以缺证机械排除机制。
+本轮已实际读保存精确v1 `SUP_ABS_TINY_20261013.raw` 及 [`SUP_CORE_TINY_20261013.raw`](https://arxiv.org/html/2509.22951v1) §3–5/Listings1–4/Table1–4/Conclusion；中断前已读层直接保存判断，不无差别重读全文。Listing1回写的是浮点dequantized weights，而Listings2/3压缩前直接cast uint8；Listing4只恢复uint8序列，展示链中未保留/应用原量化scale/zero和shape恢复，不能由此支持“恢复原参数恰好相同”。此外top_k=65535、code从1开始与0xFFFF raw逃逸符存在潜在码字碰撞。这里是展示代码链的具体矛盾，不是声称已跑作者实现或所有代码必错。权重文件大小不是含字典、工作buffer及解压层的峰值内存；Xeon6130/V10032GB下多选log-likelihood每例latency不授4–8GB手机在线生成。需要支撑中心采用的替代材料仅是可追溯packed表示/scale-zero恢复、码字无歧义与实测内存口径，而非全文所有附件。本日日期尚不确定，当前不采用中心收益、不写Books，保留争议而非以缺证机械排除机制。
 
 ### J-DAPT 的强安全主张局部核验
 
-已实际读保存精确v1 `SUP_ABS_JDAPT_20261013.raw` 与 `SUP_CORE_JDAPT_20261013.raw` §III–VI（方法、协议、必要消融/反例）。Threat model攻击者不能改变环境或sensor；训练domain侧仅benign，unsafe test由模型生成red-team/RoboPAIR变体，50/50分类而非真实事故率或控制闭环安全。Fusion以MSE拟合均值embedding后冻结，CORAL与domain重要性权重是可描述机制。§VI-C明列BLIP某场景0%及SigLIP标签反转，不能用事后翻标签可能100%消除未知部署失效；H3“独立于embedding robust”比实证更强。§VI-D的detector约80ms不是含感知/规划/actuation的闭环latency；GPT-4o-mini Tier1/timeout影响比较。准入保留，安全保证/普遍embedding鲁棒/物理execution采用不通过；没有实际部署或独立复现实验声明。
+已实际读保存精确v1 `SUP_ABS_JDAPT_20261013.raw` 与 [`SUP_CORE_JDAPT_20261013.raw`](https://arxiv.org/html/2509.23281v1) §III–VI（方法、协议、必要消融/反例）。Threat model攻击者不能改变环境或sensor；训练domain侧仅benign，unsafe test由模型生成red-team/RoboPAIR变体，50/50分类而非真实事故率或控制闭环安全。Fusion以MSE拟合均值embedding后冻结，CORAL与domain重要性权重是可描述机制。§VI-C明列BLIP某场景0%及SigLIP标签反转，不能用事后翻标签可能100%消除未知部署失效；H3“独立于embedding robust”比实证更强。§VI-D的detector约80ms不是含感知/规划/actuation的闭环latency；GPT-4o-mini Tier1/timeout影响比较。准入保留，安全保证/普遍embedding鲁棒/物理execution采用不通过；没有实际部署或独立复现实验声明。
 
 ### SOAP 的负面反侧局部核验
 
@@ -165,7 +165,7 @@ root已实际读§9并内部转交Singer；继续本日，§9十二题摘/三必
 
 本日 `SUP_ABS_RISK_20261013.raw` 精确v1现已200、完整题摘和history实际读完；§5原Cache miss保留为过程，不再把精确v1未取得列现行待办。Risk Profiling 以pretrained/instruct/RLHF风险偏好拟合差异及post-training调节稳定性改变行为对齐解释，潜力通过；当前采用方向是utility拟合与跨阶段风险测量，唯一owner收束 `PLATFORM-EVALUATION-SYSTEM`，不因金融工具或标题risk范围关闭。只有以后确定采用的是训练控制机制时才交接 `TRAIN-RLHF`，不重复owner。提交史/v2-v3外窗修订不授本日公开或重要修订，摘要不授行为模型因果/稳定性普遍结论。
 
-本日 `SUP_ABS_CAT_20261013.raw` 与 `SUP_CORE_CAT_20261013.raw` 已到达，实际只围绕决定事实读§3的GAI/层次与条件概率、§4相应合成对照说明、§5–6边界，不要求未知日全文深审。准入决定可具体关闭：本文新增是语音内容参与度/完成率/retention的加权目标聚合和通用goal/monitor/integrate架构，以条件概率/MDP形式重述流程，未给改变模型/Agent执行机制或可靠性判断的具体新失效界；新命名及synthetic Alexa+收益不建立主线贡献。关闭理由不是“synthetic不可信”或“只有应用不能有机制”，也不把其百万合成样本/p值当真实Alexa+生产实验或已证Agent安全。日期未核实，不为不影响这项明确贡献关闭另开请求；必要core已读，§5的普通决定待办解除，不当外部hold。若作者后续提出实际新增机制/盲区的具体原证，可只重开该命题。
+本日 `SUP_ABS_CAT_20261013.raw` 与 [`SUP_CORE_CAT_20261013.raw`](https://arxiv.org/html/2509.23006v1) 已到达，实际只围绕决定事实读§3的GAI/层次与条件概率、§4相应合成对照说明、§5–6边界，不要求未知日全文深审。准入决定可具体关闭：本文新增是语音内容参与度/完成率/retention的加权目标聚合和通用goal/monitor/integrate架构，以条件概率/MDP形式重述流程，未给改变模型/Agent执行机制或可靠性判断的具体新失效界；新命名及synthetic Alexa+收益不建立主线贡献。关闭理由不是“synthetic不可信”或“只有应用不能有机制”，也不把其百万合成样本/p值当真实Alexa+生产实验或已证Agent安全。日期未核实，不为不影响这项明确贡献关闭另开请求；必要core已读，§5的普通决定待办解除，不当外部hold。若作者后续提出实际新增机制/盲区的具体原证，可只重开该命题。
 
 当前README §1仍列旧首12为11潜力/1决定待核、§5–6仍把首批及Risk恢复/CAT决定当待办，作者需有限同步已实际发生的§9–11差额，不能因状态文字落后重做有效层。后续新主线切片、安全/纠错与日期集合、来源最终归并及DAY/FINAL未完成；没有Books写入或写前/写后验收，无根因/部署保证，无日级计数通知。
 

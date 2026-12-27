@@ -80,7 +80,7 @@ Books实际写入0；owner正文与相邻尚未比较，不授已有覆盖/长�
 - Seed两个page_token20实际取得。type2实际18项，首个非pinned为2025-06-17T16:00:00Z；type1实际20项，首个非pinned为2025-06-19T16:00:00Z。两页均has_more=true,next40，所有日期比目标更早；结合page0的置顶单核和下降序列，止于20，不追全年尾部。仅支持这个目录的目标日期区间检查，不证明已删除/未展示历史绝无遗漏。原始页及 `seed_page_boundaries.json`保留全部身份/日期，未把这些旧标题转为题摘队列。
 - Zhipu Research恢复：本轮IAB不指定visible参数仍30秒超时；release notes实际读到2025-12-08→2025-09-30边界，目标窗口无release entry，但不能替代Research的查看更多缺段。恢复条件是Research本日历史段或可核的官方列表接口，不重复同一超时路径。
 - MiMo剩余Blog段实际读完，见 `WEB_MIMO_TAIL.txt`：仍有More，标题无日期；Paper8条的2026-01-08→2025-10-21边界可核，Blog不能授无遗漏。
-- arXiv官方advanced表单实际说明announcement date只支持year/month粒度，见 `arxiv_advanced_form.html`。因此之前18～19日级announcement过滤空响应属于不支持的查询，不是0命中，也不笼统怪索引。表单支持 `submitted_date_first`；仅以original submission日期作窄主题发现线索，再独立恢复公开边界。3个未带advanced参数的query仅回表单，无搜索执行，不计coverage；补正的language-model查询仍是本日普通停点。
+- arXiv官方advanced表单实际说明announcement date只支持year/month粒度，见 [`arxiv_advanced_form.html`](../../../10/_sources/daily-20251016/SUP_ARXIV_FORM.raw)。因此之前18～19日级announcement过滤空响应属于不支持的查询，不是0命中，也不笼统怪索引。表单支持 `submitted_date_first`；仅以original submission日期作窄主题发现线索，再独立恢复公开边界。3个未带advanced参数的query仅回表单，无搜索执行，不计coverage；补正的language-model查询仍是本日普通停点。
 
 ## root实际首批准入校准（2026-10-04，本轮用户回传）
 

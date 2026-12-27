@@ -58,7 +58,7 @@ actual读取本日原五row完整理由及三份[12224v1](https://arxiv.org/abs/
 
 ## 7. Seedance必要原Source/4分/仅报告实际核
 
-actual完整读作者单篇SOURCE新增§4–6；按PDF skill只读原件、不创建/改写PDF。系统python无pypdf的exit1不当正文缺口，切到本机bundled Python实际标准pypdf解析作者已完整保存[精确v1](RAW_SEEDANCE_V1_20261014.pdf)，11页；实际完整读取pp1–8正文（先1–3/7–8、再4–6），未重下载/全权重或把partial当成功。图像/柱高/样例像素未验，不授图形数字复算/复现；参考文献与末作者名单无新增采用需要。目录Dec15与后v1补证角色承§4，未回填历史字节。
+actual完整读作者单篇SOURCE新增§4–6；按PDF skill只读原件、不创建/改写PDF。系统python无pypdf的exit1不当正文缺口，切到本机bundled Python实际标准pypdf解析作者已完整保存[精确v1](https://arxiv.org/pdf/2512.13507v1)，11页；实际完整读取pp1–8正文（先1–3/7–8、再4–6），未重下载/全权重或把partial当成功。图像/柱高/样例像素未验，不授图形数字复算/复现；参考文献与末作者名单无新增采用需要。目录Dec15与后v1补证角色承§4，未回填历史字节。
 
 pp1–2支持原机构双branch/cross-modal模块及v1 MMDiT混合T2VA/I2VA/T2V/I2V任务的发布架构声明，未展开coupling算子、音视频时间/位置编码、noise共享、采样schedule、对齐loss/权重或reward公式。不补造gradient路径或可执行实现。pp3–6分别列vividness/stability、audio prompt/quality/sync/expressiveness与5点Likert/GSB，比较模型集合/任务不同；专家评价不是独立评估，所见未披露prompt总数、标注者分配/数量、CI、每模型generation预算/seed，也没有隔离joint-module对照。慢动作与vividness取舍是作者定性说明，未给受控采样对照/因果边界，不作为已证新评价理论。
 

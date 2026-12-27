@@ -1,6 +1,6 @@
 # 04329 Memory Poisoning：必要Source / actual owner / 两段PRE
 
-作者supp_20260605_author，2026-10-24。精确[arXiv:2606.04329v1](https://arxiv.org/html/2606.04329v1)，官方HTML本日实存SUP_2606.04329v1_20261024.html（253399bytes）。准入/Jun04联合日证采用R33–34，不第三AB/date；不用后版元数据/Methods。必要读§2–5/T1–4、C防御backend、D.1生成/分布及D.2判分schema，不扩全部攻击payload示例、原仓库、附件或运行攻击。安全域仅做防御证据/边界，不生成可执行攻击。
+作者supp_20260605_author，2026-10-24。精确[arXiv:2606.04329v1](https://arxiv.org/html/2606.04329v1)，官方HTML本日实存[SUP_2606.04329v1_20261024.html](https://arxiv.org/html/2606.04329v1)（253399bytes）。准入/Jun04联合日证采用R33–34，不第三AB/date；不用后版元数据/Methods。必要读§2–5/T1–4、C防御backend、D.1生成/分布及D.2判分schema，不扩全部攻击payload示例、原仓库、附件或运行攻击。安全域仅做防御证据/边界，不生成可执行攻击。
 
 ## 评分及必要层
 

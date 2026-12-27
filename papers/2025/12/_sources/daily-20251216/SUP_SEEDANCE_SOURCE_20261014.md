@@ -22,7 +22,7 @@
 
 ## 4. Feynman4已核事件/后稿精确补证实际读域
 
-actual读Feynman§4：Dec15机构自有论文介绍/原正文出口日及窄P通过，非arxivfirst/当前PDF历史字节。只继续本family必要Source，不重目录/AB/date。精确[PDFv1](https://arxiv.org/pdf/2512.13507v1)本日实际保存[原件](RAW_SEEDANCE_V1_20261014.pdf)：首次40sHTTP200下载1978139/3154816B、exit28 partial，不称成功；一次非legacy有限Range续传HTTP206/1176677B成功，总3154816B。标准pypdf可完整解析11页，actual读取pp1–8正文、pp9引用及10–11作者名单角色；未做图像像素或全部图数复算，不签复现。
+actual读Feynman§4：Dec15机构自有论文介绍/原正文出口日及窄P通过，非arxivfirst/当前PDF历史字节。只继续本family必要Source，不重目录/AB/date。精确[PDFv1](https://arxiv.org/pdf/2512.13507v1)本日实际保存[原件](https://arxiv.org/pdf/2512.13507v1)：首次40sHTTP200下载1978139/3154816B、exit28 partial，不称成功；一次非legacy有限Range续传HTTP206/1176677B成功，总3154816B。标准pypdf可完整解析11页，actual读取pp1–8正文、pp9引用及10–11作者名单角色；未做图像像素或全部图数复算，不签复现。
 
 PDF页1标arxiv2512.13507v1/15Dec2025，但Submitted在BJT为16日，**后续精确稿补证**不反证当前PDF全部细节已在机构Dec15可见。原机构与v1摘要共同支持dual-branch DiT/cross-modal joint module这份公开架构声明；v1新增解释/实验只绑定v1，不迁原事件时间。
 

@@ -1,6 +1,6 @@
 # 11781：非准备者必要原证 / 最低关闭独核
 
-复核者mar14_supplement，准备者root。仅03-14补Mar13 BJT，当前AGENTS/Research/Report/Prompt/Daily来源/ROADMAP和本日路由已实际重读；有效11题摘准入复用。先读root主独核末节提案，随后实际读取exact-v1 SUP_CORE_REM11_11781.raw：§3/B64–156、§4/B157–229完整算法/式/定理、§5必要实现/B230–244、§6范围/B249–272、Table6/7及直接反侧B352–393。不把提案代原证，不声称全部§6后半/所有结果表/代码/附件或复現。
+复核者mar14_supplement，准备者root。仅03-14补Mar13 BJT，当前AGENTS/Research/Report/Prompt/Daily来源/ROADMAP和本日路由已实际重读；有效11题摘准入复用。先读root主独核末节提案，随后实际读取exact-v1 [SUP_CORE_REM11_11781.raw](https://arxiv.org/html/2603.11781v1)：§3/B64–156、§4/B157–229完整算法/式/定理、§5必要实现/B230–244、§6范围/B249–272、Table6/7及直接反侧B352–393。不把提案代原证，不声称全部§6后半/所有结果表/代码/附件或复現。
 
 **实际非准备者最低关闭PASS：1+1+2=4/已关闭/仅报告Books0。** 有界hypothesis准入、option压缩、typed state和含未解异议/重开条件输出包可保为窄贡献，不撤P为EX；实际新增是既有工作流限制与报告形态的局部配置，不借“finite rounds会终止”、共workspace/role terminology等成熟原则作新重要机制。
 

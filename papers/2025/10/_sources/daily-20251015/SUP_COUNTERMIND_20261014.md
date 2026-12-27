@@ -8,7 +8,7 @@
 
 本日非legacyAdvanced只发现当前AB，随后实际打开[精确v1 ABS](https://arxiv.org/abs/2510.11837v1)与current：同题、单作者Dominik Schwarz、单v1 history，Submitted Oct13不当公告；原related DOI `10.36227/techrxiv.175994550.08962082/v1`仅必要更早稿线索，尚未取发布日期。完整AB只提概念架构/评价计划，不签实证安全。
 
-[HTML](SUP_CORE_COUNTERMIND.raw)请求exit0/HTTP200、size_download50635，完整footer但LaTeXML转换正文在§3威胁表开头结束，**不是网络partial**；页内Aug24,2026不同于原PDF，保身份疑点、不直接判错版，不把HTTP成功/完整footer当33页方法。实际另取[官方精确v1 PDF](SUP_COUNTERMIND_v1.pdf)exit0/HTTP200、size_download与saved PDF747419字节，33页、封面Oct15,2025；封面不是原发布日。PDF完整AB/同作者与ABS匹配，本文方法以PDF为准，不以HTML后期日期倒证新修订/首公开。
+[HTML](https://arxiv.org/html/2510.11837v1)请求exit0/HTTP200、size_download50635，完整footer但LaTeXML转换正文在§3威胁表开头结束，**不是网络partial**；页内Aug24,2026不同于原PDF，保身份疑点、不直接判错版，不把HTTP成功/完整footer当33页方法。实际另取[官方精确v1 PDF](https://arxiv.org/pdf/2510.11837v1)exit0/HTTP200、size_download与saved PDF747419字节，33页、封面Oct15,2025；封面不是原发布日。PDF完整AB/同作者与ABS匹配，本文方法以PDF为准，不以HTML后期日期倒证新修订/首公开。
 
 实际必要域：PDF pp4–5 Table1威胁/可信根，pp9–14 §5.1–5.3/Table2/§6.1–6.3/Table3，p19 §8.4工具授权段，pp21–25 §9.1–9.2/§10完整评价计划与Table5/6，p28 §12限制，p33 Appendix A。p19后半多模态各阈值表不采用；没有遍读其他OODA/语义分区正文、附加攻击案例、引用或运行伪码/payload。不是完整33页深入审阅。
 

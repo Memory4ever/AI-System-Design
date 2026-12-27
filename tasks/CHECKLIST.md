@@ -19,11 +19,12 @@
 
 - [x] 写下 W01 中心问题和成功标准（见 [W01 已排日程](STUDY_PLAN.md)）。
 - [x] 在 `progress.yaml` 填写 `start_date`、`current_week: 1` 和 `status: in_progress`。
-- [ ] 按 L1～L6 审计已有 LoRA、Labs、工作经验，不符合 Gate 的保持 `unassessed`。
+- [x] 按 L1～L6 审计已有 LoRA、Labs、工作经验，不符合 Gate 的保持 `unassessed`。（[证据审计](2026-12-24-w01-evidence-audit.md)）
 - [ ] 完成 Ch1～3 闭卷解释与 Stable Node 定位测试。
-- [ ] 完成 Lab 00 的可证伪实验合同和平均值误导反例。
-- [ ] 输出个人 Top 10 knowledge debt，不按 Books 篇幅排序。
+- [x] 完成 Lab 00 的可证伪实验合同和平均值误导反例。（[本轮 Lab00 验收](../labs/00-experiment-contract/cpu-baseline/ACCEPTANCE-2026-12-16.md)）
+- [x] 输出个人 Top 10 knowledge debt，不按 Books 篇幅排序。（[Top 10 知识欠账](2026-12-24-w01-evidence-audit.md)）
 - [ ] **Gate：**Ch1～3 达到本周目标，实验身份和证据格式可复用。
+  - 2026-12-24：复盘完成、Gate 未通过（partial）；见 [W01 周复盘](2026-12-24-w01-weekly-review.md)。
 
 ## Week 2：学习、表示与 Scaling
 

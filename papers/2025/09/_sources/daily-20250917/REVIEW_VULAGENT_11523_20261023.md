@@ -4,7 +4,7 @@
 
 ## 原件与实际阅读
 
-[exact-v1](https://arxiv.org/html/2509.11523v1)，[raw](./REVIEW_SOURCE_11523V1_20261023.raw)、[headers](./REVIEW_SOURCE_11523V1_20261023.headers)、[request](./REVIEW_SOURCE_11523V1_20261023.request.json)。200/exit0/305468B/2.984324s/SHA52306b64e9478266cdfb71faf787b6c4e4ddbd7c6da67c8800bb88ba950e6f41。实际完整S2–6/8、E1–12、T1–5全部行、S5 Listing1及文字解释、全部方法中列出的prompt要求已读。S4.5因合并尾截只补该完整节。其余图只正文/caption，不冒完整图内prompt/schema、所有像素、公开报告/仓库、Joern实现/真实编译或漏洞利用复现。145题摘/current/day有效复用不第三，无currentMethods/别的论文GET。
+[exact-v1](https://arxiv.org/html/2509.11523v1)，[raw](https://arxiv.org/html/2509.11523v1)、[headers](./REVIEW_SOURCE_11523V1_20261023.headers)、[request](./REVIEW_SOURCE_11523V1_20261023.request.json)。200/exit0/305468B/2.984324s/SHA52306b64e9478266cdfb71faf787b6c4e4ddbd7c6da67c8800bb88ba950e6f41。实际完整S2–6/8、E1–12、T1–5全部行、S5 Listing1及文字解释、全部方法中列出的prompt要求已读。S4.5因合并尾截只补该完整节。其余图只正文/caption，不冒完整图内prompt/schema、所有像素、公开报告/仓库、Joern实现/真实编译或漏洞利用复现。145题摘/current/day有效复用不第三，无currentMethods/别的论文GET。
 
 ## 拟原5与安全机制
 

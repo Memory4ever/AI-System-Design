@@ -122,7 +122,7 @@ Feedback 可以来自：
 
 把同一错误说得更有条理，并不会增加证据。外部检查的优势是给出生成过程之外的可失败条件；但“确定性”只表示同输入同结果，不代表测试完备。代码通过一组测试后，保留的是该版本对这组测试的有效结果；若修订了代码或依赖，还必须对新版本重跑。
 
-同一模型可能在 generation 与 critique 中重复同一盲点。External tests 和 environment outcomes 通常比自由文本“再想想”更可操作。
+仍看发送报告。生成者和另一个评审都读到昨天的收件人表，能分别检查地址有没有抄错，却都看不到今天已撤销的授权。两票一致没有排除同一份过期输入；继续改措辞也不会更新名单。下一次调用应向有权的目录查当前版本，查不到就停在未发送状态。反过来，若地址与授权都已确认，只是附件不合格式，本地校验器就能给出修复依据，无需再问一次目录。
 
 诊断失败还应先区分“不能修正这类错误”与“在当前continuation接口下没有触发修正”。把相同错误内容分别放进user message与未结束的assistant prefix，可以测试来源角色和续写格式的敏感性，但它改变了template与位置，不能当作纯心理归属的无混杂干预。[受限自纠错对照](https://arxiv.org/html/2507.02778v1#S6)中，部分模型能修外部呈现的错误，却延续自己的错误；追加纠错marker又能改善部分结果，说明一次self-critique失败不直接证明能力不存在。这里的“外部错误”仍由同一模型读取，不是新增独立verifier，受控注错亦不代表自然错误人口；训练数据缺纠错轨迹的解释还未获因果证明。应保错误span、role/template、是否已提交答案、追加预算与独立终答判据，计全部续写/判分费；marker或域外回归不稳时，保原候选、可信tests和有限人工升级，不把更多反思词或盲点相对下降授为最终正确性。<!-- source-family:SF-2025-ARXIV-2507-02778 -->
 
@@ -403,6 +403,8 @@ AREX 为这种双层 research / audit loop 和 improvement state 提供了一个
 
 当迭代只是把上一轮输出交回固定模型、prompt 与 decoding，且每次独立调用不携带历史或外部反馈时，可以把当前文本视为状态、整个改写接口视为同一个转移 kernel；这比有工具、记忆和环境变化的 Reflection 更窄。固定 greedy 可能很快进入同一字符串或短周期，runtime 因而可以同时记录表面 recurrence 与独立 evidence delta：前者帮助发现重复调用，不能证明当前答案正确，后者也不能由“文字终于稳定”替代。Prompt、decoder 或 schedule 改变后应重新识别这条状态转移，不能静默沿用固定 kernel 的解释。<!-- source-family:SF-2026-ARXIV-2603-11228 -->
 
+要看“重复”究竟能证明什么，设一次确定性改写把“沿用旧条款”改为“按原条款处理”，再改一次又回到原句。若完整输入状态和改写规则都没变，第三次只能重复第一次；即使相邻两轮从不相同，保存此前状态也能发现这个二周期。若中间补回一条新版本记录，表面句子虽相同，下一轮可见的证据却不同，就不能据此剪掉这次复核。
+
 受限改写对照中，sampling 延迟 exact recurrence、产生更多不同表面句子，却没有因此证明语义忠实或事实增长；段落整体重复也比单句少。这是固定 checkpoint 下的 inference-time reuse，不是重新训练生成数据的 model collapse。[作者的450首句、每条50轮实验](https://arxiv.org/html/2603.11228v1)只支持这条有限接口边界；更多采样增加调用预算并可能累计偏移，不能作为无限反思或安全早停保证。需要真实改进时仍应回到独立 verifier、外部 observation 和原有预算上限；缺乏新证据时可以保留原文、停止或升级人工，而不是只为摆脱字符串重复提高 temperature。
 
 历史结果还可提供一种较窄的行为 sensor：按同一目标模型过去 recheck 的 confirmatory/non-change 标签检索经验，用当前前缀窗口的 BM25 邻居比例与阈值决定是否抑制本次核验，并用显式 cooldown 限制反复触发。离线标签可以观察后续轨迹，部署 query 却只能使用当时已见前缀；预测“不改结果”不等于当前步骤正确，closure 信号也不能冒充事实已验证或校准置信度。Classifier、label pool、目标模型/mode、窗口、阈值与冷却规则应共同版本化，检索和额外控制调用须计成本。[受限数学对照](https://arxiv.org/html/2602.03485v1)中，统一抑制核验导致质量下降，选择性抑制仍有阈值取舍与激活循环；减少主轨迹 tokens 不是端到端降本或安全早停保证。经验失配、高风险或出现新证据时，应恢复核验、独立 verifier 与原有预算停止条件。<!-- source-family:SF-2026-ARXIV-2602-03485 -->
@@ -565,9 +567,11 @@ Reflexion 风格系统会保存 linguistic feedback。只有当 feedback 与 tas
 
 ## Critic Accuracy 不等于 Intervention Value
 
-资源受限时可以把 reflection 拆成 detector、comparator 与 actor：小模型先判断是否值得复核，再比较有限候选，最终 actor 仍负责生成或修订。Tiny advisor 只拥有排序/触发权，不拥有结论；其收益应以端到端错误减少减去额外调用成本衡量。任务简单、分布漂移或 advisor 校准不足时，直接生成与规则 verifier 仍更可靠。<!-- semantic-body-binding:SF-2026-ARXIV-2608-21027 -->
+资源受限时可以把 reflection 拆成 detector、comparator 与 actor：小模型先判断是否值得复核，再比较有限候选，最终 actor 仍负责生成或修订。Tiny advisor 只拥有排序/触发权，不拥有结论；要把少犯的错误折算成避免的损失，再与额外调用成本比较。任务简单、分布漂移或 advisor 校准不足时，直接生成与规则 verifier 仍更可靠。<!-- semantic-body-binding:SF-2026-ARXIV-2608-21027 -->
 
-离线 critic 能准确预测轨迹将失败，仍不能推出“现在打断并提醒它”会提高成功率。介入价值应显式分解为 `recovered failures - disrupted successes - intervention cost`：相同的预测器可以在高失败任务中恢复部分轨迹，却在本来会成功的任务中打断有效状态。因而 deployment gate 应先在小型、代表性 pilot 上运行 paired intervene/no-intervene，直接估计净效应，不用 AUROC 替代该因果对照。
+离线 critic 能准确预测轨迹将失败，仍不能推出“现在打断并提醒它”会提高成功率。介入价值应显式分解为 `recovered failures - disrupted successes - intervention cost`。三项须用相同效用单位；不能定价时，分列挽回数、打断数和额外费用，在同一预算下比较。相同的预测器可以在高失败任务中恢复部分轨迹，却在本来会成功的任务中打断有效状态。因而 deployment gate 应先在小型、代表性 pilot 上运行 paired intervene/no-intervene，直接估计净效应，不用 AUROC 替代该因果对照。
+
+把上面的单轮误改账移到整条任务轨迹上。记不介入时失败的比例为 `p`，这些失败中被救回的比例为 `r`，原本成功却被打断的比例为 `d`。每个成败等权、暂不计调用费时，净增是 `pr−(1−p)d`；若 `r+d>0`，只有 `p>d/(r+d)` 才为正。[介入悖论研究的配对定义](https://arxiv.org/html/2602.03338v1#A4)要求分母分别是原失败组和原成功组。若只在报警时介入，就应在同一报警人群重估这三个量，不能只换成更高的失败比例、沿用全体的挽回率与打断率。介入方式也会改变两率，因此“找对了该看的任务”仍没回答“该怎样帮它”。
 
 这个 gate 会增加 pilot 成本，也受任务 mixture、critic/model identity 与打断方式偏移影响。样本少或任务高风险时，不确定性应导致关闭自动介入、升级强 verifier/人工审批，而不是默认批量打断。作者披露的特定 agent/benchmark 结果不构成其他 workflow 的通用改进幅度。<!-- source-family:SF-2026-ARXIV-2602-03338 -->
 
@@ -576,6 +580,8 @@ Reflexion 风格系统会保存 linguistic feedback。只有当 feedback 与 tas
 比较安排的验收应固定候选池、judge、任务和预算，区分 call 数、token 成本与 wall time。同模型生成并判断会共享盲点，pairwise feedback 不能凭空创造候选池中不存在的正确答案；预算小、分布漂移或判分退化时，保留简单 pointwise、随机比较及独立执行 verifier。[V1 v1 §4、§4.3](https://arxiv.org/html/2603.04304v1)中的固定比较调用预算消融支持选择策略的局部增量，不提供通用成本保证，也不把联合训练后的自判分数当外部正确性。<!-- source-family:SF-2026-ARXIV-2603-04304 -->
 
 当监督者本身也要学习时，可先从同一冻结 execution state 采样多条建议，分别续跑有、无介入分支，用结果差训练较便宜的 priority gate，再让慢路径学习具体 note/retry。[一项受限训练](https://arxiv.org/html/2610.22316v1)揭示两个不能混用的标签：priority 若用绝对 outcome 差，有害介入同样可能被排高；慢路径若只相对含 baseline 的候选均值归一，正 advantage 也不认证优于无介入。Gate 因而只有有限触发权，verifier、预算和 workflow owner 仍控制接受；soft threshold 调整平均频率，不是逐任务硬 quota。共同 prefill、全部续跑训练、慢路径和回退都计费，质量提高还可能伴随更多 Agent turns。未校准或预算不足时，保留 no-intervention、规则 guard 和独立最终验收，而不是把“可学习”当作净收益证明。<!-- source-family:SF-2026-ARXIV-2610-22316 -->
+
+例如固定同一停点，不介入得 8 分，两条建议续跑后分别得 7 分和 0 分。按绝对变化量排，损失最大的第二条反而最显眼；按三者均值 5 分作基线，第一条高于均值 2 分，却仍比原路少 1 分。前者适合找值得检查的敏感停点，后者可比较组内相对表现，真正决定是否出手时还得与保留原路直接比较。
 
 ## Evaluation
 

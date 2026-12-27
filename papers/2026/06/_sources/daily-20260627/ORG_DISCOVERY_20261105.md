@@ -147,9 +147,9 @@ DeepMind实际从Research→News进入[page1](https://deepmind.google/blog/)、[
 
 ## 12. SRC-XIAOMI-MIMO
 
-[MiMo主页](https://mimo.xiaomi.com/)/[原件](RAW_ORG_MIMO_INDEX_20261105.html)200/58220bytes：Paper八项完整可见、无paging，目标相邻 **June29 2026 MOPD → March13 2026 ARL-Tangram**，论文目录无Jun26。Blog列表有`More`（aria-controls=`blog-more`）且卡片不提供日期；不能从无日期标题断言June26没有Blog。
+[MiMo主页](https://mimo.xiaomi.com/)/[原件](../../../../2025/08/02/_sources/mimo.html)200/58220bytes：Paper八项完整可见、无paging，目标相邻 **June29 2026 MOPD → March13 2026 ARL-Tangram**，论文目录无Jun26。Blog列表有`More`（aria-controls=`blog-more`）且卡片不提供日期；不能从无日期标题断言June26没有Blog。
 
-只为恢复公开目录日期读取该主页实际引用的[入口JS](RAW_ORG_MIMO_DIRECTORY_JS_20261105.js)和[route/frontmatter JS](RAW_ORG_MIMO_ROUTES_JS_20261105.js)，均HTTP200。后者确有en/zh route与公开frontmatter：tool-call repetition Sept27、long-horizon Code June10、TileRT June8、full-pipeline inference May30；没有June26字段，但若干custom页没有date，**所以不以检索无Jun26当全Blog零项**。已请主IAB仅展开More查看剩余目录/日期，无新browser方式；若仍无日期，则仅保这些无日期卡的历史发现缺口。未读文章Methods或遍历site所有routes。
+只为恢复公开目录日期读取该主页实际引用的[入口JS](../../../11/_sources/daily-20261102/mimo_blogjs.raw)和[route/frontmatter JS](RAW_ORG_MIMO_ROUTES_JS_20261105.js)，均HTTP200。后者确有en/zh route与公开frontmatter：tool-call repetition Sept27、long-horizon Code June10、TileRT June8、full-pipeline inference May30；没有June26字段，但若干custom页没有date，**所以不以检索无Jun26当全Blog零项**。已请主IAB仅展开More查看剩余目录/日期，无新browser方式；若仍无日期，则仅保这些无日期卡的历史发现缺口。未读文章Methods或遍历site所有routes。
 
 ## 13. SRC-MINIMAX
 

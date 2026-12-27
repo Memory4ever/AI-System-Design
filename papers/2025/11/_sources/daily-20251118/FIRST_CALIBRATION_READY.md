@@ -33,7 +33,7 @@ MiMo沿本日真实首页脚本定位8557/6159 chunks，actual静态15项、init
 
 - [11553v1](root-core-2511.11553v1.html)§1/2/Assumption1：固定QKV、unit sphere、time=layer/infinite-depth，V symmetric positive且simple largest；只支持此ODE的多稳态边界，非训练或一般Transformer等价。
 - [13751v1 VOLT](root-core-2511.13751v1.html)§4.3：late inversion、predicate reload、divergent select破split/join，用IR planning及last MIR safety net处理，是具体机制potential可留。§5.2 psort instruction增多、ZiCond请求密度变慢条件不可抹，不授普遍/生产性能。
-- [10860v1 HPCAgent](root-core-2511.10860v1.html)§4.1.1：HPCBugKG→AST易错parallel-pattern→recipe→execution critique支持具体机制potential。§3.2 Listing3 ASSERT_FALSE/is_consistent与caption自相矛盾，不能授测试oracle可靠/复现；§5.2多模型、5迭代预算，Table3不是同模型公平提升保证。
+- [10860v1 HPCAgent](https://arxiv.org/html/2511.10860v1)§4.1.1：HPCBugKG→AST易错parallel-pattern→recipe→execution critique支持具体机制potential。§3.2 Listing3 ASSERT_FALSE/is_consistent与caption自相矛盾，不能授测试oracle可靠/复现；§5.2多模型、5迭代预算，Table3不是同模型公平提升保证。
 - [11472v1 Conformal](root-core-2511.11472v1.html)§3及Limitation：恢复potential成立，TSS受base accuracy及ground-truth rank饱和影响，不将新评价指标当无条件更可靠或医学效果。
 
 27potential计数不变，全部日期仍hold；13751/10860必要准入core的旧普通停点已关闭，不授整篇Evidence/全部methods。其余必要反侧、14有限源/日期处置及六部分日级待真实非作者结论。共享Books未改。

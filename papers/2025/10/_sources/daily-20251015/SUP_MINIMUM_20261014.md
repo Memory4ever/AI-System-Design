@@ -14,7 +14,7 @@ Zoekt每revision独立shard，completion前后文与原file差分作query来源�
 
 ## 11414 TBAC：具体双门P提案与必要安全反侧
 
-作者实际精确v1 ABS完整AB/三作者/单v1，及本日[HTML](SUP_TBAC_v1.raw)请求exit0/200/105378字节；§III–VIII完整定义、流程、两个概念use cases与讨论已读，数学保TeX不删除。root消息亦已实际同域，不请求第三遍。
+作者实际精确v1 ABS完整AB/三作者/单v1，及本日[HTML](https://arxiv.org/html/2510.11414v1)请求exit0/200/105378字节；§III–VIII完整定义、流程、两个概念use cases与讨论已读，数学保TeX不删除。root消息亦已实际同域，不请求第三遍。
 
 静态task-policy查表不能覆盖新任务→LLM提出 `(Π,Rcomp,υ)`，manifest有外部资源风险ρ，任一risk/uncertainty越阈值先human approval、否则CTS发短期capability token交PEP执行→**窄P提案只双门状态/模型建议与最终授权分责接口**，不是风险加不确定性名称本身、通用成熟least-privilege或已证明安全。风险门提供业务资产代价、模型门提供建议不确定信号，两种不同来源不能由一个低分互相抵消。
 

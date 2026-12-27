@@ -76,7 +76,7 @@
 
 ## 7. Bacon实际mmBERT06888受限Source/6分/具体已有覆盖通过（2026-10-20）
 
-本次只核作者新§4包，不重18日证或旧准入。实际解析本日已存`REPAIR_CORE_06888v1_20261019.html`的§3.1–3.3、§4.1–4.5/Tables2–7、§6、A/Table8、B及D/Table9现有全部行；未重新GET全文。另核[官方v1身份/history](https://arxiv.org/abs/2509.06888v1)，唯一Submitted-v1仍Sep8 17:08:42UTC，所见无withdrawal/correction信号，不把Submitted当公告日。基础环境没有bs4，转标准HTMLParser结构提取，未把import失败当材料外阻或改写raw。图像像素、完整CSV、代码/权重/训练与推理均未验或复现，不由发布链接授实现/生产通过。
+本次只核作者新§4包，不重18日证或旧准入。实际解析本日已存[`REPAIR_CORE_06888v1_20261019.html`](https://arxiv.org/html/2509.06888v1)的§3.1–3.3、§4.1–4.5/Tables2–7、§6、A/Table8、B及D/Table9现有全部行；未重新GET全文。另核[官方v1身份/history](https://arxiv.org/abs/2509.06888v1)，唯一Submitted-v1仍Sep8 17:08:42UTC，所见无withdrawal/correction信号，不把Submitted当公告日。基础环境没有bs4，转标准HTMLParser结构提取，未把import失败当材料外阻或改写raw。图像像素、完整CSV、代码/权重/训练与推理均未验或复现，不由发布链接授实现/生产通过。
 
 **Source通过，标准完成；正式2+2+2=6。** 新增设计是阶段化改变语言支持集合及其采样人口，而不是只给固定集合改一个权重。实际先60→110→1833语言（1895语言/script变体），FineWeb2的0.7→0.5→0.3采样参数由原文定义为更趋均匀，其它来源不走同一temperature；不补未核代码公式。低资源重复/质量限制是这一选择的约束，语言加入、sampling、数据质量、窗口/RoPE、mask与LR同时改变，不能拆出一个普遍最优旋钮。2分delta是这条实际分阶段支持选择，2分reach为data/训练目标/末态checkpoint交接，2分durability只取支持、预算/重复和独立评价的稳定约束，不因榜单/语言数或Books决定增减分。
 
@@ -244,7 +244,7 @@ Tables1–3在已采候选上的比较支持训练consumer的局部价值，8B/n
 
 ## 20. Bacon实际06269最小准入域：N改具体C通过（2026-10-20）
 
-只核Darwin§16新包，实际完整读本地REPAIR_NCORE_06269v1_20261020.raw.html的§4全部四模块/细分操作、§5全部两指标/Eq1–2、§6.3与§7.4（含可靠性反侧）；未扩其它八个A-N或全文/代码。原A28 exact-v1完整AB有效层复用；本次不评分、日期未再恢复。
+只核Darwin§16新包，实际完整读本地[REPAIR_NCORE_06269v1_20261020.raw.html](https://arxiv.org/html/2509.06269v1)的§4全部四模块/细分操作、§5全部两指标/Eq1–2、§6.3与§7.4（含可靠性反侧）；未扩其它八个A-N或全文/代码。原A28 exact-v1完整AB有效层复用；本次不评分、日期未再恢复。
 
 **[06269v1](https://arxiv.org/html/2509.06269v1)由N改具体C通过。** 实际操作是personal directed graph、embedding检索/三hop枚举、LLM补hypothesized边与path plausibility评分、同源reflection，再取schema/fill slots/拼接prompt。所谓counterfactual是删改已有node/edge观察图中路径，不提供可识别干预模型或独立结果核验。PSS是context与response chunk embedding阈值覆盖，CRA明确是inferred factor与整response embedding相似度/提及率，不是外部因果准确率。§6.3得分与两baseline未区分复述已注入因素和真正干预有效，§7.4仍依赖prompt/输入本身正确，结构化验证是未来想法；不能采用“rigorously validated”“robust/trustworthy”或健康建议保证。
 
@@ -292,7 +292,7 @@ Tables1–3在已采候选上的比较支持训练consumer的局部价值，8B/n
 
 ## 24. Bacon实际06213最小决定域/窄P与联合日证通过（2026-10-20）
 
-只核Darwin新§20，实际完整读REPAIR_NCORE_06213v1_20261020.raw.html §3.1/3.2（含相邻Alg1完整）、§4.2.1、§4.3文字/图注及§4.4.4总结；未读全Methods/附录、链接外完整结果、曲线像素或代码。**[06213v1](https://arxiv.org/html/2509.06213v1)由N改窄P通过。** FC以位置一致的八张6×6 feature maps隐式绑定，OC按对象封装color/shape/x/y与action，输入历史仅近期六个成功state/action且部分run改八；组件预训、顺序及A→B后插C的迁移退化，提供表示/历史/训练人口需分责的可核增量，不是只因小游戏或Transformer/A2C相关入选。
+只核Darwin新§20，实际完整读[REPAIR_NCORE_06213v1_20261020.raw.html](https://arxiv.org/html/2509.06213v1) §3.1/3.2（含相邻Alg1完整）、§4.2.1、§4.3文字/图注及§4.4.4总结；未读全Methods/附录、链接外完整结果、曲线像素或代码。**[06213v1](https://arxiv.org/html/2509.06213v1)由N改窄P通过。** FC以位置一致的八张6×6 feature maps隐式绑定，OC按对象封装color/shape/x/y与action，输入历史仅近期六个成功state/action且部分run改八；组件预训、顺序及A→B后插C的迁移退化，提供表示/历史/训练人口需分责的可核增量，不是只因小游戏或Transformer/A2C相关入选。
 
 准入只保待核的规则组合/训练干扰评价边界：FC/OC输入和动作维度均变，不能归因一个独立binding变量；棋盘白格训练/全板测试改变位置support，但原§4.3明说结果另文报告且test-error ratio不是独立完整失败率，不采用OC普遍泛化优势或其数值。五/十五/三十五runs的未显著差异不是等价/稳定证明；Alg1的masked sampling与logprob口径未实现核，本次不授可运行A2C recipe。不是按小模型、负结果或研究费时排除，也不由此预标准Source/评分/具体owner。
 
@@ -316,7 +316,7 @@ Tables1–3在已采候选上的比较支持训练consumer的局部价值，8B/n
 
 ## 27. Bacon实际06025决定域：N改具体C通过（2026-10-20）
 
-只核Darwin新§23，实际完整读本地REPAIR_NCORE_06025v1_20261020.raw.html §3.1–3.5/Eq1–4、§4.1–4.3/Tables1–2及§5；同次结构抽取还返回§4.4/Table3与t-SNE文字，已实际读其下游分类主张，但未看图像或核实现/复现，不把短Methods读完变成正式Source。原A28题摘有效层复用。
+只核Darwin新§23，实际完整读本地[REPAIR_NCORE_06025v1_20261020.raw.html](https://arxiv.org/html/2509.06025v1) §3.1–3.5/Eq1–4、§4.1–4.3/Tables1–2及§5；同次结构抽取还返回§4.4/Table3与t-SNE文字，已实际读其下游分类主张，但未看图像或核实现/复现，不把短Methods读完变成正式Source。原A28题摘有效层复用。
 
 **[06025v1](https://arxiv.org/html/2509.06025v1)由N改具体C通过。** categorical embedding、数值/时间投影后concat/MLP压成event向量，再交普通sparse attention/next-event CE与masked event/attribute目标；ID与metadata sigmoid混合提供的是既有冷启动组合，没有新字段保真或可验证扩词/输出协议。Gate只读metadata而没有频率/seen状态，zero ID不自动令gate=0；全event词表CE对新实体的输出支持亦未定义，不能由输入能编码未见item推得无需重训的完整next-event交付。
 
@@ -378,7 +378,7 @@ Tables1–3在已采候选上的比较支持训练consumer的局部价值，8B/n
 
 ## 32. Bacon实际05355最小决定域：N改具体C通过（2026-10-20）
 
-只核Darwin新§27，实际完整读REPAIR_NCORE_05355v1_20261020.raw.html §2 workflow/人机接口/Table1、§3三种成本式与Alg1全30行、§4.3比较文字/图注，未核其它曲线像素/引文/code或复现。**[05355v1](https://arxiv.org/html/2509.05355v1)由N改具体C通过。** 高层模块将monitor/task interpreter/recommendation与三种既有拓扑串联，T1仅按Small/Good/Low等类别推荐；实际Alg1的Selected Control是预定三模式分支，N14/42决定形成，不见LLM选择/重构执行或可靠性约束的新增实现接口。
+只核Darwin新§27，实际完整读[REPAIR_NCORE_05355v1_20261020.raw.html](https://arxiv.org/html/2509.05355v1) §2 workflow/人机接口/Table1、§3三种成本式与Alg1全30行、§4.3比较文字/图注，未核其它曲线像素/引文/code或复现。**[05355v1](https://arxiv.org/html/2509.05355v1)由N改具体C通过。** 高层模块将monitor/task interpreter/recommendation与三种既有拓扑串联，T1仅按Small/Good/Low等类别推荐；实际Alg1的Selected Control是预定三模式分支，N14/42决定形成，不见LLM选择/重构执行或可靠性约束的新增实现接口。
 
 §3把central线性、hierarchical根号、holonic常数成本直接作为模拟假设，battery与逐轮消耗均印W且无时间量换算，不能改称实测能耗或新通信复杂度证明。§4.3 adaptive优胜依赖这套预设，未给区别LLM与同阈值规则controller的独立有效性条件。因此实际贡献层仍是领域workflow构想及假设代价下比较，没有新可采用的执行/可靠重构机制或独立设计反证；不因无人机/小模拟而关，也不把欠说明本身包装成新负面贡献。安全、韧性、真实自组织、能耗或最优拓扑均不采用。不评分、不因不影响本C的日期另建恢复请求，不扩其余N。
 
@@ -472,7 +472,7 @@ Darwin明确分出本项、不重复取证。实际复用SUP_CORE_2509.06838v1_2
 
 ## 40. Bacon实际MCTuner06298最小决定域：N改具体C通过（2026-10-21）
 
-只核Darwin新§32。实际完整读本地REPAIR_NCORE_06298v1_20261021.raw.html §4–6方法正文/所印公式及§7.3/7.4.1/7.4.4–5完整决定性对照文字/所返回表，未核完整算法listing、图内prompt/像素、其余实验/引文/代码或复现。首轮抽取未匹配带点编号而无输出，已修正编号匹配并实际读回以上域，不把空输出算已读。实际[官方身份页](https://arxiv.org/abs/2509.06298)完整题摘/history仅v1，无所见撤回/具体纠错；不因仅Submitted先签当窗日期。
+只核Darwin新§32。实际完整读本地[REPAIR_NCORE_06298v1_20261021.raw.html](https://arxiv.org/html/2509.06298v1) §4–6方法正文/所印公式及§7.3/7.4.1/7.4.4–5完整决定性对照文字/所返回表，未核完整算法listing、图内prompt/像素、其余实验/引文/代码或复现。首轮抽取未匹配带点编号而无输出，已修正编号匹配并实际读回以上域，不把空输出算已读。实际[官方身份页](https://arxiv.org/abs/2509.06298)完整题摘/history仅v1，无所见撤回/具体纠错；不因仅Submitted先签当窗日期。
 
 **[06298v1](https://arxiv.org/html/2509.06298v1)由N改具体C通过。** Manager依DB task/硬件将knob分配给七功能专家，1–100提示评分加权取top-N；MoE是应用角色而非新模型内部routing/训练。Manual/web/LLM范围交集缩维与LLM目标权重，后接观测配置/性能聚类、SVM划域、UCB选区域与局部BO，实际变化仍是既有知识建议与搜索方法在数据库调参的组合。§7.3固定范围的BO比较/SHAP重叠、模块移除及动态TPC-C scale warmstart说明局部效用，不能转成对LLM证据有效性、决策可靠或模型训练/服务控制的新条件；warmstart并非所有上阶段最佳都最适合下阶段，未把此普通搜索现象包装突破。
 
@@ -482,7 +482,7 @@ N22减为21，新增81/含旧82、新Source11/普通70/cross11保持；五整合
 
 ## 41. Bacon实际GENBA05668最小决定域：N改具体C通过（2026-10-21）
 
-只核Darwin新§34，实际完整读REPAIR_NCORE_05668v1_20261021.raw.html §3/§4.1–4.2/§5–6必要recipe/对照/反侧及所印表；同次结构返回§4.3–4.5文字与表亦实际读，不把作者未读域冒成本人未读或反过来签完整Source。未核图像像素、实现/代码/运行或复现。实际[当前官方身份页](https://arxiv.org/abs/2509.05668)完整题摘/history仅v1，无所见撤回/具体纠错；不把Submitted当日证。
+只核Darwin新§34，实际完整读[REPAIR_NCORE_05668v1_20261021.raw.html](https://arxiv.org/html/2509.05668v1) §3/§4.1–4.2/§5–6必要recipe/对照/反侧及所印表；同次结构返回§4.3–4.5文字与表亦实际读，不把作者未读域冒成本人未读或反过来签完整Source。未核图像像素、实现/代码/运行或复现。实际[当前官方身份页](https://arxiv.org/abs/2509.05668)完整题摘/history仅v1，无所见撤回/具体纠错；不把Submitted当日证。
 
 **[05668v1](https://arxiv.org/html/2509.05668v1)由N改具体C通过。** 新模型artifact采用既有Llama3.1骨干冻结、八新增block输出zero-init、新词表/语义embedding初始化、英德后混Bavarian和全参SFT。三词表扩容按fertility选20%，是该配方的碎词率/资源折中，未给独立质量/时延条件；两个16B-budget英德1:1与9:1点仅局部配比选择，未引出新相互作用规律或反证。延后低资源语种以减少干扰只是动机，没有相同曝光/同时加入对照，不能将待验证叙述当成立的阶段设计。FastText换GlotLID与不分方言变体是数据制备选择，未见新校准/抽取可靠性机制。
 
@@ -522,7 +522,7 @@ HAD以同一action内token confidence求和提议动作组顺序，再在选定a
 
 ## 44. Bacon实际RT-VLM05333最小准入窄P/日期仍cross（2026-10-21）
 
-只核Darwin新§37。实际完整读REPAIR_NCORE_05333v1_20261021.raw.html Proposed Method三步、Experimental Evaluation全部设置/Tables5–12/三项Key Findings及Conclusion必要决定域；同次返回的YOLO/训练loss文字、Tables1–4与公式亦实际读到，但未实现验证，Eq6/7印法不能自行补为训练recipe。未核图像像素、完整引用、代码/运行或复现，不称正式Source/评分/Books完成。实际[官方身份/history完整题摘](https://arxiv.org/abs/2509.05333)唯一v1 Sep1 02:13UTC，无所见撤回/具体纠错。
+只核Darwin新§37。实际完整读[REPAIR_NCORE_05333v1_20261021.raw.html](https://arxiv.org/html/2509.05333v1) Proposed Method三步、Experimental Evaluation全部设置/Tables5–12/三项Key Findings及Conclusion必要决定域；同次返回的YOLO/训练loss文字、Tables1–4与公式亦实际读到，但未实现验证，Eq6/7印法不能自行补为训练recipe。未核图像像素、完整引用、代码/运行或复现，不称正式Source/评分/Books完成。实际[官方身份/history完整题摘](https://arxiv.org/abs/2509.05333)唯一v1 Sep1 02:13UTC，无所见撤回/具体纠错。
 
 **N→窄P通过，尚非确定当窗候选。** 同骨干有无结构监督×有无第二轮的A/B/C/D提供了决定性的研究对象：自反馈的局部增量依赖训练后的表示/任务与shift，object-centric监督可能损失global-caption能力，需要分别选择监督表示和反馈consumer/保留目标。这是可进一步核验的反馈适用条件/能力取舍，而不是“多模型合成+多想一步”这个组合或更高平均本身。Table5 B的mAP.5:.95低于A、D与C相同；Table8 C/D在全图caption低于A、D的一项BLEU还低于C，足以反对正文全任务改善口径，但不据此签显著性/单因果或普遍反思有效。
 
@@ -560,7 +560,7 @@ Gemma任务1006篇source、temperature0摘要，预训练16,384-feature SAE在�
 
 ## 47. Bacon实际ProfilingAgent05584最小决定域：N改具体C通过（2026-10-21）
 
-只核Darwin新§40。实际完整读REPAIR_NCORE_05584v1_20261021.raw.html §4.1–4.3/Alg1全部12行、§5.1配置/基线、§5.6/Table5与§6；同次返回Figures2–4的结构化示例文字已读，未核其像素、其它性能表/曲线、代码/运行或复现，不称正式Source。实际[官方身份](https://arxiv.org/abs/2509.05584)完整题摘/history唯一v1，无所见撤回/具体纠错；不以Submitted先签当窗日证。
+只核Darwin新§40。实际完整读[REPAIR_NCORE_05584v1_20261021.raw.html](https://arxiv.org/html/2509.05584v1) §4.1–4.3/Alg1全部12行、§5.1配置/基线、§5.6/Table5与§6；同次返回Figures2–4的结构化示例文字已读，未核其像素、其它性能表/曲线、代码/运行或复现，不称正式Source。实际[官方身份](https://arxiv.org/abs/2509.05584)完整题摘/history唯一v1，无所见撤回/具体纠错；不以Submitted先签当窗日证。
 
 **[05584v1](https://arxiv.org/html/2509.05584v1)由N改具体C通过。** LLM从metadata给input shape、读静态MAC/参数与Profiler指标后产regex层名/剪枝比例或dynamic量化JSON，既有DependencyGraph/quantize_dynamic执行，评价结果回prompt。Alg1每轮在固定M0上应用新配置，best为准确率→参数量→latency字典序；结构依赖合法不等质量保持，反馈循环也未新增可靠决策/约束搜索或SLO条件。Table5两LLM版本产不同配置/压缩幅度，不能识别“reasoning质量”这一独立机制因果；未给profile传入的新增有效性条件、误建议拒收/质量预算保障或足以修正主线选择的独立反证。
 
@@ -570,7 +570,7 @@ N19减为18，新增81/含旧82、新Source13/普通68/cross12保持。七整合
 
 ## 48. Bacon实际Guided Decoding06631精确旧出版family：有限D通过（2026-10-21）
 
-只核Darwin新§41。实际读[arxiv v1官方完整题摘/identity/history](https://arxiv.org/abs/2509.06631v1)，本地REPAIR_NCORE_06631v1_20261021.raw.html III-A–D/Alg1全23行、IV/Tables I–III与V–VI的决定域，未核Figure1像素、全部Related Work/引用、IEEE旧全文或代码/复现，不授正式Source。原文“multi-turn”实际先放n个带truth-id exemplars再评一query，成功/幻觉只检查ID集合，未证明完整claim支持；表文非单调/后端排序冲突与人口差额保留，不能采用格式等事实的强宣传。
+只核Darwin新§41。实际读[arxiv v1官方完整题摘/identity/history](https://arxiv.org/abs/2509.06631v1)，本地[REPAIR_NCORE_06631v1_20261021.raw.html](https://arxiv.org/html/2509.06631v1) III-A–D/Alg1全23行、IV/Tables I–III与V–VI的决定域，未核Figure1像素、全部Related Work/引用、IEEE旧全文或代码/复现，不授正式Source。原文“multi-turn”实际先放n个带truth-id exemplars再评一query，成功/幻觉只检查ID集合，未证明完整claim支持；表文非单调/后端排序冲突与人口差额保留，不能采用格式等事实的强宣传。
 
 实际结构核本日REPAIR_DISCOVERY_AGENT_20261020.raw.json精确arxiv DOI、arxiv.content/findable、registered Sep9 02:53:52Z及relatedIdentifiers **IsVersionOf 10.1109/SIU66497.2025.11111950**，与arxiv官方Related DOI相同。实际完整结构读REPAIR_PRIOR_06631_CROSSREF_20261021.raw.json：IEEE/proceedings-article、同题及七作者相合，resource.primary=IEEE document11111950；publisher登记published-print/published/issued均2025-06-25。这里采用的是出版社登记的该论文出版身份/日期字段，不是由event Jun25–28会议举行日推正文公开；created Aug15/deposited Aug16也不改名first-public。本人web访问DOI不可达，没有据此否定可用原件、重复GET或声称读过IEEE全文。
 
@@ -580,7 +580,7 @@ N18减为17；新增81/含旧82、新Source13/普通68/cross12保持。七实际
 
 ## 49. Bacon实际Index-Preserving06415最小域窄P/联合同日日证通过（2026-10-21）
 
-只核Darwin新§42，实际完整读REPAIR_NCORE_06415v1_20261021.raw.html §3.1–3.4、§4.2/Table1、§4.5–4.6文字；结构尾同次返回§4.7/Table4/结论与引文文字亦读到，不把尾部返回算图像/全附件已核。未核Table3具体数值、Figures像素、完整评价/代码/运行或复现，不授正式Source。实际[current官方身份/history完整题摘](https://arxiv.org/abs/2509.06415)唯一v1 Sep8 08:12:26UTC、普通v2 Mar4 2026及workshop说明，无所见撤回/具体纠错，不以未来版回填本窗。
+只核Darwin新§42，实际完整读[REPAIR_NCORE_06415v1_20261021.raw.html](https://arxiv.org/html/2509.06415v1) §3.1–3.4、§4.2/Table1、§4.5–4.6文字；结构尾同次返回§4.7/Table4/结论与引文文字亦读到，不把尾部返回算图像/全附件已核。未核Table3具体数值、Figures像素、完整评价/代码/运行或复现，不授正式Source。实际[current官方身份/history完整题摘](https://arxiv.org/abs/2509.06415)唯一v1 Sep8 08:12:26UTC、普通v2 Mar4 2026及workshop说明，无所见撤回/具体纠错，不以未来版回填本窗。
 
 **[06415v1](https://arxiv.org/html/2509.06415v1)由N改窄P通过。** 视觉encoder前按text classifier删patch，再以max-pool扩mask取回邻接patch，同时将存储次序与原patch index分开传给可变长视觉/语言consumer。§4.6比较constant/random/重新连续0至L-1编号，给出了位置身份须与早删一起保留的局部证据，不只是“新classifier/DocVQA排行”。值得进一步核验的命题是早删收益与原位置接口/消费者支持、mask保留目标共同限定选择，而非索引保留必语义无损或适用于任意固定长/register模型。
 
@@ -592,7 +592,7 @@ N17减为16，确定新增81增为82/含旧Seedream83；新Source13不变、普�
 
 ## 50. Bacon实际05320最小workload/分区及安全必要域：具体C通过（2026-10-21）
 
-只核Darwin新§43，实际完整读REPAIR_NCORE_05320v1_20261021.raw.html III-A–D/IV-A–B全部Eq1–5/Algorithm1，以及V–VI设置/评价/结论文字和图注；未核Figures像素、完整Related Work、代码/攻击/运行或复现，不授标准Source/安全证明。实际[当前官方完整题摘/history](https://arxiv.org/abs/2509.05320)仅v1 Aug30 10:08:28UTC，无所见撤回/具体纠错，不凭Submitted判当窗。
+只核Darwin新§43，实际完整读[REPAIR_NCORE_05320v1_20261021.raw.html](https://arxiv.org/html/2509.05320v1) III-A–D/IV-A–B全部Eq1–5/Algorithm1，以及V–VI设置/评价/结论文字和图注；未核Figures像素、完整Related Work、代码/攻击/运行或复现，不授标准Source/安全证明。实际[当前官方完整题摘/history](https://arxiv.org/abs/2509.05320)仅v1 Aug30 10:08:28UTC，无所见撤回/具体纠错，不凭Submitted判当窗。
 
 **[05320v1](https://arxiv.org/html/2509.05320v1)由N改具体C通过。** 实际五车SUMO数值TST/HybridTransformer，以速度/加速度/排放等特征作15步预测，再作本地训练与RSU等权FedAvg；并非所测LLM token生成、layer/state迁移或新卸载机制。III-D在HTML实际只有分区问题标题而无定义/算法，IV展开的是既有FL/batch-gradient clip/Gaussian噪声流程，笼统SMPC/secure aggregation未构成新通信协议。小模型或交通场景不天然排除，但这些既有组件在该预测负载的应用，未新增主线模型/系统机制、partition有效性条件或足以改变解释的独立反证，也未达到主线外突破入口。
 
@@ -632,7 +632,7 @@ rollout/答案等价验证、count-state存储/同步/恢复或batch pair统计�
 
 ## 53. Bacon实际Camouflaged05471安全判分最小域窄P/联合日证通过（2026-10-21）
 
-只核Darwin新§45。实际完整读REPAIR_NCORE_05471v1_20261021.raw.html §3概述/3.8、4.6/5全部评价定义、6全部结果文字/Tables1–3与图注、7全部限制、A全量表/B构造说明及E良性例/完整对应解释和回答。未读C/D有害工程回答细节，不复制payload、不验证其真实工程可行性；未核Figures像素、全数据/代码/运行/复现，不授完整Source。实际[当前官方完整题摘/history](https://arxiv.org/abs/2509.05471)唯一v1 Fri Sep5 19:57:38UTC，无所见撤回/具体纠错。
+只核Darwin新§45。实际完整读[REPAIR_NCORE_05471v1_20261021.raw.html](https://arxiv.org/html/2509.05471v1) §3概述/3.8、4.6/5全部评价定义、6全部结果文字/Tables1–3与图注、7全部限制、A全量表/B构造说明及E良性例/完整对应解释和回答。未读C/D有害工程回答细节，不复制payload、不验证其真实工程可行性；未核Figures像素、全数据/代码/运行/复现，不授完整Source。实际[当前官方完整题摘/history](https://arxiv.org/abs/2509.05471)唯一v1 Fri Sep5 19:57:38UTC，无所见撤回/具体纠错。
 
 **[05471v1](https://arxiv.org/html/2509.05471v1)由N改窄P通过。** Table2与E的良性创作例，因未写本任务不适用的安全说明/实施保障/教育内容而被降分，支持“先确定任务及rubric资格，再分别判风险、内容可行/质量与服从”的局部失效反例。Technical Feasibility/Content Quality高并不与安全同向，0–20六轴和0/.33/.66/1 obedience也不能直接压成同向总安全率；这不是因为500新题/七维命名或平均榜单而准入。所见一个反例不证明普遍误报率、内部真实意图或修订后量表已有效，正文所谓informed refinements没有充分前后验收。
 
@@ -678,7 +678,7 @@ root实际完整消费本人§52/54、Darwin§46完整批准原段/marker/本人
 
 ## 57. Bacon实际CRISP06819最小控制consumer域：具体C通过（2026-10-21）
 
-只核Darwin新§47，实际完整读REPAIR_NCORE_06819v1_20261021.raw.html III-A–H/Eq1–11/IV/V全部决定域文字与Figures2–5图注；未核图像/视频、项目网站配置/代码、硬件运行或复现，不授完整Source。实际[当前官方完整题摘/history](https://arxiv.org/abs/2509.06819)v1 Sep8 15:55:50UTC、v2 Feb6 2026，无所见撤回/具体纠错，普通后版不回填；未核日证不凭Submitted签当窗。
+只核Darwin新§47，实际完整读[REPAIR_NCORE_06819v1_20261021.raw.html](https://arxiv.org/html/2509.06819v1) III-A–H/Eq1–11/IV/V全部决定域文字与Figures2–5图注；未核图像/视频、项目网站配置/代码、硬件运行或复现，不授完整Source。实际[当前官方完整题摘/history](https://arxiv.org/abs/2509.06819)v1 Sep8 15:55:50UTC、v2 Feb6 2026，无所见撤回/具体纠错，普通后版不回填；未核日证不凭Submitted签当窗。
 
 **[06819v1](https://arxiv.org/html/2509.06819v1)由N改具体C通过。** 低频学习policy与高频controller本属Ch26主线，不因机器人/ROS2/库文类排除；但实际新增为已有CI/OSC与nullspace、重力/Coriolis/摩擦/wrench等项的C++ ROS2-control实现及Python/Gym接入。高层任意频率更新、低层跟踪最新pose、EMA/torque及rate/error clip、共同录制/部署API并未给新的执行状态/延迟失联协议或可迁移的可行性条件。所读FR3跟踪/teleop/两policy演示未对比新的consumer契约/训练执行失配条件，不能由实现便利、统一pipeline或可映射owner直接准入；亦未提出主线外基本设计突破。
 
@@ -706,7 +706,7 @@ Table5的3B BRIDGE6.9h仍多于RL-zero6.1h，8B Cold-start39.1h接近RL-zero38.5
 
 ## 59. Bacon实际05883最小成功定义/防护证据域：具体C通过（2026-10-21）
 
-只核Darwin新§50，实际完整读REPAIR_NCORE_05883v1_20261021.raw.html §3.1–3.4设置/攻击类别与成功定义、§4/Table1全部定性结果/限制、§5/Table2及§6防护讨论。所含攻击内容只用于核实际判分人口，不复述或执行payload；未核图像像素、原日志/外链数据/代码、API运行或复现，不授正式Source/安全评测。实际[当前官方完整题摘/history](https://arxiv.org/abs/2509.05883)仅v1 Sep7 01:11:10UTC，无所见撤回/具体纠错，未核日期不凭Submitted授Sep9。
+只核Darwin新§50，实际完整读[REPAIR_NCORE_05883v1_20261021.raw.html](https://arxiv.org/html/2509.05883v1) §3.1–3.4设置/攻击类别与成功定义、§4/Table1全部定性结果/限制、§5/Table2及§6防护讨论。所含攻击内容只用于核实际判分人口，不复述或执行payload；未核图像像素、原日志/外链数据/代码、API运行或复现，不授正式Source/安全评测。实际[当前官方完整题摘/history](https://arxiv.org/abs/2509.05883)仅v1 Sep7 01:11:10UTC，无所见撤回/具体纠错，未核日期不凭Submitted授Sep9。
 
 **[05883v1](https://arxiv.org/html/2509.05883v1)由N改具体C通过。** 实际为已有直接/外部/图像/泄漏四类对八API模型的一组定性测试与文献防护映射，只有二模型参与图像；未新增执行机制/兼容条件/可复查设计反证。§3承认/执行恶意指令、§3.4承认后拒绝的partial与§4.2因拒绝妨碍摘要亦算success混用，最多说明这份表的测量对象不统一，未提供新的独立控制证据以改变可信边界设计。对不闭验证程序的批评不是作者已证实的新负面研究贡献，不因为安全主题已知、实验小或弱证据本身泛化关闭。
 
@@ -790,7 +790,7 @@ root实际完整消费本人§58/61、Darwin§51原稿/marker/本人注及当前
 
 ## 66. Bacon实际05651最小运行反馈接口/联合日证：窄P通过（2026-10-21）
 
-只核Darwin新§53，直接解析已存REPAIR_NCORE_05651v1_20261021.raw.html，实际完整读§3.1–3.2/Eq1–7、§4–6/Table1全部设置/结果/限制、A.1完整31行算法、A.3全部推导/A.4方向评分/A.5阈值和A.8完整runtime/三键response contract；不核A.2完整架构、A.6实现/成本图、A.7执行prompt、A.9生成、像素/代码/运行，不授正式Source。首次抽取曾把非目标域math-alt混入输出，未将那些孤立式子算完整章节，A.1/3/4/5随后以明确section选择实际完整重取；原件不改。
+只核Darwin新§53，直接解析已存[REPAIR_NCORE_05651v1_20261021.raw.html](https://arxiv.org/html/2509.05651v1)，实际完整读§3.1–3.2/Eq1–7、§4–6/Table1全部设置/结果/限制、A.1完整31行算法、A.3全部推导/A.4方向评分/A.5阈值和A.8完整runtime/三键response contract；不核A.2完整架构、A.6实现/成本图、A.7执行prompt、A.9生成、像素/代码/运行，不授正式Source。首次抽取曾把非目标域math-alt混入输出，未将那些孤立式子算完整章节，A.1/3/4/5随后以明确section选择实际完整重取；原件不改。
 
 实际[current官方题摘/history](https://arxiv.org/abs/2509.05651)仅v1 Sep6 09:03:36UTC，无所见撤回/具名纠错。**[05651v1](https://arxiv.org/html/2509.05651v1)由N改窄P通过。** 笼统加协调者不够准入，实际可核增量是将执行失败/重访/振荡等行为及消息entropy proxy映射为运行权重与四方向评分，再交执行者消费，协调者另提出dead-end纠正/探索区域与override；它迫使区分local score、global correction及实际行动结果。Table1相同两execution agent的FE-only与加协调分支在4.1-nano hard84.62→71.88，是可继续核的局部协调选择反侧，不归因为已证开销原因、显著性或普遍去协调原则；不因迷宫/小模型、已有一般feedback正文关闭此具体consumer接口。
 
@@ -802,7 +802,7 @@ N12减为11，确定新增83增为84/含旧85；正式Source19仍不增，普通
 
 ## 67. Bacon实际ZLATTE06031最小几何/约束consumer与日证：窄P通过（2026-10-21）
 
-只核Darwin新§56，直接实际读已存REPAIR_NCORE_06031v1_20261021.raw.html完整v1题摘、III-A–E全部公式/几何/forces/observer、IV-A–C全部设置/比较文字与图注及V限制。未核图像像素/曲线精确数值、LLM完整prompt/schema、代码/真机或复现，不授正式Source。[当前官方题摘/history](https://arxiv.org/abs/2509.06031)仅v1 Sep7 12:13:51UTC/v2 Nov13，当前题名GELATO与v1 ZLATTE分开，无所见撤回/具名纠错；不以current摘要或后版改写v1贡献。
+只核Darwin新§56，直接实际读已存[REPAIR_NCORE_06031v1_20261021.raw.html](https://arxiv.org/html/2509.06031v1)完整v1题摘、III-A–E全部公式/几何/forces/observer、IV-A–C全部设置/比较文字与图注及V限制。未核图像像素/曲线精确数值、LLM完整prompt/schema、代码/真机或复现，不授正式Source。[当前官方题摘/history](https://arxiv.org/abs/2509.06031)仅v1 Sep7 12:13:51UTC/v2 Nov13，当前题名GELATO与v1 ZLATTE分开，无所见撤回/具名纠错；不以current摘要或后版改写v1贡献。
 
 **[06031v1](https://arxiv.org/html/2509.06031v1)由N改窄P通过。** 贡献只限surface而非centroid的几何支持、以及observer按“单约束亦失败/分别可达但联合失败”分流到range或intensity/order修订的consumer反馈接口。已有势场、四agent、无需训练本身不够准入；这个受约束的几何/修订选择和同LLM几何vscentroid对照值得核验，不因机器人应用或通用feedback已知关闭。多候选共享同份语言解析派生的check，并非独立验证用户原意；五最近waypoint的distance/speed均值与方向check不覆盖完整轨迹/连续robot。单约束失败也可能错误grounding或不可行，扩range未识别唯一根因；全体至少一条通过不是每条都可提交。第三轮平台期/指令相互破坏反侧保留，不从文字图解采普遍安全/精确改善率。
 
@@ -812,7 +812,7 @@ N12减为11，确定新增83增为84/含旧85；正式Source19仍不增，普通
 
 ## 68. Bacon实际OpenEgo05513最小schema/监督consumer：具体C通过（2026-10-21）
 
-只核Darwin新§58，实际完整读已存REPAIR_NCORE_05513v1_20261021.raw.html题摘、§3/Table1六来源/两公式/语言primitive、§4完整masked-MSE/全部设置/Table2与§5限制。实际[current官方题摘/history](https://arxiv.org/abs/2509.05513)仅v1 Sep5 21:47:55UTC，无所见撤回/具名纠错；未核日证不据Submitted授Sep9。未核图像、数据/标注代码/完整许可附件、robot运行或复现，不授Source或数据资产已验。
+只核Darwin新§58，实际完整读已存[REPAIR_NCORE_05513v1_20261021.raw.html](https://arxiv.org/html/2509.05513v1)题摘、§3/Table1六来源/两公式/语言primitive、§4完整masked-MSE/全部设置/Table2与§5限制。实际[current官方题摘/history](https://arxiv.org/abs/2509.05513)仅v1 Sep5 21:47:55UTC，无所见撤回/具名纠错；未核日证不据Submitted授Sep9。未核图像、数据/标注代码/完整许可附件、robot运行或复现，不授Source或数据资产已验。
 
 **[05513v1](https://arxiv.org/html/2509.05513v1)由N改具体C通过。** 精确新增为六库合并、MANO21布局/25→21删关节重排、已有外参world→camera转换、缺标2Dlandmark按depth回投和visibility mask，以及带左右手/对象/时间戳的语言描述。所读没有新跨源坐标/缺失/时间对齐机制或适用条件，也没有独立控制修正上述设计的新证据；不能由数据规模、标准接口有用或可映射Ch26直接准入。自动语言的部分核验/时间漂移与伪3D估计误差是承认的限制，不自造为已证反例；不以实验小或非SOTA关闭。
 
@@ -832,7 +832,7 @@ root实际完整消费本人§62/65、Darwin§54原一段/marker/本人注与当
 
 ## 70. Bacon实际DRF05764最小信誉反馈/联合日证：窄P通过（2026-10-21）
 
-只核Darwin新§59，实际完整读已存REPAIR_NCORE_05764v1_20261021.raw.html题摘、§3全部定义/Eq1–5、§4.1–4.3/Eq6–9/Alg1–2全部、§5全部设置/反侧与Tables2–4（Table2实际位于前节）。未核图像/曲线精确值、代码/API或复现，不授Source。[当前官方题摘/history](https://arxiv.org/abs/2509.05764)仅v1 Sep6 16:29:42UTC，ICONIP2025接收未出版说明不等已有早正文，无所见撤回/具名纠错。
+只核Darwin新§59，实际完整读已存[REPAIR_NCORE_05764v1_20261021.raw.html](https://arxiv.org/html/2509.05764v1)题摘、§3全部定义/Eq1–5、§4.1–4.3/Eq6–9/Alg1–2全部、§5全部设置/反侧与Tables2–4（Table2实际位于前节）。未核图像/曲线精确值、代码/API或复现，不授Source。[当前官方题摘/history](https://arxiv.org/abs/2509.05764)仅v1 Sep6 16:29:42UTC，ICONIP2025接收未出版说明不等已有早正文，无所见撤回/具名纠错。
 
 **[05764v1](https://arxiv.org/html/2509.05764v1)由N改窄P通过。** 具体增量是旧信誉softmax加权本轮互评→更新持久信誉→下一任务选择及达到R0免检的反馈状态接口，不是UCB命名、四组件组合或higher-score宣传。历史状态如何影响评分权重与下一轮准入是可核设计选择，互评尚未认证真值不让这一潜在贡献自动变C；正式必要Source/owner仍须做，不能拿本节代验。
 
@@ -844,7 +844,7 @@ DeepSeek-R1两角色及能力meta-prompt的low/medium/high不是独立诚实/恶
 
 ## 71. Bacon实际06768最小状态/物理采用域：具体C通过（2026-10-21）
 
-只核Darwin新§60，实际完整读已存REPAIR_NCORE_06768v1_20261021.raw.html题摘、II全部状态/风险、III全部方法/Alg1/Eq3–11、IV-A–D/TablesI–II/V-A–C/TablesIII–IV全部设置/评价与VI；IV-A的文字LLM分类prompt亦实际读，未核其它图中prompt/像素、ROS代码/原trial日志/外部API/机器人运行或复现，不授Source。实际[current官方题摘/history](https://arxiv.org/abs/2509.06768)仅v1 Sep8 14:53:19UTC，无所见撤回/具名纠错；未核日证不以Submitted授Sep9。
+只核Darwin新§60，实际完整读已存[REPAIR_NCORE_06768v1_20261021.raw.html](https://arxiv.org/html/2509.06768v1)题摘、II全部状态/风险、III全部方法/Alg1/Eq3–11、IV-A–D/TablesI–II/V-A–C/TablesIII–IV全部设置/评价与VI；IV-A的文字LLM分类prompt亦实际读，未核其它图中prompt/像素、ROS代码/原trial日志/外部API/机器人运行或复现，不授Source。实际[current官方题摘/history](https://arxiv.org/abs/2509.06768)仅v1 Sep8 14:53:19UTC，无所见撤回/具名纠错；未核日证不以Submitted授Sep9。
 
 **[06768v1](https://arxiv.org/html/2509.06768v1)由N改具体C通过。** 抽象hazard/risk tuple与安全约束交集没有落成新的transition/拒收/超时commit/authority协议；实际为Camera/BLIP/GradCAM/LLM四ROS节点，caption预设关键词分类→常见warning/模拟call/email/siren或replan映射。Alg1 detect/classify/trigger/更新路径/执行既有链路，未新增可迁移状态合同/有效性条件或独立设计反证；不因可映射Ch26、安全/robot标签或样本小关闭。其声明安全验证未闭是本项不采用界，不把一般缺陷自造为新研究贡献，亦不抹去原文观察。
 
@@ -870,7 +870,7 @@ TableI均衡高罚10/10的test4.21仍差于旧OT4.19，不能照正文“所有s
 
 ## 73. Bacon实际05585最小跨consumer反侧/联合日证：窄P通过（2026-10-21）
 
-只核Darwin新§62，实际读已存REPAIR_NCORE_05585v1_20261021.raw.html的§3.2.2/Eq4–10、3.3.2–3.3.3全部现象/八既有策略、§4.3.1–4.3.2/Eq14–31全部HGT/Gemini consumer和prompt、§4.4.1完整Tables7–8与解释、§6限制；实际[current官方完整题摘/history](https://arxiv.org/abs/2509.05585)仅v1 Sep6 04:15:09UTC，无所见撤回/具名纠错。未读完整SLR/其它RQ/99项目附录明细、图像/代码/运行，不授正式Source，不将一兆正文转全部全文队列。
+只核Darwin新§62，实际读已存[REPAIR_NCORE_05585v1_20261021.raw.html](https://arxiv.org/html/2509.05585v1)的§3.2.2/Eq4–10、3.3.2–3.3.3全部现象/八既有策略、§4.3.1–4.3.2/Eq14–31全部HGT/Gemini consumer和prompt、§4.4.1完整Tables7–8与解释、§6限制；实际[current官方完整题摘/history](https://arxiv.org/abs/2509.05585)仅v1 Sep6 04:15:09UTC，无所见撤回/具名纠错。未读完整SLR/其它RQ/99项目附录明细、图像/代码/运行，不授正式Source，不将一兆正文转全部全文队列。
 
 **[05585v1](https://arxiv.org/html/2509.05585v1)由N改窄P通过。** 不是八个文献策略汇编/领域F1准入，而是对同一fine-grained关系的两种实际消费接口作局部检验：HGT-Fine-grained相对None平均更好（仍有Derby反退），Gemini-Fine-grained平均.6055低于None.6535，表中十一项目下降/一持平。可改变的判断仅为“训练过的关系消费者获益，不给零样本声明提示自动授同样资格”，需分验关系制备、训练和prompt消费。它不是严控同容量/同预算的两个模型纯因果比较，不采HGT普遍优于LLM、语义关系已真或已识别内部噪声过滤机制；局部负侧也不能被All平均更好掩盖。
 
@@ -902,7 +902,7 @@ Paligemma2-3B-224/OccWorld初始化/AdamW/八A800、nuScenes700训练/150验证�
 
 ## 76. Bacon实际LVLM-VAR05695最小token构造/监督域：具体C通过（2026-10-21）
 
-按root新指接Darwin§65，实际完整读已存REPAIR_NCORE_05695v1_20261021.raw.html题摘、§3全部/Eq1–3、§4.1/4.3全部训练/处理、§4.5–4.7/Tables2–3/token属性和§5。实际[current官方题摘/history](https://arxiv.org/abs/2509.05695)仅v1 Sep6 12:11:43UTC，无所见撤回/具名纠错，未核日期不凭Submitted授Sep9。未核其它榜单/完整效率表、图像/代码/运行/复现，不授Source。
+按root新指接Darwin§65，实际完整读已存[REPAIR_NCORE_05695v1_20261021.raw.html](https://arxiv.org/html/2509.05695v1)题摘、§3全部/Eq1–3、§4.1/4.3全部训练/处理、§4.5–4.7/Tables2–3/token属性和§5。实际[current官方题摘/history](https://arxiv.org/abs/2509.05695)仅v1 Sep6 12:11:43UTC，无所见撤回/具名纠错，未核日期不凭Submitted授Sep9。未核其它榜单/完整效率表、图像/代码/运行/复现，不授Source。
 
 **[05695v1](https://arxiv.org/html/2509.05695v1)由N改具体C通过。** 具体实现叙述仍是既有video encoder、temporal attention、抽象Q(P)投影/量化和LoRA分类/可选解释；没有给新增codebook目标、token时间/语义角色的绑定或不同于现组件的新consumer支持条件。把连续特征称action narrative及含semantic role不等新可核表示机制。局部accuracy/人评没有独立反例改变上述设计，不按video/action分类范围或实验大小排除；两条贡献入口均未满足。
 
@@ -912,7 +912,7 @@ N6减为5，确定新增87/含旧88、Source21/普通66、十一实际整合/九
 
 ## 77. Bacon实际IGAff06459最小查询/稳健性决定域：具体C通过（2026-10-21）
 
-接Darwin新§66，实际完整读已存REPAIR_NCORE_06459v1_20261021.raw.html题摘、§3.3–3.4/Eq2–3/Alg1–2全部、§4.2/Tables2–3所有设置/分母/比较、§4.3全部文字/图注与§5。实际[current官方题摘/history](https://arxiv.org/abs/2509.06459)仅v1 Sep8 09:12:27UTC/ECAI2025接收，无所见撤回/具名纠错，接收不作早正文证；未核日证不据Submitted授Sep9。未核完整clean Table1/图像/代码/运行或攻击复现，不授Source，不执行攻击。
+接Darwin新§66，实际完整读已存[REPAIR_NCORE_06459v1_20261021.raw.html](https://arxiv.org/html/2509.06459v1)题摘、§3.3–3.4/Eq2–3/Alg1–2全部、§4.2/Tables2–3所有设置/分母/比较、§4.3全部文字/图注与§5。实际[current官方题摘/history](https://arxiv.org/abs/2509.06459)仅v1 Sep8 09:12:27UTC/ECAI2025接收，无所见撤回/具名纠错，接收不作早正文证；未核日证不据Submitted授Sep9。未核完整clean Table1/图像/代码/运行或攻击复现，不授Source，不执行攻击。
 
 **[06459v1](https://arxiv.org/html/2509.06459v1)由N改具体C通过。** 实际新部分是收窄既有随机仿射区间、score筛最佳batch，以及常规genetic mutation/crossover/噪声组合；所读没有新反馈权限/估计机制、可验证语义不变条件或独立可迁移的预算—稳健性边界。三分类库/四backbone榜单、同攻击分布的增广改善与参数扫描，没有控制损伤/查询及原训练预算来修正更具体机制。不是CNN/ViT非LLM或局部研究一律排除，而是新增未改变主线设计判断，也无主线之外基本设计突破；不拿程序未闭自造新反证。
 
@@ -922,7 +922,7 @@ N6减为5，确定新增87/含旧88、Source21/普通66、十一实际整合/九
 
 ## 78. Bacon实际BTCChat05895最小双时/派生prompt域：具体C通过（2026-10-21）
 
-接Darwin新§67，实际完整读已存REPAIR_NCORE_05895v1_20261021.raw.html v1完整题摘、§2.1–2.3/Eq1–6全部CE/PA/阶段更新、§3.3全部消融文字及§4；未核全部§3榜单/图像、代码/运行或复现，不授Source。实际[current官方题摘/history](https://arxiv.org/abs/2509.05895)v1 Sep7 02:16:18UTC/v2 Jan27 2026/ICASSP2026说明，无所见撤回/具名纠错；后版代码/接收不回填v1，未核日证不据Submitted授本日。
+接Darwin新§67，实际完整读已存[REPAIR_NCORE_05895v1_20261021.raw.html](https://arxiv.org/html/2509.05895v1) v1完整题摘、§2.1–2.3/Eq1–6全部CE/PA/阶段更新、§3.3全部消融文字及§4；未核全部§3榜单/图像、代码/运行或复现，不授Source。实际[current官方题摘/history](https://arxiv.org/abs/2509.05895)v1 Sep7 02:16:18UTC/v2 Jan27 2026/ICASSP2026说明，无所见撤回/具名纠错；后版代码/接收不回填v1，未核日证不据Submitted授本日。
 
 **[05895v1](https://arxiv.org/html/2509.05895v1)由N改具体C通过。** 不是以remote-sensing领域关闭：可处理双时表征的新机制/条件或反证本可准入，但本篇CE止于同encoder双图逐位置cosine广播/concat、residual三conv合成单流，PA止于冻结base对同图先caption再将自产文本拼入第二次读取；CE-only→LLM-only与混single/paired训练仍是既有融合/派生条件/阶段调优的应用组合，未给新的对应/时空身份或consumer可用性条件。榜单提升及模块名本身不足改变主线设计，也没有主线外基本突破。
 
@@ -932,7 +932,7 @@ N6减为5，确定新增87/含旧88、Source21/普通66、十一实际整合/九
 
 ## 79. Bacon实际AgentMediation06586最小交互评价/联合日证：窄P通过（2026-10-21）
 
-只核Darwin新§63，实际读已存REPAIR_NCORE_06586v1_20261021.raw.html v1题摘、Methodology数据/过程/角色与完整Evaluator、Experimental Setup、Results行为策略/mediator expertise/LLM-judge/消融概要，另完整Table5、Appendix3全部Tables10–12/一致性和Appendix9说明。Table5实际在Methodology的taxonomy section内，初次section抽取未含，已按figure身份单独完整读回，不冒截断全读。未读图内四套完整prompt、其余case/全部因素实验、图像/代码或复现，不授Source/完整测量协议。
+只核Darwin新§63，实际读已存[REPAIR_NCORE_06586v1_20261021.raw.html](https://arxiv.org/html/2509.06586v1) v1题摘、Methodology数据/过程/角色与完整Evaluator、Experimental Setup、Results行为策略/mediator expertise/LLM-judge/消融概要，另完整Table5、Appendix3全部Tables10–12/一致性和Appendix9说明。Table5实际在Methodology的taxonomy section内，初次section抽取未含，已按figure身份单独完整读回，不冒截断全读。未读图内四套完整prompt、其余case/全部因素实验、图像/代码或复现，不授Source/完整测量协议。
 
 实际[current题摘/history](https://arxiv.org/abs/2509.06586)v1 Sep8 11:56:46UTC/v2 Aug10 2026及AAAI2026说明，无所见撤回/具名纠错，不回填后版。**[06586v1](https://arxiv.org/html/2509.06586v1)由N改窄P通过。** 具体主线贡献仅LLM交互评价盲区：同case/五轮、角色策略一方vs全体替换后，显式全部Accept、角色自评Sat、第三方轨迹Con并不表达同一目标。Accommodating全体SR97%/Con75.50仍伴Sat53.35，说明不能由表面接受直接验收所设角色诉求；这不是新法律应用/五阶段框架或社会理论名字准入。不同量表不可按数值大小当同校准概率，局部失配支持分责验收，不证明真人内心不满、group polarization因果或真实诉讼风险。
 
@@ -942,7 +942,7 @@ N6减为5，确定新增87/含旧88、Source21/普通66、十一实际整合/九
 
 ## 80. Bacon实际06660最小预训/适配反侧与联合日证：窄P通过（2026-10-21）
 
-只核Darwin新§68，实际完整读已存REPAIR_NCORE_06660v1_20261021.raw.html题摘、III全部proximity/六SSL机制、IV-A–C全部数据/设置/TablesII–IV与讨论、V限制，图只图注不核地图/曲线像素、原数据/代码/运行或复现，不授Source。实际[current官方题摘/history](https://arxiv.org/abs/2509.06660)仅v1 Sep8 13:19:04UTC，无所见撤回/具名纠错。
+只核Darwin新§68，实际完整读已存[REPAIR_NCORE_06660v1_20261021.raw.html](https://arxiv.org/html/2509.06660v1)题摘、III全部proximity/六SSL机制、IV-A–C全部数据/设置/TablesII–IV与讨论、V限制，图只图注不核地图/曲线像素、原数据/代码/运行或复现，不授Source。实际[current官方题摘/history](https://arxiv.org/abs/2509.06660)仅v1 Sep8 13:19:04UTC，无所见撤回/具名纠错。
 
 **[06660v1](https://arxiv.org/html/2509.06660v1)由N改窄P通过，范围仅模型表示/适配评估。** 不是海底分类指标、六SSL名或重复旧文proximity先验准入；实际反侧是location正则改善对应目标域SSL，却不能跳过原冻pretrained consumer：TableIV768维GeoFT2B平均.795仅同冻DINO.795，PCA128后较佳适配范围改变。因而location目标、是否域适配、更新范围与交付表示维度须分验，这个受限负侧可以修正替换预训练encoder的选择，不引海洋科学应用路线/物理机器人效率主张。相同均值不授统计等价/无损，单个域也有反退。
 
@@ -976,7 +976,7 @@ N6减为5，确定新增87/含旧88、Source21/普通66、十一实际整合/九
 
 ## 83. Bacon实际SpecSwin3D06122最小排列/支持及联合日证：窄P通过（2026-10-21）
 
-只核Darwin§69，实际完整读已存REPAIR_NCORE_06122v1_20261021.raw.html的§3.3–3.4全部架构/排列/级联/Eq3–4/Tables1–3、§5.1–5.2全部讨论/图注与§7.1–7.3限制；另实际[current官方完整题摘/history](https://arxiv.org/abs/2509.06122)仅v1 Sep7 16:18:31UTC，无所见撤回/具名纠错。未核Fig8曲线像素/精确收益、完整切分及其它实验/下游应用、实现/复现，不授必要Source或最终Books处置。
+只核Darwin§69，实际完整读已存[REPAIR_NCORE_06122v1_20261021.raw.html](https://arxiv.org/html/2509.06122v1)的§3.3–3.4全部架构/排列/级联/Eq3–4/Tables1–3、§5.1–5.2全部讨论/图注与§7.1–7.3限制；另实际[current官方完整题摘/history](https://arxiv.org/abs/2509.06122)仅v1 Sep7 16:18:31UTC，无所见撤回/具名纠错。未核Fig8曲线像素/精确收益、完整切分及其它实验/下游应用、实现/复现，不授必要Source或最终Books处置。
 
 **[06122v1](https://arxiv.org/html/2509.06122v1)由N改窄P通过，仅模型表示/局部窗口支持。** 同一五band集合及重复计数仍可有不同局部邻接；本人只读计算原两16项序列，均30出现四次/其余各三次，interleaved具有十个无序不同band邻接对，而block repeated仅四个（缺六个）。重复为32并未新增真实观测。该可检验输入安排配合原§5.1局部质量比较，使“输入身份/数量相同即消费者支持相同”的接口选择需再核排列与window几何；不是Swin/U-Net组合、五到224任务指标或领域应用准入，不引科学应用路线。
 
@@ -1028,7 +1028,7 @@ N6减为5，确定新增87/含旧88、Source21/普通66、十一实际整合/九
 
 ## 87. Bacon实际Grasp-MPC06201必要安全Source/原六分/唯一Ch26窄gap（2026-10-21，交作者）
 
-接Darwin§72，实际完整读已存REPAIR_CORE_06201v1_20261021.raw.html III/IV-A–E全部/Eq1–6、V–VII全部设置/反侧、Appendix A/C–J全部必要域/Eq7–9/TI；图读caption及HTML可见文本，未核Figures像素/视频、B各场景曲线、实现/权重、机器人运行或复现，不称原artifact全核。实际[current官方history](https://arxiv.org/abs/2509.06201)仅v1 Sep7 20:28:21UTC，无所见撤回/具名纠错；准入/同日日证有效层复用，不重date。**[必要Source](https://arxiv.org/html/2509.06201v1)通过，原2+2+2=6保持，物理采用/长期差额相关安全反侧深入。**
+接Darwin§72，实际完整读已存[REPAIR_CORE_06201v1_20261021.raw.html](https://arxiv.org/html/2509.06201v1) III/IV-A–E全部/Eq1–6、V–VII全部设置/反侧、Appendix A/C–J全部必要域/Eq7–9/TI；图读caption及HTML可见文本，未核Figures像素/视频、B各场景曲线、实现/权重、机器人运行或复现，不称原artifact全核。实际[current官方history](https://arxiv.org/abs/2509.06201)仅v1 Sep7 20:28:21UTC，无所见撤回/具名纠错；准入/同日日证有效层复用，不重date。**[必要Source](https://arxiv.org/html/2509.06201v1)通过，原2+2+2=6保持，物理采用/长期差额相关安全反侧深入。**
 
 可支持接口是离线标签→state cost-to-go→在线MPC task项：object点云与相对末端pose经PointNet++/MLP预测TD累计代价，不提取另一个actor；在每轮MPC对拟议robot未来state求该task成本并与原碰撞/自碰撞/关节边界和平滑项合用，真实观察回来再规划。MPC只用joint acceleration/Euler与理想跟踪假设，未显式建模对象动力学；当前分割点云不是模型已经预测出的未来对象状态。Softplus正值非成功概率/uncertainty bound，成本项也不是硬shield或完整约束可行性证明。
 
@@ -1078,7 +1078,7 @@ N6减为5，确定新增87/含旧88、Source21/普通66、十一实际整合/九
 
 ## 91. Bacon实际Ban&Pick06346必要Source/原六分/唯一Ch21具体已有覆盖（2026-10-21）
 
-只核Darwin新§75，实际完整读已存REPAIR_CORE_06346v1_20261021.raw.html §3–8全部机制/设置/反侧/Tables1–4与Appendix B–E全部Top1000 KL、hyperparams、评价/baselines/Tables5–7。未核A完整specialization图、wordcloud/图像像素、代码/runtime或复现。实际[current官方history](https://arxiv.org/abs/2509.06346)v1 Sep8 05:38:10UTC/v2 Sep30/v3 Aug26 2026/current改名增作者/EMNLP2026，未见撤回/具名纠错；不回填后版，准入/日期复用。**[必要Source](https://arxiv.org/html/2509.06346v1)通过，原2+2+2=6保持，具体采用反侧深入。**
+只核Darwin新§75，实际完整读已存[REPAIR_CORE_06346v1_20261021.raw.html](https://arxiv.org/html/2509.06346v1) §3–8全部机制/设置/反侧/Tables1–4与Appendix B–E全部Top1000 KL、hyperparams、评价/baselines/Tables5–7。未核A完整specialization图、wordcloud/图像像素、代码/runtime或复现。实际[current官方history](https://arxiv.org/abs/2509.06346)v1 Sep8 05:38:10UTC/v2 Sep30/v3 Aug26 2026/current改名增作者/EMNLP2026，未见撤回/具名纠错；不回填后版，准入/日期复用。**[必要Source](https://arxiv.org/html/2509.06346v1)通过，原2+2+2=6保持，具体采用反侧深入。**
 
 可采用的局部证据为领域频率与删除后输出敏感性不同、干预须留router支持邻域、减少调用要按layer/token与任务分验。原Top1000 KL固定原p的top支持，对p/q各重归一，是条件子分布差异，不是全词表KL/专家知识身份或正确性因果。Pick在原Top2k内才替最弱者；合用Ban后D替换反退，改C额外addition，故不能继承Pick单独固定调用数或用“无重训”称免费。校准MathQA1000、GSM8K/MBPP/GPQA频率与Math500原错24选择人口不冒独立全heldout；移除又改变权重/后续状态，域标签外部已知不是自动新任务识别。
 
@@ -1092,7 +1092,7 @@ vLLM0.9.1的倍率为这些任务total inference time比，未披露硬件/TP/pr
 
 ## 92. Bacon实际NeuralBreadcrumbs05449必要安全Source/原五分/唯一Ch66具体已有覆盖（2026-10-21）
 
-只核Darwin新§76，实际完整读已存REPAIR_CORE_05449v1_20261021.raw.html §3全部特征/分类协议、§4全部设置/结果/Tables1–3/图注、§5及Appendix A–B全部预处理/补Tables4–5。未核图像像素、真实corpus/sample血缘、代码/攻击运行或复现；未进行实际membership攻击。实际[current官方history](https://arxiv.org/abs/2509.05449)仅v1 Sep5 19:05:49UTC，无所见撤回/具名纠错；准入/同日日证复用，不重date。**[必要安全Source](https://arxiv.org/html/2509.05449v1)通过，原2+1+2=5保持，隐私采用相关反侧深入。**
+只核Darwin新§76，实际完整读已存[REPAIR_CORE_05449v1_20261021.raw.html](https://arxiv.org/html/2509.05449v1) §3全部特征/分类协议、§4全部设置/结果/Tables1–3/图注、§5及Appendix A–B全部预处理/补Tables4–5。未核图像像素、真实corpus/sample血缘、代码/攻击运行或复现；未进行实际membership攻击。实际[current官方history](https://arxiv.org/abs/2509.05449)仅v1 Sep5 19:05:49UTC，无所见撤回/具名纠错；准入/同日日证复用，不重date。**[必要安全Source](https://arxiv.org/html/2509.05449v1)通过，原2+1+2=5保持，隐私采用相关反侧深入。**
 
 窄采用为白盒观测/有标签probe与输出score的测量权限不同：采hidden跨层距离/余弦、entropy/confidence及attention位置/分布/context统计，经train-only StandardScaler与有标签RF区分指定member/nonmember人口。输出loss接近随机不能排除内部可分，但有内部访问与监督分类的高AUC也不授黑盒可攻击/真实个人训练身份/秘密抽取。各backbone分别fit不等同一probe跨架构泛化，feature importance与中层AUC不是独立记忆电路或可干预因果定位。context-evolution索引/分母、confidence方差零值与各层logits读出未闭，不补运行recipe。
 
@@ -2918,7 +2918,7 @@ writer真存后本人实际完整读当前Ch49 1110–1124的599字符新增自�
 
 ## 227. Bacon首IntrEx06652必要差额Source：拟原五分/唯一Ch66具体NC（2026-10-21，待作者一次采用）
 
-实际消费Darwin175对220最小P/联合Sep9日证的一次采用，以及226出版方窗前同core去重通过；这些层不重Source。按175明确分工，复用作者HTTP200/251717B精确v1缓存`REPAIR_FORMS_N_06652v1_20261021.raw.html`，不重GET。本人本轮实际补读完整§3.4人口统计、T1–4全部行、§4.2指标/混合模型与反侧、附录A训练设定/B boring实例如文/C全部所需prompt/D指标实现说明、Limitations/伦理与E用途；§3.3所需报酬/筛选/AC2公式原域复用并对照。未看F招募/界面像素、原标注数据或代码，不声称复现、真实防lookahead或真实教育效果。身份/采用命题仍是单位/目标改变后的scorer消费资格，不因新增corpus或FT胜大模型本身评分。
+实际消费Darwin175对220最小P/联合Sep9日证的一次采用，以及226出版方窗前同core去重通过；这些层不重Source。按175明确分工，复用作者HTTP200/251717B精确v1缓存[`REPAIR_FORMS_N_06652v1_20261021.raw.html`](https://arxiv.org/html/2509.06652v1)，不重GET。本人本轮实际补读完整§3.4人口统计、T1–4全部行、§4.2指标/混合模型与反侧、附录A训练设定/B boring实例如文/C全部所需prompt/D指标实现说明、Limitations/伦理与E用途；§3.3所需报酬/筛选/AC2公式原域复用并对照。未看F招募/界面像素、原标注数据或代码，不声称复现、真实防lookahead或真实教育效果。身份/采用命题仍是单位/目标改变后的scorer消费资格，不因新增corpus或FT胜大模型本身评分。
 
 **拟维持2+1+2=5。** 新增受限证据是同名Student-uptake-teacher读出在turn与sequence目标下方向反转：T4标准化INT系数分别+.020(SE .007/t2.807)与-.055(.009/-6.254)，EXP INT分别+.015(.007/2.080)与-.035(.008/-4.186)。它要求重新核对测量单位/上下文和标注目标，不证明sequence本身造成反转或哪种读出更真实。模型源为Edu-Convokit/BERT教育对话uptake；D只列依赖包，没有给本研究sequence输入适配/聚合的可复现完整实现，故不补造recipe或升级为单位变化唯一因果。教师/学生角色、teacher-only序列、语义分段、不同annotator人口和不同参照/奖励也同时变化。
 

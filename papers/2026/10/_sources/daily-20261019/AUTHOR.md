@@ -52,7 +52,7 @@ root已消息返回实际首批校准通过，范围为OpenAI1299 XML、Anthropi
 
 ## MiMo日期差额恢复（root指出后实际执行）
 
-首稿仅打开2篇，其余13篇未开，不能直接外部终态化。现仅取标题和日期字段，不读正文/构造新贡献。`mimo_routes.raw.html`是主页实际引用的公共4752构建文件，含精确route；`mimo_js.raw.html`显式`t.u`为`static/js/async/`。最初错误拼成`static/js/`的404是本方路径错误，已按真实映射修正，9个chunk均200，不拿404证明源失效。`mimo_chunk_results.json`保存正确chunk元数据，9个iframe明示原始目标，`mimo_iframe_results.json`全部200。原件同名前缀落盘；全部命令已exit。
+首稿仅打开2篇，其余13篇未开，不能直接外部终态化。现仅取标题和日期字段，不读正文/构造新贡献。[`mimo_routes.raw.html`](../../../../2025/11/_sources/daily-20251112/mimo4752.js)是主页实际引用的公共4752构建文件，含精确route；[`mimo_js.raw.html`](../../../../2025/10/_sources/daily-20251015/SUP_MIMO_MAIN.raw)显式`t.u`为`static/js/async/`。最初错误拼成`static/js/`的404是本方路径错误，已按真实映射修正，9个chunk均200，不拿404证明源失效。`mimo_chunk_results.json`保存正确chunk元数据，9个iframe明示原始目标，`mimo_iframe_results.json`全部200。原件同名前缀落盘；全部命令已exit。
 
 | 主页Blog位置/材料 | 实际日期原字段/处置 | 原件 |
 | --- | --- | --- |

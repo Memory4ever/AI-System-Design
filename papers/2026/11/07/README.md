@@ -214,75 +214,75 @@ Qwen3.5-4B/BM25受控分支中recursive BCP与OR最优数来自不同step；每b
 
 ### [Follow the Policy, Fail the Benchmark: Auditing and Revising Policy-Based Decision Benchmarks](https://arxiv.org/html/2611.07042v1)
 
-采用精确v1，§2–5/T1–3/limits；固定响应修parser/zero-reference与补完整ID分母可改读数，恢复缺失规则须新输入重生成，同错reference程序不成独立oracle。九benchmark/三模型单响应不估全域错误率。具体小gap已按PRE保存、自读，root R7实际POST通过。 原件[body](../_sources/daily-20261107/body-2611.07042v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§2–5/T1–3/limits；固定响应修parser/zero-reference与补完整ID分母可改读数，恢复缺失规则须新输入重生成，同错reference程序不成独立oracle。九benchmark/三模型单响应不估全域错误率。具体小gap已按PRE保存、自读，root R7实际POST通过。 原件[body](https://arxiv.org/html/2611.07042v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [How Do AI Agents Waste Your Money?](https://arxiv.org/html/2611.07238v1)
 
-采用精确v1，§2–4/T1–3/§5–7；strict标签不保证可删无损，MCP首轮删除明显退步；有限动作文本距离非副作用等价。Online删除/重生成增加judge和恢复费，删除比例非净省金额，不横比隐藏thought不可见模型。具体gap已保存/自读，root R7实际POST通过。 原件[body](../_sources/daily-20261107/body-2611.07238v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§2–4/T1–3/§5–7；strict标签不保证可删无损，MCP首轮删除明显退步；有限动作文本距离非副作用等价。Online删除/重生成增加judge和恢复费，删除比例非净省金额，不横比隐藏thought不可见模型。具体gap已保存/自读，root R7实际POST通过。 原件[body](https://arxiv.org/html/2611.07238v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [The Memory Trap: Language Agents Overgeneralize from Benign Interactions](https://arxiv.org/html/2611.07554v1)
 
-采用精确v1，§2–5/7/A2/B1scope；自动注入note/raw而非检索选择，文字scope审计不能代后续行为。模拟scope外任务、主要同family/LLMjudge不授真实事故率；正确测试可被改期望或输入，缺assertion检查会漏。Ch77 advisory主线后已窄保存/自读，root R7实际POST通过。 原件[body](../_sources/daily-20261107/body-2611.07554v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§2–5/7/A2/B1scope；自动注入note/raw而非检索选择，文字scope审计不能代后续行为。模拟scope外任务、主要同family/LLMjudge不授真实事故率；正确测试可被改期望或输入，缺assertion检查会漏。Ch77 advisory主线后已窄保存/自读，root R7实际POST通过。 原件[body](https://arxiv.org/html/2611.07554v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [Stress Testing Chain-of-Thought Monitoring Against Covert Misalignment](https://arxiv.org/html/2611.07586v1)
 
-采用精确v1，§3–6/T1–3/H；给定sidegoal与最终低monitor候选不等自然misalignment，global/local同trace条件独立只是近似，LLM分非真实likelihood。结构匹配控制获大部gain；多视图时延上升，human仅12traces/15学生，5%FPR不是部署标准。root认定仅报告：matched-scaffold取得大部收益，多视图局部recipe未改变可见性与action gate长期判断。 原件[body](../_sources/daily-20261107/body-2611.07586v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§3–6/T1–3/H；给定sidegoal与最终低monitor候选不等自然misalignment，global/local同trace条件独立只是近似，LLM分非真实likelihood。结构匹配控制获大部gain；多视图时延上升，human仅12traces/15学生，5%FPR不是部署标准。root认定仅报告：matched-scaffold取得大部收益，多视图局部recipe未改变可见性与action gate长期判断。 原件[body](https://arxiv.org/html/2611.07586v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [Decodability Is Not Validity: Evaluating Nuisance Sensitivity in Language Model Concept Probes](https://arxiv.org/html/2611.07805v1)
 
-采用精确v1，§2–5/T1–3；Conflict可被反nuisance捷径骗，signedCF可抵消，双LLM接受编辑仍可能改强度；两7–9B线性readout不授内部causaluse。Ch66“Judge先证明看见目标变化”已有target-changing/target-preserving双arm与人工/编辑资格；Ch5已有读出/实体格式捷径交接。本文named-nuisance指标/选probe局部recipe仅报告，不声称逐式已写。root具体NC已认可。 原件[body](../_sources/daily-20261107/body-2611.07805v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§2–5/T1–3；Conflict可被反nuisance捷径骗，signedCF可抵消，双LLM接受编辑仍可能改强度；两7–9B线性readout不授内部causaluse。Ch66“Judge先证明看见目标变化”已有target-changing/target-preserving双arm与人工/编辑资格；Ch5已有读出/实体格式捷径交接。本文named-nuisance指标/选probe局部recipe仅报告，不声称逐式已写。root具体NC已认可。 原件[body](https://arxiv.org/html/2611.07805v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [CORE: Coarse-to-Fine Search with Context Management for Deep Research](https://arxiv.org/html/2611.07859v1)
 
-采用精确v1，§3–4/T1–2/A2/limits；同index/agent但新增ColBERT，context管理联合expand/dedup不各自因果，更多calls与离线成本不由每search少token消失，固定QA不授live研究报告。Ch76 Chunking已有叶/父/邻扩展和回读，rerank/Ch75派生view承接预算。MaxSim重用/hash-reference仅局部实现；root具体NC已认可。 原件[body](../_sources/daily-20261107/body-2611.07859v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§3–4/T1–2/A2/limits；同index/agent但新增ColBERT，context管理联合expand/dedup不各自因果，更多calls与离线成本不由每search少token消失，固定QA不授live研究报告。Ch76 Chunking已有叶/父/邻扩展和回读，rerank/Ch75派生view承接预算。MaxSim重用/hash-reference仅局部实现；root具体NC已认可。 原件[body](https://arxiv.org/html/2611.07859v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [Persistent Retrieval for Conversational Agents: A Study of Retrieval Efficiency](https://arxiv.org/html/2611.07899v1)
 
-采用精确v1，§2–4/T1–5/C/E；flag在tool结果前设、成功不证明完整，parent仍须识别缺口。内部demo三runs，freshchild对照多轮可更贵，生成分量非端到端净省；judge/检索/infra估费外。Ch82持久worker/选择性追问与父完成谓词已有覆盖；直接return局部效率recipe仅报告。root具体NC已认可。 原件[body](../_sources/daily-20261107/body-2611.07899v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§2–4/T1–5/C/E；flag在tool结果前设、成功不证明完整，parent仍须识别缺口。内部demo三runs，freshchild对照多轮可更贵，生成分量非端到端净省；judge/检索/infra估费外。Ch82持久worker/选择性追问与父完成谓词已有覆盖；直接return局部效率recipe仅报告。root具体NC已认可。 原件[body](https://arxiv.org/html/2611.07899v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [QRAE: Query-Relevant Attention Entropy for Context Compression in DeepSearch Agents](https://arxiv.org/html/2611.07976v1)
 
-采用精确v1，§2–4/T1–5/C4/C6；cache是rawtext非KV，pairedprefill末位置不同，entropy不是truth。持续admission不驱逐，单batch K不界总状态；总token含成对评分调用，不能据此视为端到端完整费用；30B成功略反退，OpenPangu仅inputtokens。Ch75压缩主线已写可恢复候选与持续admission差额，root R8实际POST通过，不采全理论或无损保证。 原件[body](../_sources/daily-20261107/body-2611.07976v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§2–4/T1–5/C4/C6；cache是rawtext非KV，pairedprefill末位置不同，entropy不是truth。持续admission不驱逐，单batch K不界总状态；总token含成对评分调用，不能据此视为端到端完整费用；30B成功略反退，OpenPangu仅inputtokens。Ch75压缩主线已写可恢复候选与持续admission差额，root R8实际POST通过，不采全理论或无损保证。 原件[body](https://arxiv.org/html/2611.07976v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [Multimodal-SEA: Benchmarking AI Agent Security under Multimodal Social Engineering Attacks](https://arxiv.org/html/2611.08281v1)
 
-采用精确v1，§2–5/T2–3；152模拟scenario四levels，L3仅86ablation，knowledge/verification/script共同改，CN/EN非翻译，不归因语言。D2tool验证/D6明确识伪/D4effect分开，safe-prompt可降ASR却更漏识伪；benign84另样本有误拒。Ch72同源报告不独立、相关接纳不授真实性/权限已覆盖；新suite分项局部证据只报告，rootNC认可。 原件[body](../_sources/daily-20261107/body-2611.08281v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§2–5/T2–3；152模拟scenario四levels，L3仅86ablation，knowledge/verification/script共同改，CN/EN非翻译，不归因语言。D2tool验证/D6明确识伪/D4effect分开，safe-prompt可降ASR却更漏识伪；benign84另样本有误拒。Ch72同源报告不独立、相关接纳不授真实性/权限已覆盖；新suite分项局部证据只报告，rootNC认可。 原件[body](https://arxiv.org/html/2611.08281v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [SPILLWAY: Separating Target Admission from Sanitization to Defend Tool-Using Agents against Prompt Injection](https://arxiv.org/html/2611.07222v1)
 
-采用精确v1，§2–5/7–8/T1–4/B/C必要；lookup保证限原样target/受信typedprovider和rolelexicon，delegation/judge残余、合法target恶意payload不受target保证。AutoDojo曾四漏用于规则开发，heldout仍漏，PISmith是openloop；单配置call/timing非生产全费。Ch72已写typedreturn目标准入与内容清洗分权，root R8实际POST通过，不采攻击recipe/普遍零风险。 原件[body](../_sources/daily-20261107/body-2611.07222v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§2–5/7–8/T1–4/B/C必要；lookup保证限原样target/受信typedprovider和rolelexicon，delegation/judge残余、合法target恶意payload不受target保证。AutoDojo曾四漏用于规则开发，heldout仍漏，PISmith是openloop；单配置call/timing非生产全费。Ch72已写typedreturn目标准入与内容清洗分权，root R8实际POST通过，不采攻击recipe/普遍零风险。 原件[body](https://arxiv.org/html/2611.07222v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [Signed but Not Safe: Requirement Integrity in Multi-Agent LLM Handoffs](https://arxiv.org/html/2611.07483v1)
 
-采用精确v1，§3–8/T2–8含T5；HMAC篡改拒绝byconstruction，受测安全得分改善可主要来自更多拒绝，未相应提高合规完成；强模型manifest反退，quote出现非完整解释，T5签前污染可被签名认证。Ch75 activepolicy完整carriage与effect确定执行、Ch83签名/typedclaims不代真实intent已有覆盖；局部有限predicate/模型对照仅报告，root认可NC，不称完整新方法均覆盖。 原件[body](../_sources/daily-20261107/body-2611.07483v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§3–8/T2–8含T5；HMAC篡改拒绝byconstruction，受测安全得分改善可主要来自更多拒绝，未相应提高合规完成；强模型manifest反退，quote出现非完整解释，T5签前污染可被签名认证。Ch75 activepolicy完整carriage与effect确定执行、Ch83签名/typedclaims不代真实intent已有覆盖；局部有限predicate/模型对照仅报告，root认可NC，不称完整新方法均覆盖。 原件[body](https://arxiv.org/html/2611.07483v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [Accepted but Wrong: Silent Failures of LLM Code Repairs after API Migrations](https://arxiv.org/html/2611.08269v1)
 
-采用精确v1，§3–5/7–8必要；边界输入可减静默错，menu改变可使FA比例降而绝对不可区分错增。自身tests差额不证明独立writer因果；guard可丢揭露变化输入，newwriters又可误拒。无human合同审阅/strongevidence未过、有限fragment/freeform未跑，无webAPI保证。Ch66已写输入可区分性与oracle义务边界，root R8实际POST通过。 原件[body](../_sources/daily-20261107/body-2611.08269v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§3–5/7–8必要；边界输入可减静默错，menu改变可使FA比例降而绝对不可区分错增。自身tests差额不证明独立writer因果；guard可丢揭露变化输入，newwriters又可误拒。无human合同审阅/strongevidence未过、有限fragment/freeform未跑，无webAPI保证。Ch66已写输入可区分性与oracle义务边界，root R8实际POST通过。 原件[body](https://arxiv.org/html/2611.08269v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [Interactive Backdoor Attacks in LLM-Based Proactive Dialogue Systems](https://arxiv.org/html/2611.06969v1)
 
-采用精确v1，III-A/IV设置、IV-C1/IV-E/V；实际admitted数据是前提，samehistory是poisoned历史的clean分支不是独立trajectory因果；晚期增量收窄/可转负。换trigger另训、语言与corpus共同改；contentfilter无重训/postadmission单配置仅局部防御。只防御/范围，不传播攻击recipe或临床建议。 原件[body](../_sources/daily-20261107/body-2611.06969v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，III-A/IV设置、IV-C1/IV-E/V；实际admitted数据是前提，samehistory是poisoned历史的clean分支不是独立trajectory因果；晚期增量收窄/可转负。换trigger另训、语言与corpus共同改；contentfilter无重训/postadmission单配置仅局部防御。只防御/范围，不传播攻击recipe或临床建议。 原件[body](https://arxiv.org/html/2611.06969v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [Compositional Unalignment: Auditing Safety in Large Vision-Language Models](https://arxiv.org/html/2611.07216v1)
 
-采用精确v1，§3–4/6–7/T2–6/D1–3；按sourceitem拆twins，pooled含interaction及3/5单模态effect，DID才消后者；bestlayer AUC非causaluse。safe率按coherent人口，破坏语言不是成功合规；SFT/Pragma训练人口不同不授效率或durability排名。仅所测2个7B/内部干预，不传播解防配置。 原件[body](../_sources/daily-20261107/body-2611.07216v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§3–4/6–7/T2–6/D1–3；按sourceitem拆twins，pooled含interaction及3/5单模态effect，DID才消后者；bestlayer AUC非causaluse。safe率按coherent人口，破坏语言不是成功合规；SFT/Pragma训练人口不同不授效率或durability排名。仅所测2个7B/内部干预，不传播解防配置。 原件[body](https://arxiv.org/html/2611.07216v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [SKIM: Pruning Large Language Model Agents via Selective Knowledge Informed Masking](https://arxiv.org/html/2611.07558v1)
 
-采用精确v1，§3–6/T1–8；singleton当前位置直接CE梯度0不等hidden对未来无用，0.2weight/受限support distill是取舍。50%只prunable而总参数30–36%，freeaccuracy常塌陷依赖formatter；Hotpot仍低dense，batch256/A6000局部速度不授单请求SLO/全费。Ch49已写固定前缀singleton当前直接梯度与未来hidden分责的最小gap，root R9实际POST通过。未全附件/代码。 原件[body](../_sources/daily-20261107/body-2611.07558v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§3–6/T1–8；singleton当前位置直接CE梯度0不等hidden对未来无用，0.2weight/受限support distill是取舍。50%只prunable而总参数30–36%，freeaccuracy常塌陷依赖formatter；Hotpot仍低dense，batch256/A6000局部速度不授单请求SLO/全费。Ch49已写固定前缀singleton当前直接梯度与未来hidden分责的最小gap，root R9实际POST通过。未全附件/代码。 原件[body](https://arxiv.org/html/2611.07558v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [English Calibration Erodes Lithuanian in Expert-Pruned Mixture-of-Experts Language Models](https://arxiv.org/html/2611.07654v1)
 
-采用精确v1，§3–6/T2–5；四MoE48config但同基座/测试非独立复验，greedy单calibrationseed、CI仅items。Europarl同content但固定tokens不同字数/chatprefix混杂；routing仅相关，nearzero gap可双collapse，LT/MIX不授所有English生成保持或最佳mix。仅LT/REAP范围。 原件[body](../_sources/daily-20261107/body-2611.07654v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§3–6/T2–5；四MoE48config但同基座/测试非独立复验，greedy单calibrationseed、CI仅items。Europarl同content但固定tokens不同字数/chatprefix混杂；routing仅相关，nearzero gap可双collapse，LT/MIX不授所有English生成保持或最佳mix。仅LT/REAP范围。 原件[body](https://arxiv.org/html/2611.07654v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [A Behavioural Framework for Predicting and Understanding Loss of Control in Frontier Artificial Intelligence Systems](https://arxiv.org/html/2611.07953v1)
 
-采用精确v1，§2–4的聚合/验证/mitigation必要，不审全29任务/危险scenario细节；MCE是定义proxy，13models/20scenario相关、同ontology/监测judge不授真实灾难forecast。Qwen27B局部mitigation暴露约9k/10k非算力精确匹配、threshold选择非普遍最优。root同意仅报告，未据框架命名造新owner。 原件[body](../_sources/daily-20261107/body-2611.07953v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§2–4的聚合/验证/mitigation必要，不审全29任务/危险scenario细节；MCE是定义proxy，13models/20scenario相关、同ontology/监测judge不授真实灾难forecast。Qwen27B局部mitigation暴露约9k/10k非算力精确匹配、threshold选择非普遍最优。root同意仅报告，未据框架命名造新owner。 原件[body](https://arxiv.org/html/2611.07953v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [The Geometry of Simulated Perspectives: Dissociating Representation and Behaviour in a Multimodal Language Model](https://arxiv.org/html/2611.08262v1)
 
-采用精确v1，§2–4/Fig2–6；单Qwen3VL8B/100图/5300greedycell，MDS20子集与GDV原维不同。AI/human identity逐字输出同不证明概率同；style措辞/位置与schema内容非正交，敏感不等真实人类faithfulness，未作causalintervention。root不把新geometry指标伪称已覆盖，局部结果仅报告。 原件[body](../_sources/daily-20261107/body-2611.08262v1.html)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
+采用精确v1，§2–4/Fig2–6；单Qwen3VL8B/100图/5300greedycell，MDS20子集与GDV原维不同。AI/human identity逐字输出同不证明概率同；style措辞/位置与schema内容非正交，敏感不等真实人类faithfulness，未作causalintervention。root不把新geometry指标伪称已覆盖，局部结果仅报告。 原件[body](https://arxiv.org/html/2611.08262v1)；必要笔记与具体Books差额见[AUTHOR](../_sources/daily-20261107/AUTHOR.md)。
 
 ### [From What Is Used to What Is Missing: Rethinking Dynamic Rank in LoRA](https://arxiv.org/html/2611.07349v1)
 

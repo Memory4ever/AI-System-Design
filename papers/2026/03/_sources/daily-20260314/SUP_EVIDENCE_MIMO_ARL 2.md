@@ -1,6 +1,6 @@
 # MiMo ARL-Tangram 必要 Source / actual owner PRE
 
-作者 mar14_supplement。官方 [March13原页](https://mimo.xiaomi.com/paper/arl-tangram) 完整题摘、12作者和linked `/papers/arl-tangram.pdf` 已核；`SUP_PDF_MIMO_ARL.raw` 精确25页官方稿，首标题/作者与原页同稿，PDF自身为13019v1。日级官方日期按新增Mar13自然日合同由root独核通过，不请求小时，较晚arXiv不覆盖作者先公开。实际读§2.4、§3–6完整必要机制/配置/评价/反侧、Alg1与AppendixA目标近似；p17完整图9/Table1视觉核验。未读全附录拓扑DP/proofs、代码或复现。
+作者 mar14_supplement。官方 [March13原页](https://mimo.xiaomi.com/paper/arl-tangram) 完整题摘、12作者和linked `/papers/arl-tangram.pdf` 已核；[`SUP_PDF_MIMO_ARL.raw`](https://arxiv.org/pdf/2603.13019v1) 精确25页官方稿，首标题/作者与原页同稿，PDF自身为13019v1。日级官方日期按新增Mar13自然日合同由root独核通过，不请求小时，较晚arXiv不覆盖作者先公开。实际读§2.4、§3–6完整必要机制/配置/评价/反侧、Alg1与AppendixA目标近似；p17完整图9/Table1视觉核验。未读全附录拓扑DP/proofs、代码或复现。
 
 ## 准入 / 评分
 

@@ -15,7 +15,7 @@
 
 [第 60 章](60-training-operator.md)协调的是有终态的训练任务，本章协调的是要持续接请求的服务。假设问答服务 `R2` 已获小流量验证的授权，提交了新服务声明，UI 却只显示一个绿色的 `Ready`。它对应的是旧服务 `R1`、已启动的 `R2` 进程，还是已经验证可接流量的 `R2`？沿[服务与执行模板](#三个核心对象)、[分阶段就绪](#readiness-不是进程存活)、[按 revision 对账](#desiredapplied-与-observed-不能压成一个-ready)读到[发布与回滚](#发布流量与回滚)，就能定位这个绿灯的含义。
 
-> 时效边界：本章依据 2026 年 7 月 KServe 0.18 官方文档。当前 control plane 明确区分标准 `InferenceService` 与面向高级 LLM topology 的 `LLMInferenceService`；部署模式和 CRD 字段必须按实际版本核验。
+> 时效边界：本章主线依据 2026 年 7 月 KServe 0.18 官方文档。后文版本分支另标。该版 control plane 明确区分标准 `InferenceService` 与面向高级 LLM topology 的 `LLMInferenceService`；部署模式和 CRD 字段必须按实际版本核验。
 
 ## 从容器到服务契约
 
@@ -91,7 +91,9 @@ workload 选择 readiness contract，并让 Gateway 只路由到 eligible revisi
 
 对固定 endpoint、可预先物化的 `R2`，可以跳到[按 revision 对账](#desiredapplied-与-observed-不能压成一个-ready)。下面两条分支分别回答：batch job 怎样成为可注册端点，以及延迟拉取怎样改变可读性和节点缓存的责任。
 
-底层若由批调度器启动模型，作业接受、服务注册与可接流量又是三个事件：控制面提交job，启动脚本回报job identity、node和模型能力，端点registry再以健康观察决定是否路由。[一个Slurm桥接分支](https://arxiv.org/html/2511.21413v1#S3)展示这种生命周期适配，不要求调度器本身理解每个token；但提交成功后才建立内部job记录并非原子事务，配置同步和延迟也不能证明并发注册、端口分配或重试无竞态。实现需要绑定认证主体、job/endpoint generation及模型revision，分开已提交未注册、已注册未就绪、失效与清理；HTTP健康200只证明probe覆盖路径，仍须上述模型和代表性datapath验收。轮询、启动超时、registry读取、扩缩容等待及完整服务费用均保留，异构GPU实验也不能单独归因控制面倍速。身份或恢复无法闭合时保静态端点/显式注册与人工协调，不由作业RUNNING批准路由、幂等恢复或生产SLO。<!-- source-family:SF-2025-ARXIV-2511-21413 -->
+底层若由批调度器启动模型，作业接受、服务注册与可接流量又是三个事件：控制面提交job，启动脚本回报job identity、node和模型能力，端点registry再以健康观察决定是否路由。[一个Slurm桥接分支](https://arxiv.org/html/2511.21413v1#S3)展示这种生命周期适配，不要求调度器本身理解每个token；但提交成功后才建立内部job记录并非原子事务，配置同步和延迟也不能证明并发注册、端口分配或重试无竞态。例如第一轮启动超时，控制器建立了第二轮，第一轮的注册消息却迟到。两轮若只按同一个服务名登记，旧端点就可能覆盖当前端点，甚至通过只检查存活的探针。应让注册消息带上作业与端点的代次，只接纳当前仍有效且符合预期模型版本的那一轮；迟到的旧作业另行核实和清理。
+
+因此实现需要绑定认证主体、作业与端点代次及模型版本，分开已提交未注册、已注册未就绪、失效与清理；HTTP健康200只证明probe覆盖路径，仍须上述模型和代表性datapath验收。轮询、启动超时、registry读取、扩缩容等待及完整服务费用均保留，异构GPU实验也不能单独归因控制面倍速。身份或恢复无法闭合时保静态端点/显式注册与人工协调，不由作业RUNNING批准路由、幂等恢复或生产SLO。<!-- source-family:SF-2025-ARXIV-2511-21413 -->
 
 Lazy artifact delivery 进一步打破了“mounted 就等于 fetched”的旧假设。Eager pull 在容器启动前物化全部 bytes，成本
 清楚地出现在启动路径；front-loaded lazy prefetch 仍在 Ready 前支付大部分传输；真正 deferred 的 remote snapshotter
@@ -135,6 +137,8 @@ desired service / topology revision
 
 回到 `R1/R2`：`R2` 是 desired revision，正在接请求的 `R1` 仍 Ready。若状态不绑定 generation，就会把“旧服务健康”误认成“升级已完成”。平台应能分别给出控制器采用了哪版配置、哪些 worker 实际加载了 `R2`、入口是否已按新版本转发、`R1` 是否仍有 stream 在途。这些是同一次升级中不同步到达的事实，不是四个互斥的全局状态；具体字段由实现定义。若新实例的 digest 或代表性探测还未通过，控制器已应用 `R2` 也不能让入口把新流量送过去。
 
+即便两版都能接流，也不能事后查一次 `production` 别名来给响应标版本。假设请求先到旧副本，超时后改投新副本，恰在两次之间别名切向 `R2`。把每次尝试的路由目标、服务修订与运行时实际装载的制品清单（含权重、适配器摘要）和生效生成配置对齐，再查客户端拿到哪次输出，才知道这条回答该归给谁。若第一段流已经发出，还得逐段追来源，这不授权入口自动改投或拼接两份输出；缺少执行回执，就只能说流量计划指向哪里。
+
 Controller 拥有 desired→applied reconciliation，LocalModel subsystem 拥有 node artifact cache，adapter
 reconciler 拥有 base/LoRA compatibility，Gateway/router 拥有 traffic path；token/KV execution 仍由 runtime
 拥有。增加 observed state 能提高 explainability，也带来 status write amplification、stale observation、
@@ -145,7 +149,7 @@ KServe v0.19.0 的 signed release 为 applied/observed topology、LocalModel、s
 与 graceful termination 提供版本化实现证据；它不证明所有 runtime、Gateway、accelerator 与 failure path 已在
 统一生产 SLO 下成立。普通 `InferenceService` 在 topology 简单时仍是低复杂度分支。
 
-终止清理还不能依赖无关 peer 的 desired state 已经有效。正常运行时按完整配置重建路由是合理路径，但删除一个 group member 需要存活 peer 先从自己控制的 route 中移除该 backend；若 peer 因缺少 preset 进入 terminal 配置错误，复用正常 reconcile 就可能让 finalizer 永远等待。更窄的生命周期分支先根据观察到的成员与路由状态清理 terminating backend，再继续正常协调。它只修改自身控制的 group route；资源不存在与无权读取必须分开，不能把授权失败当作无需清理的证明。
+在 v0.21.0 所涉及的退出路径上，终止清理还不能依赖无关 peer 的 desired state 已经有效。正常运行时按完整配置重建路由是合理路径，但删除一个 group member 需要存活 peer 先从自己控制的 route 中移除该 backend；若 peer 因缺少 preset 进入 terminal 配置错误，复用正常 reconcile 就可能让 finalizer 永远等待。更窄的生命周期分支先根据观察到的成员与路由状态清理 terminating backend，再继续正常协调。它只修改自身控制的 group route；资源不存在与无权读取必须分开，不能把授权失败当作无需清理的证明。
 
 顺序独立还不够，错误的重试分类也要独立：清理错误可以与配置错误共同记录，但不能把需要重试的清理失败与 terminal 配置错误合并返回，否则 retry 可能被抑制。路由 patch、冲突重试与 applied membership 修复增加控制面成本，状态提交也不表示所有用户规则已经收敛；原 spec 重渲染仍可能重新加入被清理的 peer。因此这是一条按 ownership 隔离退出工作与正常协调的分支，不证明所有 finalizer 都可靠终止，也不改变 runtime 的 token/KV 权力。下面的发布与回滚只有结合这种可观察的退出结果，才不至于把“新 revision 已上线”误当作“旧 revision 已完全退出”。
 
@@ -163,6 +167,12 @@ KServe 可以把 service revision 与底层网络能力结合，但生产发布�
 - autoscaling signal 是否与 SLO 对齐。
 
 对 LLM，简单 CPU utilization 常不能代表负载。queue、KV pressure、TTFT/TPOT 和 request mix 更有意义，但这些 runtime signals 需要通过 Gateway、EPP 或 autoscaling adapter 进入 control loop。
+
+装载顺序直接决定了发布期间的内存峰值。假设为请求状态和装载时的临时空间留足余量后，单个实例可供模型驻留的内存还有 10 个单位。`R1`、`R2` 各占 6，彼此不共享。单独装哪版都够，但保留 `R1` 时只剩 `10 − 6 = 4`；把预算加到 12，才刚好容得下两版，并不表示入口已把任何请求送到 `R2`。[TensorFlow-Serving（2017，§2.1.1–2.1.2）](https://arxiv.org/pdf/1712.06139v2#page=4)比较了节省内存与保持可用性两种装卸策略。这里借用的是同一个容量约束，不假定 KServe 沿用了它的版本管理器。
+
+如果维护窗口允许短暂停服，且另获整版替换的批准，就可以先卸后装。Gateway 先停止接入新请求，等在途请求排空，model server 卸下 `R1` 再装 `R2`，验证就绪后才恢复入口。这样 10 个单位就够了，但若新版本装载失败，恢复旧版就得再走一次装载和验证，这段时间也要算进停机预算。
+
+回到问答服务的灰度发布。如果只有一个实例且服务不能中断，就得保留 `R1`，先装 `R2`。本地只有 10 个单位时，要在别处找到能装下完整副本的资源，否则就得暂缓发布。等 model server 装好 `R2`、通过就绪检查，Gateway 才能按授权把匹配的请求分过去。`R1` 继续处理其余请求，还要有余量在回退时接回灰度流量。两条路径中，都由发布策略指定的负责人或获授权的自动控制器决定是否回退；能装卸模型或修改路由，本身不构成发布授权。
 
 即使 `R2` 已通过就绪检查，这次授权也只允许小流量验证。先核对 `R1` 和 `R2` 重叠期间能否都保有必要容量；若 `R2` 在线异常，撤去其入口资格、核对实际生效的路由，再按约定排空或取消在途请求，才可回收实例。若 `R1` 已被回收，还要支付拉取与预热成本；切回路由的意图不等于立刻恢复原来的服务能力。
 

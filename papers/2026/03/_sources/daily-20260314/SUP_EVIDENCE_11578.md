@@ -1,6 +1,6 @@
 # 11578 Hikari：必要Source与Ch23逐字两段PRE
 
-mar14_supplement。精确[2603.11578v1](https://arxiv.org/html/2603.11578v1)，本地`SUP_NECESSARY_11578.raw`与`SUP_STREAMING_MANIFEST_RESULT.json`；七作者/Comments16pages6figures，currentv2后来IWSLT描述不替v1身份，无具名撤回/勘误/重要修订信号，不做全版diff。Mar13 day夹证`SUP_DATE_THIRD.md`/`SUP_DATE_11578.raw`实际owning/findable+ID/DOI/URL、v1Thu06:08:48UTC与同日registered上界，依官方日程下界，不单取Submitted/Registered作公开。此前2024 causal-alignment工作在本稿§2.4明确继承，新增是speech-native WAIT/time-dilation和delay-recovery接口，不给继承原理新分。
+mar14_supplement。精确[2603.11578v1](https://arxiv.org/html/2603.11578v1)，本地[`SUP_NECESSARY_11578.raw`](https://arxiv.org/html/2603.11578v1)与`SUP_STREAMING_MANIFEST_RESULT.json`；七作者/Comments16pages6figures，currentv2后来IWSLT描述不替v1身份，无具名撤回/勘误/重要修订信号，不做全版diff。Mar13 day夹证`SUP_DATE_THIRD.md`/`SUP_DATE_11578.raw`实际owning/findable+ID/DOI/URL、v1Thu06:08:48UTC与同日registered上界，依官方日程下界，不单取Submitted/Registered作公开。此前2024 causal-alignment工作在本稿§2.4明确继承，新增是speech-native WAIT/time-dilation和delay-recovery接口，不给继承原理新分。
 
 ## 实际必要Source / 6分
 

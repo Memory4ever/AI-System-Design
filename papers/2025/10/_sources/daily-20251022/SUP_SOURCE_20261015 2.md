@@ -16,7 +16,7 @@
 
 完整AB窄增量：用光学二维表示承载文本context，DeepEncoder低activation压高分辨率图像为受控vision-token预算，由3B MoE decoder重建；重建质量随压缩比退化，是表示/压缩接口的质量预算问题，非普通OCR领域指标。摘要性能仅作者报告，不是长期语义记忆/精确无损、端到端成本或生产复现证明。拟P后必要证据将看精确v1机制/压缩设置/反侧，不预采摘要数字。
 
-精确原件已单次取得HTTP200/241771字节：[v1 HTML](SUP_OCRv1.html)、[headers](SUP_OCRv1.headers)，URL https://arxiv.org/html/2510.18234v1 。本节目前只AB准入及日期权限，未声称已读此HTML核心或Evidence完成；准备即交root，不等其余Source。
+精确原件已单次取得HTTP200/241771字节：[v1 HTML](https://arxiv.org/html/2510.18234v1)、[headers](SUP_OCRv1.headers)，URL https://arxiv.org/html/2510.18234v1 。本节目前只AB准入及日期权限，未声称已读此HTML核心或Evidence完成；准备即交root，不等其余Source。
 
 ## 3. 停止与剩余
 

@@ -601,11 +601,11 @@ reverse在当前student积分须求measure依赖gradient；固定unitcov/等权G
 
 ### [ScaffoldAgent: Utility-Guided Dynamic Outline Optimization for Open-Ended Deep Research](https://arxiv.org/abs/2606.20122)
 
-原1 + 1 + 2 = 4保留，实际旧采用冲突触发深入仅受影响内容。官方v1§4/5.3/AppA/D是T或utility停止后Reporter生成；NLI只参与citation-support utility，不是budget耗尽交独立终验，outline version实现亦未由该文证明。A83只替Ch79唯一旧body/对应trace/真本人note，保动态outline/检索试写/utility、偏置与成本，工程独立复核另外实现；原Jun19 trace标签/primary身份保留。root§128完整PRE→真实SAVE/作者完整自读→§130实际POST通过，第三旧依赖窄纠偏，非新I。 详见[作者A83/84](../_sources/daily-20260620/SUPPLEMENT_20261029.md)、[canonical复核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)与[精确v1原件](../_sources/daily-20260620/SUP_2606_20122_v1_20261029.html)。
+原1 + 1 + 2 = 4保留，实际旧采用冲突触发深入仅受影响内容。官方v1§4/5.3/AppA/D是T或utility停止后Reporter生成；NLI只参与citation-support utility，不是budget耗尽交独立终验，outline version实现亦未由该文证明。A83只替Ch79唯一旧body/对应trace/真本人note，保动态outline/检索试写/utility、偏置与成本，工程独立复核另外实现；原Jun19 trace标签/primary身份保留。root§128完整PRE→真实SAVE/作者完整自读→§130实际POST通过，第三旧依赖窄纠偏，非新I。 详见[作者A83/84](../_sources/daily-20260620/SUPPLEMENT_20261029.md)、[canonical复核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)与[精确v1原件](https://arxiv.org/html/2606.20122v1)。
 
 ### [NAMESAKES: Probing Identity Memorization in Text-to-Image Models](https://arxiv.org/abs/2606.20155)
 
-2 + 1 + 2 = 5，标准完成。B1唯一必要及A84有限消费精确v1§2–4/Limitations；同名生成embedding dispersion/跨姓名centroid的四模型统计，只支持reference相似预测/real-v-perturbed区分，不是真实membership标签；推断无本人照片不等训练评估无照片，蒸馏多样性/ArcFace偏差/单人不保证与全部费用保。actual Ch72 Membership可识别性与query-only视频生成空间anchor/temporal dispersion完整两段，已真实承载三种reference访问与统计sensor非成员真值的最小长期界；新face算法和统计留报告，不冒称书已拥有其细节。root§130具体NC通过，无Book diff。 详见[作者A83/84](../_sources/daily-20260620/SUPPLEMENT_20261029.md)、[canonical复核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)与[精确v1原件](../_sources/daily-20260620/SUP_2606_20155_v1_20261029.html)。
+2 + 1 + 2 = 5，标准完成。B1唯一必要及A84有限消费精确v1§2–4/Limitations；同名生成embedding dispersion/跨姓名centroid的四模型统计，只支持reference相似预测/real-v-perturbed区分，不是真实membership标签；推断无本人照片不等训练评估无照片，蒸馏多样性/ArcFace偏差/单人不保证与全部费用保。actual Ch72 Membership可识别性与query-only视频生成空间anchor/temporal dispersion完整两段，已真实承载三种reference访问与统计sensor非成员真值的最小长期界；新face算法和统计留报告，不冒称书已拥有其细节。root§130具体NC通过，无Book diff。 详见[作者A83/84](../_sources/daily-20260620/SUPPLEMENT_20261029.md)、[canonical复核](../_sources/daily-20260620/SUP_REVIEW_20261029.md)与[精确v1原件](https://arxiv.org/html/2606.20155v1)。
 
 ### [HilDA: Hierarchical Distillation with Diffusion for Advancing Self-Supervised LiDAR Pre-training](https://arxiv.org/abs/2606.20189)
 

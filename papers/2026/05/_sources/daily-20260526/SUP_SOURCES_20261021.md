@@ -16,7 +16,7 @@
 
 ### 代表性排除
 
-1. [AI is becoming a first hire for small businesses](https://openai.com/index/ai-first-hire-small-business/)：RSS `Mon, 25 May 2026 00:00:00 GMT`，官方正文同日。已读核心全文，是创业用户分布/使用案例/经济价值叙事，没有改变模型/训练/系统机制的证据；贡献前关闭，不评分。RSS 原件 `SUP_openai_rss_20261021.raw.xml`；直接 curl 文章403不等于正文缺失，已通过浏览原始页面读取。
+1. [AI is becoming a first hire for small businesses](https://openai.com/index/ai-first-hire-small-business/)：RSS `Mon, 25 May 2026 00:00:00 GMT`，官方正文同日。已读核心全文，是创业用户分布/使用案例/经济价值叙事，没有改变模型/训练/系统机制的证据；贡献前关闭，不评分。RSS 原件 [`SUP_openai_rss_20261021.raw.xml`](../daily-20260527/sup_openai_rss.xml)；直接 curl 文章403不等于正文缺失，已通过浏览原始页面读取。
 2. [Grupo Folha / UOL partnership](https://openai.com/index/grupo-folha-grupo-uol-partnership/)：同一 RSS 日期，官方正文同日。已读核心全文，商业内容授权与新闻访问合作；未披露检索、索引、训练或引用机制改变，不能只因能联想到 RAG 入选；贡献前关闭，不评分。
 
 来源扫描及后续证据/Books/日级验收继续；当前不是完成声明。
@@ -94,7 +94,7 @@ MARGIN 的 HTML masthead 为 August24，与公开首版日期冲突；reader 已
 
 ### Relay — MULTIMODAL-GENERATIVE-PARADIGMS
 
-原证：`SUP_core_22967v1_20261021.raw.html` §3/Eq2–8/Alg1、§4/T1–2、§6、A2/B。teacher-force token值，离散position选择不求导；sg与on-policy对照区分relay载体与跨轮credit。Fast-dLLM-v2 1.5B/两A10080GB/bf16/ZeRO3/gradient checkpoint、200 optimizer steps/effective batch32，码任务block32/subblock8/threshold.85，NFE排prefill及最终cache-update；32%只是88.3 vs130.7 NFE，不认全请求wallclock。microstep profile有no-op optimizer、eager/FA2off，不作完整训练峰值免费保证。
+原证：[`SUP_core_22967v1_20261021.raw.html`](https://arxiv.org/html/2605.22967v1) §3/Eq2–8/Alg1、§4/T1–2、§6、A2/B。teacher-force token值，离散position选择不求导；sg与on-policy对照区分relay载体与跨轮credit。Fast-dLLM-v2 1.5B/两A10080GB/bf16/ZeRO3/gradient checkpoint、200 optimizer steps/effective batch32，码任务block32/subblock8/threshold.85，NFE排prefill及最终cache-update；32%只是88.3 vs130.7 NFE，不认全请求wallclock。microstep profile有no-op optimizer、eager/FA2off，不作完整训练峰值免费保证。
 
 窄位：Ch24 `Masked generation` 首个schedule段后，原“即使提交schedule不变”之前；现有recurrence与equilibrium讨论并未解释去噪轮间可训练hidden relay/cache资格。逐字正文：
 
@@ -104,7 +104,7 @@ MARGIN 的 HTML masthead 为 August24，与公开首版日期冲突；reader 已
 
 ### Attribution Contract — PLATFORM-EVALUATION-SYSTEM
 
-原证：`SUP_core_23080v1_20261021.raw.html` §2–5/Def1/T1/Eq5–41；这是method-contract specification，不是后续MoE实验或因果faithfulness验证。Ch66现有归因局部确实已要求解释对象/受众/evidence/evaluator及mask预算，但未区分generated prefix的条件角色与eligible feature角色。
+原证：[`SUP_core_23080v1_20261021.raw.html`](https://arxiv.org/html/2605.23080v1) §2–5/Def1/T1/Eq5–41；这是method-contract specification，不是后续MoE实验或因果faithfulness验证。Ch66现有归因局部确实已要求解释对象/受众/evidence/evaluator及mask预算，但未区分generated prefix的条件角色与eligible feature角色。
 
 窄位：Ch66“单一 attribution score 在解释对象、受众和风险固定时便于比较”完整段后、“软遮挡比较还必须控制干预预算”前。逐字正文：
 
@@ -122,7 +122,7 @@ MARGIN 的 HTML masthead 为 August24，与公开首版日期冲突；reader 已
 
 ### Infra-Bayesian PoC — AGENT-PLANNING
 
-原证：`SUP_core_23146v1_20261021.raw.html` §4–6。有限stateless/extremal a-measures；known rewardmatrix/predictor场景无学习，例中Bayes uniform也同选arm2，regret仍linear，不采“全面胜classicalRL”。
+原证：[`SUP_core_23146v1_20261021.raw.html`](https://arxiv.org/html/2605.23146v1) §4–6。有限stateless/extremal a-measures；known rewardmatrix/predictor场景无学习，例中Bayes uniform也同选arm2，regret仍linear，不采“全面胜classicalRL”。
 
 窄位：Ch79 `先校准不确定性，再决定行动、询问或探索` 中“合成环境中拟合的 prior 不能直接当作生产概率”完整段后、COIL段前，插一段。逐字正文：
 
@@ -223,7 +223,7 @@ Co-ReAct/HyperParallel已获root精确窄授权并真实保存。指定reader对
 
 | ID | 实际补窗入口/停止范围与本地原件 | 目前可支持与缺段 |
 | --- | --- | --- |
-| SRC-OPENAI | `SUP_openai_rss_20261021.raw.xml`逐item筛May25，2项00:00GMT=08BJT；两官方正文已实际读、reader R2独读 | 经济使用统计first-hire与Grupo Folha/UOL授权合作均贡献前关闭，非本窗零raw。curl正文403不抹掉web已读核心。 |
+| SRC-OPENAI | [`SUP_openai_rss_20261021.raw.xml`](../daily-20260527/sup_openai_rss.xml)逐item筛May25，2项00:00GMT=08BJT；两官方正文已实际读、reader R2独读 | 经济使用统计first-hire与Grupo Folha/UOL授权合作均贡献前关闭，非本窗零raw。curl正文403不抹掉web已读核心。 |
 | SRC-ANTHROPIC | Research主列表＋FRT/Alignment/Interpretability/Economics/Societal/Engineering实际当前team切片，原主/Engineering与Containment保存 | Engineering May25 containment准入；FRT May22→Jun3、Alignment May8→Jul8、Interp May7→Jul6、Economics Apr22→Jun16当前边界；Societal需补具名相邻边界，不能只用搜索无May。 |
 | SRC-GOOGLE-AI | Google官方`/blog/2026/05/`实际web月档4项May1/19/27/28，`SUP_org_recovery_20261021.web.json`保存；Publications当前year-only、DeepMind当前10月blog/RSS有限失败 | 月档当前无May25研究blog；Publications与DeepMind缺历史日级slice，隔离而非无命中。 |
 | SRC-META-AI | 原Research请求timeout，officialPublications实际“Sorry content unavailable”，同web原件 | 历史必要目录不可恢复，不用于no-hit。 |
@@ -340,7 +340,7 @@ Co-ReAct/HyperParallel已获root精确窄授权并真实保存。指定reader对
 
 作者实际读23262v1§3.1–3.3/§5–6必要论证，采用只限被测activity/setting/workproduct应绑定能力claim，不采用18活动taxonomy为真实部署量化。实读Ch66 149–188 EvalSpec目标人口/failuretaxonomy/scorer与GDPval artifact/one-shot不代表澄清迭代监督、native-editability实际维护检查；当前正文已承载这一收窄命题，拟具体NC，reader此前实际锚点复用。不是新增三个术语就重复写书。
 
-A11 DeepSeek入口说明纠正：作者依reader线索实际解析`SUP_deepseek_updates_20261021.raw.html`，确为**Change Log**而非API首页，当前完整Date headings Oct17/Sep10/Aug21/Aug13/Jul31/Apr24后2025，Jul31→Apr24支持当前changelog无May25，不再虚列该层恢复失败；不升级为全Research历史完整。MiMo Paper的Jun29→Mar13和Blog15无日期/More分层待作者定点读回，不能统称全源undated。
+A11 DeepSeek入口说明纠正：作者依reader线索实际解析[`SUP_deepseek_updates_20261021.raw.html`](../../../10/_sources/daily-20261022/deepseek.raw)，确为**Change Log**而非API首页，当前完整Date headings Oct17/Sep10/Aug21/Aug13/Jul31/Apr24后2025，Jul31→Apr24支持当前changelog无May25，不再虚列该层恢复失败；不升级为全Research历史完整。MiMo Paper的Jun29→Mar13和Blog15无日期/More分层待作者定点读回，不能统称全源undated。
 
 reader有界月表具名12项的差额检查：22981/23036/23157/23170/23019/23061/23215/23362/23464均实际在May25原候选完整行，对应旧有效精确事件，定点去重不继承该日池；23911/23914/23918不在本日或May25原表，也不在本日1081registered原件，精确v1日期恢复正在做，未以ID段排除或先标全完成。CL/LG覆盖引用为`SUP_arxiv_CL_slice`(21965→23657)与`LG_slice`(22776→23510)，不是target/bound探针。宽月表仅有界线索，不授整段全排除。
 

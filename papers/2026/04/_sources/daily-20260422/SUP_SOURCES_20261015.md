@@ -76,7 +76,7 @@ root实际读取receipt16完整AB和官方精确v1首七可达abs：十潜力的
 
 ## A4 A2三个决定门的实际必要原文（待root裁定）
 
-原响应为本日`SUP_CORE_17265v1_20261015.raw.html`、`SUP_CORE_17255v1_20261015.raw.html`、`SUP_CORE_17284v1_20261015.raw.html`。均官方exact-v1，未作后版全文比较，未声称实现复现。
+原响应为本日[`SUP_CORE_17265v1_20261015.raw.html`](https://arxiv.org/html/2604.17265v1)、[`SUP_CORE_17255v1_20261015.raw.html`](https://arxiv.org/html/2604.17255v1)、[`SUP_CORE_17284v1_20261015.raw.html`](https://arxiv.org/html/2604.17284v1)。均官方exact-v1，未作后版全文比较，未声称实现复现。
 
 - **17265**实际§2.2–2.4/Eqs1–8与§3.7/Table5：tokenlevel是spaCy按subject/action/degree/time的POS seed，LLM按seed生成摘要。contribution是query cosine与片段相似度桥平均的固定加权，阈值筛再greedy顺接相邻cosine平滑path；不是因果贡献或token状态更新。Table5在八QA库移除retracing/全部memory顺序消融，但memory内容、额外LLM调用/总token和查询轨迹并非相同条件，未隔离哪个新长期机制；Qwen的MuSiQue/ NarrativeQA仍有局部反退。作者拟具名EX：局部summary/rerank/pathrecipe不以命名状态流程或八库提升直接准入，待root核，不当已关闭。
 - **17255**实际§2、§3.1–3.3/Eqs4/7/8及§4.3/Table1：冻结Llama3.1-8B。最初低entropy top1%与difference排名top10%不是同干预集合；如果dev masking accuracy没有下降，调τ及α增强干预。真实有heldoutdev和一次test/crossdataset，不称test泄漏；但集合、强度和目标同改，未与matchedrandom/同集合干预分离，不能把最终下降当更可靠功能识别。作者拟具名EX：目前新意是调成下降的局部mask/steer配方，未建立新的识别边界或通用功能保证；待root核，不因小模型/情绪领域硬排。
@@ -90,7 +90,7 @@ root实际读取receipt16完整AB和官方精确v1首七可达abs：十潜力的
 
 ## A6 17252必要Source prepared（5标准，待非作者）
 
-实际读[EVU exact-v1](https://arxiv.org/html/2604.17252v1)§3.1–3.3/Eqs1–2、§4.1–4.2/Eqs3–8、§5/Tables1–2、§6.1–6.3、§7、Limitations及AppE/Table6。raw为`SUP_CORE_17252v1_20261015.raw.html`。采用的窄命题是“action后的期望可与新observation分离检查，显式textbelief更新可作为actiongeneration前的有限适配分支”，不授内部神经信念真值、必要因果瓶颈或真实机器人安全。
+实际读[EVU exact-v1](https://arxiv.org/html/2604.17252v1)§3.1–3.3/Eqs1–2、§4.1–4.2/Eqs3–8、§5/Tables1–2、§6.1–6.3、§7、Limitations及AppE/Table6。raw为[`SUP_CORE_17252v1_20261015.raw.html`](https://arxiv.org/html/2604.17252v1)。采用的窄命题是“action后的期望可与新observation分离检查，显式textbelief更新可作为actiongeneration前的有限适配分支”，不授内部神经信念真值、必要因果瓶颈或真实机器人安全。
 
 100个已选observationneglect案例的yes/no首tokenlogit差减emptyhistorybias，再乘environmentgold定义truebelief；它仍是语言probe，不是完整latentstate或自发内部意识读取。oracleBI往history直接追加真state的改善同时改变了可用特权信息，不唯一识别内部belief因果。EVU输入为previousB/action/当前o，生成E/V/B/action；**Eq3明确condition当前ot，与‘先观察前预测’的文字不同**，不把E当严格pre-observation预测或surprise因果变量。SFT3epoch、RL250step/val选checkpoint，Qwen1.7B/3B；DeepSeekV3.2prompting，evaltemp0。ALFWorld/VirtualHome/ScienceWorld是embodiedbenchmark，不因ScienceWorld名称当科学应用排除，也不外推现实控制。
 
@@ -104,7 +104,7 @@ root独立实际读取17284v1 §3.2/AppD.2–3，支持**5分（2+1+2）标准�
 
 ## A7 17257必要Source prepared（5标准，待非作者）
 
-实际读[REZE exact-v1](https://arxiv.org/html/2604.17257v1)§3.1–3.2/Eqs1–10、§4.1/4.2/Tables1–2、§5.1–5.4/Table3、Limitations与AppB。raw为`SUP_CORE_17257v1_20261015.raw.html`。anchor/positive concat relation在冻结reference上估covariance/EVD，source均值相对各维median的dispersion找taskvariant，只在99%varianceactive维做有clipping的softtarget变换，训练以当前relation和reference变换target的cosinedistance加InfoNCE；W/u/per-sourceA训练中固定，不在部署增加该变换。source dispersion仍是**任务统计proxy**，不等真实噪声/语义不变，投影图和IsoScore不识别“域知识已吸收”的因果机制。
+实际读[REZE exact-v1](https://arxiv.org/html/2604.17257v1)§3.1–3.2/Eqs1–10、§4.1/4.2/Tables1–2、§5.1–5.4/Table3、Limitations与AppB。raw为[`SUP_CORE_17257v1_20261015.raw.html`](https://arxiv.org/html/2604.17257v1)。anchor/positive concat relation在冻结reference上估covariance/EVD，source均值相对各维median的dispersion找taskvariant，只在99%varianceactive维做有clipping的softtarget变换，训练以当前relation和reference变换target的cosinedistance加InfoNCE；W/u/per-sourceA训练中固定，不在部署增加该变换。source dispersion仍是**任务统计proxy**，不等真实噪声/语义不变，投影图和IsoScore不识别“域知识已吸收”的因果机制。
 
 同downstreamFT比较PFT、PFT+whitening/flow；目标任务不进PFT，但各domain所选target至多每type3，源任务可用train/test规模筛选，非全部benchmark。4encoder（E5/ModernBERT/GTE/Qwen3 .1–.6B）、100/500/1000 targetlabels；3次shuffle运行但主表无CI。Qwen Code500/1000 REZE .4291/.4556低directFT .4404/.4632；GTE一些Chem条件也低普通PFT，不能称全面稳健或一律优。Mean/Median表仅Fin/Qwen、FLS/HC3也有小反退；跨source均值未按Ns加权时不由pooledcenter推出其mean必为0，§5.2解释仅限相应权重条件，不采作一般数学证明。Eq6在负source均值下可不单调向median移动，实际clipping范围未披露，故采用“固定reference的source条件target正则”而不是无条件投影/精确debias保证。
 
@@ -156,7 +156,7 @@ root实读A7/8/9相应原文，三项5标准必要Source通过：17257固定refe
 
 ## A12 17249必要安全Source prepared（6分深入，待非作者）
 
-实际读[Bit-Flip shared KV exact-v1](https://arxiv.org/html/2604.17249v1)§3.1–3.3、§4.1–4.3、§5.1–5.4/Tables2–5、§6.1–6.3和§7.1–7.3。raw为`SUP_CORE_17249v1_20261015.raw.html`。原Apr21旧记录只有AB/history日期隔离，本轮不称复用不存在的必要Source；6＝2+2+2，安全深入。采用命题仅共享prefix物理KV的故障可随residentlifetime影响后续引用者，内容流畅/总体质量监测不验tensorintegrity；定点检测/重算的时间界与同组引用population须另算。
+实际读[Bit-Flip shared KV exact-v1](https://arxiv.org/html/2604.17249v1)§3.1–3.3、§4.1–4.3、§5.1–5.4/Tables2–5、§6.1–6.3和§7.1–7.3。raw为[`SUP_CORE_17249v1_20261015.raw.html`](https://arxiv.org/html/2604.17249v1)。原Apr21旧记录只有AB/history日期隔离，本轮不称复用不存在的必要Source；6＝2+2+2，安全深入。采用命题仅共享prefix物理KV的故障可随residentlifetime影响后续引用者，内容流畅/总体质量监测不验tensorintegrity；定点检测/重算的时间界与同组引用population须另算。
 
 理想bit targeting软件SFI在value BF16单element XOR，不是实际普通tenant已可定向Rowhammer，也不证明攻击可利用性/真实恶意成功。DGXSpark unified128GB、vLLM0.18.1rc0 commit298e510、prefixcache开启/saltNone，Qwen3-8B与DeepSeekR1DistillLlama8B/BF16、temp0/out128、prefix约103token/16blocksize，只inject前六完整共享block。2400bit/concurrency2–32trials，120不同prefixcontrol及240×100后续请求，30runs/条件；部分干净tokencontrol符合确定性但重算本身有reductionnondeterminism。TCR/文本变化不等有害行为、错误答案或安全突破，rouge/bertscore高也不构成任何内容filter都不可检测的证明。未拒绝concurrency/trend假设不证完全独立/永久无衰减，只保100request驻留窗。
 
@@ -170,7 +170,7 @@ root实际Ch66所列局部核17274/17284具体NC通过，无diff，不称算法�
 
 ## A13 17289必要Source prepared（5分，受影响解释加深；待非作者）
 
-实际读[REALM exact-v1](https://arxiv.org/html/2604.17289v1)§3.1–3.3/Eqs1–5、§4.1/T1、§4.3–4.5/T3–5及AppB。raw为`SUP_CORE_17289v1_20261015.raw.html`。训练仅multiplechoice单token restrictedsoftmax，观察annotatorID与taskID，联合学β=σ(ω)和LM，mixture为`βPθ(y|Q)+(1−β)/K`；多task变为ID×已知task矩阵，promptconditionexpertise是futurework不是实测。机制只改变噪声标签likelihood/梯度权，不自动恢复真实annotator水平或识别latentgold。
+实际读[REALM exact-v1](https://arxiv.org/html/2604.17289v1)§3.1–3.3/Eqs1–5、§4.1/T1、§4.3–4.5/T3–5及AppB。raw为[`SUP_CORE_17289v1_20261015.raw.html`](https://arxiv.org/html/2604.17289v1)。训练仅multiplechoice单token restrictedsoftmax，观察annotatorID与taskID，联合学β=σ(ω)和LM，mixture为`βPθ(y|Q)+(1−β)/K`；多task变为ID×已知task矩阵，promptconditionexpertise是futurework不是实测。机制只改变噪声标签likelihood/梯度权，不自动恢复真实annotator水平或识别latentgold。
 
 **原文解释的窄算术反侧**：§3.1把β解释matchtrue概率，但Eq1若model预测真实onehot，实际match概率是`β+(1−β)/K`，不是β；K4/β.1给.325。§4.1一处说simulateEq1，随后NoiseTypes却把β作marginalaccuracy、错误从K−1类抽样，给出的低于chance β.1不能由同positiveβ的Eq1在perfectmodel下表示。故不把学得β授真实可靠性/无监督expertise识别保证，不声称已复现generator；仍保留在作者所用固定simlabels上的局部objective收益，不因这反侧整体取消准入。
 
@@ -584,7 +584,7 @@ root actual A34三具体NC通过：17304 Ch20 268–294及359起，承stop propo
 
 ### 17709 DeInfer，6标准必要Source
 
-root actual§2/4与§5.1–5.6/T3–6。factor化TP downfactor先rankspace allgather/up按headshard，outputdown局部reduce再replicatedup，去重复attention；lowrankKV驻留需重构，固定初始化buffer/remaplist、规划contiguouscopy/replay大GEMM/inplaceRoPE兼容graph，rank/TP/head/graph共同plan，不是每步固定shape无额外费。仅dense nonMoE；MLA接口说明不是真DeepSeekMoE实测，压缩产物先验收不等运行重排逐bit/全能力证明。8A80080G有/无NVLink及8A600048G无NVLink，Llama65/70B、OPT30B、compression40%；吞吐B512/768 prompt32/max160及B64/192 prompt64/max512；serving128req/32in256out。低rankKV反侧：A800无NVLink MHA65B TP2 ITL206→660ms、OPT54→283ms，有NVLink也有退，GQA不同；不由弱base的83%TTFT外推所有serving。precision/arrival/CI/p99SLO ND，graph空间与规划/重构费保留，未执行实现。raw已非覆盖复制到本日SUP_CORE_17709v1_20261015.raw.html。
+root actual§2/4与§5.1–5.6/T3–6。factor化TP downfactor先rankspace allgather/up按headshard，outputdown局部reduce再replicatedup，去重复attention；lowrankKV驻留需重构，固定初始化buffer/remaplist、规划contiguouscopy/replay大GEMM/inplaceRoPE兼容graph，rank/TP/head/graph共同plan，不是每步固定shape无额外费。仅dense nonMoE；MLA接口说明不是真DeepSeekMoE实测，压缩产物先验收不等运行重排逐bit/全能力证明。8A80080G有/无NVLink及8A600048G无NVLink，Llama65/70B、OPT30B、compression40%；吞吐B512/768 prompt32/max160及B64/192 prompt64/max512；serving128req/32in256out。低rankKV反侧：A800无NVLink MHA65B TP2 ITL206→660ms、OPT54→283ms，有NVLink也有退，GQA不同；不由弱base的83%TTFT外推所有serving。precision/arrival/CI/p99SLO ND，graph空间与规划/重构费保留，未执行实现。raw已非覆盖复制到本日[SUP_CORE_17709v1_20261015.raw.html](https://arxiv.org/html/2604.17709v1)。
 
 ### 17578 dependent continual learning，5标准/受影响噪声桥
 
@@ -628,7 +628,7 @@ root actual§3/Eq1–7、4.1–4.3/构造/T2/结论。固定shot重排时per-sho
 
 ### 17465 perturbation recognition，5标准
 
-fresh actual exact-v1 PDF p3–10§3–7/T1/F2–6、p12–14 A1–3/A4开头、p16 A6–7，p9 F6已render视核；HTML原件是7901B NoHTML不当正文，PDF本日SUP_CORE_17465v1_20261015.raw.pdf SHA256 62e88f191f1f9965bac1451f79f1b85cc4273e07ad1b6ad027a5de3a19e4c63c。hooks只targetsentence各层attention/MLPout：dropout0mask/(1−p) vs zeroMeanGaussian，prefillchat后二选下一tokenargmax，非生成推理/自由自述。4model Llama3.1-8B/Olmo3.1-32B/Qwen3-14/32，20templates/12K Wiki句/n≥1000格，binomialSE≤1.58%仅iidtrial条件。5topicpair排总选被扰句，pmax comprehension<95前/pmin可定位，model自适应范围11档不等全能力无损/跨model等能量。Qwen32 dropout96.2→99.2/noise4.3→15.5有强labelprior；Mask/Jitter近等先验noise89.6/50neutralalias（其余model仅6）+flippedlabel有限对齐，不授所有model识别两操作。
+fresh actual exact-v1 PDF p3–10§3–7/T1/F2–6、p12–14 A1–3/A4开头、p16 A6–7，p9 F6已render视核；HTML原件是7901B NoHTML不当正文，PDF本日[SUP_CORE_17465v1_20261015.raw.pdf](https://arxiv.org/pdf/2604.17465v1) SHA256 62e88f191f1f9965bac1451f79f1b85cc4273e07ad1b6ad027a5de3a19e4c63c。hooks只targetsentence各层attention/MLPout：dropout0mask/(1−p) vs zeroMeanGaussian，prefillchat后二选下一tokenargmax，非生成推理/自由自述。4model Llama3.1-8B/Olmo3.1-32B/Qwen3-14/32，20templates/12K Wiki句/n≥1000格，binomialSE≤1.58%仅iidtrial条件。5topicpair排总选被扰句，pmax comprehension<95前/pmin可定位，model自适应范围11档不等全能力无损/跨model等能量。Qwen32 dropout96.2→99.2/noise4.3→15.5有强labelprior；Mask/Jitter近等先验noise89.6/50neutralalias（其余model仅6）+flippedlabel有限对齐，不授所有model识别两操作。
 
 fewshot9pair Qwen32mean>70%，Olmo某强度75/反格25，avg50不等没信号。F6caption说强扰动像permutation，p10prose称rotation，方向冲突只保alias/强度共偏，不用具体词方向。实现dropout在attention×V后residual前，与原论文softmax×V前不同；模型是否经历该trainregularizer未核，recognize操作不等识别训练/推理/sandbagging/隐藏目标，safety只是future。introspecting预填是外部probe非模型真自述；长度按Qwentokenizer不等跨model等token。hooks/批forward/template×strength×alias全费，gpu/precision/墙钟/外推CI/SLO ND，未复现。
 
@@ -1182,7 +1182,7 @@ fresh门v1§2–3/4holdout/5.2/6.2/7.1/Limit，补4.1协议formatter927–1131/4
 
 mixpooled.0078<bydepth.0084、focus.0711→.0375/worst.1408→.099仍有d4反退；T16/T17残差仍非0/max.1313，Jeffreys稳薄分母不补支撑，N100的.9950/.7475非.01raw粒度所读未释，不代修counts。GSM200K4 permutationoracle.88不变但c/γ/p1变支持输入呈现混杂，非唯一机制；pairedflipCI欠缺，indepz不验paired。T18gate全depthOFF使.6487→baseline.8493只拒有害step恢复，不是样本级最优/无label可知p0。全部helper/candidate/judge/repair/formatter/calibrationlabels/sweep/embedding费，hwprecision/maxtoken/GPUh等ND。
 
-当前`SUP_CORE_18245v3_20261015.raw.html`仅actual官方currentabs/comment/AB、3.1–3.2 raw522–738/5.1–5.3 raw1211–1447：**v3§5.1明确纠v1§7.1的converse**，仅CI⇒kernelproduct equality，反向可因collapsed cancellation不成立；§5.2同样本未平滑marginalclosure是identity非state充分证据/emptyrow undefined非.5；§5.3留heldout/thinsupport/mismatch。v1 E0/E1 fair independent/E2 XOR反例作为当时printed过强桥的反证保留，不能写“当前仍主张等价”。root接纳此受影响更正；旧核心mix数不变可复用，不把v3新增MBPP/8月实验倒填Apr21，不扩全v3/ancillary/code。若要归因所有gap为finite-supportnoise另需原countsCI，本轮只保gap≠0不足证明state充分，必要层足停。
+当前[`SUP_CORE_18245v3_20261015.raw.html`](https://arxiv.org/html/2604.18245v3)仅actual官方currentabs/comment/AB、3.1–3.2 raw522–738/5.1–5.3 raw1211–1447：**v3§5.1明确纠v1§7.1的converse**，仅CI⇒kernelproduct equality，反向可因collapsed cancellation不成立；§5.2同样本未平滑marginalclosure是identity非state充分证据/emptyrow undefined非.5；§5.3留heldout/thinsupport/mismatch。v1 E0/E1 fair independent/E2 XOR反例作为当时printed过强桥的反证保留，不能写“当前仍主张等价”。root接纳此受影响更正；旧核心mix数不变可复用，不把v3新增MBPP/8月实验倒填Apr21，不扩全v3/ancillary/code。若要归因所有gap为finite-supportnoise另需原countsCI，本轮只保gap≠0不足证明state充分，必要层足停。
 
 本轮有限池按raw集合归并为111落窗arxiv+Images2=112；144AB=111落窗+24贡献EX+3撤回+6早公开/冲突资格隔离，非144候选。Source82arxiv+Images2=83实际完成，29仍普通；owner18I/14NC/5D=37通过，46已Source仍owner普通。root恢复fresh29必要Source连续有限批（不是新发现/配额），作者并行具体owner。作者一度因交叉message临派fresh三owner已立即撤销回本人，fresh不读这些owner/不空置Source；17692维持A16原6，协调时泛5不是改分。普通来源扫描0/日期0，六资格/历史来源与中心争议隔离不支持覆盖/Books或无遗漏。本轮未DAY/FINAL，不写LS/index、不stage/commit/push。
 

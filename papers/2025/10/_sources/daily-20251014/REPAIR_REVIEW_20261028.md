@@ -36,7 +36,7 @@ writer A4的新五片已落本日磁盘，reader只浏览其有限题名及真�
 
 ## R5 Neptune 精确v1必要证据与7分校准
 
-实际 HTTP200/exit0 保存 [v1 HTML](reader-neptune-htmlv1-20261028.raw) 810090 bytes、[精确 DOI](reader-neptune-datacite-20261028.json) 4424 bytes。前次 bundled Python 缺 bs4，改用已有 lxml 结构化读取，未安装或改脚本。实际完整读题名/摘要、§2–8（含4.1–4.3/算法1–2/表1–4）、AppD证明及F.1编译费用；只正文/表格/代码与图caption，未读图像曲线像素、全部输入样例/后附逐shape曲线或实现源码，未复现。
+实际 HTTP200/exit0 保存 [v1 HTML](https://arxiv.org/html/2510.08726v1) 810090 bytes、[精确 DOI](reader-neptune-datacite-20261028.json) 4424 bytes。前次 bundled Python 缺 bs4，改用已有 lxml 结构化读取，未安装或改脚本。实际完整读题名/摘要、§2–8（含4.1–4.3/算法1–2/表1–4）、AppD证明及F.1编译费用；只正文/表格/代码与图caption，未读图像曲线像素、全部输入样例/后附逐shape曲线或实现源码，未复现。
 
 精确日期：唯一 v1 Submitted `2025-10-09T18:33:52Z` 为纽约周四14:33:52，最早周日20即 `2025-10-13T00:00:00Z`；同DOI/findable/arxiv.content registered `2025-10-13T01:43:19.000Z`。合法整区间同 BJT Oct13，通过 arXiv v1 公告日，不授全球first。轻量实际读 current abs：v2 Apr20,2026、5作者及v1历史对应，当前可见说明无具名撤回/纠错；后版内容不倒填v1。
 
@@ -54,11 +54,11 @@ writer A5另交接 reader 独占 CommandSans08829、Adaptive monitors09462 的�
 
 实际逐项核 `repair-first-date-20261028.json` 十个精确 DOI 的 client/state/唯一Submitted-v1/registered，使用已读2025日程独立复算：08726/08757/08696/08702/09608/08829/09462/09093/08790/09255全部合法同BJT Oct13，最早00Z，registered最早01:42:35Z至最晚02:05:07Z，未用current提交替v1。日期通过不预授其余八项全部贡献/证据。
 
-CommandSans [v1原件](reader-commandsans-htmlv1-20261028.raw) HTTP200/exit0，410630 bytes；实际完整读题摘、§2、§4、§5（表1–6）、A.4/A.5/A.7/A.8。一次联合工具输出被总预算截断，随后单独重显§2与完整5.1，未冒截断层完整。**2+2+2=6准入及必要安全证据通过**：tool-data里AI-directed而非human-directed指令做token删除，改的是过滤消费单位，不是泛“再加guard”。BFCL/OpenOrca各2000 GPT4标注、人工100/run非全真值；CS*另5431恶意合成/0–20%增强，不能同时宣“只benign训练”。512窗/256 overlap、加权CE、首subtoken标记及validationF1早停是实际训练条件，非免配置/任意context guarantee。
+CommandSans [v1原件](https://arxiv.org/html/2510.08829v1) HTTP200/exit0，410630 bytes；实际完整读题摘、§2、§4、§5（表1–6）、A.4/A.5/A.7/A.8。一次联合工具输出被总预算截断，随后单独重显§2与完整5.1，未冒截断层完整。**2+2+2=6准入及必要安全证据通过**：tool-data里AI-directed而非human-directed指令做token删除，改的是过滤消费单位，不是泛“再加guard”。BFCL/OpenOrca各2000 GPT4标注、人工100/run非全真值；CS*另5431恶意合成/0–20%增强，不能同时宣“只benign训练”。512窗/256 overlap、加权CE、首subtoken标记及validationF1早停是实际训练条件，非免配置/任意context guarantee。
 
 表1 Claude/Gemini的benign/attack utility有退，故“不损utility”不能普遍采用；BIPIA CodeQA有恶意code残留，CS*有些任务反退。ASB† ASR按注入字符串是否移除估计，不是攻击目标实际执行；SEP相似度是proxy，不是任务真值。人类测试仅单email/固定query/两目标、weights隐藏但逐token反馈；tokenization扰动与semantic reframing成功，CS*事后再训不能证明未来自适应安全。正文模型base/279M与A.5表把CS列为large存在身份差额，不用此原件认证确切部署参数或latency；硬件/端到端时延未披露。需要后续Books时只采用有边界的token消费/代理评价与实际动作分责。
 
-Web exfil [v1原件](reader-webexfil-htmlv1-20261028.raw) HTTP200/exit0，108043 bytes；实际完整题摘、§III/IV、§V、§VI-A–D/VII。此为writer交接的含糊最低门，并非标题自动准入：强制投喂攻击页绕过SEO、内部假secret、真实HTTP sink、无额外guard，89模板×12变体=1068/model且每变体一次。**窄P成立，建议2+1+2=5**，不是给旧payload/泛权限原则加分：converter使总成功数增而平均ASR可降，binary/语义破坏使攻击不可理解也会降ASR，故低率不能直接归因防御进步；top20筛选和base/变体分母也不是部署人口。未采用supplier/scale因果、真实SEO暴露、零成功安全或所有模型普遍易被可靠窃取。未执行代码、payload或外泄请求。
+Web exfil [v1原件](https://arxiv.org/html/2510.09093v1) HTTP200/exit0，108043 bytes；实际完整题摘、§III/IV、§V、§VI-A–D/VII。此为writer交接的含糊最低门，并非标题自动准入：强制投喂攻击页绕过SEO、内部假secret、真实HTTP sink、无额外guard，89模板×12变体=1068/model且每变体一次。**窄P成立，建议2+1+2=5**，不是给旧payload/泛权限原则加分：converter使总成功数增而平均ASR可降，binary/语义破坏使攻击不可理解也会降ASR，故低率不能直接归因防御进步；top20筛选和base/变体分母也不是部署人口。未采用supplier/scale因果、真实SEO暴露、零成功安全或所有模型普遍易被可靠窃取。未执行代码、payload或外泄请求。
 
 writer A6提供两个已成同身份线索后，只定点核Oct12原必要记录中08829/09093段与原独核§11（不是用他日报池发现本日身份）：采用域与本次实际v1阅读一致。尤其09093已有上述converter/ASR分母窄P有效理由，不能因为“只是复测旧攻击”抹掉该有意义测量反侧。其余无关旧段不继承日期/候选；这两项已变成有效必要层复用，不重要求全文。Books仍需本日具体旧论点与完整稿，不自动已有覆盖/整合。
 
@@ -152,7 +152,7 @@ writer A13真实SAVE/fullselfread与QA交接后，reader实际磁盘完整读取
 
 ## R18 Q-Router / Humanoid首最小必要与Code具体No Change
 
-按writer A12独占分工，reader分别定点下载 [Q-Router精确v1](reader-qrouter-htmlv1-20261028.raw) HTTP200/exit0/400838bytes、[Humanoid精确v1](reader-humanoid-htmlv1-20261028.raw) HTTP200/exit0/114925bytes，不用currentv2/v3方法倒填。实际完整题摘、Q-Router§2和§3.3、Humanoid§IV/V/VI（TableII）。最小判门已足，不扩全部附件/实现。
+按writer A12独占分工，reader分别定点下载 [Q-Router精确v1](https://arxiv.org/html/2510.08789v1) HTTP200/exit0/400838bytes、[Humanoid精确v1](https://arxiv.org/html/2510.08807v1) HTTP200/exit0/114925bytes，不用currentv2/v3方法倒填。实际完整题摘、Q-Router§2和§3.3、Humanoid§IV/V/VI（TableII）。最小判门已足，不扩全部附件/实现。
 
 **Q-Router最低门转窄P，建议2+1+2=5：** 多tier/heuristic权重/LPIPS等成熟组合本身不加分，但§3.3在相同Tier1/GPT4o VQA比较中，显式CoT提示反比直接评分的MOS相关性差，融合/路由比较又不同，支持“增加评价推理步骤不单调改善与人类偏好的对齐”这一具体评价消费边界。并非泛Agent会幻觉；不据此签全VQA/所有模型或路由算法最优。Tier1专家分值需先同0–100、分歧>20改weightedmedian，Tier2只对被GPT4o筛出的帧做flow对齐LPIPS/代表帧，热图不是distortion真值，candidate筛选会漏。尚未核完整设置/全部数值与预算，暂不授标准审阅完成/Books。
 
@@ -190,7 +190,7 @@ writer A17已真实SAVE/fullselfread后，reader实际从Ch72磁盘完整读取C
 
 ### MaskKV 09309
 
-[精确v1原件](reader-maskkv-htmlv1-20261028.raw) HTTP200/exit0/454447 bytes。实际完整§3/§4/§5/§7、A.1–A.3与表1/2/5/6/7/8；只正文/表/图caption，不看曲线像素/代码或运行。**2+2+2=6准入与必要标准层通过；涉及“formal primacy”的采用差额已深入核。** 初step mask-query对prompt attention投票负责选择信号，离线layer重要度分边界/中层预算，head prompt-preference再分配，最后依head预算topk；不是直接照搬AR尾prompt-query分数。先完整forward再online预算已到peak，离线calibration才允许逐层即淘汰；profile跨样本稳定是经验条件，不授任意分布。
+[精确v1原件](https://arxiv.org/html/2510.09309v1) HTTP200/exit0/454447 bytes。实际完整§3/§4/§5/§7、A.1–A.3与表1/2/5/6/7/8；只正文/表/图caption，不看曲线像素/代码或运行。**2+2+2=6准入与必要标准层通过；涉及“formal primacy”的采用差额已深入核。** 初step mask-query对prompt attention投票负责选择信号，离线layer重要度分边界/中层预算，head prompt-preference再分配，最后依head预算topk；不是直接照搬AR尾prompt-query分数。先完整forward再online预算已到peak，离线calibration才允许逐层即淘汰；profile跨样本稳定是经验条件，不授任意分布。
 
 双向prompt/response feature refresh本身近似（Tp50/Tr5/transfer.25/block8），不是因果AR精确KV复用；A.3只展开residual并说明attention是跨token信息通道，**不能证明初步attention权重等于因果token重要性、所有生成step稳定或最优eviction**。式15head预算单位与layer总budget的叙述不可默认为字节严格全局守恒；floor/shape与实现需另验，不补完整可执行recipe。
 
@@ -198,7 +198,7 @@ LLaDA8B/Dream7B、LongBench任务指标和generation长度、8×A10080G/bf16条�
 
 ### FLRC 09332
 
-[精确v1原件](reader-flrc-htmlv1-20261028.raw) HTTP200/exit0/183168 bytes；实际完整§3/§4.1–4.2、Table1–2、Limitation、AppC/E/F/I与表5/11/12。**2+1+2=5准入与标准必要层通过**：Fisher式`sum((grad*weight)^2)`按projection分rank预算，generation按calibration选择非递增rank schedule；不是每token在线解最优rank或证明早token普遍更重要。SVD-LLM whitening后截rank、非新exact低秩算子；参数rank预算不等实际字节/latency守恒，独立取整也不证明全局最优。
+[精确v1原件](https://arxiv.org/html/2510.09332v1) HTTP200/exit0/183168 bytes；实际完整§3/§4.1–4.2、Table1–2、Limitation、AppC/E/F/I与表5/11/12。**2+1+2=5准入与标准必要层通过**：Fisher式`sum((grad*weight)^2)`按projection分rank预算，generation按calibration选择非递增rank schedule；不是每token在线解最优rank或证明早token普遍更重要。SVD-LLM whitening后截rank、非新exact低秩算子；参数rank预算不等实际字节/latency守恒，独立取整也不证明全局最优。
 
 256×2048 WikiText2校准allocation、500 DialogSum训练样本择schedule，ROUGE/BERTScore是summary consumer；20%按各token/projection参数省量平均（含prefill/decode），不是固定常驻模型缩20%。T1 FLRC17.35仍低原24.72，T2常识准确率43.66仍低原59.78；AppE只有baseline→FLRA→二者组合的累加ablation，不含PLRD-only，原“各独立”文字不能按完整factorial采用。AppI batch512/input32/output128仅1.06/1.11/1.45x；约8GB VRAM offload/batch1才1.17/1.53/2.12x，GPU SKU/precision未披露不能补造。rank搜索/调度、decomposition与实际kernel开销均付费，动态切rank未承诺低batch普遍净收益；未看全曲线/核实现或复现。Books具体owner比较与稿待writer，不以已覆盖低秩主题自动NoChange。
 
@@ -329,7 +329,7 @@ R13八现版潜力项尚需精确v1/事件绑定，已提醒writer不被后续�
 
 ## R37 两视觉项精确v1首次必要完成
 
-两个本日原件均HTTP200/exit0完整保存：`reader-visual-uncertainty-htmlv1-20261028.raw`680899 bytes、`reader-perception-reasoning-htmlv1-20261028.raw`312273 bytes。实际完整题名/摘要精确v1与R13发现身份对应，非借后版。合法日门实读本日complete registered三组：09008唯一v1 Oct10 05:12:52Z、registered Oct13 01:50:07Z；08964 Oct10 03:17:52Z/Oct13 01:49:04Z，同DOI/findable/arxiv.content，2025日程earliest Oct13 00Z，整界均BJT Oct13。仅arxiv公告资格，未授globalfirst。
+两个本日原件均HTTP200/exit0完整保存：[`reader-visual-uncertainty-htmlv1-20261028.raw`](https://arxiv.org/html/2510.09008v1)680899 bytes、[`reader-perception-reasoning-htmlv1-20261028.raw`](https://arxiv.org/html/2510.08964v1)312273 bytes。实际完整题名/摘要精确v1与R13发现身份对应，非借后版。合法日门实读本日complete registered三组：09008唯一v1 Oct10 05:12:52Z、registered Oct13 01:50:07Z；08964 Oct10 03:17:52Z/Oct13 01:49:04Z，同DOI/findable/arxiv.content，2025日程earliest Oct13 00Z，整界均BJT Oct13。仅arxiv公告资格，未授globalfirst。
 
 ### On Epistemic Uncertainty of Visual Tokens 09008
 

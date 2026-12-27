@@ -30,7 +30,7 @@ root读取Ch75完整旧Prefix cache段、新增单段、后续Token reduction论
 
 ## R5 Carbon日期与贡献前关闭
 
-root实际读本日GOOGLE_DM_CARBON.raw的完整article与JSON-LD：datePublished为2026-10-28T17:00:00+00:00，落BJT Oct29；dateModified另为Oct28T18:02:36.657805+00:00。页面Oct28标签不替北京时间归属。本日正式准入前排除可成立：正文是模型能力/价格和有限Fairwind trusted-cohort发布，安全栈沿用Argon，未披露Carbon新增训练或防护机制；外部cyber评测明确without guardrails，内部unsupported/cheating/IPI结果没有足够人口、预算及协议，不能推出普遍安全或新设计边界。没有用声望、topic mapping或局部数字倒推贡献，也不把未读Methods冒充排除。安全高信号已完成本项必要核心复核，不要求无关附件。保留原文，不评分/不入候选/不进Books。
+root实际读本日[GOOGLE_DM_CARBON.raw](../../../11/_sources/daily-20261101/dm-carbon.html)的完整article与JSON-LD：datePublished为2026-10-28T17:00:00+00:00，落BJT Oct29；dateModified另为Oct28T18:02:36.657805+00:00。页面Oct28标签不替北京时间归属。本日正式准入前排除可成立：正文是模型能力/价格和有限Fairwind trusted-cohort发布，安全栈沿用Argon，未披露Carbon新增训练或防护机制；外部cyber评测明确without guardrails，内部unsupported/cheating/IPI结果没有足够人口、预算及协议，不能推出普遍安全或新设计边界。没有用声望、topic mapping或局部数字倒推贡献，也不把未读Methods冒充排除。安全高信号已完成本项必要核心复核，不要求无关附件。保留原文，不评分/不入候选/不进Books。
 
 Oct29日报此前同一Carbon的实际贡献判断可复用，但其覆盖行沿用了网页Oct28标签；只定点更正该非候选时间说明，不搬移任何旧候选、重审其Methods或重开整份旧日报。
 

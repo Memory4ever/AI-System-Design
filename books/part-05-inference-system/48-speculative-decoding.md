@@ -83,6 +83,8 @@ draft token 2 是否可接受？
 
 这利用了 Transformer 在一个序列内部并行计算多个位置表示的能力。生成是串行的，但验证一段给定序列可以并行。
 
+如果不等一整段草稿，而想缩短相邻两个 token 之间的等待，还可以先从同一 target 的中间层为当前 token 提出少量猜测。在当前 token 的余下层继续运行时，用额外可用的计算单元按各猜测预跑下一位置的前段；当前完整 logits 的 greedy 结果出来后，只接续与实际提交 token 及原前缀一致的分支。若没有匹配分支，就从正确的已提交前缀为下一位置跑完整前向，不重算当前 token，也不回滚已提交前缀。[Predictive Pipelined Decoding 的受限分析](https://arxiv.org/html/2307.05908v1#S3)改变的是关键路径，不是一轮接受多 token。受测 Vicuna-13B 的中间层命中率为估算提供输入，实际层时延、额外执行资源、分支状态、同步与搬运都要另算；这不证明线上加速或随机解码分布保持。
+
 ## 它不是近似替代
 
 先明确经典的分布保持分支：一个常见误解是，Speculative Decoding 就是用小模型替代大模型生成。
@@ -93,11 +95,13 @@ draft token 2 是否可接受？
 
 ## 接受规则为什么不能只是“两个模型输出相同”
 
-在 greedy decoding 中，可以直观地比较 draft token 是否与 target 的选择一致。但在 sampling 中，如果只接受两个模型恰好采到相同 token，会改变目标分布或浪费大量候选。
+先回到[第20章的两步树](../part-02-model/20-sampling.md#greedy-decoding每步取最大值)。如果要保持的是逐步贪心结果，首步就应选 `a`，第二步在并列的 `x、y` 中按约定选 `x`。即使搜索能找到联合概率更高的 `bx`，验证器也不该改选它。
 
-经典 speculative sampling 根据 draft distribution `q` 与 target distribution `p` 计算接受概率；拒绝时再从经过校正的 residual distribution 采样。它的关键性质是：最终样本仍服从 target model 的分布，而不是仅仅“多数时候看起来一样”。
+[Stern 等的严格块验证（2018，第 2 页）](https://arxiv.org/pdf/1811.03115v1#page=2)让基础模型给出第一词，辅助模型从同一段已知历史并行猜更远的位置。假设猜成 `ay`，基础模型沿候选前缀验证时，第二步看到的是含 `a` 的历史，选出的却是 `x`。这一轮只接上 `a`；若猜成 `ax`，就能一次接上两个。只取从头连续匹配的最长一段，是因为第一处分歧之后，验证所用的历史已经不再是贪心历史。在数值选择、并列与停止规则一致时，每轮如此续写就保住了原贪心轨迹。
 
-因此“target model 生成正确 token”只是一种直觉说法。严格系统实现必须区分 greedy verification 与 distribution-preserving sampling。
+若要求按原分布抽样，首步就不能只核对最大项。设目标分布 `p` 与草稿分布 `q` 在 `a、b` 上分别为 `(0.6,0.4)` 和 `(0.8,0.2)`。两者贪心都选 `a`，但若因此放行所有草稿样本，`a` 会多出 0.2 的概率。让两边独立抽样，只在碰巧相同时沿用草稿，又会浪费候选；不匹配时怎样处理还会影响输出分布。
+
+[Leviathan 等的推测采样（2022 年预印本，§2.3、算法 1）](https://arxiv.org/pdf/2211.17192v1#page=3)改为按这两份分布计算接受概率，拒绝时再从校正过的剩余分布抽样。这里的 `p` 和 `q` 都已计入各自实际的采样策略。此时说 target 要选出「正确 token」容易误导：验证要保住的是同一前缀下每个词应有的概率，而非某次恰好选中的词。
 
 ## Exact Acceptance 机制
 
@@ -114,7 +118,7 @@ p_residual(x)
 = normalize(max(0, p(x) - q(x)))
 ```
 
-这组规则保证每个最终 token 的边缘分布仍来自 target model。工程实现还需处理 floating-point、zero probability、batch mask 和第一个 rejection 后的 KV rollback，但不能把规则简化成“概率更大就接受”。
+这组规则保证在同一个已确认前缀下，下一次交付的 token 服从目标条件分布。工程实现还需处理 floating-point、zero probability、batch mask 和第一个 rejection 后的 KV rollback，但不能把规则简化成“概率更大就接受”。
 
 为什么恰好是这两条规则？固定同一个已成立的 prefix，记总接受概率为 `α = Σ_x min(p(x),q(x))`。草稿先以 `q(x)` 提出 x，再以 `a(x)` 接受，所以经接受路径交付 x 的概率质量是 `q(x)a(x)=min(p(x),q(x))`。总拒绝概率则是 `1−α=Σ_x(p(x)−q(x))₊`，恰好等于 residual 的归一化常数。因此完整输出的质量为：
 
@@ -125,7 +129,9 @@ P(output = x | prefix)
 = p(x)
 ```
 
-例如两词词表上 `p=(0.6,0.4)`、`q=(0.8,0.2)`：第一词以 `0.6/0.8` 接受，第二词总接受；接受路径贡献 `(0.6,0.2)`，剩下 `0.2` 的拒绝质量全部补给第二词，结果才是 `(0.6,0.4)`。拒绝后直接再从 p 抽样，会得到 `(0.72,0.28)`，并不正确。`q(x)=0` 的词不会从草稿路径提出，但仍可由 residual 补足；当 p=q 时没有拒绝，零归一化 residual 也不应被调用。
+回到首步：`a` 以 `0.6/0.8` 接受，`b` 总接受；接受路径贡献 `(0.6,0.2)`，剩下 `0.2` 的拒绝质量全部补给 `b`，结果才是 `(0.6,0.4)`。拒绝后直接再从 p 抽样，会得到 `(0.72,0.28)`，并不正确。`q(x)=0` 的词不会从草稿路径提出，但仍可由 residual 补足；当 p=q 时没有拒绝，零归一化 residual 也不应被调用。
+
+这也解释了为什么拒绝后必须换掉后续的计算。假设本轮只猜首词，猜成 `a` 时已预先算出它后面的分布。若拒绝并补出 `b`，下一步就要用 `P(x|b)=0.99`，不能沿用 `P(x|a)=0.5`。这样 `bx` 的概率才有 `0.2×0.99 + 0.2×0.99 = 0.396`：前一项来自直接接受 `b`，后一项来自拒绝后的更正。若后者误用旧行，首词频率仍然全对，`bx` 却只剩 `0.298`。
 
 上述论证必须在每个实际到达的 prefix 下成立。接受一个位置后再对其条件分布重复，链式法则才给出整条序列的 target law；只证明无条件边缘相同不够。全段都接受时，经典实现还可从相应 target 行额外抽一个 bonus token，但 EOS、长度上限与该 token 的后续 KV 物化都必须服从原 decoder 合同。
 
@@ -154,7 +160,11 @@ optimization，而是在引入新的 decoding policy。此时必须同时说明�
 distribution shift、适用 workload 和 rollback 条件，不能只用 acceptance rate、
 block efficiency 或 tokens/s 宣称“更快”。
 
-即使草稿只有一条路径，保持目标分布也不要求一看到局部拒绝就停止检查整块。逐 token 验证先取每步的条件概率较小者，逐步相乘得到相应路径的可接受质量；它简单、能早停，但局部不足会丢掉后面重新相合的概率质量。[BlockVerify](https://arxiv.org/html/2403.10444v1#S4)对固定的草稿与目标块分布 `Q`、`P` 从长前缀向短前缀回退，先用块的重合质量，整块拒绝时再在较短前缀内分配尚未用掉的目标质量，并从余额采样更正 token。尚未填满的块位置仍按剩余条件分布处理，不能补一个 token 就直接切回未校正的 target 分布。在两边保持各自边际、只接收草稿开头连续前缀的条件下，长度 `ℓ` 的接受质量上限是 `∑_{x^ℓ} min(P(x^ℓ), Q(x^ℓ))`；把各长度相加得到可达到的期望接受长度，而不是逐位置的条件最小值乘积。它不增加模型前向次数，但求剩余概率、回退及缓存核销仍有代价；当块太短或额外词表操作抵消了收益时，逐 token 验证仍是合理基线；算法用于补偿的概率不再对应真实采样时，则不能沿用这份分布保证。期望接受长度最优不等于墙钟最短、任意草稿树最优或有限精度下逐 token 重放。<!-- source-family:SF-2024-ARXIV-2403-10444 -->
+即使草稿只有一条路径，保持目标分布也不要求一看到局部拒绝就停止检查整块。逐 token 验证先取每步的条件概率较小者，逐步相乘得到相应路径的可接受质量；它简单、能早停，但局部不足会丢掉后面重新相合的概率质量。
+
+只算一条两步路径 `AB`。草稿先出 A 的概率为 0.8，接着出 B 的条件概率为 0.25；目标对应的是 0.4 和 0.5。逐步取较小者，相乘只有 0.4 × 0.25 = 0.10。若先看整条路径，两边恰好各有 0.20 的质量可以配对。第一步草稿多给 A 的份额，在第二步恰被更少选 B 抵消了。这里的 0.10 和 0.20 都是所有试验中沿 `AB` 接受两步的概率，不是已经抽到 `AB` 后的条件接受率。只改善这条路径还不够，其他路径也必须分到正确的目标质量。
+
+[BlockVerify](https://arxiv.org/html/2403.10444v1#S4)对固定的草稿与目标块分布 `Q`、`P` 从长前缀向短前缀回退，先用块的重合质量，整块拒绝时再在较短前缀内分配尚未用掉的目标质量，并从余额采样更正 token。尚未填满的块位置仍按剩余条件分布处理，不能补一个 token 就直接切回未校正的 target 分布。在两边保持各自边际、只接收草稿开头连续前缀的条件下，长度 `ℓ` 的接受质量上限是 `∑_{x^ℓ} min(P(x^ℓ), Q(x^ℓ))`；把各长度相加得到可达到的期望接受长度，而不是逐位置的条件最小值乘积。这里比较的是同一块内的验证，它不增加模型前向次数，但求剩余概率、回退及缓存核销仍有代价；当块太短或额外词表操作抵消了收益时，逐 token 验证仍是合理基线；算法用于补偿的概率不再对应真实采样时，则不能沿用这份分布保证。期望接受长度最优不等于墙钟最短、任意草稿树最优或有限精度下逐 token 重放。<!-- source-family:SF-2024-ARXIV-2403-10444 -->
 
 如果草稿是树，保持目标分布并不规定 verifier 必须先接受父节点、才检查子节点。逐 token 的从根向下验证便于尽早剪掉被拒分支，但父节点的局部拒绝会一并放弃已有的后缀。[Traversal Verification v1](https://arxiv.org/html/2505.12398v1#S3)提供另一种选择：按路径把上一位置的接受概率乘本位置的目标/草稿条件概率比，再截到 1，用叶端的值判断是否接受整段前缀。叶端拒绝后，用父路径的接受概率给目标质量加权，减去草稿质量，取正部后归一；草稿侧排除已试子节点也要重新归一。父路径的接受概率需按剩余质量另行修正，才能重算剩余路径，不能只删叶子而沿用旧概率。该分支要求满足论文的草稿树采样前提；分布等价不保证任意相关候选树、有限精度逐 token 重放或更高吞吐，期望接受长度的最优性只证明到单链。树遍历和残差维护若抵消了多接受 token 的收益，仍可保留从根向下验证或简单链；无论怎样遍历，未获验证的后缀都不能提交。<!-- source-family:SF-2025-ARXIV-2505-12398 -->
 
@@ -177,6 +187,10 @@ block efficiency 或 tokens/s 宣称“更快”。
 Draft与target的词表不同，还须先证明被比较的概率属于同一proposal事件：多个draft subtoken组成相同文字，不意味着其单token概率可以直接与target合并token相比。一条[受限跨词表分支](https://arxiv.org/html/2507.02659v1#S3.SS1)缓存上下文相关的subtoken-to-token映射，以条件概率乘积表示已匹配chunk，再重分其prefix质量；但仅修当前采到的ngram、逐点近似residual，并未建立全target词表上的一致归一proposal，因此不能直接继承lossless验收。交集token的分布蒸馏与chunk的NLL监督也有不同权限。应保存tokenizer/上下文、cache/匹配规则与真实proposal，独立核输出分布和质量；较高acceptance也可能因draft变短或额外控制而不更快。全映射/重分词、cache建造驻留、online训练与验证费用计入净收益，A100上的局部结果不认证edge终端。映射或specialtoken支持、质量或净费用不合时，保同词表已验draft、较窄映射或target-only，不由同一文字、近似残差与更高接受率签发exact分布和普遍加速。<!-- source-family:SF-2025-ARXIV-2507-02659 -->
 
 若要在不同词表之间精确验证，而不是近似修补这一条已采到的路径，先固定当前前缀和草稿停止规则。把所有经重分词后首项为同一个 target token 的草稿路径概率相加，得到该 token 的实际提议分布 `ψ`；再用 `min(1, p/ψ)` 接受，拒绝时从归一化的 `(p−ψ)₊` 取样。[精确跨词表分支的定理 3.2](https://arxiv.org/html/2502.05202v1#S3.SS3)保证在其分词和采样条件下，该步仍输出目标分布 `p`。但接受一个 target token 可能只消费了某个较长草稿 token 的一部分，剩余字符并没有按新前缀独立抽过，不能直接沿用单步证明提交整块。枚举路径的开销还可能随 token 长度指数增长。成本不合算时，可缩到两边一致的 token 并重新归一，或回到已验同词表 draft、target-only；理论分布等价不是服务提速的证据。<!-- source-family:SF-2025-ARXIV-2502-05202 -->
+
+如果愿意把草稿本身改成确定性提议，就不必把源词表的整份概率搬到目标词表。[DraftPort v1 §3.2–3.4](https://arxiv.org/html/2612.39087v1#S3.SS3) 在迁移已有并行 drafter 时，先在两模型读入同一文本、停在同一字符边界的读出上，用小批校准样本拟合由新目标特征到旧 drafter 输入的仿射变换；这和转用另一模型的 K/V 是两回事。运行时让旧 drafter 贪心提出文本，再按目标词表重分词。给定当前前缀，提议在目标 token 空间是一个确定值：用目标概率接受它；若拒绝，从排除它后的目标剩余分布抽样。重分词不得改写已提交前缀，拒绝后的两份历史也必须重新对齐。
+
+这条分支减少从头训练及枚举词表路径的需求，但仍支付两端特征校准、交接、重分词和额外验证。目标差异变大、可对齐边界稀少或上下文回滚不可靠时，草稿接纳可能下降，名义采样等价也不能替代部署复验。已有同模型专用 drafter 仍可直接使用；无法闭合前缀状态时保留 target-only。<!-- source-family:SF-2026-ARXIV-2612-39087 -->
 
 若把端云 draft 限在两边都认识、且能按各自历史对齐的共同 token 上，先要把实际用来采样的受限 draft 归一化。然后，target 独有 token 的 draft 概率为零，拒绝后的正部残差就能按共同区与 target 独有区的总质量选区：共同区在设备侧用两边概率重采样，独有区在 target 侧按区内条件分布取样。另一条[受限通信分支](https://arxiv.org/html/2609.09166v1#S3)先由 target 抽定量替换候选，设备以残差与 target 概率之比再验；候选用尽仍执行上述分区重采，不把默认退路换成直接采 target。这里节省的是传完整分布的机会，不是取消残差或把同串不同分词的概率互换。
 
@@ -203,6 +217,8 @@ Draft与target的词表不同，还须先证明被比较的概率属于同一pro
 ## 从 Accepted Progress 到真实成本
 
 正确性回答哪些 token 能交付，成本模型回答这轮值得做多少工作。令 γ 为草稿长度，A 为连续接受的草稿个数；在每轮额外产生一个更正或 bonus、尚未遇到 EOS/长度截断时，提交量 `G=A+1`，所以 `E[G]=1+Σ_{i=1}^{γ}P(A≥i)`。这里要估计的是前缀存活概率，不是把所有位置的平均接受率直接相乘；只有额外采用同一独立接受概率 α 的简化假设时，才退成 `1+α+…+α^γ`。
+
+只猜两步，比较两组教学假设。第一组首步通过率 90%，通过后第二步通过率 50%；第二组把两个数对调。两步都通过的概率同为 45%，但平均提交量分别为 `1+0.90+0.45=2.35` 和 `1+0.50+0.45=1.95`。若一轮都要花 2 个串行步的时间，前者回本，后者不回本。先被拒绝时，后面的草稿再准也救不回本轮的进度。
 
 在稳定、可比的测量区间里，平均每输出 token 的费用可用“全部轮次时间／全部提交 token”估计。记一轮起草、验证和额外状态/调度时间为 `T_d、T_v、T_o`，对应串行 target 单步时间为 `T_AR`，粗略的回本关系是 `E[T_d+T_v+T_o] / E[G] < T_AR`。这不是单请求每轮的随机比值恒等式；并发、上下文增长、网络与 offload 会同时改变分子和存活概率，必须按真实工作区间重新测量。
 
@@ -555,6 +571,8 @@ AR 保留精确左到右 factorization，diffusion 则能并行提出多个 toke
 双视图也可以放进同一个继续训练的 checkpoint：训练时并置 causal clean tokens 与双向 mask slots；解码时用一次 forward 验证旧 draft，同时为多个可能接受长度预先提出下一轮候选，结果出来后只保对应分支与已提交前缀的 KV。[一条受限混合分支](https://arxiv.org/html/2511.08923v1#S4)减少下一轮依赖等待，却让 query slots 随 block 长度呈二次增长；所谓空闲算力只在指定 memory-bound 工作点成立。其混合 AR/diffusion logits 的 argmax 匹配不是经典随机 acceptance/residual 算法，精确因果 KV 也不证明原 checkpoint 输出分布保持。额外继续训练、候选/拒绝状态、完整 forward 与质量回归都计费，单 H100/BF16/batch1和不同训练配方的对照不授所有并发的倍速；较长上下文、质量或净预算不合时，保较短 block、原串行路径与独立的 exact 验证，不把共享模型权重当作无损或免费前瞻。
 <!-- source-family:SF-2025-ARXIV-2511-08923 -->
 
+如果需要冻结原 AR 主干，还有一条更窄的共享路径：[TriAD](https://arxiv.org/html/2612.29567v1)冻结原验证器，只在草稿路径加低秩适配和独立归一化。草稿运行后段选定的层，按层借读 AR 已提交的历史 KV，未缓存的锚点仍随草稿窗口计算；草稿的临时 KV 不提升为已提交状态，仍由 AR 验证器接受前缀并保留自己的 KV。这样减少了独立草稿维护另一套历史的压力，但要求层与缓存确实兼容，还要支付草稿适配、计算和验证成本。扩展适配到全层后的独立 diffusion 模式直接提交时，实测质量并不等于原 AR；这不是浅层草稿不经验证的对照。实现的贪心匹配依赖一致的目标条件、tie 与停止语义；附录的随机分支在温度 1、不截断目标分布时直接抽取目标 token 再比较，不是接受比率／残差算法，也不承诺相同种子逐 token 一致。单卡、小批次的 Decode 对照不涵盖 Prefill、排队或并发；借读不合适时，独立草稿或普通 AR 仍有用。<!-- source-family:SF-2026-ARXIV-2612-29567 -->
+
 ## 并行草稿的条件依赖与训练目标
 
 前面的候选来源只决定能使用哪些信息；下面追问这些信息足以预测哪些未来。Greedy 下看似稳定的单条续写，在随机采样或强块内依赖下可能分成互斥未来，问题因而从“再加参数”转向接口、联合分布与训练信用如何对应真正的 accepted progress。
@@ -562,6 +580,8 @@ AR 保留精确左到右 factorization，diffusion 则能并行提出多个 toke
 ### Stochastic Target 改变了 Block Drafter 的 Factorization
 
 在 greedy target 下，block drafter 可把未来位置近似为较稳定的单一路径；sampling entropy 升高后，各位置存在相关的多模态 continuation，独立预测会组合出 target 几乎不会采样的 block。更合适的 drafter 应显式建模跨位置依赖，并以 expected verified progress 而非逐 token likelihood 作为训练目标。
+
+设目标只生成 `AA` 或 `BB`，各占一半。分开看两个位置，草稿每处都报 A、B 各半，边缘完全正确；独立抽样却会浪费一半机会在 `AB`、`BA` 上。让第二位看到第一位，只须复制它就能消除这类浪费，但两位不再能按原方式独立起草。若目标本来就让四种组合等可能，复制反而会丢掉一半组合。选结构前要查的是条件依赖，不是单个位置的熵。
 
 exact target 仍拥有最终验证与 commit 权，因此该变化提高的是 proposal quality，不改变 correctness owner。它会增加 drafter 复杂度，且收益依赖 target entropy、batch 和验证成本；低熵或短 block 场景仍可使用简单独立 draft。
 <!-- source-family: arxiv:2608.05448v1; daily: 2026-08-07; semantic-body-binding: stochastic-block-draft-factorization -->
@@ -981,6 +1001,8 @@ Edge MoE 的 speculative cost 不能只看 draft acceptance。若 target experts
 
 它用额外 draft training、router-agreement state 和误预取带宽换更少 reactive load。模型已全驻留、batch 足以摊销 loading、预测漂移或 draft artifact 不可治理时，普通 target-only offload 或现有 speculative path 仍更简单。Acceptance、expert union、residency 与 transfer 必须进入同一个 workload contract，不能用接受率代替端到端 latency。
 
+如果多验证几行会触发更多专家换入，却又想提早知道哪些权重可能用到，就不必让两个窗口一样长。[H-OPT 的受限做法](https://arxiv.org/html/2612.35846v1#S3.SS2)只让短前缀进入验证；较长草稿的后段只给出何时可能用到某个专家的预测，供缓存暂留、提前取回或驱逐排序。即使后段不参加验证，或该草稿链因短前缀中的拒绝而偏离实际生成，预测仍可能有用，但不能授予任何 token 或 KV 提交资格；实际路由仍以 target 为准，必需权重按需取回。估计下一次使用步数会受接受长度偏差影响，过期预测须失效；额外草拟、预测器和共享传输队列的拥塞都计费。有权重常驻、预测不稳或需求被预取拖延时，缩短预测或回到按需加载；小批、部分权重驻留的单 GPU 对照不证明任意并发下有净收益。<!-- source-family:SF-2026-ARXIV-2612-35846 -->
+
 还可以不另训练 draft model，而直接借用 target 的非 expert 参数和 GPU 中驻留的少量 hot experts 生成 proposal。draft阶段不换入CPU专家；缺失expert只在proposal路径由驻留子集或离线affinity替代，完整target验证仍按真实路由取权重并裁决输出，再按本轮激活热度更新下一轮驻留集合。这改变的是 draft artifact 与 residency 的关系，不是允许替代 expert 的结果直接提交；验证中的 expert union、换入字节与 accepted progress 必须共同结算。
 
 它省去独立 draft 训练，却增加 affinity校准、热集替换、缓存抖动与额外验证工作；更多驻留draft专家提高接受率，也可能因compute增加而更慢。作者的NLLB/WMT greedy精确匹配与Mixtral/Scout的sampling配置是不同验证合同，借用同一target权重本身不证明任意采样exactness。Xeon、H100/PCIe5与有限batch结果中，小batch缓存可优于speculation；模型已全驻留、hotness漂移或替换成本超过收益时，应回退target-only decode、静态cache或已有draft。运行时仍须先核自己的正确性与负载，而不是采用一个最大吞吐倍率。
@@ -992,7 +1014,9 @@ MoE target 还暴露第二个成本轴：draft 的 token acceptance 高，不代
 <!-- source-family:SF-2026-ARXIV-2607-10661 -->
 <!-- source-family:SF-2026-ARXIV-2607-12696 -->
 
-但 expert union 的额外成本还取决于普通 decode 已经触达多少 expert。小 batch 时，每次验证多个 token 可能读到普通 decode 没触达的 expert；batch 增大后，普通 decode 可能已经触达大多数 expert，而每个 FFN 仍受读权重的带宽限制，此时多验证几个 token 才适合摊薄成本。batch 再大、FFN 转为受计算限制时，这个收益又会收窄。[MoESD 的受限对照](https://arxiv.org/html/2505.19645v1#S3)因此先在同一 batch 比较 target 一次验证多个 token 与单 token 的前向成本，再合算 draft、拒绝采样与每轮实际提交的 token。其分析假定路由近似独立、均匀且 KV 不是主瓶颈；短输入的 Qwen2 MoE 测试和人工改 top-k 的消融不提供其他模型、硬件或长上下文的固定转折点。若实测验证成本吃掉了提交收益，保留普通 decode 或缩短 draft。<!-- source-family:SF-2025-ARXIV-2505-19645 -->
+但 expert union 的额外成本还取决于普通 decode 已经触达多少 expert。假设有 8 个等大的专家，每个位置独立均匀选一个。连续 m 个位置全都绕过某个专家的概率是 (7/8)^m，因而预期触达 `8·(1−(7/8)^m)` 个不同专家。把 1 个位置扩为 4 个，预期从 1 个专家升到约 3.31 个；把 32 个位置扩为 128 个，却只是从约 7.89 个升到接近 8 个。两次都把位置数放大四倍，要新读的权重却可能很不一样。这里假定一次前向内相同专家的权重能复用，不是对实际访存次数的测量。
+
+小 batch 时，每次验证多个 token 可能读到普通 decode 没触达的 expert；batch 增大后，普通 decode 可能已经触达大多数 expert，而每个 FFN 仍受读权重的带宽限制，此时多验证几个 token 才适合摊薄成本。batch 再大、FFN 转为受计算限制时，这个收益又会收窄。[MoESD 的受限对照](https://arxiv.org/html/2505.19645v1#S3)因此先在同一 batch 比较 target 一次验证多个 token 与单 token 的前向成本，再合算 draft、拒绝采样与每轮实际提交的 token。其分析假定路由近似独立、均匀且 KV 不是主瓶颈；短输入的 Qwen2 MoE 测试和人工改 top-k 的消融不提供其他模型、硬件或长上下文的固定转折点。若实测验证成本吃掉了提交收益，保留普通 decode 或缩短 draft。<!-- source-family:SF-2025-ARXIV-2505-19645 -->
 
 MoE还会让“少读专家字节”与“更快验证”分离。一次verify内去重expert可减少请求的权重字节，但原per-slot kernel的重复读可能命中片上缓存，具有更高的有效带宽；把同一峰值带宽分给两种kernel会误判。令 `u=E_dedup/E_slot` 为同编码下请求字节之比、`r=β_dedup/β_slot` 为各自实测有效带宽之比，在相同固定开销条件下，去重只有 `u<r` 才更快；编码膨胀、launch和其他开销不同须另计。[受限MoE推测研究](https://arxiv.org/html/2610.34440v1#S3)支持这一反例，不能从路由复用率直接挑draft长度。其几何接受率、oracle draft和batch1限制外推，主体模型在整机测量后拟合，跨模型迁移亦会失准；requested bytes不是实际DRAM流量，单层微测不等全图。应按目标模型、kernel和负载重测，再支付drafter/verify/host完整成本；去重交点未到或净收益不合时，保留原per-slot kernel、较短draft或target-only。<!-- source-family:SF-2026-ARXIV-2610-34440 -->
 
@@ -1056,6 +1080,8 @@ KV state 也必须事务化处理。Runtime 可以先把候选 K/V 写入临时 
 ## 拒绝之后：从 KV 截断到跨状态原子提交
 
 前面的执行计划可以多算，却不能多提交。先看按 token 追加的 KV 如何裁掉 suffix，再看将历史压进矩阵的 recurrent state 为什么需要另一种恢复办法；所有模型状态与可见输出必须描述同一条已接受历史。
+
+沿用[首步拒绝 `a`、补出 `b` 的例子](#exact-acceptance-机制)。若验证时把已提交但尚待输入的末词和候选 `a` 一起送入 target，前一行写下的 K/V 留在历史里，后一行写下的 K/V 及据此计算的后续分布都不能交给 `b`。此刻输出可以提交 `b`，但要到下一轮输入 `b` 才有它的 K/V。若两行落在同一页，缩短有效长度也不能整页归还；已有读写结束后，才可把作废的槽位交给下一次写入。
 
 ### Hybrid Recurrent State 不能只移动 KV Pointer 回滚
 
@@ -1350,7 +1376,7 @@ fragmentation 与 rollback coordination；更多层在作者受限实验中反�
 
 ### Semantic Draft 仍需要唯一 Commit Boundary
 
-Token-exact speculative decoding 的验证边界清楚：目标模型接受多少 token，就提交多少 token。语义 draft 可以一次提出多个 prefix 并并行验证，扩大 proposal 空间，却不能把“意思相近”直接当作可提交状态；runtime 仍需选择一个 maximal valid prefix，明确 reject、rollback 和 residual state。收益是降低串行验证深度，代价是 verifier 成本、语义误判和更复杂的缓存回滚；不能证明 verifier 与目标分布兼容时，应回退 token-exact 路径。[受限证据：arXiv:2605.04263v1]
+Token-exact speculative decoding 的验证边界清楚：草稿中只有从头连续通过的前缀可以提交；按原解码规则产生的更正或 bonus 另计，还要服从 EOS 与长度上限。语义 draft 可以一次提出多个 prefix 并并行验证，扩大 proposal 空间，却不能把“意思相近”直接当作可提交状态；runtime 仍需选择一个 maximal valid prefix，明确 reject、rollback 和 residual state。收益是降低串行验证深度，代价是 verifier 成本、语义误判和更复杂的缓存回滚；不能证明 verifier 与目标分布兼容时，应回退 token-exact 路径。[受限证据：arXiv:2605.04263v1]
 
 <!-- source-family:SF-2026-ARXIV-2605-04263 -->
 

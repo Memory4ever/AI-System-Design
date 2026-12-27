@@ -1,6 +1,6 @@
 # 11/15 ParoQuant 必要Evidence与具体Books处置
 
-作者Planck；准入及6分已由[Ohm](FIRST_INDEPENDENT_REVIEW.md)通过，日期使用[DATE_RECOVERY](DATE_RECOVERY.md)保守BJT [Nov14 09:00,Nov15 03:05:54)，不是DataCite注册上界。exact-v1 [实际原HTML](raw-paroquant-v1.html) §4.1–4.3、§5.1–5.3/Tables1–5与A.3/A.4已实际核；没有运行代码/复现。
+作者Planck；准入及6分已由[Ohm](FIRST_INDEPENDENT_REVIEW.md)通过，日期使用[DATE_RECOVERY](DATE_RECOVERY.md)保守BJT [Nov14 09:00,Nov15 03:05:54)，不是DataCite注册上界。exact-v1 [实际原HTML](https://arxiv.org/html/2511.10645v1) §4.1–4.3、§5.1–5.3/Tables1–5与A.3/A.4已实际核；没有运行代码/复现。
 
 ## 最小支持与关键反侧
 

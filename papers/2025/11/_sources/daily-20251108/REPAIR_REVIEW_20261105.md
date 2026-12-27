@@ -166,7 +166,7 @@ R3 原必要反侧直接支持这三个最小采用范围，不重复技术审�
 
 恢复后已实际重读AGENTS、当前Research/Report合同、来源使用说明/每日与主题恢复规则、Prompt、ROADMAP和State本2025路由，再读本日writer停点；既过层不重做。实际从04508v1 PDF文本读§1贡献、§3/3.1/3.2.1–3.2.3及Table1、§4.1完整四层、§5.1.3/5.2/5.3/§6。EncryptedPrompt明确归ref4，四层归ref8，IDS配方/98%数字转述既有研究，未给本稿新的受控评价、机制或失效界。§3.1的delimiter/permission/public-key匹配不自动提供权限与请求/动作的签名绑定和freshness，§3.2将HE、obfuscation、TLS/application encryption串为一条保证亦不成立。**writer §18贡献EX/不评分/不入Books通过**，不把未读原实现指控为漏洞，不采用本稿安全/部署保证，也不为转述另审所有引文。
 
-**Google item05不能按“医疗标题”直接关闭。** 本人实际完整读本日`REPAIR_GOOGLE_ITEM_05_20261105.html`的Abstract：A Scalable Framework for Evaluating Health Language Models提出Adaptive Precise Boolean rubrics，用较细、少量定向boolean问题与复杂Likert目标比较，报告专家/非专家/自动评价一致性及约半评价时间；明确承接更一般评价研究，metabolic health是验证域。这至少可能是评价目标粒度/成本与可靠性条件的主线增量，不能单由health字样归AI-for-Science。请只将05恢复为普通贡献/日期决定待办：先精确原稿身份与窗前公开上界；若已窗前即可停止本窗first处理，若当窗则区分借用旧rubric与实际新机制/证据后再准入，不预签评分/Methods。其余按领域名关闭的1/2/3/8/22/30/33/37只扩查同一理由确实影响的模糊项，不把37全年导航变全文配额。
+**Google item05不能按“医疗标题”直接关闭。** 本人实际完整读本日[`REPAIR_GOOGLE_ITEM_05_20261105.html`](../daily-20251107/repair-google-detail-01.raw)的Abstract：A Scalable Framework for Evaluating Health Language Models提出Adaptive Precise Boolean rubrics，用较细、少量定向boolean问题与复杂Likert目标比较，报告专家/非专家/自动评价一致性及约半评价时间；明确承接更一般评价研究，metabolic health是验证域。这至少可能是评价目标粒度/成本与可靠性条件的主线增量，不能单由health字样归AI-for-Science。请只将05恢复为普通贡献/日期决定待办：先精确原稿身份与窗前公开上界；若已窗前即可停止本窗first处理，若当窗则区分借用旧rubric与实际新机制/证据后再准入，不预签评分/Methods。其余按领域名关闭的1/2/3/8/22/30/33/37只扩查同一理由确实影响的模糊项，不把37全年导航变全文配额。
 
 另实际完整读item30摘要：遥感专用RS-WebLI/GoogleMaps约20M caption、既有Gemini/mammut contrastive+generative训练与领域zero-shot测试，未见新增通用机制；作为领域适配/数据应用的代表排除可关闭，不能把这一个样本外推其余八项。§15 Google内容覆盖因此尚未整体通过，既成JS分页/Hunyuan/主线查询方法不受此误排影响；04655具体纠错仍普通待办，不授DAY/FINAL。
 

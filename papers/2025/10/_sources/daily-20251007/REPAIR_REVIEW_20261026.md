@@ -790,7 +790,7 @@ actual Ch66 code-role/source-edits原段和完整两侧、GemmaScope重建/输�
 
 ## R67 DMark02902 互斥首次必要与生成/检测合同反侧
 
-按作者互斥交接首次必要，R11完整题摘/合法日复用。exact-v1 HTML404后实际成功恢复`repair-20261026/reader-02902-v1.pdf`（15页）；读§2–4全部直接必要、Eq3–16/Algorithm1/T1–3与§6、AppendixA算法，B仅评价改写身份设置，不取无关参考库存。实际渲染核第6页算法/Implementation，未核图2/3曲线像素、全部定性例子语义、代码或复现。首页artifact URI实取`https://github.com/Celve/dmark`，只身份不冒实现已核。**2+2+2=6标准必要及provenance采用反侧深入完成，owner尚待作者比较。**
+按作者互斥交接首次必要，R11完整题摘/合法日复用。exact-v1 HTML404后实际成功恢复[`repair-20261026/reader-02902-v1.pdf`](https://arxiv.org/pdf/2510.02902v1)（15页）；读§2–4全部直接必要、Eq3–16/Algorithm1/T1–3与§6、AppendixA算法，B仅评价改写身份设置，不取无关参考库存。实际渲染核第6页算法/Implementation，未核图2/3曲线像素、全部定性例子语义、代码或复现。首页artifact URI实取`https://github.com/Celve/dmark`，只身份不冒实现已核。**2+2+2=6标准必要及provenance采用反侧深入完成，owner尚待作者比较。**
 
 KGW前缀单邻居在非顺序填空时可能不可用；本文用当前logits的argmax预测未定邻居，并对当前候选同时施加由左邻居决定的forward green-list和“使右邻居进入其forward green-list”的backward集合偏置。后者是同一最终相邻pair关系的反向条件化；内部边的forward/backward检测计数只是索引平移，不是两份独立水印证据。检测仍在最终文本用Eq5同一z-score，不要求保存生成顺序。这个接口对非前缀生成有意义，但预测/暂定邻居在后续步变化、同时填相邻位置或再mask时，不保证所施加的偏置与最终关系一致；order-agnostic不等任意schedule/质量/强度下成功。
 

@@ -12,6 +12,8 @@
 
 ## 1. 结论
 
+**2026-12-25 定点有效性更正：** 撤出一项已采用但现由作者撤回的材料，当前候选 179 家族（整合 102 项）；其余候选日期、评分及处置不变。下文原验收与复核数字属于更正前的历史范围。
+
 本轮增量来源补查已完成，唯一非writer root的[完整DAY§142](../_sources/daily-20260618/SUP_REVIEW_20261029.md#142-jun18补查唯一完整day通过安全终态)通过安全终态。旧45候选及连续旧证据原块保留。新补窗仅处理Jun17北京时间自然日：四组有限主题发现273唯一导航身份，导航不是全文或逐项关闭配额；新增确定135家族＝89实际整合、32具体已有覆盖、10四分关闭、4中心争议，普通审阅/书稿队列均0。合计180家族＝103整合、63已有覆盖、10四分关闭、4争议；数字是处置数，不是135项宣传结论均已成立。全部89新整合的真实正文、完整两肩与本人注经唯一非writer实际POST通过至§141，具体NC按实际有效论点确认，不为无效子命题授正面证据。候选135冻结，日期不确定三项与历史目录缺段仍隔离、不混入分母。实际来源/题摘贡献/必要证据/owner及独核范围见[唯一作者记录](../_sources/daily-20260618/SUPPLEMENT_20261029.md)和[唯一独核](../_sources/daily-20260618/SUP_REVIEW_20261029.md)。Project Fetch Jun18仅原小时窗保留，不阻塞Jun17补窗或触发扩窗。
 
 以下为既有研究的历史范围，旧完成声明不替代本轮验收：
@@ -90,7 +92,6 @@ canonical raw inventory 共 525 个身份；本轮已逐项读取全部 title + 
 | [DreamReasoner-8B: Block-Size Curriculum Learning for Diffusion Reasoning Models](https://arxiv.org/html/2606.19257v1) | 2026-06-18T08:00:00+08:00 ～ 2026-06-18T09:00:00+08:00 | 全量 raw 反向审计恢复；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：MULTIMODAL-GENERATIVE-PARADIGMS，[owner](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)；命题锚点：Parallel Progress 与 Active Compute 是两条独立成本轴 |
 | [Beyond the Current Observation: Evaluating Multimodal Large Language Models in Controllable Non-Markov Games](https://arxiv.org/html/2606.19338v1) | 2026-06-18T08:00:00+08:00 ～ 2026-06-18T09:00:00+08:00 | 全量 raw 反向审计恢复；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：PLATFORM-EVALUATION-SYSTEM，[owner](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)；命题锚点：Agent 与 World Model 的证据要分层闭合 |
 | [Native Active Perception as Reasoning for Omni-Modal Understanding](https://arxiv.org/html/2606.19341v1) | 2026-06-18T08:00:00+08:00 ～ 2026-06-18T09:00:00+08:00 | 全量 raw 反向审计恢复；2 + 2 + 2 = 6 | 标准完成 | 已有覆盖：AGENT-PLANNING，[owner](../../../../books/part-07-agent/79-planning.md)；命题锚点：Active Perception 是信息价值决策，不是固定多看几步 |
-| [Self-Generated Error Training for Token Editing in Diffusion Language Models](https://arxiv.org/html/2606.17175v1) | 2026-06-17 | 随机词表错误不覆盖自身流畅draft错误，改训练中的visible-error人口而不改T2T推理；2 + 1 + 2 = 5 | 深入完成 | 整合：MULTIMODAL-GENERATIVE-PARADIGMS，[Ch24](../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)，WINO后、PRISM前的错误人口分责段 |
 | [Beyond Parallel Sampling: Diverse Query Initialization for Agentic Search](https://arxiv.org/html/2606.17209v1) | 2026-06-17 | 共享首query候选后选seed降低初始检索耦合，后续搜索不变；2 + 1 + 2 = 5 | 深入完成 | 整合：AGENT-PLANNING，[Ch79](../../../../books/part-07-agent/79-planning.md)，BaSE后初始证据相关性段 |
 | [PowerOPD: Stabilizing On-Policy Distillation with Bounded Power Transformation](https://arxiv.org/html/2606.17199v1) | 2026-06-17 | 同prefix概率的有界power映射改变蒸馏surrogate而非原sequenceKL精确梯度；2 + 2 + 2 = 6 | 深入完成 | 整合：TRAIN-SFT，[Ch29](../../../../books/part-04-training-system/29-sft.md)，ManyFaces后概率映射段 |
 | [Not Truly Multilingual: Script Consistency as a Missing Dimension in VLM Evaluation](https://arxiv.org/html/2606.17188v1) | 2026-06-17 | 同语言多script须保同item各script正确交集，语言均分不能批准多script支持；2 + 1 + 2 = 5 | 深入完成 | 整合：PLATFORM-EVALUATION-SYSTEM，[Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)，跨语训练段后的书写系统评价 |
@@ -885,10 +886,6 @@ Claim boundary：仅 `arXiv:2606.19271v1` official HTML；不使用 later versio
 
 Fresh-context 作者侧审计以 level-2 `Review notes` 为正文边界。45 个冻结候选中，14 项已在正文形成完整机制链，31 项有不依赖 source trace 的命题级覆盖，writeback queue=0。独立写后复核重新读取正文并核对 marker 位置；章末 trace、source marker 和 proposal artifact 均未被用作正文落地证明。
 
-### [Self-Generated Error Training for Token Editing in Diffusion Language Models](https://arxiv.org/html/2606.17175v1)
-
-本轮补Jun17的精确v1，实际机制/评价/反侧及Books完整处置见[作者记录§2](../_sources/daily-20260618/SUPPLEMENT_20261029.md#2-首批必要证据与窄稿待root独核)。Ch24已实际整合visible-error训练人口与T2T推理分责，缺同数据/预算random-CPT不采用唯一corruption因果；CMATH更多forward与AIME无质量增益近正文保留。root§3必要/PRE与§5实际POST通过。
-
 ### [Beyond Parallel Sampling: Diverse Query Initialization for Agentic Search](https://arxiv.org/html/2606.17209v1)
 
 两者精确唯一v1原submitted/同DOI的arxiv.content/findable registered合法联合界全在Jun17北京时间自然日，非把提交日当公开日；root准入/日期§2、必要与actualowner/PRE§3及实际POST§5已过。方法、完整对照/直接反侧及原件位置见[作者记录§2](../_sources/daily-20260618/SUPPLEMENT_20261029.md#2-首批必要证据与窄稿待root独核)与[唯一独核](../_sources/daily-20260618/SUP_REVIEW_20261029.md)。17175不采用唯一corruption因果/净速，保matched-random-CPT缺失、CMATHforward反升与AIME无质量增益；17209不把词面Jaccard、首轮L40S或pass@k升级语义独立、整程速度与单最终答案。两处实际Books自然段/邻接及作者注均已写后独核，未核代码/未复现。
@@ -1431,6 +1428,8 @@ Daily06-18补Jun17，5分，消费root§80首次必要3–4/T1–2，仅LLM层�
 
 ## 5. 缺口与下一步
 
+2026-12-25 发现[作者确版撤回通知](https://arxiv.org/abs/2606.17175v2)；不再列入候选、评分或正面证据。Ch24 撤出该版自产错误训练机制及实验采用。本次只核这一依赖，不把发现日或提交日写成撤回公告日。
+
 本轮确定新池冻结135，普通必要证据、Books与独立复核队列均0，唯一完整DAY§142通过；以下外部缺口与争议仅为本窗终态保留，不用于正面证据/覆盖保证。GooglePublications日级、MetaResearch完整历史与Moonshot2026Blog三目录限制不授零事件/无遗漏。三日期17057/17118/17120联合区间仍跨窗：实际ABS/current、成功返回的官方公告搜索（只支持year/month）、作者/正式原稿或项目入口均未提供所需首公告day；隔离不列确定候选、不评分或用于Books，需对应官方day/dated作者正文或同版本公开artifact证据后只重开该身份。17090已有作者release/tag原件限定窗前；17114已由[SgAISI官方resources](https://sgaisi.sg/resources/)同名详细Report/12tasks的June16条目恢复更早正文信号，直链PDF仍受阻未冒已读，不再列无早稿线索的日期H，也不补前日报。root§62已独核三日期有限隔离，不授本窗first或无遗漏。恢复的具体范围与未决复核见[canonical§30](../_sources/daily-20260618/SUPPLEMENT_20261029.md#30-确定池冻结与有限日期恢复)。18101当前corrected some claims已按精确v3仅核受影响命题，纠偏/新对照不倒记Jun17，原v1日期/评分保留；不自动遍历全版本。
 
 四个中心保留家族为ParetoLoRA17296、ReLAR17524、OmniDrive17536与pre-hoc预测17649；其精确争议、原件和重开条件分别已在§4对应证据段自包含，均不进入Books、不支撑正面正确性/性能/预算或无遗漏保证，不是普通未读的替代标签。17465、17551、17816、17888、18144和18186等另有具名局部等价/数值/目标或理论争议，其受影响命题只留§4，不反灌正文保证；独立成立的目标条件/消费者/有效接口分别整合或具体已有覆盖，不另增加中心保留家族数。18186的任意terminal score身份和drift冒PDE residual明确不采用，只在作者修正并核真score/假设/诊断后重开；18144严格形状/完整index只在补足反例排除条件后重开。
@@ -1444,6 +1443,8 @@ Daily06-18补Jun17，5分，消费root§80首次必要3–4/T1–2，仅LLM层�
 除此以外，本日 raw denominator 与 recovered candidate 的 exact-v1 Evidence Review 已闭合；ordinary evidence pending=0，Books writeback queue=0。
 
 ## 6. 复核
+
+2026-12-25 定点更正由非更正作者 `dec23_repair` 复核：核对确版撤回通知、当前候选移除、Books 实际变更及相邻有效论证；其余原验收未重跑。
 
 本轮复核者：root（唯一独立非writer，作者jun18_supp_author）；结论：通过，[唯一完整DAY§142](../_sources/daily-20260618/SUP_REVIEW_20261029.md#142-jun18补查唯一完整day通过安全终态)确认安全终态，89新I实际POST及其余候选处置均通过。实际查询/停止/准入、135日期轻量notice、必要证据及全部Books具体NC/89真实POST按[本轮唯一独核§1–141](../_sources/daily-20260618/SUP_REVIEW_20261029.md)分层复用；不是第二人无差别重读全部附件，也不把分层N样本称为全部排除项独读。具体分层样本和未检查范围以该记录§7/8/21/24/28/30/33/35/39与DAY§142为准：例如首三N、后四N、共同理由和末46的六N实际抽检；§21另22N未在该层独读，原始导航/无信号N及无关附件不称全量独核。旧45行/小时窗和连续原§4已逐字比baseline保护，未重跑旧525队列。本次实际执行V3通过；473本地引用缺0，限定working diffcheck通过，180行/135新处置复算一致、表内待审阅0；旧45完整行与连续原§4逐字保留。机器不代语义验收。下列旧通过仅适用原45及当时范围。
 

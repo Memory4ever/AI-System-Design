@@ -4,7 +4,7 @@
 
 ## 身份、日期与准入复用
 
-[精确 v1 HTML](https://arxiv.org/html/2606.26290v1)及[当前事件页](https://arxiv.org/abs/2606.26290)实际打开。当前仍唯一 v1，未见撤回、勘误或实质修订告示；HiLD workshop 字样不是另一个已证公开正文日期。复用本日 R26 的完整题摘准入与 R34 日门，不从 Submitted 标头重定日期。原件为 `SUP_BODY_2606.26290v1_20261105.html`（360573 bytes）、`SUP_CURRENT_2606.26290_20261105.html`、`SUP_EXACT_2606.26290_20261105.json`；后者精确 DOI/client=arxiv.content/state=findable、Submitted Jun24 18:36:31Z、registered Jun26 01:49:18Z 与 R34 一致。按已核官方公告/发号规则，可能公告区间在 Jun26 北京日内；非证明全球首次公开。
+[精确 v1 HTML](https://arxiv.org/html/2606.26290v1)及[当前事件页](https://arxiv.org/abs/2606.26290)实际打开。当前仍唯一 v1，未见撤回、勘误或实质修订告示；HiLD workshop 字样不是另一个已证公开正文日期。复用本日 R26 的完整题摘准入与 R34 日门，不从 Submitted 标头重定日期。原件为 [`SUP_BODY_2606.26290v1_20261105.html`](https://arxiv.org/html/2606.26290v1)（360573 bytes）、`SUP_CURRENT_2606.26290_20261105.html`、`SUP_EXACT_2606.26290_20261105.json`；后者精确 DOI/client=arxiv.content/state=findable、Submitted Jun24 18:36:31Z、registered Jun26 01:49:18Z 与 R34 一致。按已核官方公告/发号规则，可能公告区间在 Jun26 北京日内；非证明全球首次公开。
 
 原准入“静态参数更新的适配范围 → 在冻结 backbone 的 MLP 输出流旁增加可压缩递归支路 → 检验任务与适配器状态/注入点的取舍”有效；保原拟 `2+2+2=6`，标准审阅。以下冲突只加深对应受影响命题，不以反侧、工时、访问或 Books 决定降分。
 

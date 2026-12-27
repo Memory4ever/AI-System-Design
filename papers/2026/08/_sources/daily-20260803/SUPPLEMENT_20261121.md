@@ -17,8 +17,8 @@
 | SRC-MOONSHOT | [研究目录快照](../daily-20260802/kimi.html)，K3、PerceptionBench 07-16 至下一公开目录项 10-24；本日定点 `site:kimi.com "2026-08-02" language model research`。 | 该目录片未列当窗新稿。SGLang issue 另作本日配置观察。 |
 | SRC-TENCENT-HUNYUAN | Research 既有平台停止条件有效。本日不打开受限会话，不换访问路径，不委派绕行；原报告只保留既有 Jul 21→Aug 11 的历史记录。 | 该目录的当窗原始条目无法重新核验；不以旧结论、其他目录或搜索片段替代。 |
 | SRC-ZAI | [Research All 快照](../daily-20260802/zai.html)前 15 条 06-16→08-14 的日期桥；[官方 Release 索引](https://docs.z.ai/release-notes/new-released)只作为日期线索，不扩大到全部历史产品修订。 | Research 该日期桥无当窗新条目；无可证实的在窗发布另外触发研究。 |
-| SRC-BYTEDANCE-SEED | [Blog 快照](../daily-20260802/seed-research.html) 07-31 Seedance 2.5→08-05 SeedRealtime；[论文目录快照](../daily-20260802/seed-papers.html)当时第 1 页 20/247，07-23→08-06 的日期桥。在当前目录的 Aug 06 页尾停，不追全站。 | 由旧的完整跨窗页而非今日只到 08-06 的首屏关闭此段；无 08-02 列示条目。 |
-| SRC-BAIDU-ERNIE | 旧 [blog](../daily-20260802/ernie.html)迁到[Research 目录](../daily-20260802/ernie-research.html)，18 条，05-09→11-05 夹窗。 | 实际有列表与日期桥；没有当窗列示新技术稿。 |
+| SRC-BYTEDANCE-SEED | [Blog 快照](../../../../2025/07/_sources/daily-20250707/seed-research.html) 07-31 Seedance 2.5→08-05 SeedRealtime；[论文目录快照](../../../../2025/08/_sources/daily-20250803/seed-papers.html)当时第 1 页 20/247，07-23→08-06 的日期桥。在当前目录的 Aug 06 页尾停，不追全站。 | 由旧的完整跨窗页而非今日只到 08-06 的首屏关闭此段；无 08-02 列示条目。 |
+| SRC-BAIDU-ERNIE | 旧 [blog](../daily-20260802/ernie.html)迁到[Research 目录](../../../../2025/07/05/_sources/source-ernie.html)，18 条，05-09→11-05 夹窗。 | 实际有列表与日期桥；没有当窗列示新技术稿。 |
 | SRC-XIAOMI-MIMO | [目录](../daily-20260802/mimo.html) 8 papers/15 blogs；[路由](../daily-20260802/mimo-routes.js)及[不可见日期条目的原页指针](../daily-20260802/SUPPLEMENT_20261115.md#收窄查询与真实源尾)。论文最近 06-29；目录技术 Blog 的已恢复日期夹窗为 06-10 Code 到 09-21 V2.6 材料/09-22 V2.6。只沿已有无日期项原页，不另作全文审阅。 | 已恢复日期的论文/博客无 08-02 列示。 |
 | SRC-MINIMAX | [官方 Blog](https://www.minimax.io/blog)和[原始列表](../daily-20260802/minimax.html)：H3 07-31 08:00 BJT→Music 3.0 08-13 21:33:59 BJT；旧 [Agent Tech 入口](../daily-20260802/minimax-agent.html)迁站后从 09-19 起。 | 主 Blog 的日期桥可核；旧 Agent Tech Blog 08-02 的历史列表未恢复，不宣称完整。 |
 

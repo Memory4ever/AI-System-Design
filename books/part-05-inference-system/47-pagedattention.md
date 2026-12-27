@@ -27,7 +27,7 @@ PagedAttention 复用的是逻辑地址与物理放置分开的原理，不是�
 
 把每条请求的 KV 从位置 0 开始，每 `S_b` 个位置切成一个逻辑 block，页内按位置找 offset。在固定大小的物理池里，分配器可以选任意一个空闲 block；kernel 先用逻辑 block 的序号查表，再用页内 offset 读写。不要求两页挨着，也不要求物理块编号按序递增。
 
-可以理解为：
+先在另一个页池里看一张独立的寻址图。图中的 A 有四个逻辑块，不是五轮调度中那条短请求。要读第三块，先查表项 A2 找到物理块 `#13`，不能从第二块的地址 `#2` 加一得到：
 
 ```text
 Logical KV blocks for request A:
@@ -77,7 +77,7 @@ waste_r = N_blocks,r * S_b - T_r
 
 这里的“相同 prefix”不是任意两段文本相同：从序列起点到共享块的完整输入及逻辑位置必须一致，还要满足第42章的模型/adapter、attention mode 与 KV 格式等执行身份，并允许在同一隔离域内复用。否则相同 token IDs 也不认证相同 KV。以 [vLLM 的 cache key](https://docs.vllm.ai/en/stable/design/prefix_caching/)为例，块身份包含先前 prefix 的 hash、本块 tokens，以及 LoRA、多模态输入和隔离 salt 等额外身份；多模态 placeholder 相同也不能略去实际图像的区别。以下例子均假设这些共享前提成立。
 
-两个请求拥有相同 8-token prefix、block size 为 4 时，可以让前两个 logical blocks 指向同一组 physical blocks：
+先独立看两条共享 8 个前缀 token 的请求，暂不沿用五轮调度的长度和页号。每个 block 放 4 个位置，前两个逻辑块就能指向同一组物理块，第三块则各自持有：
 
 ```text
 request A table: [#7, #2, #11]
@@ -88,7 +88,7 @@ request B table: [#7, #2, #19]
 
 贯穿案例里，假设 A、B 的前 4 个 prompt token 满足上述条件，C 不与它们共享。于是第 1 轮开始时 A 的表是 `[4, 6]`，B 的表是 `[4, 5]`：`#4` 是已写满、不可变的共享页，`#6` 是 A 未写满的私有尾页，`#5` 是 B 独占的第二个 prompt 页。此时分请求相加是 13 个有效位置；同一物理前缀只算一次是 9 个位置，即 `1152 KiB`；整页分配则占三页，即 `1536 KiB`。这三项分别回答「各请求分别保留了多少有效历史」「到底存了多少有效 K/V」「池里多少空间不能再分」。若 GPU 预先分配了整个页池，最后一项也不能直接当作进程的 HBM 总驻留。
 
-另设两条请求，都已有 6 个相同的前缀 token，每 block 仍为 4 个 slot。此时共享的第二页只有 2 个有效位置。若其中一条追加第 7 个 token、另一条仍引用这张尾页，写入方应先取得私有页，复制已有有效 KV，再写新位置并更新自己的 table；另一条的 table 和字节保持不变。CoW 支付复制与短时双份驻留，换来“共享只读历史、分支只写私有状态”，而不是通过引用计数允许多个分支写同一尾页。
+另设两条请求，都已有 6 个相同的前缀 token，每 block 仍为 4 个 slot。此时共享的第二页只有 2 个有效位置。若其中一条追加第 7 个 token、另一条仍引用这张尾页，写入方应先取得私有页，复制已有有效 KV，再写新位置并更新自己的 table；另一条的 table 和字节保持不变。CoW 支付复制与短时双份驻留，换来“共享只读历史、分支只写私有状态”，而不是通过引用计数允许多个分支写同一尾页。若另一条请求已经结束，最后一次读取也已完成，且缓存没有保留这页，那么追加方已是唯一持有者。在允许写这张尾页的布局中，同样是第 7 个位置，这次可以直接用偏移 2，不必复制。决定是否要另借一页的是写入时的所有权，不是前缀曾经被几条请求共享。
 
 Memory manager 因此需要引用计数或等价 ownership 机制。在上面那个独立的 8-token 前缀示例中，释放请求 A 时，`#7` 和 `#2` 只有在 B 等其他引用也结束后才能回收。
 
@@ -127,6 +127,8 @@ physical      = block_table[logical_block]
 随后从对应 physical block 读取 K/V。间接寻址改变 memory access path，却不能改变 position 顺序、causal visibility 或 numerical contract。
 
 例如采用从0开始的编号，`S_b=4`、逻辑position=9，对应logical block=2、offset=1；若table把第2块指向物理块13，就去块13内offset为1的位置读取。模型位置仍是9，不是物理编号13或某个存储地址；RoPE、mask与实际有效长度都按逻辑坐标解释。Block table负责“到哪里读”，不重新定义“读的是哪个token”。
+
+回到第 4 轮，C 的逻辑位置 12 映到 `#3` 的偏移 0，而 B 的逻辑位置 11 映到 `#1` 的偏移 3。若误把 C 的最后一项也改指 `#1`，两次新写入的偏移甚至没有相撞，地址也都合法；但 C 会覆盖 B 的位置 8。只检查本轮两个写地址是否相等，发现不了旧历史已被改写。
 
 正确性测试应在相同模型与 deterministic decoding 下比较 contiguous/paged、shared/unshared 和 allocate/free/reuse 路径。Block table 错一项可能产生合法数值但错误的输出。
 
@@ -227,6 +229,16 @@ prefix 的 Copy-on-Write 边界和 distributed shard coordination。Native full-
 
 <!-- source-family:SF-2026-ARXIV-2608-15584 -->
 
+### 统一页字节数不等于统一位置数
+
+即使不分冷热区，同一个 token 在不同层也可能占用不同空间。全注意力层要保存不断增长的历史，滑动窗口层只读最近一段。若只把前者的 KV 压到更低精度，怎样让两组层仍能向同一个池子申请等大的页？先看每组的 kernel 至少能处理多少个位置，再算一页要给多少字节。
+
+以一个[布局测试](https://github.com/vllm-project/vllm/blob/v0.36.0/tests/v1/attention/test_backend_per_kind.py)为例：每层有 4 个 KV 头，头维度 128，模拟后端只接受 16、32 或 64 个位置的块。先试 16。全注意力层的 NVFP4 块连同缩放信息占 9,216 字节；滑窗层用 FP8，仅 K 和 V 就需要 `16 × 2 × 4 × 128 = 16,384` 字节。按较小的页分配，滑窗层连最小块也放不下。
+
+把全注意力块扩大到 32 个位置，一页便有 18,432 字节。滑窗层仍用 16 个位置，补齐 2,048 字节。余量虽相当于两个位置的数据量，后端却不接受 18 个位置的块。**池子按字节统一，寻址仍按各组的块长。** 从位置 0 连续写到位置 16 时，全注意力层还在第一页，滑窗层已经要第二页。调度器不能拿前者的空槽承诺后者还能写，也不能把补齐的字节当成可独立回收的页。
+
+这里用更大的全注意力块和滑窗页内的填充换取统一分配；短请求的尾页浪费可能抵消一部分收益。若历史不长，或后端不支持这组格式，统一精度和块长仍更简单。[vLLM v0.36.0 的混合配置](https://github.com/vllm-project/vllm/blob/v0.36.0/docs/features/quantization/quantized_kvcache.md)是可选路径，要求 SM100 和 FlashInfer 的 TRT-LLM 注意力实现。例子只解释布局约束，不证明量化质量或服务加速。<!-- source-family:SF-2026-VLLM-036-HYBRID-PAGES -->
+
 ## 分页状态如何交给其它算子
 
 分页对象还可以进入多个可组合算子，而不只由一个attention kernel读取。一个[受限分页tensor分支](https://arxiv.org/html/2606.06453v1#S4)让每个对象携带sequence边界与page-index映射，逐请求应用算子后，再传播输出shape和新分配或复用的页；长短不同的中间结果可保持ragged布局，不必先拼成矩形再拆回。这个接口仍要求请求之间独立、非序列维相容，算子不能通过变换batch维偷偷跨请求混合；真实token位置与causal可见性也不能由逻辑连续view重写。
@@ -248,7 +260,9 @@ o&=\sum_g e^{\ell_g-\ell}o_g.
 
 跳过一段空 KV，与一个有效 query 的所有段都空，是两种情况。后者没有可供上述公式归一化的项，仍须按照接口完成输出，而不能被调度器漏掉。[FlashInfer 0.2.2 的 MLA 路径](https://github.com/flashinfer-ai/flashinfer/pull/868.patch)为零长 KV 安排一次零跨度工作，不把占位当有效 token；测试仍比较输出向量，却明确跳过空行的 LSE 对比。调度、向量写回和辅助统计量应分别验收：消费者若要继续合并这份统计，必须另有空行约定和验证，不能从输出向量通过推断 LSE 也正确。<!-- source-family:SF-2025-FLASHINFER-868 -->
 
-共享prefix还可以从少存KV推进到跨query少加载KV：按共同leading physical blocks构forest，把多个query共享的块放进同一tile，再为各query保存自己的max、LSE和value partial，最后以online-softmax统计合并。[PAT的受限分支](https://arxiv.org/html/2511.22333v1)共享的是加载与排程，不是query-dependent输出，不能平均已归一结果。数值等价仍要求每query的完整合法KV恰好覆盖、mask/position正确且sharing identity成立；相同block ID不批准跨model升级或allocator复用后的语义共享。Lazy update只在blocktable未变时复用schedule，读写完成、回收和新assignment仍需runtime同步；离线tile profile与启发式split/merge也不授全局最优。Tree build/update、编译/profile、CPU维护、多stream争用、FP32 partial/merge与全部prefill/decode均费，平均schedule可被重叠不保证每次免费或尾SLO。低prefix、小batch、不支持架构或净预算失配时，保原paged kernel、私有suffix/已验shared读取和完整正确性回归，不由较高cachehit、kernel倍率或短trace均值批准全流量无损净速。
+即使两条请求已经共用一份前缀页，若分别调度，两次查询仍可能各从显存搬一遍。能否把这页只搬进片上一次，同时喂给两个查询？可以，但两人问的问题不同。若共享页上两个值是 0 和 1，甲给它们的局部权重是 9∶1，乙是 1∶9，这一页就分别读出 0.1 和 0.9。把甲的读出缓存给乙，哪怕没有私有后缀也已经错了。
+
+据共同的起始物理块把请求组织成一组树，让同一计算块的一组查询共读 K/V；每条查询仍各存最大分数、对数归一化因子（LSE）和局部读出，最后按前述在线归并方法接入自己的后缀。[PAT的受限分支](https://arxiv.org/html/2511.22333v1)共享的是加载与排程，不是query-dependent输出，不能平均已归一结果。数值等价仍要求每query的完整合法KV恰好覆盖、mask/position正确且sharing identity成立；相同block ID不批准跨model升级或allocator复用后的语义共享。Lazy update只在blocktable未变时复用schedule，读写完成、回收和新assignment仍需runtime同步；离线tile profile与启发式split/merge也不授全局最优。Tree build/update、编译/profile、CPU维护、多stream争用、FP32 partial/merge与全部prefill/decode均费，平均schedule可被重叠不保证每次免费或尾SLO。低prefix、小batch、不支持架构或净预算失配时，保原paged kernel、私有suffix/已验shared读取和完整正确性回归，不由较高cachehit、kernel倍率或短trace均值批准全流量无损净速。
 <!-- source-family:SF-2025-ARXIV-2511-22333 -->
 
 低秩 KV page 的 canonical 机制由 [Ch45](./45-why-kv-cache-speeds-up.md) 负责；本章只补充执行交接：allocator 必须把 rank、factor layout 与重构 kernel 版本视为 page metadata，迁移或复用时不能只复制逻辑 page ID。

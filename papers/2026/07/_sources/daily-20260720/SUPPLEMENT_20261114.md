@@ -10,7 +10,7 @@
 
 ## 2. arXiv 与日期角色
 
-- [当前官方availability原页](SUP_ARXIV_AVAILABILITY_20261114.html.gz.b64)保存完整HTML，`base64 -D -i <文件> | gzip -dc`可读。当前规则明确new/replacement/withdrawal/cross-list同随公告处理；美东周五/六不公告。另存[2025-01-06版本原文](SUP_HISTORICAL_RULE_20261114.txt)，URL为 `https://raw.githubusercontent.com/arXiv/arxiv-docs/46793211923f3e84140efe04524a250a93b2577b/source/help/availability.md`，相同公告节奏适用于历史目标期。
+- [当前官方availability原页](SUP_ARXIV_AVAILABILITY_20261114.html.gz.b64)保存完整HTML，`base64 -D -i <文件> | gzip -dc`可读。当前规则明确new/replacement/withdrawal/cross-list同随公告处理；美东周五/六不公告。另存[2025-01-06版本原文](../../../../2025/11/_sources/daily-20251112/R1105_rules2025.raw)，URL为 `https://raw.githubusercontent.com/arXiv/arxiv-docs/46793211923f3e84140efe04524a250a93b2577b/source/help/availability.md`，相同公告节奏适用于历史目标期。
 - Jul19 BJT00:00–24:00对应EDT Jul18中午至Jul19中午；下一EDT Jul19 20:00公告落Jul20 08:00BJT，不在新增窗。只说明常规公告批次，不能说明作者其他渠道无发布。旧五项均按原Jul20 08:00完整保留，不因本轮空常规窗迁日期。
 - 一次 `lastUpdatedDate`宽分类请求响应title实际改成不一致的submittedDate且返回窗外项，拒绝用作覆盖或候选依据，未将其总数或返回正文变队列。随后修正为只读GET `/api/query`，参数 `search_query=submittedDate:[202607181600 TO 202607191559] AND (all:"large language model" OR all:transformer OR all:agent OR all:"world model" OR all:VLA OR all:GPU)`，start0/max5。实际[响应字段](SUP_ARXIV_TOPIC_20261114.txt)有113个匹配、仅取5身份；它们的published是提交口径，不是公开日，不能授本窗资格，也不是113篇完成筛选。该页作为有界题名/身份补线索，未翻页或将整个分类/月份转待办。
 - 历史分类URL尝试：`/list/cs.CL/2607?...`404；`/list/cs.CL/2026-07?skip=0&show=2000`可见1833条月目录头，但未把月目录转逐项队列或声称本日全量题摘。一次误取pastweek返回当前日期头，被拒绝作本窗证据，未纳入技术分析。

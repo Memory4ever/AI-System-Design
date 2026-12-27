@@ -11,9 +11,11 @@
 
 为什么有了 PyTorch/Hugging Face 还需要 TensorRT-LLM 这类推理优化栈？它优化的是模型语义，还是 GPU 上的执行计划？图优化、kernel fusion、量化、FlashAttention 这些技术在系统里分别处在什么层次？
 
-本章的核心判断是：**TensorRT-LLM 的核心不是改变模型语义，而是把经过验证的模型资产转换为面向 NVIDIA GPU 的执行计划，并用专用 kernels、quantization、KV management 与 runtime scheduling 交付它。**
+本章的核心判断是：**TensorRT-LLM 这类系统要把模型资产变成目标 GPU 真能执行的计划。它可以改换计算次序、内核和数据布局；若为节省工作而改变了函数，还须单独验证模型质量。** 在 NVIDIA GPU 上，专用 kernels、quantization、KV management 与 runtime scheduling 共同决定交付成本。
 
 第48章已经把 proposal、verification 与 token commit 分开：减少 target 调用只有在新增工作更便宜时才有意义。本章继续追问其中的执行费用——同一个已确定的模型计算，为什么换一种图、布局、kernel 或数值表示，成本就会不同？通用 PyTorch/Hugging Face 路径先保留模型表达和算子组合的灵活性，在模型频繁变化、算子较大或调用开销很小时仍是合理基线；专用计划值得引入，是因为目标硬件与高频 workload 足够稳定，可以用构建、校准和验证成本换取重复执行时的节省。
+
+来看一次线性投影。假设同一请求在普通 Decode 中只投影一行，验证草稿时要一次投影四行，四行共用同一份权重。该算哪些位置、哪几个能提交，由第48章的规则决定；这里固定这四行，比较执行计划。若计划把四行合到一次矩阵乘中，可能复用权重；若它悄悄少算了第四行，就已经换了问题。即使四行都算了，量化若改变了目标 logits，原接受规则保住的也未必还是原高精度分布。
 
 这里要分清两种许可。等价图变换、合法调度和数据搬运优化，目标是保持声明的模型与数值合同；量化、剪枝、近似缓存或跳算则可能改变函数，需要另外取得质量许可，不能仅因它们都进入 execution plan 就合称语义不变。下面先从图与状态解释哪些工作可移动或省去，再落到 GEMM、Attention 与量化的真实消费路径，最后把 build artifact 接回 runtime。非 GPU 的受限分支用于检验相同执行原则的边界，不表示 TensorRT-LLM 已实现那些硬件能力。
 
@@ -90,6 +92,8 @@ Schedule选择还要联合片上驻留与带宽：复用较少region可以减少
 
 一张图有多个实现，并不意味着所有重写都合法。要先保住索引、类型、数值和副作用条件，再保留不同的表达式、布局或 schedule 候选；搜索器只比较这个合法集合。这样也解释了为什么下列等价空间、稀疏格式和硬件映射可以组合，却不共享一份自动的最优性保证。
 
+最小的反例是把 `Σᵢ aᵢ bᵢ` 改成 `(Σᵢ aᵢ)(Σⱼ bⱼ)`。两边都输出一个标量，但取 `a=(1,0)`、`b=(0,1)`，前者为 0，后者为 1：提前分别归约，平白多出了 `a₁b₂` 这样的交叉项。保住对应位置再讨论谁先算，是下列图变换共用的起点。
+
 保留等价候选以前，先要知道tensor表达式中的同名索引何时代表同一约束。把多项收缩拆成嵌套两项时，凡内外计算仍共同使用的label都必须保在中间输出；已在内层求和消失的轴，不能在外层凭同一个名字重新取得原来的逐项对应。[einsum的受限形式语义](https://arxiv.org/html/2509.20020v1)用显式输出、统一轴长和commutative semiring上的有限sum-of-products刻画这一条件，跨作用域的非共享同名label先重命名，重复边界label再按真实相等关系匹配。重复输出可表示对角约束，但不是所有后端支持的语法；原文一般括号重写所印条件不足，不能替代保跨界label的受限规则，ones新引的自由轴也可能多出维度因子。先验索引合法，再选contraction path、layout和fusion，二者不能由一个更低cost互相代签；精确代数等价也不保证浮点舍入、overflow/NaN、梯度或逐bit一致。解析/shape与作用域核验、path搜索、中间量/搬运、AD和目标数值回归均计费；语义、backend支持或误差预算不合时，保留原表达式、已验证的收缩顺序与成熟算子，不由重排定理批准最优workspace或端到端加速。
 
 <!-- source-family:SF-2025-ARXIV-2509-20020 -->
@@ -120,6 +124,13 @@ Schedule选择还要联合片上驻留与带宽：复用较少region可以减少
 局部支数减少不等整个 codec 复杂度不增，analysis/synthesis、hyperprior、空间通道熵模型与实际 bitstream 才构成完整读写链。原受限 rate-distortion 对照的参数和 mult-add 有高于其它方法的点，固定尺寸算术量不是实测吞吐或能量。分支训练/合并、全部编解码和 side information、码流与独立质量/墙钟回归都计费；合并资格、位流或净预算不合时，保未融合已验路径/成熟 codec 与目标数值检查，不由少一次卷积、BD-rate 或参数名批准无损、所有图像最优和生产加速。
 
 归约语义允许重写之后，融合仍需让producer与consumer的迭代域真正相接，而不只比较tensor的shape：可在统一的并行/归约表示中，把producer的某个并行轴降为consumer消费它的归约轴；当某维在整个tile空间只有一个tile时，再消去那层tile循环，以减少必须物化的中间结果。[Flashlight的受限编译分支](https://arxiv.org/html/2511.02043v1#S3)还将logical多维tile与physical一维launch grid解耦，让调度表达不受原grid划分过早限制；这不允许直接越过final-max等数据依赖，仍须先有合法的online rescale或其他语义修复。索引/归约域、tile覆盖、片上容量、浮点与反向数值须分别验，少物化也可能换来并行度下降、额外计算、寄存器压力与编译费用。其mask构建和kernel执行是不同成本，可缓存的构建须按实际复用摊销；部分vanilla/ALiBi配置和已有库路径仍更快，复杂变体的局部kernel收益不等完整LLM服务净速。融合、数值或总预算不合时，保留显式中间tensor、已验库kernel与较保守tile，不由结构可拼接批准任意attention、逐bit等价或所有shape上的加速。
+
+即使确定可以融合，也得选把前处理插在哪一层循环。看 [oneDNN Graph Compiler 的矩阵乘模板图 3](https://arxiv.org/pdf/2301.01333v1#page=5)。计算 `C = AB` 时，先固定输出行块和本次累加的归约块，假设一个核依次处理四个输出列块。内层循环外是插入点 4，循环内是插入点 5。假设前处理只做布局转换，输入不变，临时结果可安全复用。把前处理从 5 移到 4，对两个输入的影响正好不同。
+
+- 四次乘法读同一片 A。内层每轮转换一次，用完那一片就能释放；外层只转换一次，省三次，但第一轮用完后还要把同一份结果留到第四轮读完。单片大小没变，变的是这段时间内别人能否借用它的空间。
+- 四次乘法读四片不同的 B。内层每次只转换当前一片，外层一次要处理四片。调用从四次变一次，转换的元素总数没少；按整片物化，转换后的 B 峰值从一片变四片。因而可以把 A 提到外层，把 B 留在内层。
+
+若一次 A 转换耗时为 `t`，在无重叠且其他工作不变的简化账里，外提最多省 `3t`。若延长存活挤掉了本可复用的其他数据，重读与等待多花超过 `3t`，选择就反转。应在同一形状下比较不同插入点和不融合的整个子图。作者在 Xeon 上连单次矩阵乘都有形状跑输原库实现，不能把这四轮推导当作实测加速，或把 CPU 缓存开销直接套到 GPU。<!-- source-family:SF-2023-ARXIV-2301-01333 -->
 
 不过，保留等价表达式还不等于能让它们跨越多个编译阶段。一个替代分支把 e-class/e-graph 作为原生 IR 状态：constructive rewrite 增加候选而不销毁旧表达式，rebuilding 恢复 congruence；阶段性的 extraction 将选择与替换分开，只提交已确定的部分，让未抽取的候选继续交给后续 analysis 或 cost model。这要求参与的 pass 保持声明的等价关系与数值前置条件，而不是任意 lowering 后候选仍自动有效。[Persistent E-Graph v1](https://arxiv.org/pdf/2602.16707v1) 的实现仅覆盖 pure straight-line，尚未解决 control flow、scope 或 side effects；实数恒等式也不授权浮点 bitwise 等价。其 31 个 FPBench 单轮样例全部触及 4000-node 上限，高精度求值与匹配成本使整体比所用 Herbie 对照约慢 401 倍，局部 matcher 改善并非端到端编译或 LLM kernel 加速。持续携带状态适合仍需跨阶段比较候选的场景，但要计入增长、重建、匹配和验证费用；pass 不兼容或预算不足时，显式抽取并回到既有固定图 pipeline 仍是合理回退。<!-- source-family:SF-2026-ARXIV-2602-16707 -->
 
@@ -314,11 +325,15 @@ Native paged-INT4路径还可先从每page的min/max元数据挑K页，读取候
 
 三者分别减少跨 kernel 的物化、重复求值和依赖以外的等待，但都要消费上一节明确的语义与资源条件。融合不能覆盖 producer 尚未完成的结果，常量必须在 artifact 生命周期内确实不变，调度也不能把 buffer 尚未释放的时间当作可用空隙。接下来先看这些条件怎样进入低层计划，再看 launch 开销主导时为何需要另一种执行组织。
 
+再看那四行投影。若投影后逐元素加偏置，且中间结果没有其他读者，内核可在写出前加偏置；若先把权重转成所需布局，只有权重和目标布局都不变，才可将转换移到构建期。若运行时要换权重版本，不妨让当前投影和下一版的转换并行，但两者不能同时改用同一份缓冲。前两项分别少做一次中间写读、少做重复转换；第三项并没少做计算，只试图隐藏等待。
+
 ### 融合范围与调度粒度都受真实资源约束
 
 常规 RMSNorm 可以按行并行：有许多行时，每个工作组处理一行，归约和逐元素缩放留在组内。只有一行时，按行分工会让很多计算单元闲置。若这一行正由 Add 分块产生，不必把两个算子完全合并：让每个 Add 工作组写回结果的同时保存本块的平方和，后续 RMSNorm 汇总各块的部分和，再让多个工作组缩放同一行的不同区段。
 
 [llama.cpp 的 Vulkan 实现](https://github.com/ggml-org/llama.cpp/commit/611f419cff11e4952228162a1c44cb35dff2274a)改变的是并行粒度，不是取消整行归约，也不是把整个中间结果放进片上内存。部分和缓冲区要分配、初始化并同步，后续各组也要读取和归约；已有充足的行间并行、没有匹配的生产者或后端不支持所需归约时，普通按行方案仍合理。作者的 Decode 对照还包含循环展开，不能把整体变化归给这一步；更换归约顺序也应与参考实现做数值回归。<!-- source-family:SF-2025-LLAMA-CPP-15281 -->
+
+如果仍保留两个 kernel、还想让消费者在整个生产者结束前开始运行，就要分开两个条件：生产者能取得执行机会，以及消费者所需的数据块已经就绪。[cuSync 的 CUDA 示例](https://arxiv.org/pdf/2305.13450v1#page=5)让消费 stream 上一个小的等待 kernel 先确认生产者已启动，再由各消费块检查对应 tile 或一组 tile 的就绪信号。第一个信号只管启动，不表示数据已写完；只有第二个信号而不保证前进，消费者可能先占满可用 SM，自旋等待一个跑不起来的生产者。较细的信号能提早处理就绪块，也多付标记更新、同步和驻留成本；省掉启动等待只在已核实的同一 wave 资源条件下成立，不能凭提交顺序推断。重叠摊不回这些代价或无法保证前进时，保留显式顺序或使用已验证的融合。<!-- source-family:SF-2023-ARXIV-2305-13450 -->
 
 跨算子的中间值超过单CTA shared memory时，融合边界还可以扩大到block cluster，而不立即落回HBM：把DSM同register/SMEM一起纳入cluster与block tiling、循环及容量计划；producer若沿K分片，须先以all-exchange完成加和再进入所需activation，gated并行支路则在各支完整结果及相应SiLU之后交换相乘，consumer阶段再shuffle共享中间块，store阶段按输出关系reduce-scatter及必要的跨cluster TMA atomic合并。[受限FlashFuser分支](https://arxiv.org/html/2512.12949v1)由此把共享介质与相位collective共同编进fusion plan，不能把可见性、参与组或完整积累交给较低cost自动豁免；具体cluster共享的生命周期见后文。容量与带宽近似只筛候选，离线编译/实测少量候选后，runtime按M区间查已编译计划，不是任意动态shape全局最优。更大cluster的DSM带宽可能更低，compute-bound形状也少获益；单H100形状集的跨baseline倍率混合搜索与介质变化，primitive又排除global搬运，不能替完整模型净收益。候选搜索/编译/profile、spill、DSM/TMA/barrier/atomic及数值和整模型质量回归均付费；容量、相位、精度或摊销不合时，保单CTA局部融合、显式HBM中间量与成熟库核，不以少offchip流量批准通用无损、跨拓扑或服务SLO。<!-- source-family:SF-2025-ARXIV-2512-12949 -->
 
@@ -447,6 +462,8 @@ Layout合法性还应区分索引空间：logical或thread-value映射需要覆�
 
 [受限合同链接对照](https://arxiv.org/html/2610.37200v1#S4)的transfer限同CTA支持的类型与布局，不自动合成跨GPU collective；声明之间一致，也不证明opaque代码遵守声明，资源后验检查失败仍应拒绝产物。相同source与连接代码的monolithic control支持较小组合开销，却不认证任意fusion免费；所测attention替换在短context仍可更慢，upstream缺陷也须在双方同修。Manifest/typed facts维护、联合placement、transfer与LTO、post-register验证及完整数值回归都计费，架构和CUDA major改变还需重建。合同、资源或净收益失配时，保留独立已验kernel、原monolithic实现和显式搬运，不由可链接批准任意组件安全或服务SLO。
 
+如果厂商计算核只暴露不透明的库调用，不是可协同链接的组件，外部 IR 即使能表达搬运和数据依赖，也不能因此把搬运并入核内。[PowerFusion v1 的 SAR-DRN 对照](https://arxiv.org/html/2307.04995v1#S8.SS4)中，TVM 能把访存核并入计算核，而 PowerFusion 复用的厂商核不开放这一变换；应比较保留库调用后的实际搬运与完整执行时间，不能由外部 IR 更细就认定整图融合更深。<!-- source-family:SF-2023-ARXIV-2307-04995 -->
+
 跨 reduction 的融合还可能先改写依赖，再通过额外的 repair 运算恢复计算关系；因此不能只计减少的 launch 和 HBM bytes。Scheduler 需要 look-ahead 找到可一起捕获的 reduction/elementwise 链，并结算 repair、scan/split-buffer 与 local-memory live range。搜索、编译和 backend 覆盖也进入成本：受限 [Nautilus v1](https://arxiv.org/html/2604.14825v1) 的 GH200/RTX5090、FP16/FP8、batch 1/8、序列1K～32K kernel 比较中，RTX5090 对 TileLang 的几何平均仅1.01，部分模型1.00，不构成整套服务或并发SLO收益。Repair 或搜索成本不能摊销、backend 不支持或数值回归时，普通 fusion、静态成熟 kernel 与手写 tile 仍共存。<!-- source-family:SF-2026-ARXIV-2604-14825 -->
 
 独立reduction还可在不依赖上游matmul时改变折叠原语：把两项LSE写成max加局部log-exp修正，再在寄存器与warp/block内逐级合并，避免先全tensor求max、写回差值和指数。[受限独立LSE分支](https://arxiv.org/html/2610.33647v1#S3.SS1)用更多局部log换更少launch与HBM往返，不是提出新的LSE数学，也不使有限精度的重排成为bitwise等价；已有matmul-LSE融合能免物化logits时仍应作另一条完整路径比较。
@@ -509,12 +526,12 @@ Diffusion LM 的 token utility 不均匀时，也可跳过部分 query attention
 
 已知且高频的 shape 可以启动时预捕获 graph；未覆盖的长度却不必永远回退逐 kernel launch。一个条件分支让本次 cache miss 先沿 JIT 路径执行可静态化的计算段，同时在另一 stream 为该 shape 异步 capture；只有完成事件确认 graph 可用后，才插入带容量与淘汰策略的 rolling cache，供后续同 shape 请求 replay。动态预处理和采样仍由 JIT 路径承担，graph 只拥有已捕获的静态子图，而不接管任意动态控制流。<!-- source-family:SF-2026-ARXIV-2604-23467 -->
 
+这把重复 shape 的 host submission 成本换成首次 miss 的 JIT/capture 延迟、额外 workspace 与 graph 驻留、事件同步和缓存失效处理；异步 capture 还可能被 cuBLAS 调用串行化，不能按两条 stream 推断完全重叠。shape 稳定时预捕获仍简单，低重复率或显存紧张时独立 launch、JIT 与受控 padding 仍有位置。受测证据仅为单 H100、FP16、LLaMA-2 7B、batch 1、预热后的长度 10～500；论文文字称全部长度有最低 P99，但 [表 II](https://arxiv.org/html/2604.23467v1#S5.T2) 的逐 token P99 在 350/500 token 分别为 18.90/23.68 ms，高于 TensorRT-LLM 的 16.53/16.65 ms。不能据此承诺并发服务或整请求 tail SLO。
+
 计划准备成功也不保证 replay 时其元数据仍活着。重复 attention 调用若复用 prepared graph，query-length storage、descriptor 的 layout/device key 与当前 scale/sink binding 必须由 wrapper 在整个 capture/replay 生命周期持有；重新 plan 不能释放旧 capture 仍引用的对象，也不能以兼容 shape 沿用不同 strides 或语义。回归因此应加入 `capture → replan → allocator poison → replay`，并与 output/LSE reference 比较，而非仅断言能 launch。[FlashInfer 的 cuDNN adapter 纠错](https://github.com/flashinfer-ai/flashinfer/pull/5350)支持这条窄寿命与绑定边界，且明确拒绝仍不支持的 masking/scaling 与单 token GQA prefill LSE 路径；局部 B200 回归不证明所有 backend 或服务 SLO。保留 prepared state 用内存驻留、完整 cache key 和更多测试换更少准备成本；兼容性无法证明时，重新 plan 或不捕获的已验证路径仍是正确分支。<!-- source-family:SF-2026-FLASHINFER-071RC -->
 
 固定graph还可按输入更新频率拆成stage，分别声明只准备一次的static值、host替换的swap窗口及跨stage/decision的mutable state，再在合法边界把必要region复制为continuation capsule。[FlashRT-PAI的受限合同](https://arxiv.org/html/2610.24349v1#A1.SS1)核shape/plan兼容，却仍依赖host报告变化：新image会使image-conditioned K/V失效，恢复旧capsule不免fresh context；固定device地址又将恢复限于兼容同进程。只保存部分state或漏报更新仍能正常replay出陈旧动作，bit-exact continuation也不等物理正确。Integration、calibration/capture、常驻buffer、snapshot/restore与完整应用回归计费，fusion/precision/overlap收益不相加；兼容、freshness或净费用不合时保原wholecall、独占workspace或重建context，不由局部低延迟批准sensor-to-actuator deadline。
 <!-- source-family:SF-2026-ARXIV-2610-24349 -->
-
-这把重复 shape 的 host submission 成本换成首次 miss 的 JIT/capture 延迟、额外 workspace 与 graph 驻留、事件同步和缓存失效处理；异步 capture 还可能被 cuBLAS 调用串行化，不能按两条 stream 推断完全重叠。shape 稳定时预捕获仍简单，低重复率或显存紧张时独立 launch、JIT 与受控 padding 仍有位置。受测证据仅为单 H100、FP16、LLaMA-2 7B、batch 1、预热后的长度 10～500；论文文字称全部长度有最低 P99，但 Table II 的逐 token P99 在 350/500 token 分别为 18.90/23.68 ms，高于 TensorRT-LLM 的 16.53/16.65 ms。不能据此承诺并发服务或整请求 tail SLO。
 
 重放的资源绑定还可以随执行worker变化，而不是一份准备好的graph可直接交给任意空闲stream。一个任务并行分支让各worker持有自己的stream与buffer，host预备job后优先取本地队列，空队列才窃取其他worker的工作；被窃取graph原来绑定的input、中间buffer和output须先重定向到实际执行worker，stream末完成callback才归还该worker供后续复用。[SET的受限runtime对照](https://arxiv.org/html/2606.05495v1)支持这种准备、绑定、执行与回收分工，不证明所有queued graph的参数更新已与in-flight replay正确隔离；遍历peer queue也不因共享同步较少就成为全调度常数复杂度。两host线程、队列锁、graph准备与副本、重绑定、callback和搬运都付费，六个局部workload的吞吐不能替完整LLM尾SLO。绑定或寿命无法证明、并发不抵调度开销时，保独占buffer的静态graph、原batch同步或已验runtime，不由可launch批准并发安全。
 <!-- source-family:SF-2026-ARXIV-2606-05495 -->
@@ -766,6 +783,8 @@ operator profile + dependency graph
 
 按 shape 为每个 operator 选择局部最快 backend，比整图静态 placement 更灵活；但连续两个局部最优若跨 device 或 framework，会支付 synchronization、tensor conversion 与 context-switch cost。最小的 transition-aware plan 因而把 previous backend 加入决策状态：只有当前算子的局部收益超过有向切换成本，才提交新 backend；否则延续旧 backend。
 
+例如当前在 GPU，某算子留在原地耗时 5，换设备算只需 2，去程花 2。只看这一步，换设备花 4，能省 1。若下一步只能在 GPU 上做，且必须再花 2 传回，串行总账就变成 6，反而多 1。若后面还有三个同样可移走的算子，四步合计只付一次往返，便是 `2 + 4×2 + 2 = 12` 对 `4×5 = 20`。这个假设只改了后继可执行的位置，说明为何局部切换规则还不等于整图最优。
+
 这条规则介于静态整图与全局序列优化之间。它是 causal greedy policy，成本表必须绑定 phase、exact shape、dtype、device/runtime revision 与测量条件，unsupported operators 继续走静态 fallback。它减少无收益切换，却新增 profile coverage、cost drift 与 classifier regret；新模型 shape 分布变化时还可能比静态策略更慢。稳定单 backend、fused graph 或 framework switch 无法安全实现时，静态 execution plan 仍更合理；只有 integrated runtime 证明转换、dispatcher 与端到端 SLO 后，measurement-backed replay 才能升级为部署结论。
 
 在 FHE 与 MPC 混合执行中，切换成本还由加密表示决定。相邻 FHE kernels 若约定相容 packing，可以避免独立 repack；进入或离开 MPC 时使用紧凑 ciphertext packing，则可减少转换 payload。但最少 ciphertext 或转换次数不是最小端到端时间：expanded packing 若减少后续计算，仍可能值得额外通信。计划必须同时声明输入/输出 layout、CKKS scale 与 modulus level、转换的 fixed-point mapping，并把转换、两侧计算及网络成本共同结算，不能从普通 tensor shape 推出密文边界可自由重排。
@@ -832,6 +851,8 @@ Prefill与Decode还可在同一FPGA区域轮流使用不同attention逻辑，而
 
 <!-- source-family:SF-2026-ARXIV-2604-10180 -->
 
+同一张图的最低延迟计划未必是显存压力下要运行的计划。算子的最早开始时间取设备可用与各前驱完成且数据到达两者中较晚的一项；在此基础上，[Chrion v1](https://arxiv.org/pdf/2307.11339v1#page=6)改变延迟和显存的加权代价来搜索候选，再从实测满足单图延迟上限的候选中选较省显存的工作点，不是求得全局约束最优。受测 RNN 中，加大 CPU 放置可以降低显存占用，但更大的 batch 或 I/O 也可能使混合路径比纯 GPU 慢，不能把两个计划的最好值合成一个结果。算子画像、CPU 占用、PCIe 搬运和峰值缓冲均需计费；未找到实测达标的混合计划时，保留已验的单设备路径或降低负载，不从单图结果承诺多请求尾延迟。<!-- source-family:SF-2023-ARXIV-2307-11339 -->
+
 不规则形状还可能迫使执行计划拆开**同一个**算子，而不只是移动整个 kernel。以 Prefill 的线性投影为例：若 NPU 只为固定行数预编译，整块 padding 简单，恰好命中形状时也不需要第二个设备。但 600 行输入可把 512 和 32 行依次交给已有的 NPU 图，剩下 56 行交给支持该形状的 GPU 并行计算。[HeteroLLM 的端侧实验](https://www.preprints.org/manuscript/202501.0901/v1)在可以按输入行独立求值的投影上这样拆分，两路结果仍须按原行位置交给下游，并等待所需结果都已可见；共享内存能省一份显式搬运，不能省这个同步点，也不能把跨 token 的 Attention 原样拆成互不依赖的片段。选择取决于补齐开销和较慢一侧加上接合的实际耗时；尾块太小、设备争用或布局代价抵消收益时，仍用 padding、只串行拼预编译的 NPU 图或单 GPU。受测移动 SoC 的结果不等于任意设备或在线服务的加速。<!-- source-family:SF-2025-DOI-10.20944-PREPRINTS202501.0901.V1 -->
 
 预留图还能回答默认模式是否真的可执行。[llama.cpp b6325 的实现](https://github.com/ggml-org/llama.cpp/commit/e81b8e4b7f5ab870836fad26d154a7507b341b36)在 `auto` 下比较排定的 FlashAttention 节点设备与目标层设备。若不一致，可以关掉它并重新预留；但请求的是当时只能由该路径消费的量化 V cache 时，则明确拒绝，不把不兼容的状态交给回退 kernel。该版源码注明 `--no-kv-offload` 下的设备检查并不可靠，不能把一次预留当全面支持证明。执行计划要同时记录请求模式、实际设备、状态格式和回退结果；若回退合法，也仍需单独核缓冲预算、数值与性能。
@@ -839,7 +860,7 @@ Prefill与Decode还可在同一FPGA区域轮流使用不同attention逻辑，而
 
 ## 从 Linear 语义到 GEMM 执行
 
-第16章已经把 MLP projection 写成 GEMM。这里将符号冻结为：
+第16章已经把 MLP projection 写成矩阵乘。`M` 是本次投影的行数，`K` 是每行的输入宽度，`N` 是输出宽度。`op` 表示按约定取原矩阵或转置；`alpha` 缩放乘积，`beta` 缩放输出缓冲 C 里已有的值。一般矩阵乘（GEMM）写作：
 
 ```text
 C = alpha * op(A) op(B) + beta * C
@@ -851,7 +872,7 @@ C     [M,N]
 
 Attention 的 Q/K/V/O projections、MLP 的 up/gate/down projections，最终都会产生不同 `M/N/K`、dtype、layout 和 epilogue 的矩阵乘。数学式相同，不代表执行成本相同：大 `M` 的 Training/Prefill、很小 `M` 的 Decode、多个不同 `M_e` 的 MoE experts，会形成不同 kernel search spaces。
 
-最朴素的 GEMM 可以让每个 output element 独立遍历 `K`。问题是相邻 outputs 会反复从 HBM 读取相同的 A rows 和 B columns。现代 kernel 将输出切成 `B_M x B_N` tiles，并沿 `K` 以 `B_K` 分段：
+最朴素的 GEMM 可以让每个输出独立遍历 `K`。相邻输出反复请求同一行 A 或同一列 B，缓存未命中就要再读 HBM。若把输出切成 `B_M × B_N` 的小块（tile），沿 `K` 每次只取 `B_K` 项，能否让这些读者共享一次搬入？先看 `alpha=1`、`beta=0` 且整除的情形；尾块不足时须屏蔽越界位置，或按计算语义补齐。
 
 ```text
 for each output tile C_tile[B_M,B_N]:
@@ -862,6 +883,8 @@ for each output tile C_tile[B_M,B_N]:
         accumulator += A_tile @ B_tile
     store accumulator through epilogue
 ```
+
+回到四行验证。设 `M=4, K=8, N=4`，一块覆盖全部输出，`B_K=4`。第一段只搬 `4×4` 个 A 和 `4×4` 个 B 元素，就能做 `4×4×4=64` 次乘加：一个 A 供四个输出列用，一个 B 供四行用。第二段再搬 32 个元素，更新同一批 16 个累加值；归约结束再写出。只做一行 Decode 时，每个 B 只供一行用。若把四行拆成四次独立调用，内核总共请求 `4×8×4=128` 个 B 元素；合成一块只需 32 个。这里数的是送进计算块的逻辑元素，缓存可能已经服务了重复请求，不能直接说 HBM 流量或耗时降到四分之一。
 
 一次搬入片上的 A/B tile 会被多次 multiply-accumulate 复用。Tile 太小会降低复用并增加调度开销；tile 太大则消耗更多 shared memory、registers 和 accumulator state，可能降低 occupancy。因而“峰值 Tensor Core FLOPS 很高”只是上限，真实效率还取决于：
 
@@ -1078,8 +1101,9 @@ static weight sparsity
 
 这先确定了两种稀疏性的分工，而不是声称二者自动相加就更快。下面从静态 pattern 的形成与布局开始，再转向动态 support、校准人口和索引执行：质量选择决定哪些数据还在，地址与 kernel 决定少掉的数据是否真的少搬、少算。
 
-非结构化小权重剪枝能直接表达“哪些参数不重要”，却不一定生成硬件可消费的稀疏布局。一个中间演进是联合优化权重与
-soft mask，用局部二阶敏感度定义保留目标，再通过 progressive annealing 把连续 mask 收敛到明确的 `2:4` pattern。
+按权重大小做非结构化剪枝，可以在全层自由分配零，却未必符合内核的取数方式。设一行权重沿归约轴分成两组，非零数为 `[4,0]`。全行一半是零，第一组却装不进只留两个值的槽位。若改成 `[2,2]`，还须告诉内核这两个值各乘哪个输入。例如 `(0,3,0,5)` 对应输入 `(a,b,c,d)`，压紧后要用位置还原 `3b+5d`，不能按连续地址算成 `3a+5b`。位置元数据同样要存、要读。
+
+为直接得到规则结构，一条训练路线联合优化权重与 soft mask，用局部二阶敏感度定义保留目标，再通过 progressive annealing 把连续 mask 收敛到明确的 `2:4` pattern。
 训练侧拥有 mask 演化和最终权重，compiler 只接收冻结的结构化 artifact；runtime 还必须证明目标设备确实选择了对应
 sparse kernel，否则参数稀疏只是文件属性而不是执行收益。
 
@@ -1092,7 +1116,9 @@ sparse kernel，否则参数稀疏只是文件属性而不是执行收益。
 
 [BLaST的受限实现](https://arxiv.org/html/2507.03117v1#S3.SS3)以这一布局及MLP融合支持实际稀疏执行，同时仍支付索引间接寻址、mask/布局生成和质量恢复费用。其训练保留dense权重/梯度与额外稀疏副本，局部BF16高稀疏kernel倍率不等完整生成或前训练倍率；所测模型的PPL与任务分项仍有退步，不能将95%稀疏写成普遍无损。较小shape、稀疏不足或质量不合时，保留dense kernel、较细mask或成熟2:4路径，分别验最终artifact质量与目标硬件端到端时间，不由少乘法批准服务SLO或数据中心成本同比下降。
 
-固定2:4 core之外，也可在其输入、输出两侧保留较小的block-diagonal变换，以三个算子共同近似原dense线性层。[受限压缩分支](https://arxiv.org/html/2510.05528v1#S3)用校准activation加权的逐层重构目标，交替优化连续wrapper和组内稀疏mask；one-shot只是不做全网重训，不是无校准、无迭代或一个forward。它用额外表达能力缓解硬pattern的损失，也增加参数、乘法、存储与kernel交接；只让core走稀疏tensorcore，不能把整层按半参数或峰值稀疏吞吐结算。局部proxy的收敛不授全模型质量或实际joint Adam同保证，受测任务/PPL仍可差于dense，wrapper又可比普通2:4更慢、更占内存。校准、搜索、三个算子/metadata与完整生成回归都付费，matvec与大batch generation的收益不合成通用SLO；block/shape不兼容、质量或净成本不合时，保留普通2:4、较保守剪枝或原dense，不由更好的重构分数批准无损和生产加速。
+固定2:4 core之外，也可在其输入、输出两侧保留较小的block-diagonal变换，以三个算子共同近似原 dense 线性层。为什么外面再乘小矩阵会有用？假设一组四个输入都需要相加，直接在这行只留两个非零权重，无论怎样选都会漏掉两个输入。若先在两个小块内分别算出 `x₁+x₂` 和 `x₃+x₄`，核心层只需从每块读出那一个和。算术没有消失，部分工作被挪到了输入变换。实际变换还得让其他输出行共用，不能假定它恰好适合每一行。
+
+[受限压缩分支](https://arxiv.org/html/2510.05528v1#S3)用校准activation加权的逐层重构目标，交替优化连续wrapper和组内稀疏mask；one-shot只是不做全网重训，不是无校准、无迭代或一个forward。它用额外表达能力缓解硬pattern的损失，也增加参数、乘法、存储与kernel交接；只让core走稀疏tensorcore，不能把整层按半参数或峰值稀疏吞吐结算。局部proxy的收敛不授全模型质量或实际joint Adam同保证，受测任务/PPL仍可差于dense，wrapper又可比普通2:4更慢、更占内存。校准、搜索、三个算子/metadata与完整生成回归都付费，matvec与大batch generation的收益不合成通用SLO；block/shape不兼容、质量或净成本不合时，保留普通2:4、较保守剪枝或原dense，不由更好的重构分数批准无损和生产加速。
 <!-- source-family:SF-2025-ARXIV-2510-05528 -->
 
 固定稀疏主体后，还可以另保一份被删除权重的低秩近似，而不继续改mask或训练wrapper：以原dense与pruned权重之差做截断SVD，把两个因子的输出加到稀疏层输出。[GLUESTICK的受限分支](https://arxiv.org/pdf/2510.08464v1)保留的是主体2:4格式，完整有效算子通常已不稀疏，不能将两路总执行按一份半参数GEMM结算。权重差的最佳Frobenius近似也不等输入加权误差、任务成功或闭环安全最优；动作token重新有效仍可零成功，局部恢复也未消除相对dense的损失。应绑定dense参照/剪枝范围、mask、rank与两因子、真实稀疏kernel和完整action配置，分别验质量、操作化违规与执行费用；动作消费者的真实安全边界仍由[第26章](../part-03-multimodal-world-models/26-multimodal-embodied-vla.md)承担。全部校准/剪枝、分解、旁路驻留和matvec、失败动作与回归均计费，无新增训练不等免费恢复，容量减少更不证明实测速度/能耗。原参照不可得、rank/质量或backend失配时，保更保守剪枝、原dense与可信controller，不由谱形状或较低模拟违规率批准无损和物理安全。
@@ -1146,6 +1172,32 @@ sparse kernel，否则参数稀疏只是文件属性而不是执行收益。
 选择可执行稀疏 pattern 之前，局部剪枝目标本身也需要明确：保持 layer output 的重构损失与基于校准样本梯度的 empirical-Fisher 损失，不一定给出相同的重要性排序。一种离线分支先分别按全零权重下的损失归一化，再加权混合两者；在行或 block 近似中，重构项提供共享的输入二阶矩基底，样本梯度项提供低秩修正，因而可用 Woodbury 更新复用共享逆矩阵。这里精确的是所选近似矩阵的求逆关系，不是全模型 Hessian 或全局最优剪枝；empirical Fisher 的近似还依赖参考点梯度等条件，混合权重改变或共享基底不可逆时，不能照搬同一求逆路径。<!-- source-family:SF-2026-ARXIV-2604-13287 -->
 
 这个分支把 calibration loss、归一化基准、混合权重和 block 划分纳入稀疏 artifact 的身份，用额外梯度采集、矩阵状态与超参数选择换取更丰富的敏感度信号。作者在 LLM attention 与其他受测层上的目标选择并不相同，部分 2:4 结果也退步，因此不能把混合目标写成普遍优于单目标，更不能由离线质量推出 runtime 加速。校准证据不足、低秩近似不稳或质量 Gate 失败时，应回退单一重构目标、更保守的剪枝或稠密权重；冻结 artifact 后的布局与 kernel admission 仍独立验收。
+
+#### 删掉一个权重后，哪些列还能补回输出
+
+退回到只重构层输出的情形。看一个线性层的输出行：`y = w₁x₁ + w₂x₂`。直接删第一项，输出就少了 `w₁x₁`。若两个输入的尺度相当、只删一项且不改其余权重，按权重绝对值从小到大删，是个便宜的起点。但设权重为 `(0.4, 0.6)`，输入为 `(2, 1)`，删较小的权重反而损失 0.8，删较大的只损失 0.6。
+
+如果允许改第二个权重，删第一项的代价又变了。假设在一批校准样本上 `x₁ ≈ 2x₂`，把第二个权重改为 `w₂ + 2w₁`，原输出减去新输出就只剩 `w₁(x₁ − 2x₂)`。上例中第二个权重变成 1.4，恰好补齐；但部署时若遇到 `(0, 1)`，直接删第一项本来没有误差，补偿后残差却是 −0.8。这个例子说明要从校准样本中估计哪些输入能互相替代，也说明为什么要在目标分布上复验；算法并不假设两列总成比例。
+
+把同一批输入按列排成 `X`，每列一个样本，`X` 的第 `j` 行对应权重矩阵 `W` 的第 `j` 列。要在允许的稀疏格式内找到新权重 `W′`，使所有样本、所有输出的误差平方和 `‖WX − W′X‖²_F` 尽量小。这个和可以逐输出行拆开。把一行相对原权重的改变量写成列向量 `Δ`，该行误差平方和就是 `‖XᵀΔ‖² = ΔᵀXXᵀΔ`。对角项累加各输入的平方，交叉项累加两个输入在同一样本上的乘积，决定两处改动能否互相抵消。这里的二阶矩阵是该重构目标的 Hessian `2XXᵀ`，不是全模型任务损失的 Hessian；输入近乎线性相关时，可给目标加上 `λ‖Δ‖² / 2`，用带正阻尼的 `H = 2XXᵀ + λI` 稳定求解，代价是也会惩罚大幅补偿。
+
+**为什么不能算一次逆矩阵，按行取用？** 固定掩码后，每行只有保留的列集合 `S` 能调整，求解要用 `H[S,S]`。完整求逆时其他列也能参与补偿，所以 `(H[S,S])⁻¹` 不一定等于 `(H⁻¹)[S,S]`。例如 `H = [[2,1],[1,2]]`，只留第二列，前者为 1/2，后者却是 2/3。若各行掩码相同，可以共用一次分解，但这会强制整列同去同留。若允许每行各选各的，设有 `r` 个输出、`d` 个输入，每行保留固定比例的列，逐行独立做稠密分解就要花 `O(r d³)`。
+
+[SparseGPT v1 的折中](https://arxiv.org/pdf/2301.00774v1#page=4)是共享**冻结顺序**，不共享最终掩码。所有行一起处理第 1 列：甲行可以把它置零，借第 2 列及以后的权重补偿；乙行可以保留当前值，不产生新误差。两行都不再改第 1 列，下一步可调集合就同为 `{2,…,d}`。若每行各挑下一列，集合就可能分叉，失去复用机会。反过来看两列例子：若先保留并冻结第二列，再删第一列，即使已知两者成比例，也无法把 0.6 改成 1.4。尚未冻结的权重即使承担过补偿，后面仍可能被剪掉。
+
+具体怎样分摊？记当前可调集合为 `U`，`G = (H[U,U])⁻¹`。在此前冻结条件下，若当前权重已使局部目标最小，可调坐标上的一阶导数就为零。现在删掉第 `j` 列的当前权重 `uⱼ`，这一步的改变量 `δ` 必须满足 `δⱼ = −uⱼ`。要使新增代价 `δᵀH[U,U]δ / 2` 最小，其余自由坐标上的导数都应为零，所以 `H[U,U]δ` 只能在第 `j` 项非零。乘回 `G`，再用删除条件定出倍数，便得到 `δ = −uⱼ G[:,j] / G[j,j]`，代价为 `uⱼ² / (2 G[j,j])`。这一步在剩余自由度内最优，不保证最终掩码或整行重构最优。
+
+于是删同一列的各行只需给同一个补偿方向乘不同的系数。还剩 `k` 列时，每行最多改 `k` 个数；冻结一列后，用一次消元修正余下的逆矩阵，最多改 `k²` 个数，所有行共做一次。让 `k` 从 `d` 降到 1，建好 `H` 后的开销就是共享分解与消元 `O(d³)`，加上各行更新 `O(r d²)`。
+
+既然每次只冻结一列，为什么不在每列都删掉一半？若某一列特别敏感，这就强迫它和容易补偿的列付出相同份额。[论文在非结构化剪枝时每次为 128 列选掩码](https://arxiv.org/pdf/2301.00774v1#page=6)，在这个跨输出行的块内分配预算，允许各列剪掉的比例不同。打分用进入该块时的权重和各列轮到冻结时对应的逆矩阵对角项，能计入前面各块的补偿，却还不知道块内接下来的更新会把权重推到哪里。处理完这块，再按新权重选下一块。
+
+若内核要求 2:4，竞争范围就缩成每行连续四个位置，必须在组内选两个置零，不能把这组的名额让给另一组。同样减半，分组会改变可保留的权重，也可能改变质量。
+
+在 OPT-175B 上，作者的[表 1](https://arxiv.org/pdf/2301.00774v1#page=8)和[表 2](https://arxiv.org/pdf/2301.00774v1#page=9)中，稠密、非结构化 50%、2:4 的 raw WikiText2 困惑度分别为 8.34、8.21、8.73，五项零样本任务平均准确率却分别为 70.29%、69.27%、68.18%。层重构误差不能替代任务评估，连困惑度略降也不保证任务均值上升。校准、分解和补偿是离线成本；若部署时仍把零填回稠密矩阵交给普通 GEMM，乘加就没省。还要在目标形状上核对实际使用的稀疏格式、元数据读取和内核耗时，再测端到端收益。<!-- source-family:SF-2023-ARXIV-2301-00774 -->
+
+怎样确认零真的省了计算？以 [TensorRT 的结构化稀疏路径](https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/data-formats-tensors.html#sparsity)为例，先检查目标 GPU 和算子是否支持。在文档所述的 Ampere 及以后架构上，对常量输入的 MatrixMultiply，沿归约轴 `K` 每四个值**至少**两个为零才符合模式；这是后端接受条件，与上面算法每组选两个位置剪掉不是同一件事。按文档启用相应构建选项与 FP16 或 INT8 路径后，详细日志仍分开列出符合条件的层和实际采用稀疏实现的层。若前者有、后者没有，可能是该形状下稠密实现更快。先用同一份剪后权重比较两种实现，再拿原稠密模型对照任务质量与完整请求，才能分清格式收益和剪枝损失。这个检查针对 TensorRT 构建路径，不代表每个 TensorRT-LLM 后端都会选它。
+
+若重构预算有限，可以只问“直接删一项会丢多少”，不再求“其余项能补回多少”。前者在校准集上的残差 L2 范数恰是权重绝对值乘对应输入特征跨 token 的 L2 范数。[Wanda v1](https://arxiv.org/html/2306.11695v1#S3) 在同一输出行内按这个分数排序，按配额将低分权重置零，不重构保留值；后层使用已剪前层产生的激活，N:M 则在该行的连续小组内竞争。LLaMA-7B 的 50% 非结构化对照中，同输出行纯幅度仍较差，但 2:4 的 Wanda 在 WikiText 验证集困惑度上未胜过 SparseGPT，因此校准统计、竞争池和是否重构要分别判断。分别验收校准前向与制备成本、冻结 mask 后的任务质量，以及目标格式和 kernel 的真实执行收益；不合时保留更低稀疏率、重构方案或 dense 路径，不能由剪枝耗时推导部署加速。<!-- source-family:SF-2023-ARXIV-2306-11695 -->
 
 选好importance公式以后，还要声明哪些权重互相竞争，而不让相同稀疏率隐藏不同的比较pool。一个[受限DiT剪枝分支](https://arxiv.org/html/2607.00927v1#S3)以权重平方乘输入channel的activation范数评分，再按output-channel平均分的归一方差区分layer内与channel内排名：较均匀的MLP/attention可共享layer预算，异质adaLN则保channel分责。平方和该异质度都是有限校准上的启发式，不因energy类比恢复精确Hessian或全局最优；输入token数带来的共同norm尺度也不能单独解释同层排序。校准还须覆盖diffusion time，只有内容多样而遗漏早晚时段仍可能选错；高稀疏率的画质/语义退步与弱粒度基线均须保留。Mask非零数、存储压缩与目标kernel真实跳零是不同资格，原TFLOPs及外部约1.6倍稀疏runtime引用不能当本法端到端实测。统计/排名、mask与index、全部校准/采样和独立质量—kernel回归都付费；粒度、time支持或净执行收益失配时，保较保守预算、原importance/比较pool或dense路径，不以少参数批准无损与服务SLO。<!-- source-family:SF-2026-ARXIV-2607-00927 -->
 
@@ -1323,7 +1375,7 @@ model operator / GEMM contract
 
 Tensor Memory Accelerator（TMA）在 Hopper（compute capability 9.0）引入，用于把 1D 到多维 tensor tiles 在 global memory 与 shared memory 之间做 bulk asynchronous transfer。Tensor map 描述 base address、shape、stride、element type、interleave/swizzle 等信息；少量 threads 可以发起大块搬运，不必让每个元素先经过普通 registers 和逐元素地址计算。
 
-TMA 本身不执行 GEMM。它的作用是让 memory pipeline 与 math pipeline 重叠：
+TMA 本身不执行 GEMM。四行算例里，计算第一段时可以搬入第二段，但两段更新的是同一块 C。只有全部归约项就绪，才能对它做最终激活并写回。要把搬运、计算和写出三段一起重叠，还需有独立的输出工作。下图的 `s−1` 指已经完成归约的上一份输出，不是把前一个 `K` 分段当成最终结果：
 
 ```text
 stage s+1: TMA loads next A/B tiles into shared memory
@@ -1422,6 +1474,8 @@ T_gpu ≈ max(
 )
 T_layer ≈ max_gpu(T_gpu)
 ```
+
+这里的 `max` 是充分重叠时的估计。若同一组 token 须先收齐、再计算、最后发回，就按这条依赖链计时。即使两张卡各拿到四行，一张卡只需读一位专家的权重，另一张卡的四行分属四位专家。假定权重等大、均未缓存且每份只读一次，后者的权重读量是前者的四倍；算力、通信或其他等待主导时，耗时却未必差四倍。
 
 这解释了为何每个固定代理都有自己的成立区间。按 token 均分在 compute-bound 区间合理，却可能把冷 experts
 切到更多 GPUs，重复支付 weight-load 与 tile-padding 成本；按 activated-expert count 均分适合 memory-bound
@@ -1548,7 +1602,7 @@ Switch offload 还可以从“GPU 发起、交换芯片协助归约”推进为�
 
 FlashAttention 不只是“更快的 attention”。它的核心思想是 IO-aware：通过 tiling 把 Q/K/V 的块搬到更快的 SRAM 中计算，减少 HBM 读写。
 
-这正好对应 GPU memory hierarchy：HBM 容量大、带宽高，但相比 SRAM 仍然慢；如果 attention 把巨大的 score matrix 写回 HBM，就会被 memory IO 限制。
+这正好对应 GPU 的存储层次。相比片上的 SRAM，HBM 容量大、带宽高却仍然较慢。把整张分数矩阵写回 HBM 再读，会让每次计算分摊的片外流量增加；矩阵很大时，这笔往返可能成为瓶颈。判断是否值得消掉它，还得像[第54章](54-gpu-memory.md#装得下之后还要检查搬得动)那样比较计算和搬运时间，不能只看矩阵大小。
 
 FlashAttention-2 进一步优化并行划分和 work partitioning；FlashAttention-3 则面向 Hopper 等新硬件利用异步数据搬运、WGMMA/TMA 和低精度能力。它们说明：kernel 优化不是只改数学公式，而是在适配硬件的 memory hierarchy 和执行单元。
 
@@ -1556,7 +1610,15 @@ FlashAttention-2 进一步优化并行划分和 work partitioning；FlashAttenti
 
 对一个 query，把有效 key 的分数记为 z_i、对应 value 记为 v_i。若先写出完整 score matrix，再做 softmax 和乘 V，语义最直接，却要反复搬运大中间量。分块执行不必保留所有分数，只需保留最大值 m、指数和 S 与加权和 W，最终输出 W/S；这三项必须来自同一个有效 key 集合。
 
-两个片段 A、B 合并时，令 m=max(m_A,m_B)，再计算 S=exp(m_A−m)S_A+exp(m_B−m)S_B，W=exp(m_A−m)W_A+exp(m_B−m)W_B。公共重标使两块回到同一单位；只平均两个已归一输出会丢掉各块的概率质量，因此不能得到原结果。这里是实数算术下的推导，实际精度、mask 与累加顺序仍须按原数值合同验收。
+为什么一份中间状态就能接住下一块？先把 V 放在一边。[在线 Softmax 的算法 3](https://arxiv.org/pdf/1805.02867#page=3) 在扫描分数时只维护最大值和相对于它的指数和。比如第一块只有一个分数 0，第二块只有一个分数 `ln 2`。各自以本块最大值为基准，指数和都是 1；第二块到来后基准升高，第一块的 1 要改写成 1/2。若还要输出每个位置的概率，光有总和仍不够。Attention 要的却是加权结果，所以能把 V 的贡献一起带走。
+
+假设两块对应的标量 value 分别为 6 和 0。第一块的权重减半，它对分子的贡献也必须从 6 减到 3，结果是 `3/(1/2+1) = 2`，不是把两个块的输出平均成 3。[FlashAttention 算法 1](https://arxiv.org/pdf/2205.14135#page=5) 把这样的重标与片上分块结合起来。若仍把整张分数矩阵写回 HBM 再读，即使算对了 2，也没有省掉这次往返。
+
+两个片段 A、B 都有有效分数时，令 m=max(m_A,m_B)，再计算 S=exp(m_A−m)S_A+exp(m_B−m)S_B，W=exp(m_A−m)W_A+exp(m_B−m)W_B。公共重标使两块回到同一单位；直接平均两个已归一的输出忽略了各块的概率质量，一般不能还原正确结果。这里是实数算术下的推导，实际精度、mask 与累加顺序仍须按原数值合同验收。
+
+若掩码让某块没有有效位置，跳过它即可：与空块合并应保留原状态，两块都空则仍为空。这就是下文归并的单位元。实现时要避免让两个空块的最大值相减，算出 `−∞ − (−∞)`。若整行都空，分母为零，`W/S` 没有定义，须按算子对全遮蔽行的约定处理，不能从非空行的推导猜出返回值。
+
+四行验证也不能把这份状态在四行间合并。四个 query 即使读同一批 K/V，分数也可能不同；在线性草稿的因果掩码下，首行还不能看见后三行。可复用的是搬入片上的 K/V，归约的单位仍是**同一 query 及其合法可见位置**。若原图里还要输出整张概率表，单有 `m、S、W` 无法逐项还原，就要保留相应结果或再算。
 
 全序列或窗口内 attention 可以把片段状态写为 `(m, S, W)`：最大值、相对该最大值的指数和、以及加权 value 和。各 block 独立归约后，通过解除归一、合并 sum/max、再重归一（un-sum-renorm）组合状态；实数运算下这一合并构成 monoid，可让所有 query 的 block 状态通过 parallel scan 组织。Monoid 不提供移除旧项的减法逆元；它改变的是执行依赖与中间状态复用，不把完整 attention 的总计算量变成线性，也不保证浮点重排后的 bitwise equality。<!-- source-family:SF-2026-ARXIV-2604-23798 -->
 
@@ -1567,6 +1629,8 @@ Scan 需要额外 workspace、状态读写与数值稳定处理，短窗口或�
 ### 保留读取语义，再改变布局与工作划分
 
 有了可合并状态，planner 才能在片上容量内选择 query/key tiles、线程拥有的轴和中间状态寿命。下面几条分支分别改变位置项的计算、向量连续轴或同步组织，不意味着彼此有直接继承关系。
+
+前向的输出行可以由单一工作组负责，但反向的查询梯度未必沿用同样的写入分工。[FlashAttention-2 v1 §3.2、算法 2](https://arxiv.org/pdf/2307.08691v1#page=8)将不同 K/V 列块分给不同 thread block；同一 Q 行的 `dQ` 由各列块的 `dS_ij K_j` 贡献相加，该版本用跨 block 原子加完成归并。这里要单独核对 `dQ` 的更新竞争和浮点累加顺序，不能把前向省下的跨 warp 归并算到反向，也不能从论文的整段训练加速中归因出这一步的收益。这是 v1 对 `dQ` 的分工，不是对所有梯度或其他实现的要求。<!-- source-family:SF-2023-ARXIV-2307-08691 -->
 
 相对位置项也不必为适配fused attention而先改成另一种位置语义：若score只读取token与offset关系表的投影，可先限制每组query/key真正可达的关系行，在tile内加入原分数；整块落在同一饱和offset区时，再广播共享投影。[受限结构化kernel分支](https://arxiv.org/html/2611.01182v1#S4)还将反向按query/key分配唯一写者，先按offset累积，再把复制的bucket列及table梯度固定序归并，避免逐pair争用。这个资格依赖offset映射及连续范围，非相容映射仍回atomic；identity表即使省去dense bias，投影仍可随序列平方增长。代数重组不授逐bit或全输入数值精确，低精度投影的clamp会改变极端值，须独立验输出、所有梯度及任务；投影驻留/重算、复制、两遍归并和编译调优均计费，短shape或净预算不合时保原position实现与成熟kernel，不以删除中间bias批准改模型、线性空间或整服务净加速。
 <!-- source-family:SF-2026-ARXIV-2611-01182 -->
@@ -1667,7 +1731,7 @@ packing 减少无效计算并改善 thread-block balance，却增加 metadata、
 
 局部保护用额外 head 计算和临时缓冲换逐例一致性，但扩大到 RMSNorm 或更多 body 运算并不单调改善结果，margin gate 仍是经验启发而非安全证书。[受限实验证据](https://arxiv.org/pdf/2609.26621v1)以 A10G、TinyLlama、greedy 短生成为主，较大 batch 与全流程 FP8 的修复有限，实测 peak memory 也有增加；它不证明 hidden 相同与输出决定相同互为必要充分条件，更不证明任意模型或硬件的重放等价。触发成本过高、任务回归失败或误差已来自 body 时，应保留完整既定 precision plan，或从原始权重构建更高精度 artifact 后重新验收，而非继续扩大未经验证的保护范围。<!-- source-family:SF-2026-ARXIV-2609-26621 -->
 
-输出 head 还有不改变标准 softmax 分布的表示自由度：把每行权重都减去同一向量，只会从全部 logits 减去相同标量。Full precision 下分布相同，量化后却可能因为网格不与这个变换交换而有不同误差；因此可在冻结校准集上沿 row-mean 方向搜索公共平移，以输出分布偏差而非仅 weight MSE 选择 artifact。候选包含零平移，只保证该 validation 目标不会因网格搜索而变差，不保证未见输入或其他量化器的最优性。
+输出 head 还有不改变标准 softmax 分布的表示自由度：把每行权重都减去同一向量，只会从全部 logits 减去相同标量。实数算术下分布相同，有限精度下要复验舍入，量化后却可能因为网格不与这个变换交换而有不同误差；因此可在冻结校准集上沿 row-mean 方向搜索公共平移，以输出分布偏差而非仅 weight MSE 选择 artifact。候选包含零平移，只保证该 validation 目标不会因网格搜索而变差，不保证未见输入或其他量化器的最优性。
 
 这一恒等式要求公共量真正进入 softmax：tanh softcap 等前置非线性会破坏它，必须在非线性前用额外 dot/broadcast 还原相应公共量，再独立验收量化误差与成本。Tied embedding 若为保持输入表而另存量化输出 head，整模型驻留内存反而可能增加；作者 Phi/A10G 的 packed-head 局部计时也不能替其他模型的修正路径宣称免费。分布漂移、格式切换或任务回归失败时，保留原 head／更高精度并重新校准；不能以公共平移等价证明量化分布等价。[原文 §2–5／Appendix B](https://arxiv.org/html/2609.31291v1) <!-- source-family:SF-2026-ARXIV-2609-31291 -->
 
@@ -1676,10 +1740,14 @@ packing 减少无效计算并改善 thread-block balance，却增加 metadata、
 每个 decode step 从头扫描并排序全部候选，是最稳妥的 exact Top-K；context 很长且稀疏 attention 的 indexer 已经足够快时，这个选择阶段本身会进入 critical path。相邻 decode step 的重要位置常有相关性，因此上一轮 Top-K 可以成为 proposal，但不能直接成为下一轮答案。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2604-22312:start -->
-受限演进是保存 previous Top-K 与预索引统计，用少量全局 counting pass 收缩 threshold；找到容纳真实 Top-K、且候选数不超过容量上限的阈值后，先收集并验证候选，再在 shared memory 内 refine 到恰好 K 个。阈值搜索不能满足容量条件时走显式回退，而非把一次验证失败当作正常 refine 路径。Temporal state 只拥有猜测，exact selection 仍拥有提交权；收益来自跳过不必要的全量排序，代价是 previous Top-K 与 scratch 的 HBM 状态、约 60 KB/CTA 的 shared-memory footprint，以及 single-CTA 设计对并行度的约束。Short context、large batch、低时间相关输入和跨 GPU 路径尚未得到同等验证，可能使额外统计与 pass 反而占主导。
+举个例子，要求前两名，暂存区最多装三个候选。沿用上一轮的猜测，在本轮全体分数上数出有四项达标，暂存区会装不下；提高阈值后只有一项达标，又会漏掉第二名。只有达标数介于二和三之间，才能把全部达标项收进来再精排。若第二名附近大量同分，单靠分数阈值可能直接从四项跳到一项，此时还要遵循原本的同分规则，不能截取最先到达的三个。
+
+这条受限路径保存上一轮 Top-K 与预索引统计，用少量全局计数逐步缩小阈值范围。找到容纳真实 Top-K、且候选数不超过容量上限的阈值后，先收集并验证候选，再在 shared memory 内 refine 到恰好 K 个。阈值搜索不能满足容量条件时走显式回退，而非把一次验证失败当作正常 refine 路径。Temporal state 只拥有猜测，exact selection 仍拥有提交权；收益来自跳过不必要的全量排序，代价是 previous Top-K 与 scratch 的 HBM 状态、约 60 KB/CTA 的 shared-memory footprint，以及 single-CTA 设计对并行度的约束。Short context、large batch、低时间相关输入和跨 GPU 路径尚未得到同等验证，可能使额外统计与 pass 反而占主导。
 
 相关性不足、索引失效、SMEM/occupancy 不合适或硬件/shape 不匹配时应回退常规 exact Top-K。作者结果绑定 NVIDIA Blackwell、披露的 sparse-attention decode workload 和 1–2 pass 实现，不证明其他 accelerator、prefill、cross-GPU 或生产 SLO 获得同样收益。
 <!-- semantic-body-binding:SF-2026-ARXIV-2604-22312:end -->
+
+前一块的热门位置还可以只用来选样本。[LiteTopK 的分箱方法](https://arxiv.org/html/2607.11976v1)在当前查询下重新给样本打分。假设要选最大的两项，样本分数为 8、5、1，全集的第二名至少有 5 分。因此可用 5 所在箱的下边界过滤，不能用上边界，更不能直接拿上一块的分数当门槛。扫描中按累计计数提高门槛，结束后保留更高箱的全部候选，再在边界箱内选足。省掉的是部分候选的写回，不是全体评分。分箱不细或分数集中在同一箱时节省会缩小；当前样本必须属于有效候选，未覆盖的分数、并列、计数和缓冲容量都要验证，否则回到完整选择。这里的精确性只相对于给定的索引分数。<!-- source-family:SF-2026-ARXIV-2607-11976 -->
 
 候选来自可度量坐标时，Top-K还可先用少数轴的空间分箱定位，再在逐步扩大的单元中计算全维距离，而不物化全点对距离表。每个graph的row boundary须保留，只有未访问区域在原度量下的下界已经大于当前第K近距离，才可宣告该次邻居集合完备；有限候选数、方向mask、并列与数值边界也属于选择合同。[受限低维图构建分支](https://arxiv.org/html/2511.10442v1#S3)展示了这条索引—精算分工，不使少数坐标自动保持所有邻域，也不让原伪码取得任意输入的exact保证。被选距离可向坐标反传，不等离散邻居index处处可微或换图后仍可复用原backward状态。分箱、排序、搜索、索引/距离驻留和完整模型回归均付费，维数/密度/批边界与K改变后需重测；低维局部kernel快不证明learned-latent训练或Serving端到端更快。下界、图边界或净质量预算不合时，保全维bruteforce、已验近邻backend与显式精度/recall要求，不由距离梯度或局部倍率批准无损动态图和通用SLO。
 
@@ -1763,6 +1831,8 @@ Execution planner 因而应先按 MHA/GQA/MLA 的 score shape、序列长度、t
 
 FP8、FP4、INT8、INT4 这类低精度路径的系统目标，是降低权重、activation 或 cache 的存储和带宽压力，并提高硬件 tensor core 的有效吞吐。
 
+还是那份 `8×4` 的投影权重。若用 BF16，32 个值共 64 B；若用 INT4，每 8 个值共用一个 2 B 的尺度，紧密打包且没有别的字段，就是 `16+4×2=24 B`。只看权重少了 40 B。若单独解包成完整 BF16 临时矩阵再交给原内核，还要写出 64 B、再读 64 B；这是接口上的新增读写，落到哪一级缓存要测。若只在乘法前按块解包，则用转换指令和片上空间换掉这份临时矩阵。两种计划可解出同样的值，却有不同的流量；接下来先看这些值和原值差在哪里。
+
 ### 先定义低比特表示，再讨论 Kernel
 
 最简单的起点是均匀整数网格。令 `x` 为原始实数，`s > 0` 为 scale，整数 `z` 为实数零对应的 zero-point，`q_min/q_max` 为编码范围；量化 Q 和反量化 DQ 可以写成：
@@ -1784,13 +1854,20 @@ x_hat = s * (q - z)
 
 Per-tensor 用一个 scale 覆盖整块张量，接口最简单；per-channel 沿指定轴使用不同 scale，避免幅度大的通道拖累所有通道；group/block-wise 再把轴上的元素分成更小的共享组。粒度越细，通常越容易贴近局部分布，却需要更多 scale、可能的 zero-point、解包和 kernel 索引。轴、group size 与物理 layout 必须一同约定，不能把同为“4-bit”的 artifact 直接互换。若每组 `g` 个 `b`-bit 值另存 `m` bits metadata，忽略 padding 时每值实际成本为 `b + m/g` bits；例如每 128 个 4-bit 值保存一个 FP16 scale，是 `4.125` bits/value，而非恰好 4 bits。这只是容量算式，不是吞吐结论。
 
+相邻通道不一定具有相近范围，直接按连续下标分组可能让单个大范围通道用掉整组的大部分刻度。[RPTQ](https://arxiv.org/html/2304.01089v1#S4)先按校准的激活通道范围聚类，再让 LayerNorm 按这个次序写出，后继线性按同一置换读取对应的权重轴。Q/K 的对应坐标必须一致才能保持未量化点积；残差两支要在同一坐标系相加，不能一路先换序就直接并回。只有生产者和消费者都支持该布局，才可能省去独立重排；校准人口、分组、尺度和零点、物理布局及额外 workspace 都要一同验收。OPT 的低位 KV 与全激活量化是不同路径，不能把一个工作点移作通用低位执行或服务净加速；布局、误差或净费用不合时，保普通连续分组或较高精度。<!-- source-family:SF-2023-ARXIV-2304-01089 -->
+
 若只有少数权重拉宽了普通组的范围，可以给这些例外用另一套量化参数，两组仍可保持相同的值位宽；代价是把例外的位置一并保存。位置按行排序后，可以编码相邻下标的差值而不是每个绝对下标，差值超出单码范围才付续码成本。有效位宽要把值码、量化参数或码本、位置码和布局对齐一起算；长间隔、层间分布不同或后端解码成本高，都可能吃掉这笔节省。[ICQuant v1 §3～4](https://arxiv.org/html/2505.00850v1#S3)检验的是压缩与模型质量，不能据此断言 kernel 加速。例外不稀疏或需要规则步幅的执行路径时，普通分组仍是合理选择。<!-- source-family:SF-2025-ARXIV-2505-00850 -->
 
-静态 calibration 提前用代表性数据确定 activation 范围或重构目标，运行时路径较轻，但分布漂移会使旧 scale 失配；动态量化根据当前输入计算 scale，降低对固定范围的依赖，却把 reduction、转换和 metadata 带入热路径。Weight-only 的最简单方案也可以直接从权重统计定标；是否需要校准样本取决于量化目标，不能把所有 PTQ 都写成同一种准备流程。
+位置之外，还要选例外的**保护单位**。对 `y = Wx`，若误差集中于零散权重，保留逐元素高精度校正能少存值，却需要在运行时解读不规则索引；若误差集中于少数输入通道，则可整列保护。[SpQR](https://arxiv.org/html/2306.03078v1#S4.SS2) 展示了第一条路径；[OWQ](https://arxiv.org/html/2306.02272v1#S5.SS4) 保留完整低位矩阵，将敏感输入列置零，再用对应的 `x_j` 走单独的 FP16 分支，也一并保护该列中原本不敏感的权重。两者的 A100 试验分别测完整生成步和局部 kernel，不能直接排名；SpQR 同格式换成通用稀疏 kernel 时还可慢于 FP16。实际选型要把低位主体、例外值、索引、尺度、两路乘法与合并全部计入，在目标 shape 和负载上分别验质量与延迟。例外不够稀疏、两路执行不合算或后端不支持时，保留纯低位稠密方案或更高精度，而非仅以平均位宽选型。<!-- source-family:SF-2023-ARXIV-2306-03078 -->
+<!-- source-family:SF-2023-ARXIV-2306-02272 -->
+
+静态 calibration 提前用代表性数据确定 activation 范围或重构目标，运行时路径较轻，但分布漂移会使旧 scale 失配；动态量化根据当前输入计算 scale，降低对固定范围的依赖，却把 reduction、转换和 metadata 带入热路径。若尺度变化主要来自预先知道的阶段，还可以介于两者之间：例如 [TDQ](https://arxiv.org/html/2306.02316v1#S3.SS3) 学出随去噪时间步变化的激活量化间隔，固定时间表后可离线算好，执行时取对应项，不用逐请求重扫激活。它改变的是同位宽的尺度，不是分配不同位宽或在运行时修正去噪结果；换采样日程须重新验时间步映射、生成质量和尺度读取成本。原文同位宽质量对照不是实测低位服务净加速。Weight-only 的最简单方案也可以直接从权重统计定标；是否需要校准样本取决于量化目标，不能把所有 PTQ 都写成同一种准备流程。<!-- source-family:SF-2023-ARXIV-2306-02316 -->
 
 ### PTQ 与 QAT 是产物形成方式，不是两类推理 Kernel
 
 Post-training quantization（PTQ）从已有 checkpoint 出发，在训练之后选择网格、校准或做局部重构，避免重新执行完整训练；quantization-aware training（QAT）则在训练/微调中让 forward 感受到目标 Q/DQ 误差，并通过相应梯度近似调整参数。前者准备成本较低但可能无法恢复敏感层，后者支付训练数据与优化成本，也不能保证任意低位宽都满足质量要求。两条路线最终都要导出具体格式、scale、图与 kernel 可消费的 artifact；训练中的 fake quantization 不等于部署时已经在运行低比特指令。[TensorRT 工作流文档](https://docs.nvidia.com/deeplearning/tensorrt/latest/inference-library/quantized-types-workflows.html)区分了这两条准备路径与显式 Q/DQ 图。
+
+拿不到原预训练语料不必直接把 QAT 降级为 PTQ，但要分清谁生成训练前缀、谁提供监督。[LLM-QAT 的受限方案](https://arxiv.org/pdf/2305.17888v1#page=8)让高精度原模型生成续写以形成前缀，再以交叉熵蒸馏同一前缀上的教师 logits 分布，而不是把随机生成的词当硬真值。同 LLaMA-7B 的 W4/A6 数据比较中，短确定起始后采样的八项零样本均分高于纯 top-1（63.1 对 60.6），但用 WikiText-2 语料训练可得更低的域内 PPL，零样本均分反而更低。应另留目标任务与真实请求的持出集，登记教师、采样策略、软目标与 W/A/KV 格式；生成、教师前向、学生训练、导出与低位执行复测分别计费。原文没有低位硬件实现；教师不可用、质量不合或后端格式不匹配时，保留有代表数据的 PTQ、已验混合位宽或高精度执行，不由自产语料或 fake quant 批准实际吞吐。<!-- source-family:SF-2023-ARXIV-2305-17888 -->
 
 约束足够强时，也可以从头训练就让层按目标格式工作，而非把训练完成的高精度 checkpoint 强转过去。[BitNet b1.58 的三元 BitLinear](https://arxiv.org/html/2402.17764v1#S2)在前向中只让权重选取 `-1、0、1` 三个值。`log2(3)` 解释了格式名称，不是部署时含 scale、对齐、打包和全精度 embedding 的每参数实际开销。同样训练 100B 个 RedPajama tokens，700M 和 1.3B 的七项零样本任务平均分低于其 FP16 对照，3B 平均略升但仍有分项退步，不能据此设通用尺寸门槛。作者把 Ladder 的 2-bit kernel 接进 FasterTransformer 单独测生成，这既不说明 TensorRT 支持，也不替目标服务验证完整请求时延。选型时分开验训练预算、质量和低位产物的实际消费；目标任务或后端不满足时，保留已验的 PTQ/QAT 或高精度执行路径。<!-- source-family:SF-2024-ARXIV-2402-17764 -->
 
@@ -1807,6 +1884,8 @@ Post-training quantization（PTQ）从已有 checkpoint 出发，在训练之后
 最朴素的方案是只压缩 weights，在执行前再反量化到高精度。它可以减少 artifact 和 resident weight bytes，却不保证 latency 下降：dequantize、额外 kernel launch 和中间 tensor traffic 可能抵消读取节省。Weight-and-activation quantization 更有机会使用低精度 tensor core，但对 outliers、calibration 和 kernel support 的要求更高。
 
 即使乘法仍用较高精度，也可以减少每个权重在热路径上的转换工作。[ZeroQuant(4+2) v1](https://arxiv.org/pdf/2312.08583v1)把 FP6 的符号和三位指数打包成一组，两位尾数另存。对正规数，若直接沿用指数字段，按 FP16 的偏置 15 解码，得到的中间值只有按 FP6 偏置 3 解码的 `1 / 2^12`。因此可在制备权重时把 `2^12` 折入 scale，而不是逐权重调整指数。次正规数仍要按其编码规则处理。这是 FP6 存储、FP16 执行，不是原生 FP6 算术，也不是 TensorRT-LLM 支持声明。早期 A100 上的 FFN 核延迟只检验局部转换和计算；该论文的数据集质量对照是另一个实验，还需独立验证目标模型和实际请求。<!-- source-family:SF-2023-ARXIV-2312-08583 -->
+
+若转换已经卡住计算，还能把它从 GPU 移到存储一侧，但要问清**哪段链路还在搬低位值**。[StreamDQ 的定制 HBM 设计](https://arxiv.org/html/2607.08993v1)给已登记权重区的读取请求附上转换标记，由同一伪通道内的硬件配齐尺度、零点和权重，返回解出的值。这样能移走计算端的部分反量化工作，却仍需读取或复制元数据，转换后的通路也要接住变宽的数据。其硬件模拟不能作为现有 GPU 的部署结果；没有对应硬件，或新增流量主导时，继续比较普通解包与内核内融合。<!-- source-family:SF-2026-ARXIV-2607-08993 -->
 
 更完整的单步成本应理解为：
 
@@ -1855,6 +1934,8 @@ T_step
 
 细粒度 scale 能减少某些局部误差，但每一组都要被编码、定位和消费。下面先看跨 loop 编码、格式字段与分组算术，再看跨精度视图和变换；它们的共同检查点是共享轴与真实 consumer 是否一致，而不是名义 bits 是否更低。
 
+例如沿归约轴分两组，先不考虑零点，激活保持原精度。两段激活和整数权重的点积分别为 `p₁、p₂`，正确结果是 `s₁p₁+s₂p₂`。若 `p₁=1、p₂=−1`，先合并就只剩零，无论最后乘什么都恢复不了 `s₁−s₂`。尺度不同，内核就得在合并前分别缩放，或保留足以换算的中间状态；尺度相同才可在实数算术下外提。分得越细，越要查清这些部分和在哪里相遇。
+
 分组轴还可以跨越共享参数的不同循环，而不只切分同一层的channels。循环深度模型虽重用weights，每轮KV仍不同；若相邻loop的表示高度相关，可将连续几轮的同组channels合成一个向量，用同一码本index存储，各轮读取对应slice。[LoopVQ的受限设计](https://arxiv.org/html/2611.05304v1)还冻结原模型、以输出分布差重新拟合codebooks，使联合重构面对各轮敏感性与误差耦合，而非仅优化逐坐标平均误差；这不是跨loop KV相等或无损复用。
 
 联合编码必须等这组loop的KV全部就绪，因而Prefill需暂存该block，Decode则保较高精度的sink/recent窗口、按page转换旧值。两条attention路径合并log-normalizer只保持对已重构KV的计算，不恢复原BF16输出。码本、索引、position/旋转身份、窗口与workspace均进入artifact和容量账，校准、编码及解码也付费；更低payload位宽仍可能损质量、增加Prefill时间，较大可容纳batch下的peak吞吐不是同并发或SLO收益。循环相关性、质量或暂存预算不合时，保单loop量化、较高KV精度或原cache，不从权重共享推免费跨loop压缩。<!-- source-family:SF-2026-ARXIV-2611-05304 -->
@@ -1870,6 +1951,8 @@ T_step
 <!-- source-family:SF-2025-ARXIV-2510-13401 -->
 
 Group精细化的热路径成本还取决于scale应用在哪里。W4A4 GEMM若每个K-group先用INT4 Tensor Core生成partial sum，再由FP32 CUDA Core乘weight/activation scales后累加，就增加K/G次与MMA有依赖的串行工作；较高INT4峰值反而可能让相对稀少的CUDA Core先成为瓶颈。按层把不敏感位置改成per-channel，可减少scale频率，却付出更粗量化误差与校准/蒸馏费用。[四GPU受限对照](https://arxiv.org/html/2606.08761v1#S2)支持联合检查group size、TC/CC相对吞吐和shape，不给ρ一个普适阈值：同ρ设备仍异，A100上的Qwen混合粒度仍可慢于FP16，小batch的W4A16也可更优。Packing、activation量化、恢复训练与完整模型质量/吞吐均计费；质量或净执行失败时，保较高activation精度、原粒度与成熟kernel，不用局部INT4速度批准生产SLO。<!-- source-family:SF-2026-ARXIV-2606-08761 -->
+
+保留细粒度分组时，也可以把每组的转换移到乘法之前。W4A8 的 [DGQ](https://arxiv.org/html/2310.04836v1#S3.SS2)把 INT4 权重按各组的整数 scale 与 zero point 展开到同一输出通道的 INT8 网格，再做 INT8 GEMM，最后统一应用该通道的浮点尺度。这样不必在每个 K-group 的 partial sum 上做浮点缩放；省下的工作换成整数网格的近似误差和乘法前的解码。这不是原生 INT4 点积，也不等于原浮点权重无损。在作者单张 A100 80GB 的 OPT/LLaMA-30B 测试中，短序列上额外转换足以让 W4A8 慢于 W8A8 或 FP16；选择时应把组级编解码、矩阵实际 shape、任务质量和端到端开销一起测，保留已验的高精度路径。若消费者更适合在乘法后对齐部分和，下一种分支则把尺度编码成移位，而不是先重构 operand。<!-- source-family:SF-2023-ARXIV-2310-04836 -->
 
 降低细组缩放费用还可保留两层数值身份，而不一律放粗group：每个base group保存较精确scale，子组只保存相对它的exponent shift，让更多partial sums先在整数域移位/累加，再应用共同缩放。[SeVeDo的受限分支](https://arxiv.org/html/2512.12930v1#S2)以G128内四G32子组减少部分FP操作，不等所有缩放消失，也不是任意现成FP4格式可直接互换。其权重另拆低秩与全维residual，由不同core消费；低秩支路再按声明敏感channel离线重排，线上以较高W/A精度和较低精度分时运行同一bit-slice PE。高位需多次slice组合，低rank少算术仍可占较多面积/功耗，因此两路、metadata/scale、指数对齐与存储供数必须共同排预算。应绑定base/subgroup边界、scale/shift、signed码/累加舍入、SVD rank/通道重排和各精度时序；主奇异方向不保证所有activationoutlier已隔离，未齐的数值recipe不能补为bitexact kernel。有限Llama/ViT结果中，层级scale对细组FPscale仍有质量代价，低秩混精度的较小退步也不能代表整模型FP16差；子设计energy/area百分比不可相加，物理实现层及全IO未核不批准实片/服务倍率。全部SVD/校准、packing/重排、两路计算/合并、buffer/NoC/外存与EDA及完整任务/请求回归均费；分布、数值或consumer不合时，保较细FPscale、高精度低秩修正和原成熟kernel，不由75%局部FP替换、较低位宽或TOPS/W批准无损格式与端到端净省。<!-- source-family:SF-2025-ARXIV-2512-12930 -->
 
@@ -1922,6 +2005,8 @@ Scale 还不是可与 operand 精度分开定价的免费 metadata。W/A 位宽�
 ### 校准人口与重构目标不能互相代替
 
 即使格式与消费路径已定，校准仍要分别回答两件事：让量化器看哪些输入，以及对这些输入保留哪一种输出。合成样本、覆盖选样改变前者，层输出、残差或闭环状态目标改变后者；代理改善必须再回到未参与选择的人口与最终 artifact。
+
+以下校准例常将每个样本排成一行，做 `XW`；前面剪枝例将每个样本排成一列，做 `WX`。两者整体转置后是同一个投影，输入通道也随之从权重的列换到行。固定输入时，权重误差 `E` 传到输出成为 `XE`；若输入也从 `X` 变成 `X̃`，相对原输出还要加上游偏差，合计为 `X̃E + (X̃−X)W`。只把第一项压低，不能保证两项之和最小。
 
 即便两层的浮点重构偏差相同，后续网络也可能放大一层的误差、抑制另一层的误差。除了在层内比较误差，可以沿剩余网络估计每层偏差对最终任务输出的影响，再用该敏感度给各层重构项加权。[EPTQ v1 §3](https://arxiv.org/html/2309.11531v1#S3)给出一种无标签近似：若损失对最终输出的二阶导与标签无关（如对 logits 的 softmax 交叉熵），且链式二阶导中依赖输出梯度与模型二阶导的项在所用数据上可忽略，才可用下游 Jacobian 和输出曲率估计各层的敏感度。论文实际加权还进一步省去输出曲率，用下游 Jacobian 的平方范数作为迹代理，经对数归一化后给各层重构项加权。这是经验近似，不是定理保证的等式。不读标签仍需要代表性输入、原模型、反向量和离线优化；它估的是校准人口上的曲率代理，不是完整 Hessian 或模型运行时的精度分配器。图像分类小规模消融只佐证加权这条分支，不批准通用 LLM 压缩或低位 kernel 提速。权重不稳定、成本过高或未见任务回归时，保留直接重构、保守位宽或原浮点路径。<!-- source-family:SF-2023-ARXIV-2309-11531 -->
 
@@ -2075,6 +2160,8 @@ PTQ/QAT 还可以改变被优化的压缩结构：量化网格相同，不表示
 ### 低位码必须交给匹配的算术消费者
 
 规则整数网格可以走常规反量化或低精度矩阵核；码本、三值和共享 pattern 则可能把工作改成查表、计数或条件加减。下面按复用单位区分这些分支：省下哪次乘法，就同时追踪为它新增的表、索引、累加与输入失效条件。
+
+例如同一个点积里，激活码与权重码解出的数值对只有 `(2,3)` 和 `(−1,4)`，分别出现三次和一次。可以逐项相乘再累加，也可以先统计这两对码的次数，最后算 `3×6+1×(−4)=14`。若同一码对在不同组还要乘不同尺度，就不能丢掉组号直接合并计数。若几乎每对都只出现一次，计数反而多做了工作。
 
 非均匀码本也不一定要先逐元素反量化：当权重与activation都用离散index表示时，可把一对index拼成乘积码，统计同一输出内各乘积码出现的次数，再用两码本centroid的Cartesian product加权归约。它把大量重复乘法换成index组合、计数和较小的浮点归约；异常activation仍可保留FP16支路，与稠密码本路径求和。[KLLM的受限硬软协同设计](https://arxiv.org/html/2507.23035v1#S3)用在线top-k检测适应异常值阈值，而非假定离线阈值永远有效；这仍支付校准、在线编码、计数、表与补偿路径费用。其质量检查与cycle/综合得到的专用硬件收益是两层证据，不证明现有GPU原生支持或所有batch都更快；格式、异常比例或实际执行不合时，保留更高精度、常规反量化和成熟整数/浮点kernel，不由较小码宽批准服务净收益。<!-- source-family:SF-2025-ARXIV-2507-23035 -->
 
@@ -2303,6 +2390,8 @@ QAT 增加训练约束，运行时转换增加 kernel 与缓存组合，未见�
 
 <!-- source-family:SF-2026-ARXIV-2605-20295 -->
 
+采用前文的 [QAT 累加预算](#ptq-与-qat-是产物形成方式不是两类推理-kernel)时，导出器应在可执行产物中标出每个累加器实际收到的操作数、零点校正位置与范围证明覆盖的子图。[同机制的早期稿](https://arxiv.org/html/2301.13376v1#S6.SS1)只提供图像任务和 FINN 的原型证据，不能据此说前述 NPU 路线采用了这种设计。<!-- source-family:SF-2023-ARXIV-2301-13376 -->
+
 异常通道也可以用额外整数分支重构，而不必永久保高精度旁路。一条[受限 outlier 表示](https://arxiv.org/html/2604.04701v1#S3)将选中列拆为缩小后的body与aux，按Y_body+(2^exp−1)Y_aux重组；统一整数精度没有取消第二次乘法、列选择、scale和结果重组。Exp=1与exp=2支付的组合工作不同，outlier规则与calibration人口仍须绑定artifact。原文只有fakequant质量实验，没有实际packedINT/NPU kernel或latency；低位切片可弱于高精度outlierbypass，不把整数兼容性认证为已加速。拆分、校准与真实backend全费不合算或质量失配时，保留更高精度/混合旁路、原矩阵与已验整数图，不由数值重组公式签发全NPU部署。<!-- source-family:SF-2026-ARXIV-2604-04701 -->
 
 ### MoE 的 Calibration Identity 必须覆盖 Expert Activation Distribution
@@ -2338,6 +2427,8 @@ Dense 模型用 token-average calibration 估计一组层级 scale，在 activat
 ### Fractional Precision 只有落到 Physical Layout 才是部署预算
 
 整层统一 bit-width 在模型、shape 与设备稳定时仍是最容易验证和部署的方案；问题出现在内存预算落在 W3 与 W4 之间，而少量 activation-salient channel 又确实需要更高精度时。只给每个 channel 分配 2/3/4/8/16 bit，得到的只是逻辑预算：若 Runtime 需要逐元素分支、反复 requantize 或搬运不规则 layout，理论节省会被控制流和内存流量返还。
+
+假设每四个等长通道中，两条用 3 位，两条用 4 位，平均正好 3.5 位。若执行器每组按最高位宽读，交替摆放就可能每组都付 4 位。把同位宽通道聚到一起才有机会省下空间，但同时也改变了通道坐标。例如交换两项输入却没交换对应权重，原来的 2×1 + 3×4 = 14 就变成 2×4 + 3×1 = 11。如果同一输入还供别的投影使用，要么让它们一起适配新顺序，要么另做转换。
 
 因此 fine-grained quantization 必须继续经过一个物理实现链：`saliency + average-bit budget → CPU-aligned precision palette → bit-homogeneous block clustering → compatible permutation propagation → generated SIMD/LUT kernel → measured bytes, latency and energy`。Compiler 拥有 permutation、block layout 与 kernel selection，量化 artifact 必须同时版本化 calibration、bit map、layout 与 target ISA；只有实际 backend 能直接消费该 layout 时，fractional bit budget 才成为可执行的部署预算。
 
@@ -2524,6 +2615,8 @@ MLA压缩还应从实际缓存对象而非标准per-head K/V出发：共享conte
 
 变换的资格还须从一个矩阵乘法扩大到实际 data flow：同一 activation 若被多个 projection 消费，改变它的坐标就要为每个消费者配上相容的逆变换，不能只修其中一层权重。正交 Walsh–Hadamard 旋转与列尺度可以在量化前重参数化线性运算，但 q/k normalization、RoPE 和 gated branch 的非线性未必与它交换，须逐结构核对吸收位置；不能由局部恒等式批准整网等价。[受限WHT量化研究的§2、§3.4–3.5](https://arxiv.org/html/2605.25203v1)同时保留这种正确性边界与低比特质量验收：合成结构测试不认证完整大模型量化质量，W2的收益也不移给W4，spectral energy更不自动继承Boolean influence理论。离线尺度/旋转、校准、padding、在线activation变换与回归均计费，forward hook不增加显式图节点不等于没有运算；consumer未闭合、目标位宽反退或实际成本不合时，保原坐标/较简单量化与更高精度，再验完整模型，不从单层重参数化签发Serving加速。<!-- source-family:SF-2026-ARXIV-2605-25203 -->
 
+离群通道的分布可能偏向一侧；缩放能改变宽度，却不单独校正中心。对列向量先做通道平移 `x'=x-δ`，后继仿射投影改用偏置 `b+Wδ`，才有 `Wx+b = Wx'+(b+Wδ)`。平移不缩短单个通道自身的区间，但让共用量化网格的通道少为不同中心占用刻度；这不是只改整数 zero-point，也不同于后续缩放。[Outlier Suppression+ v1 的消融](https://arxiv.org/html/2304.09145v1#S4.T4)中，BERT INT4 的 MNLI 从仅缩放的 77.7 到平移加缩放的 80.2；OPT-66B INT6 的 PIQA 从只缩放的 76.5 到加平移的 77.5，两组不能混作同精度代价。共享激活的每个仿射消费者都要补偿；含残差直连、非线性或后端不支持偏置时，先核实际可吸收点和额外成本，否则保原坐标、仅缩放或更高精度。浮点代数等价不保证舍入后质量或实际加速；校准、偏置处理、分组与真实 kernel 都须独立验收。<!-- source-family:SF-2023-ARXIV-2304-09145 -->
+
 浮点计算中代数等价的旋转，到了低位路径仍要按实际量化器选择。[SpinQuant](https://arxiv.org/html/2405.16406v1#S3.SS2) 固定模型参数，在校准集上用量化后的任务损失学习两组正交旋转，分别作用于残差通道和每头的 Value 到输出投影之间，再折入相邻权重。RoPE 后的 Q/K 和 FFN 下投影前仍有固定的在线 Hadamard 变换。LLaMA 的有限对照中，若权重随后由 GPTQ 量化，学习旋转时只开启激活和所选 KV 的量化，比同时开启简单权重量化得到更好的困惑度和任务读数。旋转要同校准人口、权重量化步骤、在线布置和内核一起验收。目标域或执行成本不满足时，保留已经验证的固定旋转或高精度路径。<!-- source-family:SF-2024-ARXIV-2405-16406 -->
 
 低比特后端若只支持 per-tensor scale，还可以不旋转整组坐标，而把少数大幅 activation 通道拆为多个受限幅值的加数，再沿 GEMM 的收缩维复制配对权重：`x_j · w_j = Σ_i (x_{j,i} · w_j)`。等价只在这些项确实重构原 activation 且尚未量化时成立。[FlattenQuant 的受限对照](https://arxiv.org/html/2402.17985v1#S4)用校准峰值决定扩展通道，再比较不同层选择下的 W4A4 和 W8A8；扩展收缩维会抬高权重驻留及乘加量，校准外峰值、packing、在线拆分、padding 与真实 kernel 都要结算。论文的局部实验不代表推理服务普遍更快；若展开过多，或小 batch 仍由带宽主导，保留未扩展通道、较保守定标或混合精度，并重新验全路径。<!-- source-family:SF-2024-ARXIV-2402-17985 -->
@@ -2647,6 +2740,8 @@ permutation，再在新顺序下修复 weight 误差。高精度线性运算仍�
 
 ### 二阶敏感度把 Output Gradient 带进量化 Artifact
 
+前面用 `XE` 衡量层重构误差，默认输出方向同等重要。若下游只读第一列，偏差 `(1,0)` 与 `(0,1)` 虽有相同的平方和，后者却根本不传到任务输出。对单个列向量输入 `x` 和映射 `Wx`，记损失对层输出的梯度为 `g`，权重扰动 `E` 引起的一阶损失变化为 `gᵀEx`。将这个量平方再对样本平均，便同时看到了输入如何激发误差、下游如何读出误差。把两侧统计分开估是省开销的近似；它会漏掉某类输入恰好伴随某种梯度的相关性，也不是完整任务损失的精确二阶导数。
+
 只根据 activation range 或 weight magnitude 分配 bit，假设输入统计足以代表输出损失敏感度；当不同输出方向的
 误差代价差异很大时，这个近似会把相同幅度的扰动视为等价。一个更昂贵的分支用 Kronecker-factorized curvature
 分别近似 activation covariance 与 output-gradient covariance，再对 weight 做两侧预处理并按 trace/sensitivity
@@ -2713,10 +2808,14 @@ Weight 与 activation 都量化时，保护对象还可以是共同的高精度�
 
 ### 未来补偿能力决定当前舍入的代价
 
-顺序量化还要区分“尚未量化的列保持不变”与“它们仍可补偿当前误差”。设当前列组为 `G`、未来列为 `F`，局部二阶曲率为 `H`，允许未来列自由作连续补偿时，当前误差 `delta_G` 的最小代价由 `S=H_GG-H_GF H_FF^-1 H_FG` 衡量，而非直接用 `H_GG`；后者会把未来可以抵消的部分也收费。这个 Schur complement 只对 stated 曲率、可逆/正则化及连续补偿子问题成立，未来真实离散舍入并不保证达到该最小值。
+顺序量化还要区分“尚未量化的列保持不变”与“它们仍可补偿当前误差”。固定已处理的前缀，从剩余坐标的连续最优点出发，令 `G` 为当前列组、`F` 为未来列，`δ_G、δ_F` 分别是两组改变量，`H` 是这个局部二次目标的正定曲率。固定 `δ_G` 后，要让新增代价 `δᵀHδ / 2` 尽量小，只须让未来列上的导数为零，即 `H_FG δ_G + H_FF δ_F = 0`。解出 `δ_F = −H_FF⁻¹ H_FG δ_G` 代回，得到 `δ_Gᵀ S δ_G / 2`，其中 `S=H_GG−H_GF H_FF⁻¹ H_FG`。这就是 Schur 补。
+
+拿上面剪枝例的 `H=[[2,1],[1,2]]` 复算。第一列误差为 1，第二列不动要付 1；第二列若能调到 −1/2，代价就降到 3/4。若它的改变量只能取整数，最近的 0 和 −1 都要付 1。直接用 `H_GG` 会把可连续抵消的部分也收费，但连续最小值又不是最终离散值的保证。若须正则化才可求逆，比较的就是加了正则的目标。
 
 因此 scale search 可进一步变成私有轨迹回放：每个候选从同一个 group-entry residual 状态出发，执行实际 GPTQ 顺序舍入与补偿，评估自己的结果，最后只提交 winner 的 scale 和 residual。并行的是候选和独立 rows，不是随意交换具有依赖的列；败选候选不得污染共享状态。它用额外校准回放换取与真实离散轨迹更相符的选择，仍受代理损失、校准漂移与搜索预算限制；搜索更宽也不必质量更好。[SchurReplay 的指定 W4A4 对照](https://arxiv.org/html/2609.36654v1)不证明全网络最优或运行时加速。预算不足、曲率不稳定时，静态 scale 与原解析补偿仍合理。
 <!-- source-family:SF-2026-ARXIV-2609-36654 -->
+
+连续可补偿，不代表有限整数网格仍允许同样的更新。QuIP 把校准输入二阶矩上的层输出误差交给逐列反馈舍入，并用正交变换降低权重及敏感方向与坐标轴对齐的程度。[v1 §3–5](https://arxiv.org/pdf/2307.13304v1) 的无界整数最优性只覆盖由该二阶矩决定线性反馈的一类方法；把结果夹紧到有限网格后，Fig. 2 的反例中这类反馈反而能比独立最近舍入更差。Thm. 7 的高概率无溢出与代理误差界属于另解约束问题、采用随机舍入的分支，不转给 §6 普通实现。选型时要把校准、变换、可表示范围和夹紧一起验；反例不表示实际 OPT 必然反退，受测低位质量也不证明打包格式、匹配 kernel 或服务净加速。若范围或质量不合，保留已有舍入或较高精度。<!-- source-family:SF-2023-ARXIV-2307-13304 -->
 
 ### 压缩预算也必须面对真实 Kernel 成本
 
@@ -2742,9 +2841,9 @@ Weight 与 activation 都量化时，保护对象还可以是共同的高精度�
 
 ### Quantization Bit Budget 应按矩阵方向敏感度分配
 
-对所有矩阵和方向使用同一 bit width 最容易部署，却会在低敏感方向浪费码率、在高敏感方向造成误差。Waterfilling-style allocation 可依据方向敏感度分配精度，使 quantization policy 与具体 weight matrix、分解和目标硬件绑定，而不是只记录一个全局 INT4 标签。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13768 -->
+对所有方向使用同一量化步长最容易部署，却可能把码率花错地方。假设两个方向的误差互不耦合，代价分别是 `4e₁²` 和 `e₂²`。同样半格误差落到第一项，要付四倍代价；让第一项步长只有第二项的一半，才会使两项的半格误差代价相同。这个例子只解释预算为什么应向敏感方向倾斜，不说明有限码宽下怎样避免溢出。
 
-敏感度估计、非均匀 layout 和专用 kernel 会增加编译与运行时复杂度；Llama-3-8B 的 weight-only 结果不构成跨模型硬件结论。没有可执行 kernel、校准漂移或端到端质量退化时，应回退统一量化、提高 bit width 或保留关键矩阵高精度。
+[WaterSIC 的高码率分析](https://arxiv.org/html/2605.13768v1)在给定顺序下，用输入协方差的 Cholesky 分解估计各坐标无法由前序坐标线性解释的能量。能量越高，分配的步长越小。这种反向注水式分配改变的是量化间距和编码成本，不等于给硬件下发一张逐坐标 INT 位宽表。其图 4 用 Llama-3-8B 的激活统计与随机高斯权重比较率失真，不能据此断言实际模型的低位任务质量。输出通道足够多才容易摊薄每个输入坐标的尺度存储成本。估计敏感度、适配非均匀布局和专用内核也会增加编译与执行开销。部署时将矩阵、分解、顺序、编码布局与目标内核一起核对；若统计漂移、解码代价过高或任务退步，保留统一量化、提高位宽或保护关键矩阵。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13768 -->
 
 精度分配也可以先固定一张可复用的局部扰动表，而不反复求整个组合的联合损失：在全精度参考输入上，对每个 block 和候选 bit 计算权重量化扰动，按校准均值与离散程度形成 score；从高精度配置出发，以增分相对节省 weight bits 的代价逐步降精度，memory 预算变化时复用同一表。这里隔离了本层扰动，并没有重放前层量化后的真实输入或完整误差传播；dispersion 权重不是所选配置的置信度，贪心也不签联合最优。[Layerwise Error Attribution 的受限对照](https://arxiv.org/pdf/2610.09877v1)支持比较这一离线接口，但低预算 clean quality 仍退步，指定 calibration mask 的稳定性不证明任意分布漂移下的鲁棒。参考人口、block、quantizer、候选位宽、权重计数与预算须一起保存，实际 artifact 还要加入 metadata/layout 并单独验 held-out 质量与目标 kernel。全部候选扰动、统计与分配、重构、物理格式和独立 runtime 都计费，局部 selection 时间不能代全链成本；误差传播、质量或 backend 失配时，保留代表性校准、联合/下游敏感度、uniform 或局部高精度路径，不由 solver-free 名称批准发布。<!-- source-family:SF-2026-ARXIV-2610-09877 -->
 
@@ -2886,7 +2985,11 @@ microscaled FP4 为每组固定一张 grid，接口简单但可能浪费局部�
 
 二阶量化常把重点放在 Hessian 或左右 basis 怎样近似误差，却容易把随后 rounding sweep 当成无关实现细节。若矩阵更新彼此依赖，遍历顺序本身就是算法语义；并行化只有在能证明与既定 fixed-order trajectory 等价时，才是安全的 execution-plan 变换。
 
-双侧 Kronecker 度量下的 anti-diagonal sweep 展示了一个受限例子：它可以降低理论执行复杂度，同时保持指定更新序列的等价结果。但该证明不负责 basis 估计，也没有给出 LLM quality、GPU kernel 或端到端 latency 证据；临时状态、数值顺序和硬件映射仍可能吞掉理论收益。因此 compiler/runtime 应分别记录 metric identity、rounding order、arithmetic 与 kernel evidence，缺少端到端验证时回退 reference quantization path。
+看一个能精确说明「谁等谁」的例子。[GPTQ-2D 的图 1 与算法 3](https://arxiv.org/html/2607.27042v1)讨论固定左右两组非奇异基底的双侧量化，展平后相当于一份 Kronecker 结构的二次度量。舍入一个元素会把误差反馈到尚未处理的元素。由于两侧反馈的三角结构，位置 (i,j) 只可能收到行号不大于 i、列号不大于 j 的其他位置传来的误差。
+
+在 2×2 矩阵里，先处理 (1,1)。接着 (1,2) 和 (2,1) 都可能等它，却谁也不等谁：前者的列号更大，后者的行号更大。两份反馈都到齐，才轮到 (2,2)。推广到任意矩阵，行列号之和相同的不同位置互不依赖，故可沿反对角线一批批推进。在精确算术、舍入同分规则固定时，改变的是合法执行顺序，不改变原贪心舍入的结果，也没把它变成求全局最优的算法。
+
+**并行轮数和总工作量是两笔账。** n×n 矩阵有 2n−1 批，但若每舍入一项仍更新整片后继区域，工作量仍可达四次方。算法 3 把反馈沿行、列分开传递并复用中间结果，每个位置只需 O(n) 工作，n² 个位置合计 O(n³)。这个结论不负责估计左右基底，也没有给出模型质量、GPU 内核或端到端延迟的证据；临时状态、数值顺序和硬件映射仍可能吞掉理论收益。因此要将误差度量、舍入顺序、实际算术和内核测试分别记入执行计划，缺少端到端验证时回退到参考量化路径。
 
 <!-- source-family:SF-2026-ARXIV-2607-27042 -->
 
@@ -2916,7 +3019,11 @@ Router 不仅是量化误差的受检对象，也可以在已经选好 expert �
 
 ### MoE 量化损伤要拆成 Compute Error 与 Routing Mediator
 
-router 的 margin 只能说明路由是否容易翻转，不能说明翻转后的 expert 会造成多大输出误差。诊断应分别运行量化、冻结原路由、只替换路由和参考路径，把计算误差与 routing-mediated error 拆开，再决定保护 gate、expert 或执行格式。更细的因果 profiling 增加成本，却避免把高精度预算浪费在无害 route flip 上。
+两个专家的门控分数接近，意味着小扰动可能让它们换位。若二者在该输入上的输出相同且混合权重不变，换位本身就没有损失；若输出相距很远，连变化是好是坏也要看目标。只统计翻转率，无法决定精度预算该给门控、专家还是上游缓存。
+
+[一组四路对照](https://arxiv.org/html/2608.11212v1#S3)在固定前缀和下一词标签下测负对数似然 `L`。参考运行记为 A；量化 KV 但强制沿用 A 的专家集合及原混合权重记为 B；量化 KV 并让门控自行选择记为 C；最后让参考计算改走 C 的路由，记为 D。于是总损伤 `L(C)−L(A)` 可拆成固定参考路由的 `L(B)−L(A)` 和量化环境中放开路由的 `L(C)−L(B)`。比较后者与 `L(D)−L(A)`，就能检查同一次换路由在两种计算环境里是否代价相同。钉住参考路由要另跑参考计算，这是诊断用的干预，不是免费的线上修复。
+
+该文主对照的门控保留 BF16，扰动来自上游 KV 的模拟量化；真实 INT4 实验中路由贡献比例的置信区间仍跨过零。因而不能凭模拟结果断定生产损伤有固定份额来自路由。应对目标内核和负载重跑这几路，只有恢复原路由确实挽回损失，才值得进一步比较路由保护与提高上游精度的代价。
 <!-- source-family: arxiv:2608.11212v1; semantic-body-binding: moe-quantization-routing-mediated-error -->
 
 ### Reasoning Quantization 要验收 Commitment，而不只是 Token Cost
@@ -2988,6 +3095,8 @@ SVDQuant / Nunchaku 是这条边界的一个外部案例，而不是 TensorRT-LL
 #### 低秩分支先结算中间量，再分配 Rank
 
 若原映射为 `Y=XW`，近似权重写成 `UV`，其中 `X` 为 `M×K`、`U` 为 `K×r`、`V` 为 `r×N`，则执行变为 `Z=XU`、`Y≈ZV`。参数由 `KN` 变为 `Kr+rN` 只说明存储机会；`Z` 的 `M×r` 寿命、两次乘法的形状及读写，才决定能否兑现。量化主体再加低秩修正时，还要把两路的格式、尺度和合并点一起计入。下面先解释中间量复用，再讨论在同一 bytes 预算下选择和编码修正。
+
+仍取前面的 `M=4, K=8, N=4`，令 `r=2`，且所有值同宽。纯低秩替换只存 `8×2+2×4=24` 个参数，比原来少 8 个；但若把 `Z` 写回再读，共多传 `2×4×2=16` 个元素。假设两种方案各把权重从片外读一次，`Z` 也确实往返片外，其他读写相同，则这部分流量反而多 8 个元素。换成一行 Decode，`Z` 往返只有 4 个元素，账面又能省 4 个。若是另加修正支路而非替换原权重，主干也要读，不能再从这 24 个参数里扣除整份原矩阵。
 
 串联低秩计算`XUV`还有不同的融合约束：顺序执行会把`XU`写回再读，按每个输出列块独立融合又会重复计算同一中间量。一条software-managed SRAM分支先缓存完整的`B_M×r`中间row-strip，再跨输出列块复用；利用`(XU)^T=U^T X^T`安排stationary/moving操作数，使中间结果直接满足下一matmul的消费布局。rank对齐硬件tile，输出是否转置则由下一consumer决定，因而rank、strip大小、布局与kernel必须共同进入artifact，而不能只按参数省量选rank。
 
@@ -3061,6 +3170,8 @@ SVDQuant / Nunchaku 是这条边界的一个外部案例，而不是 TensorRT-LL
 
 量化减少每份数据的表示成本；稀疏与条件计算进一步决定哪些数据、通道或子路径不执行。原始 dense/padded 路径把可达工作和存储直接对应，仍是最容易核对的基线。省去物化或跳过计算后，indices、mask、归约映射和质量预算必须承担原来由完整张量提供的身份与依赖。
 
+静态结构化剪枝在部署前就改变模型形状，不是让推理 kernel 每步跳过一些权重。[LLM-Pruner 的对照](https://arxiv.org/pdf/2305.11627v1#page=9)先识别相互依赖的通道或投影，把应同步删除的部分作为一组，再用 LoRA 恢复部分质量；对各矩阵独立删减的分支，即使再做恢复训练，结果仍明显更差。交付时要核对改后的计算图、checkpoint 形状与后端能执行的 kernel，并计入依赖检查、重要性估计、恢复训练和质量回归。参数减少不自动换来服务加速，这也不是 TensorRT-LLM 的内置路径。与这类静态模型变更不同，运行时压紧工作集不应改变持久状态的身份。<!-- source-family:SF-2023-ARXIV-2305-11627 -->
+
 同一个 kernel 可以同时消费两套索引。Beam search 把本轮活跃请求压成连续工作行，临时结果按行写，但跨步的 beam 状态仍属于持久请求槽。在 TensorRT-LLM 的 [#2787 diff](https://github.com/NVIDIA/TensorRT-LLM/pull/2787.diff) 中，`bid` 仍定位本轮的临时候选分数；若第 0 行对应持久槽 1，就必须用 `slot = batchSlots[bid]` 到槽 1 读取该请求的 finished 标记、end ID 和 cumulative logprob。稠密排列下两种索引恰好相同，会掩盖错误；测试应让它们错开，并检查槽复用前后的状态归属。这处修复只说明该 beam-search kernel 的索引选择，不保证其他 logprob 路径正确。<!-- source-family:SF-2025-GITHUB-TENSORRT-LLM-2851 -->
 
 ### 从 Routed Activation Materialization 到 Indexed Execution
@@ -3069,6 +3180,8 @@ MoE 的逻辑语义是 token 选择 expert，但最直接的执行会把 routed 
 buffer，再执行 expert GEMM，最后根据 inverse mapping 合并。Padding 或固定 capacity 让 shape 稳定，
 实现简单；dropless path 保留全部 assignment，却常把 compact、sort、materialize 和中间激活流量带入
 critical path。模型越稀疏，并不意味着这些数据搬运也会自动变少。
+
+设四行各去一个专家，依次去 `甲、乙、甲、乙`。物化路径把行复制到 `[0,2,1,3]` 的顺序，两个专家各读连续两行；索引路径可以只写这四个行号，让内核按号取原激活。后者少写、少读整行副本，却要为间接访问付费。若每行去两个专家，四行就对应八次指派，返回时还要按原行号和路由权重合并；去掉副本没有去掉这八份贡献。
 
 即使没有执行图，精确分配也可能把设备侧的路由结果变成 host 的同步依赖。在 [TensorRT-LLM 的一处 MNNVL 实现](https://github.com/NVIDIA/TensorRT-LLM/pull/4396)里，eager 路径原先把 GPU 上的接收计数读回 CPU，才能按实际行数分配；改用「本批各 rank 中最大的 token 数 × expert-parallel rank 数」作为接收缓冲区容量后，这一次计数读回不再位于分配路径上。路由的实际计数和索引仍用于描述有效数据，不能把分配容量当作有效 token 数。这个取舍可能增加中间缓冲区驻留，不代表没有其他同步，也没有作者实测证明净加速。若负载高度稀疏、显存紧张或扩大的缓冲会降低可接纳批量，按实际尺寸分配仍是合理对照。
 
@@ -3159,13 +3272,17 @@ reference check 的 plan。policy 拥有候选，不拥有正确性；verifier �
 
 模型层声明量化、稀疏或局部依赖，并不自动产生更快执行。权重解量化若仍在通用 compute path materialize 大张量，会把节省重新付给 HBM 流量；sparse attention 若把 indexer 与 TopK 分成多个 kernel，也会被中间写回与 launch 吞噬。更完整的 lowering 把解量化贴近 HBM 读取，把 index generation、selection 与 gather 融合，同时保留 reference kernel 和形状/稀疏度阈值作为 fallback。
 
-Diffusion workload 进一步暴露跨 step 的 tensor lifetime。template-static graph 可提前联合规划 memory mitigation、layout、parallelism、concurrency 与 SLO；区域依赖允许只更新活跃块，但 stale state 必须有误差 guard 和 full-recompute 回退。静态模板与稳定 denoising schedule 能获得最大收益，data-dependent shape 或误差界失效时动态执行仍更正确。
+扩散推理中有两种看似相同的“只在需要时做”。若同一请求模板下各张量的寿命可预测，[Xema](https://arxiv.org/html/2607.11136v1)先找出峰值会越过容量上限的时段，只在这些时段安排足以压回预算的卸载等措施。其他时段便不必为同样的搬运付费。计划还要一起选布局、并行度与批量，按实际并发和 SLO 验证；若输入改变了形状和存活次序，得重新估峰值或回到动态分配。<!-- source-family:SF-2026-ARXIV-2607-11136 -->
+
+若省的是区域更新，改变的就不只是内存占用。[FlashDiff](https://arxiv.org/html/2607.12121v1)按各区域相对重要性变化选择更新，跳过时沿用该区域最近一次的噪声预测。跳过的区域连变化估计也可能停在上一轮；稳定的去噪日程有助规划，却不保证旧值仍准。除了分区、门控和跨区通信开销，还要核对误差假设与最终生成质量；超出适用条件时恢复完整重算。<!-- source-family:SF-2026-ARXIV-2607-12121 -->
 
 稀疏坐标的准备还可独立于feature计算：在整数voxel、范围与stride已知时，把坐标按可验证的bit布局打包并排序，以offset分组的一次搜索加局部轴搜索替逐邻居全查，再分别选择高复用或更稀疏的数据流。[受限稀疏卷积分支](https://arxiv.org/html/2511.20834v1#S4)还从原始坐标直接生成各stride的map，使后层map准备与当前feature kernel并行；这依赖几何关系不读取中间feature，不适用于任意动态邻接。打包不是无条件整数加法同态，符号、范围、overflow与排序合同须先验；map驻留、sort/pack、streams同步和离线调优均付费，mapping倍速也不等整网倍速。坐标越界、动态形状或额外状态抵消收益时，保参考邻居查找与原dataflow，不把所测FP16网络/设备的端到端改善外推为LLM或所有稀疏算子的保证。<!-- source-family:SF-2025-ARXIV-2511-20834 -->
 
 ## 从局部选择到整图执行计划
 
 每个 kernel 单独选择合适的布局并不保证整图最便宜：producer 的输出要被 consumer 解释，保留 tile 会占容量，跨设备副本还带来通信。下一层计划因此以数据依赖为起点，同时描述布局、寿命、执行顺序和拓扑；成本模型只能在这些合法约束之内比较候选。
+
+给那四行投影加一个消费者。假设生产者按行写出花 4 个时间单位，按块写出花 5；消费者只收块布局，计算花 3，独立重排花 2。在串行且数值相同的条件下，先选最快生产者要花 `4+2+3=9`，直接按块写反而只花 `5+3=8`。若另一个消费者必须读行布局，按块输出还得转回；这时要把两条边和两份副本同时存活的峰值重新算进去。
 
 ### Layout Plan 必须跨算子优化，并单独验证 Cost Model
 
@@ -3231,7 +3348,9 @@ collective 的物理 routing 之前仍有一层逻辑优化空间：根据 reduc
 
 ## 先界定收益上限，再搜索 Kernel
 
-假设目标算子占原请求时间的比例为 `f`，其局部加速为 `s`，其余工作完全不变且没有新增开销，则总时间比例是 `(1-f)+f/s`，总加速是 `1/((1-f)+f/s)`。在 `0≤f<1` 时，即使该算子无限快，上界也只有 `1/(1-f)`。真实集成还会支付转换、调度和同步，因此先测 `f`、再决定搜索空间，比先生成大量候选更接近系统目标；若融合改变了其他部分，必须重测整条路径，不能沿用这一分解。
+假设请求按串行段计时，目标算子占原请求时间的比例为 `f`，其局部加速为 `s`，其余工作完全不变且没有新增开销，则总时间比例是 `(1-f)+f/s`，总加速是 `1/((1-f)+f/s)`。在 `0≤f<1` 时，即使该算子无限快，上界也只有 `1/(1-f)`。真实集成还会支付转换、调度和同步，因此先测 `f`、再决定搜索空间，比先生成大量候选更接近系统目标；若融合改变了其他部分，必须重测整条路径，不能沿用这一分解。
+
+若两条并行分支同时开始，分别跑 8 和 6，到齐才继续，不能把 6 除以 8 当成可缩短的份额。把短分支加速到 3，等候时间仍由 8 决定；把长分支从 8 缩到 4，也只省 2，因为此时要等另一边的 6。这个例子假设两支互不争用资源。若改动释放了带宽，另一支也可能变快，此时要再看实际时间线。
 
 ### Kernel 能加速多少，先取决于它拥有多少端到端时间
 
@@ -3413,6 +3532,8 @@ serving throughput；只有 artifact 进入真实 graph、memory plan、batching
 
 搜索产生的是待接纳的程序，不是已经批准的优化。数值比较回答输出是否满足给定参考；接口检查回答真实 shape、stride、别名和 buffer 能否安全进入 kernel；状态与并发检查回答后续调用及硬件交错是否仍遵守同一合同。它们可以互补，不能互相替代。
 
+例如先用四行相同输入比较新旧投影的输出，再把四行改成容易区分的值，交换中间两行并同步交换它们的请求映射。若投影按行独立，结果也应交换；若输出暂存在复用槽内，还应让下一轮只剩一行，检查旧三行不会再被消费。第一轮相同输入能掩盖索引错误，第二轮能检出一部分错位，第三轮才触及跨轮存活问题。对带因果依赖的 Attention 不可只换行而不换位置和掩码。
+
 用户自定义 kernel 被捕获进图，不等于编译器已经知道它会改写哪些输入。[PyTorch v2.3.0 的 Triton 包装器](https://github.com/pytorch/pytorch/blob/v2.3.0/torch/_higher_order_ops/triton_kernel_wrap.py#L719-L767)先分析写入的张量参数；分析失败时，把所有 Tensor 输入都视为可能被改写。对应 functional 路径在调用原 kernel 前对这些参数做保 stride 克隆，再返回改写后的值。这把未知写入的代价留在复制和临时内存里；只有确认后端确实消去这些复制，才能从预算中扣除。验收仍要对照原调用的输入写入和别名行为，尤其是互为视图的实参；捕获成功既不证明别名正确，也不证明零拷贝。<!-- source-family:SF-2024-PYTORCH-2-3-TRITON-MUTATION -->
 
 ### 先声明数值参考、合法输出与可重放要求
@@ -3498,6 +3619,8 @@ global tensor identity 出发，而不是依赖源 rank 文件名；目标 artif
 重新验证 logits、量化质量和多 rank collective correctness。
 
 可部署 artifact 至少应绑定 model revision、tokenizer、quantization semantics、module mapping、structural rewrites、build/runtime version、kernel requirements、GPU compute capability、parallel degree 与支持的 shape/context limits。否则一次升级后即使 engine 能加载，也无法说明数值、graph semantics 和性能仍与原验证相同。
+
+比如四行图可以固定输入缓冲的地址，不能固定哪四个位置仍有效。若本轮只提交了部分候选，下一轮只需一行，运行时就要切换到支持该形状的计划，或在约定允许时补齐并更新有效位、位置与写入映射。无效行即使不返回 logits，也不能覆盖已提交 KV。静态计划说明哪些写入有实现，真正允许哪些写入还取决于本轮请求状态。
 
 同一个进程能看见的 GPU，不一定都参与某个算子。执行计划至少要分清三组设备：进程可见、配置为正宽分片、切块后实际承担行区间。用所有可见卡中的最低计算能力选内核最保守，却可能被不参与的旧卡挡住；若按实际参与集合选共同指令门槛，任何承担工作但不满足门槛的设备仍须走兼容路径。[早期 llama.cpp 的 CUDA 分派修订](https://github.com/ggml-org/llama.cpp/commit/4329d1acb01c353803a54733b8eef9d93d0b84b2)只用配置正宽缩小判断范围，并未验证每次算子的实际参与者。
 
@@ -3659,7 +3782,7 @@ address-width failure surface 换旧硬件可执行性。未合并 PR 只能作�
 
 ### 条件化机制分支与共存边界
 
-主线之外仍存在若干只在特定前提下成立的设计分支。下面按状态与控制权的变化说明它们解决的问题、新增代价及回退边界；来源身份和实验限制统一留在章末 Review notes。
+接下来改变同一个条件：运行时还能决定多少工作不执行？预测专家位置只影响预取，猜错了可以按真实路由重取；复用旧输出或提前退出可能改变计算结果；执行介质若不支持在线判断，有些选择就必须在构建时确定。分别看每条路径能否回到原结果、要保留什么状态。
 
 ### Diffusion Decode Granularity 也是运行时调度状态
 
@@ -3691,6 +3814,8 @@ address-width failure surface 换旧硬件可执行性。未合并 PR 只能作�
 ### 提前退出与动态深度必须保留未执行状态的边界
 
 固定完整深度让每层历史状态都有明确来源；提前退出或跳层把它改成近似的条件路径。退出 sensor、训练目标和缓存有效性必须对应，不能把少执行若干层直接换算成等比例时延或同质量结果。
+
+例如位置 `t` 只算到第 6 层，位置 `t+1` 却进入第 7 层。若第 7 层要求读完整因果历史，此时并没有第 7 层在 `t` 的 K/V。给它留了页也没有值。若要按原模型继续，须能从保留的中间状态补齐所需计算，或重算相关前缀；即便补齐缓存，也不能撤销先前已交给用户的近似输出。若计划允许缺项或用替代值，则连后续步的质量也要一起验。
 
 Early-exit 把两阶段边界向训练目标再推进一步。事后在若干 layer 上蒸馏 classifier，适合固定 exit head 和近似任务；当 runtime 的退出条件是 hidden state 已收敛、增量收益不足或 SLO budget 用尽时，训练目标若没有塑造与该 sensor 一致的中间表示，exit policy 会在未完成推理时过早提交。更完整的 contract 是：pretraining/fine-tuning 明确优化可用的中间状态，build artifact 绑定 exit head/sensor，runtime controller 只提出退出，最终校验按任务风险决定是否接受或回退 full depth。
 
@@ -3734,7 +3859,9 @@ Early-exit 把两阶段边界向训练目标再推进一步。事后在若干 la
 
 ### 有序归约可以分段，但不能任意换序
 
-Workload的顺序归约也可能产生专用并行边界：对前到后alpha blending，先在连续深度段计算局部颜色与剩余透射率，再用此前各段的透射率乘积组合颜色，可以把同一有序合成拆为局部工作，而不任意交换Gaussian顺序。[Vorion的受限3DGS协同设计](https://arxiv.org/html/2511.16831v1#S3)另以较大空间tile、Gaussian/pixel切换和梯度单元匹配不同阶段；深度分段用于渲染，不能直接套到逆序backward，实数恒等也不授浮点bitidentity或近似倒数无损。场景/排序、tile、截断与数值路径须共同绑定，外部FPGA、cache/DRAM和控制不能从芯片功耗消失。小原型实测、扩展布局仿真与更大系统推算须分列，不能拿同SIMT软件基线的倍率替GPU整机或生产SLO。全部预处理/排序、搬运、专用状态及图像/训练回归都付费；顺序、容量、质量或净预算失配时，保通用GPU、原有序归约或较保守tile，不由高局部能效批准任意场景与扩展规模。
+先看两层半透明颜色，前层红、后层蓝，各挡住一半的光，背景为黑。红色贡献 1/2，蓝色只能透过前层剩下的 1/2，贡献 1/4。交换两层，红蓝贡献就会对调。要并行又不能换序，可以让每段返回一对数值：已经按不透明度加权的颜色 C、剩余透射率 T。前段 A 与后段 B 合并成 `(C_A + T_A·C_B, T_A·T_B)`。再接一段 D，无论先合并哪两段，D 的系数都是 `T_A·T_B`。这叫能重新加括号，不叫能交换顺序。
+
+对前到后alpha blending，先在连续深度段计算局部颜色与剩余透射率，再用此前各段的透射率乘积组合颜色，可以把同一有序合成拆为局部工作，而不任意交换Gaussian顺序。[Vorion的受限3DGS协同设计](https://arxiv.org/html/2511.16831v1#S3)另以较大空间tile、Gaussian/pixel切换和梯度单元匹配不同阶段；深度分段用于渲染，不能直接套到逆序backward，实数恒等也不授浮点bitidentity或近似倒数无损。场景/排序、tile、截断与数值路径须共同绑定，外部FPGA、cache/DRAM和控制不能从芯片功耗消失。小原型实测、扩展布局仿真与更大系统推算须分列，不能拿同SIMT软件基线的倍率替GPU整机或生产SLO。全部预处理/排序、搬运、专用状态及图像/训练回归都付费；顺序、容量、质量或净预算失配时，保通用GPU、原有序归约或较保守tile，不由高局部能效批准任意场景与扩展规模。
 
 <!-- source-family:SF-2025-ARXIV-2511-16831 -->
 
@@ -3821,6 +3948,8 @@ Thread-centric accelerator 把大部分调度隐含在硬件；software-defined 
 ### 矩阵重结合先核归一化语义，再比较 Data Movement
 
 令此处 `N` 为序列长度、`d` 为同宽 Q/K/V 的 head dimension。在 PIM 上直接 materialize `N x N` attention intermediate，会引入较大的跨 bank traffic；RED-PIM 的分支先分别对 Q 与 K 的转置按行 softmax，得到 `Q_bar`、`K_bar`，再计算 `Q_bar * (K_bar * V)`，以 `d x d` 聚合替代 `N x N` 中间量。它在固定 head 宽度与给定 bank 划分模型下减少通信，但不等于标准的 `softmax(QK^T/sqrt(d))V`。结合律只保证改后算子内部 `(Q_bar*K_bar)*V = Q_bar*(K_bar*V)`；不能越过原 softmax，把模型替换写成纯数据搬运优化。
+
+把维度缩到 1 就能看出差别。设一条查询为 0，两个键为 0 和 ln 3，值分别是 0、1。原算子的两个点积都是 0，读出 1/2。改后查询只有一个通道，归一化后必为 1；键在两个位置间分得 1/4、3/4，读出 3/4。即使所有乘法都精确，两个结果也不同。
 
 专用组织和模拟结果不能外推 GPU 或现有 PIM 产品；运算重排还会改变舍入、layout、bank capacity 与同步。Execution plan 必须分别验证对声明算子的数值一致性、替换后的模型质量、bank/interconnect 约束和端到端 workload；要求保留原 softmax Attention、质量或执行条件不满足时，仍保留原算子与已验证的 dense GPU/PIM path。
 
@@ -3929,6 +4058,8 @@ TensorRT-LLM 当前官方栈同时包含 in-flight batching 和 paged KV caching
 
 例如同样的批次下，假设原始步骤花 `10` 个时间单位，其中 `4` 用于可减少的权重搬运。把这 `4` 减半，先省 `2`；若解码和补充 launch 合计再花 `3`，串行账会变成 `11`，而不是 `8`。若两部分能重叠，须按实际时间线重算，不用这个假设作为 GPU 计时。即使低精度结果通过质量门，单步时延也可能要求回退；若业务瓶颈是容量，仍可为低精度另设等质量、同 SLO 的比较。
 
+最后还原为第48章的选择。假设两种计划都按同一目标分布验证四行草稿，计入起草、验证和回退后，每轮各花 10 和 11 个时间单位，长期平均每轮都提交两个新词元。按总耗时除以总提交数，分别是每个 5 和 5.5；分母不是算过的四行。若逐个串行生成每个花 5.2，只有前者值得为这份负载启用。若量化改变了目标分布，先按新质量要求复验，再重测实际提交数；若释放容量后能接入更多请求，再用同一到达流量比较满足 SLO 的有效吞吐。这些是假设账，不是框架跑分。
+
 ## Trade-off
 
 ### 执行计划的下一阶段：可移植语义、局部精度与闭环验证
@@ -3960,18 +4091,15 @@ TensorRT-LLM 这类优化栈的收益通常来自更深的硬件适配，代价�
 
 ### 架构收益必须贯穿完整 Serving Pipeline
 
-Hybrid SWA 的较低理论复杂度只有在 Full/SWA dual KV pool、window-safe prefix identity、layerwise prefetch、跨 tier 一致性和 affinity/load-aware routing 同时成立时才变成生产收益。MoE placement、length bucketing、NUMA 与 multimodal preprocessing 也会重新定义 Prefill/Decode 的 critical path。单独优化 kernel 或 cache 命中率会把瓶颈推给下一阶段，因此 execution plan 的身份必须覆盖模型结构、KV semantics、router、distributed cache、host topology 和 modality pipeline。
+混合全局与滑窗 Attention 最容易看出问题。设全局层保留了 8 个位置，窗口层只需末 4 个。若两者都按 8 个位置分配，窗口层少算配对也未必省出可供其他请求使用的槽。反过来，前缀树仍匹配 8 个 token，但窗口层的末 4 个槽已有一个被回收，也不能照旧命中 8 个位置。此时要缩到所有必需状态仍有效的边界，或重算缺失状态。
 
-硬件选择也不能只比较峰值 FLOPs。Decode 应联合计算强度、权重/KV capacity、memory/fabric bandwidth 与 service arrival shape，并把候选计划放回完整请求生命周期验证；稳定模型和单一平台继续适合人工维护的保守 plan。
+[MiMo-V2.5 的部署案例](https://arxiv.org/html/2607.13095v1)用两个物理池分别管理全局层和滑窗层，向上提供同一条逻辑序列，命中时另查窗口尾部。逐层预取、跨存储层级的一致性与兼顾亲和性和负载的路由，才决定这套部署少了多少等待；双池不是所有实现的必要条件。<!-- source-family:SF-2026-ARXIV-2607-13095 -->
+
+MoE placement、length bucketing、NUMA 与 multimodal preprocessing 也会重新定义 Prefill/Decode 的 critical path。单独优化 kernel 或 cache 命中率会把瓶颈推给下一阶段，因此 execution plan 的身份必须覆盖模型结构、KV semantics、router、distributed cache、host topology 和 modality pipeline。
+
+硬件选择也不能只比较峰值 FLOPs。设峰值算力为 `F`，内存带宽为 `B`，容量为 `S`。[一项 Decode 硬件分析](https://arxiv.org/html/2607.13068v1)分开看 `F/B` 和 `F/S`：前者给出计算与带宽上限的交点，后者说明为容纳同样多的数据要连带购入多少算力。容量不够，即使一次读取很快，也可能被迫跨卡。规划时还得把权重与 KV、互联带宽和实际到达负载放回完整请求验证，不能把规格推算当实测；稳定模型和单一平台仍适合保守计划。<!-- source-family:SF-2026-ARXIV-2607-13068 -->
 
 这些 source-specific 结果均绑定作者模型、GPU、精度、长度、batch/concurrency 与披露 SLO；未披露项不能被补成通用性能结论。
-
-<!-- source-family:SF-2026-ARXIV-2607-08993 -->
-<!-- source-family:SF-2026-ARXIV-2607-11136 -->
-<!-- source-family:SF-2026-ARXIV-2607-11976 -->
-<!-- source-family:SF-2026-ARXIV-2607-12121 -->
-<!-- source-family:SF-2026-ARXIV-2607-13068 -->
-<!-- source-family:SF-2026-ARXIV-2607-13095 -->
 
 ## 本章在知识树中的位置
 
@@ -3993,7 +4121,9 @@ TensorRT-LLM 章节承担的是“从模型计算到 GPU 执行优化”的桥�
 ### 从局部结果到可执行的系统边界
 
 <!-- body-source:SF-2026-ARXIV-2606-23743 -->
-video inference optimization 应把 graph transformation、kernel/execution plan、memory schedule 与 serving config 绑定同一可重建 artifact；agent 只能提出/搜索 plan，validator 才能提交。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；收益 instance-specific 于模型、硬件和 serving config，最终 visual quality 仍需人评；不能把单次搜索结果外推通用 engine。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+为什么不能让找到最快内核的搜索器直接发布整套计划？看 [Sol Video Inference Engine 的 LTX-2.3 对照](https://arxiv.org/html/2606.23743v1#S5)。在作者的单张 B200 上，SGLang 基线生成一次花 97.8 秒；调整跨步复用后是 70.3 秒，高分辨率阶段再用稀疏 Attention 和 token 剪减后是 58.5 秒，连同算子融合与 NVFP4 等优化才到 41.0 秒。最后一段少掉的 17.5 秒不能全记给融合，也不能把每项放回原基线独立相加。完整方案的 VBench 均分还从 0.7646 变为 0.7605，画面各维度有升有降。
+
+因此搜索者可以提出局部变换，组合后仍要由独立验收者对同一模型、硬件、请求配置和状态复用规则重验，视觉质量还要人工判断。交付时把图变换、内核、内存调度与服务配置一起保存，才有办法重建这次比较。更换采样轨迹、视频长度或硬件后，原来的跳步资格与热点都可能变；证据不足时保留原计划，不能把单个部署的收益外推为通用引擎能力。
 
 ## 从机制演进到系统设计
 
@@ -4033,9 +4163,11 @@ TensorRT-LLM 把模型、NVIDIA GPU 和 Serving runtime 联结成经过优化的
 
 Quantization 只有与明确的 graph mapping、可用 kernels 和目标硬件对齐，必要时再进行 structural rewrite，才可能把更少 bytes 转化为更低单步成本；层并行 correction 与 CPU-GPU expert co-execution 都只是带收敛、硬件和 workload 条件的执行分支。in-flight batching 和 paged KV 则管理持续到来的 request state。
 
-下一章转向 vLLM，观察另一个历史起点：如果首先把 KV allocation 与 scheduler 视为核心，完整 Serving engine 会怎样组织。
+回到四行投影：执行器能说明怎样计算四行、付出几次搬运、哪些结果已经写好，却不能单凭输出形状决定哪几行属于哪个请求、哪些状态还可复用。下一章转向 [vLLM](./50-vllm.md)，从 KV 分配和调度出发，看 Serving engine 怎样把请求状态交给执行器，再把结果交还给正确的请求。
 
 ## Review notes
+
+- [Daily 2023-06-07](../../papers/2023/06/07/README.md#4-证据与知识整合)：SpQR v1 §4.2、§5 Table 10 与 OWQ v1 §4、§5.4 区分保护单元和实际执行代价；TDQ v1 §3.3、§5.1 Tables 1–2 区分可预计算尺度和在线 activation 统计。不将三者写成相同基准、TensorRT-LLM 已验证的内置路径或部署结论。未读实现或复现实验。
 
 - `SF-2024-PYTORCH-2-5-FLEXATTENTION` — [W42 确版证据](../../papers/2024/weekly/2024-W42/_sources/EVIDENCE.md#窗内对象及限定)、[块掩码构造](https://github.com/pytorch/pytorch/blob/v2.5.0/torch/nn/attention/flex_attention.py#L785-L813)及[两类 HOP 入参](https://github.com/pytorch/pytorch/blob/v2.5.0/torch/nn/attention/flex_attention.py#L1014-L1048)。只采用 2.5.0 原型的块跳过资格与逐分数改写分责，不推任意后端支持、实际省下的访存量或性能，未执行测试。
 

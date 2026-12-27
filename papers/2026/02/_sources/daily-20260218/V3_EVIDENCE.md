@@ -4,7 +4,7 @@
 
 ## 当前收口停点（本次恢复，后文旧PRE/pending由此更新）
 
-最终日期桥接修正：root及作者实际核官方availability的announcement/ID/DOI规则和DOI FAQ（新DOI预期公告后24h内可得），upper用同身份真实Registered秒bucket+1s，Created只保留raw、不定义正文公开。78项逐一raw ID/Submitted cutoff/Registered全落窗机械复核，52端点改变（多1–数秒），不重读无影响正文/扩历史。新增7 Registered上界按13942/14338/14351/14759/14760/14381/15031为12:03:58/12:13:33/12:13:54/12:24:36/12:24:39/12:14:40/12:31:39+08。本文以下旧Created upper由此覆盖，均是官方流程+元数据的区间推定而非登记等于正文发布。FAQ原始HTML保存V3_ARXIV_DOI_FAQ.html；availability原始V3_ARXIV_AVAILABILITY.html保持。
+最终日期桥接修正：root及作者实际核官方availability的announcement/ID/DOI规则和DOI FAQ（新DOI预期公告后24h内可得），upper用同身份真实Registered秒bucket+1s，Created只保留raw、不定义正文公开。78项逐一raw ID/Submitted cutoff/Registered全落窗机械复核，52端点改变（多1–数秒），不重读无影响正文/扩历史。新增7 Registered上界按13942/14338/14351/14759/14760/14381/15031为12:03:58/12:13:33/12:13:54/12:24:36/12:24:39/12:14:40/12:31:39+08。本文以下旧Created upper由此覆盖，均是官方流程+元数据的区间推定而非登记等于正文发布。FAQ原始HTML保存V3_ARXIV_DOI_FAQ.html；availability原始[V3_ARXIV_AVAILABILITY.html](../../../../2025/10/_sources/daily-20251027/arxiv-help.raw)保持。
 
 2026-10-05T08:49:03+08:00：78=38整合/31已有覆盖/3Only/6Hold，候选已收口、作者普通源/Books待办0，最后仅六部分日级独立验收与静态检查。新增7 exact-v1日期/采用命题root独核通过：13942与14759两书正文/邻接/末注POST、14338 Ch33:428–464与14760 Ch17:251–269实际Existing、14351 Ch25:339/末注1264、14381 Ch24:101/1675、15031 Ch24:71/1677 POST全部root通过，四文件窄锁均释放。Ch4:59/432、Ch8:308/320正文与完整邻接通过；notes已同步POST，不重读旧pending。七项原字段/证据位置见下，区间上界分别12:03:57/12:13:33/12:13:53/12:24:35/12:24:37/12:14:39/12:31:39+08，Submitted不作公开，Updated不作归属。
 
@@ -22,7 +22,7 @@ root本次actual负侧7信号13529/13574/13591/13611/14606/15028/14299及普通5
 
 作者原71必要源及Books判断全部获得root独立安全处置；新增7项实际校准通过准入口，必要证据按采用命题处理，来源scope/分层排除和六部分最终日级仍待验收，不扩扫。后文历史pending由当前段覆盖；未变化已过证据不重审。
 
-- 14872（2+1+2=5）：exact PDF `V3_EXACT_2602.14872v1.pdf` 页1日期February17，题名On the Learning Dynamics of RLVR at the Edge of Competence；HTML August24是生成信号，不据此判后版，DataCite旧题名不替代PDF。PDFtxt172–180/371–440/545–570/591–608/628–682/857–928：非abelian simple simplytransitive group/d→∞、fixedMLP atomic skills/仅Q/zeroQ/expected length-normalized gradient，uniform mixture ratio才给plateau/relay。实测Z96为abelian且加EMA baseline/entropy，30×512greedy终点而非全trajectory认证；无realLLM difficulty threshold、hardware/precision未披露。Ch33:348–366已有success-rate/curriculum sensor/随机coverage，但未解释difficulty邻接与gradient接力的理论条件；Only或具体gap待root，不因公式自动写书。
+- 14872（2+1+2=5）：exact PDF [`V3_EXACT_2602.14872v1.pdf`](https://arxiv.org/pdf/2602.14872v1) 页1日期February17，题名On the Learning Dynamics of RLVR at the Edge of Competence；HTML August24是生成信号，不据此判后版，DataCite旧题名不替代PDF。PDFtxt172–180/371–440/545–570/591–608/628–682/857–928：非abelian simple simplytransitive group/d→∞、fixedMLP atomic skills/仅Q/zeroQ/expected length-normalized gradient，uniform mixture ratio才给plateau/relay。实测Z96为abelian且加EMA baseline/entropy，30×512greedy终点而非全trajectory认证；无realLLM difficulty threshold、hardware/precision未披露。Ch33:348–366已有success-rate/curriculum sensor/随机coverage，但未解释difficulty邻接与gradient接力的理论条件；Only或具体gap待root，不因公式自动写书。
 
 14872 root 已核精确 PDF/actual Ch33 curriculum，PRE 通过并授一段窄写；完整必要前提补齐（PDFtxt172–180/208–340/371–440/591–663）：G 为有限非交换单群，simply transitive 作用于Y，|G|=|Y|=d且d→∞；位置集合正交，|X|=Θ(d^cx)、cx∈(.1,1)，Lmax=|X|−1，操作与prompt位置无放回均匀采样、初态均匀；attention只position，不预测answer位置。固定MLP的(5a–c)为每(g,y)配唯一激活单元、正确pair特征B=CB logd/σ0=d^-1/2、不匹配−B、其他单元零，CB充分大常数；只训练零初始化Q，以η=1/poly(d)精确期望长度归一终端正确梯度。uniform mixed horizons起点L1=CB，large ω(1)≤R≤Lmax/(2CB)与moderate2≤R≤O(1)的定理只k≤K−2；最长horizon corollary另有cx<(CB−2)/(CB+2)，不采用所有长度全局界或原K定义endpoint实现式。Z96 abelian/EMA.95/entropy1e−3不同前提，30×512greedy公式为终点相等，不能接受文本“entire trajectory”扩张；原子技能/语义/规划变化是§8明确限度。只写局部gradient relay条件分支，Books实际段及末注待POST。
 - 14878（2+1+2=5、设计反侧深入）：BODY355–399/665–686/733–743/775–783/805–815。231任务/202tools只是856库子集；router按component改client文本不改server实现。三model旧aggregate baseline非paired，Next80B是partialaugmentation，Google替换API不同；steps非token成本，χ² association或p>.2不是equivalence证书。描述变好仍steps/成功退步，未授通用删examples。actualCh83:260–283已有description/schema共同artifact、更完整description费用/更新重验，拟Existing。
@@ -112,7 +112,7 @@ root已实际POST通过13935 Ch20:252/615、13483 Ch5:300/576、13540 Ch66:2309/
 
 ## Sonnet 4.6：本窗机制归属隔离
 
-原始release `V3_SONNET46_RELEASE.html`/机械文本`.txt`；article:published_time=`2026-02-17T18:00:00.000Z`支持本窗release，article:modified_time=`2026-07-21T23:52:43Z`不能证明当前协议段落当日已存在。当前card原始`V3_SONNET46_CARD.pdf`/`.txt`，Changelog03/06改BrowseComp，不将其纳入本窗；必要范围仅§2.17.2:942–970、§5.2:2634–约2780。
+原始release `V3_SONNET46_RELEASE.html`/机械文本`.txt`；article:published_time=`2026-02-17T18:00:00.000Z`支持本窗release，article:modified_time=`2026-07-21T23:52:43Z`不能证明当前协议段落当日已存在。当前card原始[`V3_SONNET46_CARD.pdf`](../../../03/_sources/daily-20260307/SUP_CARD_SONNET.raw)/`.txt`，Changelog03/06改BrowseComp，不将其纳入本窗；必要范围仅§2.17.2:942–970、§5.2:2634–约2780。
 
 当前可读MMMU去CoT prefix、从on-policy option token概率改Sonnet4 judge、五次runs、oldformat不同；ART修正grading、19场景/k1/10/100。它们支持当前评价协议边界，不证明02/17新机制事件。root实际release日期与current core通过，但当日版本证据未核；暂不评分/不进本窗候选/不改书。有限恢复后需要可核原刊artifact才能定点重开，不遍历完整revision史。
 

@@ -1,6 +1,6 @@
 # 11/15 Instella家族事件差额
 
-仅定点核已有2511.10628v1；不是扫描3/6/8月Daily，也不沿别日候选作去重。原v1完整题摘、§1/3.3/4/5及Table5实际读；[原HTML](raw-instella-v1.html)。当前v2编号与提交时间本身不证明本窗新事件或重要修订；先保留v1命题，不倒填晚版。
+仅定点核已有2511.10628v1；不是扫描3/6/8月Daily，也不沿别日候选作去重。原v1完整题摘、§1/3.3/4/5及Table5实际读；[原HTML](https://arxiv.org/html/2511.10628v1)。当前v2编号与提交时间本身不证明本窗新事件或重要修订；先保留v1命题，不倒填晚版。
 
 实际核官方三篇旧原文：[March05 Instella](https://rocm.blogs.amd.com/artificial-intelligence/introducing-instella-3B/README.html)、[June11 Long](https://rocm.blogs.amd.com/artificial-intelligence/instella-long-context/README.html)、[Aug09 Math](https://rocm.blogs.amd.com/artificial-intelligence/instella-math-language/README.html)，原响应见[raw18](raw-web-18.json)与[必要位置raw19](raw-web-19.json)。这些是当前官网带历史日期的原文，不是已恢复当时不可变快照。
 

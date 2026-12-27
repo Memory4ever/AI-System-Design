@@ -76,7 +76,7 @@ B = same prefix 1000 + branch B length 80
 
 完全独立 Prefill 需要处理 `1050+1080=2130` 个 token positions。若 1000-token prefix 已缓存且身份兼容，第二个请求只需补充分叉后的 80 positions；可跳过的 work 取决于实际 cache hit，而不是树中是否存在相似字符串。
 
-若 A 首次建出公共前缀、B 在它还有效时到达，这两次合计推进 `1050+80=1130` 个新位置，比两次独立执行少 `1000`。若 B 换了 adapter 或父节点的可读页已经归还，这 `1000` 又变成待计算工作，树里留下的旧索引不改变结果。即使命中，两条分支也可以选不同输出语法；共享的是模型前缀状态，不是 parser 的当前状态或外部任务权限。
+若 A 首次建出公共前缀、B 在它还有效时到达，这两次合计推进 `1050+80=1130` 个新位置，比两次独立执行少 `1000`。若 B 换了会改变这段 K/V 的 adapter 或父节点的可读页已经归还，这 `1000` 又变成待计算工作，树里留下的旧索引不改变结果。即使命中，两条分支也可以选不同输出语法；共享的是模型前缀状态，不是 parser 的当前状态或外部任务权限。
 
 Radix tree 以 token sequence 的最长公共前缀组织 cache entries。插入、lookup、split、evict 都必须同步更新引用与 KV ownership；tree metadata 命中但 physical blocks 已被回收，不能被算作有效 hit。
 
@@ -206,11 +206,15 @@ model logits
 
 把这种变化写出来更容易看出代价。设原模型下一 Token 的分布为 `p(t|h)`，约束状态为`s`，允许集合为`A(s)`，则采样分布是 `p'(t|h,s)=p(t|h)·1[t∈A(s)]/Σ_{u∈A(s)}p(u|h)`，分母必须非零。每次选中`t`，约束状态也要按该 Token 解码出的完整字符序列推进。一个 Token 可能含有`"}`等多个字符，因此不能只把最后一个字符送给状态机；beam分叉、回退或拒绝候选时，KV、文本与约束状态也必须回到同一边界。允许集合为空时应报告死路或执行已定义的回退，不能把空集合静默当作成功结束。
 
+先让两条请求走到完全相同的前缀，原始候选 `a,b,c` 的概率为 `0.6,0.3,0.1`。A 的语法允许 `a,b`，B 只允许 `b,c`，那么同一个 `b` 在 A 里被抽到的概率是 `0.3/0.9=1/3`，在 B 里却是 `0.3/0.4=3/4`。两条请求即使恰好都选中 `b`，下一步也要分别推进各自的语法状态。反过来，若 B 换了会改变历史表示的适配器，即使语法完全相同，也不能先拿 A 的分布再换一张掩码。
+
 在这样的状态机里，**探测候选**不等于**提交 token**。默认路径可以暂时构造候选值、触发必要检查、再撤销；只比较最终文本和 mask 会漏掉 rollback 后仍保留的缓冲容量，它可能改变后续预算耗尽的时间和错误。两个语义 JSON 引擎的[受限对照](https://arxiv.org/html/2612.26115v1#S3)只在候选不能完成当前字符串、不会通知语义观察者且能维持原有资源检查时，省去临时值写入和部分撤销工作；一个实现保留所需的预留，另一个只在容量已足够时走快路。选中后的提交仍走原路径，不能证明前置条件时退回原探测。验收应同时比较 mask、资源失败及顺序、保留空间和回放，不把固定模型和两种实现的对照扩到其他 schema、物理分配失败的时序或 SGLang 的现行行为。<!-- source-family:SF-2026-ARXIV-2612-26115 -->
 
 既然约束已经知道某些固定文本，是否还要为每个字符片段逐轮采样？论文的 [compressed FSM（v2 §4、附录B）](https://arxiv.org/html/2312.07104v2#S4)将连续唯一转移合成长边，沿确定文本 jump forward，再把这段已知输入批量送入模型以补齐 KV。省掉的是多次串行解码，不是这些位置的模型计算。字符路径也不等于 token 路径：原设计用同一 tokenizer 重编码已有文本与新文本，边界变化后须使 KV 与新 token 序列重新对齐。该稿还明确保留 tokenization 引起的概率失真问题，不能由格式合法推出与上述逐 token 采样分布完全等价；无确定路径或对齐未验证时，仍用逐 token 约束执行。
 
-当输出可被有限typed plan承载时，还可以把串行工作移出token decoder，而不只跳过grammar已知的字符：一次模型前向给schema项、有限literal与结构slot打分，再从同一份factorized scores枚举候选，由确定编译器补关系并执行，最后让独立全query scorer检查局部slot无法看到的组合。[LuthorSQL的受限分支](https://arxiv.org/pdf/2611.17780v1)因此省的是生成器的逐token选择，不是整个请求只跑一次模型；候选、数据库执行、第二adapter与结果分组都仍付费。有限grammar会排除真实问题，最短join或可运行query也不等语义正确，同一数据库上结果相同更非所有数据上的程序等价。应保存schema/值与grammar版本、候选预算、compile/timeout/live过滤和scorer身份，分验域覆盖、候选正确率、最终选择与全链费用；训练内枚举分数不能直接当部署概率或正确性保证。更自由的任务、缺少关系约束或预算不合时，保逐token GCD、完整SQL/普通生成加verifier或受控Agent回退；不能在部署借gold判断超grammar，也不把小样本median、少API调用或合法输出签成全面净速。这里承载结构化runtime的替代接口，不宣称SGLang已实现该论文。<!-- source-family:SF-2026-ARXIV-2611-17780 -->
+当输出可被有限typed plan承载时，还可以把串行工作移出token decoder，而不只跳过grammar已知的字符：一次模型前向给schema项、有限literal与结构slot打分，再从同一份factorized scores枚举候选，由确定编译器补关系并执行，最后让独立全query scorer检查局部slot无法看到的组合。[LuthorSQL的受限分支](https://arxiv.org/pdf/2611.17780v1)因此省的是生成器的逐token选择，不是整个请求只跑一次模型；候选、数据库执行、第二adapter与结果分组都仍付费。有限grammar会排除真实问题，最短join或可运行query也不等语义正确，同一数据库上结果相同更非所有数据上的程序等价。比如“至少买过一次的顾客数”，在每人恰好一笔订单的测试库里，数订单行和数不同顾客都会答对。只给老顾客多添一笔订单，前者增加，后者不变。按原库结果给候选分组可节省比较，却没有消除这种语义歧义。
+
+应保存schema/值与grammar版本、候选预算、compile/timeout/live过滤和scorer身份，分验域覆盖、候选正确率、最终选择与全链费用；训练内枚举分数不能直接当部署概率或正确性保证。更自由的任务、缺少关系约束或预算不合时，保逐token GCD、完整SQL/普通生成加verifier或受控Agent回退；不能在部署借gold判断超grammar，也不把小样本median、少API调用或合法输出签成全面净速。这里承载结构化runtime的替代接口，不宣称SGLang已实现该论文。<!-- source-family:SF-2026-ARXIV-2611-17780 -->
 
 先界定 schema 能约束哪一段。如果模型原生输出含角色标记、分析通道和最终通道，不能让同一个 JSON schema 从第一个生成 token 开始约束整条消息。[llama.cpp 的一个精确版本](https://github.com/ggml-org/llama.cpp/commit/32732f2459a598606055f0403f0e4ec148d06d68)将可选分析段和最终段的外壳编进 grammar，只在最终段的载荷调用用户 schema；这是通用的组合边界，不声称 SGLang 使用这条实现。原实现另有 tools 分支可替换 grammar，单独验过 JSON 与工具调用不表示组合可用。应以模型模板、tokenizer、stop 与 parser 的同一版本检验进入及离开载荷的边界；组合不支持时明确拒绝，或拆成有独立验收的阶段。即使整条消息解析无误，载荷也仍需任务验证。
 <!-- source-family:SF-2025-LLAMACPP-GPTOSS-RESPONSE-FORMAT -->
@@ -349,7 +353,7 @@ redistribution 新增 epoch/freshness 与 in-flight request semantics；staging 
 
 ## 更强编排带来的责任边界
 
-前述异构执行图分支把 language program 与 Radix cache 延伸到跨角色编排后，workflow activation、tensor/KV identity 与 physical execution 需要由可分离但可提交的 Control Flow、Data Flow、Compute Flow 共同表达。全局 KV takeover 可以复用更多状态，却不能模糊 owner 与 eviction authority；这是一种条件分支，不是所有 SGLang 版本已经采用同一架构的声明。
+前述异构执行图分支把 language program 与 Radix cache 延伸到跨角色编排后，workflow activation、tensor/KV identity 与 physical execution 需要由可分离但可提交的 Control Flow、Data Flow、Compute Flow 共同表达。全局 KV takeover 可以复用更多状态，却不能模糊 owner 与 eviction authority；这是一种条件分支，不是所有 SGLang 版本已经采用同一架构的声明。回到这一对请求：取消 B 可以停止它的解析和后续派发，却不能以此收回 A 还在读取的公共页；移到其他工作进程后，发起取消的一方甚至未必能看见最后一次读取何时结束。
 
 更强 orchestration 增加 metadata、layout compatibility、atomic eviction、故障恢复与 runtime coupling。跨角色状态无法证明兼容时，应回到阶段内 cache、显式 data edge 或独立 engine；一次 pipeline 成功不能替代受控性能与恢复验证。
 

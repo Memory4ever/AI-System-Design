@@ -25,13 +25,13 @@ main主题为language/model/transformer/foundation/agent/diffusion/world/GPU/inf
 | SRC-GOOGLE-AI | [DeepMind](source-deepmind.html)、[Pubs](source-google.html)当前入口 | 日期主题查询只回Jul09 MedGemma、Jul28 SensorLM/晚NeurIPS及旧研究；02001定点Google晚目录不闭日期 | 两历史目录Jul04切片未恢复；正式发表年份不作首次公开 |
 | SRC-META-AI | [fallback原件](source-meta.html)，Research首查超时，publication page7可见Jul01/02 ASTRO到Aug04局部 | Jul04官方域检索未恢复新事件；MetaSecAlign精确v1独立已处理 | 当前publication页不是完整历史批次，Research历史切片未闭 |
 | SRC-QWEN | [Qwen原件](source-qwen.html)，实际page2 June27→July22相邻、page3止于March | 精确Jul04查询未恢复同日blog；相邻博客区间无Jul04条目 | 只对已见blog页成立，不认证全部模型仓库/历史研究无遗漏 |
-| SRC-DEEPSEEK | [主页](source-deepseek.html)，R1当前入口非archive | Jul04官方域主题日期查询无primary恢复 | 历史技术发布切片未恢复，不由当前R1宣称零 |
+| SRC-DEEPSEEK | [主页](../../../08/02/_sources/deepseek.html)，R1当前入口非archive | Jul04官方域主题日期查询无primary恢复 | 历史技术发布切片未恢复，不由当前R1宣称零 |
 | SRC-MOONSHOT | [Blog](source-moonshot.html)，目录May06→July11相邻 | Kimi/Moonshot官方域及MoonshotAI精确Jul04查询未恢复新正文 | Blog相邻片段可用，但GitHub历史事件未完整恢复；不重建全部commit史 |
 | SRC-TENCENT-HUNYUAN | [Research响应](source-hunyuan.html)静态提取不足；已实际浏览器核“全部”列表page1，最早Feb03 2026且无2025分页 | Jul04官方域查询无primary历史恢复 | 当前动态目录未暴露2025切片；取得历史列表或精确当日项目事件再开，非无研究 |
 | SRC-ZAI | [Research](source-zai.html)，15条到Dec2025、“查看更多”历史有限 | Jul04官方域查询无相关primary恢复 | 2025Jul04目录切片未闭，不以首屏代表历史 |
 | SRC-BYTEDANCE-SEED | [Research/public_papers](source-seed.html)，page1/13、20/247是当前2026May段 | 日期检索恢复[Jul04 ByteDexter原文](source-bytedexter.html)，完整核心已读：20DoF机构/传统优化retargeting，不是新增模型/训练机制；same sole范围关闭 | 该精确事件已处理；完整历史Jul04研究目录切片仍受限，不扩13页全年队列 |
 | SRC-BAIDU-ERNIE | [Blog](source-ernie.html)，当前2026内容非历史档案 | Jul04官方域检索未恢复primary正文 | 2025Jul04技术blog/仓库事件切片未闭 |
-| SRC-XIAOMI-MIMO | [MiMo](source-mimo.html)Paper8条全列表见June04 2025 MiMo-VL→Sep19 MiMo-Audio相邻；blog15条+More | 精确日期/官方MiMo仓库检索无Jul04正文，返回第三方索引不采用 | Paper该相邻片段已读，blog More/完整历史release切片未恢复，不当零研究 |
+| SRC-XIAOMI-MIMO | [MiMo](../../../08/02/_sources/mimo.html)Paper8条全列表见June04 2025 MiMo-VL→Sep19 MiMo-Audio相邻；blog15条+More | 精确日期/官方MiMo仓库检索无Jul04正文，返回第三方索引不采用 | Paper该相邻片段已读，blog More/完整历史release切片未恢复，不当零研究 |
 | SRC-MINIMAX | [英文](source-minimax.html)最新15条至Oct2025；[中文](source-minimaxi.html)有Jan15但中间未全恢复 | Jul04两官方域主题日期检索无primary恢复；不打开用户托管space.minimax.io作官方 | 历史blog/Agent techblog切片受限，不把两端目录推成中段无事件 |
 
 ### 实际执行的搜索请求
@@ -48,7 +48,7 @@ SRC-OPENREVIEW因02001精确note日期恢复触发，API403/forum检查页原件
 ## 三处来源窄差额实际闭合（2026-11-15 01:49 CST）
 
 - Zai：浏览器实际打开`https://www.zhipuai.cn/zh/research`，15项至2025/12/10，点击一次“查看更多”。初次即时AX尚无变化，随后完整AX实际URL为`https://www.zhipuai.cn/zh/research?page=2`，新增2025/12/22 GLM4.7、12/09 AutoGLM、12/08 GLM4.6V，界面显示“没有更多...”，无可继续分页。停止于Dec08 2025，不能由此恢复Jul04历史；未点普通工作已清零。该page2另取HTTP200/1397497bytes原件[source-zai-more.html](source-zai-more.html)。
-- MiMo：实际浏览器Blog起初8项与collapsed More；点一次后显示9–15项至“MiMo Humanities and Social Sciences Capability Assessment”，控件变为expanded Show less（只有Collapse，无下一页），未显示日期或历史筛选。展开项目都属于当前MiMo-V2系列入口，不能据此认证2025Jul04事件或零研究。Paper8条June04→Sep19区间与15项原文已在原[source-mimo.html](source-mimo.html)，不重存有效原件；该可操作More已实试，停止15末项，不逐个读窗外Methods。
+- MiMo：实际浏览器Blog起初8项与collapsed More；点一次后显示9–15项至“MiMo Humanities and Social Sciences Capability Assessment”，控件变为expanded Show less（只有Collapse，无下一页），未显示日期或历史筛选。展开项目都属于当前MiMo-V2系列入口，不能据此认证2025Jul04事件或零研究。Paper8条June04→Sep19区间与15项原文已在原[source-mimo.html](../../../08/02/_sources/mimo.html)，不重存有效原件；该可操作More已实试，停止15末项，不逐个读窗外Methods。
 - MiniMax Agent：首查`https://agent.minimax.io/docs/techblog`实际HTTP200/128380bytes，页面为MiniMax Code Research，当前日期段2026-11-05至2026-09-19，非2025历史。沿页面公开canonical Markdown `https://code.minimax.io/docs/techblog.md`另实际HTTP200/4586bytes，已完整读12个article入口与全部日期至09/19末项，无历史分页/日期控件；HTML的dateModified2026-11-05不改成首次公开。原件[source-minimax-agent.html](source-minimax-agent.html)、[完整官方MD](source-minimax-agent.md)。未取得Jul04历史切片，精确保留；不声明当时不存在、不扩12个2026文章Methods。
 
 以上只补来源停止事实，不重跑59论文或31POST。正式来源表按必查来源记“受阻”；“检索受限”仅给辅助搜索入口，两个词不混用为已通过Coverage。前表旧未点/未首查停点由本节实际结果覆盖。

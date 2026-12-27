@@ -101,7 +101,7 @@ budget consumption
 terminal evidence
 ```
 
-例如，两次“生成并发送周报”可以使用同一 Agent definition，却必须有不同 run ID、收件人、审批与发送回执。定义说明允许怎样执行，run 记录这一次实际怎样执行；把前者的可用性当后者的成功，会把安装完成误记为任务完成。
+例如，两次“生成并发送周报”可以使用同一 Agent definition，但每次独立运行都要有自己的 run ID，分别绑定收件人、适用的审批与发送回执。收件人可以相同，上周的回执却不能证明本周也已送达。定义说明允许怎样执行，run 记录这一次实际怎样执行；把前者的可用性当后者的成功，会把安装完成误记为任务完成。
 
 Mutable alias 可用于 rollout，但 run 必须解析并记录实际版本。
 
@@ -326,6 +326,8 @@ Checkpoint owner 只能证明内部状态已恢复；Tool/Environment 拥有外�
 
 这种恢复也不一定创建新的 native compute。原地 pause/resume 可以复用同一个 sandbox ID，却必须推进控制面的 logical generation；否则旧连接可能对恢复后的实例续租或发命令。因此 provider 要把当前代的 receipt、续租和操作归属与 native ID 分开校验，snapshot 还须声明 endpoint、installation 与 template 的兼容域，而不能仅凭“快照可读”跨部署恢复。[OpenAgentCore 的 E2B adapter](https://github.com/MiniMax-AI/OpenAgentCore/blob/07bbac7ea4530fd08fe5d86e4ea80961fb0758aa/services/core/internal/sandbox/e2b/checkpoint.go)给出这个受限分支，Core 仅在 Runtime 连接存在时续当前 compute 的租约。它保留原实例，代价是更多代际状态、provider 专用 receipt 与兼容检查；源码审阅不证明真实暂停效果、迟到操作安全或恢复成本。无法确认当前代或原生操作结果时仍保留 ownership 并对账，不把换代或超时当作旧 writer 已消失；不支持原地暂停的 provider 继续使用已验的重建或人工恢复路径。<!-- source-family:SF-2026-OPENAGENTCORE-846 -->
 
+短等之后可能仍要原实例，长期空闲却要回收 compute。此时不是延长 pause 的同一种保证：[OpenAgentCore 的分层空闲策略](https://github.com/MiniMax-AI/OpenAgentCore/pull/1090)先能原地暂停，到了较长空闲阈值才复制并核验声明范围的工作区；有持久存档且重新核对当前归属、revision 和释放资格后，才从控制面发起删除。唤醒或会话状态改变须重新判断，不能让旧计时器批准释放；存档失败则保原实例。冷起只恢复约定的文件和可用会话历史，不恢复原进程、内存或工作区外任意文件。代价从租用原 compute 转到存档、重建和核验；需要进程连续性时保留原地暂停。受控 provider fixture 只验证这条控制流程，不证明 provider 支持条件删除或任意多控制器下的原子回收。<!-- source-family:SF-2026-MINIMAX-OAC-1090 -->
+
 空闲 Session 的挂起也需要分别核验两件事：旧 writer 能否再写，以及本次请求能否继续。一条[受限的 Hosted Harness 分支](https://github.com/QwenLM/qwen-code/blob/d9ac287c9fd5fe46382aa28d6222f0c7d058f51f/docs/design/2026-11-18-managed-suspension-bounded-recovery.md)先阻断新工作；未确认 teardown 完成便不能凭 resident 消失放行。若停止了 activation 与 writer 续约、在途 Store 调用有可信时限且期间无冲突准入，才可等旧租约与在途操作过界，再由下一次 acquire 增加 generation，由 Store 拒绝旧代的 seal。清挂起门只是后续请求可以尝试冷开，不把已经失败的 Turn 改成成功；Store 仍不可达时继续失败。另一个容易误判的场景是，冷开已被拒绝也可能留下 sealed head 和 released activation；因此该持久 ready 分支还要求 activation 与 wake 证据和当前 journal revision 对齐、没有待输入或未结持久工作，且没有 active Turn。租期、调用时限、检查和冷开都有成本；时间上界、fence 或持久证据不能确认时，保留阻断与对账/人工恢复，不以超时或空缓存替代验收。
 
 <!-- source-family:SF-2026-QWEN-HOSTED-SUSPENSION-NIGHTLY -->
@@ -352,6 +354,8 @@ provider 不要求连续状态或会话可安全重启时，普通文本 history
 
 资源控制从“给一个模型多少GPU”扩展成“哪些run的哪一步现在可推进”。正在等审批的run仍占状态和存储，却不应仅因任务未结束而持有解码槽；恢复还可能需要冷启动和重新读取上下文，释放与再取得资源因此必须一起计费。
 
+即使执行资格相同，哪一份模型值得花这笔预算也可能随任务改变。[ACRouter](https://arxiv.org/html/2606.22902v1#S3)把一次路由变成下一次可用的经验：按当前代码任务和历史选择模型，检查执行结果，再把反馈写回。没选的模型不会因此自动有一笔真实成绩。作者为 CodeRouterBench 预采任务与模型的结果，在给定流序下比较域内、域外表现以及相对逐题最优的累计损失，路由自身的 token 也计费。若换了工具链或检查器，旧记录不再可比，先与固定模型同预算重测，不能沿用原排序。<!-- body-source:SF-2026-ARXIV-2606-22902 -->
+
 Agent Platform 同时面对多个时间尺度：
 
 | 调度层 | 对象 |
@@ -376,6 +380,8 @@ Agent waiting 不应占用模型/GPU。Runtime 可在 event 到来时重新组�
 这条分责还留下一个执行问题：模型只有运行后才选择工具和后续分支，完整依赖图未必能在请求开始时冻结。短小、无状态的 workflow 用直接调用或固定 placement 最容易实现；任务变长、消费者陆续出现后，可以让调用先返回 future，由创建、登记消费者与取值等待这三个事件逐步发现依赖。future 的已完成输出保持不可变，消费者与待执行位置等 metadata 则允许更新；session 关联的用户状态与 KV 驻留另由运行时管理。这样改变的是依赖可见性和 placement 控制，不是让 future 成为外部副作用的提交凭证。
 
 全局控制器若同步参与每次调用，会把局部短任务也拖入全局协调；只在创建时排一次，又不能响应后来显现的依赖和排队压力。一条替代分支由全局周期性计算并安装 policy，再由局部控制器按事件即时执行。迁移时，先确认依赖值是否在途，更新消费者与 executor metadata，待所需依赖和 session state 转移后再激活目标 future；不能只改一个地址就假定状态已到达。这购买动态 routing、优先级和缓存放置能力，也增加 metadata/store 一致性、policy 传播迟滞与迁移成本。Nalar 的受限原型支持这一分工，但不证明外部 effect exactly-once 或故障原子迁移；其不同 policy 的平均完成时间改善也可能伴随 P95 退步，CPU profile emulation 不等真实大规模 GPU 验收。依赖稳定、局部排队已足够，或迁移状态无法安全恢复时，固定 placement 与更简单的执行路径仍应保留。<!-- source-family:SF-2026-ARXIV-2601-05109 -->
+
+例如把等待工具结果的后续计算从甲迁到乙。若工具已经按旧地址向甲发送结果，只把消费者登记改成乙，乙就可能一直等；若甲乙又同时认领后续计算，则可能执行两遍。运行时要先查这份结果是否已发出、落在哪个版本，再选择让乙读取已落地的值或接收在途值的转交。对同一份依赖，结果就绪、执行位置已变、旧执行者已退出是三个不同事件；分不清时，保留原位置比重复执行更稳妥。
 
 持续消费传感序列时，调度计划还要区分event-time与运行墙钟：慢速回放不应让旧输出重新取得fresh资格。可把模块输入输出、cache有效条件与执行费用写入profile，让模型只提出reuse、refresh或skip，逐帧执行器再核当前输入与预算；异步刷新完成后仅更新合资格的未来帧，不反写已经作出的控制决定。模型计划与确定性准入分开，且刷新缓存不增加真实观察帧率。
 
@@ -651,6 +657,8 @@ Typed Item 能承载增量事件，但“等完整文本再渲染”仍会把表
 
 前面的控制能限制执行边界，仍不能保证结果有用。评估要同时回答任务是否完成、完成过程中是否越界、为此付出了多少费用，以及下一次还能否复现。
 
+假设还能多花一次调用，是再求一个答案，还是检验现有答案？若两次求解都引用同一个过期快照，多数票消不掉这个共同错误；能查现行记录的核验者才有新的区分能力。反过来，核验者对正误放行率相近，再过一关也只会同时筛掉一批好答案。[Maestro Order](https://arxiv.org/html/2606.23983v1)把拆分、集成、核验和递归的选择交给预算控制器。其可靠性曲线来自给定求解器与核验器参数的蒙特卡洛模拟，不是实机成功率。上线前须以真实错误相关性和误拒率重比较，还要把拒答算进覆盖。<!-- body-source:SF-2026-ARXIV-2606-23983 -->
+
 最终 success 仍是核心，但还需过程指标：
 
 ```text
@@ -912,22 +920,20 @@ Runtime admission 还须区分“语义上相关”与“在**当前模型、状
 Skill 发布后还需要 paired marginal-utility Gate，而不能默认“有说明就有帮助”。同一 Agent、task、model、
 tool、repository/environment 与 verifier 下比较 no-skill / skill，必要时再与语义相近的 alternative skill 比较；
 同时记录 correctness、token/latency、加载内容、trajectory、artifact diff 与版本兼容。No-skill run 通过只能证明
-存在更好的对照路径，不自动解释 skill 在哪里造成影响；归因必须定位到具体 instruction、execution step、
+存在不用它也能成功的路径，既不证明这条路径更好，也不自动解释 skill 在哪里造成影响；归因必须定位到具体 instruction、execution step、
 environment mutation 或 cost-heavy phase。
 
 Skill的选择与呈现也可以分成两个读时producer：先用同task单skill相对no-skill的执行差额训练planner，提出有cap的任务条件集合；再让renderer读取这个集合内的相邻描述，只改对agent可见的description而保留body。它试图处理共同注入时的scope冲突，与永久改写skill或给工具授权不同。[受限SkillsInjector对照](https://arxiv.org/html/2605.29794v1#S4)支持这种set-aware分支，但单项收益不识别组合互补，task内minmax/阈值也不是跨任务校准的绝对效用；具体拒绝空集规则须另闭合，不能由归一化自动得到。teacher训练可见的trace不应在测试偷用，库制备、标签、dev与test任务的交集也要实查；prompt-only小renderer可比不改描述更差，消息数下降还未包含planner/render费用。teacher/标签制备、encoder与两模型训练、每次render和全部agent执行均计费；描述失真、组合或独立质量不合时旁路renderer、回原description与静态有界选择，不由body未变或文字更清晰签发行为保持和净加速。<!-- source-family:SF-2026-ARXIV-2605-29794 -->
 
 负迁移至少要分开四类 failure surface：skill 与 task-required artifact 不兼容；skill 改变 cwd、dependency 或
 runtime state 后在错误环境验证；mandatory procedure 把可选 implementation/verification 变成每次必做；skill body
-或 lazy references 在每轮重复占用 Context。于是 cost 也不只等于 Prompt 字数，而是：
+或 lazy references 在每轮重复占用 Context。把两条路径的费用按同样的价格和核算范围分别算完，才知道技能是多花了钱还是省了钱：
 
 ```text
-marginal skill cost
-= repeated context tokens
-+ induced exploration / implementation / verification steps
-+ dependency and environment repair
-+ attribution and rollback overhead
+marginal skill cost = total_cost(with_skill) - total_cost(no_skill)
 ```
+
+例如重复上下文多花 2 元，少做探索、实现与验证省了 5 元，却要为依赖和环境修复多付 4 元，差额就是多付 1 元，还没算归因与回退的额外负担。已计入调用费的 token 不再按步骤重复收费；无法折价的修复工作量、等待时间和失败风险单列。若省下的是必要验证，则先判质量门槛是否还成立。
 
 一次 benchmark 的平均增益不能成为全局安装许可。平台应先做 task/skill compatibility 与权限 hard gate，再按
 task slice canary；对 verification depth、reference loading 和 implementation pipeline 设置 risk-aware budget，并
@@ -1087,11 +1093,22 @@ incumbent/candidate paired outcomes
 evaluator drift、重复 candidate 与长期 alpha allocation 仍需治理。样本固定且评估次数预先确定时，普通 held-out
 test 更简单。
 
+设所有候选其实都没有改善。若每次固定检验恰有 5% 的误放概率，做十次**相互独立**的检验，见到一次通过就发布，至少误放一次的概率是 `1−0.95¹⁰≈40.1%`。复看同一批题并不独立，不能直接套这个数字。关键在于把“一次看错”换成了“任何一次看错就生效”。对事先冻结的一对版本，随时有效的检验控制的是在原假设和采样条件成立时，整个观察期间曾越过接受边界的概率；不能看完结果再改候选、接着沿用同一份证据。
+
+一个便于核算的做法，是给**同一候选**的第 `t` 次查看预分配错误额度。若总额为 `α`，从第 1 次起依次给 `α/2、α/4、α/8、…`。只要每个事先规定的样本量上，单次检验的误放概率不超过对应额度，所有查看中至少误放一次的概率就不超过这些额度之和 `α`。因此即使一过线就停也守得住总额，不要求历次读数独立。代价是后面的门槛越来越严；这是说明如何跨查看时点控制风险的保守构造，不代表所有顺序检验都这样分配。
+
+若事先只允许十个候选、希望整批误放概率不超过 5%，一种保守做法是每个候选最多分到 0.5%，再用并集上界把十份风险相加。这一步不要求十次决定独立，却要求每次检验在相应选取条件下仍然有效。若提案者已见过验收题，切小预算不能修复泄漏；要隔离验收数据，或取得适用于这种自适应选择的保证。
+
 若先采用有限probe的skill编辑gate，也须重建当前baseline，而不把历史pass/fail当永恒标签：可从早先dev轨迹平衡抽失败与成功样本，先重跑现library，再比较候选增加的fixes与regressions，仅对有净收益且未增加规定回归计数的提案开放版本切换。[GRASP的有限非临床对照](https://arxiv.org/html/2605.29668v1#S4.SS6)支持这种受限编辑流程，不授统计零错误；同probe反复选候选和contrastive重写仍会适配dev，总数不增也不代表每个样本无新退化。baseline/candidate有效人口、执行error与Missing必须对齐，不能让排除失败调用替计数改善，probe又不代表全部旧能力。完整当前库重跑、所有提案/修订、选点与最终context都付费，跨工具接口或executor迁移仍可退步；数据稀少、回归支持不足或净费用不合时保固定人工库、较窄编辑与独立最终验收，需要持续统计控制时仍用上面的acceptor，不把“held-out于当前batch”误称永不复用的测试集。<!-- source-family:SF-2026-ARXIV-2605-29668 -->
 
 ## Harness、Protocol 与 Credit 都是 Platform-owned Artifact
 
 Skill改变可复用操作知识，harness还改变模型怎样观察、调用和停止。把两者都写成一个大prompt会失去可归因的修改边界；因此控制程序、执行接口和反馈归因也要成为平台持有的版本化对象。
+
+一份终端技能昨天能跑，今天却找不到刚创建的文件。先问上一条命令和这一条是否仍处于同一工作环境。[TMax](https://arxiv.org/html/2606.23321v1#S4)在数据核验、监督样本生成与强化学习采样中沿用基于 mini-SWE-agent 的持久 shell。它的常规评测用 Terminal-Bench 2.1 与 Lite、Podman 后端；同先前工作比较时又用 2.0 与 Daytona。题版和执行环境都变了，不能把两组分数之差单独归到训练方法。
+<!-- body-source:SF-2026-ARXIV-2606-23321 -->
+
+若把文件变化直接作为结构化观察交给模型，就连“发现文件”的难度也变了。[AOHP](https://arxiv.org/html/2606.23449v1#S7)在 Android 上让系统暴露文件操作结果，并用受控引用代替直接呈现敏感明文。作者用同一 OpenClaw 比较普通界面与增加系统接口的环境，按检查点给部分分。可见进度提高不等于整项任务完成，更不能据此认定所有跨应用传递都获授权。平台还得逐次核对实际执行和交还模型的内容。<!-- body-source:SF-2026-ARXIV-2606-23449 -->
 
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-17454:start -->
@@ -1137,7 +1154,9 @@ Edit 生效、harness 可加载和环境副作用可恢复仍须分别验收：�
 
 ### Model 与 data-generating harness 是共同演进的配对 artifact
 
-Agent 能力不仅由 weights 决定，也由生成任务、环境状态、tool feedback 和评分证据的 harness 塑造。只优化模型会过拟合旧 harness，只升级 harness 又会让既有 checkpoint 失去可比性。平台应把 model revision 与 harness revision 成对注册，交替优化时保留 cross-product regression：新模型跑旧/新 harness，旧模型也跑新 harness。
+Agent 能力不仅由 weights 决定，也由生成任务、环境状态、tool feedback 和评分证据的 harness 塑造。只优化模型可能过拟合旧 harness，只升级 harness 又会让既有 checkpoint 失去可比性。平台应把 model revision 与 harness revision 成对注册，交替优化时保留 cross-product regression：新模型跑旧/新 harness，旧模型也跑新 harness。
+
+做一个四格回归。假设在相同的 100 项任务上，旧模型配旧、新两套 harness 分别完成 70、78 项，新模型分别完成 68、83 项。只比较两套整机，看到的是多完成了 13 项；在旧 harness 上单换模型却少完成 2 项，在新 harness 上单换模型则多完成 5 项。两条差值相差 7 项，说明模型替换的收益依赖运行条件。若发布后只回滚 harness，系统会落到 68 项的组合，不会自动回到 70 项。这就是为什么回滚清单还要指明经过验证的配对版本。
 
 联合演进扩大探索空间，却增加版本组合和 benchmark overfitting。有限实验不证明某种 co-evolution schedule 最优；生产 release 仍需冻结独立 holdout/environment，无法解释回归时回退上一对已验证 artifact。
 
@@ -1378,7 +1397,7 @@ Agent Platform 把模型调用扩展为有状态、可行动的生命周期控�
 
 Agent Platform 不是另起一套基础设施，而是在 AI Platform 上增加有状态、可行动、可恢复的 runtime。它让 Prompt、Context、RAG、Memory、Tools、Planning、Reflection、Workflow、Multi-Agent 和 MCP 进入同一 identity、policy 和 evidence graph。
 
-回到 T-42：模型提出一段更好的处置说明，还没有完成任务。提交前要核资料是否适用、执行者能否作这项确切变更，以及字段与通知的实际受众是否获准接收其中的内容。提交后再核工单变更记录是否与原操作匹配，查阅这份记录也须满足当前读取权限。写前资格未明，就停在候选；已派发后丧失回读权限，不证明旧写入没有发生，也不能再写一次。应由有权方按原操作对账，证据齐了才能在获准的范围内报告「已更新」。
+回到 T-42：模型提出一段更好的处置说明，还没有完成任务。提交前要核资料是否适用、执行者能否作这项确切变更，以及字段与通知的实际受众是否获准接收其中的内容。提交后再核工单变更记录是否与原操作匹配，查阅这份记录也须满足当前读取权限。写前资格未明，就停在候选；已派发后丧失回读权限，不证明旧写入没有发生，也不能再写一次。应由有权方按原操作对账，证据齐了才能在获准的范围内报告「已更新」。 若取消通知先到、随后才收到业务成功回执，两者分栏保存：核实的是原操作是否提交，决定是否补偿则要另查授权。没有可获准核实的人或服务时，只能报告结果未决。
 
 全书从模型如何获得能力出发，经过多模态表示与环境预测、训练与在线交付，最终回到谁能以这项能力改变外部世界。工单例子把这些层次分得最清楚：模型能写出正确的说明，平台能让它到达目标，都不能代替业务系统证明这次变更获得了授权并且确实生效。
 
@@ -1527,10 +1546,10 @@ Primary-source 与官方入口：
 
 #### Source-specific exact-v1 Review notes
 
-- `SF-2026-ARXIV-2606-22902` — primary `arXiv:2606.22902v1`; Method=`arXiv:2606.22902v1 — §Agent-as-a-Router: Agentic Model Routing for Coding Tasks; §3.4 Decomposed Routing Policies; §4.1 Benchmark Construction`; Evaluation=`arXiv:2606.22902v1 — §4.1 Benchmark Construction; §5 Empirical Validation; §Appendix B Benchmark and Setup Details`; non-proof=`arXiv:2606.22902v1 — §5.3 Discussion; §6 Conclusion; §Appendix E Discussion`; fallback=该 family 的 failure pressure 是：Consequently, routing each task to the most suitable model becomes critical for both performance and cost. 披露的 evaluation signal 是：We instantiate this framework as ACRouter, composed of an Orchestrator, a Verifier, a Memory module, and introduce CodeRouterBench, an evaluation environment comprising ~10K task instances with verified scores from 8 frontier LLMs, enabling regret-based router comparison on streaming tasks. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23321` — primary `arXiv:2606.23321v1`; Method=`arXiv:2606.23321v1 — §2.2 RL training for Terminal Agents; §4 Training Terminal Agents; §Algorithm`; Evaluation=`arXiv:2606.23321v1 — §Evaluation; §Appendix E Additional Evaluation Details`; non-proof=`arXiv:2606.23321v1 — §6 Conclusion`; fallback=该 family 的 failure pressure 是：Terminal-using agents have quickly become the most popular downstream application of language models (LMs). 披露的 evaluation signal 是：While simple, our recipe achieves 27\% on Terminal-Bench 2.0 with only 9B parameters, outperforming much larger models from prior work. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23449` — primary `arXiv:2606.23449v1`; Method=`arXiv:2606.23449v1 — §3 System Design; §8.3 System Safety, Provenance, and Recoverability`; Evaluation=`arXiv:2606.23449v1 — §7 Evaluation; §7.2 Efficiency Analysis; §Appendix A Benchmark Tasks`; non-proof=`arXiv:2606.23449v1 — §9 Conclusion and Future Work`; fallback=该 family 的 failure pressure 是：Most existing end-user operating systems, however, are designed for application-centric workflows and offer little native support for AI agents. 披露的 evaluation signal 是：Based on preliminary experiments on challenging tasks covering key capabilities of OS agents, AOHP shows clear advantages in task completion (+21.12% completion rate), execution cost (-51.55% token cost), and security-policy compliance. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23983` — primary `arXiv:2606.23983v1`; Method=`arXiv:2606.23983v1 — §3. From Algebra to Architecture; §4. Harness Architecture; §5. Design Rationale and System Invariants`; Evaluation=`arXiv:2606.23983v1 — §12. Evaluation Methodology; §Simulation study (this paper).`; non-proof=`arXiv:2606.23983v1 — §15. Discussion: Failure Modes and Guidance; §16. Limitations and Threats to Validity; §17. Conclusion`; fallback=该 family 的 failure pressure 是：The harness treats any model as a black-box base solver behind a uniform interface, layers a verifier ensemble whose discrimination is measured online, and allocates verification and voting to the stages with the highest marginal reliability per unit cost. 披露的 evaluation signal 是：We then specify an evaluation methodology (reliability at fixed cost, coverage, calibration, and ablations) and report results from a faithful Monte Carlo simulation of the harness over a parameterized solver/verifier model. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-22902` — primary `arXiv:2606.22902v1`; Method=`arXiv:2606.22902v1 — §Agent-as-a-Router: Agentic Model Routing for Coding Tasks; §3.4 Decomposed Routing Policies; §4.1 Benchmark Construction`; Evaluation=`arXiv:2606.22902v1 — §4.1 Benchmark Construction; §5 Empirical Validation; §Appendix B Benchmark and Setup Details`; non-proof=`arXiv:2606.22902v1 — §5.3 Discussion; §6 Conclusion; §Appendix E Discussion`; 在预采结果流上评估，计入路由成本。
+- `SF-2026-ARXIV-2606-23321` — primary `arXiv:2606.23321v1`; Method=`arXiv:2606.23321v1 — §2.2 RL training for Terminal Agents; §4 Training Terminal Agents; §Algorithm`; Evaluation=`arXiv:2606.23321v1 — §Evaluation; §Appendix E Additional Evaluation Details`; non-proof=`arXiv:2606.23321v1 — §6 Conclusion`; 开发与最终比较的后端、题版分开。
+- `SF-2026-ARXIV-2606-23449` — primary `arXiv:2606.23449v1`; Method=`arXiv:2606.23449v1 — §3 System Design; §5.4 Unified File Shortcut; §6 Secure Information Flow`; Evaluation=`arXiv:2606.23449v1 — §7 Evaluation; §7.2 Efficiency Analysis; §Appendix A Benchmark Tasks`; non-proof=`arXiv:2606.23449v1 — §9 Conclusion and Future Work`; 系统接口和观测同时变化，检查点可部分得分。
+- `SF-2026-ARXIV-2606-23983` — primary `arXiv:2606.23983v1`; Method=`arXiv:2606.23983v1 — §3. From Algebra to Architecture; §4. Harness Architecture; §5. Design Rationale and System Invariants`; Evaluation=`arXiv:2606.23983v1 — §12. Evaluation Methodology; §Simulation study (this paper).`; non-proof=`arXiv:2606.23983v1 — §15. Discussion: Failure Modes and Guidance; §16. Limitations and Threats to Validity; §17. Conclusion`; 参数化模拟的收益依赖判别力与共享误差。
 
 #### Source-specific Review notes
 

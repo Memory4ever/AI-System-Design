@@ -10,7 +10,7 @@
 
 **日期：** 复用R22/R28已核Jun02联合区间：唯一v1 Jun01 05:01:01Z，精确DOI `10.48550/arxiv.2606.01695`在既存arxiv.content查询下findable、registered Jun02 04:21:44Z；submitted/registered均不单独改名公开。
 
-[exact-v1](https://arxiv.org/html/2606.01695v1)，[本次HTML原件](SUP_MODEL_B5_SOURCE_2606.01695v1_20261024.html)。实际读§3–6，采用命题只限checkpoint差分检测：原先生成未显害不等无污染 → 可信base与candidate的同prompt末token同层hidden差，经base-trained SAE/过滤noise方向后取重构norm² → 增加whitebox候选审计信号，但不能给安全发布证书。D2为新的检测接口/条件，Reach2横跨checkpoint/探针/发布，Durability2是可复用验收分责；不按headline满分或SAE可解释加分。虽6分标准，安全相关解释与直接反侧已深入必要域，不遍历代码/附件。
+[exact-v1](https://arxiv.org/html/2606.01695v1)，[本次HTML原件](https://arxiv.org/html/2606.01695v1)。实际读§3–6，采用命题只限checkpoint差分检测：原先生成未显害不等无污染 → 可信base与candidate的同prompt末token同层hidden差，经base-trained SAE/过滤noise方向后取重构norm² → 增加whitebox候选审计信号，但不能给安全发布证书。D2为新的检测接口/条件，Reach2横跨checkpoint/探针/发布，Durability2是可复用验收分责；不按headline满分或SAE可解释加分。虽6分标准，安全相关解释与直接反侧已深入必要域，不遍历代码/附件。
 
 §3/Eq2：`Δh=h_tuned−h_base`，`S=||Dec(mask(Enc(Δh)))||²`；SAE用base中层activation训练，mask按amplification下最负变化识别style/noise特征。10–30个domain-relevant unlabeled prompts，base/candidate各一次forward，加一次SAE训练和clean base→benign-tuned reference分布；不是“完全无需可信参考/准备或阈值”。具体K/训练集量/完整阈值与独立shift校准未由主文充分披露，不补成完整运行recipe。FVE .74–.88不是SAE语义faithfulness证书，norm异常也不独立认证harm。
 
@@ -35,7 +35,7 @@
 
 ## 01755 TriAlign — 必要Source就绪 / 2+1+2=5
 
-[exact-v1](https://arxiv.org/html/2606.01755v1)，[HTML原件](SUP_MODEL_B5_SOURCE_2606.01755v1_20261024.html)。当前abs已核，联合日期沿R22–28：唯一v1 Jun01 06:19:52Z至精确DOI arxiv.content/findable registered Jun02 04:23:11Z，公告区间全Jun02 BJT，不重抓。实际读§3–6/Eq1–9/T1–3，必要AppendixA.1辨目标桥，不读全prompt/全persona表或代码。5分只给客观答案、风格与跨group交互反馈的训练接口；D2条件监督/反馈构造，Reach1局部后训练，Durability2可复用真值/偏好分责，不给MARL名义或普遍公平加分。
+[exact-v1](https://arxiv.org/html/2606.01755v1)，[HTML原件](https://arxiv.org/html/2606.01755v1)。当前abs已核，联合日期沿R22–28：唯一v1 Jun01 06:19:52Z至精确DOI arxiv.content/findable registered Jun02 04:23:11Z，公告区间全Jun02 BJT，不重抓。实际读§3–6/Eq1–9/T1–3，必要AppendixA.1辨目标桥，不读全prompt/全persona表或代码。5分只给客观答案、风格与跨group交互反馈的训练接口；D2条件监督/反馈构造，Reach1局部后训练，Durability2可复用真值/偏好分责，不给MARL名义或普遍公平加分。
 
 8个socialgroup-conditioned实例（同policy）最多4turn，state=(question,group,自己历史)，environment比较同题jointresponses后给各自反馈；offline轨迹含当前action后的future reward，不是多个独立模型训练后多数投票。部署仅单实例(question,group)，不带交互committee。Eq9 `truth+λpref·pref−λcons·|truth−组平均truth|`，标签必须先有独立truth资格；groundtruth来自LogicQA/SimpleQA/LIMO/StereoSet训练任务，模型prompt实现truth/pref/environment，GPT4o合成人设偏好rubric标签/评分。客观reference与stylejudge不是“universal truth”的新发现，一致错答也不能被认作truthful。
 
@@ -58,7 +58,7 @@ Qwen3-4B-Instruct2507 fullFT3epochs、lr1e-5/batch16/accum4、2×A10080GB/ZeRO3�
 
 ## 01666 DOT-MoE — 必要Source就绪 / 2+2+2=6
 
-[exact-v1](https://arxiv.org/html/2606.01666v1)，[HTML原件](SUP_MODEL_B5_SOURCE_2606.01666v1_20261024.html)，当前abs已核；沿R22–28联合日证（v1 Jun01 04:19:16Z、精确DOI arxiv.content/findable registered Jun02 04:21:03Z）为Jun02。实际读§3–4，必要D/E/H/J及4.3.2，不扩attention附录/代码。D2联合优化expert分组与tokenrouting，Reach2训练离散surrogate/部署切片接口，Durability2容量/负载与真实成本分责；不借成熟Sinkhorn/STE全算法新颖加分。
+[exact-v1](https://arxiv.org/html/2606.01666v1)，[HTML原件](https://arxiv.org/html/2606.01666v1)，当前abs已核；沿R22–28联合日证（v1 Jun01 04:19:16Z、精确DOI arxiv.content/findable registered Jun02 04:21:03Z）为Jun02。实际读§3–4，必要D/E/H/J及4.3.2，不扩attention附录/代码。D2联合优化expert分组与tokenrouting，Reach2训练离散surrogate/部署切片接口，Durability2容量/负载与真实成本分责；不借成熟Sinkhorn/STE全算法新颖加分。
 
 DenseFFN dffn神经元分E组，每组s且sE=dffn；learnedaffinity经logdomainSinkhorn形成soft运输（row1/col s），greedy按soft entries递降在未分配且容量未满时做hard二值分组。**strictcapacity是neuron→expert结构容量，不是token runtime capacity/负载平衡保证**；在线token由另一linearroutersoftmax/topk选择。assignment与router forwardhard、backward各自softSTE，非hard目标真实无偏梯度。训练先dense intermediateactivation后乘R·Mᵀ mask模拟sparse，不等训练已省denseFFN；冻原dense权重，只训assignment/router，KLteacher+CE+zloss+loadbalance。收敛后抽取finalM，以gate/up对应行、down对应列物化expert；部署不再Sinkhorn/STE，不能由mask模型可跑直接称sparsebackend已核。
 
@@ -83,7 +83,7 @@ Llama2-7B/Llama3-8B/Qwen2.5-7B、8H100、Dolmino-mix；alignment3500steps(<3h Ll
 
 ### 01509 ProbMoE — 必要Source与Ch21最小PRE / 2+1+2=5
 
-[exact-v1](https://arxiv.org/html/2606.01509v1)，[原件](SUP_MODEL_B5_SOURCE_2606.01509v1_20261024.html)；实际读§3–7/Eq3–9/T1–2/§7.1消融，未核全证明/代码/复现。日期沿有效联合证据Jun02（v1 Jun01 00:16:36Z、同DOI arxiv.content/findable registered Jun02 04:17:12Z，全区间Jun02 BJT），不把登记叫实际公开。D2为有基数约束的subset分布与marginal-surrogate训练接口、Reach1单router组件、Durability2可复用forward/backward/部署分责；不为成熟DP或STE加分。
+[exact-v1](https://arxiv.org/html/2606.01509v1)，[原件](https://arxiv.org/html/2606.01509v1)；实际读§3–7/Eq3–9/T1–2/§7.1消融，未核全证明/代码/复现。日期沿有效联合证据Jun02（v1 Jun01 00:16:36Z、同DOI arxiv.content/findable registered Jun02 04:17:12Z，全区间Jun02 BJT），不把登记叫实际公开。D2为有基数约束的subset分布与marginal-surrogate训练接口、Reach1单router组件、Durability2可复用forward/backward/部署分责；不为成熟DP或STE加分。
 
 以sigmoid(r_i)独立Bernoulli乘积为底，条件于|S|=k后sample k-hot；softmax(r)另决定expert输出权重，并非把独立sigmoid当combineweights。DP求Z_k为O(Nk)工作，所谓logdepth只在perfectparallel前提。训练mask的forward是samplez，backward通过exactconditionalmarginal与softmaxweight走STE；精确的是该分布边际，不是非线性sampledloss的true/unbiasedgradient。Eq6明确求导时固定非选择(1−p)因子，不能对同一coupledsigmoid参数直接套字面偏导；Eq8全expert表达与实际sparseexpert执行的梯度实现未核，故不发布其全gradientrecipe或“训练成本与普通MoE相同”。部署Exactk用MAP（等k下为toplogits），训练sample与部署MAP同基数但非同分布。Dynamic-k先采k∈预设range再条件采S，部署range-MAP；不等globalcompute硬预算或任意token容量安全。
 
@@ -102,7 +102,7 @@ OLMoE1B7B(64experts/top8)与Qwen1.5MoEA2.7B(routed60/top4，shared4不改)，沿
 
 ### 01556 TwinQuant — 已读必要域与精确停点（未owner/PRE通过）
 
-[exact-v1](https://arxiv.org/html/2606.01556v1)，[原件](SUP_MODEL_B5_SOURCE_2606.01556v1_20261024.html)。当前absnotice复用本节已核，不重复GET；日期沿R22–28（v1Jun01 02:02:12Z、同DOI arxiv.content/findable registeredJun02 04:18:25Z，联合全Jun02 BJT）。实际读§4.1–4.3/Eq4–11、§5.1–5.7/T1–3、§6；未读AppendixA全理论/全kernelprofile/代码或复现。根节点新令本阶段释放槽，此处保存已读，不扩余三。
+[exact-v1](https://arxiv.org/html/2606.01556v1)，[原件](https://arxiv.org/html/2606.01556v1)。当前absnotice复用本节已核，不重复GET；日期沿R22–28（v1Jun01 02:02:12Z、同DOI arxiv.content/findable registeredJun02 04:18:25Z，联合全Jun02 BJT）。实际读§4.1–4.3/Eq4–11、§5.1–5.7/T1–3、§6；未读AppendixA全理论/全kernelprofile/代码或复现。根节点新令本阶段释放槽，此处保存已读，不扩余三。
 
 拟评分 **2+2+2=6**：D2双分量按postquantization而非real-valued SVDenergy联合重参数化，Reach2离线产物/双段kernel执行接口，Durability2组件数值与中间traffic约束。不是为所有manifold理论或通用“量化不等于快”加分，仍待reader按采用命题确认。
 
@@ -135,7 +135,7 @@ root实际读Ch49 SVDQuant/Nunchaku完整组、rank选择两段、LoRaQ完整段
 
 ### 01464 Cross-lingual Self-Consistency — 必要Source与Ch33最小PRE / 2+1+2=5
 
-[exact-v1](https://arxiv.org/html/2606.01464v1)，[已存HTML](SUP_MODEL_B5_SOURCE_2606.01464v1_20261024.html)，当前官方abs notice沿上节有效观察复用，不重复GET。准入与联合日证沿R22–28/B5表：唯一v1 `2026-05-31 21:48:26Z`，同DOI `10.48550/arxiv.2606.01464`、arxiv.content查询限定/findable与registered `2026-06-02T04:16:09Z`；适用公告规则所得最早界Jun02 00Z至登记最晚界整个落Jun02 BJT，不把submitted或registered改名实际公开时间。本轮实际读§3/Eq4–9、§4、§5/Table1、§6.1–6.4/Tables2–4及Limitations；不遍历附录、代码或复现实验。
+[exact-v1](https://arxiv.org/html/2606.01464v1)，[已存HTML](https://arxiv.org/html/2606.01464v1)，当前官方abs notice沿上节有效观察复用，不重复GET。准入与联合日证沿R22–28/B5表：唯一v1 `2026-05-31 21:48:26Z`，同DOI `10.48550/arxiv.2606.01464`、arxiv.content查询限定/findable与registered `2026-06-02T04:16:09Z`；适用公告规则所得最早界Jun02 00Z至登记最晚界整个落Jun02 BJT，不把submitted或registered改名实际公开时间。本轮实际读§3/Eq4–9、§4、§5/Table1、§6.1–6.4/Tables2–4及Limitations；不遍历附录、代码或复现实验。
 
 **评分与采用范围。** Design2为将每语言答案经验分布对齐到单参考语言或跨语言混合目标、改变reward接口；Reach1限后训练reward/采样组件，不借翻译、GRPO或“多语言”标签升级跨系统；Durability2为语言能力不均时目标人口/等价性与独立正确性分责。总5，标准审阅已读足上述机制/对照/代价；因现有Ch33缺具体target-population差额，拟采用部分定点深入，不采用跨模型普遍有效或全部推理能力扩张。
 
@@ -166,7 +166,7 @@ S1生成更长、Maj@8接近Maj@32以及平均accuracy提高都不证明总计�
 
 ### 01451 Before and After Temperature — 必要原证就绪，中心测量争议 / 2+1+2=5
 
-[exact-v1](https://arxiv.org/html/2606.01451v1)，[已存HTML](SUP_MODEL_B5_SOURCE_2606.01451v1_20261024.html)。notice沿本文件已核当前官方abs（唯一v1、所见无withdraw/erratum、submitted NGENAI）有效复用，不重复GET。准入/联合日证沿R22–28/B5表：v1 `Sun, 31 May 2026 21:13:47 UTC`、同DOI `10.48550/arxiv.2606.01451` 的arxiv.content查询限定/findable、registered `2026-06-02T04:15:51Z`，适用规则最早公告界Jun02 00Z至登记最晚界整个落Jun02 BJT；不把submitted/registered叫实际公开时间。未发现需要重开该日期层的证据。
+[exact-v1](https://arxiv.org/html/2606.01451v1)，[已存HTML](https://arxiv.org/html/2606.01451v1)。notice沿本文件已核当前官方abs（唯一v1、所见无withdraw/erratum、submitted NGENAI）有效复用，不重复GET。准入/联合日证沿R22–28/B5表：v1 `Sun, 31 May 2026 21:13:47 UTC`、同DOI `10.48550/arxiv.2606.01451` 的arxiv.content查询限定/findable、registered `2026-06-02T04:15:51Z`，适用规则最早公告界Jun02 00Z至登记最晚界整个落Jun02 BJT；不把submitted/registered叫实际公开时间。未发现需要重开该日期层的证据。
 
 实际读§3.1–3.5/Table1、§4.1–4.7/Eq1、§5.1–5.5/Table2/Fig1–4正文说明、§6–7；未检查图像像素、原始logits、代码或复现。评分针对原准入的具体测量增量，**Design2**为在同一步观测未加温与加温分布/截断头、检验该诊断的有效边界，**Reach1**限采样读出组件，**Durability2**为分布变换、条件prefix与被测行为的测量资格；总5，不因发现内部矛盾降分或缩池。原始核心采集/比较存在下述直接冲突，受影响域定点深入后保存争议，不把候选或Books临时标成已有覆盖来绕过。
 
@@ -197,7 +197,7 @@ S1生成更长、Maj@8接近Maj@32以及平均accuracy提高都不证明总计�
 
 本节接替上节01436普通停点；01451独核R52已确认中心测量争议/5分、Books暂缓，不重做其Source。01436沿有效完整题摘与R22–28日证：唯一v1 `2026-05-31T20:15:12Z`，同DOI `10.48550/arxiv.2606.01436` 的arxiv.content/findable registered `2026-06-02T04:15:30Z`，适用公告规则最早Jun02 00Z至登记最晚界整个落Jun02 BJT；不称提交/登记为实际公开时刻。轻量notice沿此前官方abs已核的唯一v1、所见无撤回/勘误，未出现重开信号。
 
-root实际打开[exact-v1 HTML](https://arxiv.org/html/2606.01436v1)，读§3.1–3.4/Eq1–5、§4.1–4.4/Table1–3、§5–6、A.1及B.1–B.3；已存[同版本原件](SUP_MODEL_B5_SOURCE_2606.01436v1_20261024.html)。不遍历无关附录、图像像素、代码或复现。**拟评分2+1+2=5**：新增的是经验全正确组内的质量排序/训练接口及其迁移失效边界，Reach限离线偏好/排名组件，不借“数据饱和”扩成全生命周期突破。
+root实际打开[exact-v1 HTML](https://arxiv.org/html/2606.01436v1)，读§3.1–3.4/Eq1–5、§4.1–4.4/Table1–3、§5–6、A.1及B.1–B.3；已存[同版本原件](https://arxiv.org/html/2606.01436v1)。不遍历无关附录、图像像素、代码或复现。**拟评分2+1+2=5**：新增的是经验全正确组内的质量排序/训练接口及其迁移失效边界，Reach限离线偏好/排名组件，不借“数据饱和”扩成全生命周期突破。
 
 **机制与旧方案。** 饱和仅指当前模型同题8个样本全对，不是总体成功率必为1；二元correctness在这些样本内没有胜负差异，普通SFT仍有非零学习信号且实际改善。作者在同一正确样本池内用两种proxy排序：逐unordered pair比较、胜率聚合的自judge/强Qwen3-30B judge，或每token完整词表熵的平均再取倒数（有epsilon floor）；不是所选token的NLL、真实过程标签或校准正确率。DPO取最高/最低proxy构成chosen/rejected，全部同分则跳过、局部tie随机；另一σ-RRHF分支对按reward有序的response pair，以长度归一loglikelihood的hinge作rank loss、sigmoid(reward gap)加权，另有最高分response的未归一SFT anchor及lambda。改变proxy量尺会改变权重，不能把gap解释成校准效用；排序项需同题8份同一device batch，gradient accumulation不能替代这项组内相遇条件。GRPO接入只是§5未来工作，不宣称已实现新on-policy RL。
 

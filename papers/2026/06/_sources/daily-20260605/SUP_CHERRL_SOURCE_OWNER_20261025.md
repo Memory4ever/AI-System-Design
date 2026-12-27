@@ -1,6 +1,6 @@
 # 04923 CHERRL：必要Source / actual owner / 最小两段PRE
 
-作者supp_20260605_author，2026-10-25，同一Daily2026-06-05补Jun04。准入/联合日证采用本日R33–36有效层，不第三AB/date。精确[2606.04923v1](https://arxiv.org/html/2606.04923v1)，官方HTML原件`SUP_2606.04923v1_20261025.html`419571bytes，实际读§2–4/Eq1–7/T1–6、Limitations、A.1–3/B.1–8及F必要支持/反侧；不借未来稿、不扩全部agent traces/search-budget附件/仓库，不运行训练或复现。
+作者supp_20260605_author，2026-10-25，同一Daily2026-06-05补Jun04。准入/联合日证采用本日R33–36有效层，不第三AB/date。精确[2606.04923v1](https://arxiv.org/html/2606.04923v1)，官方HTML原件[`SUP_2606.04923v1_20261025.html`](https://arxiv.org/html/2606.04923v1)419571bytes，实际读§2–4/Eq1–7/T1–6、Limitations、A.1–3/B.1–8及F必要支持/反侧；不借未来稿、不扩全部agent traces/search-budget附件/仓库，不运行训练或复现。
 
 ## 评分与必要证据
 

@@ -4,7 +4,7 @@
 
 ## 01839 ConServe — 必要完成，Ch56原组中单段差额提案
 
-[v1](https://arxiv.org/html/2606.01839v1) / [原件](SUP_CLOSE_2606.01839v1_20261025.html)。实际读§2–5、§4.1容量式、全部实验设置与反侧；未核图像素/代码。3+2+2=7提案：不是泛会话pinning，而是**首turn长prefill/后续追加的可测相位差，选择一次transfer后本地append，而非每turn预测迁移**。实际Ch56“Conversation Placement用已观察状态替代逐Turn预测”完整两段目前承担冻结placement、KV收据、热点/tenant skew与迁移失败，但未交代首次prefill分离和两个观测量如何形成这条分支，更未限定所谓predict-free只到placement而非容量规划。
+[v1](https://arxiv.org/html/2606.01839v1) / [原件](https://arxiv.org/html/2606.01839v1)。实际读§2–5、§4.1容量式、全部实验设置与反侧；未核图像素/代码。3+2+2=7提案：不是泛会话pinning，而是**首turn长prefill/后续追加的可测相位差，选择一次transfer后本地append，而非每turn预测迁移**。实际Ch56“Conversation Placement用已观察状态替代逐Turn预测”完整两段目前承担冻结placement、KV收据、热点/tenant skew与迁移失败，但未交代首次prefill分离和两个观测量如何形成这条分支，更未限定所谓predict-free只到placement而非容量规划。
 
 SWE-bench/swe-agent轨迹由Qwen3-Coder-30B生成却在Qwen3-.6B bf16、4A40回放，不是30B真实端到端Agent。1prefiller/3decoders故意overprovision后者令prefiller先饱和；容量式N·Td≥R·Ld及N·B≥R·W仍须profile平均decode、驻留时间/峰值KV，不能授任意流量无预测。首输入长度→prefill曲线离线profile，完成后按当前活会话KV占用选decoder，后续不再逐turn判断；tool wait仍属活会话占用，不是free memory。No future-turn model不等no workload assumption。
 
@@ -16,7 +16,7 @@ AMPD为best-effort模拟双向transfer stall并后处理trace，主图人为10%�
 
 ## 01065 Leyline — 必要完成，具体NC提案
 
-[v1](https://arxiv.org/html/2606.01065v1) / [原件](SUP_CLOSE_2606.01065v1_20261025.html)。实际读§2–8/Limitations、T2、责任清单C1–4；只用正文所需边界，不宣读完A–W/代码。2+2+2=6提案：增量是span/replacement/mode接口把policy意图与cache变换解耦，非把成熟RoPE旋转本身认作新方法。`amortize`删除直接KV可见行、保留后继旧Knope/V及旧影响、只旋转Kpe；`forget`走prefix-trimmed完整后继re-prefill。前者明确不是以stub替换后的prefill等价，更不能保证始终等于完整旧prompt：直接可读原行已不存在，本文有限argmax/工具名agreement非完整分布证明。RoPE pairing、signed delta、多edit顺序、radix slot引用寿命与prefix身份是执行资格，不是语义忘记。
+[v1](https://arxiv.org/html/2606.01065v1) / [原件](https://arxiv.org/html/2606.01065v1)。实际读§2–8/Limitations、T2、责任清单C1–4；只用正文所需边界，不宣读完A–W/代码。2+2+2=6提案：增量是span/replacement/mode接口把policy意图与cache变换解耦，非把成熟RoPE旋转本身认作新方法。`amortize`删除直接KV可见行、保留后继旧Knope/V及旧影响、只旋转Kpe；`forget`走prefix-trimmed完整后继re-prefill。前者明确不是以stub替换后的prefill等价，更不能保证始终等于完整旧prompt：直接可读原行已不存在，本文有限argmax/工具名agreement非完整分布证明。RoPE pairing、signed delta、多edit顺序、radix slot引用寿命与prefix身份是执行资格，不是语义忘记。
 
 正文48/50 first-token与不同模型common-prefix强退化不删；near-tie/bf16不替所有分歧免责。§5政策gain在**标准re-prefill**两臂，kernel另是synthetic/trace微基准，不能把14.3pp归splice或声称组成ablation已做。T2行加总为baseline10/32、treatment14/32，文字15/33包括额外counter；不能把表Overall当同一对称N的人口。并发/tenant扩展多处candidate=0、warm-start可能加驻留，已复用KV字节不是峰内存下降；已有prefix很友好时0.6%更慢。单阈值/4seed/八任务、不同H100/H200/模型配置及所有diff、rotation、重算/查找、warmup/校验费保留，不采用“production scale”等生产保证。
 
@@ -24,7 +24,7 @@ AMPD为best-effort模拟双向transfer stall并后处理trace，主图人为10%�
 
 ## 00866 MORI — 必要完成，Ch45原组中单段差额提案
 
-[v1](https://arxiv.org/html/2606.00866v1) / [原件](SUP_CLOSE_2606.00866v1_20261025.html)。实际读§3–7、Eq1/T1–2与全部设置/反侧；2+2+2=6提案。实际Ch45“Agent Idle Window要按Program Horizon决定Tier”完整两段已承担相对空闲排序/GPU CPU双tier admission、transferfence与预测/公平成本，但尚未承担**测量剔除scheduler自造等待，program标签在GPU/CPU必须用相反保留次序落到block LRU**，否则同一排序不会成为一致物理策略。
+[v1](https://arxiv.org/html/2606.00866v1) / [原件](https://arxiv.org/html/2606.00866v1)。实际读§3–7、Eq1/T1–2与全部设置/反侧；2+2+2=6提案。实际Ch45“Agent Idle Window要按Program Horizon决定Tier”完整两段已承担相对空闲排序/GPU CPU双tier admission、transferfence与预测/公平成本，但尚未承担**测量剔除scheduler自造等待，program标签在GPU/CPU必须用相反保留次序落到block LRU**，否则同一排序不会成为一致物理策略。
 
 k5近期acting/(reasoning+acting)，包含ongoing tool elapsed但明确排除gating等待；5s tick/sticky仅容量失配迁移。瞬时Acting不等长期idle phase。GPU优先淘汰inactive→idle→busy，CPU反为inactive→busy→idle，同type再LRU；Reasoning victim当前step结束才lazy demote，CPU affinity与GPU affinity不同。Promotionpriority先已完成tool的CPU，再返回waiting，再新到达，不能简化为全池纯idleness排序。论文把“Best-Fit-Decreasing”同时写选最多空位，不据此补唯一binpackrecipe。
 

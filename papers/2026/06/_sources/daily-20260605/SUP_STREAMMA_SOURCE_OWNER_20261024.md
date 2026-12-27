@@ -4,7 +4,7 @@
 
 ## 精确来源与读域
 
-[官方HTML exact-v1](https://arxiv.org/html/2606.05158v1)实际返回`No HTML`/转换不可用页，6399bytes原件保留；转取[官方PDF exact-v1](https://arxiv.org/pdf/2606.05158v1)，974790bytes/28页，实存`SUP_2606.05158v1_20261024.pdf`。使用PDF技能只读提取；实际像素核p3 Alg2与p8 Fig4/5，未把抽取文本当图形布局。必要读§3–4/§6及A.1/A.2核心定义与证明接口、A.5–6成本/流水条件、A.7–9设置/伪码/prompt及A.11–12风险/人口。A.3–4只定点定位固定上游perturbation来源，不扩全部化学推导/参考文献；science题目是通用推理协议评价切片，不把领域机制另收。未运行artifact或复现API调用。
+[官方HTML exact-v1](https://arxiv.org/html/2606.05158v1)实际返回`No HTML`/转换不可用页，6399bytes原件保留；转取[官方PDF exact-v1](https://arxiv.org/pdf/2606.05158v1)，974790bytes/28页，实存[`SUP_2606.05158v1_20261024.pdf`](https://arxiv.org/pdf/2606.05158v1)。使用PDF技能只读提取；实际像素核p3 Alg2与p8 Fig4/5，未把抽取文本当图形布局。必要读§3–4/§6及A.1/A.2核心定义与证明接口、A.5–6成本/流水条件、A.7–9设置/伪码/prompt及A.11–12风险/人口。A.3–4只定点定位固定上游perturbation来源，不扩全部化学推导/参考文献；science题目是通用推理协议评价切片，不把领域机制另收。未运行artifact或复现API调用。
 
 ## 核心接口及不应补造的执行语义
 

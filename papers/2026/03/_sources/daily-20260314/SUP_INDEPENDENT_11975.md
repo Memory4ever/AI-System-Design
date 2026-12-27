@@ -4,7 +4,7 @@
 
 ## 实际必要原证
 
-实际读 `SUP_EVIDENCE_11975_ROOT.md`，不以 root 摘要替代原文。实际核 `SUP_NARROW_CORE_MANIFEST_RESULT.json` 中本项 URL／final URL `https://arxiv.org/html/2603.11975v1`、GET 200、1369229 bytes、UTC 2026-10-10T01:31:36.134692Z；实际读取 `SUP_NECESSARY_11975.raw` 原标题及 `SUP_NECESSARY_11975.txt` 的 v1 身份。
+实际读 `SUP_EVIDENCE_11975_ROOT.md`，不以 root 摘要替代原文。实际核 `SUP_NARROW_CORE_MANIFEST_RESULT.json` 中本项 URL／final URL `https://arxiv.org/html/2603.11975v1`、GET 200、1369229 bytes、UTC 2026-10-10T01:31:36.134692Z；实际读取 [`SUP_NECESSARY_11975.raw`](https://arxiv.org/html/2603.11975v1) 原标题及 `SUP_NECESSARY_11975.txt` 的 v1 身份。
 
 直接必要阅读：§3.1–3.3 生成／模拟视频和四个关键时刻；§4.1–4.3 全部提出的接口及 Eq1–4；§5.1.1 的受测模型、§5.1.2 全部 Eq5–8 指标、§5.1.3 448×448／10FPS／2秒窗口／1.5秒 stride 的共同测试；§5.4 延迟／安全主张和 §5.5 直接限制；Appendix D.1–3 完整失败案例文字。未读所有 prompts／像素／旧版本／引用，不认证代码、硬件实现、真机复现或本文全部定量排名。
 

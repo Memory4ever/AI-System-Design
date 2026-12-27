@@ -1,0 +1,10 @@
+# 2023-06-28 Daily：四项生成尾部独立读回
+
+复核者：主线程，非该日报作者。只针对 CS New #240/#358/#456/#501，在 [06-27 期原榜](ARXIV_CS_NEW_20230627011857.html.gz)复对家族、确版和北京自然日。读必要段和具名早源，不签整日报道。
+
+| 榜位／原件 | 证据与建议 |
+| --- | --- |
+| #240 [DomainStudio exact-v1](https://arxiv.org/html/2306.14153v1) | **2+2+2=6，标准完成，仅报告。** §§3–4 在成对生成的图像相似度分布上保留源域相对差别，另约束高频细节，不是逐像素复制教师。Table 1 的 Nearest-LPIPS 是与训练近邻的距离，并以翻转样本压力测试；§6 的 Intra-LPIPS 是类簇内部平均，不能互换。Appendix B Table 7 的 10-shot 适配，图像相似项权重 0.5→2.5 时 FID 71.77→64.08（较低）但 Intra-LPIPS .572→.543（较低的多样性），且原文说 2.5 视觉不自然；不是同一指标单调改善。所测 256²、A6000、少量目标样本，训练源、适配、sampling 与独立评价均费，不替现有 Ch24/Ch29 的课程或采样默认值。 |
+| #358 [DragDiffusion v1](https://arxiv.org/pdf/2306.14435v1#page=4) | **2+2+2=6，标准完成，已有覆盖。** §2/Fig.2 先做单图 UNet LoRA 和反演，再在一个选中噪声时点优化中间 latent；每次更新以内部特征跟踪点，未编辑区是软约束。选中一个扩散时点不等一次求值或省去最后逐步去噪。Fig.3/4 是对象、位移和 mask 的视觉例示，v1 末段期待未来量化、不继承后到的 DragBench；位移、原图外观和 full cost 仍需分账。作者后续代码发布、第三方收录字段均不替初次发表；所核当窗 New 与原文可用。 [Ch24 点到目标接口](../../../../../books/part-03-multimodal-world-models/24-multimodal-generative-paradigms.md)已具体写明 handle/target/mask、latent 更新、特征跟踪和保持边界，不为早实例再写。 |
+| #456 [DiffSketcher v1](https://arxiv.org/pdf/2306.14685v1#page=9) | **2+2+2=6，标准完成，仅报告。** §§3–4 的可编辑产物是曲线控制点/不透明度，用可微 rasterizer 将图像域 diffusion 先验的梯度传回，不是让模型直接解码 SVG 或从像素图照抄轨迹。§5.2–5.3 对照 CLIP 文图余弦 .3494／.3280／.3075（本法/Canny/CLIPasso）；CLIP 审美指标同族，Fig.7 初始化/透明度对照主要为质性，不证明作者更快、人评更偏好、可编辑性因果或最优笔画。另计前置采样、可微光栅化、逐样例迭代和长期可编辑性检查；不由固定案例写通用编辑接口。 |
+| #501 [MotionGPT v1](https://arxiv.org/pdf/2306.14795v1#page=8) | **明确早稿去重，不评分。** [06-21 13:59:46Z 实际同期 GitHub blob 捕获](https://web.archive.org/web/20230621135946id_/https://github.com/OpenMotionLab/MotionGPT/blob/main/MotionGPT.pdf)的 raw 下载链接固定到 `49aaebff0f9e2d09483a3a0d76001edc41aa4bd0`；实际取了[该头的 21 页正文](https://raw.githubusercontent.com/OpenMotionLab/MotionGPT/49aaebff0f9e2d09483a3a0d76001edc41aa4bd0/MotionGPT.pdf)。先补证日期可复查，再核早稿与本窗 21 页 v1：§3 冻结运动 tokenizer 后统一训练，以及 HumanML3D Tables 2/3 的 .232 FID、本章关心的跨任务量尺、Table 6 指令微调对照均相同；部分参考页有排版/引文差异，不宣称二进制一致。作者[当前仓](https://github.com/OpenMotionLab/MotionGPT)另写 06-20，不用它替已证的公开上界；本窗只保 arXiv 事件和去重理由，不重收论文机制、不改已有日期。 |

@@ -40,7 +40,7 @@ Books 背景 PROJECT_CONTEXT、LEARNING_PHILOSOPHY、WRITING_GUIDE 已按本轮�
 
 ## R4. ERPO 精确 v1 必要方法与直接反侧实际读取
 
-本人实际读 writer 已落盘 `repair-20261105-04800v1.html` 的 §4.1–4.2/Eq6–8/Algorithm1、§5.1–5.4/Table2–3，以及 Appendix A.1 的相关配置。后续相同精确版本/命题直接复用本层，不要求 writer 准备后再重新读相同原件。
+本人实际读 writer 已落盘 [`repair-20261105-04800v1.html`](https://arxiv.org/html/2511.04800v1) 的 §4.1–4.2/Eq6–8/Algorithm1、§5.1–5.4/Table2–3，以及 Appendix A.1 的相关配置。后续相同精确版本/命题直接复用本层，不要求 writer 准备后再重新读相同原件。
 
 - RA 是独立比较分支：对 all-correct 组在 advantage 计算中加入 pseudo-negative reward，使原正样本获得小正 advantage；不是给当前模型引入了真实错误 rollout，也不是历史 rewards 拼接基线。ERPO 是 prompt 历史 all-correct **累计次数** `H_i` 与 `min(T0+Ts*H_i,Tmax)` 的自适应采样，不因当前一次 mixed group 就清零历史计数。Algorithm1 使用上一步 H 采样，再按本轮 all-correct 更新。RA/ERPO 不应混为一个必同时执行的算法。
 - 原 §5.3 明确温度对 all-incorrect 比例作用较小，ERPO 仅施用于更可能 all-correct 的 residual；Table3 中升温甚至提高 all-incorrect 比例。故 R3 所指 writer “重开全正/全负组”应窄修为 all-correct 历史分支，不授普适零方差组恢复、无偏性或一般稳定性保证。`Tmax` 限制分布变化，但不保证所有 prompt 恢复信号；到上限仍稳健正确的组可继续无有效信号。
@@ -123,7 +123,7 @@ writer 可将此**一个自然段＋自身一末注**的精确双 anchor 请求�
 
 ## R13. 04869v1 Semantic Calibration 首次必要审阅 ready
 
-本人首次实际读本日 `repair-20261105-04869v1.html` §2–6、D语义折叠/评价人口与D.3 probe，以及E.2–E.6完整相关定义/定理25与29→主定理7、主定理10重述31及Lemma32的证明。未读无关conformal扩展/全部图像素，不宣论文全附件完成。日期与精确v1准入沿R8/旧TAIL有效层；以下供 writer 完整消费，不重复本首次必要。
+本人首次实际读本日 [`repair-20261105-04869v1.html`](https://arxiv.org/html/2511.04869v1) §2–6、D语义折叠/评价人口与D.3 probe，以及E.2–E.6完整相关定义/定理25与29→主定理7、主定理10重述31及Lemma32的证明。未读无关conformal扩展/全部图像素，不宣论文全附件完成。日期与精确v1准入沿R8/旧TAIL有效层；以下供 writer 完整消费，不重复本首次必要。
 
 **可采用的最小命题：** 固定题目分布D、固定折叠函数`B_x`将序列分布push-forward到有限语义类；confidence是**最高概率语义类的质量**，accuracy是该plurality类与gold类是否相同，不是每次单样本正确率、句子likelihood、模型口头自信或“知道真相”。主定理7将这一B-confidence-calibration等价为特定`W_B`指数倾斜族下的期望sequence-logloss局部最优：对top语义类统一加`tau(confidence)`的logit扰动。E.4把加权误差化成`E[tau(v)*(1{gold in top}-v)]`，任意有界tau为零等价条件期望为零；E.3在本`W_B`族的正负/缩小封闭性、可求导及有限loss/support条件下，用零一阶导数和log-sum-exp凸性连起局部最优。不要把其泛写的“任意W/任意properloss”直接作为无需封闭性/对偶条件的普适定理。
 

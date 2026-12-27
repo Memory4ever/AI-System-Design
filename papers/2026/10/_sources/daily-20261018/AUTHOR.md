@@ -8,7 +8,7 @@
 
 当前先交一个拟入选事件和四个分层排除样本；其余每日来源继续有限检查，不把此批当最终候选分母。
 
-1. **拟入选：DeepSeek Search & Fetch（2026-10-17 官方开放事件）**。身份/日期：[Change Log](https://api-docs.deepseek.com/updates/#date-2026-10-17)，本地 `deepseek_updates.raw.html` 与 `.visible.txt` 第24–32行。核心说明完整读：`deepseek_search.visible.txt` 全文。准入句：Agent 需要在线检索但检索与正文获取具有不同成本和失败语义 → 本次开放两个独立只读 JSON endpoint，并明确空 Search 结果、不可用 content、Fetch security/site-policy 失败、独立 account/domain QPS → 需要分别判断发现、正文取得与重试，而非把有 URL 当已取得证据。拟分 1+2+2=5，标准审阅；不把未公开 SEO/GEO 过滤或厂商性能宣传当机制。拟 owner `AGENT-RAG` 或 `AGENT-TOOL-CALLING` 尚待具体正文比较；当前文档不是不可变当日快照，不把所有现行字段都反推为当天逐字发布。
+1. **拟入选：DeepSeek Search & Fetch（2026-10-17 官方开放事件）**。身份/日期：[Change Log](https://api-docs.deepseek.com/updates/#date-2026-10-17)，本地 [`deepseek_updates.raw.html`](../daily-20261022/deepseek.raw) 与 `.visible.txt` 第24–32行。核心说明完整读：`deepseek_search.visible.txt` 全文。准入句：Agent 需要在线检索但检索与正文获取具有不同成本和失败语义 → 本次开放两个独立只读 JSON endpoint，并明确空 Search 结果、不可用 content、Fetch security/site-policy 失败、独立 account/domain QPS → 需要分别判断发现、正文取得与重试，而非把有 URL 当已取得证据。拟分 1+2+2=5，标准审阅；不把未公开 SEO/GEO 过滤或厂商性能宣传当机制。拟 owner `AGENT-RAG` 或 `AGENT-TOOL-CALLING` 尚待具体正文比较；当前文档不是不可变当日快照，不把所有现行字段都反推为当天逐字发布。
 2. **拟排除：同日 DeepSeek-V4.1-Flash-1017 Update**。完整官方核心说明与评价脚注已读，同上 `deepseek_updates.visible.txt` 第31–57行。API/价格保持不变，列榜单与任务时长/输出长度宣称，未披露产生收益的新架构、训练/推理机制及可比完整预算；不足以改变长期设计解释。不因版本号或更高分数入选。无撤回、纠错或安全新约束信号。未评分。
 3. **窗外日期样本：Gemini 4 Argon 发布及安全说明**。由本次 DeepMind News 的 October 卡片进入两篇原文；官方均标 2026-10-13，非本窗，不重复准入。安全说明原文不是仅因 safety 标签关闭；读其日期后确认窗外，具体原文与日期在 `web-events.json` 和后续日期证据。原件恢复不继承 Oct17/19 的来源覆盖。
 4. **范围样本：Google Research “Grounding AI agents in biological reality: Building blocks for autonomous wet labs”**。本次官方 Blog 列表标题与 2026-10-16 原日可见；直接指向生物 wet-lab 应用，处于 ROADMAP 明确暂缓的 AI for Science，不以 Agent/Robotics 词重新引入。无相关纠错/安全信号；标题范围明确即停止，不扩成全文队列。
@@ -48,7 +48,7 @@ root 指出 Oct11 材料已有可执行导航，不能把剩余日期未读改�
 
 先误猜各 `/article.html` 得404，改用实际 Blog route 得壳，再按原导航实际请求8个 `/index.html` iframe，均HTTP200并重定向相应无后缀原件：`mimo-v2-omni`、`mimo-v2-pro`、`mimo-v2-tts` 均 March18th2026；`mimo-v2-5` April22nd；`mimo-v2-5-pro` April27th；`mimo-v2-5-asr`、`mimo-v2-5-tts` 仅标April2026（整月均窗外，不补造日）；`mimo-v2-flash` December16 2025。原件保存为本目录 `mimo_*_iframe.raw.html` / `.visible.txt`。与先前已恢复5篇技术原文合计覆盖首页13个主线技术标题的日期。
 
-同时实际HTTP200读 Blog HSS 与 Safety（`mimo_v2_flash_hss_date.*`、`mimo_v2_flash_safety_date.*`），当前页正文日期均December22 2025；当前4752 route/frontmatter分别2025-12-19/18（`mimo_routes_current.raw.html`，13:31:26，官方CDN 743278bytes）。记录差异，不能混成精确首公开日，但全部远早于Oct17；未见需要本窗处理的Oct17修订/纠错信号。不将安全评估当新论文重审，也不因“安全”词跳过真实日期核验。材料研发剩1标题明确科学应用按范围关闭，壳不当已读正文。
+同时实际HTTP200读 Blog HSS 与 Safety（`mimo_v2_flash_hss_date.*`、`mimo_v2_flash_safety_date.*`），当前页正文日期均December22 2025；当前4752 route/frontmatter分别2025-12-19/18（[`mimo_routes_current.raw.html`](../../../../2025/11/_sources/daily-20251112/mimo4752.js)，13:31:26，官方CDN 743278bytes）。记录差异，不能混成精确首公开日，但全部远早于Oct17；未见需要本窗处理的Oct17修订/纠错信号。不将安全评估当新论文重审，也不因“安全”词跳过真实日期核验。材料研发剩1标题明确科学应用按范围关闭，壳不当已读正文。
 
 由此删除 MiMo 外部gap，有限检查停于主页Paper/Blog实际所列材料及具名Safety，不扩产品文档、法律页或全站。此前 A3 的“其余主线日期未读”已解决；现在普通待办仅结构/链接检查与root完整六节DAY。
 

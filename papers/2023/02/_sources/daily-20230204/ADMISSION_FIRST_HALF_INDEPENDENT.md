@@ -1,0 +1,13 @@
+# 2023-02-04：非作者首批准入校准（前七项及具名修订）
+
+复核者：Laplace（非本日报作者）。范围为作者首表最初的前七项、两个项目范围样本和四件精确 Replace；不替另一位复核者的后半，也不签整日验收。
+
+实查两个 [首段回放](https://web.archive.org/web/20230203090618id_/https://arxiv.org/list/cs/new) / [末段回放](https://web.archive.org/web/20230203155734id_/https://arxiv.org/list/cs/new) 缓存正文，两者页头同为 `announced Fri,  3 Feb 23`。原榜位置 #41、#98、#102、#109、#116、#211、#242 均对得上；七条 DOI 原窗登记均 `arxiv.content/findable`，UTC 01:48:47 至 02:00:59，支持身份和北京 02-03 的 arXiv 事件，不能证全球首发。读七项完整日榜题摘，没有逐查宽榜。
+
+- 四项继续：#41 FAVOR# 的可调正随机特征方差不是线性吞吐实证；#98 LQAE 分离无配对图像 codec 和既有预训练消费者；#109 Multimodal-CoT v1 两阶段都可读视觉证据，限 ScienceQA 与该版，不套后续 A-OKVQA；#211 Saliency Prompt 的伪显著性、kernel 匹配与核级监督是可核的低标注先验，不等视觉领域外普适提升。
+- #102 HAHT 从首发池移出：[ACL 出版记录](https://aclanthology.org/2022.findings-emnlp.247/)已在 2022-12，且[会议原文 §3.3/Eqs. 4–7](https://aclanthology.org/2022.findings-emnlp.247.pdf#page=4)与 [arXiv v1 §3.3](https://arxiv.org/html/2302.00907v1)同有通用/历史词表、逐 token 概率组合、历史状态的 max-pooling。未发现具名落窗实变；不把上 arXiv 当新机制。
+- #116 PEX 从首发池移出：[ICLR 匿名稿 §4](https://openreview.net/references/pdf?id=4h60jNYT9y#page=4)、[具名稿](https://openreview.net/references/pdf?id=TkUAzw6Tmi#page=4)和 [arXiv v1](https://arxiv.org/html/2302.00935v1)共享冻结旧策略、新候选和 critic 选取。ICLR [规则](https://iclr.cc/Conferences/2023/CallForPapers)与[实际日期表](https://iclr.cc/Conferences/2023/Dates)给出 11-05 UTC 审稿公开及 01-21 决定以后去匿名，但不是逐篇存档戳。暂无可证窗内不同增量，不由 v1 登记补其全球首发；只在具名逐篇公开证据或实际版本差分到达时重开。
+- #242 Single Model + Lipschitz 移出首发池：[NeurIPS 2022 官方 workshop 日程](https://sites.google.com/view/deep-rl-workshop-neurips-2022) 12-09 列确名、四位作者及报告；[原会务链接的录像页](https://slideslive.com/38994806/is-model-ensemble-necessary-modelbased-rl-via-a-single-model-with-lipschitz-regularized-value-function)带不同的 12-02 平台标签，摘要明确已有 Bellman 算子差异、两个 value 正则和单模型结果。两日期都早于本窗，不选其中一个冒称单篇首发时刻。会议 [PDF](https://openreview.net/pdf?id=61XcDdGZclp#page=1) 当前返回挑战，摘要能确认核心、不能替全篇实验差分；[v1 §5 与 App. D](https://arxiv.org/html/2302.01244v1)可能受影响的额外证据只在能复核同期稿的相应表图（含单随机动力学模型、五任务比较）后重开，不因附录存在就当本窗新实验。
+- #16 GPU DB 题摘的 MIG/roofline 是实际数据库系统机制，但缺模型负载对照；#73 idT5 题摘的印尼语适配与尺寸收益不足以建立跨语模型机制。未打开触及暂停和受限题材的正文。
+- #452 Distillation Policy Optimization（不是偏好优化）：[v1 App. F.5](https://arxiv.org/html/2302.00533v1#A6.SS5) 明说 PPO 在 MuJoCo v2、其余在 v3，作者称 OpenAI Baselines PPO 没在 v3 学成；[v2](https://arxiv.org/html/2302.00533v2) 删除披露，表行未示重跑。应保留为仅报告的重要更版，缩小对照解释，不套后来 v3 撤回。
+- #443 Shortcut Fine-Tuning [v1](https://arxiv.org/html/2301.13362v1) / [v2](https://arxiv.org/html/2301.13362v2)：最优 critic 选择器的零项写得更显式，gradient clipping 和变步数条件得到澄清；toy W2 各 10K 与图像 FID 各 50K 在 v1 §6.1 已有。现差分未改理想最优 critic/代理的成立条件、采样机制或主对照结果，闭在侧记，不作为重要修订。#358 BridgeTower v3→v4 规范化 `<article>` 在版本资源路径替换后无差；#453 TapFinger v1→v2 同样处理后只剩 pending 特征编码句删多余词，dummy/资源预算与指标不变；各关闭本次更版。

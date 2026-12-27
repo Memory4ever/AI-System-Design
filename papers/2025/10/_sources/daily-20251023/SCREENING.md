@@ -20,18 +20,18 @@ API当前版本/题摘全部实际读，当前v2/v3/v4不冒充v1：supplement.r
 
 | 原件 | 实际位置与边界 |
 | --- | --- |
-| [OverBench](2510.19005v1.html) | §2、3.1～3.3、4.1～4.4、Limitations及AppA原HTML841～879：proxy只过滤，OSR用目标模型；Hard30k由至少五模型拒绝选择，不是普通请求部署率。500人工样本核拒绝标签94%precision/91%recall，不等所有450k语义良性已逐项证明；未评价true-positive拒绝，不授放松安全。 |
-| [Social reasoning](2510.19028v1.html) | §3.2/3.3、4.2、5：v1为1147场景（580/567），三标注无重叠13.2%排除；movie动态关系并非唯一全球标签。Thinking单run；o3/GPT4o跨模型比较混杂；CoT文字不是内部心理证据。当前v3摘要约1.1k不替代v1细节。 |
-| [Deprecated](2510.19116v1.html) | §3、4.2/4.3、5.1、6、7：PK/CK是来源非真值；Python人为函数/操作符替换，测试转换才给正确性。Llama1/3/8B；跨域多数层接近50%，80.65%是层峰。steering成功0.126不等12.6pp通用正确率或所有冲突可修。 |
-| [Spectral detector](2510.19117v1.html) | §4、5.5/5.6、7：连接/度与中心化假设下的扰动readout界不证明事实真实性；三GPT架构各三基线run，80test=50事实30幻觉，按语义域调阈值。语义幻觉主指标可落事实方差内，88.75%不授普遍检出。 |
-| [TSSS](2510.19171v1.html) | §2.1/2.2、3.1/3.2：cosine>=0.85重复终止不是证据充分证明；主问题/历史queries比对。Llama3.1-8B、e5-base、21M Wikipedia、top3、上限10、单H100。比StandardRAG约2～3倍慢；只比迭代RAG-CoT更快，不授所有负载加速或任意context可缓存。 |
-| [evolveQA](2510.19172v1.html) | §2、3.1/3.2、4.1、Limitations、B.5：AWS/Azure/WHO、12模型六cutoff；当前知识与过时/错误分别判。100人工sample四作者但每点一人，整体问题质量80%、gold91.57%、judge95.9%；不能用judge准确率证明数据全部正确。无完整演化事实真值无法量召回，静态对照知识召回也不确定。 |
-| [TRACE/SCOPE](2510.19186v1.html) | §2.2、3.1/3.2、4.1/4.2、Limitations：v1确有SCOPE，当前v3摘要不能抹掉该版本。516=141human gold+375silver，tool执行由LLM模拟；5fold、40/60、两judge，同user满意掩盖tool错误。hardNEG准确率0.33/0.48仍大量漏检，不授真实API错误完备检出。 |
-| [Dream4Drive](2510.19195v1.html) | §3.2、5.1～5.4：nuScenes700train/150val/150test；旧合成方法双epoch收益在等epoch时大减。本法420assets、256×512与512×768、1/2/3epoch分开；naive插入对照显示多数收益和render附加收益不能混并。远/左/同数据源asset效果有域偏差，不宣称合成普遍无用或普遍更好。 |
-| [RLBoost](2510.19225v1.html) | §2、4.2/4.3、6.1/6.5、7：§2将critic与reference/reward合称frozen的概述不能推广，是对训练PPO critic的不准确描述；PPO critic须更新，不能推出所有RL辅助模型冻结。本论文实验为同步GRPO、无critic，故其同步/迁移结论限该配置。token prefix迁移仍prefill，无需重生成不等无状态损失/bitwise等同。同步同step权重；H1008GPU训练+2GPUrollout，Qwen3 8/14/32B，batch128×group8，14K；真实spot三段2小时trace在on-demand回放，非实时spot全分布。reward曲线近似非相等；WAN/异构/异步扩展属讨论，不授已验证。继续first-public隔离，不作正面采用。 |
-| [ReGraphT](2510.19873v1.html) | §3.1/3.2、5.1开头、AppD/F：图offline由LLM轨迹与验证构建，部署SLM不等全pipeline不上传私有代码；MCGS每步编译/功能测试/benchmark，测试通过不等任意输入证明。budget200比较；AppD测试A10080GB/Qwen7B/budget100/batch16，313样本6.02h，4090 7.53h为外部估算不是本次实跑。筛选可漏复杂edgecase。 |
-| [MentalAlign](2510.19032v1.html) | §4.3、5.1～5.3、Limitations：三临床专家1000conversation仅reference非绝对真值；先聚合conversation成model均值，九model bootstrap1000，ICC(C,1)/ICC(A,1)分排序与尺度；不能外推逐样本安全可靠。单轮英语、部分生成数据、selffamily排除不等全部偏差消除。不因应用是心理健康排其judge设计反侧。 |
-| [Hiring](2510.19167v1.html) | §3.1 Data Collection、4.1、Limitations：实际一份人格问卷1～9同意尺度，12模型/2志愿者，无标准解只reference；单调用未控制温度方差。原HTML数学元素的mn与TeX annotation均显示同一个2，不能把HTMLParser双显示拼成22；此前22为提取后误读，已纠正。差异/RMSE/Pearson与同意偏差仍可留潜力，此人数纠正不改变潜力判断或first-public日期隔离；不支持“不能胜任工程师”或所有招聘测试失败。 |
+| [OverBench](https://arxiv.org/html/2510.19005v1) | §2、3.1～3.3、4.1～4.4、Limitations及AppA原HTML841～879：proxy只过滤，OSR用目标模型；Hard30k由至少五模型拒绝选择，不是普通请求部署率。500人工样本核拒绝标签94%precision/91%recall，不等所有450k语义良性已逐项证明；未评价true-positive拒绝，不授放松安全。 |
+| [Social reasoning](https://arxiv.org/html/2510.19028v1) | §3.2/3.3、4.2、5：v1为1147场景（580/567），三标注无重叠13.2%排除；movie动态关系并非唯一全球标签。Thinking单run；o3/GPT4o跨模型比较混杂；CoT文字不是内部心理证据。当前v3摘要约1.1k不替代v1细节。 |
+| [Deprecated](https://arxiv.org/html/2510.19116v1) | §3、4.2/4.3、5.1、6、7：PK/CK是来源非真值；Python人为函数/操作符替换，测试转换才给正确性。Llama1/3/8B；跨域多数层接近50%，80.65%是层峰。steering成功0.126不等12.6pp通用正确率或所有冲突可修。 |
+| [Spectral detector](https://arxiv.org/html/2510.19117v1) | §4、5.5/5.6、7：连接/度与中心化假设下的扰动readout界不证明事实真实性；三GPT架构各三基线run，80test=50事实30幻觉，按语义域调阈值。语义幻觉主指标可落事实方差内，88.75%不授普遍检出。 |
+| [TSSS](https://arxiv.org/html/2510.19171v1) | §2.1/2.2、3.1/3.2：cosine>=0.85重复终止不是证据充分证明；主问题/历史queries比对。Llama3.1-8B、e5-base、21M Wikipedia、top3、上限10、单H100。比StandardRAG约2～3倍慢；只比迭代RAG-CoT更快，不授所有负载加速或任意context可缓存。 |
+| [evolveQA](https://arxiv.org/html/2510.19172v1) | §2、3.1/3.2、4.1、Limitations、B.5：AWS/Azure/WHO、12模型六cutoff；当前知识与过时/错误分别判。100人工sample四作者但每点一人，整体问题质量80%、gold91.57%、judge95.9%；不能用judge准确率证明数据全部正确。无完整演化事实真值无法量召回，静态对照知识召回也不确定。 |
+| [TRACE/SCOPE](https://arxiv.org/html/2510.19186v1) | §2.2、3.1/3.2、4.1/4.2、Limitations：v1确有SCOPE，当前v3摘要不能抹掉该版本。516=141human gold+375silver，tool执行由LLM模拟；5fold、40/60、两judge，同user满意掩盖tool错误。hardNEG准确率0.33/0.48仍大量漏检，不授真实API错误完备检出。 |
+| [Dream4Drive](https://arxiv.org/html/2510.19195v1) | §3.2、5.1～5.4：nuScenes700train/150val/150test；旧合成方法双epoch收益在等epoch时大减。本法420assets、256×512与512×768、1/2/3epoch分开；naive插入对照显示多数收益和render附加收益不能混并。远/左/同数据源asset效果有域偏差，不宣称合成普遍无用或普遍更好。 |
+| [RLBoost](https://arxiv.org/html/2510.19225v1) | §2、4.2/4.3、6.1/6.5、7：§2将critic与reference/reward合称frozen的概述不能推广，是对训练PPO critic的不准确描述；PPO critic须更新，不能推出所有RL辅助模型冻结。本论文实验为同步GRPO、无critic，故其同步/迁移结论限该配置。token prefix迁移仍prefill，无需重生成不等无状态损失/bitwise等同。同步同step权重；H1008GPU训练+2GPUrollout，Qwen3 8/14/32B，batch128×group8，14K；真实spot三段2小时trace在on-demand回放，非实时spot全分布。reward曲线近似非相等；WAN/异构/异步扩展属讨论，不授已验证。继续first-public隔离，不作正面采用。 |
+| [ReGraphT](https://arxiv.org/html/2510.19873v1) | §3.1/3.2、5.1开头、AppD/F：图offline由LLM轨迹与验证构建，部署SLM不等全pipeline不上传私有代码；MCGS每步编译/功能测试/benchmark，测试通过不等任意输入证明。budget200比较；AppD测试A10080GB/Qwen7B/budget100/batch16，313样本6.02h，4090 7.53h为外部估算不是本次实跑。筛选可漏复杂edgecase。 |
+| [MentalAlign](https://arxiv.org/html/2510.19032v1) | §4.3、5.1～5.3、Limitations：三临床专家1000conversation仅reference非绝对真值；先聚合conversation成model均值，九model bootstrap1000，ICC(C,1)/ICC(A,1)分排序与尺度；不能外推逐样本安全可靠。单轮英语、部分生成数据、selffamily排除不等全部偏差消除。不因应用是心理健康排其judge设计反侧。 |
+| [Hiring](https://arxiv.org/html/2510.19167v1) | §3.1 Data Collection、4.1、Limitations：实际一份人格问卷1～9同意尺度，12模型/2志愿者，无标准解只reference；单调用未控制温度方差。原HTML数学元素的mn与TeX annotation均显示同一个2，不能把HTMLParser双显示拼成22；此前22为提取后误读，已纠正。差异/RMSE/Pearson与同意偏差仍可留潜力，此人数纠正不改变潜力判断或first-public日期隔离；不支持“不能胜任工程师”或所有招聘测试失败。 |
 
 ## 官方核心与检索
 

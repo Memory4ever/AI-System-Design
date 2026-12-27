@@ -4,7 +4,7 @@
 
 当前真实状态：R79–80已实际完整采用，必要/5分/actual Ch5通过，唯一T3修句后的原两段PRE通过。root本轮fresh明确新窄授后，两修后段逐字真实SAVE于compositional usefulness完整上段后/encoder消费几何完整下段前，加本人true-H2 Review notes一注；完整新增/完整直接两侧/本人整注已实际自读。当前仅待唯一非writer actualPOST，未I/DAY；下方未授写/待首次核为此前过程，非当前待办。
 
-作者supp_20260605_author，仅Daily2026-06-05补Jun04。`SF-2026-ARXIV-2606-04364`，[Spatially Grounded Concept Bottleneck Models via Part-Factorized Attention exact-v1](https://arxiv.org/html/2606.04364v1)。R33–36有效完整题摘/准入与Jun04联合日证复用，不第三AB/date。**本次标题和机制均按v1**：不是发现摘要的后版Part-Factorized题名，也不是“prior不足、极少alignment loss才闭gap”。官方HTML GET200/188765bytes，实存`SUP_2606.04364v1_20261025.html`；SHA256 `15e4d1ebaf567e9f097fb00f557f8ca823ce62eeda7a75857d1fbc5656ecf298`。
+作者supp_20260605_author，仅Daily2026-06-05补Jun04。`SF-2026-ARXIV-2606-04364`，[Spatially Grounded Concept Bottleneck Models via Part-Factorized Attention exact-v1](https://arxiv.org/html/2606.04364v1)。R33–36有效完整题摘/准入与Jun04联合日证复用，不第三AB/date。**本次标题和机制均按v1**：不是发现摘要的后版Part-Factorized题名，也不是“prior不足、极少alignment loss才闭gap”。官方HTML GET200/188765bytes，实存[`SUP_2606.04364v1_20261025.html`](https://arxiv.org/html/2606.04364v1)；SHA256 `15e4d1ebaf567e9f097fb00f557f8ca823ce62eeda7a75857d1fbc5656ecf298`。
 
 实际必要读§3.1–3.5/Eq1–7/T1、§4数据/指标/实现、§5.1–5.5/T2–4与F2文字caption、§6限制。§1–2定位问题和与软OT/slot方法的区别，不扩上游原件、完整代码/历史/后版或全部refs。支持与关键反侧足即止；未核实现/复现，不把公开论文的forward定义当代码已验证。
 

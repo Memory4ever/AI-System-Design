@@ -1,6 +1,6 @@
 # OSCBench：非准备者必要 Source / owner / PRE 独核
 
-复核者 mar14_supplement；准备者 root；仅2026-03-14补Mar13 BJT。已通过11题摘/精确v1日级事件层直接复用，不据 submitted 认公开。实际读取SUP_ROOT_CORE_11698.raw B1–64完整题摘/§3–4.2/T1、B74–115 §4.3–5/T3–4/limitations，B162–196 AppB完整生成设置/T6与AppC判分模板。没有读全引用、其他MLLM附表/示例视频/图像像素/代码或复现。
+复核者 mar14_supplement；准备者 root；仅2026-03-14补Mar13 BJT。已通过11题摘/精确v1日级事件层直接复用，不据 submitted 认公开。实际读取[SUP_ROOT_CORE_11698.raw](https://arxiv.org/html/2603.11698v1) B1–64完整题摘/§3–4.2/T1、B74–115 §4.3–5/T3–4/limitations，B162–196 AppB完整生成设置/T6与AppC判分模板。没有读全引用、其他MLLM附表/示例视频/图像像素/代码或复现。
 
 必要原证通过，2+1+2=5成立。新增评价命题限同一生成对象的目标state accuracy与变化过程consistency分离、并在同一抽样人口以人审参照校准judge；不把CoT/成熟分层评价或主文内部物理推理语言计新贡献。140场景/1120prompt不等1120人审视频：每场景一prompt×六生成器×三人=840视频的三人均值。T1是不同维度人口均值，不证明单视频相关或生成器内部因果；T4 Veo compositional .805>regular .797，不授序列一概困难。novel是构造切片而非认证训练未见。
 

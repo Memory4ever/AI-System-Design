@@ -87,6 +87,8 @@ slot_mapping  = current position -> physical write slot
 “历史 K/V 在哪里”和“新 K/V 写到哪里”。模型语义只要求当前 Query 能看到正确
 的 causal history；paged KV layout 则要求 runner 额外提供后两项物理映射。
 
+还是 `[a,b,c,y1]`。假设每块放两个位置，块号和位置都从 0 开始，块表为 `[7,2]`。旧缓存只有三行：`a,b` 在块 7，`c` 在块 2 的第一个槽。现在算的是 `y1`，故 `position=3`，本轮含自身的 `context_len=4`，写槽却是 `2×2+1=5`。若下一次重排把这条请求从 batch 的第 0 行移到第 3 行，变化的是用哪一行取它的块表，不是它的历史位置。若用槽号 5 代替位置 3，位置编码就错了；若只读三项，又漏掉当前项。
+
 执行之后，sampler 为 batch 中每个 sequence 返回一个 token id。`postprocess()`
 先提交本轮 KV progress，再将 sampled token 追加到 sequence，使它成为下一轮的
 `last_token`：
@@ -135,9 +137,23 @@ R requests:     X [R, d] * W [d, 4d]
 
 `R` 增大通常提高 arithmetic intensity 和 token throughput，但会增加 KV 占用、每轮 work 和排队。更高吞吐并不自动意味着更低 TPOT。
 
-只看一个带P个权重的dense投影，若R个token合成一次矩阵乘法，算术约为`2*R*P` FLOPs；假定这批共读取一次权重、每权重b bytes，忽略其它流量时算术强度约为`2*R/b`。b=2时，R从1增至16，对应约1到16 FLOPs/byte。它解释了共享权重的方向性收益，不是实际kernel的roofline证明：KV读取、activation、通信、缓存命中和矩阵效率还会改变瓶颈。
+先只看这一个投影。矩阵 `W` 有 `4d²` 个权重，每个占 `b` 字节。把 `R` 个 token 合成一次矩阵乘法，按一次乘加计两次浮点运算，工作量约为 `2R × 4d²` FLOP。若整批只读一次权重，忽略其他流量，算术强度约为 `(2R × 4d²)/(4d² × b) = 2R/b`。当 `b = 2`，把 `R` 从 1 增到 16，强度就从 1 增到 16 FLOP/byte。这个估计只解释了权重复用；实际还要看 KV 和激活的读写、缓存命中、通信与矩阵执行效率。
 
-请求 batching 之外，single-query Attention 自身也可能缺少足够并行 tiles：batch 与 KV-head 数很小时，按历史长度禁止 sequence split 的阈值可能使设备闲置，即使该历史并不长。一条[Hopper 上的局部 FA3 decode 分支](https://arxiv.org/html/2604.00028v1)在 query length=1、四个 key-block、低 tile 供给的受测形状上放宽 split，较短或已饱和形状保持原路径；它增加并行工作，同时增加分块统计与合并成本，不减少完整 Attention 的数学工作。metadata 预计算后才有清楚的 kernel 收益，将它放回完整路径后改善很小，因此历史长度、batch、KV heads、tile 预算、metadata 与合并必须共同作为 guard 和成本身份。纯 BF16 kernel 对照不授任意 short-context、完整 TPOT 或服务 SLO；实际请求无净收益、shape 越界或数值验收失败时保留原 kernel 配置。<!-- source-family:SF-2026-ARXIV-2604-00028 -->
+那么，一直往这一轮里加请求，就能让计算取代访存成为主要约束吗？先看一笔不能靠组批摊掉的开销。按[第19章的 KV 形状](../part-02-model/19-kv-cache.md)，单条请求、单层已有 128 个位置，头宽 64，每个元素 2 字节。把 8 个 KV 头改成 2 个，历史载荷从 `2×128×8×64×2 = 256 KiB` 降到 `64 KiB`。但若查询头仍有 8 个，每个头仍要跟 128 个历史位置打分，另算当前位置。共享 KV 需要重新验证质量；即使通过，内核若把共享头展开后反复读，也兑现不了同比例的流量节省。
+
+现在把核算范围从单个投影扩大到同一轮的一组算子。假设请求等长、各有独立历史，每条做 `f` 次浮点运算，在 HBM 上另有 `k` 字节的读写；整批只读一次的权重共 `W_bytes` 字节。这里数的是跨过 HBM 接口的字节，不能直接把上面的载荷填给 `k`。要碰到[第54章的计算与带宽交点](54-gpu-memory.md#装得下之后还要检查搬得动) `r`，每条请求的字节预算要同时容纳独有流量和分摊的权重流量：
+
+```text
+R·f / (W_bytes + R·k) ≥ r    ⇔    W_bytes/R + k ≤ f/r
+```
+
+举个独立的流量算例。取 `W_bytes = 12 MiB`，每条做 `100 × 2²⁰` 次浮点运算，`r = 50 FLOP/byte`，每条预算就是 2 MiB。若 `k = 1 MiB`，剩下 1 MiB 分摊权重，至少要 12 条。若扣完固定开销只剩 32 MiB 给活跃请求，每条同时要驻留 4 MiB，就只能放 8 条，强度最多到 `800/(12+8) = 40`。这里的 4 MiB 是占用量，不是每轮读写量。
+
+即使显存足够，若只把 `k` 增到 2 MiB，预算已被用完，再多请求也摊不掉最后那点权重流量。一般地，`W_bytes > 0` 时，只有 `f > r·k` 才存在有限解 `R ≥ r·W_bytes/(f−r·k)`，还要向上取整。实际拉长历史时，打分工作与读写都会变，要一起重算。这个估计只比较两条理想上界；它没有算排队，也没有说明 GPU 能否跑满。
+
+请求不够多时，还能把一条查询拆给更多计算单元。假设一条查询要读四块历史。一个工作单元顺序读完四块，不需要跨单元归并；拆成两份同时读，能把每份的读取降到两块，却要等两边交齐统计量。若已有足够多的独立查询占满设备，这个等待就未必换得回时间。所以只看历史长度设切分门槛，会漏掉短历史、小批量、少 KV 头时仍有空闲的情形。
+
+一条[Hopper 上的局部 FA3 decode 分支](https://arxiv.org/html/2604.00028v1)在 query length=1、四个 key-block、低 tile 供给的受测形状上放宽 split，较短或已饱和形状保持原路径；它增加并行工作，同时增加分块统计与合并成本，不减少完整 Attention 的数学工作。metadata 预计算后才有清楚的 kernel 收益，将它放回完整路径后改善很小，因此历史长度、batch、KV heads、tile 预算、metadata 与合并必须共同作为 guard 和成本身份。纯 BF16 kernel 对照不授任意 short-context、完整 TPOT 或服务 SLO；实际请求无净收益、shape 越界或数值验收失败时保留原 kernel 配置。<!-- source-family:SF-2026-ARXIV-2604-00028 -->
 
 分出足够的 tiles 之后，还有一个归并选择：常规路径按局部最大值稳定地算，再按最大值校正各块量纲；也可让同一个 query 的各块预先使用**同一参考常数**，各自累加加权 value 和权重和，最后相加相除。参考常数在分子、分母中抵消，所以在精确算术里没有改变 Attention；省的是跨块协调指数尺度，不是最终归约。[FlashDecoding++ v1 §3](https://arxiv.org/html/2311.01282v1#S3)把这个选择绑定到有限精度的数值区间：任一有效 score 越界就回退稳定路径，重算该行；作者也因实测范围较宽而没在 OPT-6.7B 使用这条分支。单个 score 落在区间的比例不能当请求回退率。采用时以实际 dtype、累计误差和请求形状验收结果，并把检查、重算和尾延迟算进预算；无法证明数值边界或净收益时保留稳定归并。<!-- source-family:SF-2023-ARXIV-2311-01282 -->
 
@@ -184,6 +200,8 @@ Early exit 通常减少每 token 计算却改变分布；mixture-of-exits 可以
 有效并行度，代价是 deferred state、负载不均和硬件相关收益；补算或 exactness 条件不成立时回退完整深度。
 <!-- semantic-body-binding:SF-N-VIUM-MIXTURE-OF-EXITS-TRANSFORMER-FOR-ACCELERATED-EXACT-GENERATION:end -->
 
+如果不想在后续补算历史，跳整层就不能只看当前 token 能省多少。令 $E_t$ 为生成位置 $t$ 实际运行的层集合；对 $E_t$ 中每一层，所有可见的历史 token 都必须已写好该层自己的 KV。完整 Prefill 后，只要仍可见的 KV 保持有效且未被丢弃，让 $E_{t+1}\subseteq E_t$ 就能保证这一点。只保证层数减少并不够；新启用的层若缺少任何仍可见历史 token 的同层 KV，就仍须补算。[SkipDecode](https://arxiv.org/html/2307.02628v1#S2)保留固定低层和一段可收缩的上层后缀，随位置推进扩大中间跳层。采用同一计划且处于同一生成位置的请求可以合批，但这不等于不同进度可以任意合批。若重新启用已跳过的层而缺少历史 KV，须沿目标路径重放同一前缀，或切回这个前缀已有的完整目标路径状态，不能借用别层 KV。原实验的活跃层数和任务质量只支持这项计算—质量取舍，不等于实测吞吐或时延；要求原全深度输出合同的请求，应从一开始保留全深度。<!-- source-family:SF-2023-ARXIV-2307-02628 -->
+
 若只想少算一部分 FFN，不必让 token 提前离开整个 layer 栈。[FFN-SkipLLM](https://arxiv.org/html/2404.03865v1#S3)保留开头的生成步和敏感层；之后在选定层区间，用已执行 FFN 的残差输入/输出相似度决定这个 token 后续哪些 FFN 可绕过。每层 attention 仍用本层输入写自己的 KV，不必拿别层状态补空位。但绕过 FFN 会改变更深层输入，所以后续 KV 不是原模型的数值快照，采样也不再保证等价。校准和分支调度要计入总成本，个别事实问答的近似保持不能代替长生成与真实 batch 回归；质量无法确认时保完整深度。<!-- source-family:SF-2024-ARXIV-2404-03865 -->
 
 如果难点是同一 token 要等太多层，而不是某层太慢，还能选择**保留算子、改变它们读取的状态**。[CQIL](https://arxiv.org/html/2404.06709v1#S4)让一组选定层的 attention 共读组入口；给各 FFN 加回一部分组内 attention 输出，最后再把本组增量汇到残差。这保留部分信息流，却不恢复原先逐层进入非线性的组合，不能像 tensor parallel 那样把已验 checkpoint 的算式直接拆开。可并行的收益要与同步、更多设备及适配成本一起算；原作者对照只支持在其 LLaMA 配置中用质量换关键路径，不承诺等价、吞吐或服务尾时延。需精确行为或没有富余设备时，保串行层语义和已验的层内并行。<!-- source-family:SF-2024-ARXIV-2404-06709 -->
@@ -218,6 +236,12 @@ recovery 全部显式化。它减少重复 Prefill，却增加长寿命显存、
 
 <!-- source-family:SF-2026-ARXIV-2607-28399 -->
 
+### 如果已填的位置还能改写，该数哪一种进度？
+
+[第24章的异步掩码生成](../part-03-multimodal-world-models/24-multimodal-generative-paradigms.md#多给一轮计算改顺序还是重写已经填好的位置)给出一个反例。旧段尚在修订时，下一段已经可以沿分叉时的版本试填。运行时把共享前缀的分支组批、继承前瞻草稿，能减少调用；但旧段若改写，后段读到的缓存就可能过期，仍需刷新。于是最远试填位置、已经稳定的前缀、实际流出的文本必须分开数，不能把一次调用提前当作一次提前交付。
+
+还有一种进度甚至不是整数。[逐位置步长的解码分支](https://arxiv.org/html/2606.29066v1#S3)从 mask 向量开始，令某位置的当前进度为 `t`、向量为 `x`，本轮最可能 token 的嵌入为 `e`。未完成时，速度是 `(e−x)/(1−t)`，策略给出的步长为剩余进度的 `a` 倍，即 `a(1−t)`，相乘后这一步只走 `a(e−x)`。预测改变时方向也可变。作者用置信统计和进度训练步长策略，还允许置信下跌时重改、优先固定高置信项；不能把这次混合更新当作追加一个已确定的 token。它要求模型能读懂中间向量。首版在两种 LLaDA、HumanEval 和 MBPP 上，四分之一步数预算优于同预算的掩码基线，却仍低于全预算对照；这不是四倍墙钟加速。若要求稳定逐字流出，又不能认证哪些位置不再变，就等完整结果或沿用串行自回归。
+
 ## TPOT 与 Decode Cadence
 
 一次 Decode iteration 的 wall time 不一定等于请求的 token interval。请求可能因 priority、preemption、KV transfer 或资源不足跳过某轮。
@@ -242,6 +266,8 @@ Engine kernel 变快若没有改变 queueing 与 eligibility，用户 TPOT 改�
 | C | 50 | 0 | finished |
 
 本轮只应调度A、B，C退出active set并按生命周期释放KV。若每轮推进一个token，A至多再运行两轮就触及剩余上限，也可能更早遇到EOS或其它停止条件；空出的token/memory budget可以接纳新请求，不必等B结束。
+
+假设两条历史独立，表中长度不含正在送入的 token。只跑 A 时，一个头读 100 个旧位置；一起跑 A、B 时，同一投影的权重可在两行间分摊，旧键值却要处理 `100+1000=1100` 个位置，另有两行当前项。若批末才一起返回，A 也得等 B。用假设时间算：单跑 A 一轮 4 ms，合跑一轮 6 ms，且每条每轮都交付一个 token、轮间无等待，批吞吐从 250 升到约 333 token/s，A 的下一次交付却慢了 2 ms。要判断是不是历史拖慢了它，先固定同批成员和调度规则，只把 B 的历史缩到 100，比较 Attention 读流量、轮时和 A 的可见间隔；若轮时没变，转查漏调度或流式缓冲。
 
 Static batch 会让 A 的空位一直跟随 B；iteration-level scheduling 则在每轮重新形成 active batch。
 
@@ -270,6 +296,8 @@ Grammar-constrained decoding检查当前一步是否合法，却不自动保证�
 <!-- semantic-body-binding:SF-TRUNCPROOF-A-GUARDRAIL-FOR-LLM-BASED-JSON-GENERATION-UNDER-TOKEN-LENGTH-:end -->
 
 ### 约束生成还要维护Parser与未来支持
+
+举个只有两条路的例子。下一枚只能选甲或乙，原概率各半；选甲后原模型能在预算内合法结束的概率为 1，选乙后却只有 0.1。只看当前合法性，甲乙仍各半；若从原模型生成的完整序列里只留合法结果，两路留下的质量是 0.5 和 0.05，甲应占 `10/11`。于是有了三个不同问题：谁能走、走下去能否按时闭合、怎样才能按原模型在合法结果中的比例取样。
 
 CPU 维护 trie/parser、GPU 只计算 logits 的 constrained decoding 在词表小、beam 少时足够；beam、grammar 与候选集合扩大后，host round-trip 和候选 materialization 会进入每步 critical path。GPU-native 分支把 parser state、trie transition 与候选扩展合并到设备 kernel，但必须保持每个 beam 的独立状态、dead-end fallback 以及对 CPU reference 的等价检查。它用更高显存与实现复杂度换取更少同步，开放生成或小约束集仍适合旧路径。
 
@@ -327,7 +355,7 @@ HMM内对受支持事件的精确求和，不等于原LM的精确条件分布：
 | Quantization | 降低 weights/KV bytes，可能增加转换或精度风险 |
 | Continuous Batching | 提高跨请求 weight reuse |
 | PagedAttention | 改善 KV allocation 与并发容量 |
-| Speculative Decoding | 每次 target verification 推进多个 tokens |
+| Speculative Decoding | 一次 target verification 有机会推进多个 tokens；草稿首项即被拒时可能只推进一个 |
 | Prefix Cache | 跳过重复 prefix 的部分 Prefill |
 | PD Disaggregation | 隔离 Prefill 对 Decode cadence 的干扰 |
 
@@ -382,6 +410,12 @@ Prefill
 
 Decode 从逐 token kernel loop 演进成长期驻留的状态推进器后，故障恢复也从重启整个服务下沉到 token/KV/checkpoint boundary。Persistent kernel 或 JIT checkpoint 可以减少 launch 和恢复成本，但必须记录最后已提交 token、KV revision 与外部 stream effect，避免恢复后重复输出或重复副作用。
 
+以本章的 `y1` 为例。它已经流给客户端，设备却在计算 `KV(y1)` 时失效。若最后一致的快照止于 `[a,b,c]`，而独立的提交记录确认了 `y1` 的身份和交付进度，恢复时应把原来的 `y1` 作为输入再算一次，不重新抽样，也不再发送一次。仅有一页看起来已经写满的 K/V，既不能证明所有层都算完，也不能证明客户端看到了哪一项。
+
+[Concordia 首版](https://arxiv.org/html/2606.23521v1#S3)解决的是其中的设备状态恢复。在参与者进度一致的通信边界，常驻执行器触发针对已登记区域编译的处理程序。能从分配器知道哪些块改过，就沿提示找；否则在 GPU 上与影子副本比较，只把变化页和版本等信息追加到主机可见日志，最后写提交标记。重放从基准快照开始，丢弃没有标记的尾段。省的是整区回传给 CPU 再比较的流量，仍须支付扫描、影子显存、日志整理与同步成本。
+
+[§5 的三组实验](https://arxiv.org/html/2606.23521v1#S5)不能互相代替：表 5 每次只改一个 4 KB 页；Qwen3-0.6B 的 50 token 实验在预热后报告零脏页，不能用来证明每步 KV 变化都已捕获；RTX PRO 6000 与 RTX 5090 经 PCIe 做真实 AllReduce 时，四层十步的更新是模拟的，日志在主机 DRAM。设备失效而日志仍在，与主机也失效是两种条件；上述对照没有证明跨主机容灾、客户端只收一次或快于已捕获的 Decode 图。
+
 更细恢复粒度换来 device-resident metadata、checkpoint overhead 和更复杂的 communicator failure handling。状态无法证明一致或客户端已观察的输出不可撤销时，应回退请求级重算或终止，而不是猜测续跑。短请求和低故障率 workload 仍可能不值得承担持续 checkpoint 成本。
 
 ## 自检问题
@@ -403,6 +437,8 @@ Decode 把模型推理变成持续的状态推进问题。每个请求内部必�
 下一章聚焦最重要的持久状态：KV Cache 为什么正确、节省了什么，以及它怎样把计算优化转化为显存管理问题。
 
 ## Review notes
+
+- [SkipDecode v1](https://arxiv.org/html/2307.02628v1#S2)，[Daily 2023-07-08 独立写后](../../papers/2023/07/_sources/daily-20230708/INDEPENDENT_REVIEW.md#ch44-格式差额复核)。只采用有有效同层历史 KV 时的嵌套执行层条件，不采等价生成、任意合批或服务性能结论。
 
 - `SF-2025-ARXIV-2508-15260` — Daily 2025-08-23（窗 08-22 BJT），[正文](#deepconf-trace-admission)；[DeepConf v1 §3.3](https://arxiv.org/html/2508.15260v1#S3.SS3)、[表 2](https://arxiv.org/html/2508.15260v1#S4.T2)。只采同题冻结门与最低完整窗口的单轨迹筛选；HMMT25 反侧和已生成 token 全费保留，不授正确性、全局停票或服务 SLO。未核实现或复现。[独立 PRE](../../papers/2025/08/_sources/daily-20250823/INDEPENDENT_BOOKS_PRE_20261123.md)及[非作者实际 POST](../../papers/2025/08/_sources/daily-20250823/INDEPENDENT_EVIDENCE_POST_20261123.md)通过，非日级验收。
 

@@ -187,7 +187,7 @@ arXiv实际Advanced announced Sep18→19/announced_date_first/all-language-model
 
 ### 15.3 代表排除的分层抽核
 
-实际完整读 PANORAMA12989与HybridQuantum13353的已有精确v1题摘；后者另读已有 SUP_core-2509.13353v1_20261012.raw 的核心实现/实验设定/讨论及限制：4qubit/2层、TorchLayer加CNN、三分类任务、NLP仅future。PANORAMA仅四子系统与趋势/roadmap，未给新增可检验机制；Hybrid只是现有模块组合与分类结果，未给与当前基础模型主线相连的新增原语/执行边界。保留两项具体 EX，不按survey、量子或领域名称关门；QVAF14026题摘明确MLP替代与AR语言模型，不能受此EX理由误排。样本是新增18中的2个具体EX；不是旧其余5 EX/全部范围标题重审，也不是2篇全文Evidence审完。现有完整题摘与本次核的实现边界已足够，不扩附件或为不影响处置的日期另发请求。
+实际完整读 PANORAMA12989与HybridQuantum13353的已有精确v1题摘；后者另读已有 [SUP_core-2509.13353v1_20261012.raw](https://arxiv.org/html/2509.13353v1) 的核心实现/实验设定/讨论及限制：4qubit/2层、TorchLayer加CNN、三分类任务、NLP仅future。PANORAMA仅四子系统与趋势/roadmap，未给新增可检验机制；Hybrid只是现有模块组合与分类结果，未给与当前基础模型主线相连的新增原语/执行边界。保留两项具体 EX，不按survey、量子或领域名称关门；QVAF14026题摘明确MLP替代与AR语言模型，不能受此EX理由误排。样本是新增18中的2个具体EX；不是旧其余5 EX/全部范围标题重审，也不是2篇全文Evidence审完。现有完整题摘与本次核的实现边界已足够，不扩附件或为不影响处置的日期另发请求。
 
 ## 16. 已保存78份精确DOI元数据的实际有界复核
 
@@ -221,7 +221,7 @@ root本轮直接确认已读 §15.2/15.3实际采用，并授权双方各 canoni
 
 ### 17.1 共用规则实际核定
 
-reader按上述互斥声明首准备一次：web访问精确历史raw出现Cache miss，随后同一精确commit原始HTTP获取200/2428bytes，已保存 `REPAIR_READER_AVAIL2025_20261023.raw`及请求回执，SHA256=096fa398367e8b1c27600f805309fb7b70145d4b3115bac0f91c5f730fa1efb1。实际完整读：公告包含新稿/替换/撤回/交叉列表，moderation可延迟；final ID不能先于公告分配；周一至周四14:00截止对应同日20:00、周四14至周五14对应周日20、周五14至周一14对应周一20，时间口径Eastern US；2025列出假期不含本周Sep17/18。Intl时区数据库实际核该周NY为GMT-04:00，20:00对应次日BJT08:00。
+reader按上述互斥声明首准备一次：web访问精确历史raw出现Cache miss，随后同一精确commit原始HTTP获取200/2428bytes，已保存 [`REPAIR_READER_AVAIL2025_20261023.raw`](../../../11/_sources/daily-20251112/R1105_rules2025.raw)及请求回执，SHA256=096fa398367e8b1c27600f805309fb7b70145d4b3115bac0f91c5f730fa1efb1。实际完整读：公告包含新稿/替换/撤回/交叉列表，moderation可延迟；final ID不能先于公告分配；周一至周四14:00截止对应同日20:00、周四14至周五14对应周日20、周五14至周一14对应周一20，时间口径Eastern US；2025列出假期不含本周Sep17/18。Intl时区数据库实际核该周NY为GMT-04:00，20:00对应次日BJT08:00。
 
 DataCite官方定义页由reader本次web实际读18–27行，原工具输出保存在 `READER_RULES_WEB_20261023.json`：registered为进入global handle/findable的登记日，created为本系统记录创建日，draft稍后转findable可使两日不同；published则来自issued或publicationYear，不与registered混用。此原件与当前合同共同支持有限U，不证明历史正文逐字、global first或贡献。作者随后在其log提供另一日旧共用原件精确路径；本人没有打开那日报告/候选，也不再取或重读另一份同规则。该提供发生在reader首准备后，现固定复用本节，不再重复规则或每篇GET。
 
@@ -247,7 +247,7 @@ Source实际通过（仅该标准深度、限定命题）：本人读精确v1已
 
 准入保P、拟评分2+2+2=6通过：宽视觉相似度不能代理逐关系/标记正确；逐题评分点+语义/可读性分轴及严格合取能暴露好看但约束错误，改变生成物验收与judge校准设计。不以1000样本/10学科/低strict分或AGI宣传准入，也不是开展科学领域应用研究。
 
-Source实际通过：本人实际读 `REPAIR_GENEXAM_CORE_20261023.raw` 精确v1 §3.1–3.3/§4.1–4.4及Appendix C Table4/Limitations必要段。GPT5初标、3PhD全量交叉人工核；1000样本/平均6.9点，Yes/No权重合1并给参考图。strict要求语义1且spelling/logical consistency/readability均2；relaxed为0.7/0.1/0.1/0.1加权，不能互替。18模型各default协议非等预算，GPT-Image1 strict12.1/relaxed62.6只对应v1协议。
+Source实际通过：本人实际读 [`REPAIR_GENEXAM_CORE_20261023.raw`](https://arxiv.org/html/2509.14232v1) 精确v1 §3.1–3.3/§4.1–4.4及Appendix C Table4/Limitations必要段。GPT5初标、3PhD全量交叉人工核；1000样本/平均6.9点，Yes/No权重合1并给参考图。strict要求语义1且spelling/logical consistency/readability均2；relaxed为0.7/0.1/0.1/0.1加权，不能互替。18模型各default协议非等预算，GPT-Image1 strict12.1/relaxed62.6只对应v1协议。
 
 必要反侧实际读：5专家仅250张GPT-Image1输出，不能授跨模型/学科/难度都已校准。gpt-5-2025-08-07 low judge Table4 scoring-point accuracy88.5、无参考86.2、medium86.7/high87.6，预算增大不单调；模型自身知识仍可误判。low $0.0242/img和72s/img是该作者API评估条件，不是整图生成E2E或服务SLO；硬件/precision/并发、上下文token长未披露，相关性/偏好权重不能替逐项正确或独立holdout最优。没有复现代码/全部附图审查声明；必要支持和关键反侧已足够，停止无关附件。
 
@@ -378,7 +378,7 @@ root本轮指出并已交作者：旧四主题submittedUTC17T16→18T15:59的代
 
 ## 25. 两最小决定事实实际采用：13480/13471恢复窄P
 
-作者已首准备 `REPAIR_GNR_CORE_20261023.raw` 与 `REPAIR_TAX_CORE_20261023.raw` 精确v1 HTML，reader本地一次读必要段，不重GET/旧题摘；不由日期首准备者角色自签日期。此层只关闭 §23 两项贡献消歧，首12当前11窄P/1具体EX；不等日期或标准Source/Books通过。
+作者已首准备 [`REPAIR_GNR_CORE_20261023.raw`](https://arxiv.org/html/2509.13480v1) 与 [`REPAIR_TAX_CORE_20261023.raw`](https://arxiv.org/html/2509.13471v1) 精确v1 HTML，reader本地一次读必要段，不重GET/旧题摘；不由日期首准备者角色自签日期。此层只关闭 §23 两项贡献消歧，首12当前11窄P/1具体EX；不等日期或标准Source/Books通过。
 
 - GNR13480：实际§3.4及§4.2、Figure3/4相应解释（HTML段27–28、34–39）。原合成gendered/neutral对用于单句分类时不要求跨句内容一致，复用为改写监督后却需要保非目标内容；按BERTScore删底50%得到clean，出现fidelity代理改善但neutralization收益降低、两模型neutrality退步。另用BARTScore检查，rank相关从full0.907到clean0.679而linear相关仍高，构成具体的selection metric与任务目标失配局部反侧，不只是给Italian任务多画一轴。因此保窄P：数据适用的监督合同改变、过滤代理与目标修改/语义保留分验。BERTScore人类范围阈值不是意义真值；相关差额不证明模型有意gaming或过滤的唯一因果，不能据此授普遍课程/最佳50%过滤。支持/反侧已足够决定准入，不读无关附录。
 - Tax13471：实际§2的pairwise/n-ary关系与§3 HMT接口、必要限制（HTML段19–33、42–46、79、120）。单调关系可被错误flat比例程序满足，而多输入的rate-of-change/threshold/saturation关系能暴露这类漏检；v1明确adopt既有n-ary metamorphic方法，不能声称首次发明n-ary测试。增量是LLM代码/测试生成反馈里具体弱oracle失效与更强关系的适用接口，不是模拟开发角色或45%headline。因此保窄P：测试关系定义/生成资格与被测程序正确性分责，必须人工/独立确认关系，relation过关不证法律或全函数正确。v1所述hand-authored2021 reference/边界stress/局部tool spot-check仍不是完整真值；只覆盖三类关系且显著增加token费用，不授覆盖完备、安全或法律建议。这里没有重审法规或全部实验，标准Source待日期事件可采用后按命题推进。
@@ -592,7 +592,7 @@ root已确认§28真实无在途/已成重叠，并将8-ID原件中继作者；�
 | 13866 Masked energy | 精确题名/作者检索仅恢复NeurIPS2025原OpenReview `8MHTtHZRFL`与arXiv身份。论坛实际challenge，原工具输出`READER_AB12DATE_OPENREVIEW_20261023.json`；必要公开API `https://api2.openreview.net/notes?id=8MHTtHZRFL`实际403，`REPAIR_READER_MASKED_ORNOTE_20261023.raw`仅271bytes禁止响应。没取得public-date字段，不把created/submission/venue年替发布时间；一次论坛+对应API有限尝试后不重复挑战/索要账户，不扩论文证明。 |
 | 13869 HVSB | `REPAIR_READER_HVSB_README_20261023.raw`，GitHub API `/repos/ku-nlp/Evaluate-Alignment-HVSB/readme`；完整原README日期检索只有EMNLP2025/citation年/精确ID，无原日News；ACL后来November会议/论文不反推September arXiv日。 |
 | 13903 PhysicalAgent | 精确身份/作者与作者域有界检索未恢复具名有日原公告；HF推荐Sep17与第三方ArXivSignals Sep18均索引口径不采用。JeffrinSam后来DC-GR00T/GENESIS research-preview card不是原v1发布声明，不以当前adapter更新或GROOT1.6日期补本稿日，不扩后来代码。 |
-| 13919 SRC | `REPAIR_READER_SRC_PMLR_20261023.raw`，`https://proceedings.mlr.press/v267/wu25am.html`，同名同五作者，明确ICML2025/PMLR267。**BibTeX month=13--19 Jul是会议期，HTML citation_publication_date=2025/10/06是出版字段**；两者都保留，不把July自动判正文更早公开，也不以Oct出版覆盖此前arXiv上界。OpenReview G7fZ0GTUb6是具名可能早正文信号，搜索索引age不证公开日；当前只恢复了出版/会议边界，尚无早公开正文的可靠日界或Sep18日证，不授duplicate/重要修订已关。 |
+| 13919 SRC | [`REPAIR_READER_SRC_PMLR_20261023.raw`](../daily-20250918/SUP_DATE_13919_PMLR.raw)，`https://proceedings.mlr.press/v267/wu25am.html`，同名同五作者，明确ICML2025/PMLR267。**BibTeX month=13--19 Jul是会议期，HTML citation_publication_date=2025/10/06是出版字段**；两者都保留，不把July自动判正文更早公开，也不以Oct出版覆盖此前arXiv上界。OpenReview G7fZ0GTUb6是具名可能早正文信号，搜索索引age不证公开日；当前只恢复了出版/会议边界，尚无早公开正文的可靠日界或Sep18日证，不授duplicate/重要修订已关。 |
 | 13930 Linguistic Nepotism | `REPAIR_READER_NEPOTISM_README_20261023.raw`，GitHub API `/repos/dayeonki/linguistic_nepotism/readme`；News2026-04-03 code/data、04-30 ICMLSpotlight，不是原稿日。作者`https://dayeonki.github.io/`原件`REPAIR_READER_NEPOTISM_AUTHOR_20261023.raw`仅931bytes SPA shell，不能称主页全文无日期；搜索可见同名ICML2026条目只有year。已取得必要repo，未为排所有假想渠道拆完整JS应用。 |
 | 13941 Issue failures | `REPAIR_READER_ISSUE_README_20261023.raw`，GitHub API `/repos/SIMIAO515/IssueSolvingEmpirical/readme`；当前同一150失败taxonomy/Expert-Executor身份、标题加Why LLM Agents Fail，无具名原日News。配置claude-3-5-sonnet-20241022是model id非论文日期；当前Stage1新结果不冒v1 Source/实改事件，无必要不展开脚本/实现。 |
 
@@ -703,7 +703,7 @@ root已确认§28真实无在途/已成重叠，并将8-ID原件中继作者；�
 
 ## 40. MIN-NEW-21 三个TITLE最小决定事实实际采用
 
-本人只本地首次读作者精确v1必要段，三份raw/request实际HTTP200、bytes/SHA吻合：`REPAIR_MIN_13557_20261023.raw`=269475/f11a1a235313e435d959c2f49c7c3c916f95b1f311684d5b970bc39f0a058131；13677=174818/0c27968be35f82badbefd7c777ae8a162a4ab3bbcdd08155e4507ead1cf1087e；13691=153834/e3a7841b29b2ddcd7b02b77a388d0b46c1b3e9615aaf49270fc0b76ebd061f99。作者准备、reader不同角色实际采用，无新GET/第三AB/全附件。另补核 §39 TITLE2_V1回执10601bytes/SHA4396fd0891c4fe0875f61065a0233e3c8064fcbca5123e79b9fd2c0cc126d2f0一致，不重读题摘。
+本人只本地首次读作者精确v1必要段，三份raw/request实际HTTP200、bytes/SHA吻合：[`REPAIR_MIN_13557_20261023.raw`](https://arxiv.org/html/2509.13557v1)=269475/f11a1a235313e435d959c2f49c7c3c916f95b1f311684d5b970bc39f0a058131；13677=174818/0c27968be35f82badbefd7c777ae8a162a4ab3bbcdd08155e4507ead1cf1087e；13691=153834/e3a7841b29b2ddcd7b02b77a388d0b46c1b3e9615aaf49270fc0b76ebd061f99。作者准备、reader不同角色实际采用，无新GET/第三AB/全附件。另补核 §39 TITLE2_V1回执10601bytes/SHA4396fd0891c4fe0875f61065a0233e3c8064fcbca5123e79b9fd2c0cc126d2f0一致，不重读题摘。
 
 - **MACO13557，最小→窄P。** 实际§III-B/C与§IV-B：tool先验syntax/mapping、LLM coarse筛topK；finejudge与synthesis power/area/CGRA speed报告比较，以历史预测/tool一致更新confidence，过门后主要proxy选择、每N轮仍simulation，未评估最终设计还要tool验。具体增量是昂贵verifier与learned proxy的门控/周期复核接口，不是四agent重命名。v1已含ASAP7nm例子，§33只称题摘未显式，不倒改为全文不存在或current移植。**直接代价保留**：表II power不含SRAM、runtime只DC调用，MACO早期多tool可比manual/Qwen更久，不能以proxy学会就授总评估节费；10轮与Qwen10runs/manualfeedback不是所有预算维完全等价。confidence描述不代数学校准/新架构OOD或仿真truth。局部机制事实足够贡献门，完整standard/theory/成本结论未核，不读无关RTL/GDS文件。
 - **AgentCTG13677，最小→窄P。** 实际§3.2–3.4、§4.4.3：分维error直达feedbackpool而非再经中心总结；voting与genetic top50%/crossover/mutation/限轮均成熟，但v3 mutation可能反降控制，分维/票选与其有具体比较。支持反馈拓扑/探索变异与约束遵循不能单调混同的局部反侧，不只SOTA/角色包装。原文“减少hallucination”“collectivewisdom确保可靠”超出此层可证；persona evaluator判prompt是代理同意不是事实真值。private rewrite数据与人工adoption测量资格后核，不将6→4days/API约50%授通用端到端净费/人类劳时因果。
@@ -777,7 +777,7 @@ S实际均在Sep16 18:00 UTC以后、Sep17 18:00 UTC之前；沿已有效2025 NY
 
 ## 44. CAL-SOURCE-25 StaR13615单篇release/准入/必要标准Source实际通过
 
-按root优先交接，本节先于其它日期池处理。作者准备、reader本地一次实际采用：`REPAIR_DATE_STAR_README/DATASET_META/DATASET_CARD_20261023.raw`、`REPAIR_STAR_DATASET_COMMITS_20261023.raw`、`REPAIR_STAR_DATASET_CARD_20250917_20261023.raw`、`REPAIR_STAR_V1_CORE_20261023.raw`与六份request。全部HTTP200、实际bytes/SHA吻合；无GET、未第三读旧题摘/规则/DOI，未展开训练数据archive/全部代码或重现。此节不是DAY、Books PRE/NC/POST。
+按root优先交接，本节先于其它日期池处理。作者准备、reader本地一次实际采用：`REPAIR_DATE_STAR_README/DATASET_META/DATASET_CARD_20261023.raw`、`REPAIR_STAR_DATASET_COMMITS_20261023.raw`、`REPAIR_STAR_DATASET_CARD_20250917_20261023.raw`、[`REPAIR_STAR_V1_CORE_20261023.raw`](https://arxiv.org/html/2509.13615v1)与六份request。全部HTTP200、实际bytes/SHA吻合；无GET、未第三读旧题摘/规则/DOI，未展开训练数据archive/全部代码或重现。此节不是DAY、Books PRE/NC/POST。
 
 ### 44.1 本次采用Sep18 dataset release，不冒paper first
 

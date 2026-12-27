@@ -13,7 +13,7 @@
 
 ## MiMo V2.6 iframe
 
-本日已保存的V2.6壳明确iframe src=/mimo-v2-6/article.html；本日取`SUP_MIMO_V26_ARTICLE_20261113.html`实际200并最终重定向/mimo-v2-6/article，21320bytes，SHA25d70ff5b6564dc8af56390e29b9c28d27b91e54fd0fea26e1004391c59d05e5。可见正文开头明确September22nd2026，与Jul10不重合，按具名日期停止，不展开其后机制/成绩。此项仅补该具名无日期Blog标题，不声称More未暴露目录历史已完整；其他具名Blog May30/June8/June10/Sep27原日证保留。
+本日已保存的V2.6壳明确iframe src=/mimo-v2-6/article.html；本日取[`SUP_MIMO_V26_ARTICLE_20261113.html`](../../../11/_sources/daily-20261110/mimo-frame-v26.html)实际200并最终重定向/mimo-v2-6/article，21320bytes，SHA25d70ff5b6564dc8af56390e29b9c28d27b91e54fd0fea26e1004391c59d05e5。可见正文开头明确September22nd2026，与Jul10不重合，按具名日期停止，不展开其后机制/成绩。此项仅补该具名无日期Blog标题，不声称More未暴露目录历史已完整；其他具名Blog May30/June8/June10/Sep27原日证保留。
 
 ## Qwen真实v2目录
 

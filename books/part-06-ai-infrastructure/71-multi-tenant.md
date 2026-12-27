@@ -103,6 +103,8 @@ fair share allocation when demand competes
 
 Cache命中还要分成内容兼容与使用资格：相同token和模型说明这份计算结果可能可复用，不证明当前主体有权读取产生它的材料。授权检查、共享政策与命名空间必须先成立，再判断字节/执行身份是否兼容；把tenant字符串加入key只能参与隔离，不能替代可信身份或对象权限检查。
 
+设 A、B 共用公开基座，同一段文字分别出现在 A 的受限材料和 B 的输入里。若政策只允许共享基座，B 可以用公共权重重新计算，不能借内容相同命中 A 的私有页。限流到每分钟一次也没有改变这一次读取的权限。撤销 A 的权限时先阻止新的未授权命中，再按在途任务的撤权规则处理已有引用；最后一个引用退出才归还物理页。反过来，页已回收也不能证明日志或派生摘要已撤权。
+
 Provider 侧按 account 或 organization 隔离 cache，在用户直连时是合理边界；经过 gateway 后，共享 credential、默认
 metadata 或退化的 identity translation 可能把多个外部用户压进同一个 provider cache domain。端到端 cache identity
 因此要绑定 external principal、gateway principal、provider account/BYOK、model/revision 与 tenant sharing policy。

@@ -1,6 +1,6 @@
 # 04555 SegTreeMem：必要Source / actual owner / 最小两段PRE
 
-作者supp_20260605_author，2026-10-25，同一Daily2026-06-05补Jun04。复用R33–36准入/精确v1联合日证，不第三AB/date。采用[Temporal Order Matters for Agentic Memory: Segment Trees for Memory Construction and Retrieval, exact-v1](https://arxiv.org/html/2606.04555v1)，官方HTML实存`SUP_2606.04555v1_20261025.html`704158bytes。实际读§4–6/Eq1–4/T2–4、A两个算法/invariants、C.3两结构反侧/C.4 Q3和Q5、E受控baseline变更/F控制树更新规则/H限制及checklist统计口径；支持与关键反侧足够停止，不扩全prompt、可选匿名仓库、全部D网格或附件，未核代码/复现。
+作者supp_20260605_author，2026-10-25，同一Daily2026-06-05补Jun04。复用R33–36准入/精确v1联合日证，不第三AB/date。采用[Temporal Order Matters for Agentic Memory: Segment Trees for Memory Construction and Retrieval, exact-v1](https://arxiv.org/html/2606.04555v1)，官方HTML实存[`SUP_2606.04555v1_20261025.html`](https://arxiv.org/html/2606.04555v1)704158bytes。实际读§4–6/Eq1–4/T2–4、A两个算法/invariants、C.3两结构反侧/C.4 Q3和Q5、E受控baseline变更/F控制树更新规则/H限制及checklist统计口径；支持与关键反侧足够停止，不扩全prompt、可选匿名仓库、全部D网格或附件，未核代码/复现。
 
 ## 评分与必要域
 

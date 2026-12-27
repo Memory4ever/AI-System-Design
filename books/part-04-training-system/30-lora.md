@@ -15,7 +15,7 @@
 
 本章使用 `W_0` 表示冻结的基座权重，`Delta W` 表示任务更新，`d_in`、`d_out` 表示线性层输入输出维度，`r` 表示 LoRA rank，`alpha` 表示缩放系数。
 
-把第 29 章那批“规则完整就说明依据、缺规则就追问”的订单示范保持不变，只换一件事：全量微调让目标矩阵各个坐标都可更新，LoRA 只优化组成增量的两个小矩阵。这减少每套任务需维护的状态，却可能把对任务有用的更新排除在外。先跟一个[线性层](#低秩增量怎样进入线性层)算参数，再从[同一份 SFT loss](#lora-没有改变-sft-objective)反传，看冻结的基座为什么还要传递梯度。随后再按实际约束分流：更新空间不足看 [rank 与落点](#rank-与-target-modules-决定更新空间)，峰值仍过高看[完整 step 的内存账](#从可训练状态预算走到完整-step-预算)，要交付多个变体则看[合并与动态加载](#merge-与动态-adapter-是两种资产策略)。
+把第 29 章那批“规则完整就说明依据、缺规则就追问”的订单示范保持不变，只换一件事：全量微调让目标矩阵各个坐标都可更新，LoRA 只优化组成增量的两个小矩阵。这减少每套任务需维护的状态，却可能把对任务有用的更新排除在外。先跟一个[线性层](#低秩增量怎样进入线性层)算参数，再从[同一份 SFT loss](#lora-没有改变-sft-objective)反传，看冻结的基座为什么还要传递梯度。随后再按实际约束分流：更新空间不足看 [rank 与落点](#rank-与-target-modules-决定更新空间)，峰值仍过高看[完整 step 的内存账](#从可训练状态预算走到完整-step-预算)，要交付多个变体则把这一步沿[合并与动态加载](#merge-与动态-adapter-是两种资产策略)、[量化顺序](#为什么先量化再合并会得到另一个结果)和[重载核对](#checkpoint-与可复现性)算到底。
 
 ## 从 Full fine-tuning 的重复状态开始
 
@@ -76,6 +76,16 @@ LoRA 借用低秩分解思想，但通常不是先训练完整 `Delta W`，再�
 
 这里限制的是 `rank(Delta W) <= r`，不是预先选定一份固定线性子空间。两侧都可训练时，输入与输出方向也会随训练改变；所有 rank 不超过 `r` 的矩阵通常不构成线性子空间，因为两个 rank-one 更新相加就可能得到 rank two。若固定一侧因子、只学另一侧，更新便受该固定因子指定的行空间或列空间约束。后面讨论固定 basis 与共享方向时，会再次用到这个区别。
 
+把第 29 章短单的 `A0` 放大。用户问能否从 3 件库存中发出 2 件，并已给出至少留 1 件的规则。模型用这个位置预测 `A1` 的放行结论。为便于手算，假设 `A0` 在某层的输入是列向量 `x=(3,2,1)ᵀ`；这是隐藏状态，不是直接把三个数量填入模型。取无偏置的三维投影，关掉 dropout，`r=alpha=1`：
+
+```text
+W_0 = diag(1.375, 1, 1)     A = [1, -1, 0]     B = [0, 0, 0]^T
+W_0 x = (4.125, 2, 1)^T     z = Ax = 3 - 2 = 1
+y = W_0 x + B z = (4.125, 2, 1)^T
+```
+
+这个支路先读出一个差值，再把它沿 `B` 指定的方向写回三个输出。现在它**读到了差值，却还没有写回**。换成任何输入，读到的差值可能变，但写回量都为零，因为此时 `B` 为零。两个因子共有 `3+3=6` 个可训数，取代原来的 9 个；基座的 9 个数仍在。若把 rank 改成 2，两个因子就有 12 个数，反而超过全量更新。只有 `r < d_in·d_out/(d_in+d_out)` 时，这个矩阵才有参数量优势。
+
 ## 一个参数量小例子
 
 假设线性层：
@@ -123,6 +133,8 @@ L_SFT(theta_adapter)
 
 若采用第29章的有效目标平均，还要除以该次归约域的 `sum_t m_t`（为零时没有这项监督）。冻结 `theta_base` 不改变这个分母，也不能让较短回答获得更大的 token 权重。
 
+沿用两张订单的十个输入位置。短单有两个回答目标；长单在 `B0` 没给规则，先用 `B1、B2` 追问，用户补充规则后再用 `B4、B5、B6` 答复。监督所有回答的分母是 `2+5=7`；只学最终答复的分母是 `2+3=5`。后者仍把旧追问放在上下文里，却不再直接监督它。若用前者跑全量微调、后者跑 LoRA，短单每项的系数已由 `1/7` 变成 `1/5`，长单也失去了追问的直接信号。此时缺规则就猜答案，先查监督位置，不能先归咎于 rank。
+
 变化的是可更新参数集合：
 
 ```text
@@ -142,6 +154,15 @@ grad(A), grad(B)    enabled
 
 因此，冻结 `W_0` 只是不为它形成并提交权重梯度，不会消掉输入梯度中的 `W_0^T g`。若 `B=0`、`A` 非零，起始 loss gradient 对 A 为零、对 B 一般可非零；若两侧同时为零，这两份 loss gradient 都为零。这解释了为什么常见初始化只把一侧置零，也解释了参数少与反向计算少不是同一件事。Batch 实现把这些外积汇总为矩阵乘法，仍须保存或重算相应输入与中间态。
 
+回到短单。为看清一步，只取刚才这个位置对参数梯度的贡献，假设传到这里的 `g=(-1,1,0)ᵀ` 已包含损失归约的系数。因为 `z=1, B=0`，所以 `∂L/∂B=g`、`∂L/∂A=0`，传给前层的却是 `(-1.375,1,0)ᵀ`。只用这一份贡献做一次无动量、无衰减的 SGD，学习率取 0.25：
+
+```text
+B_new = B - 0.25 g = (0.25, -0.25, 0)^T       A_new = A
+y_new = W_0 x + B_new (Ax) = (4.375, 1.75, 1)^T
+```
+
+真实一步要累加两张订单中所有使用这份权重的位置的贡献，再让优化器更新一次。即使某个位置本身不计 loss，只要后面的答案依赖它，它也可能收到非零的 `g`。手算的是固定输入下这一层的变化，不是整个模型更新后的答案。
+
 ## 为什么会节省训练显存
 
 冻结的 base parameters 不需要保存 trainable gradients 和对应 optimizer states。主要节省来自：
@@ -151,6 +172,8 @@ grad(A), grad(B)    enabled
 - 每个任务只保存 adapter，而不是完整模型副本。
 
 但 `W_0` 仍参与 forward。为了把梯度传给更早的 trainable adapters，backward 仍可能经过基座算子并计算 activation gradients。Activation、temporary buffers 和大部分基座矩阵执行不会按 trainable parameter 比例同时下降。
+
+以刚才的 4096 维层为例，若梯度每个数占 2 字节，Adam 一阶、二阶矩各占 4 字节，单卡不分片，只数这三项：全量是 `16,777,216 × 10 = 160 MiB`，LoRA 是 `65,536 × 10 = 640 KiB`。若基座以每数 2 字节驻留，两边还各有 32 MiB 的原矩阵。这里没算因子权重、可能的高精度主副本、激活与临时空间。把序列加长，前面三项不动，峰值却可能继续升。
 
 同一个反传公式还指出了另一种节省：固定输入投影 `A`、只更新 `B` 后，不再为 `∂L/∂A` 保存宽输入 `x`；对低秩支路的参数梯度而言，从前向保留 `z=Ax` 即可。这不删掉 `∂L/∂x`：更早的可训练层仍可能需要它，其它算子也可能为各自的反传保存 `x`。[LoRA-FA](https://arxiv.org/html/2308.03303v1#S3) 以固定 `A` 的行空间读取输入，改变了可学习的更新；完整 LoRA 的重算则保留原训练函数，用额外计算换驻留。如果输入原本已重算，就不能把同一笔驻留收益再计一次。固定子空间限制任务质量，或峰值不在这份激活上时，仍可保留双因子 LoRA 或重算；比较时在相同模型、序列长度、batch 和精度下分验任务质量与整步显存。<!-- source-family:SF-2023-ARXIV-2308-03303 -->
 
@@ -189,9 +212,13 @@ Quantized base 不代表所有计算都以 4-bit 执行，也不代表 adapter�
 
 冻结基座也可以不让任务梯度穿过主干。[QST v1](https://arxiv.org/html/2401.07159v1#S3.SS2)让量化主干只做前向并提供逐层读出，独立的窄旁路消费读出，再与主干表征合成任务输出。相比仍需沿主干计算输入梯度的 QLoRA，这省去主干反传及为其保留的激活，但基座前向、层间读出、旁路训练和推理时的额外前向仍要计费。同一 OPT-2.7B 的 BF16 对照中，QST 比 QLoRA 占用更少训练显存，GLUE 均分也从 84.4 降到 83.0（表 1）。旁路的表达能力或净成本不合时，保留 QLoRA；冻结权重和减少反传都不保证任务质量不变。<!-- source-family:SF-2024-ARXIV-2401-07159 -->
 
+压缩冻结底座后，任务 adapter 不一定要从随机参数开始。[CPET v1](https://arxiv.org/pdf/2307.07705v1#page=4)先在未压缩的冻结底座上训练同任务 adapter；只有目标层形状和更新坐标兼容，才用这份 adapter 初始化压缩底座上的继续适配。恢复模块与教师蒸馏要分开消融：T5-3B 混合压缩对照中 SQuAD 的 EM 上升而 F1 略降，非结构剪枝的 BoolQ 对照中加入蒸馏也不是单调改善。分别计入在未压缩底座上训练 adapter 的成本、压缩后的继续训练与额外可训练参数，以及部署时恢复模块的执行费；压缩体积不能替代时延或吞吐实测。目标坐标、质量或总成本不合时，保留在目标底座直接训练 adapter 的路径。<!-- source-family:SF-2023-ARXIV-2307-07705 -->
+
 ## Rank 与 target modules 决定更新空间
 
 更高 rank 扩大允许的低秩更新族，也增加 trainable state、compute 和 overfitting 风险。更低 rank 更便宜，却可能限制复杂适配。
+
+为什么只加训练步数未必有用？设同一层对短单和长单的两个线性无关输入，需要分别把输出修正为“只增加第一维”和“只增加第二维”。rank-one 支路对两个输入只能写出 `B z₁` 和 `B z₂`，它们都在同一条直线上。即使 `A`、`B` 一起学，也找不到**同一份**满足两项要求的参数。rank two 可以分别读出这两个输入、沿两条轴写回。但若能改变前层表示或改由后层修正，整网未必需要这里有两个方向。于是要分开问：这个落点能不能读到差别？读到后有几个独立的写回方向？
 
 还必须选择 target modules，例如：
 
@@ -254,7 +281,7 @@ Rank还决定可选择预算的步长，而不只是总容量：一个m×n矩阵
 
 Kronecker结构也可从共享块的两阶段分解出发，保持block-diagonal乘法与固定shuffle，却让每个块独立学习，再把结果作为基座的加性更新。[一条受限Morpho分支](https://arxiv.org/pdf/2611.04462v1)让块数共同控制更新rank，在较少参数下也能形成full-rank矩阵；但full rank不等任意dense更新，每个方向仍受结构耦合。Generic、非退化条件下减少可保持结构的gauge变换，也不证明所有初始化消除了平坦方向或Adam必然更优。块大小、shuffle、scale、初始化与optimizer-state须随artifact绑定，全部块乘、布局、训练/merge及原任务回归仍付费；结构偏置、数值或净质量不合时，保普通LoRA、较宽更新或full fine-tuning，不由更高矩阵rank与较少参数批准普遍表达力、优化或部署收益。<!-- source-family:SF-2026-ARXIV-2611-04462 -->
 
-训练容量也可以与部署容量分开决定，而不从第一步就固定最终 rank。一个替代分支先以较高 rank 学习 task delta，再截断并重建标准低秩因子；为避免物化完整权重更新，可分别对两个因子作 QR，在 `r_src × r_src` 的 interaction core 上做 SVD，再借两侧正交基恢复 target-rank 因子。精确分解保留源 delta 的奇异谱，截断只针对这一矩阵近似；Randomized SVD 还有近似和随机误差，最小 Frobenius 误差也不保证任务质量无损。压缩可离线进行，或在训练中逐阶段降 rank，必要时继续 target-rank refinement。<!-- source-family:SF-2026-ARXIV-2602-10993 -->
+训练容量也可以与部署容量分开决定，而不从第一步就固定最终 rank。一个替代分支先以较高 rank 学习 task delta，再截断并重建标准低秩因子；为避免物化完整权重更新，可分别对两个因子作 QR，在 `r_src × r_src` 的 interaction core 上做 SVD，再借两侧正交基恢复 target-rank 因子。按本章记号，设源 rank 不超过输入输出宽度，作薄 QR 得到 `B=Q_B R_B, Aᵀ=Q_A R_A`。于是 `sBA=Q_B (s R_B R_Aᵀ) Q_Aᵀ`，中间小矩阵左右只乘了列正交的基。若小矩阵的截断 SVD 是 `U_k Σ_k V_kᵀ`，就用 `Q_B U_k` 与 `Σ_k V_kᵀ Q_Aᵀ` 作新因子。这里已含旧缩放 `s`；加载器若再乘 `alpha_new/k`，就须预先在因子里抵消这个非零倍数。精确分解保留源 delta 的非零奇异谱，截断只针对这一矩阵近似；Randomized SVD 还有近似和随机误差，最小 Frobenius 误差也不保证任务质量无损。压缩可离线进行，或在训练中逐阶段降 rank，必要时继续 target-rank refinement。<!-- source-family:SF-2026-ARXIV-2602-10993 -->
 
 这条路径以更大训练空间和分解成本换取固定部署 shape，并不免费提高小 adapter 容量。[LoRA-Squeeze 的受限对照](https://arxiv.org/html/2602.10993v1)中，极端 source→target 差会使任务表现崩塌，额外 refinement 或逐阶段退火可局部恢复；同更新步数并不等同同训练 FLOPs，学习率搜索、分解与后续训练都应计入预算。转换后的 rank、因子尺度、`alpha`、target modules 与训练状态处理须保持明确 identity，不能把旧缩放或 optimizer history 默默接到新 shape。spectral retention 失准、转换或总成本不合算时，直接训练 target rank、原 adapter 与逐任务回归仍是合理对照，不据平均提升选定普遍 rank schedule。
 
@@ -317,7 +344,15 @@ Reference-history builder 与 evaluator 拥有被观察的行为几何，compres
 
 ### 初始梯度只能提出 Adapter Placement
 
-全层部署 LoRA 是信息不足时的稳健基线，但它也把训练与部署成本平均花在贡献不同的模块上。一个更便宜的 proposal sensor 是用少量样本估计候选 adapter 的初始 projected-gradient energy，据此提出 placement；受限实验观察到能量会集中在与架构有关、对任务相对稳定的浅层 FFN down-projection。<!-- semantic-body-binding:SF-2026-ARXIV-2605-06183 -->
+全层部署 LoRA 是信息不足时的稳健基线，却也把预算花在不同贡献的模块上。能否用一小批样本先挑候选？令 `G_i` 是第 `i` 个样本对某个投影权重的梯度。由章首反传式，`B=0` 时只有 `B` 收到因子梯度 `s G_i Aᵀ`。大梯度若恰好落在 `A` 读不到的方向，这次初始化就用不上它。
+
+[一种初始梯度估计](https://arxiv.org/html/2605.06183v1)对随机初始化取平均。若 `A` 的元素独立均匀分布在 `[−1/√d_in,1/√d_in]`，每项方差为 `1/(3d_in)`，交叉项期望为零，故 `E[AᵀA]=rI/(3d_in)`。代回梯度平方范数，可用
+
+```text
+PAGE = s² r/(3 d_in) × mean_i ||G_i||_F²
+```
+
+估计这个支路初始能收到多大的梯度。这里是逐样本平方再平均：若两张订单在归约时等权，且梯度等大反向，分数仍可很高，平均梯度却为零。按有效位置归约时，则要把各单的实际权重算进去。还要付出校准前反向的费用。原对照中浅层 FFN 下投影的峰值位置跨任务相对稳定，但在 Qwen3-8B 与 LLaMA-3.1-8B-Instruct 上分别是第 6 和第 1 层（按原文编号）。<!-- semantic-body-binding:SF-2026-ARXIV-2605-06183 -->
 
 初始局部梯度不是最终能力的因果证明，也不能看到跨层协同。现有证据只覆盖两个 8B 模型家族和四类任务，不包含 MoE、VLM 或长期训练漂移。因此 placement proposal 必须经过 held-out regression 和部署成本 Gate；probe 不稳定或回归失败时，回退 full-stack LoRA、重新选层或 full fine-tuning。
 
@@ -365,11 +400,18 @@ Placement也可在训练中保持连续，而不先把层集合选死：固定ba
 
 ### Adaptation Support 与 Support 内变换应分开
 
-普通 PEFT 往往在一个参数化里同时决定“哪些方向能更新”和“这些方向如何变化”。更清晰的分工让 support selector 根据 downstream gradient 提出可更新子空间，再让 orthogonal transform 只在其中改变方向；任务 loss 与 held-out gate 保留选择真值。它能提高有限 rank 的利用率，却增加梯度估计、子空间更新和 optimizer coupling，错误 support 会永久冻结所需方向。信号弱、任务多变或选择不稳定时，应回退固定 principal/coordinate support、普通 LoRA 或 full tuning，并按行为而非矩阵距离验收。exact-v1 只支持 matched-budget 的受测任务，不证明跨模型最优 support 或 orthogonality 自动防遗忘。
+普通 PEFT 往往同时决定“哪些方向能更新”和“这些方向如何变化”。[LOFT 的固定支集做法](https://arxiv.org/html/2605.11872v1)先用一小批校准数据估计下游梯度，选出一组正交输入方向，排成行正交的矩阵 `P`。训练时固定它，只学这些方向之内的正交变换 `T`。将输入拆开就能看清限制：
+
+```text
+x' = (I - PᵀP)x + Pᵀ T Px = x + Pᵀ(T - I)Px
+W x' = W x + W Pᵀ(T - I)P x
+```
+
+若两张订单的差异完全落在 `P` 读不到的方向，怎么学 `T` 也不能让该支路区别它们。选得好则可把有限的 rank 用在任务需要的地方，且最后仍能合并为加性低秩增量。梯度估计、选基和受约束优化都要计费；若改成反复重选支集，还要处理坐标变化与优化器状态的耦合。起始梯度有利不保证后续仍合适，正交也不保证不遗忘。原版本只支持预算相近的受测任务。用任务损失和独立留出行为核对，信号弱、任务多变或选择不稳时，比较固定主方向、原坐标支集、普通 LoRA 和全量微调。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-11872 -->
 
-固定一小部分原权重也可以形成可训练支集，不必加一对低秩因子。S²FT 的[受限设计](https://openreview.net/pdf/763f00c00a16031639982f402b7a01b159cb473e.pdf#page=4)先选耦合的头或 FFN 通道，再把生成该中间量的列与消费它的行配对重排。以 `xW₁` 后接 `W₂` 为例，写成 `x(W₁P)(PᵀW₂)` 时置换相消；有门控时两条分支也要走同一排列，有其他消费者时不能只重排一侧。这样将分散的选中坐标排成连续的稠密子矩阵，保留计算这些梯度所需的部分激活，只写这些权重，而不是令未选位置参与更新后再掩码。完整前向及传播到上游的梯度不因此全部消失。
+也可以只开放一小部分原权重训练，冻结其余坐标，不必加一对低秩因子。S²FT 的[受限设计](https://openreview.net/pdf/763f00c00a16031639982f402b7a01b159cb473e.pdf#page=4)先选耦合的头或 FFN 通道，再把生成该中间量的列与消费它的行配对重排。这里临时把输入写成行向量。以 `xW₁` 后接 `W₂` 为例，写成 `x(W₁P)(PᵀW₂)` 时置换相消；有门控时两条分支也要走同一排列，有其他消费者时不能只重排一侧。这样将分散的选中坐标排成连续的稠密子矩阵，保留计算这些梯度所需的部分激活，只写这些权重，而不是令未选位置参与更新后再掩码。完整前向及传播到上游的梯度不因此全部消失。
 
 这以布局和索引约束换少量可训练状态，可以直接物化新权重，也可保存带原坐标的稀疏增量；切换适配器时须核对同一 base、排列及目标索引。受测 Llama 3/Mistral 主配置在共享头约束下只调下投影，不能推广为任意 MHA、并行切分或多租户 Serving 都能减时。参数、激活与实际 kernel 要分别计账；消费者不能同排列、选中支集覆盖不住目标或部署需要通用低秩接口时，保原布局与 LoRA，而不把训练子矩阵更小当兼容和质量保证。<!-- source-family:SF-2024-ARXIV-2412-06289 -->
 
@@ -457,6 +499,8 @@ Base、分组/permutation、K、有效变换及随机变体的共享σ/正则归
 
 多个 target modules 的容量还可以分成“共享更新方向”和“模块自己的组合系数”。普通 LoRA 为每个投影学习独立的左右因子，模块数增加时 trainable state 近似随模块数线性增长；若这些投影确实需要部分共同方向，一个替代分支让 m 个同形模块共享 p 对 d×r、r×d 的基，模块 j 只学习各自 r×r 的系数 Q_h^j，更新为 ΔW_j=Σ_h D_h Q_h^j U_h。忽略共同的其他参数，独立因子约需 2drm 个参数，共享分支约需 p(2dr+mr²)；只有 r 相对 d 足够小、共享基数量受控时才有节省，表达 rank 上界也受 pr 约束，不能把共享解释为免费保留所有独立模块容量。
 
+先固定四个同形投影，取 `d=128, r=4`。独立训练要存 `2×128×4×4=4096` 个数。共享一对基时，两侧共 1024 个数，四份系数再加 64 个；共享两对要 2176 个，共享四对却要 4352 个，已经比独立方案贵。能省的是重复的基，不是每个模块都要保留的系数。再看表达能力：只共享一对时，每个模块都从同一个输入子空间取信号，写到同一个输出子空间。即使模块各自只需要秩一的更新，它们需要的方向若不在这两个空间里，只调系数也补不回来。
+
 这一选择仍改变 parameterization，而不改变 objective 或引入按输入选择专家的 router；训练完成后的固定线性增量可以 merge。共享全部因子与保留模块系数是不同约束，前者过强时会损害适配；用权重的 Frobenius 项代理不同基输出的 decorrelation，也不等于在真实输入分布上已正交，且正则计算有额外成本。受限 ViT/VTAB 对照支持这种共享与容量的取舍，但部分 baseline 来自不同配置或原报告，正则项计算下降不等端到端加速。模块需求异质、基共享不稳或原独立 LoRA 已满足发布预算时，保留独立因子与逐任务回归，不从较少 trainable parameters 推出统一质量或训练速度保证。<!-- source-family:SF-2026-ARXIV-2512-24603 -->
 
 多任务共享也可以发生在基座的训练更新，而不只发生在adapter的basis：让同一encoder同时接收两个任务族的loss，各任务的低秩分支只接收本任务loss，再共同交付这份新基座与对应分支。这不是普通LoRA冻结原基座的同一种省训练状态方案；任务分支还可以在下游作为可继续适配的初始化，或保持固定只训练读出，两种消费者必须分别验收。[一项受限encoder研究](https://arxiv.org/html/2510.07566v1#S6)中，给更多层加入任务分支虽降低预适配loss，却未使NER下游持续变好，因而不能用预适配loss认证交付资格；部分分类切片仍退步。应共同保存基座版本、任务到loss的更新归属、分支位置与下游冻结/继续训练规则，不能将这些adapter任意挂回旧基座。教师伪标签、共享基座的完整反向与状态、两任务预适配和选层/选参及独立回归均计费；任务冲突、消费者质量或总预算不合时，保留独立任务模型、冻结基座的普通LoRA或更窄任务组合，不由单基座与少量分支批准全任务无损、免费训练或移动端净加速。
@@ -503,6 +547,8 @@ Base、分组/permutation、K、有效变换及随机变体的共享σ/正则归
 <!-- source-family:SF-2025-ARXIV-2507-04300 -->
 
 ### 学习率、Alpha 与初始化必须联合比较
+
+把短单里的 `A` 初值翻倍，`B` 仍为零，起始输出不变。现在 `Ax=2`，所以相同上游梯度、相同 SGD 步长下，更新一次得到的 `B` 也翻倍。写回量从 `(0.25,−0.25,0)ᵀ` 变成 `(1,−1,0)ᵀ`，放大了四倍。原因是 `A` 在算梯度和写回时各出现一次；在这个零起点的单步例子中，`s=alpha/r` 也出现两次。换成自适应优化器或已非零的 `B`，不能照搬这个倍数。
 
 比较不同低秩参数化时，相同 learning rate 并不自动构成公平对照：初始化与因子尺度可以改变合适的步长和稳定窗口，同一数值可能让一种方法接近峰值，却让另一种方法处于尚未有效更新或已经不稳定的区域。应在匹配的搜索预算下，为各方法分别选择 learning rate，同时报告最佳质量与可用窗口，而不是只凭某个固定步长的排名归因于结构；搜索本身的训练与评价成本也要计入。Rank、batch、target modules、scaling、schedule、adapter/base 精度与数据切片仍须绑定，不能把“统一设置”默认为各方法已经充分调优。受限的≤7B数学/代码对照在充分搜索后出现相近峰值，却仍保留部分方法的高步长稳定性和低rank收益；初始化Hessian只支持局部解释，不证明全部训练轨迹或遗忘差异都由它决定。原LoRA、不同初始化和更复杂的变体因此仍可按质量、稳定性与搜索成本共存，换任务或配置后需重新验收，不能由局部峰值接近宣布其他设计没有价值。<!-- source-family:SF-2026-ARXIV-2602-04998 -->
 
@@ -556,7 +602,15 @@ Base、分组/permutation、K、有效变换及随机变体的共享σ/正则归
 
 谱测量还应先声明对象是原权重 `W` 还是训练增量 `ΔW`，并固定rank定义、阈值、精度与base ancestry；按奇异值归一化的effective rank与平方谱能量并非同量。[受限post-training诊断](https://arxiv.org/html/2610.22438v1)中，增量比同shape Gaussian集中，也可由匹配的非alignment训练产生；同Frobenius随机更新又能几乎不改变 `W` 的effective rank，却严重改变行为。因此低秩不能认证alignment特异性，`W` 秩少变也不能判定行为只发生“浅层”变化，反向结论同样不成立。舍入噪声与不同基座相减还会污染 `ΔW` 身份。谱形只能提出压缩候选，须另验真实任务/安全及完整分解、搜索、回归成本；条件或收益不成立时，保留原adapter与直接rank sweep，不让一张谱图替容量或行为签证。<!-- source-family:SF-2026-ARXIV-2610-22438 -->
 
-无论采用哪种样本与层选择，nominal rank 仍只是参数化上限，optimizer 如何同时更新两个低秩因子会决定实际可用的 effective rank。若 A/B 的几何与初始化让更新方向长期退化，提高 rank 也不一定扩大有效子空间；反过来，耦合的谱更新可更接近目标 weight-space direction，却增加优化器假设、阻尼和稳定性成本。Adapter capacity 因而应同时记录 rank、初始化、optimizer transform 与实际更新谱，而不是只用 `r` 解释结果。
+把因子各自走了多远加起来，算不出权重走了多远。固定缩放 `s`，在同一步把 `A,B` 改动 `δA,δB`，则
+
+```text
+ΔW_new - ΔW_old = s (B δA + δB A) + s δB δA
+```
+
+若 `δB=εB, δA=−εA`，两个一阶项正好相消，实际只剩 `−s ε² BA`。所以增加名义 rank 未必能纠正长期退化的更新方向；也不能把一阶近似当有限步的实际改变量。
+
+[一种耦合的谱更新](https://arxiv.org/html/2609.12123v1)先把权重梯度投到当前两因子能产生的一阶变化空间，在那里求谱下降方向，变换后再投回可实现的空间，最后求因子步。它试图让合成方向更接近权重空间中的下降目标，代价是引入局部各向同性等近似、阻尼与数值稳定性问题。要一起记录 rank、初始化、优化器变换与实际增量的谱，并比较同预算的任务表现；若近似失准或不稳定，保留已验证的普通因子优化。
 
 <!-- source-family:SF-2026-ARXIV-2609-12123 -->
 
@@ -672,7 +726,9 @@ rank policy 因而成为 adapter artifact identity 的一部分，也新增 rout
 
 持续适配也可把任务级选择与token级选择叠在同一份稀疏增量上，而不为每任务复制完整adapter：训练时用已知task identity学习并保存key、prompt和router/expert二值mask；部署先由query表示匹配task key，再在该mask支持下执行token gate。[一条受限子专家分支](https://arxiv.org/html/2511.06237v1#S4)因此区分测试直接给task ID与需要推断task的权限，不是自动发现未见任务边界。Mask选择的是共享参数的视图，不保证不同任务支集不相交，也不阻止后任务重写旧活跃权重；冻结base不等整函数或旧行为固定。实际需共同保存taskkeys/prompts、各mask及其score/共享权重版本、query读出与token gate，错误任务选择和旧任务回放分别验收；原相似度聚合/argmin及重置状态未闭时不补唯一recipe。默认两expert取top2也没有跳过任一expert，参数稀疏率不自动是dense执行省费；每任务key/prompt/mask仍随历史增长，不由固定pool宣无限任务总存储sublinear。全部共享适配、mask学习/保存、key扫描、token路由与布局及新旧任务回归均付费，有限平均BWT不认证逐任务零忘。任务支持、状态或净质量费用失配时，保可信task-specific adapter、独立分支/replay与原checkpoint，不由参数隔离或近零平均遗忘批准无task监督、免费增容及长期保持。<!-- source-family:SF-2025-ARXIV-2511-06237 -->
 
-Polarized routing 也不等于 task 参数隔离：多个任务仍会更新同一 expert 内相冲突的方向，冻结 router 只冻结流量分配。一个持续联邦分支按 expert 累积 routing-weighted gradient covariance，在 server 汇总旧 basis 与 client 低秩统计，再把同一保护 basis 发回各 client；只有它们针对共同 projector 处理更新，线性 FedAvg 才保留相应正交条件，独立 local projector 不能继承这一结论。双边 LoRA 投影还须区分对受保护输入/输出分量的残差约束与整个算子不变，不能据此宣布零遗忘。[PRISM 的有限对照](https://arxiv.org/html/2605.01061v1)支持共同 basis 与 per-expert 粒度，未证明任意任务隔离；截断丢方向、warmup、统计/SVD/通信及空域耗尽均付费。共同 basis 不可信、新任务容量不足或完整质量回退时，保留独立 adapters/replay、较宽预算或普通更新。
+Polarized routing 也不等于 task 参数隔离：多个任务仍会更新同一 expert 内相冲突的方向，冻结 router 权重后，若前层改变，送进来的表示还可能变。即使没观察到选路翻转，也可能遗忘：[Qwen2.5-VL-7B 的一组对照](https://arxiv.org/html/2605.01061v1)在第一项任务后冻结路由权重，测得路由翻转率为零，第六项任务后的后向迁移仍为 −6.8%。
+
+一个持续联邦分支按 expert 累积 routing-weighted gradient covariance，在 server 汇总旧 basis 与 client 低秩统计，再把同一保护 basis 发回各 client；只有它们针对共同 projector 处理更新，线性 FedAvg 才保留相应正交条件，独立 local projector 不能继承这一结论。双边 LoRA 投影还须区分对受保护输入/输出分量的残差约束与整个算子不变，不能据此宣布零遗忘。[PRISM 的有限对照](https://arxiv.org/html/2605.01061v1)支持共同 basis 与 per-expert 粒度，未证明任意任务隔离；截断丢方向、warmup、统计/SVD/通信及空域耗尽均付费。共同 basis 不可信、新任务容量不足或完整质量回退时，保留独立 adapters/replay、较宽预算或普通更新。
 <!-- source-family:SF-2026-ARXIV-2605-01061 -->
 
 部署时的条件容量还可以细到同一 adapter 内的向量，而不必在完整 LoRA experts 间选路：保留共享的宽因子 bank，让逐层 router 从当前输入为每个 rank-one 分量提出权重，再按累计 score²选出 active set。选择器、因子 bank 与截断规则共同定义这个不可静态 merge 的接口；更少 active vectors 不自动减少已分配参数或训练状态。只有因子确为相应正交奇异向量、score为真实奇异值时，谱尾才提供标准矩阵截断误差界；自由训练的因子和 router 权重不因“SVD-style”命名继承它。[LoRA-SP 的受限机器人对照](https://arxiv.org/html/2603.07404v1)支持继续比较逐输入容量，仍有任务弱于 full fine-tuning，扩大阈值也非质量单调。Router、排序/选集、宽 bank训练与实际执行成本均须计价，并分别验收任务、稀有输入与总费用；选择或质量不稳时，恢复完整bank、固定-rank LoRA、独立adapter或full fine-tuning，不由score能量签发任务保留保证。<!-- source-family:SF-2026-ARXIV-2603-07404 -->
@@ -681,9 +737,11 @@ Polarized routing 也不等于 task 参数隔离：多个任务仍会更新同�
 
 [SmartFed 的受限联邦对照](https://arxiv.org/html/2512.00902v1#S3)展示这种分配接口，不把方向余弦当因果重要性或完整误差界，也不从总 active quota 推常量 resident memory。原方案先准备 task LoRA，比较者又有从头学习/不同训练终点，因而局部轮数或估算能耗倍率不是全生命周期等预算净收益；零向量、配额边界及原伪码未闭处不补成已验 recipe。全部原 adapter 训练、router/完整 pool 驻留、importance 收集、通信与聚合及独立任务回归均计费。坐标、支持或总预算不合时，保完整静态 adapter、固定 rank/quota 与原聚合，不由少激活分量或更快若干轮批准通用知识拆分、隐私和端侧净省。
 
-### Adapter 内的条件容量不能使用全局统一裁剪规则
+<a id="adapter-内的条件容量不能使用全局统一裁剪规则"></a>
 
-当 LoRA adapter 自身引入多个 experts 时，固定保留全部 experts 最容易复现，也避免错误删除稀有能力；随着 module 数量增长，统一 mask 又会忽略不同层的 routing concentration 与 drift。受限的演进路径是先完成 exploratory training，再按 module 分别读取 Gini、routing entropy 与 drift asymmetry，提出各自的 expert pruning mask：
+### Adapter 内的条件容量：什么时候需要分层裁剪
+
+当 LoRA adapter 自身引入多个 experts 时，固定保留全部 experts 最容易复现，也避免错误删除稀有能力；各层用量相近且稀有任务回归通过时，统一的裁剪规则也简单。若一层几乎只用一个 expert，另一层把请求均匀分给多个 experts，每层一律裁一半就可能在后一层删掉大量常用路径。此时还要看流量集中度和训练中的漂移。受限的演进路径是先完成 exploratory training，再按 module 分别读取 Gini、routing entropy 与 drift asymmetry，提出各自的 expert pruning mask：
 
 ```text
 exploratory adapter training
@@ -723,9 +781,15 @@ exploratory adapter training
 
 扩散消费者还可按当前噪声时刻选择更新支集，而不让整条采样轨迹始终读取同一rank：保一对共享因子，在训练与采样时都使用 `W+B M_t A`，由对角mask决定本时刻哪些rank坐标参与。[受限单图适配分支](https://arxiv.org/html/2507.05964v1#S3)在高噪声时保较少坐标、低噪声时逐渐增加；这与按optimizer迭代压缩最终adapter、或每个时刻另生成一对factor是不同选择。时刻约定、rank上下限、mask与基座/初始化补偿共同定义这份动态资产，不能合并成一份静态W后假定所有时刻等价。正交初始化只约束起点，训练后的坐标不保证始终独立；有限SDXL单图对照还同时改变训练步数，较低最小rank可换来更灵活但较差的概念保真，不能把该schedule当普遍最优。SVD/补偿、完整factor驻留、mask求值、适配与采样/质量回归都计费，少active坐标也须真实kernel支持才可能省算。概念、时刻或净质量失配时，保固定rank LoRA、较宽支集和完整采样验收，不由局部相似度批准任意内容无过拟合。<!-- source-family:SF-2025-ARXIV-2507-05964 -->
 
-## 从学习适配器到生成适配器：只有低维且可复用时才成立
+<a id="从学习适配器到生成适配器只有低维且可复用时才成立"></a>
 
-LoRA 通常把适配器视为需要通过梯度学习得到的模型状态；另一条分支是由模型直接生成任务专用适配器。后者省掉逐任务优化循环，但把误差来源从“训练是否收敛”改成“生成出的高维参数是否足够精确”。因此它只在适配状态维度较低、能够跨多个样本复用、生成与校验成本低于一次优化时更有吸引力；高维或长序列适配仍更适合常规训练。系统不应按方法名称选择，而应比较适配器维度、复用次数、生成误差预算和回退训练成本。
+## 从学习适配器到生成适配器：生成一次，能用几次
+
+LoRA 通常把适配器当作逐任务优化的模型状态。也可以先训练一个生成器，让它读任务条件，一次给出一份适配器。新任务不必再跑梯度循环，却可能因为要一次预测许多参数而失准。任务变化能用少数自由度表示、产物能复用时，值得先试生成；维度高或序列长时，仍要与常规训练、直接保留上下文比较。
+
+先要求质量过线，再算复用是否回本。把生成器训练的分摊、一次生成、校验和加载合为固定成本 `F`，同一份适配器用 `N` 次，每次成本 `c`；直接带上下文的每次成本为 `p`。在这组假设下，只有 `p>c` 且 `N>F/(p−c)` 才省。若基线也能缓存，必须按缓存后的费用重算。若改和逐任务梯度训练比，两者都只准备一次且上线成本相同，增加复用次数不会改变哪条准备路径更便宜。
+
+[一组 enwik8 反例](https://arxiv.org/html/2608.21386v1)用冻结的 5M 字节级模型，从 512 字节生成 rank-4 适配器，预测后续连续文本。表 5 的每字符位数越低越好：生成适配器为 1.789，优于逐文档 Adam 调整的 2.557，却不及直接把这 512 字节放进窗口的 1.645。后两种比较回答了不同的问题：节省窗口可以有价值，但不能替代预测质量验收；高维也不意味着逐任务训练一定胜出。
 <!-- source-family: arxiv:2608.21386v1; semantic-body-binding: emitted-specialist-operating-regime -->
 
 因子生成器可以读取当前条件，而不只把固定 learned embedding 映成一份静态 adapter：共享hypernetwork以condition、层身份与扩散时刻产生低秩因子，使冻结base的有效权重随这三者改变。[TC-LoRA的受限深度条件分支](https://arxiv.org/html/2510.09561v1)因此把额外activation支路换成条件化权重生产；同一静态合并产物不能自动覆盖不同条件或时刻，零初始化也只保持训练起点，不保证适配后旧能力无损。生成网络、condition encoder、层/时刻编码、rank与基座须共同交付，少trainable参数不等完整峰值HBM或延迟更低。其局部depth-proxy对照未控制全部对方训练预算，亦不证明动态权重普遍比activation控制更有表达力，视频/其它条件未获同证。全部condition编码、因子生成/物化、适配训练、采样及独立质量回归均计费；条件、更新语义或净收益失配时，保留静态LoRA、已验ControlNet/原base与独立内容核验，不由较小adapter批准统一低成本或任意输入控制。
@@ -850,7 +914,7 @@ Context adapter还可把一次document编码与每query写入分开：先冻结�
 固定soft tokens之外，还可以保持每层图像token shape不变，选择prompt怎样进入冻结block。令k为图像token数、m为prompt数、d为hidden width：在LN后/MSA前，add广播prompt摘要，affine提channel尺度/偏置，concat先并m+k再压回k，cross让image query读prompt memory；输出仍k×d，不是VPT保留加长序列。[一个受限搜索分支](https://arxiv.org/html/2606.26379v1)在内层训练prompt/operator、外层用heldout选择各层soft mixture，再argmax留单branch重新微调并回归。Soft阶段的质量/名义costprior不认证hard产物或真实runtime，concat/FiLM/crossprojection和head仍训练，四operator也不是completebasis或严格包含定理。应绑定LN/插位、mixer/shape、搜索与持出人口、soft/hard转换及选后artifact，分别验搜索费与部署费；MAE/部分任务反退保留，不由固定latency/param对照推出等搜索预算。Allbranch前反向/HVP、architecture/超参查询、hard再训与独立任务回归均计，持出支持/质量或预算不合时保固定fusion/普通prompt、原adapter或fullupdate，不用冻结base签免费适配。
 <!-- source-family:SF-2026-ARXIV-2606-26379 -->
 
-不改权重的适配还可以把每层 attention 的虚拟 K/V 作为可训练资产：固定虚拟 keys/value 参数，由当前 query 读取它们，替代每次请求都带入真实示例的部分上下文作用。给定这一层的 Q/K/V，原 query self-attention 与示例读取可按各自 softmax 归一化质量拆开，但不能据此认定所有层或任务都等价；学习的低秩虚拟 K/V 仍增加 attention 读取和归一化开销，不能像权重 LoRA 一样直接 merge 消失。尤其把新增 value 初始化为零，只消除了新增 value 项；虚拟 keys 已改变分母，原 attention 项仍可能被缩放，因此零 value 不是整个层的 no-op。基座、head/layout、虚拟 K/V、初始化与归一化规则须共同绑定适配版本，并分别验收初始输出及训练后的任务质量。有限对照中幻觉子指标也会反退，较少可训练参数不等于总训练或在线成本更低；质量、布局或请求预算不适配时，真实示例、显式 prompt 与可 merge 的权重 delta 仍是不同的合理分支。<!-- source-family:SF-2026-ARXIV-2603-12760 -->
+不改权重的适配还可以把每层 attention 的虚拟 K/V 作为可训练资产：训练后固定虚拟 keys/value 参数，由当前 query 读取它们，替代每次请求都带入真实示例的部分上下文作用。给定这一层的 Q/K/V，原 query self-attention 与示例读取可按各自 softmax 归一化质量拆开，但不能据此认定所有层或任务都等价；学习的低秩虚拟 K/V 仍增加 attention 读取和归一化开销，不能像权重 LoRA 一样直接 merge 消失。尤其把新增 value 初始化为零，只消除了新增 value 项；虚拟 keys 已改变分母，原 attention 项仍可能被缩放，因此零 value 不保证整个层不变。比如一个 query 原本只读到值为 6 的单个位置，新增一个同分数、值为 0 的可见位置，两者权重就各为一半，输出变成 3。这与本章开头把独立加法支路的 `B` 置零不同。基座、head/layout、虚拟 K/V、初始化与归一化规则须共同绑定适配版本，并分别验收初始输出及训练后的任务质量。有限对照中幻觉子指标也会反退，较少可训练参数不等于总训练或在线成本更低；质量、布局或请求预算不适配时，真实示例、显式 prompt 与可 merge 的权重 delta 仍是不同的合理分支。<!-- source-family:SF-2026-ARXIV-2603-12760 -->
 
 虚拟K/V还可从一条已知source轨迹构造，而不只梯度训练：先白盒运行能产生目标输出的source，按head收集attention目标，再允许key/value prefix解耦，将value系数写成共享设计矩阵的线性系统，并以重复prefix增加其归一化质量。[受限attention-matching分支](https://arxiv.org/html/2610.24123v1#S3)要求目标可达、逐head矩阵可解及residual/位置兼容，不是自然文本prompt对任意输出或整份数据集的无条件控制。理论构造与数值key选择不同，attention任意近也不能省略greedy margin/tie验收；GQA共KV的堆叠系统和QKnorm又未自动继承原headwise定理。有限控制成功不代表新知识、跨query泛化或权限成立，较长目标/病态系统仍可失败。source生成/内态读取、逐head求解、重复KV/attention及质量回归都计费；rank、数值、context或目标保持失配时，保原prefix、可靠示例与已验LoRA/fullupdate，不从存在性或一次强制输出签发通用任务适配。<!-- source-family:SF-2026-ARXIV-2610-24123 -->
 
@@ -876,7 +940,7 @@ base model revision + recurrent-state schema
 Trainer 拥有 S0 tensor、base identity、layer mapping 与训练数据；serving runtime 拥有加载、tenant routing、
 batch compatibility、reset 和 eviction。Model revision 或 state layout 变化会让旧 S0 静默失效；跨 tenant 混用
 则是状态污染。LoRA 在通用 Transformer、需要更大 function update 或需 merge 成独立 checkpoint 时仍然合理；
-prompt/prefix 在可解释、无需训练和快速切换时仍成立。
+需要人可读、无需训练又能快速切换时，可以保留自然语言 prompt。可学习的 soft prompt 或 prefix 切换也方便，但其训练和推理时的读入成本不能免去。
 
 S0 Tuning 为这一 adaptation surface 提供 Experimental 证据，但 paper/model-card 的层数、hardware 与 base identity
 存在冲突，因此只沉淀接口和 lifecycle，不保留性能外推。
@@ -914,7 +978,7 @@ S0 Tuning 为这一 adaptation surface 提供 Experimental 证据，但 paper/mo
 
 <!-- source-family:SF-2025-ARXIV-2510-24061 -->
 
-在保持原 LoRA 函数 `y=xW0+s·xAB` 时，也可用重算换驻留：反向从同一 checkpoint 输入重新形成 `h=xA`，再计算因子和输入梯度，不必跨层保存全部低秩中间态。冻结 W0 仍须向上游传 `gW0ᵀ`；必须先用该 forward 的旧 A/B 完成 dA、dB 和 dx，再提交参数更新，否则逐层立即 step 会改变上游所见梯度。[MeSP 的受限机制](https://arxiv.org/html/2602.13069v1)还要求重放的 RNG、dropout、量化与参数版本匹配，手工公式不能认证任意框架/optimizer 等价。MLX/Apple Silicon 的进程 footprint 与 GPU allocator 峰值分开，store-vs-recompute 对照同时增加时间，完整 cache clear、同步与反向重放照计；重放身份无法保持或墙钟预算更紧时，保留普通 autograd checkpoint、存 h 或已验收 LoRA，不把少驻留写成免费反向。 <!-- source-family:SF-2026-ARXIV-2602-13069 -->
+本段和下一段改用行向量，`W0、A、B` 分别表示章首对应矩阵的转置。在保持原 LoRA 函数 `y=xW0+s·xAB` 时，也可用重算换驻留：反向从同一 checkpoint 输入重新形成 `h=xA`，再计算因子和输入梯度，不必跨层保存全部低秩中间态。冻结 W0 仍须向上游传 `gW0ᵀ`；必须先用该 forward 的旧 A/B 完成 dA、dB 和 dx，再提交参数更新，否则逐层立即 step 会改变上游所见梯度。[MeSP 的受限机制](https://arxiv.org/html/2602.13069v1)还要求重放的 RNG、dropout、量化与参数版本匹配，手工公式不能认证任意框架/optimizer 等价。MLX/Apple Silicon 的进程 footprint 与 GPU allocator 峰值分开，store-vs-recompute 对照同时增加时间，完整 cache clear、同步与反向重放照计；重放身份无法保持或墙钟预算更紧时，保留普通 autograd checkpoint、存 h 或已验收 LoRA，不把少驻留写成免费反向。 <!-- source-family:SF-2026-ARXIV-2602-13069 -->
 
 同一个低秩更新还可以按训练张量的形状选择计算图。沿用上段的行向量记法，令 `X` 以每行存一个 token 的输入表示。`XW0+s(XA)B` 可以先算低秩激活，也可以先形成 `W0+sAB` 再与 `X` 相乘；后一条会物化与基座同形状的临时矩阵，并不改变冻结基座或独立保存适配器的语义。反向的矩阵链也可换结合顺序，并选择不把 `XA` 从前向保留到反向。要一起看批内 token 数、输入输出宽度、rank、精度与实际算子；较少乘加不保证更短墙钟。[RunLoRA v1 的有限对照](https://arxiv.org/pdf/2312.03415v1#page=4)只计受测配置的前反向，在单张 A100 80 GB、bf16 上的最大时间和内存改善来自不同配置，不是完整训练步或收敛对照。比较时应计入宽临时量、保存与重算，并用相同参数版本核对输出、输入梯度和因子梯度，允许舍入差异。若形状、数值或整步测量不合，保留原分支和普通 autograd，不把换图当成推理合并或普遍加速。 <!-- source-family:SF-2023-ARXIV-2312-03415 -->
 
@@ -948,10 +1012,17 @@ S0 Tuning 为这一 adaptation surface 提供 Experimental 证据，但 paper/mo
 
 ### High-rank Adapter 的瓶颈可能来自 Intermediate，而不是参数本身
 
-低 rank 时，直接物化 `B @ A` 简单且兼容成熟 autograd；rank 提高、target modules 增多并叠加 gradient
-checkpoint recompute 后，反复产生 dense temporary 可能先成为 memory traffic 与峰值显存瓶颈。此时优化
-不是改变 LoRA/DoRA 的学习目标，而是利用数学等价式把 weight norm 展开为 base、cross 与 Gram terms，
-只保留随 `d_out * r + r^2` 增长的 intermediate，再融合 compose、norm assembly 与 backward。
+回到章首的列向量记法。普通 LoRA 可先算 `Ax` 再算 `B(Ax)`，不必物化 `B @ A`。即使 rank 很低，
+直接物化的结果也始终有 `d_out × d_in` 个数。这种写法简单，兼容成熟 autograd；但 rank 提高、目标层增多，
+再叠加 checkpoint 重算时，反复读写宽临时量可能比因子本身更早撞上流量或显存上限。
+
+为什么有时还要知道整个合成权重的性质？例如 DoRA 要把每一行的方向和幅度分开处理，需要合成后的行范数。设 `w,b` 是 `W_0,B` 的对应行。展开内积：
+
+```text
+||w + s b A||² = ||w||² + 2s b (A wᵀ) + s² b (A Aᵀ) bᵀ
+```
+
+这样只用分块读基座，累计行平方和、`W_0 Aᵀ` 与 Gram 矩阵 `A Aᵀ`。后两项共 `d_out × r + r²` 个数，便于融合合成、范数计算与反向算子，却不能当作实际峰值。[受测实现](https://arxiv.org/html/2603.22276v1)的分块仍有 FP32 工作区，而且按停止梯度的范数做归一化；若原训练对范数也求导，前向恒等式不足以证明两条反传一致。普通 LoRA 没有这笔行归一化成本。
 
 Runtime 需要按 training mode、shape crossover、precision、backend capability 与 compatibility guard 选择
 fused backward、fused forward 或 eager fallback。这个 dispatch 是 checkpoint/runtime contract 的一部分，
@@ -1017,6 +1088,16 @@ step。数据、gradient 和 adapter state 必须保持租户隔离，不能因�
 W_merged = W_0 + (alpha / r) B A
 ```
 
+把短单一步后的两个因子乘开。第一行增量是 `(0.25,−0.25,0)`，第二行取反，第三行为零。现在只执行一次投影：
+
+```text
+             [ 1.625  -0.25  0 ]
+W_merged =   [-0.25    1.25  0 ]       W_merged x = (4.375, 1.75, 1)^T
+             [ 0       0     1 ]
+```
+
+这不只是一个位置的巧合。只要使用同一基座、固定因子和缩放，关掉 dropout，在实数运算中就有 `(W_0+sBA)x=W_0 x+sB(Ax)`，对长单的输入也成立。**相等的是训练后的两条执行路径，不是训练前后的函数**。若门值依赖输入或按 token 选择不同支路，通常不能再用一份固定矩阵替代所有选择。
+
 Merge 的优势是 runtime 执行路径接近普通权重；代价是每个变体重新形成完整 weight artifact，且必须保留 base/adapter lineage 才能追踪来源。
 
 另一种方式是在 runtime 动态加载 adapter：
@@ -1033,6 +1114,8 @@ shared base model
 - Base/adapter version matching。
 - Tenant isolation 与访问控制。
 - 不同 rank/target module 的 kernel layout。
+
+例如两张订单属于同一商户、长期用一套规则，合并后仍是 9 个数的一次普通投影，少了两次因子乘法。若长单来自另一商户，各交付一份完整权重需要 `2×9=18` 个数，动态共用则是 `9+2×6=21`，在这个小例子里并不省。换回 4096 维、rank 8 的层，同精度时两份合并权重共 33,554,432 个数，共享基座加两份适配器只需 16,908,288 个数。这是两套变体同时保留的存储账，不是时延预测。把真实请求按商户交错回放，分别测冷加载、缓存命中和混合批的首字与逐字时延，才能决定是否值得动态切换。
 
 所以 LoRA 从训练技巧自然延伸为 Model Registry 和 Serving 的模型组合协议。
 
@@ -1071,7 +1154,26 @@ Dense delta不必只压成每次都加载的固定变体，还可以保留base�
 
 [POME的受限后编辑](https://arxiv.org/html/2510.06627v1#S3)须连同层/rank、scale及heldout选择保存，原归一化标量与附录矩阵口径未闭时不补唯一实现。部分模型/任务仍退步，“无额外训练”也不等无数据或零制备：checkpoint差额、分解/选参、完整新旧能力回归与产物重建均付费。谱编辑或尺度验收不合时，保原fine-tuned checkpoint/base及未编辑delta，不由局部平均改善批准普遍兼容、Muon轨迹等价或无损压缩。<!-- source-family:SF-2025-ARXIV-2510-06627 -->
 
-量化基座还多一层问题：训练时使用的更新，导出后是否仍由同一组数值表示。先在高精度中相加再重新量化，可能改变甚至抹去小更新；一种受限分支是固定量化 codes，只学习 scale，并在训练 forward 就使用目标格式的 scale grid。只有导出沿用相同 grid、clamp 和 layout，才能保持训练与部署所表示的权重一致。这里保持的是表示身份，不是高精度 LoRA 的表达空间或质量：scale-only 更新受固定 codes 约束；需要更自由的权重更新时，显式 runtime adapter 或不同精度仍可更合适。
+### 为什么先量化再合并会得到另一个结果
+
+仍用短单。为隔离舍入顺序，令 `Q` 表示逐元素舍入到最近整数再按同一网格还原，无裁剪。这是教学网格，不是 NF4。第一项基座权重是 `w=1.375`，增量是 `δ=0.25`。第一行第二项的增量是 `−0.25`，它也会被舍入；只看第一项还算不出整个输出。
+
+| 执行路径 | 第一项权重 | 对短单的第一维输出 |
+| --- | ---: | ---: |
+| 高精度直接合并 | `w+δ=1.625` | `1.625×3−0.25×2=4.375` |
+| 量化基座，保留高精度支路 | `Q(w)+δ=1.25` | `1.25×3−0.25×2=3.25` |
+| 从量化基座合并，再次量化 | `Q(Q(w)+δ)=1` | `1×3=3` |
+| 从高精度原件合并，最后量化 | `Q(w+δ)=2` | `2×3=6` |
+
+第一轮舍入已把 1.375 拉回 1，后加的 0.25 不够跨过 1.5；若在原件上先加，就跨过了。因而“合并一个 QLoRA”首先要问想保持哪个函数。若训练时前向用的是量化基座加显式支路，复现它要对照第二行，不能默认换回高精度原件更接近训练函数。
+
+排查时固定同一版基座、输入、因子、缩放与计算精度，先关掉量化，把同一层的动态和合并输出各自与手算基准比较，筛查转置、重复缩放或重复加载。仅凭两条路径相等，排除不了它们共犯的错误。上例的增量矩阵对称，转置后完全相同；缩放为 1，乘两遍也看不出来。
+
+单独换一组能区分这几种错误的值。保留 `x=(3,2,1)ᵀ`、`A=[1,−1,0]`，取 `B=(0.25,0,0)ᵀ`、缩放 `s=3`。扣掉基座输出，正确增量 `sB(Ax)` 是 `(0.75,0,0)ᵀ`。若只把增量矩阵转置，所得是 `sAᵀ(Bᵀx)=(2.25,−2.25,0)ᵀ`；若只多乘一次缩放，得到 `(2.25,0,0)ᵀ`；若只把同一支路加了两遍，得到 `(1.5,0,0)ᵀ`。只看第一维仍会混淆前两种错误，要对照整行输出和实际装载记录。
+
+高精度路径核对后，再固定分组、尺度、零点和裁剪，分别还原基座、加增量、重新编码，每一步对照反量化后的行与该层输出。若差异只在重新估计分组尺度后扩大，单独检查同组其他权重受牵连的变化。最后在实际后端检查容差、整网 logits 和两类订单的行为；质量不合时保留显式支路或已验的更高精度版本。
+
+先在高精度中相加再重新量化，可能改变甚至抹去小更新；[一种受限分支](https://arxiv.org/html/2609.04526v1)是固定量化 codes，只学习 scale，并在训练 forward 就使用目标格式的 scale grid。只有导出沿用相同 grid、clamp 和 layout，才能保持训练与部署所表示的权重一致。这里保持的是表示身份，不是高精度 LoRA 的表达空间或质量：scale-only 更新受固定 codes 约束；需要更自由的权重更新时，显式 runtime adapter 或不同精度仍可更合适。
 
 固定 codes 不只允许调整 scale，也可以改一组权重共享的反量化偏移。关键是把 adapter 的自由度限制在导出格式能够表达的范围内。[QA-LoRA v1](https://arxiv.org/html/2309.14717v1#S3.SS3)先按量化输入组对激活求和，再做低秩映射。因此对同一输出通道、同一输入组，展开后的权重增量是同一个标量。设该组原权重表示为 `α(q − β)`，其中 `q` 是每个权重的量化 code，组共享非零尺度 `α` 和偏移 `β`；若组内增量均为 `Δ`，只需用 `β − Δ/α` 替换原偏移，就能在实数代数上保持 codes 与 scale 不变。这个等价要求组边界和排列一致、部署端能表达并正确计算新偏移；整数或打包 zero-point 未必能无舍入地接收它。导出时要验实际反量化结果、模型质量与部署代价；不满足时保留显式 adapter 或走已验的重新量化路径，不能按这条等式批准任意 LoRA 无损合并。<!-- source-family:SF-2023-ARXIV-2309-14717 -->
 
@@ -1088,6 +1190,8 @@ base-only prefill
 → adapter-on decode consumes base KV
 ```
 
+这里要分开两种掩码。订单中的提示位置不计 SFT 损失，不代表这些位置没有执行 adapter。若已在提示上执行，它们传给下层的表示和缓存的 K/V 就可能不同。反过来，[按位置控制适配器的训练](https://arxiv.org/html/2603.16867v1)要明确哪些位置实际走支路。还要检查首个答案 token：按通常的自回归移位，它来自提示末位的 logits，例如长单的 `B0` 预测 `B1`。如果这些 logits 已由纯基座算出并直接采样，下一步才开的支路改不了这个选择。若第一步就须决定“追问还是直接答”，必须另验首步路径，必要时先选路再重算。
+
 这不是任意 LoRA 都具备的运行时技巧。需要 prompt-side specialization 的 adapter 与这份 KV 不兼容；
 false-negative routing 会丢失质量，false-positive 会增加 token、KV 和功耗。Checkpoint 因而要绑定 base、
 adapter、switcher、mask policy、quantization 与 KV compatibility；runtime 还要记录 route decision 和回退。
@@ -1100,6 +1204,8 @@ always-on adapter 或 route 后重算在分布漂移、高风险决策或 cache 
 ```text
 W = W_0 + lambda_1 Delta W_1 + lambda_2 Delta W_2
 ```
+
+而且要加的是带缩放的完整增量。把短单的 `(B,A)` 复制一份，两侧同时改号成为 `(−B,−A)`。两份乘积完全相同，等权平均后短单仍输出 `(4.375,1.75,1)ᵀ`。若分别平均左右因子，再把结果相乘，两因子都成了零，模型反而退回起点。这是坐标选错，尚未涉及任务冲突。
 
 不同 adapters 可能修改同一表示方向，组合后分布也可能超出各自训练范围。Adapter composition、merge 和 routing 都需要重新 Evaluation，不能把独立任务得分当作组合行为证明。
 
@@ -1165,7 +1271,11 @@ Absolute与relative dispersion关注不同尺度，未发现KDE谷时还会退�
 
 ### 从权重距离转向校准输出保持
 
-若多个任务模型确实来自同一初始化、架构和参数坐标，合并还可以从“平均权重”转向“尽量保持各任务输入上的层输出”。对线性层，最小化各任务的 `E[||Wz - W_t z||²]`，会得到由输入二阶矩 `C_t = E[zzᵀ]` 加权的合并规则；这里是未中心化二阶矩，不是仅比较更新方向或对 LoRA 的 `A/B` 因子求平均。通常需要任务数据来估计 `C_t`；一个受限的无数据分支则用完整权重增量的 `ΔW_tᵀΔW_t` 近似它的形状，把任务曾经激活哪些输入方向的信息作为合并依据。[受限证据：ACT-Mat §3](https://arxiv.org/html/2604.01329v1#S3)
+若多个任务模型确实来自同一初始化、架构和参数坐标，合并还可以从“平均权重”转向“尽量保持各任务输入上的层输出”。对线性层，最小化各任务的 `E[||Wz - W_t z||²]`，会得到由输入二阶矩 `C_t = E[zzᵀ]` 加权的合并规则；这里是未中心化二阶矩，不是仅比较更新方向或对 LoRA 的 `A/B` 因子求平均。
+
+对各任务损失等权求和，关于 `W` 求导得 `2 Σ_t (W−W_t) C_t`。令其为零，得到 `W (Σ_t C_t) = Σ_t W_t C_t`。在一维例子里，两位老师的权重分别是 1、3，输入二阶矩是 3、1，最优合并权重便是 `(1×3+3×1)/(3+1)=1.5`，而非 2。第一位老师那里同样的权重误差会造成更大的输出误差。若某个方向从未被任何任务激活，总矩阵就不可逆；伪逆能选一个解，却不能从这些数据推断那个方向应当做什么。
+
+通常需要任务数据来估计 `C_t`；一个受限的无数据分支则用完整权重增量的 `ΔW_tᵀΔW_t` 近似它的形状，把任务曾经激活哪些输入方向的信息作为合并依据。[受限证据：ACT-Mat §3](https://arxiv.org/html/2604.01329v1#S3)
 
 这个代理成立有条件：简化的固定步长、全批量梯度下降分析依赖跨步项、输入与梯度关联、训练中表示漂移足够小，任务间比例尺度也不能任意忽略；减少层输出干扰仍不保证整网多任务行为无冲突。作者的 ViT、T5 与同基座 OLMo RL checkpoint 实验不证明任意 Adam 训练、异构基座或低秩因子都满足这些条件。无数据合并省去校准前向，却增加矩阵估计与求逆成本，也失去直接观察目标分布的机会；有代表性数据时优先核实实际输入统计，合并后仍须独立评测，条件不明则回退单模型或已验证的静态组合。“Data-free”不等于“validation-free”。
 <!-- source-family:SF-2026-ARXIV-2604-01329; daily-trace:papers/2026/04/03/README.md -->
@@ -1267,7 +1377,9 @@ Distillation  capability transfer into a student
 
 ### 训练便宜不等于部署便宜
 
-LoRA 降低的是适配参数与训练成本；若上线时仍把 adapter 合并进完整 dense 模型，推理 FLOPs、内存访问和 kernel 形态未必下降。面向部署预算的 distillation 需要进一步决定保留哪些 rank、层或结构，把训练出的能力编译成真正满足 latency/memory budget 的 student。收益是把 PEFT 与 serving cost 连起来，代价是额外 teacher run、结构搜索和能力损失；多租户需要快速切换 adapter 时，保留 LoRA runtime 反而可能比生成多个 student 更合适。[受限证据：arXiv:2605.04341v1]
+LoRA 减少可训状态，不保证整步更便宜。把小支路合并回完整的稠密矩阵，上线的乘加量、内存访问和 kernel 形态也未必变。若目标是部署更小的 student，还得让训练选择真的改变部署图。
+
+[一个蒸馏分支](https://arxiv.org/html/2605.04341v1)用两种门分别控制保留的低秩分量和稠密支路的贡献。训练时把稠密结果乘以 0.4，仍可能先算完整矩阵。导出时才固定活跃 rank，按保留量决定丢掉稠密项、用截断 SVD 近似剩余项，或保留稠密权重并合并。表 2 中收紧稠密预算后，受压模块的推理加速提高，困惑度也升高；训练量是学生侧模块分配的估计，不含教师分摊成本。应把教师执行、结构搜索、转换后的能力损失和学生整机时延、显存一起比较。需要频繁切换租户时，保留 LoRA runtime 仍可能比部署多个 student 更合适。[受限证据：arXiv:2605.04341v1]
 
 <!-- source-family:SF-2026-ARXIV-2605-04341 -->
 
@@ -1275,7 +1387,9 @@ LoRA 降低的是适配参数与训练成本；若上线时仍把 adapter 合并
 
 单次合并的坐标问题，在多轮参与和异构 rank 下还会叠加历史与参与者状态。完整 delta、任意 A/B 坐标、子空间 projector 和本地保留项不是同一种上传对象；通信节省必须与服务端重建、广播和逐端质量一起核算。
 
-联邦训练还引入了坐标身份问题：同一个低秩权重增量可以由多组 `A/B` 因子表示，直接平均客户端因子会把任意坐标选择误当成更新语义。一个受限分支让客户端用 projector 描述更新子空间，服务端只在共识子空间与共享参考坐标中聚合，再从同一 server state 读出各客户端所需 rank；聚合 owner 持有的是 gauge-invariant update identity，而不是任一客户端的因子坐标。<!-- semantic-body-binding:SF-2026-ARXIV-2605-06733 -->
+联邦训练还引入了坐标身份问题：同一个低秩权重增量可以由多组 `A/B` 因子表示，直接平均客户端因子会把任意坐标选择误当成更新语义。回想前面两侧因子同时改号的例子。若只需知道单位向量 `u` 张成哪条直线，可以传投影矩阵 `uuᵀ`，改成 `−u` 后矩阵不变。可沿着同一条直线，把输出放大一倍和缩小一半也会得到同一投影。**投影消除了选基的歧义，却没有编码完整更新。** 所以还要在共同坐标里比较各方具体想改多少。
+
+一个受限分支让客户端用 projector 描述更新子空间，服务端只在共识子空间与共享参考坐标中聚合，再从同一 server state 读出各客户端所需 rank；聚合 owner 持有的是 gauge-invariant update identity，而不是任一客户端的因子坐标。<!-- semantic-body-binding:SF-2026-ARXIV-2605-06733 -->
 
 它避免恢复 dense delta，却增加子空间估计、参考坐标漂移、稀疏参与和异构 rank 的误差。共识不足、非 IID 行为回归失败或参与者可信边界不成立时，应回退 dense-delta aggregation、同构 rank 或不聚合的独立 adapter。exact-v1 的 GLUE、SuperNI、稀疏参与和异构 rank 实验只支持作者设置，不证明恶意参与、隐私约束或任意任务下都优于 FedAvg。
 
@@ -1308,6 +1422,26 @@ LoRA 降低的是适配参数与训练成本；若上线时仍把 adapter 合并
 <!-- source-family:SF-2026-ARXIV-2611-07598 -->
 
 跨client个性化还可把不同projection的增量交给不同所有者，而不把一份完整LoRA平均后发给所有人：Q/K适配参与全局聚合，V/O适配留本地，并对共享与私有更新施加软正交约束。[受限联邦多模态分支](https://arxiv.org/html/2607.12111v1#S4)用这种分工限制通信和相互干扰，但正交不认证语义独立、信息私密或旧能力保留；它与冻结Q/K的ICL分析也不是同一机制。更新所有者、target modules、rank及base revision须共同保存，payload减半仅限所比较等维/等rank配置，不能从公式推所有模型总通信减半。有限client/任务、训练与量化口径尚有限制，全部本地训练、聚合、传输和新旧/个性化回归都计费；相容性或净质量不合时，保完整共享LoRA、独立本地adapter与原checkpoint，不由小payload批准全局最优或隐私保证。<!-- source-family:SF-2026-ARXIV-2607-12111 -->
+
+### 参与者退出时，投掉一个方向够不够
+
+单独给商户训练、从未合并也从未用于其他训练的适配器，可以按版本找到并撤下，连同副本和缓存一起失效。若两台设备反复交换低秩因子，撤下某台的本地文件就晚了一步：另一台可能已带着它的影响继续更新。
+
+[一项去中心化方案](https://arxiv.org/html/2606.22878v1)让每台设备固定自己的输入基 `U_i`，只训练和交换 `B_i`。沿用本章列向量约定，写成 `ΔW_i=B_i U_iᵀ`。新设备加入时本地初始化，这一步不改其他设备的因子。若设备 `u` 退出，先尝试从留存设备的增量中去掉与它的输入基对齐的部分：
+
+```text
+ΔW_i' = ΔW_i (I − U_u U_uᵀ)
+```
+
+这里按附录 A 对高斯矩阵先做列正交归一；只按正文的独立高斯采样，`U_u U_uᵀ` 一般不是正交投影。即使列正交归一后也只能直接推出 `ΔW_i' U_u=0`。若两组基斜交，投影后的行还可能离开原输入支集；只改 `B_i`、固定 `U_i` 未必能精确表示这一步。例如留存设备只能写 `[a,0]`，从 `[1,0]` 中投掉沿 `(1,1)ᵀ/√2` 的分量，剩下 `[0.5,−0.5]`，已不在允许的集合里。
+
+即使两组基完全正交，也要分清**删掉哪个方向**与**谁曾影响这个参数**。做一个两设备、单输出的手算：`U_i=e₁, U_u=e₂`，取两个不同的坐标轴。原来 `B_i=0, B_u=2`，一次等权混合后 `B_i=1`。留存设备现在写出 `[1,0]`，投掉第二个方向后仍是 `[1,0]`。若从未收到退出者的更新，本次混合前后的本地系数原可都是零。这个反例只用到了邻居混合规则，说明方向去除不等于消除了历史影响。
+
+因此投影至多提供校正起点。原方案将保留、加入与待遗忘样本上期望的响应分开；退出设备的数据已不可用，后续分布式梯度步骤不能直接最小化其中的遗忘项。它按**层组**分配校正资源，以经验 Fisher 最大特征值乘投影后各设备梯度平方范数的平均值作优先级代理，用来安排本地步数、近端约束与通信。这个分数既不是贡献者的重要性，也不测量删除是否完成。
+
+作者在六设备稀疏网格上把早、中、晚三组 rank 设为 4、8、16。仅退出、校正 60 轮的表 III 中，完整策略、统一策略、只调拓扑的最终事件校正差距 `E_FU`（越小越好）分别为 0.39、0.42、0.43，归一化总成本分别为 0.83、1、1.14。只按优先级调整通信边的密度，反而比统一策略更贵、差距更大；完整策略的轨迹也有振荡。实验设置列出 Qwen-7B 问答与 ResNet-18/CIFAR-100，表 III 未单列对应骨干，不能把这些数字指定给其中之一，或读成真实墙钟加速。理论上比较的是事件损失距最优值还有多远，但分布式设备并不能直接算出该最优值；表中读数也不是精确删除证明。<!-- source-family:SF-2026-ARXIV-2606-22878 -->
+
+实际要保存事件前后成员、基、混合记录和所有派生版本，分别验留存任务、新任务、退出后的目标行为，并与未纳入该贡献的可信重训路径比较。投影、校正、通信、验证与必要的重训都要付费。若不能定位受影响的变体或验证撤销要求，先停用并隔离相关版本，只能切到确认未受影响的版本或从干净起点重训。行为抽查不能替代正式的删除或隐私保证。
 
 ## Continual LoRA 需要把 Program Memory 与共享权重分开
 
@@ -1362,6 +1496,8 @@ task prototype 之外，路由资产还可以按输入重建误差组织，而�
 ### 保护输入方向、输出函数与参数步是不同约束
 
 保持预算也可以先写在旧输入的二阶统计上，而不保留全部旧样本或只惩罚单个因子的正交性：对冻结特征的线性读出累计散布矩阵，取其最小特征值对应的少量正交方向作为固定输入侧basis，只训练另一侧系数；当前任务先得到一份短暂全读出更新，再把它投影到该basis作初始化。[一条受限桥层适配分支](https://arxiv.org/html/2511.11421v1)将“哪些旧输入方向少动”与“沿这些方向怎样学习新任务”分开，任务结束后合并增量并更新累计统计。它选的是旧特征投影最小的近零空间，不是给未来旧类或所有网络行为找到精确安全子空间。
+
+把旧特征写成列向量 `x_i`，累计散布为 `S=Σ_i x_i x_iᵀ`。若只沿一个单位输入方向 `u` 更新，读出增量为 `b uᵀ`，旧样本的输出变化平方和就是 `Σ_i ‖b(uᵀx_i)‖² = ‖b‖² uᵀ S u`。把 `u` 展开到特征向量上，`uᵀ S u` 是特征值按坐标平方加权的平均，最小值正是最小特征值。因而选尾部方向保护的是**同等写出幅度下、这批旧特征上的累计输出变化**。若新任务也恰好依赖旧样本最常用的方向，保护越严，适配就可能越难。
 
 对同一旧特征矩阵，实际漂移还乘上可训练系数的尺度：基上的尾能量小，不保证任意幅度更新都小，更不消除新类竞争或classifier读出变化。应共同绑定冻结encoder、累计特征人口/散布、basis与rank、试训增量/初始化、最终projection及原型/候选分类器；无图像replay也仍保存历史统计和类状态。原有限分类器还用视觉/文本混合原型与辅助候选筛选，合并低秩增量不等整条推理无额外状态或算量。特征生成、统计/分解、oracle短训、系数学习、原型重算/筛选和新旧逐类回归均付费；旧输入支持不足、更新过大或净质量预算失配时，保较小步长/较窄更新、独立adapter、可信replay与原checkpoint，不让低尾谱或“safe”命名代签零遗忘。
 
@@ -1433,7 +1569,7 @@ adapter/全量训练方案。
 
 ### Parametric Recall 可能由少量顽固 Token 决定
 
-LoRA 的 rank、target modules 和总 loss 只能描述更新空间，不能说明一条 sequence 为什么仍无法被精确复现。
+LoRA 的 rank 和 target modules 描述可更新的空间，总 loss 汇总拟合误差。它们都不能说明一条序列为什么仍无法被精确复现。
 在 exact-token recall 任务中，平均 token probability 可能持续改善，而整条序列成功率在少量 stubborn tokens
 越过决策边界后才突然变化。由此可把 uniform token update 精化为：
 
@@ -1449,6 +1585,8 @@ measure token-level recall margin
 token attribution 时仍更稳。How LoRA Remembers? 的作者实验只覆盖单一 8B 模型与 greedy decoding，所观察到的
 约 `0.5` probability boundary 不能外推为跨 scale、sampling 和任务的普适定律，parametric recall 也不等于
 reasoning 或 generalization。
+
+看同一正确前缀下的三个候选，目标是第一个。概率为 `(0.40,0.35,0.25)` 时贪心解码选对；换成 `(0.40,0.45,0.15)`，目标概率和该位置的损失都没变，却会选错。应看目标与最强竞争者的差距。目标概率超过 0.5 足以独占第一，但不是必要条件。还要从真实起点解码：若前一步选错，后面在正确前缀下测得的差距不再描述当前请求。
 
 ### 从持续改写共享权重到可检索的临时参数更新
 
@@ -1480,10 +1618,14 @@ reasoning 或 generalization。
 这条路径用 synthetic-to-private transfer 假设换更定向的预算分配。selector 可能编码合成数据偏差，在最坏噪声下失稳，或过滤掉稀有私有行为；两阶段 `ε/δ`、邻接定义、合成机制与 selector revision 任何一项缺失都使 privacy claim 不可复算。transfer 或 robustness Gate 失败时，应回退随机/公开 selector、更保守的 DP-SGD，或不进行私有适配。现有证据只支持作者设置，不能证明任何冻结 selector 都保持效用或隐私实现正确。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-17432:start -->
-Private LoRA 的 selector 可以在最终 private update 前冻结；只读取已消耗 `(ε_syn, δ_syn)` 产生的 DP synthetic artifact 时，selection 属于 post-processing，但完整流程仍需组合 synthetic generation 与 fine-tuning 的 `ε/δ` 隐私预算。
+以[先选层、后私有微调的方案](https://arxiv.org/html/2605.17432v1)为例。先用不含私有信息的任务提示生成公开候选；在本地依赖私有数据筛选、标注候选，这才花掉 `(ε_syn, δ_syn)`。只把这份受保护的合成数据分成训练集和验证集，对不同层组合分别试训临时模型，在匹配后续噪声尺度的最坏方向扰动下比较表现，再冻结选择。反复试训要付计算费，但只用这份发布物选层仍是后处理。若又回到私有验证样本挑赢家，原后处理论证就断了；最终私有更新仍需和前段合并核算 `ε/δ`。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-17432:end -->
 
-一次冻结并非唯一合法的生命周期；只要每次选择所读的信息都有合适的隐私保证，也可采用持续选择。在 DP federated LoRA 中，若不同层和轮次适合的更新因子不同，可以不再固定全层同一模式或预设交替表，而让 A/B component 的激活选择成为逐层、逐轮演化的训练控制状态。这是自适应分支，不表示固定 schedule 本身无效。Selector 只能消费已经纳入 DP accounting 的 curvature/statistics，server 保存 selection revision、privacy accountant 与 aggregation identity；选择漂移或预算不足时回退固定 component schedule、同构 adapter 或 dense-delta aggregation。
+一次冻结并非唯一合法的生命周期；只要每次选择所读的信息都有合适的隐私保证，也可采用持续选择。在 DP federated LoRA 中，若不同层和轮次适合的更新因子不同，可以不再固定全层同一模式或预设交替表，而让 A/B component 的激活选择成为逐层、逐轮演化的训练控制状态。这是自适应分支，不表示固定 schedule 本身无效。
+
+[一个逐层选择方案](https://arxiv.org/html/2605.05769v1)问：本轮只许更新一侧时，哪一侧更可能降低损失？将候选因子沿其梯度 `g` 走 `−ηg`，用局部二阶展开估计下降量，除以正学习率得到分数 `‖g‖²−(η/2)gᵀHg`，其中 `H` 是对应曲率。相同梯度范数下，沿步向的正曲率越大，预计下降越少。原方案跨客户端平均分数、跨轮平滑，预热时交替，之后按温度调节选择概率，并非每轮必选最高分。
+
+隐私审查要沿分数的输入倒查。附录的后处理论证要求分数能由已保护的输出算出。只说 Hessian 和带噪梯度来自同一批数据，并不能推出前者是后者的函数；若另读私有样本求曲率，须另外证明它被保护并纳入核算。Selector 只能消费已经纳入 DP accounting 的 curvature/statistics，server 保存 selection revision、privacy accountant 与 aggregation identity；选择漂移或预算不足时回退固定 component schedule、同构 adapter 或 dense-delta aggregation。
 
 结果覆盖 GLUE、SQuAD、CIFAR-100、Tiny-ImageNet、严格 DP/non-IID 设置与作者比较组；不证明恶意客户端、任意 privacy definition 或所有 backbone 下无额外隐私成本。 PLATFORM-SECURITY 拥有 privacy threat/accounting；TRAIN-LORA 拥有 component-selection mechanism。
 
@@ -1512,6 +1654,8 @@ Adapter artifact 至少需要绑定：
 
 只保存 `A`、`B` tensor 而不保存 base identity，可能得到 shape 可加载但语义错误的模型组合。
 
+拿保存前的短单逐层比一次。先关掉支路，核基座输出 `(4.125,2,1)ᵀ`。若误装同形状的单位矩阵，第一维先变成 3，再装正确的适配器也只有 3.25。基座正确时，加载一次应得 4.375；若已经合并又开了一次支路，就成了 4.625。量化例里也出现过 3.25。这个例子的量化基座恰好就是单位矩阵，连关闭支路后的输出都一样；要看量化前原件的版本与内容摘要、导出记录和实际加载的格式，才能区分两条来源。还要选一条 `Ax` 非零的输入检查加载次数，否则开两次支路也看不出差别。保留一份校验过的原件，回退时重新装载；不要指望从已舍入的合并权重减掉增量就能无损还原。能重复前向也只解决了推理重载，继续训练还要恢复优化器、步数、随机状态和两张订单所处的数据进度，见[第 35 章](./35-checkpoint.md)。
+
 随着 adapter 从单一 low-rank delta 演进到 block-granular、跨层共享、data-routed 或 orthogonal update space，
 artifact contract 还要保存 method/schema revision、router/projection state、weight-tying、TP layout、conversion
 history 与 backend compatibility。一个库“支持某方法”只证明 implementation 已进入对应 release，不证明各方法
@@ -1538,9 +1682,9 @@ pretrained base
 
 ## 从机制演进到系统设计
 
-LoRA 从一次低成本微调演进到多租户、持续变化的 adapter lifecycle 后，低秩矩阵不再只是训练参数，而是带 base revision、objective、contributor、priority 与撤销语义的独立 artifact。去中心化或边缘场景还要求系统明确谁拥有 contribution、怎样合并、参与者退出时如何 unlearn，以及何时需要重训。
+LoRA 从一次小规模参数更新演进到多租户、持续变化的 adapter lifecycle 后，低秩矩阵不再只是训练参数，而是带 base revision、objective、贡献者和撤销语义的独立 artifact。事件发生后，校正优先级还要和层组、当时的成员及预算一起记录。去中心化或边缘场景还要求系统明确谁拥有 contribution、怎样合并、参与者退出时如何 unlearn，以及何时需要重训。
 
-细粒度 adapter 提高复用和个性化，却增加组合冲突、base 漂移、merge 顺序和 provenance 成本。校正或 unlearning 只有在目标 contribution 可定位、效果可验证时才可提交；否则保留旧 adapter、隔离租户或回退完整微调。参数更少不等于 runtime、registry 和安全状态更简单。
+细粒度 adapter 提高复用和个性化，却增加组合冲突、base 漂移、merge 顺序和 provenance 成本。校正或 unlearning 只有在目标 contribution 可定位、效果可验证时才可提交；普通质量回归可以回退仍获授权的旧 adapter。若是贡献撤销未核清，隔离租户本身不能撤销混合过的更新，旧 adapter 也不能继续照常服务；应停用受影响的资产，切到无关版本或从未受影响的基座和获准数据重新适配，必要时再做全量微调。参数更少不等于 runtime、registry 和安全状态更简单。
 
 ## 自检问题
 
@@ -1554,6 +1698,9 @@ LoRA 从一次低成本微调演进到多租户、持续变化的 adapter lifecy
 8. Merge 与动态 adapter Serving 各有什么系统代价？
 9. 多个 adapters 数学可组合为什么不保证行为兼容？
 10. Adapter checkpoint 为什么必须绑定 exact base revision？
+11. 若把短单输入改为 `(2,2,1)ᵀ`，为何一步后的支路也没有改变输出？只用这条输入能检验是否重复加载吗？
+12. 保持短单的原始输入，若输出第一维从 4.375 变成 3.25，怎样区分换错基座和先量化基座？
+13. 若退出设备的输入基与留存设备完全正交，为什么仍要查历史混合和派生版本？
 
 ## 小结
 
@@ -1854,7 +2001,7 @@ Primary-source 校验入口：
 
 #### Source-specific exact-v1 Review notes
 
-- `SF-2026-ARXIV-2606-22878` — primary `arXiv:2606.22878v1`; Method=`arXiv:2606.22878v1 — §Priority-Aware Learning-Unlearning Correction for Dynamic Decentralized LoRA Fine-Tuning Thanks: N. Yang, Y. He, S. Wang, and C. Yin are with the Beijing Laboratory of Advanced Information Network, and the Beijing Key Laboratory of Network System Architecture and Convergence, Beijing University of Posts and Telecommunications, Beijing 100876, China (emails: {yangnuocheng, heyechen, sihuawang, ccyin}@bupt.edu.cn). Thanks: Z. Chen and T. Q. S. Quek are with the Information Systems Technology and Design Pillar, Singapore University of Technology and Design, 487372, Singapore (emails: zihan_chen@mymail.sutd.edu.sg, tonyquek@sutd.edu.sg).; §III System Model and Problem Formulation; §III-A Dynamic Decentralized LoRA System`; Evaluation=`arXiv:2606.22878v1 — §IV Problem Analysis and Proposed Method; §IV-B Correction Gap Analysis under DGD; §V-C Ablation Study`; non-proof=`arXiv:2606.22878v1 — §VI Conclusion`; fallback=该 family 的 failure pressure 是：However, the dynamic nature of practical decentralized edge networks, where devices may dynamically join or leave the collaborative training process, requires the system to continuously adapt to new data while selectively removing prior contributions. 披露的 evaluation signal 是：To address this challenge, we propose a priority-aware learning-unlearning correction framework based on orthogonal LoRA that can enhance the knowledge evaluation through topology adjustment. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-22878` — [Priority-Aware Learning-Unlearning Correction for Dynamic Decentralized LoRA Fine-Tuning](https://arxiv.org/html/2606.22878v1)，`arXiv:2606.22878v1`。方法：`arXiv:2606.22878v1` §III-A–C 式 (1)、(4)、(9)–(11)，§IV-A 式 (14)–(15)、附录 A，§IV-B 的有限轮差距分析与 §IV-C 式 (32)：固定设备输入基，邻居混合输出因子，成员变动后先初始化再按层组安排有限轮校正。投影采用附录的列正交归一条件；固定基重表示的限制和两设备混合反例是本章推导。实验：`arXiv:2606.22878v1` §V-A、§V-C 表 II–III。压力测试晚层组给两步本地更新和 10⁻³ 近端系数，早、中组各一步、系数为零，表 II 三组 γ 都为 0.40，不能据此补出唯一的同步与拓扑配方。表 III 仅退出、60 轮，完整、统一、只调拓扑三项归一化通信为 0.58、1、1.17；不与混合事件曲线拼接。边界：`arXiv:2606.22878v1` §III-C、§VI 未给出生产尾延迟、未测分布、形式隐私或精确删除保证；表中差距不当成可直接求得的 oracle 差。条件、版本或预算不符时停止校正路径，保留失败记录；只有仍满足撤销要求的旧版本才可回退。未复现实验。
 
 ### Daily Books delta trace（2026-06—08）
 

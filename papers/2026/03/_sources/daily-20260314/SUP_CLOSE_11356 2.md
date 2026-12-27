@@ -1,6 +1,6 @@
 # 11356 iSWE：真实增量的最低评分与安全范围
 
-mar14_supplement；精确[2603.11356v1](https://arxiv.org/html/2603.11356v1)，缓存`SUP_GATE_CORE_11356.raw`。六 IBM 作者与唯一 v1 身份、完整题摘/当前轻量说明已核，无具名先稿或撤回/勘误/重要修订信号。实际本ID owning/findable DOI/official URL/arxiv.content、registered Mar13 01:53:38UTC与 v1 Wed22:43:55UTC，合用官方非预分配/正常公告下界支持 Mar13BJT 日级公开；不单取提交或注册作首次公开。日期规则与原件`SUP_DATE_SECOND.md`/`SUP_DATE_11356.raw`，不追时分秒。
+mar14_supplement；精确[2603.11356v1](https://arxiv.org/html/2603.11356v1)，缓存[`SUP_GATE_CORE_11356.raw`](https://arxiv.org/html/2603.11356v1)。六 IBM 作者与唯一 v1 身份、完整题摘/当前轻量说明已核，无具名先稿或撤回/勘误/重要修订信号。实际本ID owning/findable DOI/official URL/arxiv.content、registered Mar13 01:53:38UTC与 v1 Wed22:43:55UTC，合用官方非预分配/正常公告下界支持 Mar13BJT 日级公开；不单取提交或注册作首次公开。日期规则与原件`SUP_DATE_SECOND.md`/`SUP_DATE_11356.raw`，不追时分秒。
 
 准入窄贡献不撤销：任意代码执行的 edit 流程→Java 静态信息填补/typed sanitized localization、in-memory候选检查、末级容器 compiler→局部缩小修改与执行接触面。最低 **1+1+2=4**：实际新命题是语言专用检索/编辑接口与检查顺序的局部实现；本稿未建立新验证原语、正确性条件或统一成本/安全有效界。只计该配置，不给成熟 typed contracts、read-only、copy-on-edit、linter/compiler/sandbox原则或“新工具”名称加重要机制与跨层分数。
 

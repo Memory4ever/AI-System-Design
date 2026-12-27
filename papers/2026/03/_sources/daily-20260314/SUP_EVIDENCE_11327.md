@@ -1,6 +1,6 @@
 # 11327 MR-Search：必要 Source 与 actual Ch33 NC
 
-mar14_supplement；精确[2603.11327v1](https://arxiv.org/html/2603.11327v1)，SUP_NECESSARY_11327.raw，GET200/355081B/2026-10-09T15:33:41.965218UTC见SUP_CORE_CREDIT_JUDGE_MANIFEST_RESULT.json。九作者/题名DOI、完整题摘/Preprint说明与v1/v2当前history已实际读；仅v1为采用版本，晚v2本身不证明重要事件，未识别具名先稿或撤回/勘误说明。官方Mar13日级夹证的owning/findable/URL/arxiv.content与Wed21:40:26UTC v1、registered见SUP_DATE_SECOND.md/本ID raw，有效official ID非预分配/日程原证复用；提交/注册单独非first-public。非作者单项仍待实际核。
+mar14_supplement；精确[2603.11327v1](https://arxiv.org/html/2603.11327v1)，[SUP_NECESSARY_11327.raw](https://arxiv.org/html/2603.11327v1)，GET200/355081B/2026-10-09T15:33:41.965218UTC见SUP_CORE_CREDIT_JUDGE_MANIFEST_RESULT.json。九作者/题名DOI、完整题摘/Preprint说明与v1/v2当前history已实际读；仅v1为采用版本，晚v2本身不证明重要事件，未识别具名先稿或撤回/勘误说明。官方Mar13日级夹证的owning/findable/URL/arxiv.content与Wed21:40:26UTC v1、registered见SUP_DATE_SECOND.md/本ID raw，有效official ID非预分配/日程原证复用；提交/注册单独非first-public。非作者单项仍待实际核。
 
 单episode终局信用忽略跨次探索→同题meta-episode保reflection历史、各episode可核答案return并按同轮RLOO及未来折扣合成→需分别定义训练sampling/credit单位与测试context adaptation，不把终局成功当所有reflection真值。**2+1+2=5标准完成**：新增训练单位与return安排是重要post-training机制，作用范围仍局限搜索policy组件；不把RLOO/PPO成熟理论、无critic或反思模块名称加分。
 

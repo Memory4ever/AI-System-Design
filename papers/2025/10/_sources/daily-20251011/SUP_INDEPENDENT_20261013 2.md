@@ -30,7 +30,7 @@ v1完整题摘所提出四个组件将model、diffusion iteration、decoding与K
 
 ## 5. dInfer必要方法与反侧实际审阅
 
-root实际从本日本轮SUP_DINFER_v1_20261013.raw结构化顺读精确v1的S2/Algorithm1、S3–4/T1–2、AppendixA–D/T3–6，共同支持的最小机制是把跨轮输入、commit选择与KV近似刷新分别配置和验收。没有运行或审计实现、复现benchmark、读全References或认证首版所有代码；这些不是本次有限解释所必需。
+root实际从本日本轮[SUP_DINFER_v1_20261013.raw](https://arxiv.org/html/2510.08666v1)结构化顺读精确v1的S2/Algorithm1、S3–4/T1–2、AppendixA–D/T3–6，共同支持的最小机制是把跨轮输入、commit选择与KV近似刷新分别配置和验收。没有运行或审计实现、复现benchmark、读全References或认证首版所有代码；这些不是本次有限解释所必需。
 
 Algorithm1从当前mask区选择block，以ShouldUpdate控制KV刷新，再Forward/Decode改变token与undecided集合。S2.3的vicinity刷新重算当前mask及邻近窗口，block完成后做全刷新；全刷新时的重建不使中间近似复用或已经输出的结果成为原分布exact。S2.5分工可以组合，但AppD/T3给三套不同默认，不是全部组件一起使用。S3的vLLM0.10.1 backend/TP+EP、torch.compile/CUDAGraphs、loop-unroll与EOS终止是该稿实现声明，不能倒填当前SGLang后端，也不推出AR EP仅大batch可用的普遍规则。
 

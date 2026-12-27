@@ -23,7 +23,7 @@
 
 ## A3 LT2 必要 Source 与差额（prepared，待非作者）
 
-原件已保存 `SUP_CORE_2605.20670v1_20261020.html`；[exact-v1](https://arxiv.org/html/2605.20670v1)。实际读取 §2.1–2.3、§3.1–3.5、Appendix A.4/B.1/B.2.2/C。日期原件 `SUP_DC_2605.20670_20261020.json` 为同 DOI、`arxiv.content`、`findable`、registered `2026-05-21T02:08:40.000Z`；官方 v1 唯一提交 May20 03:36:44Z → EDT日程最早公告 May21 00:00Z，整个可能区间均为北京时间 May21。该组合不是实际公开时分秒或全球首公开证明。
+原件已保存 [`SUP_CORE_2605.20670v1_20261020.html`](https://arxiv.org/html/2605.20670v1)；[exact-v1](https://arxiv.org/html/2605.20670v1)。实际读取 §2.1–2.3、§3.1–3.5、Appendix A.4/B.1/B.2.2/C。日期原件 `SUP_DC_2605.20670_20261020.json` 为同 DOI、`arxiv.content`、`findable`、registered `2026-05-21T02:08:40.000Z`；官方 v1 唯一提交 May20 03:36:44Z → EDT日程最早公告 May21 00:00Z，整个可能区间均为北京时间 May21。该组合不是实际公开时分秒或全球首公开证明。
 
 准入命题评分 `2+2+3=7`：有限循环下 mixer/state 的计算、保留容量及有效传播并非相互独立；不采用摘要层无条件“linear-time、rank-T、窗口Tw即有效回读”强保证。
 
@@ -48,7 +48,7 @@ root新增具体反证与修复：B.2.2的T无关effective horizon不采用。�
 
 ## A4 DuplexSLA 必要 Source/日期/窄稿（prepared）
 
-[exact-v1](https://arxiv.org/html/2605.20755v1) 本地`SUP_CORE_2605.20755v1_20261020.html`，实际读取§2.1–2.6、§3.3–3.4、§4、§5及AppendixC。`SUP_DC_2605.20755_20261020.json`同DOI/arxiv.content/findable，registered `2026-05-21T02:10:41.000Z`；v1May20 05:54:08Z→最早May21 00Z，整个区间落BJTMay21，未把登记时间冒充公开时刻。评分`2+2+3=7`，对应native同步表示的新消费/调度取舍，不评分一般授权原则。
+[exact-v1](https://arxiv.org/html/2605.20755v1) 本地[`SUP_CORE_2605.20755v1_20261020.html`](https://arxiv.org/html/2605.20755v1)，实际读取§2.1–2.6、§3.3–3.4、§4、§5及AppendixC。`SUP_DC_2605.20755_20261020.json`同DOI/arxiv.content/findable，registered `2026-05-21T02:10:41.000Z`；v1May20 05:54:08Z→最早May21 00Z，整个区间落BJTMay21，未把登记时间冒充公开时刻。评分`2+2+3=7`，对应native同步表示的新消费/调度取舍，不评分一般授权原则。
 
 §2给出160ms chunk、用户2×80ms因果连续features、助手TA4（text anchor+4×40ms音频码）以及每chunk最多10个action text tokens；超额延至后续chunk，10是硬件部署预算，不是不可变结构常数。§3.3 FIFO组织多action，§3.4双侧ASR监督补足TA4 anchor没有准确发声时戳的问题。7B Step-Audio2-mini初始化，约500k h CPT+1.92M text，约50k h定向posttrain，不能把全部收益唯一归于第三通道。
 
@@ -100,7 +100,7 @@ root SUP_REVIEW R4已实际非writer核LT2修复后两段（含DSA精确范围�
 
 ## A8 Frontier 必要 Source/owner/逐字PRE（prepared）
 
-原件`SUP_CORE_2605.21312v1_20261020.html`，[exact-v1](https://arxiv.org/html/2605.21312v1)，实际读§3.1–3.4、§5.1–5.3/Tables4–6、§7。候选增量`2+2+3=7`。DataCite原件`SUP_DC_DEEP4_20261020.json`见同ID登记字段；v1May20 15:40:18Z在18Z前→最早May21 00Z，必要日期待root逐项合证，不用同批其他ID代签。
+原件[`SUP_CORE_2605.21312v1_20261020.html`](https://arxiv.org/html/2605.21312v1)，[exact-v1](https://arxiv.org/html/2605.21312v1)，实际读§3.1–3.4、§5.1–5.3/Tables4–6、§7。候选增量`2+2+3=7`。DataCite原件`SUP_DC_DEEP4_20261020.json`见同ID登记字段；v1May20 15:40:18Z在18Z前→最早May21 00Z，必要日期待root逐项合证，不用同批其他ID代签。
 
 机制：control按角色worker显式连prefill→KV transfer→decode与AFD activation依赖，MoE combine等最慢rank；execution adapter改变scheduler-visible block、实际padding batch和token commit，而不是乘静态speedup；fidelity用请求长度分布/专家负载特征预测kernel，分别kernel-only与launch-inclusive。dummy-profile扣activation/NCCL/graph非KV占用后决定block预算，再让admission/preemption回馈下轮。stateful reasoning固定per-round token plan+tool delay、affinity/prefix复用，不是模拟agent语义。
 

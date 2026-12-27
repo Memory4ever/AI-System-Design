@@ -4,7 +4,7 @@
 
 ## 02502 Cram — 必要完成，Ch30单段差额提案
 
-[v1](https://arxiv.org/html/2606.02502v1) / [原件](SUP_CLOSE_2606.02502v1_20261025.html)。实际读§1/3–6/T1–6、A伪码、B完整format实验、C配置、D/E几何与loss、F/G顺序/OOD及H费用。拟2+2+2=6：每任务固定rank或共享覆盖→warm-up增量谱值与对已有LoRA输入子空间的残余共同筛rank、冻结旧视觉centroid而允许新expert竞争→参数扩张与复用gate须分开验，非把“正交防遗忘”成熟/未证原则借作新贡献。
+[v1](https://arxiv.org/html/2606.02502v1) / [原件](https://arxiv.org/html/2606.02502v1)。实际读§1/3–6/T1–6、A伪码、B完整format实验、C配置、D/E几何与loss、F/G顺序/OOD及H费用。拟2+2+2=6：每任务固定rank或共享覆盖→warm-up增量谱值与对已有LoRA输入子空间的残余共同筛rank、冻结旧视觉centroid而允许新expert竞争→参数扩张与复用gate须分开验，非把“正交防遗忘”成熟/未证原则借作新贡献。
 
 一级frozen CLIP文本semantic-margin分group，二级meanpool视觉表示对各expert RBF centroid软权重；语义margin不是格式判定真值，group center仍更新，旧centroid冻结也不冻结softmax式归一竞争：加新expert可改变全部旧权重。warm-up5%、temporaryr48，SVD保σ>.08及对历史Aᵀ union的QR残余比>.99才重建expert。该几何测试不等功能缺口/任务难度，filter选近正交方向不等硬投影全部update；E明确penalty为soft，与NLL共同优化，不保证hard orthogonality/无遗忘。Eq10 gamma写同Eq8完整group之权重和即1，却文字称历史依赖；未闭old/new集合区别，不补作者精确动态权重recipe。Eq7 tildeV未完整定义、首group/单group第二margin未闭，不据此给可直接实现的全算法。
 
@@ -16,7 +16,7 @@ actual完整读Ch30“Continual LoRA需要把Program Memory与共享权重分开
 
 ## 02576 ProtoAda — 必要完成，Ch30相邻独立单段差额提案
 
-[v1](https://arxiv.org/html/2606.02576v1) / [原件](SUP_CLOSE_2606.02576v1_20261025.html)。实际读§1/3–6/T1–3/Limitations、A投影完整证明、B训练/推理伪码、C格式统计及D顺序对照。拟2+2+2=6：语义相近任务共享adapter会混响应协议→用训练target得到格式统计teacher、部署只从输入预测格式码来构造group检索→必须验证train-only格式oracle与真实输入侧路由资格，不让语义接近或oracle成绩批准实际retrieval。这一具体接口不同于CRAM只CLIP文本分group，未把投影定理本身当新贡献。
+[v1](https://arxiv.org/html/2606.02576v1) / [原件](https://arxiv.org/html/2606.02576v1)。实际读§1/3–6/T1–3/Limitations、A投影完整证明、B训练/推理伪码、C格式统计及D顺序对照。拟2+2+2=6：语义相近任务共享adapter会混响应协议→用训练target得到格式统计teacher、部署只从输入预测格式码来构造group检索→必须验证train-only格式oracle与真实输入侧路由资格，不让语义接近或oracle成绩批准实际retrieval。这一具体接口不同于CRAM只CLIP文本分group，未把投影定理本身当新贡献。
 
 格式code由target长度/离散token分布/模板统计组构造，C增加unique ratio、tokenidmean/std/band；所谓tokenid统计“tokenizer-independent”不成立，必须绑定tokenizer。两层MLP用text descriptor预测训练code，推理无target；cosine>.91只是code相近不等协议正确/稀有格式保障。训练prototype为task平均，推理单sample，冷group统计阈值初始化、Norm学习和组漂移未完全闭合。FFN hiddengradient norm而非平方energy，TopM加positive历史usage是reuse prior不是抑制多用层，不能私改负号。特定任务matrix增量/LoRA因子坐标在purification/投影/concat/SVD的具体实现未全闭；A仅Frobenius投影最近点与正交分解，不证明group-compatible语义、保旧或projection后任意LoRA坐标等价。定期promote global并删除residual还需验证更改后的权重/路由，而不是coverage比率自行授权删除行为。
 

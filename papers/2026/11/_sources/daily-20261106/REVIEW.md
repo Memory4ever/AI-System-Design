@@ -54,7 +54,7 @@ root实际读CL的12份完整题摘：N06812/06414/06170/06496/05862/05385及K06
 
 root实际读06078/05726/06219/06687/05841/05586/06629完整题摘。五项N分别为MIP领域预测/优化应用、消费任务估值新bench、无新机制验证的分布式后训练vision、链上支付图信誉、观察性access经济学；不是见领域词即排除，而是未建立本项目模型/系统新增选择。该抽核不等全65项逐篇复核。
 
-06078 SysPilot从P改K，2+2+2=6：实际读§6.1及A1相关HF/PyTorch输入管线、TorchData/DDP与DALI/PyTorch，确有直接训练/runtime争用对象而非仅科学应用。随后标准读完整§4、§6.3和§7：typed component/resource/demand/assumption/control/signal组合只提出冲突假设，实测后才调相关controls，evidence字段仅供审计不参与runtime。九个有限场景的normalized score、8vs24达.8target trials不是通用LLM生产加速或总费用；合同生成/profile、漏项、版本/build老化和false negative仍在。原件root-2611.06078v1.html，无代码核验或复现。有限机制仅报告，不因有DSL默认入书。
+06078 SysPilot从P改K，2+2+2=6：实际读§6.1及A1相关HF/PyTorch输入管线、TorchData/DDP与DALI/PyTorch，确有直接训练/runtime争用对象而非仅科学应用。随后标准读完整§4、§6.3和§7：typed component/resource/demand/assumption/control/signal组合只提出冲突假设，实测后才调相关controls，evidence字段仅供审计不参与runtime。九个有限场景的normalized score、8vs24达.8target trials不是通用LLM生产加速或总费用；合同生成/profile、漏项、版本/build老化和false negative仍在。原件[root-2611.06078v1.html](https://arxiv.org/html/2611.06078v1)，无代码核验或复现。有限机制仅报告，不因有DSL默认入书。
 
 06219保2+1+2=5：root完整读§2.2、§3.2–3.3定义和§6，另读encoding依赖的直接反侧；未完整核所有toy演算/附录证明。参考值是ex ante no-agent baseline和独立于真实reward、取最短描述分布的orthogonal trajectory；仅baseline高于orthogonal时eta定义有意义。它不是可部署计算的事故概率，最优/最坏、随机policy和最短描述轨迹也非同对象，Minecraft直觉不授所有环境定理。仅报告有限理论参照，未为此改书。
 
@@ -65,13 +65,13 @@ root实际读06078/05726/06219/06687/05841/05586/06629完整题摘。五项N分�
 - 06409/06715：已找到具体OpenReview身份HHPbQlyA7Y/YRIZHkrCpp及公开PDF/同核心线索，但论坛返回challenge，官方notes接口HTTP403 ChallengeRequiredError，不能完成真实公开日核验。未绕验证、未用搜索缓存/二手日期当primary。分别保精确日期资格缺口，不列确定本窗新候选；重开只需该身份的可核官方公开日期及对应body/重要差额，不全站检索。
 - 05380：当前intro已读，作者UCSB官方publication表C180确认2025 BiVision前身、C190列2026新版，但未给前身body链接或新版差额公开日期；原件root-05380-author-publications.html。具体workshop域当前重定向到无关博彩站，立即停止，不跟随页面操作；CVF精确题名检索未恢复前身。不能推定整份v1技术都旧，也不能仅凭2026新题名把全部差额计Nov05。保前身body/dated扩展说明缺口，未审全Methods/版本diff，不计确定本窗贡献。
 - 05392：Comments只说accepted MECOM Nov02–04，不证明会前公开正文。定点题名恢复仅得当前arXiv，未发现具名更早body；官方AI/MA原件ThuNov05日组直接含本身份。可沿本次公开事件继续必要审阅，不以Sep14提交日或会议日代公开日，也不声称全球first。本项只是日期资格，不预授conformal保证或Source完成。
-- 06206：current Comments明确撤去workshop版execution未核实的training-time shuffled-feature control，属实际证据纠正，不能当一般新版本或删掉反侧。root已深入受影响的current-v1 Limitations与Appendix G：训练zero-feature三seed NaN无可用对照，training shuffle已撤；现eval-only shuffle在固定checkpoint/训练caption测NLL，不等训练因果或未见样本泛化。三seed交互CI含正负，不显著不证循环无效；换caption/语言人口及batch共同变化，no-image只在loop侧有限拆分，学习率/迭代输入注入也混杂。仅报告当前纠正和推断权限收窄，不采失效control，不读旧版Methods/完整附录。按重要修订不重复评分，不由本次纠错造新Books缺口；原件root-2611.06206v1.html。
+- 06206：current Comments明确撤去workshop版execution未核实的training-time shuffled-feature control，属实际证据纠正，不能当一般新版本或删掉反侧。root已深入受影响的current-v1 Limitations与Appendix G：训练zero-feature三seed NaN无可用对照，training shuffle已撤；现eval-only shuffle在固定checkpoint/训练caption测NLL，不等训练因果或未见样本泛化。三seed交互CI含正负，不显著不证循环无效；换caption/语言人口及batch共同变化，no-image只在loop侧有限拆分，学习率/迭代输入注入也混杂。仅报告当前纠正和推断权限收窄，不采失效control，不读旧版Methods/完整附录。按重要修订不重复评分，不由本次纠错造新Books缺口；原件[root-2611.06206v1.html](https://arxiv.org/html/2611.06206v1)。
 
 ## R10 多模态排除抽核与06247决定性补读
 
 root实际完整读06748/05893/06247/06881/05567/06768六份题摘。EvoWorld的brain-renderer/新任务、Chronos的anchoring/routing组合、VABAR/MESA的任务或常规评价轴、PyRUA的memory/skills到部署流程，均未在题摘建立新的可迁机制或可归因选择，五N成立；不是World Model/机器人本身范围外。
 
-06247仅用“遥感领域/损失组合”关闭不足。root定点读current-v1 §3.3/3.4、§4.2及§5，实际有heteroscedastic latent预测与adversarial two-sample characteristic-function方向/paired contrastive目标的具体选择，N改K，2+1+2=5标准。仅XSIG regularizer不要求配对，不是整个系统unpaired；variance未验校准、有限内层max不证明消除所有modality gap，marginal一致不等语义对齐。表3文字的退步参照与各行比较须区分，最优联合配置/额外alignment和单因素表不能混；NLL的logvariance项本身也不防零方差。未采普遍胜出理论、遥感应用路线或通用基础模型性能结论，未核全部理论/补充/实现。有限表示目标与相互作用仅报告，不造Books缺口；原件root-2611.06247v1.html。
+06247仅用“遥感领域/损失组合”关闭不足。root定点读current-v1 §3.3/3.4、§4.2及§5，实际有heteroscedastic latent预测与adversarial two-sample characteristic-function方向/paired contrastive目标的具体选择，N改K，2+1+2=5标准。仅XSIG regularizer不要求配对，不是整个系统unpaired；variance未验校准、有限内层max不证明消除所有modality gap，marginal一致不等语义对齐。表3文字的退步参照与各行比较须区分，最优联合配置/额外alignment和单因素表不能混；NLL的logvariance项本身也不防零方差。未采普遍胜出理论、遥感应用路线或通用基础模型性能结论，未核全部理论/补充/实现。有限表示目标与相互作用仅报告，不造Books缺口；原件[root-2611.06247v1.html](https://arxiv.org/html/2611.06247v1)。
 
 ## R11 六项正式采用层实际读回
 

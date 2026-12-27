@@ -10,7 +10,7 @@
 
 ### 实际必要原证与停止点
 
-- [精确 v1](https://arxiv.org/html/2610.26834v1)，本地 `paper-2610.26834v1.html`/`.text`。实际读取 §2.1 Eqs1–8/Properties(i)–(iv)/Theorems1–2，§2.2 Eqs9–12，§3.1–3.5/Tables1–4/Fig4–6 对应正文与表值；为限制理论外推，补 A3.5.2 setting、A3.5.5 assumptions；为拆机制归因与成本，补 A6.2/TableA3 与 A7/A7.1。未遍历完整附录、未核代码/像素/复现。
+- [精确 v1](https://arxiv.org/html/2610.26834v1)，本地 [`paper-2610.26834v1.html`](https://arxiv.org/html/2610.26834v1)/`.text`。实际读取 §2.1 Eqs1–8/Properties(i)–(iv)/Theorems1–2，§2.2 Eqs9–12，§3.1–3.5/Tables1–4/Fig4–6 对应正文与表值；为限制理论外推，补 A3.5.2 setting、A3.5.5 assumptions；为拆机制归因与成本，补 A6.2/TableA3 与 A7/A7.1。未遍历完整附录、未核代码/像素/复现。
 - 精确定位：text 101–245（基础规则、干扰与定理），246–317（全 block），318–960（评价/反侧），2109–2153及2576–2616（定理前提），3390–3451（消融），3580–3634（训练条件）。
 - 日期沿本日 REVIEW R6 的 abs/DataCite/官方 Tue20 联合证据；不把 submission 或 registered 改称首次公开字段，不借本次 Source 阅读新增日期结论。
 
@@ -43,7 +43,7 @@ Theorem1–2 是 i.i.d. association stream、固定 β、feature second moment �
 
 ### 实际必要原证与停止点
 
-[精确 v1](https://arxiv.org/html/2610.26754v1)，本地`paper-2610.26754v1.html`/`.text`。实际读§3.1/§4.1–4.3 Eqs3–10，§5.1–5.4关键对照；因判断真实删除与服务边界必须读AppA/B、C.1–4；因反证必须读D.1/3/4与E正文/Table4的具体失败描述。text85–201（核心/关键评价），492–555（kernel、Decode、dataset/对照/训练/hybrid），556–655（必要成本、消融与失败）。未检查完整曲线/可视化像素、代码、实验复现；图3裁去高开销/低准点，D.2称图6给全点，本轮不据未读像素认证全Pareto或重算倍率。
+[精确 v1](https://arxiv.org/html/2610.26754v1)，本地[`paper-2610.26754v1.html`](https://arxiv.org/html/2610.26754v1)/`.text`。实际读§3.1/§4.1–4.3 Eqs3–10，§5.1–5.4关键对照；因判断真实删除与服务边界必须读AppA/B、C.1–4；因反证必须读D.1/3/4与E正文/Table4的具体失败描述。text85–201（核心/关键评价），492–555（kernel、Decode、dataset/对照/训练/hybrid），556–655（必要成本、消融与失败）。未检查完整曲线/可视化像素、代码、实验复现；图3裁去高开销/低准点，D.2称图6给全点，本轮不据未读像素认证全Pareto或重算倍率。
 
 日期沿REVIEW R6本日精确abs/DataCite与官方段合证，未扩查他日。
 
@@ -76,7 +76,7 @@ Theorem1–2 是 i.i.d. association stream、固定 β、feature second moment �
 
 ### 实际必要原证与停止点
 
-[精确 v1](https://arxiv.org/html/2610.26655v1)，本地`paper-2610.26655v1.html`/`.text`。实际读§3测量与预测、§4–8关键结果及Limitations；为确认读数/准入/审计独立性补AppB开头、AppC、AppD、AppH开头与TableT5的Tülu8B/70B对应行；AppI核测量波次/compute口径。text141–260（核心/评价/限制）、1072–1086（slot vs sampled）、1497–1517（reliability gate）、1879–1896（bank/comprehension）、1942–1960及2095–2134（fork/audit/T5）、2824–2853（measurement waves）。没有遍历完整所有trajectory/所有表或AppJ；不采用内部state最大增量的数值或因果，不核实现/复现。
+[精确 v1](https://arxiv.org/html/2610.26655v1)，本地[`paper-2610.26655v1.html`](https://arxiv.org/html/2610.26655v1)/`.text`。实际读§3测量与预测、§4–8关键结果及Limitations；为确认读数/准入/审计独立性补AppB开头、AppC、AppD、AppH开头与TableT5的Tülu8B/70B对应行；AppI核测量波次/compute口径。text141–260（核心/评价/限制）、1072–1086（slot vs sampled）、1497–1517（reliability gate）、1879–1896（bank/comprehension）、1942–1960及2095–2134（fork/audit/T5）、2824–2853（measurement waves）。没有遍历完整所有trajectory/所有表或AppJ；不采用内部state最大增量的数值或因果，不核实现/复现。
 
 日期沿REVIEW R6本日精确abs/DataCite与官方段合证；不从arXiv页头19Oct submission直接判北京时间归属。
 
@@ -183,7 +183,7 @@ CPU fuse GDN/LoRA/head、FP32 recurrent state加BF16边界，有限state checkpo
 
 **日期/版本层复用并实际检查原件：** 三项均沿REVIEW R12已验的arXiv公告联合界，不重新由submitted推日期。实际读现存精确v1 abs/history/comments与DataCite：26131唯一v1 submitted `2026-10-19 10:22:27 UTC`、registered `2026-10-20T04:52:09.000Z`；26083唯一v1 submitted `2026-10-19 09:42:56 UTC`、registered `2026-10-20T04:51:06.000Z`；25066唯一v1 submitted `2026-10-18 07:14:08 UTC`、registered `2026-10-20T04:28:39.000Z`。同精确DOI均`arxiv.content/findable`，与既成最早公告界Oct20 00Z/官方Tue20相合，整段在BJT Oct20。registered仍只是联合上界，不改名实际首发时间。26131 comments仅15pages/16figures，26083无comments，25066仅24pages/图表/code；本次轻检未见撤回或具体早稿cue，不因参考文献中会议名另建先稿请求。这不证明穷尽全球首次公开渠道。
 
-**本次必要原件取件：** 官方exact HTML用`curl --location --fail --max-time 60`直接保存，三请求exit0；[26131原件](./paper-2610.26131v1.html)253165B、[26083原件](./paper-2610.26083v1.html)169535B、[25066原件](./paper-2610.25066v1.html)405729B，大小均实际检查。批次收束检查时间`2026-10-21T16:47:21Z`；原件未重写，阅读时机械剥离HTML并保留Math alttext，未生成另一内容版本。没有制造芯片、运行代码或复现实验，也没有逐项看无关附件/旧版diff。
+**本次必要原件取件：** 官方exact HTML用`curl --location --fail --max-time 60`直接保存，三请求exit0；[26131原件](https://arxiv.org/html/2610.26131v1)253165B、[26083原件](https://arxiv.org/html/2610.26083v1)169535B、[25066原件](https://arxiv.org/html/2610.25066v1)405729B，大小均实际检查。批次收束检查时间`2026-10-21T16:47:21Z`；原件未重写，阅读时机械剥离HTML并保留Math alttext，未生成另一内容版本。没有制造芯片、运行代码或复现实验，也没有逐项看无关附件/旧版diff。
 
 ### 评分与拟采用命题
 

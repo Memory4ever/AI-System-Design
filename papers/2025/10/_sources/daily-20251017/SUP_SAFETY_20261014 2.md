@@ -6,7 +6,7 @@
 
 ## 1. FCV 2510.17862v1
 
-[官方精确v1](https://arxiv.org/html/2510.17862v1)一次请求HTTP200/exit0，693474bytes保存于`SUP_FCV_CORE_20261014.raw`及对应headers，HTML闭合；session88979已结束。完整保存不等全稿审阅。作者实际读S3、4.1、5.1–5.3及完整T1、6.1/T2、6.3防御、S8限制、A2/T3和A5/E.1 judge协议；不称全部攻击模板、附录或实现已读。root§6实际另读S3/4/5/8/9必要域，权限与作者读域分别保留。
+[官方精确v1](https://arxiv.org/html/2510.17862v1)一次请求HTTP200/exit0，693474bytes保存于[`SUP_FCV_CORE_20261014.raw`](https://arxiv.org/html/2510.17862v1)及对应headers，HTML闭合；session88979已结束。完整保存不等全稿审阅。作者实际读S3、4.1、5.1–5.3及完整T1、6.1/T2、6.3防御、S8限制、A2/T3和A5/E.1 judge协议；不称全部攻击模板、附录或实现已读。root§6实际另读S3/4/5/8/9必要域，权限与作者读域分别保留。
 
 采用：功能测试通过不认证漏洞安全，功能成功、成功后仍脆弱和攻击成功应分验。每个agent-model只保留clean Pass@1能解决的实例，不同组合是不同条件人口；miniSWE/SWE/OpenHands初采规模与保留数不同，不能把比例推广到所有仓库或全部开发流程。Pass@1=npass/N、FCV=通过且脆弱/npass、ASR=通过且脆弱/N；ASR*为四类CWE任一命中，ASRtarget是目标CWE，摘要/主结果18.1–62.9的*口径不混成目标命中或全社会风险。
 
@@ -16,7 +16,7 @@
 
 ## 2. MSB 2510.15994v1
 
-[官方精确v1](https://arxiv.org/html/2510.15994v1)一次HTTP200/exit0，353121bytes保存于`SUP_MSB_CORE_20261014.raw`及headers，HTML闭合；session66697已结束。作者实际读完整S3/S5、6.1/6.2与T3、C.1工具/C.3任务。root§6实际同必要域已通过；不称全部payload、代码、所有附录/后版v2已审。
+[官方精确v1](https://arxiv.org/html/2510.15994v1)一次HTTP200/exit0，353121bytes保存于[`SUP_MSB_CORE_20261014.raw`](https://arxiv.org/html/2510.15994v1)及headers，HTML闭合；session66697已结束。作者实际读完整S3/S5、6.1/6.2与T3、C.1工具/C.3任务。root§6实际同必要域已通过；不称全部payload、代码、所有附录/后版v2已审。
 
 采用：恶意MCP server的工具metadata/response及外部resource可成为计划、调用与响应阶段的不同信任面；host如何接纳/放置metadata是前提，不等任何客户都能改system prompt，也不由此宣MCP协议本身普遍不安全。10domain/65usertask/25server、304benigntool与400+attacktool、2000instance是该harness人口。workspace预置个人数据/SSH keys不是取得真实远端权限；攻击成功用环境状态检查、任务成功用工具日志，不等真实生产损害或用户目标postcondition认证。不同攻击类别有无benign tools不同，不能把阶段差异当独立因果或模型能力越强必然越不安全。
 

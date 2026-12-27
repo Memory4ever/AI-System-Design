@@ -4,7 +4,7 @@
 
 ## 26287 GeMoE — ready
 
-[Exact v1](https://arxiv.org/html/2606.26287v1)。原件：`SUP_BODY_2606.26287v1_20261105.html`，本次官方HTML实际获取成功；MathML alttext保留。实际读§3–4/Eq1–13、T1–5、A/Alg1、B1/T7和B3/T9；未读无关可视化/全参考，未核代码或复现。
+[Exact v1](https://arxiv.org/html/2606.26287v1)。原件：[`SUP_BODY_2606.26287v1_20261105.html`](https://arxiv.org/html/2606.26287v1)，本次官方HTML实际获取成功；MathML alttext保留。实际读§3–4/Eq1–13、T1–5、A/Alg1、B1/T7和B3/T9；未读无关可视化/全参考，未核代码或复现。
 
 Router与独立linear count predictor均读token hidden；后者softmax期望经round/STE选k。Entropy在训练时提供pairwise排序监督，另有CE/load balancing，不是推理时直接读取“真实不确定度”。冻结experts不等冻结router或无训练成本。MolmoE/DeepSeek-VL2受限训练，A800-40G效率表；FP16/2048最大训练长度/每GPU16来自T7，不代实际推理输入输出长度、batch、并发或SLO（Not Disclosed）。
 
@@ -14,7 +14,7 @@ Router与独立linear count predictor均读token hidden；后者softmax期望经
 
 ## 26441 GPUSparse — ready
 
-[Exact v1](https://arxiv.org/html/2606.26441v1)。原件：`SUP_BODY_2606.26441v1_20261105.html`；官方HTML实际获取成功、精确v1标题/身份已核，不借当前v2。实际读§3–5/Eq2–5、§6.1–6.4/6.8–6.10/6.12及§7，含相应对照表；未核代码/复现、未遍历其余多GPU/BEIR切片，不作这些采用。
+[Exact v1](https://arxiv.org/html/2606.26441v1)。原件：[`SUP_BODY_2606.26441v1_20261105.html`](https://arxiv.org/html/2606.26441v1)；官方HTML实际获取成功、精确v1标题/身份已核，不借当前v2。实际读§3–5/Eq2–5、§6.1–6.4/6.8–6.10/6.12及§7，含相应对照表；未核代码/复现、未遍历其余多GPU/BEIR切片，不作这些采用。
 
 机制：按term存连续int32 doc-ID/FP32 score posting，warp padding与offset/真实length；query×term programs逐posting atomic累加至[B,N]，融合原逐term PyTorch launches。另一个doc-CSR gather无atomic却扫描更大人口，说明少做工作和高带宽利用率不是同一目标。它没有发明scatter加法；source自己把SPARe相同表达式的融合实现作直接对照。
 
@@ -26,7 +26,7 @@ Router与独立linear count predictor均读token hidden；后者softmax期望经
 
 ## 26285 TEMPO-Diffusion — ready
 
-[Exact v1](https://arxiv.org/html/2606.26285v1)，官方获取的本日`SUP_BODY_2606.26285v1_20261105.html`。本日R26/R34准入/日门/current层复用；首次读§3威胁模型/训练语义、§4设置、§5核心结果/限制及T1–3；未运行攻击、核实现或遍历额外sampler/数据集附录，不提供攻击recipe。
+[Exact v1](https://arxiv.org/html/2606.26285v1)，官方获取的本日[`SUP_BODY_2606.26285v1_20261105.html`](https://arxiv.org/html/2606.26285v1)。本日R26/R34准入/日门/current层复用；首次读§3威胁模型/训练语义、§4设置、§5核心结果/限制及T1–3；未运行攻击、核实现或遍历额外sampler/数据集附录，不提供攻击recipe。
 
 攻击者训练并分发整份模型供受害者合成训练数据；不是已证能低权限改可信checkpoint。所称时间是逆扩散step，不是墙钟；训练关联集中于部分step/类别，普通初始噪声仍可产生少量恶意样本，因此仅查外来输入trigger并不覆盖此威胁。采用域只到生成器→合成数据→下游classifier的权限传播，不能由clean指标/FID小变自签无后门。
 
@@ -36,7 +36,7 @@ Router与独立linear count predictor均读token hidden；后者softmax期望经
 
 ## 26387 visual VIGIL — ready
 
-[Exact v1](https://arxiv.org/html/2606.26387v1)，官方本日`SUP_BODY_2606.26387v1_20261105.html`；R26/R34已有准入/日门/current复用。实际读§2–4/Eq1–8/T1–6、§7/Alg1、§8/9/10/12相应表；未核代码/训练实现、未做像素图验或复现，不称看到了真实内部推理。
+[Exact v1](https://arxiv.org/html/2606.26387v1)，官方本日[`SUP_BODY_2606.26387v1_20261105.html`](https://arxiv.org/html/2606.26387v1)；R26/R34已有准入/日门/current复用。实际读§2–4/Eq1–8/T1–6、§7/Alg1、§8/9/10/12相应表；未核代码/训练实现、未做像素图验或复现，不称看到了真实内部推理。
 
 最小机制：固定图文token/位置/projector输出，在每层阻断text-query→visual-KV，构成配对seeing/blind；同一winner的两个policy/reference log-ratio相减，两份reference各用匹配mask，另加DPO/hard-negative项与动态gate。可采用的是介入定义与reference职责，不是换黑图等价、免费第二路或像素真值认证。原件§8为120K池/混合任务，§10分别有25%与100%数据；不是全表同费用。
 
@@ -48,7 +48,7 @@ Router与独立linear count predictor均读token hidden；后者softmax期望经
 
 ## 26515 Frame Forgetting Network — ready
 
-[Exact v1](https://arxiv.org/html/2606.26515v1)，官方本日`SUP_BODY_2606.26515v1_20261105.html`。R44/R46准入/日门/current复用，v3/ECCV不倒灌；本次读§2–4/6、Eq1–7/T1–8及直接图caption；未核代码/复现/全额外消融。作者GitHub当前README同研究但未见具名更早公开声明，accepted不作publicday。
+[Exact v1](https://arxiv.org/html/2606.26515v1)，官方本日[`SUP_BODY_2606.26515v1_20261105.html`](https://arxiv.org/html/2606.26515v1)。R44/R46准入/日门/current复用，v3/ECCV不倒灌；本次读§2–4/6、Eq1–7/T1–8及直接图caption；未核代码/复现/全额外消融。作者GitHub当前README同研究但未见具名更早公开声明，accepted不作publicday。
 
 机制是缓存离窗样本适配前feature、用时间conditioned backbone作feature恢复，另以前瞻预测残差与历史feature相似性决定是否适配；冻结task head但训练期还有有标签任务/SSL联合训练。不是精确撤销一个旧梯度，也不是数组滑窗running-sum天然等价。旧feature producer/时间、当前参数、buffer与SSL监督各有状态，不能把feature匹配叫隐私删除。
 

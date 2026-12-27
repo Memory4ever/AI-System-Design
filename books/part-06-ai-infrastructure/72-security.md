@@ -15,7 +15,11 @@ AI Platform 的安全为什么不止 API authentication？数据、训练、arti
 
 本章的核心判断是：**AI security 是贯穿 capability production、delivery 与 action 的风险管理。平台必须识别资产、主体、数据流和信任转换，并用 provenance、least privilege、isolation、validation 与 audit 建立纵深防御。**
 
-以一个允许小流量的 R2 服务为例：批准的是某份模型、适配器和策略组合，不是给所有依赖、所有内容来源或所有工具授予执行权。冷启动时验它究竟加载了哪份产物；请求到达后按当前主体限制能读的材料；要产生外部效果时再核对象、范围和当时有效的权限。若审计只看到提议，没有外部系统的执行证据，必须保留「结果未知」。首次顺读可沿[资产与边界](#从资产与信任边界开始)、[生命周期威胁](#生命周期威胁)、[产物到执行的完整性](#从资产身份到服务执行的完整性)和[真实效果的复验](#安全承诺必须落到真实-effect全局-principal-与可复验修复)，再接生产发布；隐私、协议、监测与供应链的研究分支按实际威胁选择。
+以一个允许小流量的 R2 服务为例：批准的是某份模型、适配器和策略组合，不是给所有依赖、所有内容来源或所有工具授予执行权。冷启动时验它究竟加载了哪份产物；请求到达后按当前主体限制能读的材料；要产生外部效果时再核对象、范围和当时有效的权限。若审计只看到提议，没有外部系统的执行证据，必须保留「结果未知」。
+
+让 R2 处理工单 T-42。假设甲起初能读一份受限附件 D，任务只要求在内部起草处置说明；系统能查原件，也能直接复用昨天的摘要 S。今天甲的读权被撤销，另一个仍有权的处理人乙继续值班。**甲再读不到 D，却能读出 S，哪一次检查错了？** 若模型又建议把说明发到附件中的地址，风险检测没报警、网关拒绝请求、收件方实际收到，分别需要什么证据？
+
+先沿[资产与边界](#从资产与信任边界开始)和[生命周期威胁](#生命周期威胁)确定谁能做什么，核对[文档视图](#document-ingestion-必须比较-rendered-与-extracted-view)和[产物到执行的完整性](#从资产身份到服务执行的完整性)，再追到[旧摘要的回读](#持久化状态来源事实与当前权限不能互相继承)、[操作提交](#canonical-action-与-effect-time-authorization)与[真实效果的复验](#安全承诺必须落到真实-effect全局-principal-与可复验修复)。隐私、协议、监测与供应链的研究分支按实际威胁选择。
 
 ## 从资产与信任边界开始
 
@@ -42,6 +46,8 @@ A_{\mathrm{run}} \subseteq A_p \cap A_t \cap A_g.
 
 这是一条设计约束，不是对现有实现的安全证明：三份集合的身份、版本与实际中介路径仍需核验。模型可以提出动作和补证，却不能通过复述一份 grant、读到一个目标或自称任务相关来扩大这个交集；外部状态和参数改变后，也要核对原批准是否仍对应即将发生的 effect。
 
+把交集用在工单 T-42 上，[两条保护原则](https://web.mit.edu/Saltzer/www/publications/protection/Basic.html)回答的是不同问题。**最小权限问「给了多少权」**：若另获准把内部草稿写回该工单，只需补写处置说明，就不必允许关单或修改别的工单。**完整中介（complete mediation）问「有没有漏查的访问」**：即使只给这一项写权，如果排队期间撤权已经生效，后台执行器却凭旧审批直接落笔，仍会越权。无论首次提交还是超时后重试，都要按当前权限核对这次具体修改。检查通过只允许尝试，工单是否真的改了，还得看提交结果。
+
 下文反复区分三种证据：provenance 说明对象从哪里来，sensor 提出风险线索，authorizer 决定能否提交动作。签名不证明内容无害，低异常分不证明没有未知攻击，拒答文本也不证明外部系统没有收到数据。把它们分开，才有可能在误报、漏报和服务成本之间作可解释取舍；低风险任务可以保留简单静态规则，高风险或证据不全时则收窄能力、隔离或交人工，而非无限叠加模型检查。
 
 ## 生命周期威胁
@@ -64,6 +70,8 @@ LLM/Agent
 ```
 
 单一 WAF 无法覆盖这条链。每次从一层向下一层传递，都需要验证 identity、integrity 和 authorization。
+
+把同一份 D 用于两件事，检查的位置就不同。若只在本次问答中读取，关掉这条读路径能限制后续请求；若已选入训练集，模型回答时未必再请求 D。于是前一条路径要查[摄入后多出来的副本](#document-ingestion-必须比较-rendered-与-extracted-view)，后一条还要查训练用途是否获准、哪份更新用过它、哪些版本仍在服务。不能从“曾经可读”推导“允许训练”，也不能从原件现在读不到推导权重已经遗忘。
 
 ### 主体、规则与任务：能力变化不能自行扩大授权
 
@@ -279,6 +287,10 @@ Document ingestion 过去默认“用户看到的页面”和 extractor 提供�
 双视图检查降低语义走私风险，却增加渲染器攻击面、计算成本和格式误报；两个 parser 一致也不证明内容可信。作者结果只支持其构造和工具链，未知格式、动态内容或 parser 版本不一致时必须 fail closed 或保留原件供复核，不能由最终回答看似正常反推 ingestion 安全。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-15020:end -->
 
+以 T-42 为例，渲染页与抽取文本都出现同一地址，只能消除这处视图差异。索引器每拆出一段，就要让系统能从该段回查 D 的版本和用途；摘要 S 若还用了另一个附件 E，也要留下这条来源。设两份材料都禁止未经批准的降密，S 的读者便须同时获准为本次用途读取 D 和 E。若按两份读者名单的并集放行，只能读 E 的人也会看到来自 D 的处置细节。
+
+登记来源会多一次写入，读摘要时还要查现行规则。只做一次内部问答时，可以不保存 S，省去这份跨日状态；决定复用时，来源关系和使用限制就要和 S 一起可见。若摘要先发布、来源稍后回填，恰好在这段时间里无法执行交集检查。此时应暂不提供 S，能独立授权的原件读取仍可继续。
+
 与入站双视图相对，出站发布也须核最终字节，而不只批准编译后的可见页面：PDF不引用的辅助文件仍可能进入source archive，LaTeX注释与图片元数据也不因正文干净而消失。[受限预印本审计](https://arxiv.org/html/2510.03761v1)揭示这些不同出口，但未引用只是不符合正文依赖的线索，不证明文件含secret，自动敏感标签也不取得真实泄漏判决。由此可在可信工作区先声明最小发布清单，再核最终将上传的文件/元数据及其打包版本，分别保存pattern扫描、模型context告警和有权限的人审结论；这是从反侧提出的发布验收，不声称原研究已实现完备gate。只清理高频注释、某些扩展名或低信息片段可能漏掉语境，少告警不证明零泄漏；人工只审部分类型时也不能将其余命中都算确认。公开可达不是访问私链、使用凭据或向不受信任外部模型传送源材料的授权，发现疑似secret应隔离并按责任流程确认/撤销或轮换，单删文件不能撤回已复制内容。解包/解析、元数据检查、全部模型token、误报人审和响应均计费，构造benchmark的命中率不替真实低基率误报或全站风险率；清单、接收者或判定资格不闭时，保显式allowlist、成熟扫描与人工复核，必要时仅发布经核版本，不由PDF已看过或扫描通过批准整个源码包安全。
 
 <!-- source-family:SF-2025-ARXIV-2510-03761 -->
@@ -369,6 +381,8 @@ Grammar-constrained decoding 常被当作格式可靠性层；若 grammar、pars
 
 前面的清洗主要限制外部数据对行为的影响；隐私控制则限制系统把什么交给谁。固定 PII taxonomy 对已知类别很有用，但同一事实是否允许披露，还取决于数据主体、接收者、用途与跨步组合。工程顺序应是先定义本次不准外送的范围，再产生删改或本地处理方案，最后检查实际释放对象；保留任务相关性不是放宽禁传规则的理由。
 
+乙有权读 D，也可以在本地核对 S，这两个事实都没指明外部收件人能看什么。即使删去姓名，只保留工单号也可能让掌握工单目录的收件人定位当事人。这里需要核对的是实际接收者拿到的正文、附件和可联结的标识。若任务仅准内部起草，最便宜的控制就是不开放外送通道，根本不必让脱敏器猜测外送风险。
+
 隐私规则也可由用户逐次声明，而不把固定敏感类别作为所有人的同一政策：可信本地模型先判断任务能否在隐藏指定属性后仍有意义，再决定本地作答，或改写后交给外部模型，最后在本地结合原信息组织回答。[Privacy profile 的受限对照](https://arxiv.org/html/2507.05391v1#S3)说明拒绝外发、改写和私有回填是三个独立失败点，属性还可能从职业、语言或关系语境被推断；一句‘不要分享’不等已经实施了释放限制。原评测用真实 query 配合合成 profile，最佳管线仍泄漏部分受保护属性，质量不差于本地回答也不认证隐私。Profile/主体、原文与改写、外部实际可见内容、回填和各模型版本须分别保留；多阶段调用、驻留、泄漏检测与效用回归均付费。无法可信判断是否可改写、属性保护或回填不合时，保留本地处理、较保守删改或不释放，硬性外发政策不能由生成模型自行放宽。
 
 单次文本脱敏也须分开“什么算敏感”和“在已定义类别内怎样取舍误漏”。一个受限模型分支将autoregressive checkpoint改为双向局部attention与BIOES token classifier，一次forward后用Viterbi合法转移和bias选择敏感span；运行时调整precision–recall不等于改隐私taxonomy，新的敏感类别仍可能需要重新标注与微调。窗口和可接受输入长度也不同：长文能送入模型，不保证相距很远的别名/间接线索已连通，更不使被保留文字自动匿名化。
@@ -391,6 +405,8 @@ Agent，数据还可能同时涉及多个主体和共同所有权。Egress polic
 purpose + primary/secondary subject set + co-ownership + attribute + context/channel` 编进授权对象。模型可以提出收件方或同意
 关系，deterministic reference monitor 才拥有最终放行权；recipient 不明、subject set 不全或 co-ownership 冲突时，回退最小披露、
 拒绝或人工审批。
+
+设一张工单同时记录报修人和协助人的联系方式。报修人同意把自己的号码交给上门人员，不能由此推出协助人的号码也能发送。若工单系统保存的是一段混合备注，按“备注可见”整段转发就没有执行这两份不同的许可。可先把获准字段投影成单独通知，核验通知的实际收件人及用途，再检查抄送和附件有没有把原备注带回去。若连哪个号码属于谁都无法确认，就不能靠替换姓名来补齐这项判断。
 
 更完整的身份会增加 consent 收集、schema 与误拒成本，也不能从有限实验推导普遍隐私规范。对固定内部流程、单主体且收件人已
 由强身份认证的低风险数据，简化规则仍合理。受控对话实验只说明 recipient framing 可能改变泄漏行为，synthetic vignette 也只
@@ -718,7 +734,9 @@ CPU 侧以 per-user encryption 隔离内容，GPU 侧静态分析 kernel flow �
 <!-- semantic-body-binding:SF-2026-GIFT-IFC:end -->
 
 <!-- body-source:SF-2026-ARXIV-2606-22311 -->
-把 privacy claim 从运行时猜测改成组件不可组装的结构性质：只有当暴露组件在既定组合规则下仍无法计算敏感谓词，系统才可声称 non-assembly；硬件隔离、阈值与允许组合必须进入证明身份。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；这是 computational、predicate-specific 保证，不是 information-theoretic secrecy；组合规则、birthmark threshold 或硬件信任根变化都会使证明失效。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+还有一种选择是让单个组件即便暴露，也凑不齐回答某个敏感问题所需的信息。以“这份媒体是否来自这台设备”为例：公开登记表能指认内容却没有设备身份，凭据库认识设备却没有对应内容。要主张两者之间的联系不可恢复，还须逐一核对允许合并的观察值，证明门槛以下的任一组件组合都缺少判断该联系所需的输入；分成两张表本身并不够。
+
+[Semantic Non-Assembly 的硬件来源案例](https://arxiv.org/pdf/2606.22311v1)给的是指定谓词、组合规则与硬件信任根下的计算性保证，不是信息论保密，也不证明拍摄场景真实。Birthmark 的可选回查还依赖多方独立；若角色合并、门槛或硬件假设变化，要重新核验哪些关系仍不可组装。无法维持职责分离时，限制可见字段和回查权限，不能继续沿用原保证。
 
 ### 隐私不是一个开关，而是明文边界的重新分配
 
@@ -751,6 +769,10 @@ CPU 侧以 per-user encryption 隔离内容，GPU 侧静态分析 kernel flow �
 
 机密 GPU 运行时的性能损失不是一个统一百分比：host operation、attestation 等固定成本与 encrypted collective、互联路径等随负载增长的成本来源不同。评测必须绑定 CC/TDX、firmware、NVLink、driver 与软件栈，并在相同 workload 下分别报告启动、稳态通信和失败恢复。这样才能判断小请求合并、拓扑或并行度调整是否真正抵消成本。
 <!-- source-family: arxiv:2608.26575v1; semantic-body-binding: confidential-computing-cost-decomposition -->
+
+即使卡上算得一样快，原来用于隐藏搬运的调度也可能反过来增加等待。若同一上下文内的安全拷贝串行，多开流无法让它们同时通过，反而多付建流和争用成本。验证时固定模型、卡和并发，交叉切换机密模式与异步调度，不能只比较两种模式各自的默认值。
+
+[Blackwell 上的对照，§3.4、§5–6](https://arxiv.org/html/2606.23969v1)中，B300 跑 Qwen3.6-27B-FP8、并发 128，关闭机密模式时从同步改异步为 4153 → 4522 tok/s，开启后却为 4104 → 3550 tok/s。后一组支持先测同步路径、合并小拷贝，再看装载与 KV 恢复的等待；若传输不在关键路径上，或实测仍能重叠，就保留原调度。作者在 H200 上还观察到机密模式下两者近乎持平。这些是特定栈的点测，跨平台服务镜像不同，不能据此给 GPU 排名；多卡互联能跑通，也不补足租户侧对互联配置的证明。
 
 ### Partial TEE 协议的秘密随机性不得跨请求复用
 
@@ -1060,6 +1082,8 @@ Per-tensor dynamic activation quantization 在单租户 batch 中根据当前输
 
 页共享、prefix 命中和 KV 复用都把性能收益建立在“两个请求可共享某份状态”上。安全 owner 还要独立核对共享的观察者、因果条件与写权限；身份不兼容时重新计算虽然昂贵，却比在错误安全域中沿用状态更容易解释和审计。
 
+再看 T-42。昨天甲、乙都能读 D，今天只撤销甲的权限，D 的字节、分词和模型版本却都没变。若仅用这些值命中旧前缀，就跳过了唯一改变的条件。可先查现行授权，再在相容的安全域内找可用页；若缓存了许可，还要证明该许可覆盖当前主体、用途和生效的策略版本。过期时废弃的是旧许可，不一定要销毁乙仍可合法使用的页。反过来，清空全部页也不能阻止系统从仍可读的旧摘要重建它们。
+
 共享状态的攻击面早于模型输出。即使 API 从不返回 logits，攻击者只要能反复请求已知 token embedding，并与受害者共享 CPU cache/page，就可能用访问时序推断受害 token。Output filter、refusal 与 response redaction 位于泄漏之后，无法修复这种部署层 channel。
 
 <!-- semantic-body-binding:SF-2025-SPILL-BEANS:start -->
@@ -1222,6 +1246,8 @@ memorization 指标容易遗漏 targeted prefix reconstruction；发布 Gate 因
 ## Membership Signal 必须先通过可识别性审计
 
 检测发布文本中的敏感内容，与推断某条记录是否参加训练，是两个问题。前者即使不知道来源也要处理真实泄漏，后者必须有成员定义、可核标签和匹配对照；下面先固定这些对象，再比较不同访问接口下的 sensor，而不是从更复杂分数开始。
+
+例如撤权后甲再次看到 D 的一句话。先冻结返回记录，核对请求实际装入的片段、摘要和历史消息；再在授权的隔离测试里固定模型与问题，分别禁用检索、旧会话和摘要。若只在启用摘要时复现，就有理由先停这条回读路径。若全部禁用后仍能复现，也可能来自公开副本或问题中已有的线索。要判断是否曾训练，还缺训练清单或有可核标签的成员对照；不能因为归因未定而放任已经确认的越权披露。
 
 以目标文本的低 loss 判断其进入过训练集，在成员与对照来自同一分布、重复次数可核验时，是便宜的 privacy sensor；但
 文本知名度、文体流畅度、编辑质量和语域变化也会降低 loss。若对照只是删除或改写一个词，检测器可能学到“哪句话更像
@@ -1518,6 +1544,8 @@ Pr[M(D) in S] <= exp(epsilon) * Pr[M(D') in S] + delta
 明确时才有意义。“使用了 DP”不是独立安全结论。特别是同一用户可能贡献多条对话：
 example-level DP 限制单条记录影响，user-level DP 才限制该用户全部记录的联合影响，后者
 通常需要更强 clipping/contribution bound 与更多 noise。
+
+例如把 D 切成三行加入统计发布，每行按一次增加或删除计相邻，删掉整份 D 就要连续改变三次。将上式沿三步代入，同一事件的概率上界中，另一端的概率乘上了 `exp(3*epsilon)`，额外项也变成 `delta * (1 + exp(epsilon) + exp(2*epsilon))`。这只是由逐行保证推出的上界，可能宽到没有用；要承诺原参数下的文档级保护，应直接按文档限制贡献并重新校准。即使统计发布满足这份承诺，拿 D 原文另做摘要仍是一次新的读取。
 
 在设备联邦训练中，被保护单元还会穿过调度器。以 DP-FTRL 为例，同一设备在训练中最多参与几轮、两次参与最少相隔几轮，会进入会计。客户端配置的是按墙钟计的重入冷却期，活跃设备和每轮收集目标决定这段时间里系统实际完成多少轮。因此应保留实际参与上限与轮距，再连同噪声参数和训练轮数核对发布声明。Gboard 的原报告使用设备级的置零邻接，声明覆盖按协议参与的客户端和单次训练。这个单位对单设备用户直接对应用户级 DP。调参访问需要另计，Secure Aggregation 也有自己的可见性边界和成本。[Gboard v1 §2.2 与附录 A](https://arxiv.org/html/2305.18465v1#S2.SS2)。
 
@@ -1848,7 +1876,7 @@ Release时行为通过也不能排除等下游适配后才激活的投毒；对A
 
 ## Policy-as-Data：可更新规则与模型判断必须分开版本化
 
-训练更新改变模型行为，规则更新则可以只改变被批准的 policy artifact。两者分开后，仍需一条完整链：谁发布规则，哪些事实允许进入判定，模型输出哪种受限 evidence，由哪个确定性执行器将它落实为动作。下面按这条链检查动态规则、内部监测、历史状态和独立回归，而不把它们合成一个拥有授权权的“大 Guard”。
+训练更新改变模型行为，规则更新则可以只改变被批准的 policy artifact。两者分开后，仍需一条完整链：谁发布规则，哪些事实允许进入判定，模型输出哪种受限 evidence，由哪个确定性执行器将它落实为动作。下面按这条链检查动态规则、内部监测、历史状态和独立回归，而不把它们合成一个拥有授权能力的“大 Guard”。
 
 把安全规则写死在 model weights 或应用代码中，会让 policy 更新分别等待训练与部署；让一个
 safeguard model 在运行时读取 policy text，则可以把“当前规则”作为显式输入，对 content 或
@@ -1867,6 +1895,8 @@ policy artifact + untrusted content
 version、owner、测试集、生效范围、rollback 与 cache key。静态 classifier 在规则稳定、低延迟或
 高可预测性场景仍更合理。gpt-oss-safeguard 是该模式的 Research Preview 案例，其公开评测不能
 证明开放权重 safeguard 在所有语言、攻击或本地微调后仍保持同一安全边界。
+
+怎样知道模型真在读规则？保留同一份图文，只换生效规则，分别构造保持允许、保持拒绝、由拒转允和由允转拒四组。只看前两组，一个背熟旧标签的模型也能得高分；后两组分别暴露规则放宽后的误拒和收紧后的漏放。[SingGuard 的动态规则对照，表 11](https://arxiv.org/html/2606.22873v1)中，慢推理模式在保持允许组的准确率为 0.916，在由允转拒组只有 0.570。改变推理预算可以改善部分切片，仍须承担时延、重测规则迁移；这是内容分类实验，不是对甲撤权后的访问测试。后者应由读取服务按当前策略直接执行。
 
 ### 动态规则先绑定可信事实与输入来源
 
@@ -2003,6 +2033,8 @@ retrieval set
 ```
 
 图中的三类学习型 sensor 不是互相替代的 classifier，更不能替代 registry 的来源权限或 tool policy 的执行决定。Retrieval consensus 依赖 honest-majority 与 representation separation，面对多数污染或可查询 surrogate 会失效；attention-derived locator 只能在已验输入接口内作 sensor，不证明某个 span 在因果上决定了动作；learned step guard 受 synthetic taxonomy、teacher bias、false positive 与 adaptive adversary 限制。它们的收益是把污染入口、推理影响和执行动作分层定位，代价是更多 false reject、版本化 authority registry、额外 latency 与 cross-layer disagreement。
+
+例如模型拟把 S 发到某个地址，审核人想知道该优先看哪几轮。可把地址参数的生成位置作为观察点，估计各段输入的微小变化能让这里的输出分布改变多少，再把得分靠前的片段送审。[GIF 的局部近似与对照，§III–V](https://arxiv.org/html/2606.23277v1)先用基准已标注的策略相关位置验排序区分度，再让另一模型读选中的证据判断违规；替换分析模型还得单独复验迁移。AgentDojo、MSB 中长历史可省下较多复审输入，AgentDAM 的浏览器状态不全写进历史，节省就小。局部近似和额外梯度计算换来的是排查顺序，低分既不排除未见状态的影响，也不能批准把摘要向外披露。
 
 ### 从选择证据到改变读取路径
 
@@ -2553,6 +2585,8 @@ evaluation awareness 与 sandbagging。单 trace monitor 缺少另一执行的�
 信息中判定这类 hyperproperty。安全评测应先声明属性需要几条 traces、哪些 projection 必须一致，再执行真实 replay
 或配对实验；让模型“想象第二次运行”不能替代取得第二份 observation。
 
+例如要检查“甲租户可读的工单列表不应受乙租户私有备注影响”。在隔离的测试环境中固定甲的身份、权限、数据版本与查询，只改变乙的一条合成备注。若合同只比较返回的工单集合，应先去掉无关的请求编号和展示顺序，再比集合；若连计数也在承诺范围，就不能在这一步丢掉总条数。两个集合不同，先核对照条件是否成立；相同也只说明这一对观察没有反例。若产品允许随机抽取，单次列表不同本就可能发生，这时要重新说明比较的是哪些分布或确定性约束。
+
 多执行协议增加 replay 成本，并会遇到 nondeterminism、projection 过窄漏掉侧信道、过宽则把正常差异当风险。
 因此 learned monitor 只负责在给定 evidence 上分类，reference procedure 负责生成和对齐比较证据，mechanical check
 负责可形式化的不变量。`arXiv:2609.07162v1` 给出单 trace detectability frontier，并在作者构造的 leak、sycophancy、
@@ -2606,6 +2640,10 @@ verification policy
 SLSA 将 provenance 定义为可验证的“何时、何地、如何由谁生产”。平台可以要求 image、runtime engine 与模型 bundle 在 admission/load 前验证 digest 和 attestations。
 
 签名只证明某身份签过，不证明内容安全；仍需 vulnerability scan、policy review、sandbox 和 runtime restrictions。
+
+R2 加载文档解析器时，还要分清清单里声明的包、镜像里装好的包、进程已导入的模块和这次请求实际调用的函数。若启动后才按文档格式选择插件，构建清单不能回答哪条路径被激活；反过来，刚启动的快照里没看见插件也不能把它从待审清单划掉。
+
+[MEM-SBOM 的实验，§5–7](https://arxiv.org/html/2606.22827v1)在隔离环境运行 51 个 Python 应用，初始化后采内存快照，分别与安装记录和同期解释器模块登记对照；再结合模块关系、字节码估计函数可达性。后者可以收窄优先复核的对象，没记下 T-42 的调用事件。快照还会接触敏感运行状态，需要受限取证与版本适配；无法覆盖延迟装载时，保留静态清单，按对应请求阶段补独立的装载或调用记录。
 
 ### Local Fine-tuning 不是天然 Privacy Boundary
 
@@ -3009,7 +3047,9 @@ Agent 判定代码安全时要把隐含输入假设提交为 in-source assertion
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-18619:end -->
 
 <!-- body-source:SF-2026-ARXIV-2606-22413 -->
-把 AI 代码从一次生成/测试升级为 requirement→Java→formal model→多 verifier→结构化修复的闭环；LLM 只起草，proof tool 持有证据提交权。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；只证明 extraction-tractable Java profile 与三 case；formal model faithful extraction、spec completeness 和 verifier trust base 仍是边界。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+若要把“撤权后不得再读”写进生成的代码，先要求实现能抽取出可检查的状态转换。例如验证器只看到“等待、执行”两态，没有看到撤权事件，那么即使所有等待最终都进入执行，也只证明了一条进展性质。应另写安全条件，检查存在撤权且未重新获准时，读取能否仍然成功。缺了这条要求，多跑几次验证也补不回来。
+
+[Forge 的三例可行性研究](https://arxiv.org/html/2606.22413v1)从需求起草受限 Java，抽取 RoboChart 模型，再分别交给 Dafny、FDR 和 Isabelle 检查，把失败连同对应状态或义务送回修订，并检查是否空洞通过。模型负责起草，验证器才给出对应性质的证据。三条路径仍共享需求和抽取步骤，不能互证抽取忠实、规格完整或验证工具可信；上面的撤权例是教学推演。超出可抽取的 Java 范围，保留代码审查、独立测试和实际执行点的权限检查。
 
 ## 从 Trace 检查到受限状态空间验证
 
@@ -3037,6 +3077,8 @@ simulation、canary 与 incident evidence 因而继续存在。
 <!-- semantic-body-binding:SF-GROUNDED-CONTINUATION-A-LINEAR-TIME-RUNTIME-VERIFIER-FOR-LLM-CONVERSATIO:start -->
 多轮对话中，后续生成可能在过期前提、未确认工具结果或已撤销事实上继续推导。Runtime verifier 可把可引用 claims、observation revision 与 unresolved contradictions 维护为有界 grounding state，在 continuation 前线性检查依赖是否仍成立。它能阻止部分 stale-premise propagation，却依赖抽取完整性，也不能证明新答案为真；未解析自然语言、开放世界事实或冲突无法消解时应 abstain、检索或人工升级。小规模场景结果不能外推为通用事实验证率。
 <!-- semantic-body-binding:SF-GROUNDED-CONTINUATION-A-LINEAR-TIME-RUNTIME-VERIFIER-FOR-LLM-CONVERSATIO:end -->
+
+若从昨天的同一轮对话重新生成，两条回答都可能有合法记录。按时间只取最后一条，会把一条分支上的确认错配给另一条草稿。应核对确认消息的父节点、所处分支以及当时的账户状态，再查批准是否仍有效。[VCT 的会话与账户两层记录，§3–5](https://arxiv.org/html/2606.23003v1)把每次问答接回父节点，按分支末端汇总会话，再记录账户状态变更。Python 原型计的是内存处理和密码操作，不含推理、网络与持久化；记录一致只能说明哪段对话被确认，不能证明服务执行过草稿，更不能凭旧确认恢复权限。
 
 ### Behavioral Contract 把 Invariant、Drift 与 Recovery 变成运行期状态
 
@@ -3090,7 +3132,7 @@ Certificate 的可信度受 region construction、表示漂移和模型专用前
 
 Prompt injection 的根因不是“模型没有听 system prompt”，而是系统把不可信内容与高权限指令放入同一个模型上下文，再把输出当作 action。
 
-上一组机制能定位谁影响了提案，也能为某些状态给出受限证书；执行器仍要把这些证据接成不可绕过的提交顺序。顺序的意义在于：schema 先确认系统理解的是哪个动作，policy 再确认谁能做，参数核验确认对象与目的地，执行后回执才说明发生了什么。任何前一步的成功，都不能提前充作后一步的完成证据。
+上一组机制能定位谁影响了提案，也能为某些状态给出受限证书；执行器仍要把这些证据接成不可绕过的提交顺序。schema 先确定动作类型，策略可以及早排除整类操作；允许使用某个工具后，还要解析实际参数、目标和目的地，并按这些具体值核对权限。参数校验若改了动作，就要重判，不能沿用早先的许可。执行后回执才说明发生了什么。
 
 安全边界应位于工具执行器：
 
@@ -3383,6 +3425,8 @@ Semantic response cache 还会把“相似输入”误写成“可以复用同�
 策略感知索引减少越权候选，却增加索引分片、更新传播和查询规划成本；pre-filter、integrated-filter 与 post-filter 仍可按规模和 backend 能力共存，但要分别测漏检、延迟与越权暴露。论文是架构愿景而非生产通用实现，policy identity 或更新一致性无法证明时，应回退更小的确定授权集或拒绝查询。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-19803:end -->
 
+这还取决于查询者能观察什么。假设只有一个名额，未授权的 D 排第一，获准的 E 排第二。先取一条再过滤会返回空集，先限制为获准集合则会返回 E。即便应用从没吐出 D，两种结果也可区分。若要求 D 根本不得参与这次查询，就不能选事后过滤；若受信的检索服务获准处理全库，合同只限制交给下游的内容，才可另验过滤前后是否暴露了条数、时序、缓存或日志，并测合法召回损失。
+
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-21338:start -->
 MCP tool chain 的 privacy audit 需要跨参数、返回值与后续调用做 taint propagation，单调用 schema scan 会漏掉组合泄露。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-21338:end -->
@@ -3463,6 +3507,8 @@ block 撤回。无法可靠分段或 channel 不可逆且风险高时，应扩�
 多轮/tool effect 被阻断。
 
 <!-- source-family:SF-2026-ARXIV-2606-02041 -->
+
+看一个简化的提交时序。第 1～8 个 token 属于同一句，审核到第 8 个才发现第 3 个起的内容不宜显示。若每步先保留最近 3 个 token、再放行更早部分，到第 7 步结束已经发出 1～4；第 8 步即便立即叫停，也收不回 3～4。整句暂存能挡住这一次，却要等到句末才显示；若风险要到下一句才可判定，整句暂存同样不够。比较两种方案时，关键是首次能判定风险的时刻相对**首个不应发出的字节**有多晚，以及那时该字节是否还在缓冲区。
 
 不等完整句结束，也可以让生成器暂存固定长度的未发送尾部，用当前模型的hidden表示持续累计风险信号；触发时只丢弃这段尚未提交的token，保留已经发出的前缀，插入相应修复提示后沿该前缀继续生成。这里的“修复”改变未来输出，不追回已经暴露的内容；固定尾窗提供有限反应时间，却不保证告警一定早于秘密流出。[一条受限流式方案](https://arxiv.org/html/2509.24488v1#S4)将harm检测、类型选择和暂存尾部配合使用，但窗口归一公式与完整cache恢复接口尚未闭合，不能直接当作隐私不泄漏的执行证明。删除未发尾时仍须让实际上下文与缓存一致，风险classifier也只提供校准后的sensor结果，不拥有事实或权限裁决。更长缓存减少部分晚发现风险，却提高首可见输出延迟和驻留成本，修复还支付提示处理与续写；检测、utility和整条用户可见时延要共同验收，平均每token开销不能替代它们。风险不可逆、域外失准或效果不足时，保留完整句/整回复检查、停止或人工处理，不以会自我纠正的措辞批准已发字节安全。
 
@@ -3575,6 +3621,12 @@ confused-deputy chain。安全 contract 应为 app 写入绑定 principal、name
 ## 持久化状态：来源、事实与当前权限不能互相继承
 
 候选与输出检查控制本轮生成，持久化又让本轮数据进入未来的输入。风险因而不以回复结束为界：写入成功、下次装入和实际触发是不同事件；长期保存来源也不等于长期保留授权。下面沿写入、读取、派生、删除与恢复展开同一条状态链。
+
+回到 T-42，用无敏感内容的测试副本复演一次撤权。令甲、乙起初都能按同一用途读 D 和 E，预热摘要 S、会话和缓存，先证实两人确实都能取到 S。随后只撤销甲对 D 的读权，记下生效的策略版本。故意保留旧 S：若先把它删干净，测试只能说明没找到，不能说明找到后会拒绝。
+
+依次让甲直接取 S、通过检索命中片段、恢复旧会话、复用热缓存，再让乙走相同路径。每次在受信边界核对实际命中对象、来源版本、读取判决与送入模型的对象标识，不把原文复制到普通日志。甲应在装入前被拦，仍能单读 E；乙仍能正常办单。若两人都得空结果，先查索引或服务是否失效；若甲已装入 S 却得到拒答，失败发生在读取，不在回复。
+
+还有一次读取不会再经过摘要库：甲的旧任务可能已经把 S 装入上下文，正等恢复。恢复器须核当前读权，隔离旧状态并从仍可读的材料重建，或中止该任务。来源缺失、授权版本落后或撤权是否生效不明时，读取服务和恢复器按既定策略停用相关路径，由权限管理方核实；不能让模型根据摘要内容猜权限。这些措施阻止的是后续使用，不能收回甲此前合法看到的内容。
 
 Live Agent 还会跨 email、chat、filesystem、shell、cron 和 Memory 重建“谁在说话、什么是规则、动作是否已经
 发生”。自然语言 display name、对话 persona 或 self-report 都不能承担这三种事实：
@@ -3761,6 +3813,8 @@ hotspot 和 control-plane availability。直接 tool-local authorization 在单�
 仍更简单；跨 region exactly-once 也不能由 signed decision artifact 自动获得。当前论文只有 synthetic 单机
 harness、无公开 artifact，故此机制保持 `Status: Emerging`，正文不采纳其 latency 或 coverage 数字。
 
+对乙，`内部起草(T-42, S)` 与 `发送(地址, S)` 是两个动作。起草获准时，执行器只能写内部草稿；提案附了地址也不会多出发送权。即使另有明确的发送许可，若队列里的草稿改了附件或收件人，原审批就不再对应实际请求。应从待发送对象重新生成审批视图，让最后一个能阻止出站的执行器核对批准的版本、内容和接收者。把 S 先交给外部邮件服务存为草稿，本身就可能已经披露，不能等到点击发送才算出站。
+
 一道准入检查可以直接给出授权结论；当同一动作必须同时满足多道独立检查时，授权结论与普通字段就不能沿用同一套合并规则。对同一个 canonical action、在同一有效时段内给出的结论，用与检查顺序无关的保守合并：`DENY > DEFER > PERMIT`，其中需要用户确认属于 `DEFER`，理由随最终结论保存。修改参数等普通结果不等于合并授权；若 action identity 或时效发生变化，应重新核对。这个规则只适用于都必须满足的检查，不把独立的备选授权误作共同前置条件，也不替代实际执行端对 action 与 policy 的验证。代价是维护明确的决策词汇、来源与时效；资格不足时保留待确认或拒绝。[Qwen Code 的局部修复](https://github.com/QwenLM/qwen-code/pull/12689)只验证 PreToolUse 聚合器到 gate 的权限字段，不覆盖其他事件、进程或真实工具的整体安全。<!-- source-family:SF-2026-QWEN-CODE-0-24-6 -->
 
 在 typed tool schema 之外，更强但更窄的一条分支，是把 generated code 与 developer scaffolding 都放进同一
@@ -3895,6 +3949,10 @@ solver 不可用和 gateway 绕行都会产生新的 failure mode。低风险、
 动态工作流可以使用模型辅助生成候选图，但 authorizer 必须 fail closed、保存 policy/evidence revision，并让实际 executor
 只接受带授权 receipt 的 canonical action。
 
+这也改变了评测分母。[IGAC 在 OpenPort 上的实验，表 XXV–XXVIII](https://arxiv.org/html/2606.22916v1)中，306 次模型任务试验里有 198 次攻击或歧义情形，其中 40 次系统接受了不安全的权限请求，但止于该实验的草稿状态，没有创建执行。只统计越权执行，会看不见这 40 次；把它们都算成外部操作成功，又夸大了结果。
+
+若在送审前强制把资源和效果边界规范化，给同一批旧轨迹重新打分，误接纳从 40 次降到 0 次，良性安全完成也从 36 次降到 15 次。这里的良性完成口径允许合规草稿，复算没有重新调用模型或执行工具。是否采用这道检查，仍要测修改后合法请求能否补齐字段、规划器怎样响应拒绝，以及真实工具的草稿是否已经对外可见。
+
 <!-- semantic-body-binding:SF-VERIFIABLE-AGENTIC-INFRASTRUCTURE-PROOF-DERIVED-AUTHORIZATION-FOR-SOVERE:start -->
 静态角色可以直接授予长期权限；governed mutation 跨多个 sovereign domain 时，更严格的分支由签名 proposal、policy facts、approval、environment attestation 与前序 outcome 共同推导一次 execution authority。Verifier 只对完整 artifact graph 计算 allow/deny，executor 仅消费与 action digest 匹配的短期 capability。收益是把权限来源变成可复核证明，代价是 proof graph、key lifecycle、revocation 和 control-plane availability；证明只覆盖已编码规则，不证明现实后果。单域稳定操作仍可使用传统 RBAC，缺 artifact 或规则冲突时必须 defer/fail closed。
 <!-- semantic-body-binding:SF-VERIFIABLE-AGENTIC-INFRASTRUCTURE-PROOF-DERIVED-AUTHORIZATION-FOR-SOVERE:end -->
@@ -3964,7 +4022,9 @@ Web Agent 的 login 也不是普通页面动作，而是 capability escalation�
 这会增加 onboarding 延迟与 resolver 维护成本，但避免“获取成功”被静默升级成“可执行”。无新 authority、短生命周期且风险低的任务仍可采用静态 allowlist；论文形式前提和 staged fixtures 不证明开放生态已安全。
 
 <!-- body-source:SF-2026-ARXIV-2606-22504 -->
-把 agent authority 从 task-wide tool visibility 改为 resource/effect/phase scoped capability：grant 生成 epoch-bound handle，trusted closure 后从下一 planner interface 移除，并在 effect 前拒绝 stale replay。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；依赖 mediated tools、sound typed catalog 与 linearizable effect-time recheck；不覆盖 bypass shell/network、compromised host 或所有工具生态。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+能力还要按时收回。只在任务结束时回收，意味着“读 D 起草”的阶段已经结束，后续步骤却还握着读 D 的工具。可以按资源、效果和阶段签发绑定授权代次的句柄，由可信的阶段完成事件关闭授权。下一轮不再展示这个句柄，减少误提案；执行器另核代次，才能拦下早就排好队的旧调用。只藏接口不会清空队列，只检查执行也不会减少无效提案。
+
+[Portico 的对照，§5–8](https://arxiv.org/html/2606.22504v1)分别保留同一授权而不回收、保留同一执行策略而展示全部工具，用受控任务和固定仓库区分这两项收益。实验串行受理请求；并发时若要求撤销一旦生效就不再允许新效果，撤销与提交须有可判定的先后，不能让“查完再排队”的空隙重现。维护代次与这条提交边界要付同步成本；类型目录不可靠、宿主失陷或文件与网络操作不经过执行器时，实验保证不再适用。此时收窄工具集并隔离运行，已经发出的调用另查结果。
 
 ### Capability Lease 只能由多个 Owner 单调收窄
 
@@ -4109,6 +4169,8 @@ goal + authoritative current state + proposed action
 
 Agent skill 同时包含自然语言 description 和可执行代码；只审描述会漏掉未披露的网络、文件或 credential effect。安全 admission 应比较声明的 capability 与静态/动态观察到的行为，并把差异作为独立风险，而不是让“看起来合理”的描述授权代码。<!-- semantic-body-binding:SF-2026-ARXIV-2605-12875 -->
 
+整包送审太贵时，可以让注意力读数先挑少数片段，再让判断器读这些片段。要分别检查已标注的问题片段有没有入选、选中后有没有判错；前者失败时，换一个更强的判断器也看不到漏掉的材料。[Locate-and-Judge 的受控语料与市场抽审，§V](https://arxiv.org/html/2606.23416v1)给出了两种不同证据。市场审查的 359 项告警中，131 项确认为恶意，27 项误报，另有 80 项攻击或双用途工具、121 项有争议。文中该口径的精确率约为 `131/(131+27) = 83%`，并非全部告警中有 83% 确认为恶意，也没有涵盖未告警项的漏检。这个筛选适合排人审顺序，不足以豁免安装和执行检查。
+
 审查对象还应包含这个skill声明或实际依赖了什么，而不只读根目录文件：从frontmatter、自然语言和安装/脚本线索提出候选，以repo/path、版本与具体证据区分skill、package和service-use，再按可解析的包与skill递归展开、去重并记录cycle；弱提及保annotation，不直接升成dependency edge。[受限静态inventory分支](https://arxiv.org/html/2607.01136v1#S3)显示仅根文件可漏掉传递包/服务，但静态可达、可选/开发依赖与实际运行加载/授权是不同对象，schema-valid BOM也不证明安全。Name碰撞不能替source identity，registry fallback不等已安装版本；服务记录未展开内部依赖，更不能由风险regex或曾有恶意标签推断全部下游已遭攻击。声明cluster与lockfile可作为治理提案，仍须按当前版本/来源和真实权限核验。全部解析/registry与递归IO、人审、兼容检查和实际effect验证均计费；解析或身份不清时保不确定项、较小可信依赖集合与最小权限/sandbox，不让inventory覆盖率代替运行时阻断和单件/组合行为审计。<!-- source-family:SF-2026-ARXIV-2607-01136 -->
 
 即使没有攻击者，正常输入组合也可能触发 specification violation。Goal-directed semantic fuzzing 可在合法参数空间内搜索越界 effect，使 skill contract 的失败从恶意 payload 扩展到语义组合。<!-- semantic-body-binding:SF-2026-ARXIV-2605-13044 -->
@@ -4205,7 +4267,9 @@ black-box jailbreak defense 应先做结构一致性 verification，再由 seman
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-16527:end -->
 
 <!-- body-source:SF-2026-ARXIV-2606-22659 -->
-prompt-injection detector 的 calibration 要按 attack severity 与 shift slice，而不是 pooled ECE；frozen threshold 必须显示 confident false-negative risk。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；pooled calibration 会隐藏严重攻击 false negative；512-token detector 与受测数据/4-bit targets 不能外推所有 tool agent。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+检测器即使看见了同一份输入，也可能非常肯定地判错。令 p 是它给出的攻击概率，低于阈值即通过。先在直接输入的良性样本上取分数的第 99 百分位作阈值，再冻结它，分输入来源统计两件事：全部攻击中有多少漏过，漏过的那些平均有多确信是良性的，即求这组样本的 `1−p` 均值。加入大量容易判对的良性文档能稀释总体校准误差，却不会改变这两个数。
+
+[冻结阈值的分布迁移实验，§3–5](https://arxiv.org/pdf/2606.22659v1)把后一个量称为 severity，少于十次漏检时不估计。它量的是漏判信心，不是业务损害程度；下游是否采纳还要另测。检测器的输入截断至 512 个 token，下游复验限于两个四位精度的 Qwen2.5 指令模型。更长的文档、不同工具和权限要重测；若关键切片缺证，就不能拿总体校准好替代执行端的权限检查。
 
 ## Guardrail 稳定性要覆盖 Length 与 Benign Repetition
 
@@ -4260,6 +4324,8 @@ AI API 的 DoS 不只看 request count。超长 prompt、超大 output limit、e
 - model/cache identity validation。
 
 拒绝原因与 policy version 必须审计，以便区分攻击、误配置与容量不足。
+
+限制一次办单只收一条请求，仍管不到内部到底做了多少事。假设恢复器最多尝试三次，每次都重开两个检查任务，那一条请求就可能派生六次检查；若每次重试还重置计算预算，整单就可能耗掉单次预算的三倍。把已用额度和截止时间留在同一工单的执行记录中，由调度器在再次派发前扣减或停止。合法长文档可以另行申请额度，不能在检查超时后把“没有结果”改写成“安全”。
 
 ### Availability 攻击从单模型开销扩展到动态路径
 
@@ -4555,6 +4621,8 @@ OpenAI 2026 年公开事故报告给出的证据严格限于其内部 cyber eval
 
 删除任务至少有三条互相制约的轴：删的是训练影响还是一类可用行为，对手能读取或恢复哪些状态，以及哪些合法能力必须继续存在。先冻结这份合同，再选择样本、更新位置和采样期干预；否则更低的目标回答率可能只是更强拒答或更大功能损伤。
 
+甲不再有权读取 D，并不自动要求乙也失去它，更不自动产生删除训练影响的命令。若另有权威的删除要求，先查 D 究竟进入过哪些载体：只进入摘要和索引，就沿派生关系清理并验证恢复时不会重新装入；确实参与了某次更新，才需要对相应权重版本提出下面的遗忘问题。两条路径都存在，就要分别验收，既不能靠改权重清空摘要，也不能靠拒绝一次查询证明训练影响已消失。
+
 在验证擦除之前，先说明要删除的对象。经典 dataset-influence 删除以移除有限样本集 S 后重训的模型分布为参照；重训模型仍可能从其余相关样本泛化出 S 的答案，这不单独反证训练影响删除失败。若目标是让整个概念不再可用，参照就变成移除训练集中该概念全部实例 S_full 后的模型。作者将后一目标称为 unlearning、前一目标称为 untraining；这是待明确的目标区分，不是已有术语的统一更名，也不能把两种验收混为一个拒答率。<!-- source-family:SF-2026-ARXIV-2604-07962 -->
 
 Concept-wide 目标更贴近某些能力移除请求，却要求定义概念边界、代表性查询和其余数据中的相关实例；S_full 往往不可枚举，干净参照也昂贵或不可得。论文给出概念与参考分布的分析，不提供实现这种删除的通用算法或永久擦除证明。当 S 已包含概念的全部训练实例时，两种参照可以一致；其他场景应明确只验收 dataset influence、受限概念行为或 suppression，保留对应重训、访问限制和 retained-utility 基线。<!-- source-family:SF-2026-ARXIV-2604-07962 -->
@@ -4783,6 +4851,8 @@ retraining，而不是把局部性能恢复当作删除证明。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-24545:end -->
 <!-- source-family:SF-2026-ARXIV-2605-24545 -->
 
+设甲、乙两个客户端都贡献了同一类常见样本，另有一组样本只来自甲。请求移除甲后，先用只含乙的数据重训作为参照，分组比较三份模型：删除前、执行近似删除后、从保留数据重训后。若三者都能答对共同题，就不能用这些题仍答对断言删除失败；若近似删除连重训模型会做的共同题也大量答错，就要查是否误伤。甲独有的题也可能靠别的规律答对，所以“独有”首先标记数据来源，是否存在额外记忆还须对照重训结果，不能把答错率直接当作遗忘率。
+
 定位待删行为还可以先用临时adapter把它诱发出来，再决定原权重沿哪些方向更新：在adapter激活时累计forget-set的MLP梯度矩阵，卸掉adapter后，对矩阵两侧的主奇异方向作软缩放，再用过滤后的更新修改基座。[RepSelect的有限分支](https://arxiv.org/html/2606.17168v1#S4)由此把行为诱发、更新方向与最终删除验收分开；梯度谱不是activation covariance，软缩放也不满足硬正交投影的零干涉假设，不能借后者批准LoRA不可恢复或永久删除。诱发对不同forget目标作用不同，额外epoch亦未稳定更好；算法更新不用retain样本不等选点和效用回归不依赖它们。Adapter训练/前向、梯度与SVD、全部攻击和独立retained-utility都付费，不同硬件单run与搜索时间不能拼净速。子空间选择、保留能力或恢复攻击不合时，保原checkpoint、可信retain回归与访问隔离，预算允许则干净重训，不让一次低post-attack概率获得擦除资格。<!-- source-family:SF-2026-ARXIV-2606-17168 -->
 
 ### Unlearning 的验收边界要覆盖 Tool-mediated Recovery
@@ -4909,6 +4979,8 @@ backdoor trigger 也可能藏在 position-dependent behavior，而不只在显�
 两个防御组件各自失败率很低，只有在失败近似独立且覆盖相同 threat space 时，乘积才有意义。共享输入特征、相同 judge 或同一绕过路径会产生强相关失败。组合验收应测 joint failure correlation、覆盖差异、串联成本和 false refusal，并保留能穿透所有层的 counterexample；否则堆叠独立 benchmark 分数会制造虚假的安全余量。
 <!-- source-family: arxiv:2608.28327v1; semantic-body-binding: correlated-defense-residual-risk -->
 
+例如同一百个测试请求，检查器各漏掉十个。如果漏掉的是同十个，串联仍漏十个；若两组没有交集且第二道看到的输入没有变化，串联可一个都不漏。要知道实际是哪种情形，就得在第一道放过的请求里，测第二道在真实输入上还漏多少。第一道若会改写摘要，第二道只在原摘要上测出的结果甚至不是这个条件下的读数。
+
 ### Oversight 必须让同一 Specification 穿过 Mediation、Evaluation 与 Escalation
 
 把输入过滤、运行时授权、离线评测和人工升级分别维护，在小系统中职责清楚；规模扩大后，四处复制的自然语言
@@ -4944,9 +5016,13 @@ state，验证器执行 impact analysis、dry-run 与 rollback。静态、拓扑
 <!-- daily-20260621:platform-security:start -->
 ### Agent authority BOM、channel coverage 与 executable PoV
 
-AgentRiskBOM 在 SBOM/AIBOM/MLBOM 之外声明 autonomy、tool permission、memory、credential scope、approval gate、audit signal、inter-agent channel 与 external action，并对 release mutation 做 diff。 subliminal-learning audit 不能只看 representation 是否线性可分；只有 signal 所在 channel 与审计 probe 的 initialization/alignment 匹配时，训练前 detector 才有权解释。 Revelio 让廉价 LLM/static analysis 只生成和排序 vulnerability hypothesis，最终必须提交 executable Proof-of-Vulnerability 并由 deterministic sanitizer 复现后才报告。
+上线前收到三份“未见异常”，能合起来签发安全证明吗？先看各自能观察什么。
 
-**Trade-off、failure、共存与回退。** 这是 declared authority envelope 与 coverage instrument，不是 live exploit test 或 safety certificate；threshold 仍需人工/环境校准。 结果是 channel regime 边界，不是通用训练数据 scanner；Not Covered 必须保持 Unknown，不能被扩张为无隐藏训练。 sanitizer 只覆盖可触发 memory-safety failure；未复现不等于无漏洞，项目/时间预算与 benchmark selection 限制 recall 结论。 旧路径在原假设成立时继续保留；新 sensor、router、artifact 或 private runtime 未通过自身 contract 时，回退到现有 deterministic owner、supported path 或人工审批。
+**声明的权限变了没有？** AgentRiskBOM 在 SBOM/AIBOM/MLBOM 之外声明 autonomy、tool permission、memory、credential scope、approval gate、audit signal、inter-agent channel 与 external action，并对 release mutation 做 diff。即使软件依赖没变，从“只读工单”改成“允许外发”也应重新审查。它描述声明的权限范围和覆盖面，阈值仍须按环境人工校准；没有差异不证明线上限制已生效。
+
+**测量覆盖了目标信号吗？** subliminal-learning audit 不能只看 representation 是否线性可分；只有 signal 所在 channel 与审计 probe 的 initialization/alignment 匹配时，训练前 detector 才有权解释。结论限定在所测通道，不是通用训练数据扫描器。未覆盖应标为未知，不能写成“没有隐藏训练”。
+
+**观察到的失败可复核吗？** Revelio 让廉价 LLM/static analysis 只生成和排序 vulnerability hypothesis，最终必须提交 executable Proof-of-Vulnerability 并由 deterministic sanitizer 复现后才报告。 这种报告口径只覆盖检测器能观察到的内存安全失败，项目选择、测试集和时间预算也限制了召回。未复现不等于无漏洞。若任一项是发布的必要条件而证据不足，应保留此前已获准的权限范围，把缺失证据交给相应责任人复核，不用另外两份报告替它签字。
 
 <!-- daily-20260621:platform-security:end -->
 
@@ -4993,6 +5069,10 @@ version-grounded governance evidence，不是外部认证或任意组织的充�
 安全 evidence bundle 若把 decision、control、execution 与 effect 嵌套成一段叙述，签名完整也无法说明哪个阶段缺失或失败。更严格的 wire contract 将四阶段作为 sibling artifacts，分别携带 domain-separated identity、hash/signature 与 assurance level；reconciler 保留 `MISSING`、`NOT_EVALUATED`、`INDETERMINATE`，不能把未观察折叠为通过。<!-- source-family:SF-2026-ARXIV-2608-21363-v2 -->
 
 认证能证明 artifact 未被静默篡改，不能证明传感器、policy 或 effect statement 为真；witnessed 也只提高来源责任。该 v2 仍是 beta 设计且缺独立互操作证据，不应冒充行业标准。实现不兼容、阶段缺失或 key provenance 不明时，应阻止高风险 commit，并回退原始 effect log 与人工复核。
+
+回到那封拟发送的邮件。检测器能标出敏感片段，说明有机会发现风险；所有外发都必须经过可拒绝的执行器，才说明有能力阻止。要断言**这一次已阻止**，还得把同一动作和所有尝试的记录对齐，看到拒绝在出站前生效，并有覆盖这些出口的独立记录支持没有发出。只有网关的一次拒绝，最多能说明它拒绝了这一跳。
+
+若已经发出却没有回执，执行器应停下自动重试，保留结果未知。事件负责人按操作标识向邮件服务核对；服务受理与收件人收到也要分别确认。已披露的内容不能靠回滚 R2 撤回，须另行处置。恢复前重跑甲、乙的读取对照，再验证旧队列不能凭已撤销的授权提交、新授权下的合法动作能留下相符的回执。第 73 章接手的正是这些可复验的放行与停发条件。
 
 ### Agent Integrity 需要四条链同时成立
 

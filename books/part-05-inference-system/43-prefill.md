@@ -72,6 +72,8 @@ d_h     = 4
 
 Batch 中 prompt 长度不同时，padding 会做无效工作；packing 或 ragged/paged representation 能减少浪费，却提高 kernel 与 metadata 复杂度。把第42章的 `[a,b,c]` 拆成 `[a,b]` 和 `[c]`，第一块可先把历史交给第二块，但不能把 `b` 的 logits 提交为第一个生成 token：`c` 是已经给定的输入。当多个请求竞争时间时，拆块的收益是早一点重新取得调度机会，不是在同一个 causal attention 里删除本来合法的连接。
 
+反过来，若 `[a,b,c]` 的每层 K/V 都命中，能立即采样吗？最后一层的 K/V 来自该层的输入，采样却要读 `c` 经过该层 Attention、残差和 FFN 之后的输出。只存 K/V 就还缺这次读出。一个精确做法是只把 `[a,b]` 当作已消费前缀，在原位置重跑 `c`：每层读前两项和当前项，不能让旧的 `c` 再多占一个可见位置，也不能覆盖别人正在共享的槽。若另存了可直接送入词表投影的末行，就只差投影；若连原始 logits 也保存了，才可直接按本次策略采样。三条路径得到的是同一位置的预测，缓存命中数却不能告诉你还要做多少计算。
+
 ## 计算量从哪里来
 
 忽略常数和不同 Attention 变体，一层 dense Transformer 的主要工作可粗略拆为：
@@ -124,7 +126,11 @@ T_p = c_1 + c_2 + ... + c_n
 
 应在固定任务上同时比较峰值 KV、批量、整段吞吐和质量；不能用替换前后不同 batch 的吞吐推论同请求路径已更快。挑选与搬移、同步 padding 及后续 Decode 同样计费。原文的受测摘要结果和另一长文 QA 不授普适质量；若后段必须完整回读、淘汰点无法可靠选或在线延迟更重要，保留精确 chunking/完整先构建，或用 offload 承担容量压力。<!-- source-family:SF-2024-ARXIV-2412-05693 -->
 
-显存受限且仍需完整prompt决定保留哪些KV时，还可改在层轴上推进：同一层先处理全部chunks，保完整causal KV到层末才选取/打包，下一层只消费已形成的hidden bridge，完成层仅保压缩后的decode cache。[受限构建分支](https://arxiv.org/html/2610.24499v1#S4)因此将选择可见性与驻留时长分开，并以两遍分块评分避免完整query×prefix临时矩阵；active-layer KV和prompt-wide bridge仍随长度线性增长。相同selector/预算不证明压缩本身无损，精确算术下的causal路径等价也不替代真实kernel数值检查。多次dispatch、bridge读写、两遍评分、gather和层间同步都计费，较低构建峰值仍可增加TTFT；单请求首token可行更不等多请求或长输出SLO。预算宽裕、延迟更紧或selector不支持层末接口时，原token-major chunked/full prefill与显式offload仍合理。<!-- source-family:SF-2026-ARXIV-2610-24499 -->
+为什么不在每个输入块算完时就压缩它？假设有三块输入，最后一块才提出问题，决定第一块里的哪一句有用。过早删除第一块的键和值，最后一块就失去了供选择的对象。若等整网算完再选，又得让许多层的完整历史同时留在显存里。
+
+可以交换两重循环。原来拿一块输入走完所有层，再拿下一块；现在留在同一层，按因果顺序走完三块。最后一块算完，这一层就有了全篇的选择依据，也为下一层的每个位置算好了隐藏状态。此时只打包本层为后续生成选中的 K/V，把整段隐藏状态交给下一层。这样改变的是完整历史**同时驻留的层数**，没有让前面的 token 看到未来。[受限构建分支](https://arxiv.org/html/2610.24499v1#S4)还用两遍分块评分避免完整query×prefix临时矩阵；当前层的完整 K/V 和跨层传递的整段隐藏状态仍随长度线性增长。
+
+相同的选择器与预算不证明压缩本身无损，精确算术下的causal路径等价也不替代真实kernel数值检查。多次dispatch、bridge读写、两遍评分、gather和层间同步都计费，较低构建峰值仍可增加TTFT；单请求首token可行更不等多请求或长输出SLO。预算宽裕、延迟更紧或selector不支持层末接口时，原token-major chunked/full prefill与显式offload仍合理。<!-- source-family:SF-2026-ARXIV-2610-24499 -->
 
 #### 等长 Chunk 也不代表等量工作
 
@@ -146,6 +152,10 @@ Ck: s0(pp0) → s1(pp1) → s2(pp1) → s3(pp0)
 收益换来更复杂的依赖、双向通信和在途 batch 管理。若耗时增长不再近似线性，仍会出现 bubble；短 prompt、
 原流水已均衡时，传统 CPP 仍是简单基线，动态 chunk 也仍是另一条均衡分支。该案例不改变 causal Attention
 语义，作者配置中的收益不能外推成通用并行训练结论。
+
+如果只做 Prefill 且不留跨请求缓存，某个 stage 处理完最后一块、所有消费者都已读毕，就能释放本请求的局部 KV。于是前段快写满时，后段可能还有空间；等后段写满，前段又可能已开始下一请求。单看总容量会漏掉这一错峰。[MOCAP 的做法](https://arxiv.org/html/2606.22968v1#S4)是把相隔半条流水线的 stage 固定配对、物理相邻放置，让压力大的一方把部分 KV 暂存到另一方。这样不必随热点重配、反复搬家，但读回时对方也要花时间响应，可能耽误自己的计算。因而先按前缀增长估算各块的计算时间，再扰动块边界，把远端阻塞与可容纳的 batch 一起算进请求时延。
+
+[原文 §5](https://arxiv.org/html/2606.22968v1#S5)在 4×4 晶圆级芯片、片间带宽 5 TB/s 的设定下，用基于 ASTRA-sim 2.0 的事件仿真在 70B～405B 模型上将这一方案与 GPipe、Terapipe 比较。较少的大块给错峰借用留下更多空间，却会延长流水线填充；序列增长时，读回开销也会侵蚀收益。含排队的平均时延不能当作 GPU 实测尾延迟。若还要为 Decode 保留整段历史，先重新核实哪些空间确实能借；没有错峰或链路太慢，就保留本地 KV 和普通切块。
 
 ## Batch Prefill 的权衡
 
@@ -300,7 +310,7 @@ Q/K
 代价是 compute budget 不再固定，还必须校准 threshold，并保留 local window、attention sinks 等 safety floor。
 这三条路线是不同的 budget policy，不是新方法线性替代旧方法。
 
-对一个 query，令 dense softmax 权重为 `a_j`，所选集合为 `S`，被删质量为 `ε=Σ_(j∉S) a_j`。若只在 `S` 上重新归一，则保留项的权重变为 `a_j/(1-ε)`，而不是原来的 `a_j`；这已经改变输出。若所有 value 满足 `||v_j||≤M_v`、且 `ε<1`，三角不等式给出局部界：
+对一个 query，令 dense softmax 权重为 `a_j`，所选集合为 `S`，被删质量为 `ε=Σ_(j∉S) a_j`。若只在 `S` 上重新归一，则保留项的权重变为 `a_j/(1-ε)`，而不是原来的 `a_j`；这就可能改变输出。若所有 value 满足 `||v_j||≤M_v`、且 `ε<1`，三角不等式给出局部界：
 
 \[
 o=\sum_j a_jv_j,\qquad
@@ -308,7 +318,7 @@ o=\sum_j a_jv_j,\qquad
 \|o-\hat o\|\le 2M_v\varepsilon.
 \]
 
-这个推导需要真实 dense mass，proxy selector 往往只估计它；它也只约束当前 attention 输出，不自动约束后续层或整段答案。于是 selection 的成本与误差是同一个问题的两面：若为准确验 mass 而先完整计算全部 attention，就可能付回原本想省的费用。
+为什么是两份 `ε`？删掉的项最多带走 `ε M_v`；保留项的总权重又从 `1−ε` 补到 1，最多再移动 `ε M_v`。两项相加才得到上界；若所有 value 相同，二者恰好抵消，权重变了输出也可以不变。这个推导需要真实 dense mass，proxy selector 往往只估计它；它也只约束当前 attention 输出，不自动约束后续层或整段答案。于是 selection 的成本与误差是同一个问题的两面：若为准确验 mass 而先完整计算全部 attention，就可能付回原本想省的费用。
 
 即使不压缩 Q/K，选块和真正算权重也可能需要不同的位置坐标。[Qwen2.5-1M 原报告 §5.2](https://qianwen-res.oss-cn-beijing.aliyuncs.com/Qwen2.5-1M/Qwen2_5_1M_Technical_Report.pdf#page=8)中，分块位置映射使一条对角线在块界出现跳变。为了先识别应保留的列和对角线，选择器让相对位置沿对角线尽量一致；选完后，稀疏注意力仍用模型原本的分块位置规则，不能把选块的坐标用来提交权重。离线再用目标长度的样本，在**相同的最终打分规则**下比较所选位置与全量位置的 softmax 分母，检查真实保留比例，并按层、按头补足预算。短窗校准未必迁移到长窗；计算全量参照是离线成本，保留比例也不能代替长任务、因果可见域和完整 TTFT 的验收。质量或支持失配时，应扩大保留范围，或回到已验的分块稠密路径。<!-- source-family:SF-2025-ARXIV-2501-15383 -->
 
@@ -403,6 +413,10 @@ HISA 的作者实验只证明其层级 index 在披露模型、硬件与 sparse-
 还会改变 discovery workspace、index distribution 与调度公平性。短 context、严格 exactness、pattern drift
 或不支持该 shape 时，dense FlashAttention 仍是可靠基线；固定 Top-k 仍适合硬 compute budget；trained
 sparse architecture 则把稀疏性写进模型 contract，换来训练与 portability 成本。
+
+重复检索同一文档时，还有一种索引可以跨请求保留。若文档前插入另一篇材料，旧 K/V 未必合法，但原来高分的位置仍可作为候选。[SIFT 首版 §4](https://arxiv.org/html/2606.09441v1#S4)离线逐篇做稠密 Prefill，按层和头用两串位分别标记文档内部的高分块、值得后续文档回看的键页。在线按本次拼接顺序展开索引，用当前表示重算选中的**文档内和跨文档**注意力。复用的是去哪里算的建议，不是上一次的分值；换了前文，没被标记的块也可能变得关键。
+
+这笔账要把离线编码、元数据读取和索引展开算进去。作者在单机 8×H200 的 LongBench 对照把文档 KV 放在 SSD、索引放在主存，节省了搬运；相对完整重算，Llama 8B 在 32K 上首字更快，Musique 的分数却有退步。热 KV 已在设备上、文档很少复用或多文档证据频繁漏选时，要重新比较精确前缀命中和完整重算。
 
 ### 选择结果能否跨层复用
 
@@ -642,7 +656,7 @@ Primary-source entry points：
 <!-- daily-books-trace:SF-2026-ARXIV-2606-09441:start -->
 - `SF-2026-ARXIV-2606-09441` — Daily `2026-06-09`；primary `arXiv:2606.09441v1`；Books review `books-review:SF-2026-ARXIV-2606-09441`。
 
-  **已吸收的语义增量：** RAG 重复文档的 prefill 可保存 selective index 而非整份 KV：offline 编码局部 attention，online 只重算 query-sensitive cross attention，以 storage traffic 换 TTFT。
+  **已吸收的语义增量：** RAG 重复文档的 prefill 可保存 selective index 而非整份 KV。按首版 §4.1–4.4 校正：离线编码局部块与跨文档页，在线两类选中项都重算，并非只重算 query-sensitive cross attention；存储层次与质量边界见 §6–7。
 <!-- daily-books-trace:SF-2026-ARXIV-2606-09441:end -->
 
 <!-- daily-books-trace:SF-2026-ARXIV-2607.25291:start -->

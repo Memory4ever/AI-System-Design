@@ -22,7 +22,7 @@ reader 实际 POST `https://api.hunyuan.tencent.com/api/blog/publicList`，heade
 
 ## R3 两篇 reader 首必要实际完成，供 writer 直接采用
 
-原件为本目录 `REVIEW_14024v1.html`、`REVIEW_14392v1.html`（精确 arXiv HTML v1）。系统 Python 无 bs4，bundled Python 亦无 bs4；改用 bundled lxml 成功解析。此为本地解析错误，不是论文缺失/容量/外部H。首次较长输出截断处已用指定 section 补读；未声称全部附件/代码/复现。
+原件为本目录 [`REVIEW_14024v1.html`](https://arxiv.org/html/2510.14024v1)、[`REVIEW_14392v1.html`](https://arxiv.org/html/2510.14392v1)（精确 arXiv HTML v1）。系统 Python 无 bs4，bundled Python 亦无 bs4；改用 bundled lxml 成功解析。此为本地解析错误，不是论文缺失/容量/外部H。首次较长输出截断处已用指定 section 补读；未声称全部附件/代码/复现。
 
 ### 2510.14024v1 Pervasive Context Management
 
@@ -112,7 +112,7 @@ reader逐项从discovery精确raw读取第二批35个id/DOI、arxiv.content、fi
 
 ## R11 LaSeR局部数学反侧 actual 通过
 
-按writer §6分工，reader只实际读取精确 `REPAIR_CORE_2510.14943v1_20261029.html` §3.2.1 Eq6–14全部定义/归一化与其文字，不重实验/其它Methods。Eq8给定一个solution的true correctness后，zc/zi只有一项reward=1，另一项=0；Eq10却把两项都乘exp(1/βv)。正确全词表归一化应为 `Z=1+p_ref(z_correct)*(exp(1/beta_v)-1)`，其中z_correct由该solution标签选择，不是两label概率和；若实际约束到二label重新归一，还需换support/参考分布，不能沿原全词表小概率论证。
+按writer §6分工，reader只实际读取精确 [`REPAIR_CORE_2510.14943v1_20261029.html`](https://arxiv.org/html/2510.14943v1) §3.2.1 Eq6–14全部定义/归一化与其文字，不重实验/其它Methods。Eq8给定一个solution的true correctness后，zc/zi只有一项reward=1，另一项=0；Eq10却把两项都乘exp(1/βv)。正确全词表归一化应为 `Z=1+p_ref(z_correct)*(exp(1/beta_v)-1)`，其中z_correct由该solution标签选择，不是两label概率和；若实际约束到二label重新归一，还需换support/参考分布，不能沿原全词表小概率论证。
 
 即便修正此代数错误，p很小也不足保证Z≈1，须控制p*(exp(1/βv)-1)。reader作独立数值反例：p=exp(-10)<exp(-9)、β=.05，则Z≈22027.4657、βlogZ≈.5000023，不能据“后EOS小概率”自动删partition；这是检验一般推导充分性的反例，不是声称作者实际β=.05或复现实验。最优KL策略的等式也不自动适用于有限训练当前policy，MSE regression只是受外部verifier监督的拟合，不取得truth权限。
 

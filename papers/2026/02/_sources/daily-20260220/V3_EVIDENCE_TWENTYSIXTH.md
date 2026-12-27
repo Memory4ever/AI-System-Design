@@ -2,7 +2,7 @@
 
 ## 2602.15971v1 — B-DENSE: Branching For Dense Ensemble Network Learning
 
-2+2+2=6，Ch24拟parallel auxiliary-state监督接口差额深入，待rootPRE。当前exact-v1 abs题名Learning，官方v1 HTML及11页v1 PDF封面题名SupervisionEfficiency；PDF仍印2602.15971v1，方法/评价对应，不借后版效率改名新增机制，不据题名字串单独作外部hold。原链接[exact-v1 PDF](https://arxiv.org/pdf/2602.15971v1)已实际打开对应方法；V3_REVIEW_2602.15971v1.html §3.1:130–135、§3.2:138–169、Alg4:183–195、§4:199–264、必要weight tuning A1:375–385。事件页无可见撤回/勘误。日期桥lower2026-02-19T09:00+08，Registered2026-02-19T02:35:11Z+1秒upper10:35:12+08。
+2+2+2=6，Ch24拟parallel auxiliary-state监督接口差额深入，待rootPRE。当前exact-v1 abs题名Learning，官方v1 HTML及11页v1 PDF封面题名SupervisionEfficiency；PDF仍印2602.15971v1，方法/评价对应，不借后版效率改名新增机制，不据题名字串单独作外部hold。原链接[exact-v1 PDF](https://arxiv.org/pdf/2602.15971v1)已实际打开对应方法；[V3_REVIEW_2602.15971v1.html](https://arxiv.org/html/2602.15971v1) §3.1:130–135、§3.2:138–169、Alg4:183–195、§4:199–264、必要weight tuning A1:375–385。事件页无可见撤回/勘误。日期桥lower2026-02-19T09:00+08，Registered2026-02-19T02:35:11Z+1秒upper10:35:12+08。
 
 Student最终层重复teacher weights，输出K*C channels分别监督同输入对应teacher K个中间状态；共享backbone，weighted branch loss，推理只用终点通道。它是平行辅助读出监督，不是推理逐branch更新、并非自动生成连续曲线/精确积分。§3.2 piecewisequadrature只是解释，noise预测器不普遍就是PFODEvelocity，不采用为全理论正确或路径证书；finite targets不能约束全连续轨迹。训练teacher state存储/额外head梯度/weights选择仍付费，“~.01% FLOPs/近free”不采用全pipeline保证。
 
@@ -12,7 +12,7 @@ Actual Ch24:509–515已分distribution/组合一致及左右时间map，未承�
 
 ## 2602.16196v1 — Graphon Mean-Field Subsampling for Cooperative Heterogeneous Multi-Agent Reinforcement Learning
 
-2+1+2=5，中心理论桥接争议需深入定点核；拟暂缓，不写Books，待root独核。V3_REVIEW_2602.16196v1.html实际§2–3:99–190、Alg1–2:197–230、§4–5:232–284、直接限制288、匹配evalA4:1014–1055、C3:1180–1197。日期桥lower09:00、Registered02:40:30Z+1秒upper10:40:31+08；exact-v1无可见撤回/勘误。原源角色仅形式分析/作者toy，不执行代码。
+2+1+2=5，中心理论桥接争议需深入定点核；拟暂缓，不写Books，待root独核。[V3_REVIEW_2602.16196v1.html](https://arxiv.org/html/2602.16196v1)实际§2–3:99–190、Alg1–2:197–230、§4–5:232–284、直接限制288、匹配evalA4:1014–1055、C3:1180–1197。日期桥lower09:00、Registered02:40:30Z+1秒upper10:40:31+08；exact-v1无可见撤回/勘误。原源角色仅形式分析/作者toy，不执行代码。
 
 Graphon rownormalized权重iid有放回κ邻居，状态/动作joint histogram z及状态marginal g；有限S/A、bounded reward、reward/transition Lipschitz、generative simulator。κ只在固定|S||A|下poly，指数κ^(|S||A|)且全n在线loop/graphweight维护，不是任意LLMteam零成本scale。§3:172–174 max over compatible z明确只是upperbound、不可由单agent控制，但随后greedy action真实team近优需要可实现policy闭合，不能由contraction直接推。
 

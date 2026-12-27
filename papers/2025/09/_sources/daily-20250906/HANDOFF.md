@@ -28,7 +28,7 @@ Kimi网络缺口已恢复：官方Developer Support首帖admin=true/mission-crew
 - `OPEN_0.json`：DeepMind Research、Google Publications、Meta Research、Qwen 当前入口。`OPEN_4.json`：DeepSeek、Kimi Platform、Hunyuan Research、ZAI Research。`OPEN_8.json`：Seed 论文目录、ERNIE、MiMo、MiniMax。只看可见研究目录和窗口邻近日期；不遍历年份库存。
 - `OPEN_EXTRA.json`：ERNIE 第 2/2 页已到末尾（09/12 PLAS 与 08/14 FastDeploy 夹住本窗）；Qwen selected publications 是旧精选不是完整目录；MiniMax 中文可见目录最邻近为 10/27、01/15；ZAI release notes 的 09/30、08/11 夹住窗口。此种有限页覆盖不证明未列出的论文不存在。
 - Hunyuan 静态入口为空；浏览器先超时、再报子线程 visibility 不支持、去掉 options 再超时。依据官方下载 JS 的 `/api/blog/publicList`，POST `https://api.hunyuan.tencent.com/api/blog/publicList`，body `{"pageNum":1,"pageSize":100,"renderType":0}`；`HUNYUAN_PUBLIC_LIST_API.json` 的 totalNum=9、list=9，已到末尾。首次误用同主域的 404 也保留。所有条目均为 2026 现存研究，不授 2025 历史目录完整性。未使用注册/创建时刻伪造 first-public。
-- `ARXIV_AVAILABILITY.html` 原公告政策：Sunday–Thursday 20:00 Eastern；2025 年 9 月 EDT 对应次日 08:00 北京。本窗不含常规公告时点。当前政策不是 2025 异常公告日志。`ARXIV_CL_LIST.html` 原宽月列表2214条、当前页1–2000仅下载作查漏原记录，未逐条筛选，更未算全文队列；停止于第一页，不授月列表全覆盖。
+- [`ARXIV_AVAILABILITY.html`](../../../../2026/03/_sources/daily-20260314/SUP_AVAILABILITY.raw) 原公告政策：Sunday–Thursday 20:00 Eastern；2025 年 9 月 EDT 对应次日 08:00 北京。本窗不含常规公告时点。当前政策不是 2025 异常公告日志。`ARXIV_CL_LIST.html` 原宽月列表2214条、当前页1–2000仅下载作查漏原记录，未逐条筛选，更未算全文队列；停止于第一页，不授月列表全覆盖。
 - `SEARCH_THEMES.json`：Sep 5 2025 的多模态/World Model/VLA、GPU/kernel/compiler/distributed/inference、RAG/memory/multi-agent/reasoning/RL 三组窗口线索查询，读完整返回题摘，停止返回集合。搜索展示的 Date 是提交字段，不作公开日期。cs.AR/PL/OS/PF 与 cs.IR/MA 以相关术语检索；不声称全分类遍历。
 
 ## 首批校准包（root 尚未复核）
@@ -50,7 +50,7 @@ Kimi网络缺口已恢复：官方Developer Support首帖admin=true/mission-crew
 
 Anthropic171项publication数组、Seed type2旧Blog列表实际恢复成功，尚待把本窗筛选和原字段写入正式记录；Google月份真分页仍在恢复。它们是普通可执行恢复，不是终态外部hold。因此此前“作者已ready”声明已重开，不请求root授日级完成。
 
-实际补扫结果：ANTHROPIC_RECOVERY.html解析self.__next_f.push的JSON字符串与各行JSON，171 publication的title/slug/publishedOn原值保存ANTHROPIC_PUBLICATIONS_PARSED.json；范围2026-10-01→2021-12-01，本窗选择0条，biorisk原值2025-09-05T00:00:00.000Z在窗前。未把库存变全文队列。Seed Blog实际GET `/api/get_article_list_v2?article_type=2&publish_year=2025&page_token=0&count=20&order_desc=true`保存SEED_BLOG_RECOVERY_0.json：15返回、total49、has_more=true、next20；置顶先逐日期检查，非置顶按发布日期下降，Oct23→Aug21已夹过窗，继续可见到Jul15后停止，不补读窗外全文。PublishDate1757347200000的置顶Seedream4换算2025-09-08T16:00Z/09-09T00:00+08，不能归本窗。
+实际补扫结果：[ANTHROPIC_RECOVERY.html](../../../07/_sources/daily-20250701/anthropic.raw)解析self.__next_f.push的JSON字符串与各行JSON，171 publication的title/slug/publishedOn原值保存ANTHROPIC_PUBLICATIONS_PARSED.json；范围2026-10-01→2021-12-01，本窗选择0条，biorisk原值2025-09-05T00:00:00.000Z在窗前。未把库存变全文队列。Seed Blog实际GET `/api/get_article_list_v2?article_type=2&publish_year=2025&page_token=0&count=20&order_desc=true`保存SEED_BLOG_RECOVERY_0.json：15返回、total49、has_more=true、next20；置顶先逐日期检查，非置顶按发布日期下降，Oct23→Aug21已夹过窗，继续可见到Jul15后停止，不补读窗外全文。PublishDate1757347200000的置顶Seedream4换算2025-09-08T16:00Z/09-09T00:00+08，不能归本窗。
 
 Seed论文type1同API已真实请求token0(US/CN)、20、40、60、80：total94；20仅SwiftSpec一条PublishDate1749657600000（06/12），80为has_more=false，其他无sub_article_list。header Locale CN及count100也无数组（count100响应仍next20），保留所有原响应。不把缺数组当0论文，也不把total当已覆盖；这是真实分页已到末尾的内容缺口。Google原月份入口GOOGLE_MONTH_WEB.json仅第1/2页12条09/30→09/11；年份路径真实有效，不是ignored query。第二页链接脚本占位，page1/page2/p/page_index及/2/网页工具均不可达，原域curl15秒连接超时；cua Chrome返回Browser is not available，inventory只有MCP Apps/IAB，既有IAB三次失败。因此第2页是当前工具路由阻断，需可执行浏览器/原API或HTML恢复后定点重开，不授历史覆盖。
 

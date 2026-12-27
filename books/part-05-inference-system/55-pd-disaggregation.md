@@ -144,6 +144,8 @@ transfer_cost
 
 若回放已测出隔离可少等 `15 ms`，在前例中仅数据传输的理想下界就花 `10 ms`；其他交接费用要低于 `5 ms` 才可能净省，等于 `5 ms` 仅在恰好达到下界时打平。若可用带宽减半，下界变成 `20 ms`，即使其他成本为零，单纯指望少等 `15 ms` 也不够。这是同一不重叠关键路径的预算示意；拆池还可能改变容量或在途重叠，必须分别实测，不把这道算术当生产阈值。
 
+这多出的 10 ms 会落在哪个指标上？先固定两端的排队和计算，假设传输不能重叠。若 Prefill 端取到第一个词就把它送给客户端，Decode 端要等 KV 才能算第二个词，增加的是前两个可见词之间的间隔，TTFT 不变。若协议要求 Decode 端接管后才交付第一词，额外等待已经落到 TTFT，后续间隔未必变化。决定测量结果的不是哪张卡抽到了第一个词，而是客户端能看到它之前还要等谁。
+
 ## 工程判断
 
 适合考虑 PD 分离的场景：
@@ -287,7 +289,7 @@ verify/correct 的受限收益，但没有覆盖生产并发、独立复现或�
 
 ## Split Inference 的 Activation 也需要可恢复传输身份
 
-把模型 head/tail 放在可信端、middle layers 放在云端，会让边界 hidden state 成为每次调用的通信瓶颈。若历史 token span 可精确匹配，可以它作为 Prefill reference；同轮已重建 activation 可供返回路径复用，Decode 则只能用 causal predictor 提供 provisional reference。发送端必须按实际 wire format 自行重建 reference，再编码对齐 residual，避免两端状态逐轮漂移；reference miss、校准失效或质量门失败时传原始 activation。它用索引、预测与残差解码换带宽，不能把隐私边界或近似质量当作已证明。`arXiv:2608.04991v1` 只在三模型、九个 model-link pair 上支持该分支。<!-- source-family:SF-2026-ARXIV-2608-04991 -->
+把模型 head/tail 放在可信端、middle layers 放在云端，会让边界 hidden state 成为每次调用的通信瓶颈。若历史 token span 可精确匹配，可将它作为 Prefill reference；同轮已重建 activation 可供返回路径复用，Decode 则只能用 causal predictor 提供 provisional reference。发送端必须按实际 wire format 自行重建 reference，再编码对齐 residual，避免两端状态逐轮漂移；reference miss、校准失效或质量门失败时传原始 activation。它用索引、预测与残差解码换带宽，不能把隐私边界或近似质量当作已证明。`arXiv:2608.04991v1` 只在三模型、九个 model-link pair 上支持该分支。<!-- source-family:SF-2026-ARXIV-2608-04991 -->
 
 另一条分支允许训练 split body 与 codec，把通信率和下游语言任务损失共同优化；此时压缩对象不再必须逐元素重建原 activation，而是学习满足任务质量的有损表示。量化 latent、hyperprior 与 entropy model 一起决定 wire bits，rate 权重改变后还要重新训练相应模型。因而它既不是给冻结 checkpoint 套一个通用无损 codec，也不同于上面的 reference/residual 复用：质量责任已扩展到模型训练与 codec 配对，split 层、模型 revision、量化及 entropy 格式必须共同冻结，不能把不同训练点的 perplexity/bit-rate 曲线当作原模型零损失压缩。<!-- source-family:SF-2026-ARXIV-2601-22002 -->
 
@@ -349,7 +351,9 @@ MoE的A/F切分还须共同选择消息粒度与容量单位：每GPU的Attentio
 <!-- body-source:SF-2026-ARXIV-2606-22541 -->
 同步MoE Prefill把不同Attention DP组挡在共同barrier前，便于对齐，却让快组等待慢组。[ASAP §3～4](https://arxiv.org/html/2606.22541v1#S3)在PD部署的Prefill内部进一步分离Attention与MoE设备：发送方写目标buffer后发布ready flag，接收方等本DP组所需输入齐备再计算，消费后清flag；原buffer未清则backpressure，combine也等本组所需expert结果。去掉的是跨DP组全局栅栏，不是本请求数据依赖。
 
-异步会碎化batch并让不同组乱序访问不同层。该分支用长度感知batch、双batch交错及设备侧layer-ID/权重地址表保持执行效率；通信与计算仍争L2/HBM，原实现因此未在Attention侧全面启用三stream重叠。证据限CANN8.3、PyTorch2.1、作者MoE/硬件与Prefill workload，不授任意Decode、网络或tail SLO。新增buffer、轮询、调度与状态身份均有成本；stale/misroute、效率下降或slack耗尽时回同步/隔离路径，旧方案不被局部收益静默覆盖。
+异步会碎化batch并让不同组乱序访问不同层。该分支用长度感知batch、双batch交错及设备侧layer-ID/权重地址表保持执行效率；通信与计算仍争L2/HBM，原实现因此未在Attention侧全面启用三stream重叠。
+
+[首版 §5](https://arxiv.org/html/2606.22541v1#S5)在 CloudMatrix384 上固定 32 个 NPU die，比较同步基线与拆开 Attention、MoE 的配置。同步侧按 8K 分块也能减轻长短不一造成的等待，却仍要等同轮最慢组；异步侧同时改了设备分工和排程，不能把全部差额归给一面栅栏。两边原本就分离了 P 和 D，只测 Prefill 实例：按生产轨迹抽长度、排除超过 32K 的请求、模拟泊松到达，在 CANN 8.3、PyTorch 2.1 环境看平均 TTFT 与 5 秒门槛下的吞吐。这不能单独证明拆池胜过合池，也不保证 Decode 或端到端尾时延。新增buffer、轮询、调度与状态身份均有成本；stale/misroute、效率下降或slack耗尽时回同步/隔离路径，旧方案不被局部收益静默覆盖。
 
 
 ### Disaggregation 也重新定义 Failure Domain
@@ -499,7 +503,9 @@ Prefill 在兼容性、链路成本或质量 evidence 不足时仍成立。
 
 双参数 artifact 用更专门的阶段计算换额外存储、训练与加载状态。[Disaggregated Quantization 的受限实验](https://arxiv.org/html/2609.26333v1)验证单机、batch 1 和给定格式的质量/性能，本地按 block 借用 Decode buffer 加载 Prefill 权重并非任意稀疏 MoE 的通用方案；短 prompt 的切换成本更难摊薄，多轮 cache 重建也未测。末端多个 checkpoint 的误差条不是独立训练 seed。参数 pair、cache producer 身份或端到端收益未通过时，保留 format-only、单参数 co-located 或较高精度路径，不从阶段速度推统一 SLO 保证。<!-- source-family:SF-2026-ARXIV-2609-26333 -->
 
-多个同架构的任务模型还可以保留各自 Prefill 参数，却共享一个冻结的 Decode 模型，使不同任务的生成请求进入同一 Decode batch；这不是把任意 fine-tuned Prefiller 的 KV 直接交给 base Decoder。Prefiller 须通过冻结 Decoder 的生成损失学习兼容的 prompt KV，而后续 token 与新 KV 仍由该 Decoder 产生。相同 tensor layout 只证明接口可搬运，不证明生成语义兼容。[SUN 的受限实验](https://arxiv.org/html/2603.02599v1)中，直接组合任务 full-finetuned Prefiller 与 base Decoder 明显降质，兼容训练也并非在每个任务都达到独立 full-finetuning 的质量。这个分支用额外任务训练、Prefiller 驻留与 handoff 状态换跨任务 Decode 复用；证据只涉及同架构、同尺寸的任务变体，不能推到任意跨家族模型。质量、KV producer 身份或实际端到端收益不成立时，保留独立 Decoder 或单模型路径，而不以每个 Decode GPU 的吞吐改善替代整个服务的 GPU 成本与 SLO 验收。<!-- source-family:SF-2026-ARXIV-2603-02599 -->
+多个同架构的任务模型还可以保留各自 Prefill 参数，却共享一个冻结的 Decode 模型，使不同任务的生成请求进入同一 Decode batch；这不是把任意 fine-tuned Prefiller 的 KV 直接交给 base Decoder。Prefiller 须通过冻结 Decoder 的生成损失学习兼容的 prompt KV，而后续 token 与新 KV 仍由该 Decoder 产生。不妨只看两个历史位置。若各自的 Q、K 在同一套坐标里一起交换两个通道，点积不变；若只换了交来的 K，冻结端的查询 `(1,0)` 原本在键 `(1,0)`、`(0,1)` 上打出 1、0，现在就变成 0、1。两份缓存形状相同，读的重点却反了。这里用换坐标说明接口风险，不假定微调实际只做了置换。
+
+[SUN 的受限实验](https://arxiv.org/html/2603.02599v1)中，直接组合任务 full-finetuned Prefiller 与 base Decoder 明显降质，兼容训练也并非在每个任务都达到独立 full-finetuning 的质量。这个分支用额外任务训练、Prefiller 驻留与 handoff 状态换跨任务 Decode 复用；证据只涉及同架构、同尺寸的任务变体，不能推到任意跨家族模型。质量、KV producer 身份或实际端到端收益不成立时，保留独立 Decoder 或单模型路径，而不以每个 Decode GPU 的吞吐改善替代整个服务的 GPU 成本与 SLO 验收。<!-- source-family:SF-2026-ARXIV-2603-02599 -->
 
 若共享压力主要在长 prompt 的重复处理，而不是跨任务 Decode batching，参数分工还可以反过来：冻结一个共享 Prefiller，训练各任务 Decoder 消费它产生的 KV。[PrefillShare 的受限机制](https://arxiv.org/html/2602.12029v1)因此与前述冻结 Decoder 的分支方向相反，并非任意 fine-tuned 模型天然共用 base KV。Decode 生成的新 token 及其新 KV 由任务 Decoder 产生；后续轮次若交回共享 Prefiller，需回放这些新增 token，不能把两种 producer 的状态静默视为同一缓存。兼容训练和多轮回放是接口成立的成本，token history 与 layout 一致仍不足以证明语义等价。
 

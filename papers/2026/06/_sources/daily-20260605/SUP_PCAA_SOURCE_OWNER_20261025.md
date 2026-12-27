@@ -4,7 +4,7 @@
 
 当前状态：reader R73–74已实际完整采用，首次必要/6分/actual Ch84/原两段PRE通过。root本轮新窄授后两段逐字真实保存于Ch84 Replay完整段后/Flat event log完整引入段前，加本人true-H2 Review notes一注；完整新增/直接完整两侧及本人整注已实际自读。下方“未授写/未SAVE/待首次核”为此前过程原记录，当前仅待唯一非writer actualPOST，未I/DAY，不第三原Source/PRE。
 
-作者supp_20260605_author，仅Daily2026-06-05补Jun04。`SF-2026-ARXIV-2606-04104`；[Proof-Carrying Agent Actions: Model-Agnostic Runtime Governance for Heterogeneous Agent Systems exact-v1](https://arxiv.org/html/2606.04104v1)。R33–36完整题摘/贡献准入/精确v1 Jun04联合日证有效复用，不第三AB/date，也不把May31稿面或Jun02提交时刻单独当首次公开。官方exact-v1 HTML真实GET200/290859bytes，原件`SUP_2606.04104v1_20261025.html`，SHA256 `38d4e7e902313bce28b568fc8059bc40e3f3b6561285458a62a6d5db1bcc83f2`。
+作者supp_20260605_author，仅Daily2026-06-05补Jun04。`SF-2026-ARXIV-2606-04104`；[Proof-Carrying Agent Actions: Model-Agnostic Runtime Governance for Heterogeneous Agent Systems exact-v1](https://arxiv.org/html/2606.04104v1)。R33–36完整题摘/贡献准入/精确v1 Jun04联合日证有效复用，不第三AB/date，也不把May31稿面或Jun02提交时刻单独当首次公开。官方exact-v1 HTML真实GET200/290859bytes，原件[`SUP_2606.04104v1_20261025.html`](https://arxiv.org/html/2606.04104v1)，SHA256 `38d4e7e902313bce28b568fc8059bc40e3f3b6561285458a62a6d5db1bcc83f2`。
 
 实际读取§3–8架构/五检查点/外部边界/neutral runtime contract/可携带envelope与proof，§9实现表面与限制，§10/T7–10评价及披露边界，§11–12与A/B必要实现/评价来源说明；§1–2用于定位其architectural novelty而非借用conformal定理。支持与直接反侧足即止，不打开完整SDK/产品历史/上游引用/无关附件，不运行实现或攻击。论文对实现的陈述是作者证据，不冒独立实现审查/复现；未公开benchmark本体不冒访问外阻，也不据此否定可检查的有限架构提案。
 

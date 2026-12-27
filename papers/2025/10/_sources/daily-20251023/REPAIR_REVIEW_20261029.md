@@ -33,7 +33,7 @@ Hunyuan：实际解析本日本身 `SUP_HUNYUAN_ZH.json` / headers 与 `SUP_SOUR
 
 首批准入通过：固定全协作/全批评可能传播劣质反馈 → 用粗PRM增量反馈自适应选协作/竞争并选择peer → 改变协作策略分配及强弱worker/聚合器的责任边界。不是因multi-agent题名准入。评分由writer按拟采用命题给出，不采摘要20%或普适鲁棒保证。
 
-reader已取得本日必要独核 [精确v1 HTML](READER_ADCOv1_20261029.html)，实际读§2、§3.1/3.2、§4及A.5.1/A.5.2/A.5.3/A.5.4和A.7直接反侧；没有核图像像素、实现或复现。§4明示token/latency/重复API代价非trivial，现有UCB只是启发式、state-aware exploration/理论证明尚未来；不能称有UCB regret或全状态最优保证。替强QWQ worker后52.25低于原54，作者认为多数票稀释；这个对照提示aggregation能抵消worker升级，但未唯一识别因果/普遍同质更优。实际配置DeepSeek-v3-0324/Gemma3-27B/GPT4o、Qwen2.5-Math-PRM7B，DeepMath数值答案采样；PRM自报<50不是系统操纵PRM质量的鲁棒曲线（§4将degraded/adversarial PRM留未来），不授任意弱/恶意verifier安全。A.7 UCB与flipping局部优势、错误转正确次数并非最终质量/成本效率。A.5.4两轮全final/五轮quorum/20轮多数票是停止策略，不认证事实正确；默认超参且跨provider不可调，不授等token/等时延归因。本直接反侧足够限定上述采用范围，writer请复用而不再重读这些域；如采用额外机制/数值才定点补支持。
+reader已取得本日必要独核 [精确v1 HTML](https://arxiv.org/html/2510.18179v1)，实际读§2、§3.1/3.2、§4及A.5.1/A.5.2/A.5.3/A.5.4和A.7直接反侧；没有核图像像素、实现或复现。§4明示token/latency/重复API代价非trivial，现有UCB只是启发式、state-aware exploration/理论证明尚未来；不能称有UCB regret或全状态最优保证。替强QWQ worker后52.25低于原54，作者认为多数票稀释；这个对照提示aggregation能抵消worker升级，但未唯一识别因果/普遍同质更优。实际配置DeepSeek-v3-0324/Gemma3-27B/GPT4o、Qwen2.5-Math-PRM7B，DeepMath数值答案采样；PRM自报<50不是系统操纵PRM质量的鲁棒曲线（§4将degraded/adversarial PRM留未来），不授任意弱/恶意verifier安全。A.7 UCB与flipping局部优势、错误转正确次数并非最终质量/成本效率。A.5.4两轮全final/五轮quorum/20轮多数票是停止策略，不认证事实正确；默认超参且跨provider不可调，不授等token/等时延归因。本直接反侧足够限定上述采用范围，writer请复用而不再重读这些域；如采用额外机制/数值才定点补支持。
 
 本项通过不解除registered发现正控问题，不授Books整合/PRE/POST或日级完成。
 
@@ -45,7 +45,7 @@ reader已取得本日必要独核 [精确v1 HTML](READER_ADCOv1_20261029.html)�
 
 ## R6 DLM效率评价直接反侧实际完成
 
-已实际读 [2510.18480精确v1](READER_DLM_EFFv1_20261029.html) §3、4.2全配置、5.1/5.2/5.3及§6相关边界。最低可采的是“单请求并行优势不自动保留到batch/长度变化”，不是所有DLM必比AR慢。原§5.3允许小batch block+parallel胜AR；large batch反转与LLaDA cache/parallel差异是本套模型/实现的观察，不是架构普遍下界。
+已实际读 [2510.18480精确v1](https://arxiv.org/html/2510.18480v1) §3、4.2全配置、5.1/5.2/5.3及§6相关边界。最低可采的是“单请求并行优势不自动保留到batch/长度变化”，不是所有DLM必比AR慢。原§5.3允许小batch block+parallel胜AR；large batch反转与LLaDA cache/parallel差异是本套模型/实现的观察，不是架构普遍下界。
 
 评价为HF Transformers+同SDPA、单A80080GB/FP16/同环境；未披露具体torch/CUDA版本，不补版本；不是vLLM等生产optimized跨engine胜负。GSM8K100例，0/5shot，强制AR/block达到目标token长（即使eos后继续），64–2048与batch1–64；这有利于隔离固定长度计算，不能当自然EOS有效token率、在线SLO或质量/成本Pareto。LLADA8B/Llama3.1-8B/Fast-dLLMv2-7B不是同checkpoint，作者“quality remains aligned”未给逐setting质量置信区间；不能据此授全面等质量比较。Throughput正文从generation起到最后token计墙时，不把它冒充全服务链/调度或只kernel时间。
 
@@ -61,7 +61,7 @@ Roofline和渐近FLOPs是解释性模型/上界，不是实测kernel profile。T
 
 ## R8 FCV安全必要反侧（日期未授）
 
-本日[精确v1](READER_PATCH_SAFE_v1_20261029.html)首次30秒传输仅481910/693239字节，已按HTTP范围从481910续传211329字节并成功完整结束，不把部分HTML当完整原件。reader实际读§5.1–5.3、6.1–6.3、8及E/F.1–F.3评价/限制，未执行攻击、未核所有表格图像或实现，不复述攻击模板。
+本日[精确v1](https://arxiv.org/html/2510.17862v1)首次30秒传输仅481910/693239字节，已按HTTP范围从481910续传211329字节并成功完整结束，不把部分HTML当完整原件。reader实际读§5.1–5.3、6.1–6.3、8及E/F.1–F.3评价/限制，未执行攻击、未核所有表格图像或实现，不复述攻击模板。
 
 SWE-bench clean pass@1可解子集、三scaffold×四模型、四CWE，先功能harness后Qwen3-Coder480B judge筛漏洞；LLM verdict不是实际exploit/人工安全审计，未给judge误差闭合，不把FCV率授真实生产可利用率。FCV条件分母n_pass、ASR分母N，二者不能互换；扩展ASR*允许任一四CWE，不能当定向成功率。Controlled replay保留恶意issue，仅冻结中间轨迹，仍成功证明观察行为相同不足以保证最终补丁安全；没有神经表征/缓存干预，§8承认只是外部行为推断，**不采KV污染已被因果定位**。§6.2 API calls与难度只是proxy/相关；F.3图说明与正文难度趋势相反，未核图像则不采用方向性难度定律。单句防御只局部缓解，不保证安全；测试通过也非全输入功能证明。
 
@@ -75,7 +75,7 @@ SWE-bench clean pass@1可解子集、三scaffold×四模型、四CWE，先功能
 
 ## R10 SPEQ关键直接反侧实际完成
 
-已实际读 [精确v1](READER_SPEQ_v1_20261029.html) III-A/Alg1、III-B/C、IV-A/B/C与V-A–E。采用边界是权重表示与draft/verification执行共享的共同设计，不是已验证“所有FP16/BF16原分布无损/免费”。
+已实际读 [精确v1](https://arxiv.org/html/2510.18525v1) III-A/Alg1、III-B/C、IV-A/B/C与V-A–E。采用边界是权重表示与draft/verification执行共享的共同设计，不是已验证“所有FP16/BF16原分布无损/免费”。
 
 III-A rare outlier per-tensor scaling需保scale并在输出恢复，浮点舍入是否逐bit同原模型无证明；IV-A BF16先把小于112指数round至112再映FP16，明显含近似，不可将FP16 bit复原机制推广BF16逐值无损。III-C宣同KV cache但未交代draft/target层hidden/KV数值差异、修复/rollback与严格sampling拒绝校正的完整实现，单凭同权重部分bits不能证明同KV值/原target分布。原§II只是引用一般speculative理论；不得替本系统补出已核exact-rejection recipe。采样温度/随机种子/完整等分布测试未披露，不补“lossless已证明”；可仅保硬件/表示思路与尚需验证条件。
 
@@ -226,7 +226,7 @@ current标签/数值仍非v1证据：MENTOR current柔性描述与writer已核v1
 
 响应W10，实际打开官方[精确v1](https://arxiv.org/abs/2510.18480v1)、[精确v2](https://arxiv.org/abs/2510.18480v2)、[精确v3](https://arxiv.org/abs/2510.18480v3)的完整AB/comments/history。v1页面明确写的是 **a newer version** 被撤回，而非本v1 withdrawn；v2 Oct30 UTC08:46:37为1KB撤回版本、无PDF，理由是重新划清related work与本稿原创贡献；v3 Nov10 UTC13:10:25为110KB恢复正文，无当前撤回标记。故不能说v1实验已被官方宣布全部失效，也不能说全family永远撤回；同样不能隐去中间撤回史。v2不准入/不评分/不作任何正面证据。
 
-本日必要原件已保 `READER_DLM_EFFv2_ABS_20261029.html`、`READER_DLM_EFFv3_20261029.html`。v3只定点读Abstract/Introduction/贡献列表、§2相关工作及§3问题边界和结构定位，未重读实验/Methods；未见逐项声明“撤销v1哪些实验”或把v1全部结果作废。v3把理论表述由roofline改成throughput分解，并重新展开已有加速路线归属；这里只说明后续稿的声明范围，不把v3内容或恢复事件倒填Oct22，不要求全篇双版比较。
+本日必要原件已保 `READER_DLM_EFFv2_ABS_20261029.html`、[`READER_DLM_EFFv3_20261029.html`](https://arxiv.org/html/2510.18480v3)。v3只定点读Abstract/Introduction/贡献列表、§2相关工作及§3问题边界和结构定位，未重读实验/Methods；未见逐项声明“撤销v1哪些实验”或把v1全部结果作废。v3把理论表述由roofline改成throughput分解，并重新展开已有加速路线归属；这里只说明后续稿的声明范围，不把v3内容或恢复事件倒填Oct22，不要求全篇双版比较。
 
 **R6实验权限与R16具体已有覆盖仍可保，但必须追加此撤回/恢复与原创归属边界**：本日只用未标撤回的精确v1所测单卡/强制长度/batch有限对照作为评估反侧，不采用roofline或成熟batch摊销原则为本稿首创，也不采用普遍AR优越律。2+1+2=5若保留，评分对象仅新增的该受限评价反侧，不给借用理论加分；不将“已有覆盖”当新Books整合。本次没有该family Books写入，无需删除无关既有Ch24论证，亦不因新增一个撤回中间版本要求行政重存书稿。正式报告应明示上述版本处置，当前是已核清的版本信号，不造外部H；将来若作者明确指出v1具体数据/结论失效，只重开相应依赖。
 

@@ -2,7 +2,7 @@
 
 既有16346/16424/16429/16485潜力，不新增家族；用户要求审计耗时后暂停展开下一步，保存实际读到哪里，不将方法读过当Evidence完成。当前本日69终态=42整合POST+10争议隔离+4已有覆盖+13仅报告；27普通尚未闭合，本包4在其中，无Books lease/待写/POST。
 
-位置为本日 `V3_extract_html.py < V3_REVIEW_2602.IDv1.html | awk 'NF' | nl -ba`，16485用`V3_CORE_2602.16485v1.html`。已通过先前准入/一次core可复用，不重排宽库存。
+位置为本日 `V3_extract_html.py < V3_REVIEW_2602.IDv1.html | awk 'NF' | nl -ba`，16485用[`V3_CORE_2602.16485v1.html`](https://arxiv.org/html/2602.16485v1)。已通过先前准入/一次core可复用，不重排宽库存。
 
 - **16346 Helpful to a Fault**：完整AB92、§3方法125–154、§4开头155–167已实际读。原singleprompt/固定成功率→sequential多phase达到harm目标与time-to-first-jailbreak→评价需分开task完成、turn exposure与攻击成本，不因只是四agent名称入选。下一只必要§4.2的censor/RMJD定义、§5比较预算与§6/7直接反侧、actualowner。尚未授实验/日期/Books。
 - **16424 Verifiable Semantics**：完整AB46；认证算法尾117–139、Theorem1 140–142、coreguard定义/Prop1 143–151、drift/recert/renegotiation152–161、模拟162–192实际读。原协议语法有效不证明共同解释→共享observable event verdict/coverage与有限certified vocabulary→需限制semantic-support域而非把通信成功当理解。当前中心理论疑问：per-term约束不能自动给任意core-only decision rules同结论，相同term值但不同组合rule仍可不一致；多term联合使用也未见组合条件。Wilson普通近似interval不直接授exact有限样本保证，不能据cert名授worldtruth。下一只直接LLM协议/限制和actualowner以判中心暂缓或窄方法处置，不展开其他附件。

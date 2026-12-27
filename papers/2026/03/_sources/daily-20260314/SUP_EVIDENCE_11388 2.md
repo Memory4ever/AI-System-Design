@@ -1,6 +1,6 @@
 # 11388 必要安全 Source / 具体 owner PRE
 
-作者mar14_supplement；精确v1 `SUP_CORE_11388.raw`实际完整读§3–7、Tables2–5、AppendixA2损失与A3人口（不追攻击战术/所有相关文献）。首包准入/日期独核复用，2+2+2=6标准最低，安全/核心主张反侧与owner差额需要受影响内容深入。
+作者mar14_supplement；精确v1 [`SUP_CORE_11388.raw`](https://arxiv.org/html/2603.11388v1)实际完整读§3–7、Tables2–5、AppendixA2损失与A3人口（不追攻击战术/所有相关文献）。首包准入/日期独核复用，2+2+2=6标准最低，安全/核心主张反侧与owner差额需要受影响内容深入。
 
 ## 必要机制与原证
 

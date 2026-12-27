@@ -65,7 +65,7 @@ Ch77:605已承载未知query的预构文件/结构与效用分验，631已有关
 
 ### 2611.07042v1 — Follow the Policy, Fail the Benchmark
 
-root已完整题摘及本窗官方new身份；作者实际必要[exact-v1](https://arxiv.org/html/2611.07042v1)§2–5/Tables1–3、Limitations，完整原件[body](body-2611.07042v1.html)。3+1+2=6（最终只评价组件Reach1、明确纠错Delta3）；具体评价纠错只深入其受影响命题，不全附录/代码或复现。九个purposive benchmark与三model各一次响应，不估计全部benchmark错误率。SARA固定96响应，decimal parser/zero-reference acceptance修正使接受数8–9→87–91，原程序同错重跑不是独立真值；ConditionalQA完整285ID分母修正不改预测，合法empty-answer与没有prediction-ID不同。RuleArena Tax仅在原默认下27/300参考改变，不借此签法律结论；WorkArena/TheAgentCompany是控制构造态不是自然失败频率。OpenExempt修订69输入须重生成，Gemma可反退，不能把新的响应差额叫原响应重评分。冲突标签证据不足不自动flip gold，排除又改变人口。
+root已完整题摘及本窗官方new身份；作者实际必要[exact-v1](https://arxiv.org/html/2611.07042v1)§2–5/Tables1–3、Limitations，完整原件[body](https://arxiv.org/html/2611.07042v1)。3+1+2=6（最终只评价组件Reach1、明确纠错Delta3）；具体评价纠错只深入其受影响命题，不全附录/代码或复现。九个purposive benchmark与三model各一次响应，不估计全部benchmark错误率。SARA固定96响应，decimal parser/zero-reference acceptance修正使接受数8–9→87–91，原程序同错重跑不是独立真值；ConditionalQA完整285ID分母修正不改预测，合法empty-answer与没有prediction-ID不同。RuleArena Tax仅在原默认下27/300参考改变，不借此签法律结论；WorkArena/TheAgentCompany是控制构造态不是自然失败频率。OpenExempt修订69输入须重生成，Gemma可反退，不能把新的响应差额叫原响应重评分。冲突标签证据不足不自动flip gold，排除又改变人口。
 
 Ch66:424–426已具体覆盖固定预测换合法合同/改输入需再生成及分母选择，不以“scorer重要”强造gap。仅缺错误修复相对合法合同选择的分账、缺失ID与合法空答案及同错reference程序的校验边界。Ch65/67只负责scheduler/monitor，不迁移评价owner。拟在424固定response段后、426ensemble段前插唯一段（待root实际PRE；未写）：
 
@@ -73,7 +73,7 @@ Ch66:424–426已具体覆盖固定预测换合法合同/改输入需再生成�
 
 ### 2611.07238v1 — How Do AI Agents Waste Your Money?
 
-root已完整题摘及本窗new身份；作者实际必要[exact-v1](https://arxiv.org/html/2611.07238v1)§2–4/Tables1–3、§5–7，完整[body](body-2611.07238v1.html)。2+2+2=6标准后具体cost-gap深入。Native-harness代理保provider uncached/cache-write/cache-read/output字段；judge将restatement/duplicatefetch/padding与需未来信息的detour分开。KimiK3完整reasoning可见且旧reasoning入context才进行删span后续跑：MCP首轮strict删除75.3→65.6，SWE不同时间个例可互换，故标签非逐span无用真值。16rollouts/condition、token-set Jaccard与2000permutation的action分布仅有限proxy，不是effect等价。Online只看过去/current，删后重生；SWE删41%时89→89.5、MCP删46%时65→62.3，judge/重生成费未由删除比例抵消。Closedmodel thought可见性不同，不据可见token横比内部浪费；network-disabled等harness会改变judge读到的合理性。未全附件/代码或复现。
+root已完整题摘及本窗new身份；作者实际必要[exact-v1](https://arxiv.org/html/2611.07238v1)§2–4/Tables1–3、§5–7，完整[body](https://arxiv.org/html/2611.07238v1)。2+2+2=6标准后具体cost-gap深入。Native-harness代理保provider uncached/cache-write/cache-read/output字段；judge将restatement/duplicatefetch/padding与需未来信息的detour分开。KimiK3完整reasoning可见且旧reasoning入context才进行删span后续跑：MCP首轮strict删除75.3→65.6，SWE不同时间个例可互换，故标签非逐span无用真值。16rollouts/condition、token-set Jaccard与2000permutation的action分布仅有限proxy，不是effect等价。Online只看过去/current，删后重生；SWE删41%时89→89.5、MCP删46%时65→62.3，judge/重生成费未由删除比例抵消。Closedmodel thought可见性不同，不据可见token横比内部浪费；network-disabled等harness会改变judge读到的合理性。未全附件/代码或复现。
 
 Ch70:100–139已有state-dependent token工作、cache字段及表示短不等总费，却未有过去可见信息限定的删span干预如何检验“浪费”标签。Ch69/71分别拥有trace语义/tenant边界，成本归Ch70。拟在SF-2025-ARXIV-2511-11012后、协作应用fixed-replay前插唯一段（待root实际PRE；未写）：
 

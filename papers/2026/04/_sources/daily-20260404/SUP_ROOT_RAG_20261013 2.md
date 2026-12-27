@@ -4,7 +4,7 @@
 
 ## 2604.02194v1 Neuro-RIT
 
-原证：[exact-v1](https://arxiv.org/html/2604.02194v1)，[本日原件](SUP_2604.02194v1.html)。实际§3.1–3.2、§4.1–4.6/Tables1–4、A.1及A.2必要接口。IG以query-only为参照、query+document激活为终点，20步积分；按题目筛top neuron、按相关/无关组频率成集，并拆交集。先对无支持文档训练EOT目标，再以外部teacher的相关摘要训练reader，使用group gradient masks及高密度三层全参数更新。**这是训练目标与参数更新位置，不是运行时强制关闭特定neuron或保证拒答。** 389×2 HotpotQA attribution样本，Llama3-8B/H200141GB/batch4与两stage学习率/epoch披露；Mistral需重做选层，不是同mask直接移植。
+原证：[exact-v1](https://arxiv.org/html/2604.02194v1)，[本日原件](https://arxiv.org/html/2604.02194v1)。实际§3.1–3.2、§4.1–4.6/Tables1–4、A.1及A.2必要接口。IG以query-only为参照、query+document激活为终点，20步积分；按题目筛top neuron、按相关/无关组频率成集，并拆交集。先对无支持文档训练EOT目标，再以外部teacher的相关摘要训练reader，使用group gradient masks及高密度三层全参数更新。**这是训练目标与参数更新位置，不是运行时强制关闭特定neuron或保证拒答。** 389×2 HotpotQA attribution样本，Llama3-8B/H200141GB/batch4与两stage学习率/epoch披露；Mistral需重做选层，不是同mask直接移植。
 
 必要反证：Table4去neuron更新的均值68.20对68.46差额小，去layer更新降61.77，不能把整项收益独归“独占noise neuron”；参数0.529B包含层更新，不是只改230个标量。Table1加RankCoT后均值反降，Table3的answer-absent准确率不是groundedness/abstention率。A.1以SPLADE分数选相关人口，Table5无关例仍gold=0/YES与上下文不支持的文字冲突；**不采用可复现精确归因标签配方、因果功能独占或已证noise解耦**，仅保明示的训练分支及上述反证。teacher凭prompt声明零固有知识不构成约束证明。训练/IG/teacher/重选层成本、精度/输入输出长度与完整端到端SLO Not Disclosed/未测；代码未核、未复现。
 
@@ -20,7 +20,7 @@
 
 ## 2604.02091v1 RRPO
 
-原证：[exact-v1](https://arxiv.org/html/2604.02091v1)，[本日原件](SUP_2604.02091v1.html)。实际§3.1–3.2/Eq1–15、§4.1–4.4/Tables1–5、Limitations、B.1–B.2、H/I必要成本/反证。固定pointwise reranker先对全部候选给一次分数，softmax后按剩余集合mask重归一、无放回采样有序slate；**没有每步用已选证据重新计算内容得分，不冒称真正set-conditioned scorer**。每个prefix交固定reader答题，用EM+F1+Hit目标给训练反馈；reference从同一initial pool greedy产生对应长度prefix，取其reader回答分作时间基线，省独立critic。
+原证：[exact-v1](https://arxiv.org/html/2604.02091v1)，[本日原件](https://arxiv.org/html/2604.02091v1)。实际§3.1–3.2/Eq1–15、§4.1–4.4/Tables1–5、Limitations、B.1–B.2、H/I必要成本/反证。固定pointwise reranker先对全部候选给一次分数，softmax后按剩余集合mask重归一、无放回采样有序slate；**没有每步用已选证据重新计算内容得分，不冒称真正set-conditioned scorer**。每个prefix交固定reader答题，用EM+F1+Hit目标给训练反馈；reference从同一initial pool greedy产生对应长度prefix，取其reader回答分作时间基线，省独立critic。
 
 该reference prefix不等于当前采样路径的条件价值，且Eq8比值用固定ref、不是普通old behavior ratio；本文GAE偏差/方差解释存在过强或倒置措辞，不照录为严格PPO等价或非退化保证，只采用明示的训练反馈/参考身份。BM25 top100、DPR100words、HotpotQA k3/AmbigNQ k5、Qwen2.5-7B reader、四3090训练/两A6000 reader、AMP/batch32等协议已绑定；有限改善非通用groundedness，Qwen3 reranker RRPO后Hotpot仍低NaiveBM25。B.2没有reward-generated监督ranker对照，不能证明RL优于同反馈SFT；H为有限query配对统计，非全reader泛化证明。I的缓存/温度0 replay减少调用不是端到端训练省时测量；跨reader迁移仅受测模型，不采reader-agnostic宣传。
 

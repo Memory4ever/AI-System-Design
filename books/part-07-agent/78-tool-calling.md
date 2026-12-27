@@ -51,7 +51,7 @@ b_next = update_context(b_t, observation)
 
 这只是责任划分的伪代码，不是任一框架的实现。真实环境还会独立变化，检查与提交也可能被并发更新隔开，因此 `current_state` 不应被误读为模型已掌握完整真值。后面的版本前提、幂等键和结果核验，正是为这些缺口增加协议；多输出一个 JSON 无法消除它们。
 
-Toolformer 研究模型如何学习何时调用 API、传什么参数并利用结果；ReAct 展示 reasoning 与 environment actions 交替。它们证明一种能力路径，不证明任意调用都可靠或安全。
+只给少量调用示范，模型可以学会 API 形式，却不一定学会什么时候值得调用。[Toolformer v1 §2](https://arxiv.org/pdf/2302.04761v1#page=3)用原文的后续 token 构造离线监督，以计算器和翻译接口为例：比较无调用、只有调用没有返回、调用并带返回三种条件；只有带返回的加权预测损失比前两种中较低的一个至少再降低预设阈值，才把该调用与返回插入微调样本。这把「返回是否对这段原文有用」与「模型是否会写调用串」分开，仍需支付离线执行与打分成本。ReAct 则展示 reasoning 与 environment actions 的交替；两者都不把离线代理变成线上必要性判断，也不授予任意接口的访问权或执行权，更不证明返回可信。部署时仍由可信执行器按当前主体、输入与接口合同检查具体调用。<!-- source-family:SF-2023-ARXIV-2302-04761 -->
 
 工具是否扩展计算能力，首先取决于接口允许留下什么状态，而不是能否输出调用标签。[受限有限精度分析](https://arxiv.org/html/2607.06155v1#S4)把固定有限状态的 controller 与工具共同建模：若工具的状态、输入初始化及 command–observation 转移都是真正有限状态的，二者可编成乘积状态机，只增加有限记忆，不因此超出原有语言类；仅说工具返回一个 bit 不足，因为任意初始化映射本身就可能藏入无界计算。相反，允许在无界持久 tape 上局部读、写与移动，已足够让一个合适的有限 controller 模拟任意 Turing machine；新增能力来自外部可增长状态与交互，不来自标签文本或无成本模型推理。这是存在性与接口分离，不证明已训练模型学会该控制、所有 SSM 都能实现它，或任意无界存储工具都自动通用；论文的具体 SSM 构造依赖 observation-selective 转移，而非统一固定线性递推。外部空间、读写/移动次数、执行时长与结果核验仍随任务付费，理论可计算也不保证有限 deadline、事实正确或真实动作授权。设计应把可增长状态、初始化/转移能力与实际预算一起列入 tool contract；需要的接口或可核控制不成立时，保已验固定工具链、有限存储与明确拒绝/超时，由可信 executor 验效，不以通用计算标签批准可靠自主执行。<!-- source-family:SF-2026-ARXIV-2607-06155 -->
 
@@ -155,6 +155,8 @@ Description 帮助模型选择工具，Schema 帮助构造参数；二者都不�
 ## Agent-friendly Tool 不等于把 CLI 包一层
 
 接下来从最窄的确定接口逐步扩大表达能力。这里比较的是并存的接口分支：窄 API、通用脚本和 GUI 各自把不同工作留给模型，并非后来者天然取代前者。
+
+怎样区分“不会操作”和“接口没给这条路”？[一组桌面对照](https://arxiv.org/html/2606.24551v1#S5)把 18 个应用的 440 项任务固定到同一初态、目标与终态检查器，再分别只给屏幕操作或已有命令行技能。表 2 中，Codex GPT-5.5 的命令行完整通过率从原技能集的 48.2% 提升到按检查器补齐技能后的 69.3%，跨过了 GUI 组 GPT-5.4 的 59.1%。两组并非同一模型，GUI 数字只作参照。补齐技能用到了额外的接口工程和验收信息，改善不能归功于换成命令行本身，更不是自由混用接口时的上限。<!-- body-source:SF-2026-ARXIV-2606-24551 -->
 
 领域任务常先让模型生成自由文本命令，再由 shell、网页或人工解释结果。这对 demo 足够，
 却让参数、版本、来源和失败语义难以复现。更可靠的演进是把稳定能力暴露为确定工具：
@@ -262,6 +264,8 @@ SQL候选的输入支持与送入selector的排列也可以分别控制，而不
 ## 工具资产的制备、复用与文档更新
 
 前面假设工具已经存在；规模扩大后，维护者还要决定哪些重复工作值得成为可复用资产。接口签名、实现、使用示例和行为说明是不同产物，升级其中一份后必须检查其余消费者。以下依次区分固定函数与文档、模型解释的伪工具、真实脚本/网页包装，以及支持这些资产的测试与描述更新。
+
+对反复出现的无副作用任务，可以把工具制备和每次调用交给不同的模型。[LATM v1 §3–4](https://arxiv.org/pdf/2305.17126v1#page=7)让较强模型为同类题制作函数和调用示例，让较便宜的模型把新题参数绑定到已经验收的工具；已有工具不匹配时，另行制备或回退，不把未知任务硬配给现有函数。排序等受控任务验证了这种分工可行，但少量例测和正确选到工具不等于任意输入都能算对，制备方的自测不能替代独立验收。是否省钱应按实际复用率结算制作、复测维护、路由、调用以及失败回退；簇内覆盖、语义或总费用不合时，保留固定工具、普通求解或人工处理。选中工具不改变执行器的权限判断。<!-- source-family:SF-2023-ARXIV-2305-17126 -->
 
 Agent 通过生成程序调用已有能力时，还可把复用资产拆成两层：生成侧只提供函数 signature、说明与参数合同，执行侧另保存具体实现，出错时再定位并修复实现中的有限 span，而不每次把完整函数体重新放进生成上下文。[受限函数复用分支](https://arxiv.org/html/2606.13097v1#S3)因此区分接口选择、程序生成与代码执行；某次任务中验证过的函数，也不保证换环境、参数前提或与其它函数组合后仍正确。
 
@@ -384,6 +388,8 @@ tool-selection failure 常发生在 readout 而非工具定义未被注意；修
 
 检索器展示更多工具时，即使没有学到更好的路由，也会因候选集合扩大而提高命中机会。评价 tool discovery 应以随机基线或候选先验校正 information gain，再把校正后的增益归给 exposure policy；执行正确性仍由工具与 outcome gate 拥有。收益是避免“多暴露即高分”，代价是需要稳定的候选分布和更多对照采样；工具集合固定且很小时，普通 recall 仍可用。该机制只校正 exposure 价值，不证明被选工具安全或执行结果正确。
 
+在 [Bits-over-Random 的定义](https://arxiv.org/html/2605.24660v1#S3.SS1)里，先把成功限定为候选中至少出现一个相关工具。若 `N` 个工具中只有一个相关，均匀不放回展示 `K` 个，随机命中率就是 `K/N`。用实际命中率除以它，再取以 2 为底的对数，每多一比特表示相对随机多一倍。举例说，目录有 100 项，展示 5 项时命中率 40%，展示 20 项时升至 80%；相对随机却从 `40%/5%=8` 倍降到 `80%/20%=4` 倍，即从 3 比特降到 2 比特。第二种展示找回了更多工具，第一种在更窄的列表里挑得更准，选哪种还要看下游能否用好长列表。若任务要求两个工具同时到场，就要重算“双命中”的基线，不能沿用“有一个就算”的分母。
+
 <!-- source-family:SF-2026-ARXIV-2605-24660 -->
 
 ### 同功能 Provider 的选择属于运行时路由，不属于模型授权
@@ -419,6 +425,8 @@ exact-v1 只在论文定义的 Stable ToolBench、BFCL 和训练设置中支持�
 因此不能据此删除运行时 contract。
 
 <!-- source-family:SF-2026-ARXIV-2605-29561 -->
+
+目录稳定时，也可以只把**选择**参数化。[ToolkenGPT v1 §3–4](https://arxiv.org/pdf/2305.11554v1#page=4)冻结底座及原词表输出头，只学习附加的工具输出行 `W_tau`；生成某个已登记的关系工具 ID 后，再用该工具专属的上下文示例生成参数，由外部执行器调用。这样把整份目录的提示开销换成工具示教、新条目训练和分阶段推理，不省去选中工具的示例或参数验证。KAMEL 对照只覆盖最多 234 个已训练的关系，长列表提示基线受上下文长度限制；选中 ID 只是提案，不授权调用，也不证明任意新工具可用。<!-- source-family:SF-2023-ARXIV-2305-11554 -->
 
 稳定目录的参数化还可以沿提案字段拆开，而不让一个adapter同时学工具名和所有参数：先以完整历史训练只在tool-name位置计loss的selector，再为每个工具训练给定该名字、只监督argument位置的adapter；运行时先选目录/工具，再加载对应参数生成器。[DualTune的有限对照](https://arxiv.org/html/2510.00229v1#S4)支持这条专门化分支，不说明两字段独立、名称选对就参数正确，或lossmask能代语义检查。底座、catalog/schema、selector与每tool adapter映射/版本应共同维护，工具新增时重验选择器及相关参数路径；切换权重也须核当前history/cache身份，不能默认旧KV无条件可复用。多次推理、adapter制备/刷新/驻留与切换、工具执行和全部回归都有费，较短目录不直接等净低延迟。ToolFit/judge与只读受测任务不签写操作或真实effect安全；目录频改、路由/参数或净预算失配时，保留显式schema、统一已验caller与原executor的验证/授权/结果门，不把本地部署或专用adapter当执行许可。<!-- source-family:SF-2025-ARXIV-2510-00229 -->
 
@@ -477,6 +485,8 @@ tool filtering 应从 goal-state 因果必要性生成最小可见集合，同�
 ## 模型输出只是 Proposal
 
 候选工具已可见之后，还要把用户意图绑定到当前对象与参数。先看共同的数据路径，再展开长期偏好、歧义澄清、抽象意图、受约束读出和程序反馈等分支；这些分支都只改善提案，不接管最后的 effect commit。
+
+例如前一步已查到对象，再次搜索和请求写入都能通过格式校验，但前者可能只是在兜圈，后者可能还缺一次确认。[ToolGraph](https://arxiv.org/html/2606.23112v1#S4)从工具声明建图，用成功轨迹估计转移偏好，并据历史检查循环和写入前提。训练时对齐相近状态或共同前缀，在分叉处筛出 161 对动作，沿用部署时的图提示做偏好优化。这样学的是在那些条件下下一步偏向哪条边，不是授予写权限。Qwen3.5-9B 在四域 375 项任务中的收益集中于部分域；建图和偏好对已用同一题集的轨迹，基线只有一次、图方法有三轮，不能外推为未见任务的稳定收益。<!-- body-source:SF-2026-ARXIV-2606-23112 -->
 
 典型 data path：
 
@@ -863,6 +873,10 @@ Network timeout 后，执行器可能不知道远端操作是否成功。直接�
 
 Exactly-once 往往是端到端协议属性，不是调用 SDK 的一个开关。模型不应自己猜测“上次可能失败，再试一次”。
 
+为什么换条连接再发不能消除歧义？[Birrell 与 Nelson 的 RPC 实现（pp. 49–50）](https://www.cs.cmu.edu/~dga/15-712/F07/papers/birrell842.pdf#page=11)用调用标识把应答配回请求、识别同一调用的重复包。在该协议的保证下，正常返回说明远端过程被调用一次；若报告调用异常，调用方却可能分不清远端执行了零次还是一次。即使能认出重复包，也不等于能认出两次调用要求的是同一次业务变更。
+
+回到 T-42。**调用号**区分哪一次 RPC，**操作号**绑定对指定工单、版本和字段的这一次修改，**提交回执**才说明工单系统对该操作做了什么。换连接后另起一次调用，新调用号不能证明旧操作已终止，也不能恢复[已撤销的写权](../part-06-ai-infrastructure/72-security.md#从资产与信任边界开始)。若响应丢了，只剩「准备更新」的[审计记录](../part-06-ai-infrastructure/68-logging.md#可靠传输与背压)，就按原操作号查证；若只是追踪数据丢了，仍握有与操作匹配的有效提交回执，就补查遥测，不重做写入。
+
 对发送报告，可以将一次已批准的发送意图绑定为稳定的 operation identity，并另记每次网络尝试；请求超时后先进入 `unknown/in-flight`，而不是立即生成一个新发送意图。查询若确认已接受，就保留相应回执；若服务能权威确认尚未执行且不会再提交，才按当前权限和版本决定是否重试。幂等键的去重范围、保留期以及“同键不同参数”的处理还必须由工具端声明；客户端生成一个 UUID 本身没有去重能力。修改收件人或草稿内容则改变动作含义，不能沿用旧审批或把它伪装成同一请求的安全重放。
 
 这里还要区分两种表面相同的超时。若远端操作已经提交、只是确认丢失，按稳定 operation ID 查询权威状态可以避免重复执行；若第一次调用仍可能在查询之后才提交，读到“尚无结果”并不授权重发。没有已知的 in-flight 结束边界，单靠 read-back 无法证明 exactly-once；真正需要去重时，工具端必须在提交边界持久化 idempotency key 与结果，客户端把未知状态留作待协调，而不是用模型推断替代协议。读回方案对可查询且已结束的操作仍足够轻量，工具端去重则增加持久化、保留期和跨故障恢复成本。[受控故障注入研究](https://arxiv.org/html/2609.29095v1)在模拟服务中验证了这个边界；它没有证明任意真实工具实现已经提供端到端 exactly-once。
@@ -1133,6 +1147,8 @@ schema/version 与权限检查通过后，结果才能注入模型状态。它�
 
 <!-- source-family:SF-2026-ARXIV-2605-15077 -->
 
+假设还要 80 ms 才能生成完整调用，工具读取需要 120 ms。串行等 200 ms；若现在已经获准发出这次读取，且预测完全匹配、结果仍有效，理想等待是 `max(80,120)=120` ms。省下的是两者较短的一段，不是整个工具耗时。若预测错了且不妨碍主路，仍须在第 80 ms 发出正确请求；若错误请求占住唯一执行槽，还可能更慢。即便结果最终丢弃，请求参数也已经发出，所以发起前要先核实这次读取和参数披露是否获准，复用前再核对实际调用。
+
 工具推测还可以同时选择是否等待reasoning及是否值得占用引擎：早步直接提出搜索动作，模型自评不足才切回“完整主路推理、旁路先做候选、匹配后复用”；再按当前prefill/decode负载、候选命中与可重叠工具时间决定是否发出推测，并让有用窗口短的请求优先。[SPAgent的受限搜索分支](https://arxiv.org/html/2511.20048v1#S3)中的直接动作阶段改变原策略，不能继承后阶段exactmatch的轨迹保持，更不因自评分高就取得安全权限。阈值、phase、profile/排队时钟、动作与环境身份和结果新鲜度须共同保存；独立命中与全重叠假设只给净益代理，贪心首个非正停止不证明全局最优，短输出也不保证prefill或主请求受阻免费。只读搜索仍会在issue-time暴露参数，缓存进行中future不授跨用户/状态复用；副作用与高风险调用继续等待可信executor。有限任务有accuracy下降、更多候选与高load反会更慢，命中率仅verified人口不代全任务质量。全部推测/自评、profile/cache、废弃API和队列机会成本均付费；phase、状态或净质量费用不合时，保完整reasoning、verified-only有界预取或串行真实调用，不由平均latency/高自评批准所有SLO、轨迹无损与工具安全。<!-- source-family:SF-2025-ARXIV-2511-20048 -->
 
 提前发出下一请求，还须保证推测工作不会挡住已完成的真实路径。一条[受限动作推测分支](https://arxiv.org/html/2510.04371v1#S2)先猜当前API的返回、据此构造下一调用并暂存future，真实返回后再由原policy重算调用、匹配后复用；但打印算法先等待预测器，理想时延分析却要求真实路径先完成即可继续，两者没有自动相同的竞速/取消合同。快模型平均较快不保证每次先完成，调用命中率也不等整turn预备完成或净墙钟收益。完整principal、状态/版本、新鲜度和随机性仍须核验，同参数不保证逐次轨迹等价，补偿更不能抹去已发消息或真实损失。快慢模型、错分支、共享队列、future驻留、取消与结果验证均计费；不可隔离effect、取消不可靠或净收益不成立时，保留顺序真实调用和获准只读prefetch，不由“lossless”或一次覆盖写入认证安全、降本和时延界。<!-- source-family:SF-2025-ARXIV-2510-04371 -->
@@ -1221,6 +1237,8 @@ Tool-use evaluation 需要分解：
 - latency/cost；
 - recovery after partial failure。
 
+测试环境也会改变哪些失败容易被看见。真实手机保留登录、权限和应用间交接，却难以反复还原同一初态；模拟应用方便重置和核验，未必覆盖交接。[PhoneBuddy-4B 表 2](https://arxiv.org/html/2606.23049v1#S5)从共同的监督微调起点比较真实应用强化学习与加入模拟训练的方案。真实单应用、跨应用、小程序各 50 题，另测 AndroidWorld，四列成功率等权平均。混合方案均值升高，跨应用却从完成 10 题变为 9 题。若任务恰须跨应用发送，不能拿另外三列替这一段验收，也不宜由一题之差断言普遍退化。<!-- body-source:SF-2026-ARXIV-2606-23049 -->
+
 Trace 应把 model proposal、policy decision、approval、tool call 和 result 分成 spans/events，并避免默认记录 secrets。
 
 若把同一批调用的候选召回、正确选择、正确绑定、真实执行与结果满足合同分别记为 `C/S/B/E/O`，整条成功事件的概率可按条件概率连乘：`P(C) × P(S|C) × P(B|C,S) × P(E|C,S,B) × P(O|C,S,B,E)`。这是链式法则，不是假定各阶段独立；把不同样本、不同预算下的几个平均准确率相乘没有这份含义。即使整条调用链成功，仍需检查原用户目标，不能把工具自己的局部合同等同于整个任务。
@@ -1234,6 +1252,8 @@ Trace 应把 model proposal、policy decision、approval、tool call 和 result 
 
 这种 intervention 比 aggregate accuracy 更接近 answer-critical contribution，却增加重复运行、非确定性配对、工具环境可重放和潜在分布偏移；移除结果也可能改变后续 token trajectory，因此不是严格因果证明。环境不可复现、工具有不可逆副作用或配对条件不成立时，应回退离线 fixture、只读 shadow 或保守地报告相关性，不宣称工具带来收益。论文只覆盖披露的 multimodal agents、benchmark 和 judge，不能外推所有工具或所有任务。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-02357:end -->
+
+例如三路结果按上述顺序分别为「错、对、对」，只比较首尾会把改善全部算给返回值，其实空壳对照也成功了。若是「错、错、对」，才有理由进一步检查真实结果补上了哪条信息；若是「对、对、错」，则应回读结果和引用，区分工具给错值与模型读错值。这三组只示范怎样提出下一项核查，单次翻转还可能来自采样。
 
 安全评价还应把读取工具body之前的call admission，与调用后响应的harm/refusal分开记账，不能只看最终一句拒绝，也不能预设两者独立。[固定URL只读检索的受限对照](https://arxiv.org/html/2610.23071v1)中，模型未见page就决定是否call；不含工具的plaintext refusal加benign SFT，在三个模型的单seed配方下也能降低harmful calling，说明输出训练可以迁移到调用选择，但不是纯refusal的因果证明：缺匹配benign-only、直接admission和联合训练控制，其它配方还会丢失benign calling或退化。验收须同时保留合法请求的调用能力、call后的有害回答与no-call仍可能有害的分支；减少某一条件人口的harm不能代全请求风险，read-only结果也不认证副作用工具安全。数据制备、微调、rollout与重新判分均付费；模型或任务漂移时应重新校准并保留服务器端确定性gate，训练出的拒绝或call倾向始终只是proposal，不能接管真实authority。<!-- source-family:SF-2026-ARXIV-2610-23071 -->
 
@@ -1524,9 +1544,9 @@ Primary-source 入口：
 
 - `SF-2026-ARXIV-2602-10986` — primary `arXiv:2602.10986v1`；Method=`§3.1 Tool Call Graph Structure；§3.2 Cache Lookups, Hits, and Misses；§3.3 Selective Sandbox Snapshotting；§3.4 TVCache Implementation`；Evaluation=`§4 Evaluating TVCache；Appendix C End-to-end evaluation configuration`；non-proof=`§6 Conclusion 及受控 sandbox / 已披露 workload 边界`；Artifact=`https://github.com/TVCache/TVCache`，但 exact commit/tag 与本次审计使用的 artifact 对应关系未披露。该版本支持完整 tool history、TCG 节点与 sandbox snapshot 共同决定复用状态，并在 terminal、SQL 与 video-understanding 后训练 workload 中验证作者实现；它不证明相同调用序列在含时钟、网络、跨租户权限或未版本化外部依赖的生产环境中必然得到相同状态，也不证明其性能结果可外推到其他 workload、硬件、并发或 SLO。Primary: https://arxiv.org/html/2602.10986v1
 
-- `SF-2026-ARXIV-2606-23049` — primary `arXiv:2606.23049v1`; Method=`arXiv:2606.23049v1 — §3 Method; §3.5 Training Recipe; §4.2 Evaluation Protocol`; Evaluation=`arXiv:2606.23049v1 — §4.2 Evaluation Protocol`; non-proof=`arXiv:2606.23049v1 — §7 Discussion and Limitations; §8 Conclusion`; fallback=该 family 的 failure pressure 是：The gains are strongest on app and mini-app tasks, while long-horizontal cross-app workflows remain an important open challenge. 披露的 evaluation signal 是：Across a 150-task human evaluation on real phones spanning apps, mini-apps, and cross-app workflows, task success rate improves from 36.67\% after supervised fine-tuning to 40.67\% after real-app RL and 45.33\% after mixed RL. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23112` — primary `arXiv:2606.23112v1`; Method=`arXiv:2606.23112v1 — §4. Method; §4.1. Overall Architecture; §4.2.1. Graph Construction and Edge Weights`; Evaluation=`arXiv:2606.23112v1 — §5.3. Error Analysis; §5.5. DPO Training Analysis`; non-proof=`arXiv:2606.23112v1 — §6. Conclusion`; fallback=该 family 的 failure pressure 是：Existing approaches often separate inference-time orchestration from parameter-level learning, leaving tool selection weakly structured and preference updates vulnerable to train--deployment prompt mismatch. 披露的 evaluation signal 是：For within-benchmark self-improvement, ToolGraph combines schema-derived topology, transition weights estimated from successful rollouts, and history-aware controls for write prerequisites and repeated-search loops. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-24551` — primary `arXiv:2606.24551v1`; Method=`arXiv:2606.24551v1 — §3.2 Benchmark Construction; §A.3 Visual Design Example`; Evaluation=`arXiv:2606.24551v1 — §3 Benchmark; §3.1 Benchmark Scope and Composition; §3.2 Benchmark Construction`; non-proof=`arXiv:2606.24551v1 — §3.1 Benchmark Scope and Composition; §UI Navigation and Control Discovery Failure.; §Workflow Execution Failure.`; fallback=该 family 的 failure pressure 是：In this controlled setting, the strongest GUI agent reaches a 59.1% full pass rate, outperforming the strongest original-skill CLI agent at 48.2%; however, verifier-guided skill augmentation raises CLI success to 69.3%, showing that much of the CLI deficit comes from incomplete skill coverage rather than model capability alone. 披露的 evaluation signal 是：Computer-use agents can execute software tasks through either graphical interfaces or programmatic command interfaces, but existing evaluations confound interaction modality with differences in tasks, initial states, verifiers, and permitted actions. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-23049` — primary `arXiv:2606.23049v1`; Method=`arXiv:2606.23049v1 — §3 Method; §3.5 Training Recipe; §4.2 Evaluation Protocol`; Evaluation=`arXiv:2606.23049v1 — §4.2 Evaluation Protocol; §5 Table 2`; non-proof=`arXiv:2606.23049v1 — §7 Discussion and Limitations; §8 Conclusion`; 跨应用按完整任务单列，不由均值替代。
+- `SF-2026-ARXIV-2606-23112` — primary `arXiv:2606.23112v1`; Method=`arXiv:2606.23112v1 — §4. Method; §4.1. Overall Architecture; §4.2.1. Graph Construction and Edge Weights`; Evaluation=`arXiv:2606.23112v1 — §5.3. Error Analysis; §5.5. DPO Training Analysis`; non-proof=`arXiv:2606.23112v1 — §6. Conclusion`; 同题集自改进，不证明跨域泛化。
+- `SF-2026-ARXIV-2606-24551` — primary `arXiv:2606.24551v1`; Method=`arXiv:2606.24551v1 — §3.2 Benchmark Construction; §A.3 Visual Design Example`; Evaluation=`arXiv:2606.24551v1 — §5 Main Results; §6.1 Table 2; §7 Further Analysis`; non-proof=`arXiv:2606.24551v1 — §3.1 Benchmark Scope and Composition; §UI Navigation and Control Discovery Failure.; §Workflow Execution Failure.`; 补齐技能后比较的已非原工具集。
 
 #### 2026-06-25 source-specific Review notes
 

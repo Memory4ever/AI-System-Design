@@ -34,9 +34,9 @@ Hunyuan 本日旧 main.js 实际语言配置 `accept-language` 为 en/zh；旧 r
 
 | 身份/原件 | 实际证据与停止边界 | 建议评分/采用域 |
 | --- | --- | --- |
-| 13515 UniME-V2，[HTML](READER_13515_CORE_20261028.html) | Sx3完整机制、Sx4实验/分析、Sx6.SS1/3实际段及T4–6、Eq1–4核完。全局top50候选经judge Yes/No logits软分数筛假负例，少于10重复/全空随机10赋1.0的退路不是标签真值；软分布与embedding分布匹配，reranker另计费。T4组件消融支持局部增量，T5不同judge结果反转不证明“理解能力”单因果，T6 8→10并非单调。原文称JS但Eq4实为双向KL均值，不能照名授JS数学性质；主文336分辨率与补充Qwen672并存，主文Precision与附录Recall@1口径分责。8A800/662K pairs/2Ksteps/LoRA，未给全部judge构建及在线rerank端到端费或统计显著性。不需扩所有附件。 | 2+1+2=5，标准完成；长期窄命题为teacher软匹配分布可同时影响负样本人口与训练目标，需留fallback与teacher偏差，不采用损失名数学保证。 |
-| 13590 Temporal GraphRAG，[HTML](READER_13590_CORE_20261028.html) | S3方法完整、S4数据构建、S5设置及S6对照/消融实际读完。时间四元组/平行边→时间树summary、增量仅重算叶及祖先，LLM抽取时间范围后PPR筛边。特定ECT-QA 480文档24公司、384旧+96新，合成后人审；新旧query分验是实际贡献，不是所有GraphRAG均需全重建。S5文字1,105却656+349=1,005的计数冲突保留；chunk评分式的求和集也不应擅改为实现。GPT4o-mini既参与生成/评价，答案judge win-rate非独立事实认证；0.599 correct/0.210 incorrect仍局部，索引token成本不等在线延迟/全成本。无时间query关闭过滤的generic配置与ECT人口分开。 | 2+2+2=6，标准完成；可复用命题为时间事实索引与派生summary失效域、旧query回归与新query适配分验，不采准确时间抽取或通用原子更新保证。 |
-| 13602 NOSA，[HTML](READER_13602_CORE_20261028.html) | S2.1/2.2、S3核心及消融、S4 offload、S5完整设置/表3–6实核。query-aware保再召回，query-agnostic固定分数/不复活旧淘汰项形成驻留下界；训练改变attention语义而非通用无损runtime开关。ED-DMA先选后exp受有限精度影响，不能把实数单调等价当实现等价。CPU表管理/UVA小块传输与attention选择一起影响结果。1B、A80080GB+Xeon8470/PCIe4、PG19每样本仅decode4、20样本/表称20runs；各memory约束最大batch不同，2.3x对无offload不等纯locality收益。表3–5部分任务反退（RULER60.09→59.00），不授质量严格无损。机制支持与直接反侧已足；未审附录定理证明，不采用普遍严格界。 | 2+2+2=6，标准完成；长期窄命题为sparse访问量不等offload传输量，需训练选择locality/驻留/传输联合预算。 |
+| 13515 UniME-V2，[HTML](https://arxiv.org/html/2510.13515v1) | Sx3完整机制、Sx4实验/分析、Sx6.SS1/3实际段及T4–6、Eq1–4核完。全局top50候选经judge Yes/No logits软分数筛假负例，少于10重复/全空随机10赋1.0的退路不是标签真值；软分布与embedding分布匹配，reranker另计费。T4组件消融支持局部增量，T5不同judge结果反转不证明“理解能力”单因果，T6 8→10并非单调。原文称JS但Eq4实为双向KL均值，不能照名授JS数学性质；主文336分辨率与补充Qwen672并存，主文Precision与附录Recall@1口径分责。8A800/662K pairs/2Ksteps/LoRA，未给全部judge构建及在线rerank端到端费或统计显著性。不需扩所有附件。 | 2+1+2=5，标准完成；长期窄命题为teacher软匹配分布可同时影响负样本人口与训练目标，需留fallback与teacher偏差，不采用损失名数学保证。 |
+| 13590 Temporal GraphRAG，[HTML](https://arxiv.org/html/2510.13590v1) | S3方法完整、S4数据构建、S5设置及S6对照/消融实际读完。时间四元组/平行边→时间树summary、增量仅重算叶及祖先，LLM抽取时间范围后PPR筛边。特定ECT-QA 480文档24公司、384旧+96新，合成后人审；新旧query分验是实际贡献，不是所有GraphRAG均需全重建。S5文字1,105却656+349=1,005的计数冲突保留；chunk评分式的求和集也不应擅改为实现。GPT4o-mini既参与生成/评价，答案judge win-rate非独立事实认证；0.599 correct/0.210 incorrect仍局部，索引token成本不等在线延迟/全成本。无时间query关闭过滤的generic配置与ECT人口分开。 | 2+2+2=6，标准完成；可复用命题为时间事实索引与派生summary失效域、旧query回归与新query适配分验，不采准确时间抽取或通用原子更新保证。 |
+| 13602 NOSA，[HTML](https://arxiv.org/html/2510.13602v1) | S2.1/2.2、S3核心及消融、S4 offload、S5完整设置/表3–6实核。query-aware保再召回，query-agnostic固定分数/不复活旧淘汰项形成驻留下界；训练改变attention语义而非通用无损runtime开关。ED-DMA先选后exp受有限精度影响，不能把实数单调等价当实现等价。CPU表管理/UVA小块传输与attention选择一起影响结果。1B、A80080GB+Xeon8470/PCIe4、PG19每样本仅decode4、20样本/表称20runs；各memory约束最大batch不同，2.3x对无offload不等纯locality收益。表3–5部分任务反退（RULER60.09→59.00），不授质量严格无损。机制支持与直接反侧已足；未审附录定理证明，不采用普遍严格界。 | 2+2+2=6，标准完成；长期窄命题为sparse访问量不等offload传输量，需训练选择locality/驻留/传输联合预算。 |
 
 13515首必要完成，其余两项亦已完成实际方法/评价域；后续只需writer实际owner/邻接与完整稿，不第三Methods。其余11项继续，不把普通工作改H。
 
@@ -124,7 +124,7 @@ Hunyuan 本日旧 main.js 实际语言配置 `accept-language` 为 en/zh；旧 r
 
 作者A6真实SAVE/完整自读已读，本人随后实际从Ch45磁盘顺读MemoSight完整两段/旧独立marker→全部新增正文/独立marker→Prefix reuse前三完整段及true Review notes本人完整项。正文与A5整体PRE逐字相符，双预算/成长而非恒定memory/teacher与student全费/不可丢推导退路均在正文，不只注释；本人注保持实际已读域/6分及未运行边界。**actualPOST通过，释放13797唯一窄位**；不是整章或DAY批准，其他并发新增及notes保护。
 
-12948 HTML真实404后仅恢复精确v1 PDF（READER_12948_PDF_20261028.pdf，4页），bundled pypdf实际读pp1–4全部必要方法/表/Threats；系统pdftotext不可用不作论文失败。Zoekt按revision建shard、AST identifiers构19query候选/首nonempty停止、预算后拼snippet：这是可复用的低资源检索路径，2+1+2=5标准支持。但cross-shard未约束revision顺序，可从future snapshot取上下文，作者明确承认数据泄漏；hit-rate不证completion质量，single-shard对质量未比较，private hit不可见。M3Air16GB建索引每集10min、1CPU8GB容器检索400/247点18/12min、0.2s为请求timeout非平均latency。**不采用“无需GPU即等质胜semantic”中心性能保证**；可采用索引时间身份与hit/quality分验这一直接失败边界，是否已有覆盖由writer具体owner判，不能以泄漏删掉反证或伪成零贡献。
+12948 HTML真实404后仅恢复精确v1 PDF（[READER_12948_PDF_20261028.pdf](../daily-20251015/SUP_SPARE_v1.pdf)，4页），bundled pypdf实际读pp1–4全部必要方法/表/Threats；系统pdftotext不可用不作论文失败。Zoekt按revision建shard、AST identifiers构19query候选/首nonempty停止、预算后拼snippet：这是可复用的低资源检索路径，2+1+2=5标准支持。但cross-shard未约束revision顺序，可从future snapshot取上下文，作者明确承认数据泄漏；hit-rate不证completion质量，single-shard对质量未比较，private hit不可见。M3Air16GB建索引每集10min、1CPU8GB容器检索400/247点18/12min、0.2s为请求timeout非平均latency。**不采用“无需GPU即等质胜semantic”中心性能保证**；可采用索引时间身份与hit/quality分验这一直接失败边界，是否已有覆盖由writer具体owner判，不能以泄漏删掉反证或伪成零贡献。
 
 ## R13 新增规划/遗忘/安全/语音必要域
 
@@ -166,7 +166,7 @@ Hunyuan 本日旧 main.js 实际语言配置 `accept-language` 为 en/zh；旧 r
 
 | 完整稿 | 独立所读与差额判断 | PRE结果 |
 | --- | --- | --- |
-| B1 / 13786 / TRAIN-GRPO | 精确v1 `2510.13786v1-core.html` §2–6实际读；固定8B/Polaris heldout1000、mean@16、去早期约1.5K GPUh、8K拟16K/延长检验、3个ScaleRL独立run而非每recipe多seed、组合LOO与baseline组件效应不同。Ch33诊断链完整rewardstd→inputcollapse→online stream无此预算曲线比较层，Ch32/34概率更新与离线偏好交接不冲突。正文只采用有限经验curve/排名交叉，未采用全部recipe、普遍能力ceiling、OOD或统计全保证；反侧与所有延长/搜索费在正文。 | **整体PRE通过**，仅所报rewardstd句后、inputcollapse段前窄位及trueReview notes本人项；不得扩写recipe。 |
+| B1 / 13786 / TRAIN-GRPO | 精确v1 [`2510.13786v1-core.html`](https://arxiv.org/html/2510.13786v1) §2–6实际读；固定8B/Polaris heldout1000、mean@16、去早期约1.5K GPUh、8K拟16K/延长检验、3个ScaleRL独立run而非每recipe多seed、组合LOO与baseline组件效应不同。Ch33诊断链完整rewardstd→inputcollapse→online stream无此预算曲线比较层，Ch32/34概率更新与离线偏好交接不冲突。正文只采用有限经验curve/排名交叉，未采用全部recipe、普遍能力ceiling、OOD或统计全保证；反侧与所有延长/搜索费在正文。 | **整体PRE通过**，仅所报rewardstd句后、inputcollapse段前窄位及trueReview notes本人项；不得扩写recipe。 |
 | B2 / 13799 / AGENT-CONTEXT | 精确v1 §3全监督构造与§4设置/主表、全部分析、T2/T3实际读。oracle/distractor共同扩展与gold likelihood端点剪裁成立，6.0k/3.6k同时变长度，句数5/10/20实际均值6.2/10.4/18.0，70B LongSeal反退；不能由wordrate得token/净费用。Ch75完整Markovian→ACON→conformal→LOO邻接已读，此稿新增监督人口/冻结reader分工，不重复ACON的轨迹对比规则。Ch74/76输入与retrieval owner交接兼容。 | **整体PRE通过**，仅ACON marker后/conformal标签段前及本人完整note。原文/宽上下文/不压缩退路和gold权限不得删。 |
 | B3 / 13808 / MULTIMODAL-REPRESENTATION | 精确v1 §3/4全定义/sidepath公式、§5 source/target表及5.3直接反侧实际读。probe cross-attend中层X，独立connector的Z与原E共同给LLM；不是修改原视觉patch，video LoRA与robot fullLLM不同。robot源域-4.58/-11及probe数非单调直接限制无遗忘，attention/tSNE仅代理。Ch23 Cross-attention开头→Lynx→RGBthermal及后续encoder prompt/末层读取等实际论证均读，与所提逐层只读新接口不同；Ch22/24开篇owner交接兼容。 | **整体PRE通过**，仅Cross-attention定义段后/Lynx段前及本人完整note；不授全章锁或通用保持/加速。 |
 
@@ -279,7 +279,7 @@ Hunyuan 本日旧 main.js 实际语言配置 `accept-language` 为 en/zh；旧 r
 
 ## R26 13232恢复完成及低侧首必要收束
 
-`READER_13232_PDF_20261028.pdf` 已完整恢复14,445,214 bytes，pypdf实开38页，不以此前200/partial冒充全文。本人实际读pp1–9全部主方法/式1–3、设置/表1–3/NegBench，及pp22–25 LoRA位置/参数/架构设置/后置验证反侧、pp27–29架构边界与MCQ歧义；无须遍历无关定性图。
+[`READER_13232_PDF_20261028.pdf`](https://arxiv.org/pdf/2510.13232v1) 已完整恢复14,445,214 bytes，pypdf实开38页，不以此前200/partial冒充全文。本人实际读pp1–9全部主方法/式1–3、设置/表1–3/NegBench，及pp22–25 LoRA位置/参数/架构设置/后置验证反侧、pp27–29架构边界与MCQ歧义；无须遍历无关定性图。
 
 13232 CoVAND/NegToMe：建议2+1+2=5，标准与拟采用子保证反侧完成。91,110 captions/23,876 Flickr30kEntities images，由GPT4o构造/同模型复核的正负属性及VQA box alignment不是独立人真值。NegLoRA式1内含ReLU，不替作者默认为普通线性LoRA；spaCy phrase pooling/negation beta=2只是消费侧加权，原序列有否定词不等tokenizer不可逆丢失语义。式3任意linear probe比值下界缺其他项/符号/分母条件，不能据此声称严格保持polarity；注意力统计也不是正确性证明。
 

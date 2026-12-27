@@ -447,7 +447,7 @@ N23/R241必要复用，原2+2+2=6。Actual完整读Ch26开篇动作约束与2081
 
 finish3本轮32835/32977/32978/32208/32225分别R232/R234/R236/R239/R240实际POST全成、窄位全释放且立即同步Report。当前163/184＝147真实I+15具体NC+1中心争议、21普通，无SAVE未POST/无在途位。五项currentabs现仅v1无withdraw/correction等可见notice，不重日期/准入。收到root容量恢复消息后已重读当前AGENTS/统一Prompt/研究与Report合同/SOURCES说明每日组及本日精确层；容量不是材料失败，未换模型、不改普通H、不扩大池。原五有效层不重，不把五篇当停点或DAY。
 
-余21（均2610）：32271/32312/32330/32776/32965/32966/32026/32177/32205/32223/32295/32324/32412/32429/32431/32474/32536/32813/32890/32980/32726。32271已完成首次必要N23，原PDF也持久保存本日32271v1-primary.pdf；actualowner/整稿尚待。另20未首次必要，下一先闭32271，不开新source/AB/日期或改旧分数。只有真正上下文边界或容量再次失败才精确交接，不自动小批换作者。sole reader仍oct27_resume_reader，作者不写REVIEW/State/index/不stage/unstage/commit/push，所有并发dirty保留。
+余21（均2610）：32271/32312/32330/32776/32965/32966/32026/32177/32205/32223/32295/32324/32412/32429/32431/32474/32536/32813/32890/32980/32726。32271已完成首次必要N23，原PDF也持久保存本日[32271v1-primary.pdf](https://arxiv.org/pdf/2610.32271v1)；actualowner/整稿尚待。另20未首次必要，下一先闭32271，不开新source/AB/日期或改旧分数。只有真正上下文边界或容量再次失败才精确交接，不自动小批换作者。sole reader仍oct27_resume_reader，作者不写REVIEW/State/index/不stage/unstage/commit/push，所有并发dirty保留。
 
 ## N23 — Walking Bot32271首次必要，actualowner待
 

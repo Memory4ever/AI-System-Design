@@ -1,0 +1,8 @@
+# 2023-02-12：非作者日级复核
+
+复核者：总协调（非 02-12 作者）。结论：通过；§5 的未审任务由此回执兑现，外部缺口不计覆盖。
+
+- 本窗是 02-11 北京周六，UTC `[02-10 16:00Z,02-11 16:00Z)`、EST 周五 11:00 至周六 11:00。独立恢复 [窗前实际榜](https://web.archive.org/web/20230210105246id_/https://arxiv.org/list/cs/new)明写 Fri, 10 Feb、440 行，[窗后实际榜](https://web.archive.org/web/20230213210638id_/https://arxiv.org/list/cs/new)明写 Mon, 13 Feb、443 行。均 200，仅抽查页头和覆盖边界，不把全部旧榜做本日队列。独立复算 DataCite 精确窗为 0；精确 CDX 空、登记空不是单因子证明，历史周末公告规律另证例行范围。
+- 定窗 Google Atom 唯一 [Algorithmic advances](https://research.google/blog/google-research-2022-beyond-algorithmic-advances/)原戳 2023-02-10 12:08 PST = 北京 02-11 04:08。直接读可扩展及防御性隐私研究相邻部分，实际指回 [Vizier 2022 PMLR](https://proceedings.mlr.press/v188/song22a.html)和 [DP-FTRL matrix factorization](https://arxiv.org/abs/2202.08312v3)已公开的成果；不见本窗新的模型/配方证据。未展开与项目无关算法。独立解析 OpenAI 原 RSS 1,492 项，当前归日为零；[Plus 原页](https://openai.com/index/chatgpt-plus/)任何窗边注记只是地区扩展，不是架构或服务机制。
+- 独立实际读取 [FAIR 02-11 08:15:59Z](https://web.archive.org/web/20230211081559/https://research.facebook.com/publications/)十卡片和原时间戳；除年内较晚的卷标签外，近下界 02-08，不见题录标当日。定点核相关卡片 [Avatars Grow Legs 的 01-25 机构旧稿](https://web.archive.org/web/20230125064738/https://research.facebook.com/publications/avatars-grow-legs-generating-smooth-human-motion-from-sparse-tracking-inputs-with-diffusion-model/)、[Carbon Explorer 的 01-30 在线元数据](https://api.crossref.org/works/10.1145/3575693.3575754)、[MultiAct 的 2022 v1](https://arxiv.org/abs/2212.05897v1)、[导航记忆论文早稿](https://arxiv.org/abs/2301.13261v1)。Meta Newsroom 和 FAIR 是不同发布切片；未核动态页不可冒充空源。抽核 Google 两个旧归属、Plus 和四个 FAIR 近题卡片，不当各历史目录全量。
+- 现版 Seed 年度接口限自己的回填，授权 GitHub 空默认支与其他研究来源不互代；Hunyuan 明确暂停，未启动。依当日 §2/5 各自隔离原目录缺口。无确认落窗候选，Books 没有新采用命题或写入。V3 和 Git diff 检查通过，语义来自上述实物。

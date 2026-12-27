@@ -24,7 +24,7 @@ arXiv官方规则 https://info.arxiv.org/help/availability.html （2026-10-16 ac
 
 **此段过程提案已由A6纠正，不是当前准入或Books状态。**
 
-root独立已实际读取26687/26881完整题摘并准入校准：COPUS P7（2+3+2），FaaSMoE P6潜力（2+2+2），后者须先核早公开资格。随后root实际读两项必要Source，受限机制可支持但不替代作者Source/owner判断。作者实际读26687 §3.1–3.3、§4、§6.2/6.5/6.6、§8，26881 §3–5；原始HTML `SUP_V1_26687_20261016.raw.html` / `SUP_V1_26881_20261016.raw.html`。
+root独立已实际读取26687/26881完整题摘并准入校准：COPUS P7（2+3+2），FaaSMoE P6潜力（2+2+2），后者须先核早公开资格。随后root实际读两项必要Source，受限机制可支持但不替代作者Source/owner判断。作者实际读26687 §3.1–3.3、§4、§6.2/6.5/6.6、§8，26881 §3–5；原始HTML [`SUP_V1_26687_20261016.raw.html`](https://arxiv.org/html/2604.26687v1) / [`SUP_V1_26881_20261016.raw.html`](https://arxiv.org/html/2604.26881v1)。
 
 FaaSMoE：官方作者机构[Apr28新闻](https://www.tu.berlin/en/3s/news-details/paper-accepted-at-edgesys-26)已经公开stateless专家/多tenant中心机制并明示PDF available under Publications；正定点核同稿直接链接。不得将Apr30 arXiv收录自动当首次正文。尚未定日级候选或写书。
 

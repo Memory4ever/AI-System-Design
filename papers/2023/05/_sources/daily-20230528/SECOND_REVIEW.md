@@ -1,0 +1,8 @@
+# 2023-05-28 非作者独立复核
+
+复核者：05-11～05-20 切片作者，非本日作者或 Books 写入者。
+结论：通过。范围限定北京 2023-05-27，外部目录保留项不构成已覆盖或无遗漏声明。
+
+- **日期和覆盖**：独立解析 [日报](../../28/README.md) 与 [DISCOVERY](DISCOVERY.md) 指向的原始缓存 `arX05-28{a,b,c}.raw`，三个 SHA-256 与记录逐个一致。每个实际正文的 New / Cross-lists / Replacements 都是 `Fri, 26 May 23`，计数 414/62/284；抽取的有序 arXiv 标识序列一致。独立直连回放遇到 HTTP `000` / TLS，因此用缓存的原始响应核实际页面而非按索引时间推定。纽约周五无常规批次对应北京周六，DataCite 的本窗单页 0 条是旁证，不从旧榜或元数据推断所有特殊渠道。自行解析 Google Atom：2 `entry` 无 `next`；OpenAI RSS 本窗 0。读实际 Anthropic 缓存，目录能看到两条 May 24，属于有界时点。Meta WP 返回空数组不是 FAIR 研究全目录；Z.ai/ERNIE 原响应是 rate limit，不是空提交。其他未可裁机构档案与 Hunyuan 暂停公开列示，不准许扩扫。
+- **排除全部 2/2**：图表博文的原始 `2023-05-26T12:08:00.002-07:00` 为北京时间 05-27 03:08；独立对照 [MatCha v1](https://arxiv.org/abs/2212.09662v1)、[DePlot v1](https://arxiv.org/abs/2212.10505v1) 的训练/模态转换与 [博文的两阶段正文](https://research.google/blog/foundation-models-for-reasoning-on-charts/)，同一图表反渲染与 linearized table→LLM 机制；两份权重的官方精确 revision 元数据均为 04-03，不把 05-27 介绍当独立确版发布。[Barkour 博文](https://research.google/blog/barkour-benchmarking-animal-level-agility-with-quadruped-robots/) 的 `2023-05-26T09:58:00.001-07:00` 为北京时间 05-27 00:58；同一赛道/评分与专家到单策略见 [v1](https://arxiv.org/abs/2305.14654v1)；[精确 DOI](https://api.datacite.org/dois/10.48550/arXiv.2305.14654) 实取 `arxiv.content`、`findable`，`Submitted(v1)=2023-05-24T02:49:43Z`、`registered=2023-05-25T01:04:23.000Z`，名义 ET 晚间日程与登记的整个包络落北京 05-25。作者文章没有在本窗披露独立训练或测试资产新版本。没有其他排除分层的可用新事件，不把旧榜 760 项当作逐条审阅。
+- **Books 与校验**：没有证据支持再计首次公开、重要修订或新 artifact；空候选与无 Books 改动相符，不需 PRE/POST。`python3 -B scripts/validate_research.py --report papers/2023/05/28/README.md` 通过，但此结论来自上述原件与窗口复核。正文 §5 已保留真正外部缺口；作者可引用本回执同步 §6 后再校验，复核者未改正文或书稿。

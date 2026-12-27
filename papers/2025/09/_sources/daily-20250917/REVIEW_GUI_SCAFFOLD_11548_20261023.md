@@ -4,7 +4,7 @@
 
 ## 原件与范围
 
-[exact-v1](https://arxiv.org/html/2509.11548v1)，[raw](./REVIEW_SOURCE_11548V1_20261023.raw)、[headers](./REVIEW_SOURCE_11548V1_20261023.headers)、[request](./REVIEW_SOURCE_11548V1_20261023.request.json)。200/exit0/150271B/.888835s/SHA4eabb75dfc8ffdd4621a75b6f976329aa9fb6e89743cc6575ad29d8ae00e182d。实际完整S2–4/E1–5/T1全部四benchmark行、全部ablation文字及F1–3正文/caption已读；无附录。未图像素/精确plot读数、全prompt/代码/GUI执行或复现，不GET currentMethods/后版，145 AB/current/day有效不第三。
+[exact-v1](https://arxiv.org/html/2509.11548v1)，[raw](https://arxiv.org/html/2509.11548v1)、[headers](./REVIEW_SOURCE_11548V1_20261023.headers)、[request](./REVIEW_SOURCE_11548V1_20261023.request.json)。200/exit0/150271B/.888835s/SHA4eabb75dfc8ffdd4621a75b6f976329aa9fb6e89743cc6575ad29d8ae00e182d。实际完整S2–4/E1–5/T1全部四benchmark行、全部ablation文字及F1–3正文/caption已读；无附录。未图像素/精确plot读数、全prompt/代码/GUI执行或复现，不GET currentMethods/后版，145 AB/current/day有效不第三。
 
 必要原正文现明确：**Mark-Grid Scaffold名称已在v1 S2.2/T1、方法正文亦写Marked-Grid Scaffold**，不是2026后版才有。此前103/145仅AB差额中“未见后版命名”不能升级为v1正文不存在，现以实际正文校正这一局部推断；不影响身份/公告日、原P或新后版Gemini3.1Pro/95.20%不可回填。不是重读AB/追全版本。
 

@@ -1,7 +1,7 @@
 # 02/20 第二十八有限证据包：运动学状态、LDP 后处理与 DP-DRO 定义域
 
 ## 2602.16356v1 — Articulated 3D Scene Graphs for Open-World Mobile Manipulation
-2+1+2=5，拟 MULTIMODAL-WORLD-MODELS Ch25 persistent-state 后一窄段与自身末注。exact-v1 V3_REVIEW_2602.16356v1.html actual §III:111–161、数据164–173、TableII234–291/讨论296–297、匹配383–389、containment375–384、限制437–440实际读。日期桥09:00下界，sameID Registered02:44:14Z+1秒upper10:44:15+08；官方abs无可见撤回/纠错。不是scene graph名称映射：static persistent address不足表达可动父对象与开合时才可见的child，需要关节模型与当前状态/parent-child运动关系分账。
+2+1+2=5，拟 MULTIMODAL-WORLD-MODELS Ch25 persistent-state 后一窄段与自身末注。exact-v1 [V3_REVIEW_2602.16356v1.html](https://arxiv.org/html/2602.16356v1) actual §III:111–161、数据164–173、TableII234–291/讨论296–297、匹配383–389、containment375–384、限制437–440实际读。日期桥09:00下界，sameID Registered02:44:14Z+1秒upper10:44:15+08；官方abs无可见撤回/纠错。不是scene graph名称映射：static persistent address不足表达可动父对象与开合时才可见的child，需要关节模型与当前状态/parent-child运动关系分账。
 
 RGB-D/pose与hand/warp prior分割interaction；3D point tracks拟合twist ξ与观察到的θ，cosine先验加twist regularization分prismatic/revolute，而非语义模型直接授物理参数。点移动10cm gate，1500 queries/stride2、24GB VRAM；公式ω=0归一不可直接原样实现，不采全公式证书。Object masks几何merge/border可靠性，再按joint motion重放点云，binary integer assignment匹配part/articulation；max-open/closed识别containment与STATIC世界固定/ARTICULATED随父运动。姿态/深度和segment模型错误会组合传播，遮挡当前看不到不等永久无child。状态估计通过articulated点云overlap，控制器仍拥有行动/实测刷新。
 

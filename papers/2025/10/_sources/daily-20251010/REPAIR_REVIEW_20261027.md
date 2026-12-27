@@ -72,7 +72,7 @@ reader 仅写本文件与确有必要的本人 raw/request，不写 README、Boo
 
 ## R6. reader 三项首必要已足，交作者实际 owner 比较
 
-三次实际 curl 精确 v1 HTML 均 HTTP200/exit0，保存 [06477](reader-html-06477v1-20261027.raw)、[07318](reader-html-07318v1-20261027.raw)、[06383](reader-html-06383v1-20261027.raw)，传输计数分别 327368/288203/226286 bytes，不将压缩传输计数冒解压文件长度。另在线交叉读同精确版本。以下域支持与直接反侧足即停止，不核代码/复现/全附件。
+三次实际 curl 精确 v1 HTML 均 HTTP200/exit0，保存 [06477](https://arxiv.org/html/2510.06477v1)、[07318](reader-html-07318v1-20261027.raw)、[06383](https://arxiv.org/html/2510.06383v1)，传输计数分别 327368/288203/226286 bytes，不将压缩传输计数冒解压文件长度。另在线交叉读同精确版本。以下域支持与直接反侧足即停止，不核代码/复现/全附件。
 
 **06477：** 实际 §2、§3.1–3.3、§4、A.2 证明、B 的实验条件/限制与 B.1/B.2 反侧。采用谱能量集中而非语义信息消失：Rayleigh 下界 `sigma1² >= M + alpha R`；`M/R` 与对齐共同作用。Pythia 去 massive activation 后压缩解除但 sink 仍在，直接否定“共同原因必然解释全部 sink”；mixing 熵不能区分 sink/identity。三阶段是解释性框架，规模扩展/训练 checkpoint 部分仅单 prompt。可保窄数学/测量机制，不能采普遍三阶段因果、低谱熵=无用语义或自动截层。原 6 分不变，交 Ch5 与相关表征/层交接完整比较。
 
@@ -150,7 +150,7 @@ A6 三份完整正文均沿旧路径→新分支→反侧/费用/退路自然推
 
 ## R12. 第二批 reader 首必要三项完成
 
-三次精确 v1 HTML 实际 HTTP200/exit0，保存 `reader-html-06557v1-20261027.raw`、`reader-html-06915v1-20261027.raw`、`reader-html-06917v1-20261027.raw`，传输计数 640944/395784/331040 bytes。只读以下必要支持与直接反侧，未运行模型/工具或复现实验；完成即交作者，不等待其余发现。
+三次精确 v1 HTML 实际 HTTP200/exit0，保存 [`reader-html-06557v1-20261027.raw`](https://arxiv.org/html/2510.06557v1)、[`reader-html-06915v1-20261027.raw`](https://arxiv.org/html/2510.06915v1)、[`reader-html-06917v1-20261027.raw`](https://arxiv.org/html/2510.06917v1)，传输计数 640944/395784/331040 bytes。只读以下必要支持与直接反侧，未运行模型/工具或复现实验；完成即交作者，不等待其余发现。
 
 **06557：** §4–5、§6.1/6.3–6.5、§8、AppJ。chunk 边界清 KV，以原 query、首 chunk 前100 tokens 与末 m carryover 重新编码，不是保旧 KV 的普通 SWA。上界只相对固定原 query/chunk；文本状态不证明对任务充分。小 chunk 质量退步，24K 实测 backward 更慢；96K 月成本为估算，与后续 OpenMath/150步训练及实际平均36/42K分账。AIME24 用作选 checkpoint 不当独立持出；OOD收益有限。可采用显式 reset/重编码与训练适配接口，6分保持，不采任意推理充分性/免费无限长度。
 
@@ -162,7 +162,7 @@ A6 三份完整正文均沿旧路径→新分支→反侧/费用/退路自然推
 
 ## R13. 06370 互斥首必要完成
 
-与作者明确协调 reader 接 06370、作者留 06870 后，实际取得 [06370 exact-v1 HTML](reader-html-06370v1-20261027.raw)，HTTP200/exit0，传输272142bytes；实际读 §3–4、§5.1/5.3、§7–8、D 人工核与 F2 设置，支持及直接反侧足即停，不运行用户画像或实验。
+与作者明确协调 reader 接 06370、作者留 06870 后，实际取得 [06370 exact-v1 HTML](https://arxiv.org/html/2510.06370v1)，HTTP200/exit0，传输272142bytes；实际读 §3–4、§5.1/5.3、§7–8、D 人工核与 F2 设置，支持及直接反侧足即停，不运行用户画像或实验。
 
 采用只 full profile 与 relevant-only 条件下的 preference selection 消费差额。GPT4o 生成/风格改写，GPT4.1 relevant-only 全对后才留题，oracle 高分带选择条件，不是独立人类真值或全能力上界；288 合成 profiles/24 conversations 的交叉评价不能当165888独立真人。四 value vs 四 style 的平衡检查支持局部冲突观察，不证明所有人口固有偏向；misaligned 有时只较中性，非严格反值。D 的200 completions/3内部标注不认证真实用户偏好或全文化覆盖。
 
@@ -183,7 +183,7 @@ v1 自身摘要写16 prompting conditions，而正文/Table1写11，不只是当
 
 ## R15. 06825 最小决定域准入通过
 
-实际定点读作者精确 v1 原件 `repair-v1html-06825.raw` §3.1、§3.2.2、§4.3/T3–5，而非再做全篇 Methods。query-specific typed interface、参数知识生成的 ToolActor observation 与 pre/post validation 形成明确的无 live API 训练轨迹生产接口；T5 去 pre/post 的对照直接暴露 malformed/slot-disagreement 与任务质量的消费条件。该增量不只是“三 agent/GRPO”重命名，窄 P、2+1+2=5 通过；日期沿 R11 九具名原件已通过层。
+实际定点读作者精确 v1 原件 [`repair-v1html-06825.raw`](https://arxiv.org/html/2510.06825v1) §3.1、§3.2.2、§4.3/T3–5，而非再做全篇 Methods。query-specific typed interface、参数知识生成的 ToolActor observation 与 pre/post validation 形成明确的无 live API 训练轨迹生产接口；T5 去 pre/post 的对照直接暴露 malformed/slot-disagreement 与任务质量的消费条件。该增量不只是“三 agent/GRPO”重命名，窄 P、2+1+2=5 通过；日期沿 R11 九具名原件已通过层。
 
 采用不得混为真实工具事实或真实执行能力：ToolActor 无外部 API，结构检查只验格式/一致性；工具开关对照同时改变可用模型知识，不能证明 live tool transfer。T3 无初始 SFT 仍为非零成绩，Hotpot 某项 33.7>33.6，拒绝“无 SFT 灾难失败”的全称叙述。层级答案 reward/重复惩罚本身不是新增长期原则；必须把接口、模拟偏差、验证费与真实 executor 独立验收放在同一采用域。首必要已由作者该最小决定域形成，直接接 actual owner，不二次完整 Methods；尚无 Books SAVE 或 POST。
 

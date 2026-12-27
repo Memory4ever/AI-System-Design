@@ -13,11 +13,11 @@ raw原件均为本目录`SUP_<名称>.raw`及对应headers（必要恢复例外�
 | SRC-GOOGLE-AI | [DeepMind](https://deepmind.google/research/)当前页；[pubs](https://research.google/pubs/)curl超时后web1–15/11600和year筛选；March2官方主题检索 | 当前Research无March历史cursor，pubs只有year精度/当前15条，不能授本日覆盖。Gemini Flash-Lite原官方Mar03证据冻结，不属本轮Mar02补充窗；缺的是本日历史主题段，不再请求时区。 |
 | SRC-META-AI | [Research](https://ai.meta.com/research/)curl连接reset，一次web恢复0行；March2官方域主题检索 | 历史主题段仍受阻。搜索无相关条目不能证明零研究。 |
 | SRC-QWEN | [新blog](https://qwen.ai/blog)curl壳/一次web0行；原有效Qwen3.5官方repo Mar02与9B/2B核心关闭复用 | 原小尺寸家族EX理由不变；新blog必要历史段未恢复。Code原Mar03汇总本轮窗外，旧PR不重审。 |
-| SRC-DEEPSEEK | [updates](https://api-docs.deepseek.com/updates)SUP_DEEPSEEK.raw完整日期日志02目标邻接2025/12/01→2026/04/24 | 该日志段无03/02事件；不授隐藏研究覆盖。 |
+| SRC-DEEPSEEK | [updates](https://api-docs.deepseek.com/updates)[SUP_DEEPSEEK.raw](../../../../2025/07/_sources/daily-20250721/deepseek.raw)完整日期日志02目标邻接2025/12/01→2026/04/24 | 该日志段无03/02事件；不授隐藏研究覆盖。 |
 | SRC-MOONSHOT | [Kimi Research](https://www.kimi.com/en/blog)SUP_MOONSHOT.raw完整可见19条到2024/06/26；邻接02/09→04/20 | 当前目录无03/02条目。补检forum Jan30 thread的Mar02用户429回帖不是本日研究/新版本发布，不采社区猜测机制。 |
 | SRC-TENCENT-HUNYUAN | [Research](https://hunyuan.tencent.com/research)壳；按[已核页面实际API](../V3_HUNYUAN_LIST_RECOVERY.md)一次POST publicList，pageNum1/pageSize20/renderType0，accept-language zh，SUP_HUNYUAN_PUBLICLIST.raw | code0,total11/list11全lang=zh；display邻接02/13→04/23，无03/02。publishedAt与display不能互换为first-public；不扩窗外正文，有限中文目录已读完。 |
-| SRC-ZAI | [Research全部](https://www.zhipuai.cn/zh/research)SUP_ZAI.raw时间排序，邻接02/21→03/15 | 该段无03/02条目，不点击更多扩旧年。 |
-| SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research)SUP_SEED.raw出版邻接Jan27→Apr11；[papers](https://seed.bytedance.com/en/public_papers)SUP_SEED-PAPERS.raw首20/242,Page1/13,到May14 | Research有限段无03/02；papers动态目标历史cursor未恢复，242库存不作AB队列。 |
+| SRC-ZAI | [Research全部](https://www.zhipuai.cn/zh/research)[SUP_ZAI.raw](../../../../2025/10/_sources/daily-20251001/zai.html)时间排序，邻接02/21→03/15 | 该段无03/02条目，不点击更多扩旧年。 |
+| SRC-BYTEDANCE-SEED | [Research](https://seed.bytedance.com/en/research)SUP_SEED.raw出版邻接Jan27→Apr11；[papers](https://seed.bytedance.com/en/public_papers)[SUP_SEED-PAPERS.raw](../../../../2025/09/_sources/daily-20250911/seed.raw)首20/242,Page1/13,到May14 | Research有限段无03/02；papers动态目标历史cursor未恢复，242库存不作AB队列。 |
 | SRC-BAIDU-ERNIE | [Blog](https://ernie.baidu.com/blog/zh/)SUP_ERNIE.raw首页，邻接Feb06→Apr15 | 已读目标邻接段，无03/02，首页目标段已足，不翻更早页。 |
 | SRC-XIAOMI-MIMO | [Paper/Blog](https://mimo.xiaomi.com/)SUP_MIMO.raw Paper8条Jan08→Feb03→Mar13及Blog15条标题 | Paper目标段无03/02；Blog无日期且末尾More，不能当完成历史段，保留具体cursor限制，不把15条窗外标题变成全文队列。 |
 | SRC-MINIMAX | [Research Blog](https://www.minimax.io/blog)SUP_MINIMAX.raw完整可见12条至2025Oct27，邻接Feb14→Mar18 | 目标段无03/02，有限目录已读完，不扩商业News。 |

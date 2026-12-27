@@ -60,6 +60,8 @@ Engine scheduler
 
 Gateway API Inference Extension 的 `InferencePool` 在当前 v1 API 中表示一组同配置 model server Pods，并引用 Endpoint Picker。EPP 根据 KV utilization、queue length、active adapters 等信号选择 endpoint。
 
+假设采样时端点空闲，10 ms 后选中它，20 ms 时请求才到达；中间另一个入口已经占走剩余 KV 页。要分开记录信号采样、选点、到达和引擎准入的时刻。前两段解释路由为何过时，最后一段才是到达后的等待。除非另有有效的容量预留，选点没有替引擎锁页；引擎仍须按此刻的页和执行预算决定接纳、排队或拒绝。
+
 EPP 失败时的 fail-open/fail-close 是显式可用性与策略 trade-off。若能够维持原有授权、区域、服务 revision 和就绪等硬条件，可以走另一个已验证的 endpoint 选择分支，却可能丢失 locality 或降低可用容量；若连可选集合都无法确认，应拒绝或转到另行授权的降级路径。跳过 picker 不等于跳过资格检查，拒绝则会放大 picker 故障对可用性的影响。
 
 ## LLM 请求改变传统代理假设
@@ -116,7 +118,11 @@ Gateway 日志与 trace 需要记录解析后的 immutable model/service revisio
 - **已经派发，结果未知。** 没收到回执不能排除后端已计费或工具已写入。若重做可能产生重复效果，应先按原操作查证；需要重新发送时，须有覆盖该逻辑操作、所有可能接手的端点以及本次重试时限的去重保证，或有权威证据证明原操作未生效且不会迟到生效。两个副本即使都接受同一幂等键，各自只查本地记录仍可能扣费两次。不能排除重复效果就保留待对账；[第 81 章](../part-07-agent/81-workflow.md#retryidempotency-与-compensation)说明为什么传输尝试与业务操作要分别记账。
 - **客户端已看见部分输出。** 假设 `R2` 已返回半段答案后断开，切到 `R1` 从头生成，不能把两段拼成一次正常交付。只有协议能从已确认的位置续传同一份输出，才可以续接；否则显式标记中断，由客户端决定是否发起新请求。连最后交付位置都不能确认时，也不能假定一个安全拼接点。
 
-若请求确实允许复用同一完整回答，Gateway 还可在固定空间里缓存 response，而不是复用 engine KV 或透明重做已交付请求。响应大小不同时，命中次数不足以表达价值：一个受限在线分支估计 query 频率与 miss 的期望生成费用，再按 byte 预算求推荐集合；但推荐的新回答尚未存在，实体 cache 只能保留已有交集，等真实 miss 取得结果后再填充，不能把离线最优集合当作已经物化的状态。[Cache Bandit 的有限模型](https://arxiv.org/html/2509.15515v1)假定有限 query、固定问答大小和稳定到达分布，hit 成本为零，miss 才观测费用，并以 miss 数或时间触发再求解；其累计 inference-cost 对照没有支付完整求解、存取和校验开销，不证明净服务 SLO 改善。从系统设计上，复用还应先满足 caller/data、model/adapter、生成与 policy 的响应身份资格，不能让较高缓存价值越过授权或内容时效。在线估计、推荐集合、真实填充和失效处理都付费；分布、回答资格或净收益不合时，回到固定/简单替换策略或直接调用，保留原幂等与独立质量检查，不从命中率批准语义等价。
+若请求确实允许复用整份回答，网关还能缓存问答对。这不同于引擎复用 KV，也不能用来透明重做已经交付的请求。假设缓存只有两个空间单位：甲连问带答占两份，预计每小时来 6 次，每次重新生成花 1 元；乙、丙各占一份，各来 2 次，每次花 2 元。若暂不计命中成本，缓存甲多命中两次，省下的却只有 6 元，缓存乙、丙能省 8 元。若乙的生成成本跌到 0.5 元，后者就只省 5 元，选择反过来。
+
+所以要估的是每项的到达频率乘以未命中时的平均生成费用，再在字节预算内选组合。还有一步不能省：推荐的新回答尚未存在，实体 cache 只能保留已有交集，等真实 miss 取得结果后再填充，不能把离线最优集合当作已经物化的状态。[Cache Bandit 的有限模型](https://arxiv.org/html/2509.15515v1)假设问题种类有限、到达分布稳定；不同问答对可占不同空间，但每一对的大小固定。模型把命中成本计为零，只在未命中时观测生成费用，并以未命中次数或时间触发再求解；其累计 inference-cost 对照没有支付完整求解、存取和校验开销，不证明净服务 SLO 改善。
+
+从系统设计上，复用还应先满足 caller/data、model/adapter、生成与 policy 的响应身份资格，不能让较高缓存价值越过授权或内容时效。在线估计、推荐集合、真实填充和失效处理都付费；分布、回答资格或净收益不合时，回到固定/简单替换策略或直接调用，保留原幂等与独立质量检查，不从命中率批准语义等价。
 <!-- source-family:SF-2025-ARXIV-2509-15515 -->
 
 ## 有状态入口：复用前处理，不混同执行状态
@@ -143,14 +149,16 @@ GPU变快后，入口的重复工作会反而成为主瓶颈。工具循环每�
 
 当每个 Agent 只直连少量、无状态且协议一致的 Tool Server 时，client-side connection 与完整 schema 装载最简单：没有共享控制面，也容易定位失败。约束变化来自数千工具、legacy OpenAPI、多个 MCP 变体、细粒度授权和有状态 session。此时仅做 endpoint load balancing 不够，因为协议翻译、调用者可见的授权目录、候选工具检索与 session-owner routing 必须读取同一 identity。
 
-更稳健的演进是让 Gateway 拥有外部身份、协议适配、authorized catalog view 与 session-to-backend mapping；Agent 仍拥有 task intent 和最终 tool choice，EPP/engine scheduler 仍拥有模型执行。混合 lexical/semantic retrieval 只是缩小候选集，不应绕过授权，也不证明所选工具能正确完成任务。
+更稳健的演进是让 Gateway 拥有外部身份、协议适配、authorized catalog view 与 session-to-backend mapping；Agent 仍拥有 task intent 和最终 tool choice，EPP 选择端点，引擎调度器安排执行。混合 lexical/semantic retrieval 只是缩小候选集，不应绕过授权，也不证明所选工具能正确完成任务。
 
 共享控制点新增了 coordination state：跨 Gateway 的 session miss、集中式 metadata store、Pub/Sub 与长连接恢复可能成为新的 tail-latency 和可用性瓶颈。因而 session identity 需要 owner、lease、expiry、failover 与可观测证据；工具规模小、session 无状态或组织不愿承担共享协调面时，direct connection 仍更合理。当前证据来自单一云厂商部署和作者 microbenchmark，不构成可移植 MCP 标准实现的证明。
 
 ### 路由回执不能替代后端身份
 
 <!-- body-source:SF-2026-ARXIV-2606-22560 -->
-第三方 LLM gateway 不能仅返回 provider name；每次路径选择要生成 evidence-bound provenance，绑定 policy、provider endpoint、fallback、请求版本与可验证 receipt。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；只覆盖受测 gateway/provider；receipt 证明公开路径与策略执行，不证明 provider 内部模型或隐藏处理。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+第三方网关声称把请求发给 A，故障时却可能改走 B。只让同一个网关在日志里再写一次 A，客户端仍无从分辨。[路径取证原型](https://arxiv.org/html/2606.22560v1#S4)让客户端先验证获准的运行时及其密钥，再核对该运行时签出的请求级回执：准入策略、实际上游、回退轨迹与收到的流是否属于同一次请求。合法切到 B 和未经允许改道因而可以区别；证据缺失时不能把 A 签成已验证，也不能反推请求从未执行。
+
+普通内部排障仍可用受信日志，要求第三方可验证时才值得承担证明和逐流校验成本。原型分别测了本地模拟、真实提供方探测及同机 Nitro 路径；它依赖验证器与隔离假设，既不证明全负载容量，也看不到上游在端点后究竟执行了哪份权重。
 
 ## 观测与容量反馈
 
@@ -185,7 +193,11 @@ problem-solving F1 只有 `.127`，端到端比较又使用预先筛出存在正
 重复 seeds 与冻结 endpoint revision。因此这里只吸收状态归属与 hard-filter-first 边界，不把它写成生产路由收益、
 streaming latency 或 agentic routing 已成立。
 
+对已具备资格的固定级联，还可以先离线分配哪里值得继续购买计算：[FrugalGPT v1 §3](https://arxiv.org/pdf/2305.05176v1#page=6)在请求总体的期望 API 费用约束下联合选择端点顺序和各级停止阈值；线上先收到候选答案，再用问题和答复的分数决定是否继续。低分只产生升级提议。在发出下一次付费调用前，入口仍须核当前租户及本请求剩余额度和 deadline，余量不足走预先约定的合资格回退或终止；离线平均达标不提供任一请求的硬预算保证。原对照只测固定任务和当时报价下的质量与离线 API 账单，不代表 scorer 在新流量上仍然校准，也不代签串行尾延迟。这里学的是固定路径上何时停，下面的联合路由则改变仍可选择哪些下一跳。<!-- source-family:SF-2023-ARXIV-2305-05176 -->
+
 同一组通过硬资格检查的端点也能运行不同的级联：固定顺序把小→中、中→大两个策略串起来，进入中模型就做该级核验；联合路由则允许从小模型直接跳到大模型，或运行中模型后不再追加核验。[AutoMix v2 的有限对照](https://arxiv.org/html/2310.12963v2#S4.SS2)用 1,000 条 CoQA 请求比较两种路径，同时改变了可选动作、可见的核验信号和调用开销，不能把 F1 与成本代理的差异独归跳级或估计器。生产上仍须在同一到达人口记录路径和核验，结算模型、路由、核验和重试的全部成本，实测尾延迟；质量或净收益不稳时，保留已验的保守串联。<!-- source-family:SF-2023-ARXIV-2310-12963 -->
+
+合资格的旧答案可直接复用时，驻留优先级取决于它能省掉什么未命中路径。频率只在每次未命中代价相近时足够；若某类高频请求通常由合格的小模型低成本完成，较低频但经常要升级的请求反而可能更值得缓存。[局部模型](https://arxiv.org/pdf/2306.02003v1)假设有限请求集、静态分布、每条占同一容量、仅精确命中且命中零成本；对每个请求先在相应候选路径里取最小期望未命中代价，再乘其出现频率。改路由也要重估这份机会成本；模型内的最优排序不是生产全局最优。上线仍应计入键校验、读写/淘汰、路由、核验重试和排队，按流量、目录版本及质量门槛实测；不合时保留已验的缓存策略及保守路由。<!-- source-family:SF-2023-ARXIV-2306-02003 -->
 
 当学生会随新标签周期重训，升级调用不只选择本次由谁回答，也选择未来的学生能从哪些样本学习。一次教师调用可同时返回当前答案和一条候选训练标签；低置信请求可能更值得升级，却不使教师输出成为 gold。[Cache & Distil 的受限分类对照](https://arxiv.org/html/2310.13561v1#S5.SS2)在同一教师调用次数预算轴上，FEVER 的 margin sampling 与预算前置，在线混合路由的准确率 AUC 分别为 0.753 和 0.734，期末学生的准确率 AUC 却是 0.678 和 0.686。两种 AUC 都不是单点准确率、货币成本或时延；后者也不代表完整流量实际收到的答案。应绑定路由、教师和学生版次、标签来源及核验资格，分别验真实在线质量与末版学生的独立质量；教师、路由、标签核验和周期重训都计费，服务尾延迟另测。标签不够可信、流量漂移或净收益不能确认时，冻结已验学生并回到合资格的保守路由，不凭少调用自动回流标签。<!-- source-family:SF-2023-ARXIV-2310-13561 -->
 
@@ -276,7 +288,7 @@ TEE 把信任边界缩小，却没有消除 side channel、rollback、证明新�
 
 Gateway 从认证与负载均衡入口演进到跨站点、跨 provider 和 Agent protocol 的策略控制点后，routing decision 必须绑定 model/provider identity、capability、queue/runtime、WAN state、privacy policy、session 与 receipt。Gateway 可以选择路径，却不能同时拥有不可验证的明文和执行 authority。
 
-集中策略提高复用与治理，却增加 session stickiness、transport translation、enclave attestation 和单点 blast radius。receipt、身份或重试幂等性无法证明时，应回到直连、固定 provider 或人工批准；engine scheduler 继续拥有 token work，GPU scheduler 继续拥有 Pod placement。
+集中策略提高复用与治理，却增加 session stickiness、transport translation、enclave attestation 和单点 blast radius。receipt、身份或重试幂等性无法证明时，已派发且结果不明的请求应先隔离对账，不能自动重发；只有另获授权且确认可安全派发时，才可改用直连或固定 provider，否则转人工核实；engine scheduler 继续拥有 token work，GPU scheduler 继续拥有 Pod placement。
 
 ## 本章在知识树中的位置
 
@@ -311,7 +323,7 @@ Gateway 将外部流量转化为带身份、协议、配额和可观测上下文
 
 - `SF-2026-OPENAI-WEBSOCKET-API-INCREMENTAL`：[OpenAI工程披露](https://openai.com/index/speeding-up-agentic-workflows-with-websockets/)，原RSS事件04/22T10:00Z；核心When API became bottleneck / Building persistent connection / Keeping API familiar / Setting new bar。只采用connection-local API渲染与增量前处理分支，上线`response.create`+`previous_response_id`不是弃用原型`response.append`。up-to40%为作者alpha/client观察，model/hardware并非matched对照，完整precision/length/batch/concurrency/SLO未披露；未复现。资格检查和显式重建是系统设计推断，不是厂商全validator/恢复保证。apr20_resume已完成source→实际owner及literal独立采用，并实际顺读正文57～78及本证据条目，写后复核通过。
 
-- `SF-2026-ARXIV-2606-22560` — primary `arXiv:2606.22560v1`；Method=`arXiv:2606.22560v1 §3 Provenance Model; §4 Gateway-Path Binding; §5 Implementation`；Evaluation=`arXiv:2606.22560v1 §7 Evaluation`；Non-proof=`arXiv:2606.22560v1 §9 Limitations and Conclusion`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
+- `SF-2026-ARXIV-2606-22560` — primary `arXiv:2606.22560v1`；Method=`arXiv:2606.22560v1 §3 Threat Model; §4 Protocol and Design; §5 Security Claims; §6 Prototype`；Evaluation=`arXiv:2606.22560v1 §7 Evaluation`；Non-proof=`arXiv:2606.22560v1 §9 Limitations and Conclusion`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
 
 本章与第 53、56 章形成三层契约：KServe LLM/EPP 管理 endpoint path，第 56 章管理 runtime token state，本章管理外部流量策略。当前 `InferencePool` v1 状态按 2026 年官方文档记录。
 

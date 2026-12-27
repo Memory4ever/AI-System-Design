@@ -96,7 +96,7 @@ ARE本轮必要原fbcdn精确对象恢复实际exit28/status0/0bytes；request/r
 
 ## 9. 两个已准备单篇：ARE/MEF必要Evidence及Ch66窄owner请求
 
-reader第9节已实际纠正此前过强日期门：Meta/Seed作者机构自身研究发布Sep22可用；Submitted与抓PDF失败不否定原始发布日，不要求证明没有更早稿件或唯一同字节。作者接受该纠正，旧失败及错误推断保留为历史，不继续first absence-proof。两精确v1 HTML已实际curl200保存：`SUP_curl-resume-20261013-are-v1-html_20261012.raw`、`SUP_curl-resume-20261013-mef-v1-html_20261012.raw`及对应request。发布日期均2025-09-22，版本/日证权限分开；不采v2/2026会议稿。
+reader第9节已实际纠正此前过强日期门：Meta/Seed作者机构自身研究发布Sep22可用；Submitted与抓PDF失败不否定原始发布日，不要求证明没有更早稿件或唯一同字节。作者接受该纠正，旧失败及错误推断保留为历史，不继续first absence-proof。两精确v1 HTML已实际curl200保存：[`SUP_curl-resume-20261013-are-v1-html_20261012.raw`](https://arxiv.org/html/2509.17158v1)、[`SUP_curl-resume-20261013-mef-v1-html_20261012.raw`](https://arxiv.org/html/2509.17907v1)及对应request。发布日期均2025-09-22，版本/日证权限分开；不采v2/2026会议稿。
 
 ### ARE：评分与必要读域
 

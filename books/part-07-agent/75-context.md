@@ -156,7 +156,7 @@ Context gathering 不应只把搜索历史压成摘要。Agent 要持有 predica
 重置还必须分开“舍弃错误承诺”与“舍弃新取得的纠错证据”。模型先答对、后来跟随错误说法，再在fresh context答对，只说明不同history/措辞下的事实可访问性，不证明参数中的知识先丢失又恢复；应从同一次错误采纳事件独立分支，固定最终问题和执行条件，分别验继续错答、恢复、拒答与可信纠错。[受限历史对照](https://arxiv.org/html/2611.17763v1#S4)只在部分模型/选定事件上支持特定history替换收益；其reset后双问一致的策略虽减少错误坚持，却也丢掉真实纠错，在独立纠错panel上失败。因此不能只按较低false persistence批准清空历史或自一致答案：可核的新事实、原始来源与修订理由应在重置后重新取证，旧assistant承诺不能冒充它们。这是context恢复的验收要求，不是原论文已交付完整保真恢复器。全部分支、重读/Prefill、双核与真实纠错回归均计费；来源、正确更新或净质量不稳时，保完整可追溯记录、明确冲突/不确定性与人工核验，不以一次fresh成功或模型间平均收益签发通用可靠性。<!-- source-family:SF-2026-ARXIV-2611-17763 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-22906:start -->
-大型代码库的 Context 恢复不应把零散命中直接塞进 Prompt；系统先重建与任务相关的跨文件 path，再对 path 做压缩、加载和有效期管理。持久 workspace 保存恢复结果，Context 只投影当前需要的部分；path 置信不足时回退更宽检索或局部代码探索。
+修改超时逻辑时，只找到报错行，会漏掉谁设定期限、谁决定重试。[DeepDiscovery](https://arxiv.org/html/2606.22906v1)先缩小候选区域，再从锚点沿仓库结构扩展路径，记录实体为何入选。只需辨认调用关系时先给元数据；要判断分支是否吞掉超时，就得把相应实现提升为全文。工业代码库对照分别考查是否找齐标注实体和下游任务能否解决，前者不能保证后者。工程上可以让持久工作区按代码版本保存路径，当前窗口只装必要部分；若依赖缺失、版本变化或路径置信不足，重新扩大检索或局部探索。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-22906:end -->
 
 压缩之外，还可以把长原文留在外部环境，由模型用程序选择、变换并回读片段。但“能访问超过窗口的输入”和“值得递归调用子模型”是两个不同判断：前者来自外置原文与选择接口，后者要看任务是否需要子调用完成局部语义处理，还是根模型用代码就能筛选、聚合。应对照同样可访问原文的 no-subcall 分支，而不只对照被窗口截断的普通调用；局部新证据中，某一模型在代码问答和文档查找上去掉子调用反而更好，在信息密集的分类/成对聚合任务上却从子调用受益，因此不能把 external access 的收益统一归因于 recursion。<!-- source-family:SF-2026-ARXIV-2512-24601 -->
@@ -194,6 +194,8 @@ Context gathering 不应只把搜索历史压成摘要。Agent 要持有 predica
 ### 从独立命中到有依赖的证据组合
 
 集合覆盖处理冗余，但证据还可能依赖相邻话轮、桥接段落或特定读取顺序。下面的连续 span、多个读取路径、树聚合和关系图，是选择与交接依赖的替代分支，不是一条必然升级链；共同底线是保留原文顺序、来源与可回读入口。
+
+例如历史依次写着“工单 T-42 用条款甲”“更正，刚才指的是 T-43”“T-42 的条款还没核实”。按工单号挑出第一、三句，只能看到一个表面冲突。中间那句虽然没写 T-42，却改变了第一句的指代。连续选段有机会连带取回这条更正；若更正隔了几百轮，保留整段就很昂贵，按指代关系回读可能更合算。无论检索顺序如何，交给读者时都得保留谁更正了哪一条，不能按相似度重新解释时间。
 
 当历史中相邻 turns 共同表达证据时，孤立 top-K turn 还可能切断弱相关但保持连续性的上下文。一个替代分支预存 turn embeddings，到 query 到来时将 relevance 转为归一化 gain，选择若干 contiguous spans，再按原时间次序拼接；它不同于写时固定分段或持久 summary。[DyCP 的限定 span 对照](https://arxiv.org/html/2601.07994v1)支持这种 query-time working-set 选择，不授 turn 相邻即有真实依赖，也不改写原记录的 authority。展示算法先 append 再更新停止量，不能据其文字宣称每个已选 span 都过阈；零方差、耗尽与容量边界仍需实现核验。
 
@@ -473,9 +475,15 @@ C'_t = compress(C_t, task, budget)
 
 目标不是最短，而是保留对未来决策充分的信息。摘要可能丢失 exception、否定、数字和 provenance；递归摘要还会累积漂移。
 
+计划还在，为什么任务仍然接不上？假设计划写着“检查重试”，用户已规定不改次数，刚才的工具查到当前值为三。只把计划补回来，模型仍不知道检查到了哪一步。若工作流已可靠注入最新目标，就让旧记忆作为带时间的历史材料，不得用它改写当前目标；验证时固定现场，只增删那条要求改成五次的旧记忆，比较实际入窗材料、最终差异和测试结果。动作和观察缺失时，先查记录再继续。
+
+[配对回放研究 §3、§8](https://arxiv.org/html/2606.22953v1#S8)先固定轨迹比较有无计划时的隐藏表示，再另测执行。Llama-3.1-70B 在 30 个 ALFWorld 任务上每种策略各跑五次、每次至多 20 步；只保留系统提示与最近四条消息，相比不驱逐，成功率从 56.7% 降至 22.0%。在这个短窗口上固定保留计划或按探针重注，都未显著挽回损失。驱逐也带走了动作与观察，不能把全部差额归因于计划遗失，更不能把探针读数当成任务进度。<!-- body-source:SF-2026-ARXIV-2606-22953 -->
+
 ### Context Compression 要保留未来更新所需的区别
 
 只以“压缩后仍能回答当前问题”作为目标，在一次性问答中合理；长期 Agent 还会收到新 observation、纠错和目标变化，当前不重要的区别可能成为下一步更新的必要条件。压缩器因此要同时提交 current-answer sufficiency 与 future-update preservation：保留可恢复引用、未决分支和会改变后续 belief/action 的 distinctions，而不是把所有当下未使用的信息合并。<!-- source-family:SF-2026-ARXIV-2609-20045 -->
+
+可以用两段历史检验这种区别。第一段里，T-42 的两项检查只剩甲未通过；第二段只剩乙未通过。问“现在能提交吗”，都可压成“不能”。下一轮同样收到“甲已通过”，第一段已满足两项条件，第二段仍缺乙。若交接时只剩“不能”，后继模型收到的输入完全相同，无法可靠地做出两个不同判断。保留未通过项的标识和检查版本就能处理这类更新；若还要解释当初为何未过，则需另留可回读的证据。
 
 保留未来可用性会降低压缩率，也无法穷举未知问题。作者结果只支持其任务和 future-query construction；高风险或未来需求不可建模时，应保留原始 archive、可逆摘要和按需回读，压缩视图不能取得事实 owner。
 
@@ -681,7 +689,9 @@ Context 是否修改也可由独立 router 先决定，再让具名操作处理�
 
 这种延迟载入以额外的计数、决策和压缩工作换取更少的无谓信息损失，也把长度估计错误、片段级摘要失真与压缩耗时带进关键路径。作者仅在组合问答与长程网页搜索设置中测试了预算条件化、分段聚合及渐紧预算训练；它不证明训练出的策略在任意工具输出、长窗口或生产 SLO 下最优。短轨迹、原文可完整驻留、长度未知或高风险证据不宜压缩时，固定保留余量、拒绝过长 observation 或外置原文并按需回读仍是合理分支。
 
-压缩准入还要算总时间，而不只是比较压缩前后的 token 数：同一请求上，`T_compressor + T_target(compressed) < T_target(original)` 才有时延收益；还要同时验实际压缩率、答案质量和压缩器的显存占用。短输入、便宜的目标模型或较慢的压缩器会使前处理吞掉 prefill 节省；长输入、可摊销的压缩结果或受限显存则可能改变选择。这个 break-even 随目标模型、硬件、长度、批量与并发重算，不能用单一压缩比例作为通用策略。现有作者实验只覆盖所测 LLMLingua 分支、模型/设备与任务，未建立生产尾延迟或任意证据保真保证。<!-- source-family:SF-2026-ARXIV-2604-02985 -->
+压缩准入还要算总时间，而不只是比较压缩前后的 token 数：两段串行、没有额外排队或复用时，在同一请求上，`T_compressor + T_target(compressed) < T_target(original)` 才有时延收益；还要同时验实际压缩率、答案质量和压缩器的显存占用。短输入、便宜的目标模型或较慢的压缩器会使前处理吞掉 prefill 节省；长输入、可摊销的压缩结果或受限显存则可能改变选择。这个 break-even 随目标模型、硬件、长度、批量与并发重算，不能用单一压缩比例作为通用策略。现有作者实验只覆盖所测 LLMLingua 分支、模型/设备与任务，未建立生产尾延迟或任意证据保真保证。<!-- source-family:SF-2026-ARXIV-2604-02985 -->
+
+例如假设一次压缩需 30 ms，目标模型每次读原文需 50 ms，读压缩结果需 40 ms。只用一次是 70 ms 对 50 ms；如果同一份结果可安全复用，串行使用三次正好持平，第四次才变为 190 ms 对 200 ms。可摊销的是同一份压缩工作，不能把四个不同问题各自需要重做的压缩算成一次。若原文侧也能复用前缀，或并发请求会争用同一设备，就要换用各自实际的关键路径重新比较。
 
 ### Soft 表示把计算前移，也绑定 Reader
 
@@ -911,6 +921,8 @@ System message、retrieved web content 与 tool result 最终都变成 token，�
 
 运行中的可信控制更新，也不必通过改写既有system prefix或伪装成user turn传入。[Opus 4.8公开的Messages API合同](https://www.anthropic.com/news/claude-opus-4-8)允许在messages数组中追加system entry，以更新任务权限、token预算或环境信息并保留旧prefix cache；这里的append不等于修改先前bytes，更不使物理cache拥有当前权限。Context owner仍应校验更新的可信来源、scope与policy revision，把当前有效约束绑定到本次request，并由executor在动作边界执行；web、tool或memory内容不能自行升格为system指令。该发布只确认消息接口，不证明所有SDK/backend兼容、任意cache布局无失效或安全性提高，额外context与重处理仍计费；接口不支持或当前约束不能完整兑现时，重建合法request、接受保守cache miss或停止敏感动作，不以缓存命中为授权证书。<!-- source-family:SF-2026-ANTHROPIC-OPUS-4-8 -->
 
+<a id="policy-不是普通-context"></a>
+
 ### Policy 不是普通 Context，而是必须完整携带的执行约束
 
 context assembly 可以为了预算裁剪历史、检索结果和示例，但 active policy set 不能被当作可选相关文本。系统应在 assembly 前验证 policy version、provenance、适用 scope 与完整性，并把结果作为 request identity 的一部分；预算不足以携带必要 policy 时应 fail closed，而不是静默截断。
@@ -922,7 +934,7 @@ context assembly 可以为了预算裁剪历史、检索结果和示例，但 ac
 ### 从局部结果到可执行的系统边界
 
 <!-- body-source:SF-2026-ARXIV-2606-22528 -->
-把 context compaction 识别为治理控制面：安全约束、授权与 provenance 在压缩后必须由 constraint pinning/typed state 继续存在，不能依赖普通 summary 自然保留。 这项变化只在 exact-v1 披露的 workload、状态身份和评估合同内成立；攻击/防护受具体 compactor 与提示结构限制；pinning 不保证约束本身正确，也不替代 effect-time reference monitor。 因此旧路径在这些新增约束不存在、证据条件不足或失败回退被触发时仍然成立，不能被新的局部结果静默覆盖。
+若一条约束从未被当前任务引用，通用摘要很容易把它当作无关背景。等下一轮动作首次触及该规则，模型看到的输入已不含它。[ConstraintRot 对照](https://arxiv.org/html/2606.22528v1#S7)把需要持续保留的规则抽到免压缩区并重新注入，同时用允许的对应任务检查是否一概拒绝。它测的是特定压缩器和提示下可见规则的保留，不证明规则本身正确。普通进度仍可摘要，授权和来源另存带版本的可信状态；执行前重验撤权，过期条款即使始终可见也不能放行。
 
 ### Context 不只选择内容，也选择何时承诺
 
@@ -1157,7 +1169,7 @@ Context 是受约束的运行时 working set，不是无限知识仓库。好的
 
 - `SF-2026-ARXIV-2604-01664`（Status: Experimental）：[exact-v1 HTML](https://arxiv.org/html/2604.01664v1) §3.1–3.3 给出 observation 正文载入前的长度/headroom 状态、Null/Partial/Full 聚合及预算课程；§4.5 的 ablation 只支持作者组合问答/搜索与披露预算下的改进；Appendix A.1 承认稀疏延迟奖励和粗粒度 segment 的局限。这里吸收 admission/control 顺序，不把 GRPO 或作者性能数字写成通用部署结论。
 
-- `SF-2026-ARXIV-2606-22528` — primary `arXiv:2606.22528v1`；Method=`arXiv:2606.22528v1 §3 Compaction-Eviction Attack; §4 Constraint Pinning`；Evaluation=`arXiv:2606.22528v1 §5 Results and Robustness`；Non-proof=`arXiv:2606.22528v1 §6 Limitations`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
+- `SF-2026-ARXIV-2606-22528` — primary `arXiv:2606.22528v1`；Method=`arXiv:2606.22528v1 §3–4 Threat Model and Benchmark; §6 Compaction-Eviction Attack; §7 Constraint Pinning`；Evaluation=`arXiv:2606.22528v1 §5 Governance Decay; §8 Real-Harness Validation`；Non-proof=`arXiv:2606.22528v1 §9 Discussion and Conclusion`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
 
 - Harness-1（policy-owned semantics / harness-owned recoverable state；Status: Experimental）:
   https://arxiv.org/abs/2606.02373
@@ -1186,8 +1198,8 @@ Primary-source 入口：
 
 #### Source-specific exact-v1 Review notes
 
-- `SF-2026-ARXIV-2606-22906` — primary `arXiv:2606.22906v1`; Method=`arXiv:2606.22906v1 — §III-B Repository Representation and Overall Framework; §III-E Metadata-First Context Construction; §IV-C Evaluation Protocol`; Evaluation=`arXiv:2606.22906v1 — §Benchmarks and evaluation scenarios.; §IV-C Evaluation Protocol; §IV-F Ablation Study: Where Do the Gains Come From?`; non-proof=`arXiv:2606.22906v1 — §Practical scope of comparison.; §IV-J Discussion of Error Modes and Scope; §V Threats to Validity`; fallback=该 family 的 failure pressure 是：Existing methods often retrieve only local fragments and fail to recover the broader task-relevant context needed for complex repository-level tasks. 披露的 evaluation signal 是：Large language models have shown strong performance on software engineering (SE) tasks, yet understanding large industrial repositories remains challenging. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-22953` — primary `arXiv:2606.22953v1`; Method=`arXiv:2606.22953v1 — §3 Method`; Evaluation=`arXiv:2606.22953v1 — §5.3 Lag Analysis: Early Warning; §A.2 Probe Validity Controls and Leakage Analysis; §A.8 Intervention Sweeps and Head-Level Analysis`; non-proof=`arXiv:2606.22953v1 — §9 Discussion and Limitations`; fallback=该 family 的 failure pressure 是：Finally, a compression stress test shows the practical cost: naive plan eviction cuts ALFWorld success by 34.7pp, while probe-gated re-surfacing does not recover it. 披露的 evaluation signal 是：Finally, a compression stress test shows the practical cost: naive plan eviction cuts ALFWorld success by 34.7pp, while probe-gated re-surfacing does not recover it. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-22906` — primary `arXiv:2606.22906v1`; Method=`arXiv:2606.22906v1 — §III-B Repository Representation and Overall Framework; §III-E Metadata-First Context Construction; §IV-C Evaluation Protocol`; Evaluation=`arXiv:2606.22906v1 — §Benchmarks and evaluation scenarios.; §IV-C Evaluation Protocol; §IV-F Ablation Study: Where Do the Gains Come From?`; non-proof=`arXiv:2606.22906v1 — §Practical scope of comparison.; §IV-J Discussion of Error Modes and Scope; §V Threats to Validity`; 路径覆盖不等于修复成功，结构信息不足时扩大检索。
+- `SF-2026-ARXIV-2606-22953` — primary `arXiv:2606.22953v1`; Method=`arXiv:2606.22953v1 — §3 Method`; Evaluation=`arXiv:2606.22953v1 — §8 and Appendix C Table 9; §5.3 Lag Analysis: Early Warning; §A.2 Probe Validity Controls and Leakage Analysis; §A.8 Intervention Sweeps and Head-Level Analysis`; non-proof=`arXiv:2606.22953v1 — §9 Discussion and Limitations`; 驱逐对照同时改变近期工作状态，不能孤立估计计划的因果效应。
 
 #### 2026-06-29 source-specific Review notes
 

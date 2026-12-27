@@ -1,6 +1,6 @@
 # 02/20 第十七有限必要包：16173 / 16179 / 16304；16241撤回排除
 
-只处理本日既有具体潜力的必要源，不扩raw目录。三项必要原源/actual owner及H/Only处置已root实际独核通过，16241撤回排除也已独核，无Books写入/锁；非日级验收。16173/16304位置为 `V3_extract_html.py < V3_REVIEW_2602.<ID>v1.html | awk 'NF' | nl -ba`；16179用同法的 `V3_CORE_2602.16179v1.html`。
+只处理本日既有具体潜力的必要源，不扩raw目录。三项必要原源/actual owner及H/Only处置已root实际独核通过，16241撤回排除也已独核，无Books写入/锁；非日级验收。16173/16304位置为 `V3_extract_html.py < V3_REVIEW_2602.<ID>v1.html | awk 'NF' | nl -ba`；16179用同法的 [`V3_CORE_2602.16179v1.html`](https://arxiv.org/html/2602.16179v1)。
 
 | ID | v1 Submitted UTC | 同ID DOI Registered UTC | 北京公开范围（官方bridge推定，含起不含止） |
 | --- | --- | --- | --- |

@@ -10,7 +10,7 @@ Research动态入口与浏览器此前有限恢复未能取得历史全列表；
 
 ## SRC-BYTEDANCE-SEED
 
-实际取得[官方论文页](V3_seed_public_papers.html)，其当前page1为20/242、Aug18～May14，不能代本窗。有限读取该页实际引用的[官方JS](V3_seed_main.js)，明确Publication=1/Blog=2、GET `/api/get_article_list_v2`、query参数article_type/count/order_desc/publish_year/page_token；不执行代码、不扫其他bundle。
+实际取得[官方论文页](V3_seed_public_papers.html)，其当前page1为20/242、Aug18～May14，不能代本窗。有限读取该页实际引用的[官方JS](../../../../2025/10/_sources/daily-20251002/seed-js.raw)，明确Publication=1/Blog=2、GET `/api/get_article_list_v2`、query参数article_type/count/order_desc/publish_year/page_token；不执行代码、不扫其他bundle。
 
 本日实际GET `https://seed.bytedance.com/api/get_article_list_v2?article_type=1&count=100&order_desc=false&publish_year=2026`，[原响应](V3_seed_type1_2026_asc.json)20条、next_page_token20、total82、has_moretrue。实际只浏览按PublishDate升序至第19条首次跨截止：Jan19→Feb12（FLAC raw1770912000000=Feb12 16Z）→Feb24（FlowPortrait raw1771948800000=Feb24 16Z），即停止；前后非本窗条目不初筛/评分，不翻page2。
 

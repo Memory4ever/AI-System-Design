@@ -1,6 +1,6 @@
 # 11563 SVLL：实际增量最低评分 / 安全措辞反侧
 
-mar14_supplement；[精确v1](https://arxiv.org/html/2603.11563v1) `SUP_NECESSARY_11563.raw`，实际200/UTC/bytes在`SUP_SVLL_MANIFEST_RESULT.json`。完整题摘校准后实际§3/Eq1–4/Alg1与§4/Tables1–2、§5直接限制全部必要段；未读参考文献所引所有方法、代码或隐藏部署实现。身份14作者/仅v1/无具名先稿或纠错说明，日级公开夹证`SUP_DATE_THIRD.md`/`SUP_DATE_11563.raw`：v1Thu05:35:29UTC、owning/findable精确DOI/URL与Mar13 01:58:26UTC上界同BJT日，下界依已核官方日程，不以Submitted/Registered单独作first-public。
+mar14_supplement；[精确v1](https://arxiv.org/html/2603.11563v1) [`SUP_NECESSARY_11563.raw`](https://arxiv.org/html/2603.11563v1)，实际200/UTC/bytes在`SUP_SVLL_MANIFEST_RESULT.json`。完整题摘校准后实际§3/Eq1–4/Alg1与§4/Tables1–2、§5直接限制全部必要段；未读参考文献所引所有方法、代码或隐藏部署实现。身份14作者/仅v1/无具名先稿或纠错说明，日级公开夹证`SUP_DATE_THIRD.md`/`SUP_DATE_11563.raw`：v1Thu05:35:29UTC、owning/findable精确DOI/URL与Mar13 01:58:26UTC上界同BJT日，下界依已核官方日程，不以Submitted/Registered单独作first-public。
 
 ## 实际新增 / 最低评分
 

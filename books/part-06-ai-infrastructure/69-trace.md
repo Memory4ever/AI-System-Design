@@ -36,6 +36,8 @@ auth
 
 用这个例子追 R2 的一条慢请求：假设两项前置工作分别是选定就绪端点和准备此请求可复用的状态，二者完成才能开始最后一段执行。把 `30 ms` 一支缩至 `15 ms`，只要另一支仍是 `50 ms`，请求还是 `65 ms`；哪支必须先于哪支，要看可核的依赖，不应由 happen-to-be 相邻的日志推断。它仍未说明这两支各占哪类 GPU、网络或存储费用，[第70章](./70-cost.md)会另算资源时间。
 
+若两支各用 60 ms，第二支晚 10 ms 开始，共同前置和收尾不变，则并行段横跨 70 ms，整次是 85 ms；两支累计占用的 120 ms 不能当成用户等待。若第二支的 span 丢失，入口仍可量到 85 ms，却不能断定第一支结束到汇合间的 10 ms 一定在排队，更不能据此推断丢失分支只跑了 10 ms。
+
 ## Span 的最小语义
 
 一个 span 通常包含：
@@ -106,8 +108,10 @@ HTTP headers 可传播 trace context；queue、batch、PD handoff 和 tool workf
 <!-- source-family:SF-2026-ARXIV-2609-12299 -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2604-21361:start -->
-因此 span 不能只保存时间值，还要保存 clock domain、同步方式、误差/新鲜度界限以及可验证的依赖边。能够携带 request sequence、message ID、queue handoff 或逻辑时钟时，应优先用这些关系重建 happens-before；无法证明顺序的事件要明确标为不可排序，而不是强制拼成时间线。这样把可观测状态从“一个 timestamp”扩展为“时间读数 + 因果约束”，代价是更多 metadata、同步开销与不完全排序。受控多节点实验只显示作者流水线在数毫秒级偏移下出现因果违例，不提供生产通用阈值；在单机、已验证同步或只关心聚合吞吐时，普通 timestamp trace 仍是合理旧路径。
+因此 span 不能只保存时间值，还要保存 clock domain、同步方式、误差/新鲜度界限以及可验证的依赖边。用同一执行流的程序顺序（如按实际执行次序记录的 request sequence）、能按 message ID 配对的收发和 queue handoff 重建 happens-before，用逻辑时钟检查先后约束；无法证明顺序的事件要明确标为不可排序，而不是强制拼成时间线。这样把可观测状态从“一个 timestamp”扩展为“时间读数 + 因果约束”，代价是更多 metadata、同步开销与不完全排序。受控多节点实验只显示作者流水线在数毫秒级偏移下出现因果违例，不提供生产通用阈值；在单机、已验证同步或只关心聚合吞吐时，普通 timestamp trace 仍是合理旧路径。
 <!-- semantic-body-binding:SF-2026-ARXIV-2604-21361:end -->
+
+这里的方向很重要。[Lamport 的时钟条件](https://lamport.azurewebsites.net/pubs/time-clocks.pdf#page=3)要求：若 A 先于 B 发生并沿依赖链传到 B，则标量逻辑时钟满足 `C(A) < C(B)`。反过来，执行器发出工单审计事件后，若不等落盘确认便继续提交，异步日志端的落盘与执行器的超时就可能并发。即便前者的逻辑时钟是 5、后者是 8，也推不出执行器等过日志端。相差 3 不是耗时；丢了消息记录，又没有其他依赖证据，就把顺序留作未知。
 
 ## Sampling 的偏差
 
@@ -124,6 +128,8 @@ Head sampling 在请求开始时决定，成本低，却可能错过后来变慢
 
 只保留慢请求会失去正常基线；只随机采样又可能错过稀有安全事件。
 
+[Dapper](https://research.google/pubs/dapper-a-large-scale-distributed-systems-tracing-infrastructure/)把插桩集中在少数公共库，并用采样控制开销。对工单调用，这能让许多服务沿同一位置记录收发，却不能保证某次调用的两端都留下记录。排障时找不到调用方收到响应的记录，先区分「响应没到」和「遥测没留下」；前者要查这次操作的结果，后者要查采集路径。
+
 首次顺读可以进入[三种信号怎样拼接](#metricslogs-与-traces-的互补)与小结。若问题已从「近似定位阶段」上升为「确认某个改动导致的退化」，回到[依赖与反事实](#跨层-trace-只能提出因果候选不能自动证明根因)继续查，不把样本是否足够和 trace 是否完整合成同一个判断。
 
 从公开仓库恢复 Agent 轨迹时，采样之前还存在观察资格：配置文件、commit coauthor、branch 名称与 PR label 是不同通道，出现标记不等于已执行，没有标记也不等于未使用。配置可能被忽略，coauthor 取决工具设置，完整交互可能需要认证；共享约定文件更不能唯一识别某个模型。因此 trace population 必须同时保存通道、可见权限、缺失状态和提取规则，区分执行事实与身份推断，不把跨通道缺失补成零活动。<!-- source-family:SF-2026-ARXIV-2601-18345 -->
@@ -137,7 +143,7 @@ Head sampling 在请求开始时决定，成本低，却可能错过后来变慢
 ### 从局部结果到可执行的系统边界
 
 <!-- body-source:SF-2026-ARXIV-2606-22698 -->
-没有显式身份时，black-box agent forensics可以从固定probe transcript提名模型或配置，但不能恢复真实执行日志。[受限方法](https://arxiv.org/html/2606.22698v1#S4)分别做闭集合模型归属与两份对话是否来自同配置的判别，后者可联合编码对话、在held-out人口校准threshold；匹配topic是为了避免把话题相似误当配置相同。必须保留system-prompt/topic、sampling与probe条件，不能把分类器fingerprint当密码学身份真值。
+没有显式身份时，black-box agent forensics可以从固定probe transcript提名模型或配置，但不能恢复真实执行日志。[受限方法](https://arxiv.org/html/2606.22698v1#S4)分别做闭集合模型归属与固定基座后两份对话是否共用系统提示的判别，后者可联合编码对话、在留出样本上校准阈值；匹配topic是为了避免把话题相似误当配置相同。必须保留system-prompt/topic、sampling与probe条件，不能把分类器fingerprint当密码学身份真值。 例如固定话题但把系统提示换成同义改写，分类器难以分辨并不表示部署没有变化。受控合成对话里的结果只能缩小排查范围，确认执行版本仍要回到本次执行绑定的实际版本回执。
 
 这些实验依赖受控生成的transcript及所测配置范围，provider更新、prompt或话题漂移会使判断失准；额外对话、标签和分类也有成本。显式身份可用时仍先用真实metadata，证据不足时保留Unknown，而不是用推断身份补造原trace。
 
@@ -165,6 +171,8 @@ Instrumentation overhead 应被度量：serialization、context propagation、co
 
 字段可见后，资源轨迹的形状仍不能代替容量和失败验收。把内存曲线减去baseline、取累计最大值、再按峰值归一化，便于比较相对分配阶段，却会隐藏释放与绝对bytes；用DTW对齐还能比较阶段形状，却不保留原wall-clock间隔。因此normalized profile必须与raw bytes、实际peak、runtime和测量scope并列保存，OOM、timeout、instrumentation error也要留在原运行人口，不能从成功运行的形状相近推断容量风险降低。仅覆盖Python对象或按filename归属的instrument不能默认为native/device全部内存；少量重复的平均形状也不能认证tail安全。采集、重复执行及对齐增加开销，scope或clock不可恢复时应退回带unknown的原测量证据，再由资源与Cost owner判断容量和代价，而非由单位峰值曲线宣称优化成功。<!-- source-family:SF-2026-ARXIV-2601-01215 -->
 
+<a id="从请求阶段走到gpu执行证据"></a>
+
 ### 从请求阶段走到 GPU 执行证据
 
 请求 span 能指出慢在 Prefill 或 Decode，却不能独自说明时间花在主机提交、GPU 计算、搬运还是同步。系统级 profiler 先把 CPU 线程、CUDA API、device kernel、memory copy 与 stream 放在可关联的时间线上；NVTX range 提供语义标签，不是额外的执行完成凭证。CPU API duration 不等于异步 GPU execution duration，多 stream、多 rank 的 kernel 累计时间也不能相加当作请求 wall-clock。应先找真正延长依赖路径的区间，再对可疑 kernel 采集计算、访存与 occupancy 等计数器；更多 kernel 或较低 occupancy 本身不是根因。
@@ -172,6 +180,8 @@ Instrumentation overhead 应被度量：serialization、context propagation、co
 这里存在两种不同的控制边界：采集路径如何接入目标进程，以及已经接入后何时开始记录。延迟采集、NVTX range 或 `cudaProfilerStart/Stop` 可以排除初始化与预热，但不能据此推定工具能给任意已运行进程补齐 CUDA tracing。Nsight Systems 官方的 stopped-state attach 示例让进程在应用代码执行前等待；其 system-wide CUDA trace 也限定 eligible、采集开始后启动的进程，不是对任意存活 PID 的无条件追踪。多进程 serving 还须核实真正 GPU worker/rank 的覆盖，不能只看到 API server 就宣告 device trace 完整。[采集窗口与入口约束](https://docs.nvidia.com/nsight-systems/UserGuide/index.html#preparing-your-application-for-profiling)应绑定工具版本、平台、权限与实际 collector；不具备接入条件时，保留现有日志/metrics 的有限证据，或在获授权的测试副本启动时建立采集路径。
 
 系统时间线与 kernel counters 是两份互补证据，不应一次打开全部 sensors。Nsight Compute 的某些计数器组合需要多 pass replay，可能保存/恢复内存或重跑应用；重放条件及并发行为与正常 serving 不同。因此先用短时间线定位候选，再在可复现、隔离的范围内采集必要 counters，正式吞吐与尾延迟则由无 profiler 的 reference run 验收。[Replay 与采集开销](https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html#replay)增加时间、内存与调试成本；不支持重放、权限不足或扰动不可接受时，回退较粗观测并保留 unknown。采集停止、报告导出与目标进程终止还须分别确认，不能把诊断操作变成未经授权的服务停止。
+
+若目的是从训练 trace 构造可反复运行的基准，复现算子序列也未必复现瓶颈。[一个 PyTorch 回放方案](https://arxiv.org/html/2301.04122v1)按执行图恢复算子与张量依赖，却还要从另一份 profiler 时间线补齐 kernel 与 stream 的关系，才能尝试复现通信和计算的重叠。即使形状、类型相同，把 embedding 查表索引随机化也会改变访存局部性；访问分布和每次聚合的条数需要另存或估计。一次采样只覆盖实际走过的路径，不代表其他控制分支。验收时并列比较完整原迭代、扣除不支持算子的原迭代与回放时间，才能看出误差来自覆盖缺口还是已覆盖部分。采集、关联、输入重建和多次回放都有成本，流关系或数据分布不可信时应回到有代表性的原负载测量。<!-- source-family:SF-2023-ARXIV-2301-04122 -->
 
 当kernel把搬运、矩阵计算与等待分给不同warp，源码级时间线还可能漏掉编译后新增的同步。可以从已编译binary恢复warp路径与barrier关系，只在静态规则确认适用的地方复用动态观测，再直接插入有界记录点。[一条受限二进制观测分支](https://arxiv.org/html/2611.04331v1#S3)通过合并记录和审计寄存器使用降低扰动，但保留原指令顺序不保证原时序完全不变；异步issue或commit的时间戳只证明提交，不能命名成执行完成。原始binary、launch配置、插桩计划、buffer覆盖和未插桩reference应共同保存。
 
@@ -286,7 +296,9 @@ Promotion 必须单调并受 authority ceiling 约束。例如，AI 可以完成
 
 <!-- source-family:SF-2026-ARXIV-2607-25637 -->
 
-Promotion历史还要与当前artifact revision分开：最后一次已acknowledged edit以后，必须有针对该版本的check，随后completion claim才能引用它；tool start或修改proposal不等已applied，旧版本的真实promotion应保留，却不能自动给新内容继承fresh资格。[Soei的受限轨迹审计](https://arxiv.org/pdf/2610.39468v1)暴露last-edit/check、claim/proof与handoff遗漏的分歧，时间接近也不是同一依赖lineage；bounded history/tail cursor应显式留恢复缺额，不由hash chain推原事件真实、未漏或内容正确。单developer/单Copilot的45 sessions及规则classifier、小样first-author审查只限定观测，UI/smoke/probe均可算check，Verified读数不是代码正确概率。当前pilot主要path级，digest/H2、跨adapter与安全API多属规划，to-do粒度/覆盖不可见的人类check和覆盖写也限制分母；credential-pattern零残留不授任意PII已排除。采集/adapter、脱敏、ledger、人审与真正回归均付费，版本/ack/后验check或恢复范围不清时保Unknown、原始记录和独立重查，不让完成标签或时近span批准发布。<!-- source-family:SF-2026-ARXIV-2610-39468 -->
+一条检查记录晚于最后一次修改，能证明它检查了新版吗？假设测试启动后只读第 7 版的快照，运行途中第 8 版写入，随后测试才返回成功。按结束时间排序，读者会看到「修改、检查通过、宣布完成」；按实际读取的制品回查，这张回执只能给第 7 版作证。旧版通过的记录应保留，新版却仍缺一次针对自己的检查。
+
+所以要先确认改动已落地，而不只看到工具启动或修改提议；再绑定检查实际读取的版本，才允许完成声明引用这份证据。[Soei的受限轨迹审计](https://arxiv.org/pdf/2610.39468v1)暴露last-edit/check、claim/proof与handoff遗漏的分歧，时间接近也不是同一依赖lineage；bounded history/tail cursor应显式留恢复缺额，不由hash chain推原事件真实、未漏或内容正确。单developer/单Copilot的45 sessions及规则classifier、小样first-author审查只限定观测，UI/smoke/probe均可算check，Verified读数不是代码正确概率。当前pilot主要path级，digest/H2、跨adapter与安全API多属规划，to-do粒度/覆盖不可见的人类check和覆盖写也限制分母；credential-pattern零残留不授任意PII已排除。采集/adapter、脱敏、ledger、人审与真正回归均付费，版本/ack/后验check或恢复范围不清时保Unknown、原始记录和独立重查，不让完成标签或时近span批准发布。<!-- source-family:SF-2026-ARXIV-2610-39468 -->
 
 ## 跨层 Trace 只能提出因果候选，不能自动证明根因
 
@@ -377,9 +389,9 @@ Compiler rewrite provenance面对另一种身份丢失：融合会把多个原�
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-14805:end -->
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-26449:start -->
-让证据生产者写入 provenance 链，消费者据此追踪而不把来源等同于真值；旧路径仍作为未满足前置条件或质量退化时的 coexistence/fallback。
+生产者写下本次检索返回的文档版本，读者才能把一次回答的引用沿链追到原文。设两份文档都写了相同日期，回答只引第一份。拿掉第一份后答案不变，可能只是第二份接替了它；反之，删掉一份误导材料也可能让答案大变。影响大和内容正确不是一回事。
 
-生成式答案还须分开“取回了什么、声称引用什么、去掉哪份材料会改变输出”。[ProvenAI的受限审计](https://arxiv.org/html/2606.26449v1#S3)保存三类身份并逐资料消融，用答案/引用集合的表面变化近似影响；这个proxy不是逐token分布，也不证明句子被资料支持。没有表面变化可能是冗余证据或argmax未变，低proxy不能直接叫无影响或幻造引用；应保留原上下文、生成设置和重跑费用。显式citation与人工支持核查仍是基线，不能被影响分数替代。
+生成式答案还须分开“取回了什么、声称引用什么、去掉哪份材料会改变输出”。[ProvenAI的受限审计](https://arxiv.org/html/2606.26449v1#S3)保存三类身份并逐资料消融，用答案/引用集合的表面变化近似影响；这个proxy不是逐token分布，也不证明句子被资料支持。没有表面变化可能是冗余证据或argmax未变，低proxy不能直接叫无影响或幻造引用；应保留原上下文、生成设置和重跑费用。显式citation与人工支持核查仍是基线，不能被影响分数替代。 无法按原版本重放时，只报告可核的检索、引用和逐句支持关系，把消融影响留为未知；原文也不可得时，连支持关系都不能签。
 <!-- semantic-body-binding:SF-2026-ARXIV-2606-26449:end -->
 
 ### Contamination 先表现为 Control-flow Divergence

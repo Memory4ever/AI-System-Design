@@ -2,7 +2,7 @@
 
 当前行政结论：R69–70已实际完整读回，首次必要/6分/actual Ch25四组具体已有覆盖通过；README已按真实处置转已有覆盖并复跑V3通过，不改Book/本人注、无PRE-POST或新I，累计仍新增15＋旧Kimi1合16。下文作者NC准备态保为历史，不第三有效原证。
 
-仅Daily2026-06-05补Jun04；作者supp_20260605_author。R33–36完整题摘/准入/精确v1日证复用，不第三AB/date。当前采用[OSCAR: Omni-Embodiment Skeleton-Conditioned World Action Model for Robotics exact-v1](https://arxiv.org/html/2606.04463v1)，不是后版Action-Conditioned标题/摘要。`SF-2026-ARXIV-2606-04463`官方HTML实际GET200/391502bytes，保存`SUP_2606.04463v1_20261025.html`，SHA256 `c189f9f161a398f9d24a7e8f4c40f09c2973401e24bd8892ca62996973eb51d0`。
+仅Daily2026-06-05补Jun04；作者supp_20260605_author。R33–36完整题摘/准入/精确v1日证复用，不第三AB/date。当前采用[OSCAR: Omni-Embodiment Skeleton-Conditioned World Action Model for Robotics exact-v1](https://arxiv.org/html/2606.04463v1)，不是后版Action-Conditioned标题/摘要。`SF-2026-ARXIV-2606-04463`官方HTML实际GET200/391502bytes，保存[`SUP_2606.04463v1_20261025.html`](https://arxiv.org/html/2606.04463v1)，SHA256 `c189f9f161a398f9d24a7e8f4c40f09c2973401e24bd8892ca62996973eb51d0`。
 
 实际读§3–6/Eq1/T1–4/Limitations、A.1.1数据说明/A.2–A.5、A.6关键负侧与A.10必要协议/校准。未展开全caption prompt、全部逐task/逐本体表与定性图像素、代码或复现。支持和直接反侧已足；不因已有覆盖省必要源，也不为论证无缺口而扩全附件。
 

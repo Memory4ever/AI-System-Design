@@ -83,7 +83,7 @@ AEGIS查询实际找到原作者Kuan-Yi Lee主页https://gary920209.github.io/�
 
 ## 7. Think in Games21365必要Source/5分与Ch27有限标签时域差额，供作者最小稿
 
-日证/准入复用5。实际完整读作者6及本地REPAIR_CORE_21365v1_20261019.html的§3全部/Eq1–4、§4全部/Tables2–3/相关captions、6/7，另定点完整读A3.Table4/5；§5和AppendixB前作动机随相邻提取已见，未据此授新主张，未读AppendixC证明/全部A数据附录、图像素、代码或运行复现。原页/首批搜索现有comments未给具名撤回勘误，current版本与DataCite均1；没有全版本/Methods二读。
+日证/准入复用5。实际完整读作者6及本地[REPAIR_CORE_21365v1_20261019.html](https://arxiv.org/html/2508.21365v1)的§3全部/Eq1–4、§4全部/Tables2–3/相关captions、6/7，另定点完整读A3.Table4/5；§5和AppendixB前作动机随相邻提取已见，未据此授新主张，未读AppendixC证明/全部A数据附录、图像素、代码或运行复现。原页/首批搜索现有comments未给具名撤回勘误，current版本与DataCite均1；没有全版本/Methods二读。
 
 明确采用：原matches按skill阈值筛、wins/losses平衡；把实际检测macro-action向前补入L_fill内未标帧，再在L_overwrite内用人类专家priority替换冲突低优先标签，之后每分钟采一frame。训练prompt供当前JSON game state/有限action空间，Eq4的1/0奖励只核回答action是否等于构造后的replay label；“online GRPO”指policy采样/更新，不是已经运行live-game环境rollout或优化长期胜率。SFT又用DeepSeek-R1蒸馏，不能把全部标签/解释来源合为自然环境真值。
 

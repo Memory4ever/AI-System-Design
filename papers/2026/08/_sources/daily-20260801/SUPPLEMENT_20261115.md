@@ -50,8 +50,8 @@ P拟校准：27353 LayerRAG-Bench（schema修复与stale/wrong-session不可互�
 
 ### 机构恢复更新
 
-- [OpenAI RSS原件](openai-news-rss.xml) 共1387条，读到Jul30–Aug01邻接段：Jul31 company abundant intelligence、criminal scam、EU responsible AI、Univé四条；另定点发现旧May19 provenance正文的Jul31音频SynthID/验证API更新和GPT-Live同更新，不以RSS首次发布日期遗漏修订。
-- [Anthropic页面原件](anthropic-current.html) 取内嵌publishedOn混合数据而非单独首屏；已见Jul30 cybersecurity security事件和邻近Jul27；待确认research listing本身历史相邻段。
+- [OpenAI RSS原件](../../../../2025/08/_sources/daily-20250803/openai-rss.xml) 共1387条，读到Jul30–Aug01邻接段：Jul31 company abundant intelligence、criminal scam、EU responsible AI、Univé四条；另定点发现旧May19 provenance正文的Jul31音频SynthID/验证API更新和GPT-Live同更新，不以RSS首次发布日期遗漏修订。
+- [Anthropic页面原件](../../../../2025/08/02/_sources/anthropic-research.html) 取内嵌publishedOn混合数据而非单独首屏；已见Jul30 cybersecurity security事件和邻近Jul27；待确认research listing本身历史相邻段。
 - MiniMax [H3原件](minimax-h3-current.html)已存。Agent techblog迁向Code现目录最早Sep19，不能倒推Jul31历史Agent目录不存在；待历史线索定点恢复。
 - Kimi新 `https://www.kimi.com/blog/` 研究目录完整读到2024，Jul16 K3/PerceptionBench之后下一条Oct24，Jul31没有新目录条目；旧platform blog只到2025，已用新Research恢复。
 - Seed Research blog发现Jul31 Seedance2.5，论文目录第1页Jul23/ Aug06相邻无当日论文；尚待读Seedance核心增量，不能沿用旧零命中。
@@ -86,31 +86,31 @@ R38属于Jul31补查的33项Jul30 DUP，**不是**27353/27372重审凭据；本�
 
 ### [LayerRAG-Bench exact-v1](https://arxiv.org/html/2607.27353v1)（DUP，以下为去重前已读依据，不入新候选/评分）
 
-实际原件 [HTML](arxiv-2607.27353v1.html)，§2.1–2.4/4.1–4.6/5/7。8企业域80 policy，每份current/superseded两文、3模板问法共240行，不能当240独立内容单位；9models×9faults×2contract×240=38880记录。strict success是exact answer、required retrieved ids、citations和schema的合取，拒答是strict失败；focused144格另用safe-resolution表述安全非答，不能互换。
+实际原件 [HTML](https://arxiv.org/html/2607.27353v1)，§2.1–2.4/4.1–4.6/5/7。8企业域80 policy，每份current/superseded两文、3模板问法共240行，不能当240独立内容单位；9models×9faults×2contract×240=38880记录。strict success是exact answer、required retrieved ids、citations和schema的合取，拒答是strict失败；focused144格另用safe-resolution表述安全非答，不能互换。
 
 strict/repair只改变有限schema normalization，表4的schema drift从0到0.913；stale/missing/permission/wrong-session仍0，partial-timeout约0.31。表5wrong-session grounded-but-unsuccessful在两arm约77.6/78.8%，说明“文本有依据”不等“当前正确上下文”；这不证明可绕过权限。表3validity/domain消融与§7揭示retriever推断domain不稳定、历史runner曾附version-local answer metadata，故不把结果签成metadata-free理解能力或模型排名；synthetic政策、相关问法和缺raw prose限制真实生产外推。原件不披露latency/cost，hardware/precision/sequence/batch/concurrency/SLO为Not Disclosed或非此评价对象。标准必要完成，拟Only：保留有限受控fault矩阵证据，不把它扩大为新的完整RAG可靠性体系或安全执行保证；具体处置待root。
 
 ### [Explorative Modeling exact-v1](https://arxiv.org/html/2607.27372v1)（DUP，以下为去重前已读依据，不入新候选/评分/Books队列）
 
-实际 [HTML](arxiv-2607.27372v1.html)，§2/3/4.1、§6/7与直接相关结果。核心不是“best-of-K天然新”，而是将匹配计算放在训练：Forward XM固定target，对K个生成取最小reconstruction loss，只对winner反传；每数据有吸引力但K次generation付费。Reverse固定generation搜索K个真实target，只需一次生成但本身mode-seeking可坍塌，需要entropy或coverage约束，不能以廉价搜索签全mode覆盖。主实验只用Forward，Reverse扩展不可当已完成大规模通用验证。
+实际 [HTML](https://arxiv.org/html/2607.27372v1)，§2/3/4.1、§6/7与直接相关结果。核心不是“best-of-K天然新”，而是将匹配计算放在训练：Forward XM固定target，对K个生成取最小reconstruction loss，只对winner反传；每数据有吸引力但K次generation付费。Reverse固定generation搜索K个真实target，只需一次生成但本身mode-seeking可坍塌，需要entropy或coverage约束，不能以廉价搜索签全mode覆盖。主实验只用Forward，Reverse扩展不可当已完成大规模通用验证。
 
 §3.2的forward/reverse KL解释限定smooth/large-K和kernel blur，hard-min不自动等于精确MLE，更不保证有限K穷尽真实modes。§4.1同recipe只改探索、图4/5把额外FLOPs计入横轴：RAE 256×256 ImageNet的4.1x FLOP/6.2x已处理样本效率是达到该baseline表现的作者结果，不是端到端时间；Table1无guidance FID1.55→1.43，CFG列1.16→1.19反退，不能声称所有guidance更好。MDLM另加learned latent embedding、perplexity-entropy合看，不把低entropy生成PPL当语言质量；AR-LM仅初步小改善。§7承认高多模态数据Forward K太贵、scarce-data end-to-end易记忆、不同K loss不可直接比。具体硬件精度及服务SLO不由这里推断，未核代码/未复现。去重前曾拟“生成步骤分解与训练匹配探索是可共存取舍，不是普遍替代”的owner比较；现已撤销本次Books动作，保留原同事件处理，不重全附录。
 
 ### [DLM Robustness exact-v1](https://arxiv.org/html/2607.27386v1)
 
-实际 [HTML](arxiv-2607.27386v1.html)，§3–6方法/表1–4/直接限制。两组LLaDA8B/Llama3-8B、Dream7B/Qwen2.5-7B，TriviaQA/GSM8K/ARC-C，32噪声条件通常n200×3seed；2×RTX4090/native未量化，DLM recipes LLaDA T128/block32、Dream T512，AR对照不是同训练数据/weights，也不是等推理compute。表1LLaDA相对RDI优势不能复制到Dream，绝对噪声准确率须与normalized RDI一起看。
+实际 [HTML](https://arxiv.org/html/2607.27386v1)，§3–6方法/表1–4/直接限制。两组LLaDA8B/Llama3-8B、Dream7B/Qwen2.5-7B，TriviaQA/GSM8K/ARC-C，32噪声条件通常n200×3seed；2×RTX4090/native未量化，DLM recipes LLaDA T128/block32、Dream T512，AR对照不是同训练数据/weights，也不是等推理compute。表1LLaDA相对RDI优势不能复制到Dream，绝对噪声准确率须与normalized RDI一起看。
 
 D-GCG只测suffix4–8、50步、topk64/n50的随机单timestep梯度估计，失败不证明广义adversarial安全。token-level linear probe n100可解码corruption，不证明模型自己使用该信号，更不能把全部失败因果归于decoder；“弱factual knowledge”也非matched训练实验。DLM confidence基于final committed sequence的bidirectional pass，AR基于causal chosen-token概率，聚合相同不使calibration basis相同。采用最小结论：特定DLM对特定AR的自然噪声与短suffix结果不支持“bidirectional refinement天然更鲁棒”；标准必要完成，拟Only保留模型/协议特定反证，不写普遍架构定律。
 
 ### [BACKTRACE exact-v1](https://arxiv.org/html/2607.27484v1)
 
-实际 [HTML](arxiv-2607.27484v1.html)，Problem Formulation Eq1–8、Framework、Experimental Setup/Logic Table2与相关边界。先commit normalized answer再问attribution，按instance配相同prompt/backend/budget的no-skill baseline；分别干预meaning、wording、name、content和assignment，定义reliance为answer变化、utility为正确性有符号变化，二者不混同。r=0只说明normalized answer不变，不能证明latent计算没受影响，也不提供内部唯一因果解释。
+实际 [HTML](https://arxiv.org/html/2607.27484v1)，Problem Formulation Eq1–8、Framework、Experimental Setup/Logic Table2与相关边界。先commit normalized answer再问attribution，按instance配相同prompt/backend/budget的no-skill baseline；分别干预meaning、wording、name、content和assignment，定义reliance为answer变化、utility为正确性有符号变化，二者不混同。r=0只说明normalized answer不变，不能证明latent计算没受影响，也不提供内部唯一因果解释。
 
 12model×300 logic，6model×283 math的有限人口，valid parsed pairs才入reliance/attribution分母，accuracy保留全部terminal generations，避免筛parse之后抬高准确率。Table2可见相同identity声称不等相同utility；随机API本身难控制的omega限制单对反事实，不把重复paired patterns当所有Agent总体。只保“可见skill use/引用不是answer-level依赖证书、需要匹配反事实”的局部诊断证据；不声称部署中每技能都必须完成无限因果审计。标准必要完成，具体Books处置待root。
 
 ### [Prox exact-v1](https://arxiv.org/html/2607.27591v1)
 
-实际 [HTML](arxiv-2607.27591v1.html)，§3–5/算法成本/表1–3。proxy只估SwiGLU intermediate的大小排序，Stage1 input稀疏+row-wise INT4，静态离线per-layer阈值产生mask，非逐token exact TopK；Stage2用原weights对选中up/gate列和down行精算，丢弃通道仍近似，不等dense FFN无损。对照A3把proxy值直接喂down导致70%工作点Qwen3-8B退24.3points，支持“proxy用于决策而非数值输出”的归因。
+实际 [HTML](https://arxiv.org/html/2607.27591v1)，§3–5/算法成本/表1–3。proxy只估SwiGLU intermediate的大小排序，Stage1 input稀疏+row-wise INT4，静态离线per-layer阈值产生mask，非逐token exact TopK；Stage2用原weights对选中up/gate列和down行精算，丢弃通道仍近似，不等dense FFN无损。对照A3把proxy值直接喂down导致70%工作点Qwen3-8B退24.3points，支持“proxy用于决策而非数值输出”的归因。
 
 effective sparsity含2α(1-s1)+3(1-s2)的代理成本，α=1/3由有限GPU GEMV近似，非任何硬件真实latency比；同cost A1更高proxy精度反而挤占selected预算。A6000单batch autoregressive steady decoding 60–70%下1.51–1.99x，不含完整prefill/requestSLO；quant+稀疏结果是PPL，联合低bit sparse kernel仍future work。驻留proxy额外约12%weights，大batch未支持；质量表70%Qwen3-8B从dense76.1到68.6，不能用同比TEAL优势掩盖dense退步。未复现/未核kernel代码，拟长期差额为selector/proxy数值误差隔离和两阶段预算成本，需具体owner比较，不默认I。
 

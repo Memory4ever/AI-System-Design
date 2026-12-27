@@ -4,7 +4,7 @@
 
 ## 必要证据与评分
 
-精确版本[2606.02875v1](https://arxiv.org/html/2606.02875v1)，完整HTML实存SUP_CORE_2606.02875v1_20261024.html；已读§2–6、Limitations、Appendix B runtime/note generation，支持与关键反侧已足够，不遍历其余无关附件。2+2+2=6；具体知识gap触发受影响深入，非机构/章节映射计分。
+精确版本[2606.02875v1](https://arxiv.org/html/2606.02875v1)，完整HTML实存[SUP_CORE_2606.02875v1_20261024.html](https://arxiv.org/html/2606.02875v1)；已读§2–6、Limitations、Appendix B runtime/note generation，支持与关键反侧已足够，不遍历其余无关附件。2+2+2=6；具体知识gap触发受影响深入，非机构/章节映射计分。
 
 - §2/§3 intervention：固定同一predecessor checkpoint repo、同一handoff point与successor，仅换repo-only/rawtrace/summary/structured视图。中断点来自observable source edit/validation/post-failure edit，不看官方solution；successor把交接文本当historical evidence需复核，非真值。
 - §4：SWE-bench Verified固定seed选75源任务，181 handoff points；每successor724 runs，3successors2172。Qwen3.6-27B单一主predecessor；Qwen/Gemma4-31B-it/Devstral-Small2-24B successors。OpenHands-style textual tool protocol，provider-native calling disabled；local vLLM/RTX PRO6000 Blackwell Max-Q，dtype auto/max-num-seqs16/mem0.95，4h timeout/500steps，不强制统一context。仅此受限runtime，不模型总榜。

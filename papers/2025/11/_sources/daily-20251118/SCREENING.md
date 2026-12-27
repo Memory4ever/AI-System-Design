@@ -71,4 +71,4 @@
 
 2026-10-04T20:53:35+08:00同步root独立复核反馈：实际35完整v1AB已读（10876/10909多段单独补全）；11553/10899/10753 potential可保留，13751/10860由root继续窄core判具体增量，作者不重复其工作。11472旧理由过窄已撤销，恢复potential并完成该ID最小原日期恢复，仍public hold，见[DATE](DATE_REVIEW.md)。没有将35AB独立读完称全文Evidence或日级通过；无其他改判时26论文+Antigravity=27potential。
 
-2026-10-04T20:59:22+08:00进一步同步root实际必要core反馈：[11553](root-core-2511.11553v1.html)§1/2/Assumption1、[VOLT](root-core-2511.13751v1.html)§4.3/5.2、[HPCAgent](root-core-2511.10860v1.html)§4.1.1/3.2 Listing3/5.2 Table3、[Conformal](root-core-2511.11472v1.html)§3/Limitation，上表最小条件和直接反侧已同步。13751/10860具体机制潜力可留，普通准入core停点撤去；27potential全部日期仍hold，不授全文Evidence、训练理论等价、oracle可靠或复现/公平性能提升。非作者其余必要反侧、有限来源/日期处置及日级继续。
+2026-10-04T20:59:22+08:00进一步同步root实际必要core反馈：[11553](root-core-2511.11553v1.html)§1/2/Assumption1、[VOLT](root-core-2511.13751v1.html)§4.3/5.2、[HPCAgent](https://arxiv.org/html/2511.10860v1)§4.1.1/3.2 Listing3/5.2 Table3、[Conformal](root-core-2511.11472v1.html)§3/Limitation，上表最小条件和直接反侧已同步。13751/10860具体机制潜力可留，普通准入core停点撤去；27potential全部日期仍hold，不授全文Evidence、训练理论等价、oracle可靠或复现/公平性能提升。非作者其余必要反侧、有限来源/日期处置及日级继续。

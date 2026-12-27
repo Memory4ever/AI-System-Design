@@ -6,7 +6,7 @@ Darwin104明确让出07252v1必要Source，作者/Bacon仅持92/129完整题摘�
 
 ## 原件、精确事件与已读层
 
-正常唯一GET exact-v1与notice：`REPAIR_STEM_ROOT_SOURCE_07252V1_R20261023_20261021.raw.html`200/212136B/SHA256 `db6991f4af02f32de8fb4cd96d90655120e777a0c7ad004cec5a30fb0f0b583e`；notice同前缀`ROOT_NOTICE_07252`200/46568B/`f93d2be3cefab93225468a60b9118a01656ddc5b29718fd33f7742b8e0495bb2`。执行Oct23T02:19:30/32Z，真实bytes/SHA与request均相合；末后20261021只是复用捕获器命名，非实际检查日。
+正常唯一GET exact-v1与notice：[`REPAIR_STEM_ROOT_SOURCE_07252V1_R20261023_20261021.raw.html`](https://arxiv.org/html/2509.07252v1)200/212136B/SHA256 `db6991f4af02f32de8fb4cd96d90655120e777a0c7ad004cec5a30fb0f0b583e`；notice同前缀`ROOT_NOTICE_07252`200/46568B/`f93d2be3cefab93225468a60b9118a01656ddc5b29718fd33f7742b8e0495bb2`。执行Oct23T02:19:30/32Z，真实bytes/SHA与request均相合；末后20261021只是复用捕获器命名，非实际检查日。
 
 实际完整Methods的accumulation/arbitration/winner与实验设置、Results stochastic/optimization/效率/optimizer组合及对应Tables1–5、Discussion原理/PCGrad/limitations、AppendixA配置；其中CT专有数值和视觉结果不采用，不看CT图像/全部supplement曲线。只ImageNet masked reconstruction的一般优化条件和实现语义，不把ImageNet认作分类能力评测或模型质量全面验证。未运行code、训练、DDP或复现。
 

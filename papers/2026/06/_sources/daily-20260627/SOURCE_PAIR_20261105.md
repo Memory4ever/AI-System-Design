@@ -4,7 +4,7 @@
 
 ## S-26560 — Erase-then-Delta Attention v1
 
-原件：[精确 v1 HTML](SUP_BODY_2606.26560v1_20261105.html)，[官方 v1](https://arxiv.org/html/2606.26560v1)。首次必要阅读为 §2–4、§6 Limitations、Appendix A；§3.3/Eq8–17、§3.4/Eq20–22、Table1–5 与 Figure2 caption/伴随定义足以支持以下有限命题。未读代码、未复现实验；Figure2 使用正文与图注的数值、未另做像素级图形审计。MathML `alttext` 与原始公式节点均保留核对，不以普通去标签文本是否残缺判断原论文对错。
+原件：[精确 v1 HTML](https://arxiv.org/html/2606.26560v1)，[官方 v1](https://arxiv.org/html/2606.26560v1)。首次必要阅读为 §2–4、§6 Limitations、Appendix A；§3.3/Eq8–17、§3.4/Eq20–22、Table1–5 与 Figure2 caption/伴随定义足以支持以下有限命题。未读代码、未复现实验；Figure2 使用正文与图注的数值、未另做像素级图形审计。MathML `alttext` 与原始公式节点均保留核对，不以普通去标签文本是否残缺判断原论文对错。
 
 ### 问题、增量和状态责任
 
@@ -44,7 +44,7 @@ ROADMAP owner 是 `MODEL-LONG-CONTEXT`（Ch22）。writer 已提示现书2608.13
 
 ## S-26790 — OPID v1
 
-原件：[精确 v1 HTML](SUP_BODY_2606.26790v1_20261105.html)，[官方 v1](https://arxiv.org/html/2606.26790v1)。首次必要阅读为 §3–4、Table1–3、Appendix A.2–A.4 的命题/证明与限定、B.1–B.2/B.3 Algorithm1/B.4、C.3 图注、E 的直接成本讨论。未遍历 skill 示例库、无关理论 objective 综述、全部 case-study 附图、代码或复现实验；技术结论不依赖那些材料。图表数值采用原文 table/图注及解释，未独立解析曲线像素；“约15–16步”“60%数据接近”等只作作者曲线/正文报告，不升格严格计时或统计推断。
+原件：[精确 v1 HTML](https://arxiv.org/html/2606.26790v1)，[官方 v1](https://arxiv.org/html/2606.26790v1)。首次必要阅读为 §3–4、Table1–3、Appendix A.2–A.4 的命题/证明与限定、B.1–B.2/B.3 Algorithm1/B.4、C.3 图注、E 的直接成本讨论。未遍历 skill 示例库、无关理论 objective 综述、全部 case-study 附图、代码或复现实验；技术结论不依赖那些材料。图表数值采用原文 table/图注及解释，未独立解析曲线像素；“约15–16步”“60%数据接近”等只作作者曲线/正文报告，不升格严格计时或统计推断。
 
 ### 问题、关键新增和控制流程
 

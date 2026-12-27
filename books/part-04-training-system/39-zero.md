@@ -68,6 +68,8 @@ M_Z2 ~= P * (b_p + (b_g + b_o)/D)
 
 Parameters 仍在每 rank replicated。Optimizer update 完成后，需要同步更新后的 parameter shards。
 
+把视线缩到两个 rank 和两个参数。设它们各自处理等量样本，局部平均梯度分别为 `(2,8)` 和 `(6,0)`。若第一个坐标归甲、第二个归乙，按平均语义做 ReduceScatter 后，甲拿到 `(2+6)/2=4`，乙拿到 `(8+0)/2=4`。两人各用自己的历史更新一个坐标，再把新参数互相补齐。若各自只留下本地梯度中自己负责的部分，就会用 2 和 0 更新；那叫丢掉另一半样本的贡献，不叫分片。
+
 Gradient bucket、accumulation boundary 和 reduce-scatter timing 会影响 peak memory 与 overlap。不能只看 steady-state shard size。
 
 ## Stage 3：连 Parameters 也分片
@@ -164,6 +166,10 @@ model states
 
 继续提高 ZeRO stage 只减少 model-state 项，可能对总 peak 改善有限。
 
+把第 38 章的两级流水接回来。假设本级常驻分片 2 GB，当前层和下一层的完整视图各另占 1 GB，每份尚未反传的微批还要保留 0.4 GB 激活，其余开销已扣除。两份激活在场时只展开当前层要 3.8 GB，此刻预取下一层就要 4.8 GB。若预算 4.5 GB，等第一份反传消耗完激活再预取就只要 4.4 GB。代价是留给传输的时间更短；若还有权重梯度没读完那份激活，这 0.4 GB 也不能提前扣掉。
+
+这里比较的是同一阶段里的两层；相邻流水阶段若在别的设备上，不能把它的视图也加到本卡。
+
 首读把上述算例带到[分片状态怎样恢复](#checkpoint-是-state-sharding-的正确性部分)与[工程选择和验证](#工程选择与验证)。如果状态副本已经足够少但通信、存储或带宽层级仍不够，再进入下文的表示、通信和 offload 分支。改变每份状态的字节数、减少驻留副本、换一层存储，是三笔不同的账。
 
 ## 改变每份状态的表示，而不只减少副本
@@ -216,6 +222,24 @@ can it overlap?
 
 Bucket 大小在 bandwidth utilization、launch latency、overlap 与 peak memory 之间折中。通信量相近的配置，也可能因为 critical-path placement 不同而性能悬殊。
 
+### 少存一份参数，每步要多发多少？
+
+沿用前面的 1B 参数、8 卡，固定同一次更新的样本与梯度归一方式，每卡只做一个 micro-batch，不重算、不填充。用 `M_p`、`M_g` 表示按**通信精度**算的全模型参数、梯度字节数，先令两者都是 `2 GB`（每元素 2 字节，GB 按十进制）。按[第 36 章的等分块 Ring](./36-distributed-training.md#ringtree-与-butterfly-在优化什么)，每次 ReduceScatter 或 AllGather 都走 7 轮，每轮发八分之一，所以搬完其中一类张量，每卡发 `7/8 × 2 = 1.75 GB`，另收同量。分层调用时把各层的字节相加，启动次数另算。
+
+| 方案 | 一步中传什么 | 每卡每步发送量 |
+| --- | --- | --- |
+| 普通 DP | 梯度 AllReduce：先 ReduceScatter，再 AllGather 梯度 | `7/8 × (M_g + M_g) = 3.5 GB` |
+| ZeRO-2 | ReduceScatter 梯度，分片更新后 AllGather 新参数 | `7/8 × (M_g + M_p) = 3.5 GB` |
+| ZeRO-3，前向用完即释放 | 前向逐层 AllGather 参数，反向再取一次，并 ReduceScatter 梯度 | `7/8 × (2M_p + M_g) = 5.25 GB` |
+
+ZeRO-2 把第二段要收齐的**梯度**换成了更新后的**参数**。ZeRO-3 又把取参分散到使用前，更新后各自保存新分片，不再另算步末全参数同步。这里的 `5.25/3.5 = 1.5` 只比较发送量。若只把梯度通信改为 FP32，`M_g = 4 GB`、`M_p = 2 GB`，三行依次是 7、5.25、7 GB。此时 ZeRO-3 和普通 DP 发得一样多，但 ZeRO-3 的每层计算都以取齐参数为前提。若 ZeRO-2 也装得下，而逐层取参常在慢链路上等待，就有理由先试只分片到梯度的 ZeRO-2。只改通信精度并不改写上面的常驻状态清单；转换缓冲和数值误差要另验。
+
+再拿前面的 `W1`、`W2` 看能否少取一次。设它们各占一半参数，前向先用 `W1`，反向先用 `W2`。回到等宽通信，若保留同版 `W1` 的完整视图直到反向，每卡少发 `7/8 × 1 = 0.875 GB`，全步变成 `4.375 GB`。代价是计算 `W2` 时两份视图都在。假设 2 GB 常驻分片始终保留，每份完整视图独立分配 1 GB，不与分片共享存储，那么仅这几项的峰值就从逐层串行取用的 `2 + 1 = 3 GB` 变为 `2 + 1 + 1 = 4 GB`。若给这几项的预算只有 3.5 GB，ZeRO-2 的 3.75 GB 放不下，ZeRO-3 也得错开两份视图。整卡峰值还要按同一时刻叠加激活、通信缓冲和工作区。
+
+同样只保留一份，改留 `W2` 呢？它最后做前向、最先做反向。若中间不用装入别的完整视图，等它用完再取 `W1`，同样只发 4.375 GB，上述峰值却仍是 3 GB。省掉的是同样多的字节，关键在于这份参数要跨过哪些其他层的执行。
+
+回到两层前向后都释放的基线。若能容纳两份视图，可以在 `W2` 反向时预取 `W1`。每卡仍发 5.25 GB，但等待可能很短：假设每卡有效单向带宽 125 GB/s，收发完全重叠，忽略启动和争用，这次取参需 `0.875 GB ÷ (125 GB/s) = 0.007 s = 7 ms`。若在 6 ms 独立计算开始时就发起预取，到必须读 `W1` 时只剩 1 ms 等待；若跨节点后有效带宽减半，同一窗口会留下 `14 − 6 = 8 ms`。保留 `W1` 能省的是这段未盖住的等待，却要更早占用显存。若通信本已被覆盖，或保留视图挤掉了必要的激活，释放后再取仍合理。
+
 ### 参数复制域决定哪些Rank共享Owner
 
 上述 `D` 分片公式默认被处理的参数在同一个 DP group 内等价复制。MoE 同时使用 Expert Parallelism 时，这个前提不再对所有参数相同：各 expert 只放在自己的 EP rank 上、跨 DP 复制；attention 等非 expert 参数则跨 DP 和 EP 都复制。若仍把所有 optimizer state 只按 DP 分片，非 expert state 会在 EP rank 之间保留多余副本。一个更精确的 owner 选择是按参数复制域分组：expert state 在 DP 维度分片，非 expert state 在 DP×EP 维度分片，更新和 checkpoint 都保存对应 process-group/参数身份，而不能把两组 shard 当成同一组 offset。
@@ -229,6 +253,8 @@ Bucket 大小在 bandwidth utilization、launch latency、overlap 与 peak memor
 ### 混合分片与梯度累积的两个同步域
 
 HSDP可以先理解成二维分工：每个小组内部把同一模型分片，不同小组之间再复制对应shard。组内ReduceScatter把各自样本的梯度送到shard owner，跨副本域还要把对应shard的梯度合并。延后跨副本同步能减少通信次数，但必须保留各次梯度的总和、正确分母与最后提交边界；它不等于每个micro-step都可以跳过任意归约。
+
+假设四张卡分为两组，组内分别持有左右两半参数。只追踪左半的一个坐标：两次微步经过组内求和后，甲组的左片依次收到 2、4，乙组收到 6、8。每步都做跨组求和再累积是 `(2+6)+(4+8)=20`；先各自在左片累积，最后只做一次跨组求和也是 `(2+4)+(6+8)=20`。若末步只同步当步的 4、8，再各加先前未同步的本地值，两份结果就成了 14、18。延后的是通信时刻，不能把早先的贡献留在同步范围外。这里演示的是梯度和；按有效 token 求均值时，计数也须覆盖两组的全部微步。
 
 <!-- semantic-body-binding:SF-2026-BYTEDANCE-VEOMNI-PR-781:start -->
 HSDP 还把 collective 拆成 shard dimension 与 replicated dimension。每个 accumulation micro-step 的 local gradient
@@ -300,6 +326,8 @@ data-parallel state sharding
 
 Tensor Parallel 则切 operator 本身。TP group 内共同执行一个 model shard，DP/FSDP group 再对等价 shards 做复制或状态分片；它们可以组合。
 
+参数分片减少的是常驻副本，展开后的参数缓冲仍有自己的生存期。FSDP 可在通信 stream 为下一组参数分配 AllGather 输出缓冲，同时让计算 stream 消费当前参数。如果 CPU 提交过快，旧缓冲尚未被最后一个计算 kernel 用完就要为下一次集合通信另找空间；即使活跃参数总量放得下，缓存分配器也可能因不能及时复用而触发阻塞式重试。[FSDP 的受限对照](https://arxiv.org/html/2304.11277v1#S5.SS3)通过让 CPU 等待来限制在途 AllGather，为缓冲复用留出时间，又保留预取与计算重叠。限流不一定划算：受测 DeepViT 略慢，RegNet 未提速。应同时检查分配重试数、活跃与保留显存峰值、等待参数到达的时间和整步耗时；若并无此类重试而参数到达已卡住计算，就应保留原预取或重新安排提交时序，不能从常驻字节数推断净加速。<!-- source-family:SF-2023-ARXIV-2304-11277 -->
+
 ## Offload 把状态放到更慢层级
 
 ZeRO-Offload / ZeRO-Infinity 可以把 optimizer、parameters 或相关计算移向 CPU/NVMe：
@@ -344,6 +372,8 @@ Offload 还可以在训练框架外改变 page 的 placement，而不替换 opti
 
 ZeRO/FSDP 在每次需要完整参数时通过 inter-node collective 重建 working set，在网络带宽充足、host memory 受限时最合理；若每个节点都有足够 DRAM 而跨节点链路成为瓶颈，可以让每个节点的 host memory 缓存完整参数，在节点内按 layer/operation 将 active shard stream 到 GPU。这样以 host capacity 与 PCIe traffic 换掉重复的 inter-node parameter collective：host cache 拥有完整 parameter generation，GPU 只拥有当前 working set，optimizer/gradient ownership 仍按并行计划提交，prefetch 不能让未完成的新版本提前可见。
 
+以两个节点各负责更新半份参数为例。第 s 步开始时，两端主存都有同一版 `(A_s,B_s)`。若各自更新完就只预取本机内容，下一步读到的分别是 `(A_{s+1},B_s)` 和 `(A_s,B_{s+1})`，都不等于完整的新模型。因而必须让更新过的分片到达需要它们的缓存，或失效后按需重取。缓存能省的是同一版本在有效期内被多次读取时的重复取参；**仍欠一次版本传播**。若每次刚取来就换版，应把刷新成本一起算进是否值得保留整份副本。
+
 完整 host cache 增加每节点内存、NUMA/pinned-buffer、CPU-GPU copy 与 cache coherence 成本；参数更新、恢复或 world-size 改变时，任一节点的 stale copy 都可能污染训练。网络较快、DRAM 不足或模型可完全驻留 HBM 时，普通 ZeRO/FSDP 仍更简单。`arXiv:2602.06499v1` 的 exact-v1 只支持 FCDP 在 4×8 A40、100Gbps EDR、所披露 FP16/FP32 与 DeepSpeed 配置下的 full host cache、prefetch 和作者结果，不证明不同拓扑、模型、optimizer 或 failure recovery 下的普遍优势。
 
 <!-- source-family:SF-2026-ARXIV-2602-06499 -->
@@ -384,6 +414,8 @@ MegaTrain 的作者结果只证明该 layer streaming 在披露模型/硬件/bat
 
 通信压缩可能引入额外 quantize/dequantize compute、数值误差和 topology assumptions。论文性能数字必须绑定模型、网络和并行配置，不能作为任意集群承诺。
 
+[ZeRO++ v1](https://arxiv.org/html/2306.10209v1#S3)并不对三次通信做同一种压缩：前向参数按块量化后 all-gather，反向从次级参数分片收集，以额外驻留换较近的通信域；梯度采用分层 all-to-all，在节点内恢复精度归约后再量化进行跨节点交换。低位传输没有取消梯度归约，也不是低位 optimizer state。设计时应分别核算网络字节、次级分片的显存和量化算子成本，并独立验证收敛；论文的 384 张 V100 吞吐与 350M 模型收敛是不同对照，后者在三项同开时仍有终点差。显存、拓扑或数值不合时，可以只启用其中一项，或保留原 ZeRO-3 的 collective。<!-- source-family:SF-2023-ARXIV-2306-10209 -->
+
 若同一节点内的链路也有明显快慢，前面 HSDP 的分组还可按状态进一步拆开。[Frontier 上的 ZeRO-topo](https://arxiv.org/html/2501.04266v1#S5)让每张 MI250X 的两个 GCD 分摊常驻的 FP16 主权重，前向用量化 AllGather，通信限定在这对 GCD 内。反向从量化的第二副本收集：副本也在双 GCD 内分片，反向通信更近；改为节点内八个 GCD 分片，则减少该副本的每进程驻留，但扩大反向收集域。梯度先在节点内做 ReduceScatter，随后同一梯度分片仍须跨节点归并；该实现仍按整个数据并行组分片优化器状态，更新权重后还要在优化器分片组收集新版本。这里移近的是每个 micro-batch 的主要通信，不是取消参数提交前后的跨节点同步。
 
 固定的小分片域也意味着扩节点不能继续降低每个 GCD 的主权重驻留。作者在 Frontier 的 GPT-NeoX 10B/20B 实验中验证了这项拓扑取舍，但有限的 loss 曲线不证明完整收敛等价，也未验证其他拓扑。如果模型状态放不进较小域，额外驻留限制了可用 batch，或跨节点收尾重新成为瓶颈，仍应比较更广分片的 ZeRO-3 或较简单的 ZeRO++；同一互联上的收益不能沿用到另一层带宽结构。<!-- source-family:SF-2025-ARXIV-2501-04266 -->
@@ -401,7 +433,7 @@ MegaTrain 的作者结果只证明该 layer streaming 在披露模型/硬件/bat
 
 Same-world-size resume 只是最低门槛。生产平台还可能需要 DP degree 改变后的 optimizer reshard、weights consolidation 和 runtime artifact conversion。
 
-如果训练可运行却无法可靠恢复，state sharding 仍未完成系统闭环。
+如果训练可运行却无法可靠恢复，state sharding 仍未完成系统闭环。例如把上面甲、乙的两个坐标改交给一张卡，要按坐标同时拼回参数和各自的一、二阶历史。只把两份历史的位置互换，加载后的前向仍能完全对齐。恢复测试因此还要固定下一批输入，比较更新后的坐标；测试梯度与历史若碰巧对称，就换成能暴露错位的一组。
 
 ## 工程选择与验证
 
@@ -498,6 +530,7 @@ ZeRO 逐步分片 optimizer states、gradients 和 parameters，消除标准 DP 
 Primary-source / official documentation 校验入口：
 
 - Samyam Rajbhandari et al., "ZeRO: Memory Optimizations Toward Training Trillion Parameter Models", 2019: https://arxiv.org/abs/1910.02054
+  - 2019-10-04 是首版提交日，版本记录仅标 v1 撤回。通信推导依据 [v3（2020-05-13）§7.1–7.2.2](https://arxiv.org/pdf/1910.02054v3#page=13)：原文按模型参数个数 `Ψ` 比较普通 DP、分片优化器与梯度、再分片参数的 `2Ψ、2Ψ、3Ψ`。八卡 Ring 的 `7/8` 发送系数、精度变化、视图峰值和等待时间均为本书算例，非论文实测。
 - DeepSpeed ZeRO tutorial: https://www.deepspeed.ai/tutorials/zero/
 - Jie Ren et al., "ZeRO-Offload: Democratizing Billion-Scale Model Training", 2021: https://arxiv.org/abs/2101.06840
 - Guanhua Wang et al., "ZeRO++: Extremely Efficient Collective Communication for Giant Model Training", 2023: https://arxiv.org/abs/2306.10209

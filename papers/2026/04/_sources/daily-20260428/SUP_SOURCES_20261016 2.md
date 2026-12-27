@@ -44,7 +44,7 @@ root独立实际读XML完整AB21950/22050/22110/22128/22041/22089/22119/22126：
 
 ### 2604.21950v1 Feedback Over Form：作者必要Source完成，待非作者
 
-实际官方exact-v1 §3.1～3.3/§4.1～4.8/§5.6；raw `SUP_V1_21950_20261016.raw.html`。受限linear generator→executor→optional analyzer→refiner，1～3stage/iterations；executor执行benchmark tests、10s subprocess超时，pass立即停止。NEAT每代20候选、同25问题比较、跨代换子集不直接可比，best再HumanEval164全测；不能称任意DAG复杂度结论。主Table1为5自然采样run、无全组件固定seed，M4 Max128GB/Ollama Q4_K_M/ctx4096；HumanEval164+sanitizedMBPP427、Python。Qwen2.5coder3B未入搜索池，champion未测MBPP，因此不证明拓扑搜索超过专用模型。正文sigma是均值相差/标准差，不照录为正式显著性检验。
+实际官方exact-v1 §3.1～3.3/§4.1～4.8/§5.6；raw [`SUP_V1_21950_20261016.raw.html`](https://arxiv.org/html/2604.21950v1)。受限linear generator→executor→optional analyzer→refiner，1～3stage/iterations；executor执行benchmark tests、10s subprocess超时，pass立即停止。NEAT每代20候选、同25问题比较、跨代换子集不直接可比，best再HumanEval164全测；不能称任意DAG复杂度结论。主Table1为5自然采样run、无全组件固定seed，M4 Max128GB/Ollama Q4_K_M/ctx4096；HumanEval164+sanitizedMBPP427、Python。Qwen2.5coder3B未入搜索池，champion未测MBPP，因此不证明拓扑搜索超过专用模型。正文sigma是均值相差/标准差，不照录为正式显著性检验。
 
 §4.3 Table3显式runtime traceback（NameError等）较裸AssertionError更可修，稀少SyntaxError不排名；§4.4 Tables4–6为single-run机制例，forced继续均net-negative而pass早停累计增加，不能把single-run退化率泛化。§4.6–4.7冠军vs手工差4.2题约1sigma；单次fitness好不保证5run更好，sample25使单题4个百分点，选择噪声与拓扑混杂。外部test feedback仍只保其test coverage，不证明未见code正确或安全sandbox。成本要含generator/refiner、search与重复evaluation，未披露净延迟/SLO；未复现。
 
@@ -52,7 +52,7 @@ Books具体对照：已加载Books方法上下文，实际Ch80开头feedback ind
 
 ### 2604.22050v1 LayerBoost：作者必要Source完成，待非作者
 
-实际exact-v1 §3.1～3.4/§4.1～4.2.5/§5，raw `SUP_V1_22050_20261016.raw.html`。不是AB泛称的所有层linear replacement：逐层移除attention测benchmark drop，以12/36 full budget做受约束搜索，最终12full/19SWA64/5identity；drop代理及整个candidate回验不同，交互使单层独立score不授组合最优。healing更新QKVO的LoRA、冻结MLP，CE+保留softmax层attention KL，λ0.5。主结果40M Dolma3 tokens，不采用AB10M为主预算；Table4才给10/20/40/70M与selection/distill消融。层选择对多数任务重要而attention-distill非每任务单调；敏感度来自PIQA/Wino/ARC，另报告同类benchmark，因此配置选择/eval不全独立，不能泛化长推理/多语。
+实际exact-v1 §3.1～3.4/§4.1～4.2.5/§5，raw [`SUP_V1_22050_20261016.raw.html`](https://arxiv.org/html/2604.22050v1)。不是AB泛称的所有层linear replacement：逐层移除attention测benchmark drop，以12/36 full budget做受约束搜索，最终12full/19SWA64/5identity；drop代理及整个candidate回验不同，交互使单层独立score不授组合最优。healing更新QKVO的LoRA、冻结MLP，CE+保留softmax层attention KL，λ0.5。主结果40M Dolma3 tokens，不采用AB10M为主预算；Table4才给10/20/40/70M与selection/distill消融。层选择对多数任务重要而attention-distill非每任务单调；敏感度来自PIQA/Wino/ARC，另报告同类benchmark，因此配置选择/eval不全独立，不能泛化长推理/多语。
 
 Table1跨不同base只列相对drop，不能因-1.52比-4.32认定纯方法因果；Table2 Qwen3基准数与Table1有口径差异，不混用。§4.2.3 Table3单A10 24GB/vLLM/EvalScope、输入输出各1024、concurrency1/10/50/100/200；精度与engine具体版本Not Disclosed，平均TTFT非P99/SLO。高并发相对原Qwen3吞吐约+68%、TTFT-58%是该配置局部，不是任何输入长度/质量等价保证；低concurrency req/s零提升。§4.2.4 batch16/最长8K、24GB OOM差异不是线上长context接受证明。新结构绑定model配置，要重新分析其他模型；保原dense/healing失败回退，训练与搜索成本计入。
 
@@ -86,19 +86,19 @@ Review note拟：`SF-2026-ARXIV-2604-22050`；Daily2026-04-28补Apr27、2+1+2=5�
 
 ### 2604.22110v1 RIC
 
-完整AB准入经root通过，2+1+2=5；本轮实际精确v1§3.1～3.2/4.1～4.3/5.1～5.2/§7Limitations/AppA.1/A.2.3。raw `SUP_V1_22110_20261016.raw.html`。输入x、上一概率action与GRU thought为state，y只用于训练reward；`r_t=log a_t,y-log a_(t-1),y`，γ<1使return等价几何停止的多步log-score混合，非新增外部环境observation。Dirichlet policy训练探索，test用均值；训练固定T20+bootstrap、仅推理检查value<0停止，不称训练也动态halting。Bayes target命题要求realizability、interior/log integrability，确定性边界不等有限Dirichlet精确可达。有限logit-scale命题只在固定有界thought、共享linear classifier与早步每个非零方向都有正违反margin期望的强non-separability下成立；不能推端到端representation同时变化也必定校准，或RL普遍胜CE。
+完整AB准入经root通过，2+1+2=5；本轮实际精确v1§3.1～3.2/4.1～4.3/5.1～5.2/§7Limitations/AppA.1/A.2.3。raw [`SUP_V1_22110_20261016.raw.html`](https://arxiv.org/html/2604.22110v1)。输入x、上一概率action与GRU thought为state，y只用于训练reward；`r_t=log a_t,y-log a_(t-1),y`，γ<1使return等价几何停止的多步log-score混合，非新增外部环境observation。Dirichlet policy训练探索，test用均值；训练固定T20+bootstrap、仅推理检查value<0停止，不称训练也动态halting。Bayes target命题要求realizability、interior/log integrability，确定性边界不等有限Dirichlet精确可达。有限logit-scale命题只在固定有界thought、共享linear classifier与早步每个非零方向都有正违反margin期望的强non-separability下成立；不能推端到端representation同时变化也必定校准，或RL普遍胜CE。
 
 §5 Table1同ResNet34 encoder，ACT/PonderNet共GRU，CIFAR10/SVHN/ImageWoof+noise，5seed/按validation acc选，CI在supplement；RIC2000epochs vsSL300（§7），early curves1000epochs，非等训练预算。γ0.8/T20/残权0.01为截断近似非零。ImageWoof85.39/ECE0.049等是作者结果，不转成生产置信保证；早期RIC ECE>0.6、policy gradient训练慢与simplex边界数值不稳均保留。value表示期望未来logscore改善，不是答案正确率或可靠安全halt；大label空间/LLM未证。reader实际AppB.1补充NVIDIA L40 GPUs，作者最初未读该段而将hardware写ND在此更正；precision与净wallclock仍Not Disclosed，SLO/concurrency不适用分类训练。Books拟owner待实际比较，不凭topic选择；可核WORLDVIEW-WHY-MODELS-LEARN Ch4目标/学习机制或Ch8 computeallocation，原则只单owner。
 
 ### 2604.22128v1 Dissociating Decodability
 
-完整AB准入经root通过，2+1+2=5；本轮实际v1§3Setup/§4.1～4.2/§5Discussion、AppA.4/A.5/A.14/A.18/A.19，raw `SUP_V1_22128_20261016.raw.html`。2layer/1head/d16,32,64、Dyck20/10、train1e4/test1e3/500ksteps；有更难task与seed子集。probe可读depth/distance与topstack是不同对象；residual rank2～64 ablation有同rank random control、α0.5/1/1.5；被投影方向影响小不能证明变量全部不存在或因果无关。true topstack edge knockout实际AppA.5是booleanmask→-inf-before-softmax，不是main简写“zero score”；影响与random edge对照支持该受测routing局部必要性，不能证明所有网络唯一算法。
+完整AB准入经root通过，2+1+2=5；本轮实际v1§3Setup/§4.1～4.2/§5Discussion、AppA.4/A.5/A.14/A.18/A.19，raw [`SUP_V1_22128_20261016.raw.html`](https://arxiv.org/html/2604.22128v1)。2layer/1head/d16,32,64、Dyck20/10、train1e4/test1e3/500ksteps；有更难task与seed子集。probe可读depth/distance与topstack是不同对象；residual rank2～64 ablation有同rank random control、α0.5/1/1.5；被投影方向影响小不能证明变量全部不存在或因果无关。true topstack edge knockout实际AppA.5是booleanmask→-inf-before-softmax，不是main简写“zero score”；影响与random edge对照支持该受测routing局部必要性，不能证明所有网络唯一算法。
 
 Activation patching选择corrupted模型确实出错的pairs，恢复clean downstream state后100%含架构决定性identity，不能当所有因果alternative已排除。AppA.18一seed改用layer0；AppA.19 subjectverb pilot由template消除冗余线索，seed22需联合mask两层却结论仍写singlelayer，故只保**路径/表征干预区分可读与使用**，不采用“唯一layer1/所有seed单edge”或开放自然语言泛化。未核代码/复现，GPU/precision/净cost未披露，SLO不适用小模型解释实验。当前实际Ch5:40已有activation预测标签≠use、controlled intervention，Ch5:67～71已有probe删除有限/匹配边界；需要比较它是否已充分承载本项具体现有coverage，不能因主题一致自动NC。
 
 ### 2604.22126v1 GICC（改判后的窄贡献提案）
 
-完整AB与最小core后改P，2+2+2=6，不因stencil无LLMbench排除。实际v1§4.3～4.5/§5.1～5.4/§6.1～6.2/§6.4～6.5，raw `SUP_V1_22126_20261016.raw.html`。GPU决定coordination时点与观察completion；OFI/CXI仍需host预备DWQ、manual providerprogress/retire/rearm，不是CPU-free整个runtime。epoch readiness只有host完成progress与下一实例全armed才递增，GPU等expected epoch才trigger；doublebuffer是两代stage-ahead而非同时两barrier in-flight，strictly oneactive、每rank≤2ceil(log2P) DWQ。IB另用exclusiveQP/ownerbit/inorderpayload→sequence，不把其directposting移植为OFI能力。若safe rearm失败，host走同一communication sequence的nontriggered fallback并保completion flags，完成retire/rearm后才恢复GPUtrigger；current fail-stop/reliableRDMA假设，不含nodefailure/loss/dynamicmembership。
+完整AB与最小core后改P，2+2+2=6，不因stencil无LLMbench排除。实际v1§4.3～4.5/§5.1～5.4/§6.1～6.2/§6.4～6.5，raw [`SUP_V1_22126_20261016.raw.html`](https://arxiv.org/html/2604.22126v1)。GPU决定coordination时点与观察completion；OFI/CXI仍需host预备DWQ、manual providerprogress/retire/rearm，不是CPU-free整个runtime。epoch readiness只有host完成progress与下一实例全armed才递增，GPU等expected epoch才trigger；doublebuffer是两代stage-ahead而非同时两barrier in-flight，strictly oneactive、每rank≤2ceil(log2P) DWQ。IB另用exclusiveQP/ownerbit/inorderpayload→sequence，不把其directposting移植为OFI能力。若safe rearm失败，host走同一communication sequence的nontriggered fallback并保completion flags，完成retire/rearm后才恢复GPUtrigger；current fail-stop/reliableRDMA假设，不含nodefailure/loss/dynamicmembership。
 
 §6 Tioga MI250X/Cassini/Slingshot11/Libfabric2.1/MPICH9.0.1，与MapleGH200/CX7/HDR/MLNXOFED24.07/NVSHMEM3.3.24IBGDA，至少5次mean/std。229×只25.2→0.11us coordinationmicro、fixed1e11FLOP/two nodes；大消息收敛、4MB~185us/21–22GB/s，Cannon512可+6.4%而较大经常MPI略快，MapleAM11.76us明显慢GASNet3.45us，不称普遍更快。Minimod1000^3/64GCD(非64MI250X物理卡)42.0vs35.4% parallel效率是proxy，非LLM训练加速。硬件/队列/monitor/预准备/失配fallback成本近文，precision不适用control路径但矩阵dtype未披露。
 
@@ -287,7 +287,7 @@ actualCh23:混合表示连续semantic与离散reconstruction的双责段，以�
 
 ### 22242v1 Bandicoot
 
-实际读§3完整内部设计、§4完整比较/两图caption/§5，raw `SUP_V1_22242_20261016.raw.html`。C++expression customtype即AST，经template specialization递归生成skeleton宏（参数/边界/element-access）并嵌入所需GPU kernel source，运行时不用再构建表达式kernel source；不等GPUdriver无需首次编译，作者自己明确有driverinitial compilation。compile-time fuse的是可表达的compoundexpression，matrixchain仍有库调用/布局/后端边界，Vulkan实验、HIP/Metal与低precision为未来，不授任意全图语义/所有vendor成熟。§4是RTX4090/CUDA/FP32、两次warmup后50trial mean，SD只口头negligible；排除JIT/warmup成本，故不能从runtime图计算首次请求/完整编译成本收益，未给模型推理/SLO/batch/concurrency。matrices文本单位与4090容量及行列数有可疑矛盾，不采用该字面容量数字；带宽对照868GB/s来自其nvbandwidth，1008是理论峰，不互换。有限多矩阵加法中ArrayFire>8拆kernel与Bandicoot单pass支持fusion适用边界，不证明所有算子/任意表达式无寄存器、编译时间或数值代价。2+1+2=5，待独核/date/具体owner；实现未核、未复现。
+实际读§3完整内部设计、§4完整比较/两图caption/§5，raw [`SUP_V1_22242_20261016.raw.html`](https://arxiv.org/html/2604.22242v1)。C++expression customtype即AST，经template specialization递归生成skeleton宏（参数/边界/element-access）并嵌入所需GPU kernel source，运行时不用再构建表达式kernel source；不等GPUdriver无需首次编译，作者自己明确有driverinitial compilation。compile-time fuse的是可表达的compoundexpression，matrixchain仍有库调用/布局/后端边界，Vulkan实验、HIP/Metal与低precision为未来，不授任意全图语义/所有vendor成熟。§4是RTX4090/CUDA/FP32、两次warmup后50trial mean，SD只口头negligible；排除JIT/warmup成本，故不能从runtime图计算首次请求/完整编译成本收益，未给模型推理/SLO/batch/concurrency。matrices文本单位与4090容量及行列数有可疑矛盾，不采用该字面容量数字；带宽对照868GB/s来自其nvbandwidth，1008是理论峰，不互换。有限多矩阵加法中ArrayFire>8拆kernel与Bandicoot单pass支持fusion适用边界，不证明所有算子/任意表达式无寄存器、编译时间或数值代价。2+1+2=5，待独核/date/具体owner；实现未核、未复现。
 
 ### 22072v1 GradsSharding
 

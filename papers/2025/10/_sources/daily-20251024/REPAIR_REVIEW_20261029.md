@@ -20,7 +20,7 @@ reader Carver `01a1863f-5566-7f00-9aca-95369f154ea6`，writer Volta `01a1863f-54
 
 已完整读本日 SOURCES 1–6、旧独核 1–9、SCREENING 与 FIRST/FINAL。其余十三源的有限入口/日期邻接/明确 core-C、历史受阻与停止范围可分层复用，无身份或新增主张改变就不重新请求。OpenAI RSS 自然日五事件并非完整 Research；Google pubs、Meta、Qwen、Moonshot、Z.ai、MiniMax Agent 各历史缺段仍隔离，不把当前目录成功变为 2025 零论文。Seed Oct23 介绍事件独立日期成立但没有相对已读 core 的新机制，具体 C 层保留，不再扩大 Books。
 
-Hunyuan 本日壳引用的实际 index-I3I3bCf9.js 已独立恢复为 `READER_HY_CALLER_20261029.js`，只读路由/请求构造：`/research` 索引渲染 Blog 组件，中文 All 文案存在，axios accept-language 按语言赋 en/zh，request interceptor 又显式写 zh。该 bundle 不含 publicList 字符串，不据此伪称看到了具体 publicList caller；API 原件形状及同日本人请求记录按 R2 复用已经充分，不为补技术收据遍历全部 chunks。
+Hunyuan 本日壳引用的实际 index-I3I3bCf9.js 已独立恢复为 [`READER_HY_CALLER_20261029.js`](../../../07/_sources/daily-20250703/hunyuan-js.raw)，只读路由/请求构造：`/research` 索引渲染 Blog 组件，中文 All 文案存在，axios accept-language 按语言赋 en/zh，request interceptor 又显式写 zh。该 bundle 不含 publicList 字符串，不据此伪称看到了具体 publicList caller；API 原件形状及同日本人请求记录按 R2 复用已经充分，不为补技术收据遍历全部 chunks。
 
 writer W1 互斥分工已实际读回，同意 writer 继续 registered/旧身份日期恢复。发现层核验将检查原查询的五组同义词、registered 时间过滤、arxiv.content 归属、分页停止、去重与差额，不能只因一篇联合界可解而签完整发现。现有五份 registered 原件已出现，尚待 writer 归并/具体贡献校准；不提前签 Source、DAY 或候选。
 

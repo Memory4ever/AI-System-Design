@@ -16,14 +16,14 @@
 
 | 精确原件与实际范围 | 独立裁决及不授权内容 |
 | --- | --- |
-| [21049v1](./2510.21049v1.html) §3.1/3.3–3.6、Limitations | 九安全/六RAG；class-logit归一化、ThinkOff空tags与greedy、固定FPR召回均有协议边界。QwQ-CovidQA ThinkOn70.6优于Off26.6，ensemble79.2是局部反例；自报confidence方向不同。不授reasoning普遍损安全、真实概率校准或ensemble零成本。 |
-| [21007v1](./2510.21007v1.html) §3.3/4.1–4.3/5.1、Appendix B | 三模型/七MCQ短答，10%校准、1%容差、100重复；online20 warmups/10 runs。oracle知道direct正确性不可部署，Qwen8B曲线不稳定胜随机；sampling不同与7000cap、CoT比例/token不是SLO或每请求正确保证。 |
-| [21034v1](./2510.21034v1.html) §3.1–3.4/5.3、Limitations | NBA30场/180摘要，两API；atomic字段预处理与按输入调prompt混杂，非纯serialization因果。单作者全量、第二人9份/5%，不授全部领域JSON安全。 |
-| [21118v1](./2510.21118v1.html) §3/4.1/4.2/5.2、Limitations；[v4](./2510.21118v4.html) §4.2/5.3、Limitations | D/E不冲突假设、OutDependent外源权限、两研究生/Bing URL与五LLM标错后人工复核；二元评价删NotSure/NoFact，412摘要/2044句。current Atom明示annotation/evaluation更新，v4含GPT5+RAG与细类低recall，selective低覆盖结果也不混入v1。旧6%/9%不作跨版本定论；12/29 updated仍是提交元数据，不授修订公开事件。 |
-| [21180v1](./2510.21180v1.html) §4完整Methods、§3 Discussion及因果限制 | 八模型4400循环模拟，2–8 agents及Llama8B另12–32；human是双人crowd而非自然群体。默认sampling不同，100人工role核83%，BERT/VADER/LIWC等是proxy。PRISM/UltraFeedback阈值关联不识别RLHF因果，不授reasoning更理性或真实社会预测。 |
-| [21068v1](./2510.21068v1.html) III-A、IV、V-D含D4、VI | OPUS-MT无人工后编辑，BM25/Gemma3-4B/Qwen3-8B/2RTX3090，740/975/500题。长prompt、多次retrieval失败有局部价值，翻译/模型/长度未隔离，单Gemini例不授规模因果或所有低资源multi-hop退步。 |
-| [21258v1](./2510.21258v1.html) §4.4/6、必要C.4 | process-theism名单单case、七模型/temperature1代表生成，非通用幻觉检测。需full logits，原pairwise O(N²Ω)/O(N²)内存及FP32距离/quantization协议，不授闭源API可用、免费或普遍可靠。只读必要C.4，未读全部附件。 |
-| [21228v1](./2510.21228v1.html) §3.2/3.3、§5含Limitations，复用FIRST | AutoGen/taxonomy/RAG接口现有组合；five transcript语言校准、100模拟/四physicians/20共评，auxiliaryagents为LLM mock。contact/helpfulness不授真实调度/patient安全；live/trueRAG、EMSBERT对照尚未来，question overload/premature misclassification保留。贡献关闭通过。 |
+| [21049v1](https://arxiv.org/html/2510.21049v1) §3.1/3.3–3.6、Limitations | 九安全/六RAG；class-logit归一化、ThinkOff空tags与greedy、固定FPR召回均有协议边界。QwQ-CovidQA ThinkOn70.6优于Off26.6，ensemble79.2是局部反例；自报confidence方向不同。不授reasoning普遍损安全、真实概率校准或ensemble零成本。 |
+| [21007v1](https://arxiv.org/html/2510.21007v1) §3.3/4.1–4.3/5.1、Appendix B | 三模型/七MCQ短答，10%校准、1%容差、100重复；online20 warmups/10 runs。oracle知道direct正确性不可部署，Qwen8B曲线不稳定胜随机；sampling不同与7000cap、CoT比例/token不是SLO或每请求正确保证。 |
+| [21034v1](https://arxiv.org/html/2510.21034v1) §3.1–3.4/5.3、Limitations | NBA30场/180摘要，两API；atomic字段预处理与按输入调prompt混杂，非纯serialization因果。单作者全量、第二人9份/5%，不授全部领域JSON安全。 |
+| [21118v1](https://arxiv.org/html/2510.21118v1) §3/4.1/4.2/5.2、Limitations；[v4](https://arxiv.org/html/2510.21118v4) §4.2/5.3、Limitations | D/E不冲突假设、OutDependent外源权限、两研究生/Bing URL与五LLM标错后人工复核；二元评价删NotSure/NoFact，412摘要/2044句。current Atom明示annotation/evaluation更新，v4含GPT5+RAG与细类低recall，selective低覆盖结果也不混入v1。旧6%/9%不作跨版本定论；12/29 updated仍是提交元数据，不授修订公开事件。 |
+| [21180v1](https://arxiv.org/html/2510.21180v1) §4完整Methods、§3 Discussion及因果限制 | 八模型4400循环模拟，2–8 agents及Llama8B另12–32；human是双人crowd而非自然群体。默认sampling不同，100人工role核83%，BERT/VADER/LIWC等是proxy。PRISM/UltraFeedback阈值关联不识别RLHF因果，不授reasoning更理性或真实社会预测。 |
+| [21068v1](https://arxiv.org/html/2510.21068v1) III-A、IV、V-D含D4、VI | OPUS-MT无人工后编辑，BM25/Gemma3-4B/Qwen3-8B/2RTX3090，740/975/500题。长prompt、多次retrieval失败有局部价值，翻译/模型/长度未隔离，单Gemini例不授规模因果或所有低资源multi-hop退步。 |
+| [21258v1](https://arxiv.org/html/2510.21258v1) §4.4/6、必要C.4 | process-theism名单单case、七模型/temperature1代表生成，非通用幻觉检测。需full logits，原pairwise O(N²Ω)/O(N²)内存及FP32距离/quantization协议，不授闭源API可用、免费或普遍可靠。只读必要C.4，未读全部附件。 |
+| [21228v1](https://arxiv.org/html/2510.21228v1) §3.2/3.3、§5含Limitations，复用FIRST | AutoGen/taxonomy/RAG接口现有组合；five transcript语言校准、100模拟/四physicians/20共评，auxiliaryagents为LLM mock。contact/helpfulness不授真实调度/patient安全；live/trueRAG、EMSBERT对照尚未来，question overload/premature misclassification保留。贡献关闭通过。 |
 
 未发现共同排除错误而需扩查23全文的依据。上述八信号均已处理必要反侧，但19保留项没有逐项方法/全文独核，不复现、不验代码、不认证生产或临床安全；这些缺失不是已采用候选的Evidence完成。
 

@@ -2498,7 +2498,7 @@ Exact-ID及完整题名查询8620/8621恢复[官方PSI Blog同稿](https://neuro
 
 只机械对当前155身份/报告正式表与已存事件层，未重GET/重原Source：当前表74个唯一arxiv身份加原两机构family=76，229/251/254三首必要包待一次采用；10116/10161为既成具名承前事件，21个cross潜力是原八已采用有限保留+本次13分别准备。余55身份不是55个C：其中**10341已54→Carson37一次准入N→窄P，正式Source尾域尚未闭**，不能因为原JSON gate=N/没有表行就误装成C或外阻。其余54的原具体C与已采用最小决定层仍有效，不用101P/54C计数冒全部Source。
 
-Zeno现只续10341这一已claim先行包的必要缺层：54的58–126及Carson37决定域不重；复用本日root交接延迟已取的exact-v1 raw `REPAIR_STEM_ROOT_N_10341V1_R20261023_20261021.raw.html`，只补必要评价/设置/限制尾域与版本/具体owner，**不新GET同Methods、不另把root§10最小域观察变第二独核**。本次仍首准备→Carson不同角色必要采用后才正式；原noise/reference相容性P不撤、Gamma/DDIM承前不重计，不扩OCT临床或AIforScience。273三日期包已各就绪，不等本项才可一次采用；五PRE各可root fresh，不预DAY。
+Zeno现只续10341这一已claim先行包的必要缺层：54的58–126及Carson37决定域不重；复用本日root交接延迟已取的exact-v1 raw [`REPAIR_STEM_ROOT_N_10341V1_R20261023_20261021.raw.html`](https://arxiv.org/html/2509.10341v1)，只补必要评价/设置/限制尾域与版本/具体owner，**不新GET同Methods、不另把root§10最小域观察变第二独核**。本次仍首准备→Carson不同角色必要采用后才正式；原noise/reference相容性P不撤、Gamma/DDIM承前不重计，不扩OCT临床或AIforScience。273三日期包已各就绪，不等本项才可一次采用；五PRE各可root fresh，不预DAY。
 
 ## 275. GARD10341首必要尾域齐：拟5/唯一Ch24派生参考×noise过程窄gap，待一次采用
 

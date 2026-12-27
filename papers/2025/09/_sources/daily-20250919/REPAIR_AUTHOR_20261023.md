@@ -43,11 +43,11 @@
 
 ### SAIL v1 Source 已准备，待实际独核
 
-复用同日精确HTML `SUP_core-2509.14033v1_20261012.raw`，本人本轮实际补读§3.1.1、§3.2.1/3.2.3及§4.2.4/4.2.5必要反侧。caption以VIR/ITA两维API标注3M，500K分数重采样训练Score/YesNo judge，<3/No过滤；90%准确/召回与同源标注不能推出保留集99%真实质量，不能作为视觉truth。基本阶段64M adapter训练、batch2048、初始2e-4升至6.75e-4/最终loss差>0.06仅作者该配置；instruction阶段180M并解冻全部，因loss与performance相关性差不用AdaLRS。AdaLRS试增学习率、k步loss slope/误差阈值决定保留或回滚模型与optimizer，代价含试探和回滚；没有对各阶段等成本整pipeline消融，不将下降loss归为普遍质量/端到端加速。硬件/precision/并发/SLO对该局部比较Not Disclosed或不适用，不拿整个技术报告硬件补作此实验配置。Think-Fusion中100K CoT/900K direct及loss范围只是接口，非推理忠实；混合RL100K/150K内部口径冲突不采精确recipe。只建议TRAIN-PRETRAINING问题路由，Source实际独核前不读owner或声称已有覆盖。
+复用同日精确HTML [`SUP_core-2509.14033v1_20261012.raw`](https://arxiv.org/html/2509.14033v1)，本人本轮实际补读§3.1.1、§3.2.1/3.2.3及§4.2.4/4.2.5必要反侧。caption以VIR/ITA两维API标注3M，500K分数重采样训练Score/YesNo judge，<3/No过滤；90%准确/召回与同源标注不能推出保留集99%真实质量，不能作为视觉truth。基本阶段64M adapter训练、batch2048、初始2e-4升至6.75e-4/最终loss差>0.06仅作者该配置；instruction阶段180M并解冻全部，因loss与performance相关性差不用AdaLRS。AdaLRS试增学习率、k步loss slope/误差阈值决定保留或回滚模型与optimizer，代价含试探和回滚；没有对各阶段等成本整pipeline消融，不将下降loss归为普遍质量/端到端加速。硬件/precision/并发/SLO对该局部比较Not Disclosed或不适用，不拿整个技术报告硬件补作此实验配置。Think-Fusion中100K CoT/900K direct及loss范围只是接口，非推理忠实；混合RL100K/150K内部口径冲突不采精确recipe。只建议TRAIN-PRETRAINING问题路由，Source实际独核前不读owner或声称已有覆盖。
 
 ### GenExam v1 Source 已准备，待实际独核
 
-`REPAIR_GENEXAM_CORE_20261023.raw`精确v1 HTML已实际读§3.1–3.3、§4.1–4.4及Appendix C/Table4必要judge反侧，非全附件。1000样本、10学科、平均6.9 scoring points；GPT5生成初标后3名PhD全量交叉人工核；每项Yes/No权重合为1，参考图给judge；严格分要求语义=1且spelling/logical consistency/readability均2，relaxed按0.7/0.1/0.1/0.1加权。该合取能暴露好看但局部关系错误，不是模型拥有/缺乏AGI的检验。18模型default配置（不同API/开源不是相同budget），v1 GPT-Image1 strict12.1/relaxed62.6仅此协议，不外推通用图像质量。
+[`REPAIR_GENEXAM_CORE_20261023.raw`](https://arxiv.org/html/2509.14232v1)精确v1 HTML已实际读§3.1–3.3、§4.1–4.4及Appendix C/Table4必要judge反侧，非全附件。1000样本、10学科、平均6.9 scoring points；GPT5生成初标后3名PhD全量交叉人工核；每项Yes/No权重合为1，参考图给judge；严格分要求语义=1且spelling/logical consistency/readability均2，relaxed按0.7/0.1/0.1/0.1加权。该合取能暴露好看但局部关系错误，不是模型拥有/缺乏AGI的检验。18模型default配置（不同API/开源不是相同budget），v1 GPT-Image1 strict12.1/relaxed62.6仅此协议，不外推通用图像质量。
 
 关键反侧：人评仅5专家、250张GPT-Image1生成图，未证明跨模型/学科/难度同等校准；judge为gpt-5-2025-08-07 low effort，Table4 scoring-point accuracy88.5仍非truth；去参考图86.2、medium86.7/high87.6不单调，故参考/算力配置须绑定。作者low模式$0.0242/img、72s/img不是稳定服务SLO或整图生成E2E成本；硬件/precision/并发Not Disclosed（API），上下文token长度Not Disclosed，不跨评价协议合并。权重按人类偏好选取不证明独立holdout最优，相关性不替严格合取逐项正确性。建议PLATFORM-EVALUATION-SYSTEM唯一评价owner，生成章仅邻段交接，尚未比较实际Books或写入。
 
@@ -161,7 +161,7 @@ DataCite `dates.date`同一已知SAIL+正确时间代理正控实际200但total0
 
 ### MIN-NEW-09 首批两决定事实现成包，交reader一次校准
 
-作者已首取`REPAIR_GNR_CORE_20261023.raw`及`REPAIR_TAX_CORE_20261023.raw`，精确v1均200；只实际读决定准入的必要段及直接反侧，不称标准Source完成。reader仅本地一次采用这些位置，不重复GET、不等后续新池。
+作者已首取[`REPAIR_GNR_CORE_20261023.raw`](https://arxiv.org/html/2509.13480v1)及[`REPAIR_TAX_CORE_20261023.raw`](https://arxiv.org/html/2509.13471v1)，精确v1均200；只实际读决定准入的必要段及直接反侧，不称标准Source完成。reader仅本地一次采用这些位置，不重复GET、不等后续新池。
 
 - 13480 GNR：实际§3.1/3.4.1、§4.2及BARTScore交叉检查。分类任务的synthetic单句标签数据搬到重写任务后，paired句可能语义不齐；按BERTScore去底50%形成clean，full常提高neutrality却降meaning proxy，clean保相似却两模型neutrality退步。数据筛选器与评价同BERTScore的回路有具体代价；BARTScore交叉检查给raw-score Pearson与rank Spearman不同方向，不能据相关系数直接认定“学会gaming”因果或human-level/无hallucination。750意大利句/专业reference的经验阈值只该测量，内容保存非逐事实truth。建议恢复窄P：清洗目标/消费者由classifier迁到rewriter会改变pair资格，优化相似不等满足编辑目标；不是泛称双指标或语种例子。
 - 13471 Tax software：实际§2 higher-order关系、§3.2 MetamorphicAgent定义/实例与直接反侧§4.3.3/4.4 limited categories、费用段。原pair单调可让错误flat-rate实现过关；n-ary比较多组输入/输出的rate change，区分比例/threshold jump/saturation，能提出pairwise遗漏的系统反例。这里引用既有n-ary思想，不授新发明所有metamorphic testing。LLM从自然语言/heuristic生成关系和三输入tuple，开发中只人工核一subset；关系本身和oracle解释仍可能错，不授法律正确。原比率/阈值例子只研究材料，不给税务建议。单run、三关系类不保证完整覆盖，部分MT/HMT正文72/83口径冲突不采精确差额，token开销可由18,457→77,438或111,081→450,134增加；只建议窄P为更强关系仍是有限可判反例而非全程序证书。未读全文法律/全部附录，未确认公开日，不升Evidence/Books。
@@ -434,7 +434,7 @@ DataCite `dates.date`同一已知SAIL+正确时间代理正控实际200但total0
 
 **拟窄贡献/原三项：** 既有GUI数据只标“应点哪里”易把指令当必需动作→同一observed toggle配相反desired指令，显式CLICK与无需动作的COMPLETE及两类错误分轴→区分state grounding、act/no-act与实际终态资格。拟DesignDelta2+SystemReach2+Durability2=6，跨sensor/state→decision→execution/evaluation，非因样本规模/模型SOTA评分。新artifact使已满足条件却反向操作的反例可检查；不把三种被微调模型误称三个协作agent、不授learnedreasoning为强制runtime安全闸。
 
-**必要标准Source已实际准备：** `REPAIR_STAR_V1_CORE_20261023.raw`精确v1HTML200/273589bytes/SHAd5649925…，实际§3.1–3.2、§4、§5.1–5.2、§5.4–5.5及AppendixA.1/A.3/A.4、Table1/2原单元格。原样本来源AMEX/RICOSCA/GUIAct/AndroidWorld/AITW/OS-Atlas，OminiParser补widget；GLM4V与Qwen2VL72B对toggle/state/feature双一致只筛共识，不是独立人工gold。40,918screenquadruplet各扩两相反指令为81,836，73,652train/8,184test；A.1只写randomsplit，**未披露screenshot/source/pair分组去重和原模型预训练污染隔离**，不授独立holdout。card记录同时存正/负指令亦不证明全部split按截图隔离。
+**必要标准Source已实际准备：** [`REPAIR_STAR_V1_CORE_20261023.raw`](https://arxiv.org/html/2509.13615v1)精确v1HTML200/273589bytes/SHAd5649925…，实际§3.1–3.2、§4、§5.1–5.2、§5.4–5.5及AppendixA.1/A.3/A.4、Table1/2原单元格。原样本来源AMEX/RICOSCA/GUIAct/AndroidWorld/AITW/OS-Atlas，OminiParser补widget；GLM4V与Qwen2VL72B对toggle/state/feature双一致只筛共识，不是独立人工gold。40,918screenquadruplet各扩两相反指令为81,836，73,652train/8,184test；A.1只写randomsplit，**未披露screenshot/source/pair分组去重和原模型预训练污染隔离**，不授独立holdout。card记录同时存正/负指令亦不证明全部split按截图隔离。
 
 O-TMR仅actiontype，O-AMR另要position；N-FPTR任意错CLICK、N-FPR点到对应正动作才计，低N-FPR也可能只是定位错。A.4界面bbox内点或相对距离，statebench fallback4%不同普通agent14%，不是物理点击/终态真实观测。Table1如GPT5 O-AMR37.05/P-AMR15.30且P-TMR91.91；OSAtlas零shot O-AMR43.95/N-AMR35.80/N-FPR28.67。三模型FT afterstateaware的OSAtlas O-AMR79.72/N-AMR96.48/N-FPR1.52，**35.77是百分点差，不照段落%误作relative**；但P-FNR1.27→4.23，改善误点击仍有漏动作取舍。§4三步训练明示perceive当前、analyze期望、decide是否改，引用旧agentic训练集且保其它轨迹，不是runtime执行形式保证。
 

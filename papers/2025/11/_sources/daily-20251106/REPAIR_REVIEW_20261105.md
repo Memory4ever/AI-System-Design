@@ -51,7 +51,7 @@
 
 ## R5. READY-NECESSARY-1：02168v1 Evidence 与具体 Books 决定
 
-已实际读 `repair-html-2511.02168v1.raw` 精确v1的§1–6、§4 Alg1–4和§5设置/负侧；首次整页输出中间截断后，另单独完整解析§4补读Pull/Push/flag/消费段，未将显示截断冒充读完。原文确为Pull在GEMM内remote load，Push另kernel写inbox并signal、consumer逐tile spinwait；FlashDecode依次独立AG→fine-grained waits→producer fused push，单换AG而不改BSP接近基线支持依赖粒度作用。算法没有证明全部ordering/reuse/failure恢复，不采“消灭全部开销”的普遍化。
+已实际读 [`repair-html-2511.02168v1.raw`](https://arxiv.org/html/2511.02168v1) 精确v1的§1–6、§4 Alg1–4和§5设置/负侧；首次整页输出中间截断后，另单独完整解析§4补读Pull/Push/flag/消费段，未将显示截断冒充读完。原文确为Pull在GEMM内remote load，Push另kernel写inbox并signal、consumer逐tile spinwait；FlashDecode依次独立AG→fine-grained waits→producer fused push，单换AG而不改BSP接近基线支持依赖粒度作用。算法没有证明全部ordering/reuse/failure恢复，不采“消灭全部开销”的普遍化。
 
 §5具体设置和反侧与 writer 包一致：AG+GEMM八MI325X、FlashDecode单节点八MI300X/192GB/InfinityFabric896GB/s，FP16、Ubuntu24.04容器/PyTorch2.6.0/ROCm6.4.3/RCCL2.22.3，host计时且先stream同步、100warmup/500均值。M8–64原Torch+RCCL反胜；Pull/Push随M转换，FlashDecode batch1/96heads/d128的10–20%是完整分布式kernel而非LLM请求SLO，32K扩GPU收益有限。图像像素、源码、复现、全模型训练质量均未核；模型/请求分布/concurrency/SLO未披露不能补造。评分2+2+3=7及深入本命题通过。
 
@@ -59,7 +59,7 @@
 
 ## R6. VCode 02778：必要 Evidence 与完整 PRE-1 通过
 
-已实际直接解析 `repair-html-2511.02778v1.raw` 的完整§3/Eq1–3、§4、§5.1–5.3/T2–4、B3/T7与C4原提示。准入并非“SVG新任务”，而是**可渲染、某消费者任务可答性和完整视觉保真不是同一测量，变换过程还可新增身份cue**；2+1+3=6、因具体测量缺口深入必要域合理。
+已实际直接解析 [`repair-html-2511.02778v1.raw`](https://arxiv.org/html/2511.02778v1) 的完整§3/Eq1–3、§4、§5.1–5.3/T2–4、B3/T7与C4原提示。准入并非“SVG新任务”，而是**可渲染、某消费者任务可答性和完整视觉保真不是同一测量，变换过程还可新增身份cue**；2+1+3=6、因具体测量缺口深入必要域合理。
 
 原件支持464对及三个来源切片、SigLIP/CodeVQA/长度/成功率分报、默认GPT-4o-mini、MCQ规则/开放题judge；原图61.7与Claude4Opus41.7/VCoder54.0是固定组合读数。B3/T7 human50.4→40.6只MM-Vet子域；换policy读数变且生成/consumer均可失败，不授人类整体等价、原图真实上界或唯一编码根因。C4确实允许识别人物/画作时生成姓名、作品名/作者的`<text>`，不同于单纯复制OCR：新增提示可能参与QA收益，原消融没有唯一隔离形状重建贡献。该归因限制是 reader 基于原提示作出的限定，不冒作者已完成这种因果对照。成本包含工具、全部生成/revision/render/判分与独立保真审校，token数不冒端到端；未读代码、完整图像素或复现，不授真实身份/生产能力。
 
@@ -85,7 +85,7 @@ Hunyuan已实际读request原JSON和原响应完整13条id/lang/title/publicAt/p
 
 ## R9. Continuum 02230：必要 Evidence 与完整 PRE-2 通过
 
-已实际读精确 `repair-html-2511.02230v1.raw` §4/Alg1/估计及TTL公式、完整§5.2–5.3、§6.1–6.3/T1及§7.4–7.6，不借currentv7替代。Alg1 line23明确TTL过期仅在program不在waiting时释放；§5.3明确全部pin可阻准入，按最新program arrival选victim、释放并重排。故“可读回复用≠返回后获容量”“有界pin还需pressure撤销”是具体长期机制/进展边界，2+2+2=6及深入受影响命题通过。program_id前后server事件形成的是observed inter-request gap，均值μ的Bernstein界不证明单次tool interval覆盖，不能照作者后一处safe interval措辞扩权。
+已实际读精确 [`repair-html-2511.02230v1.raw`](https://arxiv.org/html/2511.02230v1) §4/Alg1/估计及TTL公式、完整§5.2–5.3、§6.1–6.3/T1及§7.4–7.6，不借currentv7替代。Alg1 line23明确TTL过期仅在program不在waiting时释放；§5.3明确全部pin可阻准入，按最新program arrival选victim、释放并重排。故“可读回复用≠返回后获容量”“有界pin还需pressure撤销”是具体长期机制/进展边界，2+2+2=6及深入受影响命题通过。program_id前后server事件形成的是observed inter-request gap，均值μ的Bernstein界不证明单次tool interval覆盖，不能照作者后一处safe interval措辞扩权。
 
 §6设置支持writer限定：GPT5采集SWE/mini-swe与BFCLv4 WebSearch trace，Llama3.1-8B在A100/B200、70B/TP4在4B200，vLLM0.10.2/LMCache0.3.7，CPU100GB/每B200200GB。Autellix/InferCept为作者重实现且调整offload估计，不认证原系统同等比较；BFCL缩.4、多turn重复1–5倍并逆缩token保持体量/.13JPS，不是新自由任务或真实工具可靠性。T1正文是scheduler overhead1.63/2.74ms，caption end-to-end不应误当完整请求时延。固定threshold有部分收益；parallel/async明确future。precision/完整arrival人口/并发/SLO未披露，未读图像素、代码或复现，均不补造。
 

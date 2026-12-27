@@ -6,7 +6,7 @@
 
 ## 精确原域与停止
 
-原文：[SaliMory: Orchestrating Cognitive Memory for Conversational Agents v1](https://arxiv.org/html/2606.04120v1)。本次官方HTML GET200，317410bytes；本地`SUP_2606.04120v1_20261025.html`，SHA256=`7ba6a267889e6809ada8664f00d13a218ae1419a1eda0c23a23a2abe4e4a8c81`。页头arXiv2606.04120v1/02Jun2026是提交口径，不当公开日；R91 Submitted-v1 Jun02 18:31:50Z与findable/arxiv.content exact DOI registered Jun04 01:51:45Z联合最早公告界，完整区间Jun04 08:00–09:51:45BJT同日，复用而不重做日期。v2 Aug24内容不采用。
+原文：[SaliMory: Orchestrating Cognitive Memory for Conversational Agents v1](https://arxiv.org/html/2606.04120v1)。本次官方HTML GET200，317410bytes；本地[`SUP_2606.04120v1_20261025.html`](https://arxiv.org/html/2606.04120v1)，SHA256=`7ba6a267889e6809ada8664f00d13a218ae1419a1eda0c23a23a2abe4e4a8c81`。页头arXiv2606.04120v1/02Jun2026是提交口径，不当公开日；R91 Submitted-v1 Jun02 18:31:50Z与findable/arxiv.content exact DOI registered Jun04 01:51:45Z联合最早公告界，完整区间Jun04 08:00–09:51:45BJT同日，复用而不重做日期。v2 Aug24内容不采用。
 
 实际读§1、§3.1–3.5/Eq1–6、§4、§5.1–5.5/T1–3/F1–4文字caption及分析、B.1/T4数据与构造、B.2 Alg1、B.3–4 judge与错误人口、B.5/T6超参、C直接限制，因奖励定义需要定点读E.2/E.3完整评分输入/规则。没有读取图像像素、D全补充、E.1全prompt、代码或复现实验，未将论文打印算法当实现通过。支持与直接反侧足停止，不扩其它Methods/附件。页内Code当时只写“To be released”；可选代码不阻塞所采论文层设计，也不据此签未公开的loss实现。
 

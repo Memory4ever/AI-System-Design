@@ -4,7 +4,7 @@
 
 ## 01024 DSL-LLaDA — 2+1+2=5，真正差额在既有MDLM到连续输入的兼容桥
 
-[v1](https://arxiv.org/html/2606.01024v1) / [原件](SUP_CLOSE_2606.01024v1_20261025.html)。已实际读§3–4/T1–2、§6–7/Limitations、A/Alg1–2、B1–2。保noise100维单位球embedding与backboneembedding两份身份，`z=gamma*e+sqrt(gamma)*epsilon`经全词表softmaxconverter形成backbone输入，监督仍clean token CE，不是把已有LLaDA不训练就当连续solver。训练更新backbone/converter/noiseembeddings；90% per-sequence LogNormal+10% per-token ROAR，不说已实现任意独立tokenSNR schedule。推理cleanprompt clamp，response连续state经top512 posterior-embedding近似、Heun双求值与噪声更新，最后argmax/EOS；top512/learneddenoiser/自选eta不保证原离散联合分布或精确DSL采样。无显式denoisertime不等runtime无gamma schedule；per-tokenadaptive未来工作。
+[v1](https://arxiv.org/html/2606.01024v1) / [原件](https://arxiv.org/html/2606.01024v1)。已实际读§3–4/T1–2、§6–7/Limitations、A/Alg1–2、B1–2。保noise100维单位球embedding与backboneembedding两份身份，`z=gamma*e+sqrt(gamma)*epsilon`经全词表softmaxconverter形成backbone输入，监督仍clean token CE，不是把已有LLaDA不训练就当连续solver。训练更新backbone/converter/noiseembeddings；90% per-sequence LogNormal+10% per-token ROAR，不说已实现任意独立tokenSNR schedule。推理cleanprompt clamp，response连续state经top512 posterior-embedding近似、Heun双求值与噪声更新，最后argmax/EOS；top512/learneddenoiser/自选eta不保证原离散联合分布或精确DSL采样。无显式denoisertime不等runtime无gamma schedule；per-tokenadaptive未来工作。
 
 LLaDA8B/FineWebEdu1000steps、8A10080G/bf16/ZeRO2/seq2048/batch32、AdamW2e-5，converter额外25倍LR；同数据/steps/compute的binaryMDMCPT与randomtokenXDLM用于分解输入暴露，但训练/部署consumer不同，不把全差额归一种噪声。100Wiki103文本Fix/Clean诊断，semantic/factual替换主要保持原context，不授事实纠错；XDLM有更高Fix、DSL有更高Clean两者不得合成全优。200open prompts与4×1000summarization/seed42、GPT2Large GenPPL、ROUGE/BERTScore/GPT5.4 judge；较低NFE主收益局限anchored短输出，longref高NFE原LLaDA可更优，creative24%degenerate/1024token重复28%，不签通用长文能力。
 
@@ -16,7 +16,7 @@ actual完整读Ch24“连续高斯去噪迁往离散文本”原失败/solver分
 
 ## 01026 D3IM/SCOPE — 2+1+2=5，clean-slate选择与self-error监督的配对
 
-[v1](https://arxiv.org/html/2606.01026v1) / [原件](SUP_CLOSE_2606.01026v1_20261025.html)。实际读§3–4/T1–5、A4、B1–3、C4/C5与直接反侧；未全prompt/图像素/代码或复现。D3IM每步重预测currentblock所有位置，以当步candidate confidence topK重建state，没入选的置mask，不因先前visible而copy；已完成前block仍冻结，最后一步无条件接全block，fullydecoded非correct。EOS/EOT仅非末步confidence−infty，不是改logit到0/彻底删除输出词表。
+[v1](https://arxiv.org/html/2606.01026v1) / [原件](https://arxiv.org/html/2606.01026v1)。实际读§3–4/T1–5、A4、B1–3、C4/C5与直接反侧；未全prompt/图像素/代码或复现。D3IM每步重预测currentblock所有位置，以当步candidate confidence topK重建state，没入选的置mask，不因先前visible而copy；已完成前block仍冻结，最后一步无条件接全block，fullydecoded非correct。EOS/EOT仅非末步confidence−infty，不是改logit到0/彻底删除输出词表。
 
 SCOPE先no-grad从带mask输入采样，用tau1概率给tau1.5采样候选选toprho，再第二pass只对committed+remainingmasked以goldCE；原正确visible不参与loss，一半标准MDM混合。原错误visible可被直接覆盖不等全部误差一定定位/修正。A4的三路mixture/noiseconservation只是理想边际框架，deterministic confidence topK与贪心候选尚未证明完整学习联合分布保持，不借corrector名授exact。
 
@@ -28,7 +28,7 @@ actual完整读Ch24 Self-revision下跨步分布dynamic、permanentlock、dualvi
 
 ## 00724 WaveFilter — 2+1+2=5，现步query提出旧prompt KV稀疏读取
 
-[v1](https://arxiv.org/html/2606.00724v1) / [原件](SUP_CLOSE_2606.00724v1_20261025.html)。实际读§3–4/T1–3、A算法、B设置；未核图像素/代码或复现。Haar沿旧prompt K序列做低频层次，currentactivequery先在压缩K上提候选区域，再回原K索引细筛，最终读取原分辨率KV并拼generationKV。丢弃高频作proxy不证明“去语义噪声”，非denseattention等价；响应条件会改prompt表示，身份固定也不授AR式exactprefix。
+[v1](https://arxiv.org/html/2606.00724v1) / [原件](https://arxiv.org/html/2606.00724v1)。实际读§3–4/T1–3、A算法、B设置；未核图像素/代码或复现。Haar沿旧prompt K序列做低频层次，currentactivequery先在压缩K上提候选区域，再回原K索引细筛，最终读取原分辨率KV并拼generationKV。丢弃高频作proxy不证明“去语义噪声”，非denseattention等价；响应条件会改prompt表示，身份固定也不授AR式exactprefix。
 
 Eq8称columnsum但下标上界是压缩prompt长度非Q行；A中B递减/下一层重置未明、稀疏V赋值误写K变量。不给可执行配方或替作者修正，保文字两层selector与有限观测，不用算法形式自签实现已核。单A80080G/LLaDA8B与Dream7B、统一confidence .9、maxgen256、B2/Haar；比例各dataset .3–1调整，不称无调参/统一最优。Precision、batch/并发和SLO未披。TPS到EOS与实际输出数量/steps相关，T1很多Fast+Wave速度约半且TREC/TrQA质量退，Ruler一些还慢于dense；Elastic不同任务有好坏，不能把baseline-relative倍率当对同cache组合继续提速。B增深或保留更少均非单调、长8K仍远未恢复dense，聚焦两任务热图不代表普遍最优。DWT、权重矩阵、gather/索引与更多steps/全部校准成本都付费。
 

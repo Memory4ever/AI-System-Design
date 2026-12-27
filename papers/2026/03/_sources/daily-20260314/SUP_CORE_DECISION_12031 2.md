@@ -1,6 +1,6 @@
 # AGMARL-DKS：exact-v1决定范围/贡献的必要core
 
-mar14_supplement准备，03-14只补Mar13。SUP_FINAL_NARROW7.md保留latestv4题摘与actualv1身份差别；本判断只用SUP_CORE_STOP_12031.raw官方2603.12031v1 GET200373444B/2026-10-10T03:45:45.862671Z，首稿是单作者Hamed Hamzeh的AGMARL-DKS，不倒灌Agentic-Kube v4三objective-agent/QMIX/plurality/1000node/17ms。日级夹证见精确SUP_DATE_STOP_12031.raw.raw，仍待非准备者核，不用Submitted单独当公开。
+mar14_supplement准备，03-14只补Mar13。SUP_FINAL_NARROW7.md保留latestv4题摘与actualv1身份差别；本判断只用[SUP_CORE_STOP_12031.raw](https://arxiv.org/html/2603.12031v1)官方2603.12031v1 GET200373444B/2026-10-10T03:45:45.862671Z，首稿是单作者Hamed Hamzeh的AGMARL-DKS，不倒灌Agentic-Kube v4三objective-agent/QMIX/plurality/1000node/17ms。日级夹证见精确SUP_DATE_STOP_12031.raw.raw，仍待非准备者核，不用Submitted单独当公开。
 
 实际完整题摘B1–10、§3.1–3.3必要B63–182/193–250（state/action/reward、GNN、hybrid lex、既有MADDPG更新/全Algorithm1）、§4–5 B252–303部署/工作负载/比较入口及§7 B327–329。未读剩余全部结果图、引用或代码，未复现。核心已足以决定实际增量，不以完整文件缓存存在要求所有表/附件。
 

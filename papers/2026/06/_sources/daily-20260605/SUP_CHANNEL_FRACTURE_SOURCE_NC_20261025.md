@@ -2,7 +2,7 @@
 
 最新行政采用：R77–78已实际完整读回，首次必要/6分/actual Ch77三组＋Ch84 consumer交接具体已有覆盖通过，正式NC生效；无Book/本人注/另建PRE-POST/I。README已行政同步并实际复跑V3通过，不第三技术。下方提案/待首次独核为提交前过程，不是当前待办；累计仍新增I16＋旧1合17，下一04364首次必要层，余二/有限title stop/DAY普通。
 
-作者supp_20260605_author，仅Daily2026-06-05补Jun04。`SF-2026-ARXIV-2606-04896`，[Channel Fracture: Architectural Blind Spots in Scheduled Cross-Agent Memory Injection for Multi-Agent Orchestration Systems exact-v1](https://arxiv.org/html/2606.04896v1)。R33–36完整题摘/准入及Jun04联合日证有效复用，不第三AB/date；R33限制三种memory写渠道，不用后版三类故障、30,012/10,008/40,020大试验或WebSocket/rglob叙事。官方HTML GET200/133471bytes真实实存`SUP_2606.04896v1_20261025.html`，SHA256 `733a76ce15fc3e453781ca196be2f6404225d6afd52ce9efec0c33302ff6fffd`。
+作者supp_20260605_author，仅Daily2026-06-05补Jun04。`SF-2026-ARXIV-2606-04896`，[Channel Fracture: Architectural Blind Spots in Scheduled Cross-Agent Memory Injection for Multi-Agent Orchestration Systems exact-v1](https://arxiv.org/html/2606.04896v1)。R33–36完整题摘/准入及Jun04联合日证有效复用，不第三AB/date；R33限制三种memory写渠道，不用后版三类故障、30,012/10,008/40,020大试验或WebSocket/rglob叙事。官方HTML GET200/133471bytes真实实存[`SUP_2606.04896v1_20261025.html`](https://arxiv.org/html/2606.04896v1)，SHA256 `733a76ce15fc3e453781ca196be2f6404225d6afd52ce9efec0c33302ff6fffd`。
 
 实际必要读取§2.2–2.4初始化/调度/权限、§3.1–3.6/T1–2三渠道与根因、§4.2–4.5/T3–5确认接口、§5/T6直接边界、§7.2–7.3限制与A/B原路径/失败输出；§1/6只定位背景，不采用其跨框架/既有工作全称断言。v1篇幅短，必要域支持与反侧已足，不扩完整仓库/产品历史/后版或复现，不称实现已审。未核Hermes精确代码commit/实际部署不妨碍记录作者的有限反例，但不能据其行号证明当前版本仍有此行为。
 

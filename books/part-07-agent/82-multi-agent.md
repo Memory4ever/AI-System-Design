@@ -21,19 +21,17 @@
 
 ## 先建立单 Agent Baseline
 
-一个模型可以在不同步骤切换 role。把同一模型复制成 planner、coder、reviewer，若它们共享训练分布、Context 和 evidence，错误高度相关。
+一个模型可以在不同步骤切换 role。把同一模型复制成 planner、coder、reviewer，若它们共享训练分布、Context 和 evidence，错误高度相关。 例如两位核验者都引了同一份过期工单快照，合并时只能算一个出处。让其中一人去查有权读取的最新回执，才有机会排除两人共同依赖的错误。衡量收益时，先把同样的查询机会和调用预算给单体，再比较谁减少了未证实的提交。
 
-Multi-Agent 引入额外成本：
+多人协作的费用和用时要分开算。把调用、通信、协调与合并按同一币种互斥记账；重复上下文已经算进各次输入费用，单列它是为定位浪费，不再加一次。若合并也调用模型，这笔调用同样只记一次。
 
 ```text
-total_cost
-= model calls
- + inter-agent messages
- + context duplication
- + coordination
- + merge / conflict resolution
- + longer critical path
+total_cost = model_call_fees + message_transport_fees
+           + other_coordination_cost + other_merge_and_conflict_cost
+parallel_elapsed = max(branch_A_time, branch_B_time) + merge_time
 ```
+
+第二行假设两支同时启动、都完成才合并，等待计入各支。两支各用 4 秒和 7 秒，合并再用 2 秒，并行只需 9 秒，串行需 13 秒。若第二支依赖第一支的输出，就不能重叠；若分工还要多等权限或处理冲突，关键路径甚至可能比单体更长。
 
 因此应先比较单 Agent、单 Agent + deterministic verifier、单 Agent + parallel tools，再判断多 Agent 是否有增量价值。
 
@@ -96,6 +94,12 @@ Supervisor
 ```
 
 控制简单，但 supervisor 成为 bottleneck 和 single point of interpretation。
+
+即使沿用这张图，谁来核验 T-42 的处置依据也有两种选法。若两名核验者能查哪些资料、各自要排多久都稳定且可见，主管直接指派就够了。若只有执行者知道本地索引是否已更新、队列还能否赶上期限，主管手里的旧负载表就容易把任务交给来不及完成的人。
+
+这时可以借用[合同网协议的公告、投标和授予（图 1–3）](https://www.reidgsmith.com/The_Contract_Net_Protocol_Dec-1980.pdf#page=3)：主管公布要核的资料版本、资格与应答期限，合格者按本地条件报出可完成时间，主管再从按时到达的应答里选人。多一次往返，还要等候和比较；若省下的排队时间抵不过协商开销，仍应直接指派。
+
+**应答是报价，不是开工凭证。** 截止后才到的应答不能让旧任务自行复活。即使被选中，也要由调度器给出当前有效的任务租约，访问资料时另验读取权限。这两道约束解决的是本系统的并发与授权问题：只读核验者能报告条款是否有效，不能据此改写工单，更不能代工单系统确认提交。
 
 **Peer/Debate**
 
@@ -844,7 +848,7 @@ training-free alignment 仍是另一条受限分支。
 
 ### Latent Communication 必须证明传递了正确样例的状态
 
-Receiver 使用 relayed KV 后性能改善，只能证明它依赖某种 cache，不能证明 cache 携带了当前 teammate 的私有信息。因果验收应加入 mismatched-example、zero 与 moment-matched random intervention：只有正确配对显著优于错配，才能把收益归因于跨 Agent 信息传递。
+接力传来的 KV 让接收者得分提高，尚不能区分“多了一段上下文”和“得到了队友在本题掌握的信息”。可以固定接收者、问题与缓存长度，比较正确配对、换入另一样例、全部置零、换成均值与方差等统计量匹配的随机状态。置零与随机对照检验是否只靠粗略数值特征，错配则保留真实表示的形式、切断与本题的对应关系。正确配对显著胜过错配，才支持存在样例相关的增益；若两者都优于无缓存却彼此相近，只能报告一般缓存效应。即便配对有优势，还要排除题号、长度或其他共同线索，才能进一步归因于所需的私有信息。
 
 这种审计会增加运行次数，也无法证明 latent state 可解释或安全；它至少把“存在缓存效应”与“传递了正确协作状态”分开。身份无法绑定或错配不退化时，应回退显式消息、typed artifact 或不共享状态。
 <!-- source-family: arxiv:2608.04893v1; daily: 2026-08-06; semantic-body-binding: causal-audit-of-relayed-agent-state -->
@@ -974,6 +978,8 @@ shared side effect 多或 coordinator headroom 不足时，single Agent + determ
 ### Shared State 的 Read-set 可以由观察到的访问重建
 
 要求每个 Agent 在 commit 前主动声明完整 read-set，语义清楚但容易遗漏隐式 HTTP GET；完全串行化又牺牲并发。中间路径由 server-side delivery log 记录每个 Agent 实际收到的版本，在 commit 时重建 observable read-set，并检查其依赖是否仍有效。
+
+例如甲读取第 7 版处置规则，准备写工单 T-42 的说明；乙在这期间将规则更新到第 8 版，工单本身没有变。只检查工单版本会放过这次写入。[S-Bus 的交付日志](https://arxiv.org/html/2605.17076v1#S3)还记着甲读过的“规则、第 7 版”，提交时发现跨对象版本变化，就能拒绝沿用旧读结果并要求重新计算。代价是读过但没用上的规则变化也可能触发重试；反过来，若旧规则只存在甲的历史对话里、没有经过这次可观察的读取，日志也不会凭空补出这条依赖。
 
 它为共享 mutable state 提供可执行 isolation boundary，却只覆盖被中间件观察到的读；缓存、旁路 channel、非 HTTP 访问或语义依赖仍可能遗漏。低并发、小状态系统继续使用锁/串行事务；采用观察式方案时，log identity、原子 commit、重试和未观测访问必须进入 failure contract。
 
@@ -1257,9 +1263,9 @@ role-local utility and authority
 
 双人测试估计的是给定交互条件下，改变一个邻居会怎样改变接收者；多邻居同时出现时，注意力分配、顺序与提示本身都可能改变响应规则。因此必须另测实际群体协议，而不能把若干双人系数相加，就宣称已得到整队的收敛速度或正确率。
 
-先用 counterfactual neighbor perturbation 测 coupling gain，再以 target-interaction modality-matched group coupling 选择 consensus dynamics；随机初值 slope/bias 区分 genuine averaging 与 model prior。
+[一项意见更新实验](https://arxiv.org/html/2606.22203v1)固定接收者条件，改变邻居给出的数值，以更新结果对邻居数值的斜率 γ 量响应。若对方从 2 改到 6，接收者从 3 改到 4，两点估计就是 1/4。这个数描述跟随程度，不是答对的概率。多人同时发言时，两两测出的排序甚至可以反过来。
 
-**Trade-off、failure、共存与回退。** pairwise gamma 不能预测 multi-neighbor 结果且可反向排序；default agents 未自发 backfire，polarization 均为外部诱导，实验舆论任务不等于真实社会。 旧路径在原假设成立时继续保留；新 sensor、router、artifact 或 private runtime 未通过自身 contract 时，回退到现有 deterministic owner、supported path 或人工审批。
+所以要按目标群体的人数、呈现方式和邻接关系重新扰动，量群体响应，再选共识模型。另把初始均值随机移开：终态均值跟着移动、斜率接近一且偏差小时，才符合保留初始均值的平均过程；始终聚到同一点，也可能只是共同先验。缺少匹配测量时，退回同预算单体与实际群组的直接任务对照，不由 γ 决定委派。受测默认设置未见自发反向响应，极化来自外加诱导；意见实验不能代表真实社会。
 
 <!-- daily-20260621:agent-multi-agent:end -->
 
@@ -1327,7 +1333,15 @@ Team奖励相同，也不要求训练时把每个成员的贡献都视作相同�
 ### Reward Shaping 必须保持 Conditional Best-response
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23562:start -->
-稀疏团队奖励难以提供逐步 credit，dense reward shaping 因而在固定任务和稳定对手下合理；但 learned shaping model 与多智能体 policy 同时更新时，彼此会改变对方看到的环境。只有在固定 opponent policy 条件下保持每个 agent 的 conditional best-response set，才能声称 shaping 没有改变原 equilibrium。Reward learner 只拥有 shaping proposal，policy learner 拥有行为更新，exploration schedule 则必须独立拥有覆盖控制，三者不能由同一个 loss 隐式合并。
+稀疏团队奖励难以提供逐步 credit，密集的辅助奖励能让成员更早得到反馈。但若“更快行动”的奖励把本来应该等待的成员也催进了同一条窄道，学得更快的就可能是另一种配合。要检查奖励有没有改变策略选择，先固定其他成员的策略，问当前成员单独改选时，哪些策略能拿到最高回报。这些策略组成它的条件最优响应集合。
+
+[ARMS §4 的定理 4.2 与推论 4.3](https://arxiv.org/html/2605.23562v1#S4)给出一条**充分条件**：证明把其他成员决策所需的历史并入状态，将当前成员面对的问题化成一个确定性的单智能体决策过程。先看起点固定且已知、策略能按这个增广状态选动作的情形。若新旧奖励对所有轨迹的排序连同并列关系都保持，能取得最高回报的轨迹就还是同一批，因而能实现它们的最优响应集合也不变。对每个成员、每组固定的其他成员策略都成立时，“各自都在对其余人作最优响应”的策略组合也不变，这些组合正是纳什均衡。这个推导不是说保住一个均衡就必须保住所有非均衡处的排序，也不是说只测一个固定搭档就够了。
+
+若固定的搭档策略本身仍会随机选动作，不能只凭“策略已冻结”就认定诱导转移是确定的。比如稳得 4 分和等概率得 0 或 6 分，原本前者期望更高；把这三个非负回报分别平方，单条轨迹的次序没变，期望却成了 16 对 18。
+
+即使转移和搭档的动作都确定，也要问当前成员能看见什么。让两个初态等概率出现，本地观察却完全相同。动作甲在两种初态下都得 4 分，动作乙分别得 0 和 6 分。成员只能在看不出初态时先选一个动作，于是又遇到了上面的期望反转。为了分析而补进状态的信息，不会自动交到执行者手里。若不能区分初态，就要另验实际可用的策略是否仍有相同的最优响应。
+
+实际训练中，奖励模型与多智能体策略同时更新，还会改变彼此看到的轨迹。奖励学习器负责提出塑形信号，策略学习器更新行为，探索计划则独立控制覆盖，不能由同一个损失函数隐式合并。
 
 该保证依赖固定对手假设，现有实验又只覆盖部分可观测的 multi-agent pathfinding；有限探索与耦合的 policy-reward dynamics 仍可能形成振荡和 reward hacking。检测到循环协调、best-response 漂移或真实 sparse reward 退化时，应增加独立探索、冻结 shaping model，或回退原始 sparse reward。它支持一种受限的 admission contract，不证明动态开放环境中的均衡保持。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-23562:end -->
@@ -1570,6 +1584,8 @@ lineage 与版本，aggregator 根据被允许消费的证据和误差模型决�
 residual，再由确定性的 hierarchical projector/verifier 修复或拒绝组合，并在顺序到达时监控 residual drift。
 各组件只拥有局部 proposal，aggregator 拥有关系图，projector 拥有一致性判定；最终 decision owner 决定是否消费，
 不能把数学投影当作外部事实。
+
+例如两位成员用相同起点和信息预测同一张工单首次关闭的时间。假设今天是周二，甲说“今天结束前关闭”的概率是 0.8，乙说“本周结束前关闭”的概率是 0.5。前一事件包含在后一事件里，差值 `0.5−0.8=−0.3` 就成了“今天结束后至本周结束才关闭”的负概率。若两项等权、以平方改动最小为目标，在“前者不大于后者”的约束下，两项都会被调到 0.65。这只修复了预测与事件包含关系的冲突；若乙用的其实是另一个时区或另一版工单，先对齐问题比强行取中点更重要。
 
 这提供了可计算的 group invariant，却要求显式 coupling、投影策略与拒绝阈值，也可能过度修复；关系图若错，修复会
 系统性地错。独立任务继续使用 product/local aggregation；约束未定义或争议本身有价值时，应保留 dissent、单 Agent

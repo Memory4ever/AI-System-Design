@@ -1,6 +1,6 @@
 # SECOND两个局部N：实际最低决定域
 
-作者Kierkegaard；root指出准入事实未清后仅实际读下述精确v1方法/评价/反侧，不重22AB或全稿。原件均curl200/exit0：07629为230922bytes、07869为152265；[Clinical原件](SUP_DECIDE_07629_V1_20261013.raw)、[U0原件](SUP_DECIDE_07869_V1_20261013.raw)。此包是作者N→窄P提案，须root实际非作者核；不评分/授当窗公开日、正式Evidence、Books或医疗/physical安全保证。
+作者Kierkegaard；root指出准入事实未清后仅实际读下述精确v1方法/评价/反侧，不重22AB或全稿。原件均curl200/exit0：07629为230922bytes、07869为152265；[Clinical原件](https://arxiv.org/html/2510.07629v1)、[U0原件](https://arxiv.org/html/2510.07869v1)。此包是作者N→窄P提案，须root实际非作者核；不评分/授当窗公开日、正式Evidence、Books或医疗/physical安全保证。
 
 ## 07629：只保留候选覆盖与验证人口条件
 

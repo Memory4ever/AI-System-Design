@@ -10,13 +10,13 @@
 
 ## 12152最低证据判断通过
 
-实际完整读SUP_CLOSE_12152.md，并回SUP_CORE_STOP_12152.raw的§2–4、完整T2、§5/T3–4、§7–8及D指标/E1协议必要部分。B20–80/86–94/105–130/147–154/413–429/434已实际显示；不采用B431/435长prompt的未完整输出实现，也未检查所有图片/案例或复现。
+实际完整读SUP_CLOSE_12152.md，并回[SUP_CORE_STOP_12152.raw](https://arxiv.org/html/2603.12152v1)的§2–4、完整T2、§5/T3–4、§7–8及D指标/E1协议必要部分。B20–80/86–94/105–130/147–154/413–429/434已实际显示；不采用B431/435长prompt的未完整输出实现，也未检查所有图片/案例或复现。
 
 独立认可1+1+2=4：这是模拟人口内BDI预设显式/隐式checklist的局部配置与测量，不给BDI/长期记忆成熟原则额外分数。LLM判recognition与dialogue completion不是真实环境receipt；single20turn与long3turn、1200合成scenario与100用户历史必须分开。T2支持有限implicit盲区；T3去emotion的人评context96.2未退，T4 150 single的人judge agreement不校准long或真人latent intent。8×4090/vLLM/温度1.0可记录为作者运行配置，precision、完整服务concurrency/SLO/重复CI未据此补造。profile-summary切片平或略退不授一般memory有效性。保留局部受限实验、仅报告/Books0，不假EX或已有覆盖。支持和反侧已够最低判断，无PRE/POST，不授DAY。
 
 ## 12031决定准入的必要core关闭通过
 
-实际完整读SUP_CORE_DECISION_12031.md，回精确v1 SUP_CORE_STOP_12031.raw的§2相关研究/§3.1 state/action/objective、§3.2.3的stress→objective order→容差逐层过滤→deterministic tie-break及§3.3 MADDPG/CTDE、§4–5部署/节点表/负载、§7结论必要部分。不是核验全部算法或实验数值。
+实际完整读SUP_CORE_DECISION_12031.md，回精确v1 [SUP_CORE_STOP_12031.raw](https://arxiv.org/html/2603.12031v1)的§2相关研究/§3.1 state/action/objective、§3.2.3的stress→objective order→容差逐层过滤→deterministic tie-break及§3.3 MADDPG/CTDE、§4–5部署/节点表/负载、§7结论必要部分。不是核验全部算法或实验数值。
 
 独立认可贡献前EX/无评分/Books0：明确实际增量是普通CPU/内存pod调度中的stress-aware lexicographic配置及既有GNN/MADDPG组合，不是v4 QMIX/plurality。4–8node GKE ordinary batch、nginx/stress-ng/busybox等负载没有给出直接模型系统状态/通信/SLO接口；只映射PLATFORM-GPU-SCHEDULER或类比Agent policy不够。当前核心也未建立能改变主线学习/优化解释的新有效条件；不因CPU、小样本或Kubernetes名称排除，也不否定一般调度学术价值。中央extender仍决定placement、共享全局GNN状态不支持所有系统去中心；普通default scheduler比较不能补为新原理。无需全部图/所有结果或v4差分来决定本次范围。若具名原证出现实际主线贡献才局部重开，不授DAY。
 

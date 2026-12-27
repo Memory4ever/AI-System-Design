@@ -1,6 +1,6 @@
 # 12246 Reasoning Judges：必要 Source / actual Ch66 NC
 
-mar14_supplement；精确[2603.12246v1](https://arxiv.org/html/2603.12246v1)，SUP_NECESSARY_12246.raw，GET200/425712B/2026-10-09T15:33:41.965873UTC见SUP_CORE_CREDIT_JUDGE_MANIFEST_RESULT.json。十作者、完整题名/AB、唯一v1与当前轻量说明实际核，没有具名先稿/撤回/纠错信号。owning/findable DOI/official URL/arxiv.content与Thu17:57:06UTC v1/Mar13 02:14:11UTC注册上界见SUP_DATE_SECOND.md/本ID raw；官方日程/ID非预分配有效原证夹Mar13BJT日级公开，不單取Submitted/registered首次公开。root完整AB窄准入已实际通过。
+mar14_supplement；精确[2603.12246v1](https://arxiv.org/html/2603.12246v1)，[SUP_NECESSARY_12246.raw](https://arxiv.org/html/2603.12246v1)，GET200/425712B/2026-10-09T15:33:41.965873UTC见SUP_CORE_CREDIT_JUDGE_MANIFEST_RESULT.json。十作者、完整题名/AB、唯一v1与当前轻量说明实际核，没有具名先稿/撤回/纠错信号。owning/findable DOI/official URL/arxiv.content与Thu17:57:06UTC v1/Mar13 02:14:11UTC注册上界见SUP_DATE_SECOND.md/本ID raw；官方日程/ID非预分配有效原证夹Mar13BJT日级公开，不單取Submitted/registered首次公开。root完整AB窄准入已实际通过。
 
 静态judge与reference agreement被当policy训练有效性→不同judge训练后的policy奖励/同reference heldout与跨judge评价皆可能被学到的adversarial输出抬高→训练judge、reference标签来源及模型评价迁移都须接受policy-shift检验，不能将更强reasoning或不同型号gold单独当真值。**2+2+2=6标准完成**：新增是静态→实际优化→跨evaluator的局部反证，影响judge训练与policy训练/评价边界；不把Goodhart/防注入/独立验证成熟原则或更高分数加基础分。
 

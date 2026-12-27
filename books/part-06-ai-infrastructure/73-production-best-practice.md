@@ -81,7 +81,9 @@ immutable artifact identity
 
 Gate 应自动读取 evidence，人工只处理风险判断与例外。把所有步骤变成手工表单既慢又容易绕过。
 
-制品通过digest检查，还不等于冷启动能在节点资源预算内完成：大模型镜像的并行range下载可让先到chunk在heap等待前序，网络越快反而积累越大的有序重组队列。一个受限替代先预分配layer文件，让chunk按offset直接落盘，再分别读取完整文件核compressed digest与解压后的DiffID；它把等待集移出daemon heap，却增加读取、磁盘暂存和校验并发。[DBPP的受限对照](https://arxiv.org/html/2607.05596v1#S4)支持在local NVMe与密集读取的OCI镜像上换取较低daemon RSS，不证明全主机内存有固定上界，慢盘、少量访问或小镜像也未必有利。两种digest资格都通过后才将产物接入可启动路径，是采用时必须保持的边界；下载完成、解压开始和runtime ready不能混成一个状态。Serial per-layer解压、registry限流、页缓存/临时磁盘及额外CPU仍计费，局部pull时间相近也不签服务冷启动SLO；预算或完整性不合时，保普通pull、预热或适合稀疏访问的lazy loading，并以真实ready/failure证据决定放量。<!-- source-family:SF-2026-ARXIV-2607-05596 -->
+制品通过digest检查，还不等于冷启动能在节点资源预算内完成：大模型镜像的并行range下载可让先到chunk在heap等待前序，当消费端追不上或最前一块迟到时，提高下载并发反而会扩大有序重组队列。例如 8 块各 32 MiB，首块最后才到，其余七块即使已齐，也可能有 224 MiB 在等一个缺口。若首块总是先到、后续下载又慢于消费，就没有这笔同样大的等待成本。
+
+一个受限替代先预分配layer文件，让chunk按offset直接落盘，再分别读取完整文件核compressed digest与解压后的DiffID；它把等待集移出daemon heap，却增加读取、磁盘暂存和校验并发。[DBPP的受限对照](https://arxiv.org/html/2607.05596v1#S4)支持在local NVMe与密集读取的OCI镜像上换取较低daemon RSS，不证明全主机内存有固定上界，慢盘、少量访问或小镜像也未必有利。两种digest资格都通过后才将产物接入可启动路径，是采用时必须保持的边界；下载完成、解压开始和runtime ready不能混成一个状态。Serial per-layer解压、registry限流、页缓存/临时磁盘及额外CPU仍计费，局部pull时间相近也不签服务冷启动SLO；预算或完整性不合时，保普通pull、预热或适合稀疏访问的lazy loading，并以真实ready/failure证据决定放量。<!-- source-family:SF-2026-ARXIV-2607-05596 -->
 
 镜像能启动之外，还可用已验证的编译产物减少冷启动工作，但产物能导入不等目标执行已命中。[PyTorch 2.7.0](https://github.com/pytorch/pytorch/blob/v2.7.0/torch/compiler/__init__.py#L399-L428)可导出已登记的 Inductor、Autotune、AOTAutograd 和 PGO 条目；导入本地缓存后，执行端仍须按相容版本、cache key 和实际编译条件消费。这不是模型、优化器、进程组或运行状态的快照。验收应分别观察制品加载、目标路径的实际命中和首次请求就绪时间；不兼容或未命中时保留原冷编译路径。制品下载、装入和回退编译都计入预算，不由导入成功推导冷启动 SLO。<!-- source-family:SF-2025-PYTORCH-270-CACHE -->
 
@@ -98,7 +100,9 @@ Gate 应自动读取 evidence，人工只处理风险判断与例外。把所有
 
 LLM 输出非确定性使逐响应完全相等不现实。应比较 schema、safety、quality distribution、latency/cost 与 task success，并保留 golden deterministic cases 检查转换错误。
 
-沿着 R2 这次有限试运行：离线过门只允许进入约定小流量。用实际执行到 R2 的请求分析模型质量和组件阶段；用策略分配给灰度的合资格请求衡量端到端 SLO 和费用，前置失败、超时和回退都留在分母，并单记实际版本与结局。普通 R1 流量不混入，回退的模型成功也不归给 R2，观测缺失不算通过。若可核的关键切片退化，应停止放量，把新请求送回经验证的旧组合，在途请求按风险和 runbook 安全排空或取消。已经提交的响应或外部效果不会因撤流而自动归零。首次顺读可接[容量与恢复](#capacityfailure-与-recovery)、[运行期 SLO](#slo-驱动运行)和[小结](#小结)；迁移细节放到需要更换适配器、输入或执行环境时比较。
+沿着 R2 这次有限试运行：离线通过后，还要完成预发布验证并获批，才可进入约定小流量。用实际执行到 R2 的请求分析模型质量和组件阶段；用策略分配给灰度的合资格请求衡量端到端 SLO 和费用，前置失败、超时和回退都留在分母，并单记实际版本与结局。普通 R1 流量不混入，回退的模型成功也不归给 R2，观测缺失不算通过。若可核的关键切片退化，应停止放量，把新请求送回经验证的旧组合，在途请求按风险和 runbook 安全排空或取消。已经提交的响应或外部效果不会因撤流而自动归零。如果灰度入口在到达模型前持续超时，根本没有足够的 R2 输出可供评分，仍可由预先获授权的值班人或控制器按入口止损条件暂停发布。把权重切回 R1 却沿用故障入口，超时就会照旧。要以同一入口的合资格请求重验路由、实际承接和恢复窗口内的达标率；已送出的工单更新另凭业务回执核实，必要时走补偿。
+
+首次顺读可接[容量与恢复](#capacityfailure-与-recovery)、[运行期 SLO](#slo-驱动运行)和[小结](#小结)；迁移细节放到需要更换适配器、输入或执行环境时比较。
 
 但如果改动只发生在 API 适配层，逐次比较的参照可以比两次独立生成更强。设旧路径负责真正调用模型并返回线上响应；在调用前比较新旧路径实际构造的模型输入，再把同一次模型输出交给两套适配器，分别核对流式事件、响应结构和用量字段。这样，调用前的差异可能改变模型看到的请求；调用后的差异可以定位到下游，不再需要用第二次采样解释，但仍须排查回放时序、依赖等因素。[Anthropic 的迁移记录](https://www.anthropic.com/research/migrating-api-to-rust)把这些比较拆成不同检查点，并将差异交给人工核对；记录本身不代表后端没有外部副作用，也不等同于 Rust 或回放独立带来的性能增益。
 
@@ -175,7 +179,9 @@ Ekka的受限模型stack对照支持这条诊断分支，不保证完整软件/�
 
 轻量恢复用额外校验计算、metadata 和实现 TCB 换取更低重算成本；碰撞、多点错误、kernel 变化和对抗 fault 会产生漏检或误修。作者实验只覆盖披露的 quantized integer/GEMM、fault model 与硬件设置，不证明任意 accelerator 或生产 silent-data-corruption rate。高风险结果、syndrome 不可解或 sketch residual 超界时，应丢弃本次计算并回退完整重算与硬件隔离。
 
-保护预算还应按算子分配，不能把 dense GEMM 的检出率移植到 MoE gate。以 row/column norm 构成的 Cauchy–Schwarz 全局上界，能省去 checksum roundoff-margin 的求值，却因界较松漏掉局部扰动；router 的微小 logit 变化又可能改选 experts。[受控 bit-flip 对照](https://arxiv.org/html/2610.18557v1#S3)中，bf16/L40S上的dense层检出接近checksum，而所测Mixtral gate仅保留约55%的检出能力；这不证明所有router都同样脆弱。该实验以生成token序列改变标记SDC，不是语义错误率，fusion中的FlashAttention matmul也未保护。KV还会复用未检错误，因此须沿token传播与任务结果验收，校验kernel和阈值求值开销分别计账。覆盖不足或高风险gate应保留checksum/重算与设备隔离，不由局部无误报签发完整输出正确或真实硬件故障率。<!-- source-family:SF-2026-ARXIV-2610-18557 -->
+保护预算还应按算子分配，不能把 dense GEMM 的检出率移植到 MoE gate。以 row/column norm 构成的 Cauchy–Schwarz 全局上界，能省去 checksum roundoff-margin 的求值，却因界较松漏掉局部扰动；路由器选谁却取决于排名边界。假设只选一个专家，两项分数是 0.501 和 0.500。第一项下降 0.002，就可能切换到另一套权重，即便两个数始终落在允许的幅值范围内。幅值上界问的是「这个结果有没有大到不可能」，并不检查「两个候选的顺序还对不对」。
+
+[受控 bit-flip 对照](https://arxiv.org/html/2610.18557v1#S3)中，bf16/L40S上的dense层检出接近checksum，而在受测 Mixtral 门控计算上，范数上界法只保留了校验和方法（V-ABFT）约 55% 的检出能力，这个比例不是所有故障中的绝对检出率；这不证明所有router都同样脆弱。该实验以生成token序列改变标记SDC，不是语义错误率，fusion中的FlashAttention matmul也未保护。KV还会复用未检错误，因此须沿token传播与任务结果验收，校验kernel和阈值求值开销分别计账。覆盖不足或高风险gate应保留checksum/重算与设备隔离，不由局部无误报签发完整输出正确或真实硬件故障率。<!-- source-family:SF-2026-ARXIV-2610-18557 -->
 
 ### 硬件 Variation 要跨 Device、Runtime 与 Training 共同闭环
 

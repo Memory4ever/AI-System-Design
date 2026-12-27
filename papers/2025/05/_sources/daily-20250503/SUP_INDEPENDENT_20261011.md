@@ -24,8 +24,8 @@
 | `SUP_OPENAI_20261011.raw` + request | RSS 结构解析 1287 item，日期跨度 2015-12-11 至 2026-10-09；新窗内仅 `Expanding on what we missed with sycophancy`，pubDate 为 2025-05-02 08:00 UTC | 已冻结家族重复，不新建候选、不重审旧有效证据。只证明取得的 RSS 本窗一项，不推全源无遗漏 |
 | `SUP_GOOGLE_MONTH_20261011.raw/txt` | `?year=2025&month=5` 实际文本是 2026-10-07 至 2026-09-03，第 1/135 页 | 参数未产生历史过滤；不能记 May2025 目录已读完或 no_hit，仍需实际历史入口/限定缺口 |
 | `SUP_DEEPMIND_20261011.raw` + request | 旧 `/discover/blog/?page=8` 实际跳至 `/blog/`。raw 是 gzip；独核解压后读到 2026-10 至 2026-07 当前页，以及真实分页 `/blog/page/2/`、`/blog/page/3/`、`/blog/page/19/` | 对应 txt 未解压乱码不算审阅；保存原 raw，跟真实分页或说明历史切片缺口，不授 page8/no_hit |
-| `SUP_QWEN_20261011.txt` | 当前根页 5 条，最旧 2025-07-24，页尾 Next；首页还声明新博客迁移 | 未触达 May2；不得以当前首页 no_hit 代替历史覆盖 |
-| `SUP_SEED_20261011.txt` | 首 20/242，page1/13，当前可见 2026-08-18 至 2026-05-14 | 未触达本窗；真实分页/历史目录仍待作者处理 |
+| [`SUP_QWEN_20261011.txt`](../../../09/_sources/daily-20250912/qwen.txt) | 当前根页 5 条，最旧 2025-07-24，页尾 Next；首页还声明新博客迁移 | 未触达 May2；不得以当前首页 no_hit 代替历史覆盖 |
+| [`SUP_SEED_20261011.txt`](../../../09/_sources/daily-20250921/SEED.txt) | 首 20/242，page1/13，当前可见 2026-08-18 至 2026-05-14 | 未触达本窗；真实分页/历史目录仍待作者处理 |
 | `SUP_MOONSHOT_20261011.txt` | 当前博客可读列表跨 2025-05-06 至 2025-04-07，期间无 May2 条目 | 可支持此可见博客列表有界 no_hit，不等于全部研究源无遗漏 |
 | DeepSeek / Hunyuan / MiMo 原件 | DeepSeek 根页无历史日期序列；Hunyuan 仅页面壳；MiMo paper 目录最旧 May12，Blog 题名无日期 | 目录/必要日期能力受限，不以壳、无日期或未来最旧项目授 no_hit；具体后续入口仍待处理 |
 
@@ -256,7 +256,7 @@
 
 ### 4.10 同稿身份、会议先稿与新增纠错
 
-- **00598身份局部恢复P**：独读 `SUP_GERM_IDENTITY_CORE_20261011.raw` 精确HTML v1 title、完整AB、作者及§2；导航同指v1 abs/pdf，作者一致。正文实际是Softmax1抑制attention outlier及GermT小步continual替代重训的量化/成本机制，不是abs错配GERM攻击benchmark。保留错配原件，不采用其中攻击数字，不以genomic领域关闭。公开日仍单项隔离。
+- **00598身份局部恢复P**：独读 [`SUP_GERM_IDENTITY_CORE_20261011.raw`](https://arxiv.org/html/2505.00598v1) 精确HTML v1 title、完整AB、作者及§2；导航同指v1 abs/pdf，作者一致。正文实际是Softmax1抑制attention outlier及GermT小步continual替代重训的量化/成本机制，不是abs错配GERM攻击benchmark。保留错配原件，不采用其中攻击数字，不以genomic领域关闭。公开日仍单项隔离。
 - **00368安全C独核闭合**：`SUP_HOLONIC_CORE_20261011` v1§III/IV/V已独读。三步规则检查、传感器确认、人审/超时fallback只有conceptual scenario，未给可执行契约、故障语义或实际安全验证，benchmark及真实验证属future work。不授避单点失效/ETA/安全保证；C不是交通或安全题名默认关闭。
 - **00359官方撤回**：实际读逐ID current raw，v2于2026-05-06 withdrawn，comments回指v1§6.4不当实验参数可能错误、§4.2 Skeleton Set不严谨。家族不采用、不评分；不是只有v1，也不是访问受阻。无需再读撤回全文。
 - **00225重大纠错重开后闭合**：完整exactv1 AB及 `SUP_OUTAGE_V1_CORE_20261011` 的Experimental Setup（Sx2）、LTT（Sx3）、Results首段（Sx4.SSx1）已独读。v1是标准feature embedding/time PE/sequence Transformer last-update加customer-asymmetric loss，static baseline与history LTT没有隔离输入/架构，不支持其旧CSI/精度数字。current v2于2026-09-09明确cohort/evaluation问题、全数重算；独读v2§V/VI见取消/计划/瞬时事件混入抬精度，causal lifetime替代、backward/self-exclusion、共同loss/storm-grouped CV/cadence控制的具体评价修正。**事件拆分校准：reviewer初把current反侧记窄P，不能回授旧稿新增；最终v1 C（成熟局部应用无新成立条件），v2重要纠错P只留窗外恢复线索。** 不是outage领域关闭；反侧已经实际覆盖，旧数字不采用。v2具体public自然日未证，只定点恢复该版本，不顺跑2026，不为已清楚的旧稿C追日期或全篇。

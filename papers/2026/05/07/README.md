@@ -11,6 +11,8 @@
 
 ## 1. 结论
 
+**2026-12-25 定点有效性更正：** 撤出一项已采用但现由作者撤回的材料，当前候选 178 家族（整合 79 项）；其余候选日期、评分及处置不变。下文原验收与复核数字属于更正前的历史范围。
+
 本轮只补May06完整自然日遗漏，原160候选整行/日期评分、小时窗口与连续原§4保持。有限机构复查没有确定新增；论文48完整题摘经准入/事件核验形成19个确定新增家族，其中17项受限机制已实际整合至11个唯一章节，2项中心主张争议不进入Books。另2跨日潜力、1撤回、2早期事件线索与24具体贡献关闭保留原始依据；432/316仅宽元数据发现/身份线索，不是当日候选或全文队列。本轮新增必要审阅、实际Books写后及非Report作者R18六部分DAY通过，普通待办0；具名外部保留不授正面Evidence、Books或无遗漏保证。
 
 原160处置冻结复用63整合/76已有覆盖/17仅报告/4争议；加本轮为179家族＝80整合/76已有覆盖/17仅报告/6争议。旧有效审阅不重做，新增17必要证据与2争议分开，不把争议计Evidence通过。
@@ -94,7 +96,6 @@
 | [Resilient AI Supercomputer Networking using MRC and SRv6](https://arxiv.org/html/2605.04333v1) | 2026-05-07T08:00:00+08:00 | large synchronous training networks need multipath transport, redundant Clos planes and explicit failure handling because tail latency and flow collisions dominate collective completion at scale；**2 + 3 + 2 = 7** | 深入完成 | 整合：已落实；`TRAIN-DISTRIBUTED-TRAINING` 正文中的 `SF-2026-ARXIV-2605-04333` 已承载“large synchronous training networks need multipath transport, redundant Clos planes and explicit failure handling because tail latency and flow collisions dominate collective completion at scale”，并保留 exact-v1 的 workload、未证明项与 fallback；本轮与实际章节对读未发现 owner 或结论漂移。（`TRAIN-DISTRIBUTED-TRAINING`，[章节](../../../../books/part-04-training-system/36-distributed-training.md)） |
 | [Budgeted LoRA: Distillation as Structured Compute Allocation for Efficient Inference](https://arxiv.org/html/2605.04341v1) | 2026-05-07T08:00:00+08:00 | parameter-efficient adaptation reduces training cost but not dense inference cost; budgeted distillation must allocate structural rank or compute under a deployment budget to produce an actually cheaper student；**2 + 2 + 2 = 6** | 深入完成 | 整合：已落实；`TRAIN-LORA` 正文中的 `SF-2026-ARXIV-2605-04341` 已承载“parameter-efficient adaptation reduces training cost but not dense inference cost; budgeted distillation must allocate structural rank or compute under a deployment budget to produce an actually cheaper student”，并保留 exact-v1 的 workload、未证明项与 fallback；本轮与实际章节对读未发现 owner 或结论漂移。（`TRAIN-LORA`，[章节](../../../../books/part-04-training-system/30-lora.md)） |
 | [Perturbation is All You Need for Extrapolating Language Models](https://arxiv.org/html/2605.04344v1) | 2026-05-07T08:00:00+08:00 | 精确前缀条件预测受经验支持域限制；先扰动到语义邻居的 pre/post additive-noise 模型给出外推条件，改变采样/输入扰动的适用解释。；**2 + 1 + 2 = 5** | 标准完成 | 仅报告：perturbation extrapolation 依赖强 support-bridging 假设，未给出可迁移到开放语言分布的 sampling/runtime contract。 |
-| [Covariance-Aware Goodness for Scalable Forward-Forward Learning](https://arxiv.org/html/2605.04346v1) | 2026-05-07T08:00:00+08:00 | 全局反向传播和保存全网 activation 不是唯一训练契约；block-local goodness 可通过协方差统计、边界对齐和可配置梯度 horizon，在内存、跨层协同与准确率之间形成连续取舍。；**3 + 2 + 2 = 7** | 深入完成 | 整合：已落实；Ch28 已解释 BP activation memory 与 checkpoint/recompute，但缺少改变梯度 ownership 的 block-local 训练分支；应补入从全局 BP 到可配置 gradient horizon 的演进，并保留端到端 BP fallback。（`TRAIN-PRETRAINING`，[章节](../../../../books/part-04-training-system/28-pretraining.md)） |
 | [Coral: Cost-Efficient Multi-LLM Serving over Heterogeneous Cloud GPUs](https://arxiv.org/html/2605.04357v1) | 2026-05-07T08:00:00+08:00 | heterogeneous multi-model serving must co-optimize model placement and resource allocation under per-model SLOs, separating offline serving templates from online allocation；**2 + 2 + 2 = 6** | 深入完成 | 整合：已落实；`INFER-SCHEDULING` 正文中的 `SF-2026-ARXIV-2605-04357` 已承载“heterogeneous multi-model serving must co-optimize model placement and resource allocation under per-model SLOs, separating offline serving templates from online allocation”，并保留 exact-v1 的 workload、未证明项与 fallback；本轮与实际章节对读未发现 owner 或结论漂移。（`INFER-SCHEDULING`，[章节](../../../../books/part-05-inference-system/56-inference-scheduling.md)） |
 | [When Context Hurts: The Crossover Effect of Knowledge Transfer on Multi-Agent Design Exploration](https://arxiv.org/html/2605.04361v1) | 2026-05-07T08:00:00+08:00 | context artifacts have task-dependent crossover effects, so context admission must estimate marginal decision value and interference rather than assume that more relevant context monotonically helps；**3 + 1 + 2 = 6** | 深入完成 | 整合：已落实；`AGENT-CONTEXT` 正文中的 `SF-2026-ARXIV-2605-04361` 已承载“context artifacts have task-dependent crossover effects, so context admission must estimate marginal decision value and interference rather than assume that more relevant context monotonically helps”，并保留 exact-v1 的 workload、未证明项与 fallback；本轮与实际章节对读未发现 owner 或结论漂移。（`AGENT-CONTEXT`，[章节](../../../../books/part-07-agent/75-context.md)） |
 | [Mitigating Label Shift in Tabular In-Context Learning via Test-Time Posterior Adjustment](https://arxiv.org/html/2605.04363v1) | 2026-05-07T08:00:00+08:00 | tabular ICL 受 context 类别先验偏移影响；test-time posterior/prior rescaling 无需重训，改变 label-shift 校准选择。；**3 + 1 + 2 = 6** | 标准完成 | 仅报告：tabular ICL 的 label-shift posterior adjustment 只在所测表格分类设定成立，未改变 LLM evaluation 或 in-context state owner。 |
@@ -605,14 +606,6 @@
 - **Direct limitation**（Assumptions1–2; §3 Remark1; discussion）：零外推不确定性是扰动桥接训练支持的强条件结论，不等于任意域外前缀语义正确；随机同义词操作不自动满足该假设，实验仅支持所测小模型和文本分布，学习扰动器/多模态仍属未来工作。
 - **采用边界**：精确前缀条件预测受经验支持域限制；先扰动到语义邻居的 pre/post additive-noise 模型给出外推条件，改变采样/输入扰动的适用解释。
 - **审阅/Books**：exact-v1 Source Review 完成；仅报告：perturbation extrapolation 依赖强 support-bridging 假设，未给出可迁移到开放语言分布的 sampling/runtime contract。
-
-### [Covariance-Aware Goodness for Scalable Forward-Forward Learning](https://arxiv.org/html/2605.04346v1)
-
-- **Method**（§3.1–§3.6）：每个 block 用局部交叉熵且在边界 detach；BiCovG 以跨通道投影和多尺度聚合保留二阶信息，FAL 在隔离块边界做零初始化校正，HGB 用 block size m 控制梯度传播 horizon。
-- **Key evaluation**（§4.1–§4.3；Appendix A）：CIFAR-100、Tiny-ImageNet、ImageNet-100 上以 VGG-16 比较严格 layer-local、不同 HGB block size 与 BP；m=4 在作者设置中把峰值显存降低约一半，同时保留更接近 BP 的准确率，并分别消融 covariance、FAL 与 fusion。
-- **Direct limitation**（§4.3；§5；Appendix A.1–A.4）：证据限 CNN/VGG、监督分类与作者硬件；局部目标依赖标签、readout 和特征统计，未证明可扩展到 Transformer/LLM 预训练、跨设备通信或与 BP 等价。
-- **采用边界**：全局反向传播和保存全网 activation 不是唯一训练契约；block-local goodness 可通过协方差统计、边界对齐和可配置梯度 horizon，在内存、跨层协同与准确率之间形成连续取舍。
-- **审阅/Books**：exact-v1 Source Review 完成；整合（已落实）：Ch28 已解释 BP activation memory 与 checkpoint/recompute，但缺少改变梯度 ownership 的 block-local 训练分支；应补入从全局 BP 到可配置 gradient horizon 的演进，并保留端到端 BP fallback。
 
 ### [Coral: Cost-Efficient Multi-LLM Serving over Heterogeneous Cloud GPUs](https://arxiv.org/html/2605.04357v1)
 
@@ -1631,6 +1624,8 @@ v1§3/5–6/F–H必要：t>0可逆条件pushforward给score，非零t0需PT近�
 
 ## 5. 缺口与下一步
 
+2026-12-25 发现[作者确版撤回通知](https://arxiv.org/abs/2605.04346v2)；不再列入候选、评分或正面证据。Ch28 撤出该版实验与专属实现，只保留相邻独立证据和按局部目标划界的解释。本次只核这一依赖，不把发现日或提交日写成撤回公告日。
+
 新增19项已完成必要审阅与处置：17项实际整合、2项中心争议隔离。17项实际正文非作者POST与R18整份Report独立DAY均已通过，普通待办0；完成态另读回后才同步日级计数。
 
 **本窗终态保留项**不用于正面证据、不支持Books或无遗漏断言，保留精确重开条件：
@@ -1644,6 +1639,8 @@ v1§3/5–6/F–H必要：t>0可逆条件pushforward给score，非零t0需PT近�
 MPI/CLIP更早正文或发表线索仅作本轮first-event关闭，不扩查其他年份，也不冒称完整历史revision已审。实际外部保留不等未读普通待办；机器通过不解除这些限制。
 
 ## 6. 复核
+
+2026-12-25 定点更正由非更正作者 `dec23_repair` 复核：核对确版撤回通知、当前候选移除、Books 实际变更及相邻有效论证；其余原验收未重跑。
 
 复核者：`/root/supp_may07_reader`（本轮非Report作者；root另核其作者Source与B四项实际POST）
 

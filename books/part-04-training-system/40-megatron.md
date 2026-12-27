@@ -65,6 +65,8 @@ total GPUs = 4 * 4 * 2 * 2 = 64
 
 还须区分独立样本的 DP 维度与参数梯度的归约域：CP 切序列而不切权重，固定 `pp_id,tp_id` 后，本例的两组 DP × 两个 CP ranks 共四处持有相同参数片。每个 CP rank 对不同序列块产生的 weight-gradient 贡献也须合并，不能只在固定 `cp_id` 的两个 DP ranks 间归约。[Megatron Core 0.15.0 的 CP 初始化说明](https://docs.nvidia.com/megatron-core/developer-guide/0.15.0/apidocs/core/core.parallel_state.html)将 CP 成员并入 DP 的 weight-gradient 同步域；归约的 sum/mean、loss 分母和 optimizer 分片必须配套。这个通信域有四个成员，不代表独立样本的 DP degree 变成四，后面的 global batch 仍只乘 `DP=2`。
 
+不妨跟踪这个参数片里的一个标量。按 `(dp,cp)=(0,0),(0,1),(1,0),(1,1)` 排列，假设四处有效 token 数是 `1,3,2,2`，对这个标量的梯度和是 `6,0,2,0`。目标若是每个有效 token 等权，四处合并后应得 `(6+0+2+0)/8=1`。若先各除本地计数再让四张卡等权，结果是 `(6+0+1+0)/4=1.75`。通信组没选错，更新仍然错了。
+
 同一套 CP、DP 与 PP 组合也可能采用不同的 loss 归一化方式。[Megatron Core 0.12.0 的流水线](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.12.0/megatron/core/pipeline_parallel/schedules.py)在逐 token 路径上传递 loss 和有效 token 计数，最终在 [梯度归并](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.12.0/megatron/core/distributed/finalize_model_grads.py)后按全局计数缩放。此时主 loss 不再乘传统微批归一化路径的 CP 因子。相同除法还会作用到 [MoE 路由辅助损失](https://github.com/NVIDIA/Megatron-LM/blob/core_v0.12.0/megatron/core/transformer/moe/router.py)产生的梯度，实现在进入 autograd 前按本地路由输入的行数补回尺度。这里的行数可能不同于主 loss mask 的有效 token 数，不能只验日志上的主 loss 就认为辅助目标的相对权重正确。切换并行布局或混合不同长度的微批时，保留两个目标各自的计数，在固定数据、并行域和更新步下对照梯度。等量微批仍可用已验的旧归一化，变长目标的跨 rank 统计由 [第 36 章](36-distributed-training.md)解释。<!-- source-family:SF-2025-MEGATRON-CORE-0-12-0 -->
 
 因此，一次 layer forward 不能把“同样大小的 tensor”交给任意四张卡归约：TP 求和是在合成同一算子的部分结果，DP 求和是在合成不同样本的梯度。消息 shape 即使相同，换错 group 也会改变数学含义。后面的 schedule 与 optimizer 必须沿这套坐标继续传递状态身份。
@@ -145,6 +147,8 @@ CP/EP -> map according to KV/token traffic and topology
 
 因此 launcher 和 scheduler 需要共同管理 host/GPU placement、rank order、network interface 与 failure domain，而不只是分配 GPU 数。
 
+仍跟踪 `(0,1,0,2)`。假设每台机器恰有四卡。先把同一 TP 组放在一台上，再改成固定 `pp_id,tp_id`，让两份数据的四个上下文分片同机。后者让这片权重的四方梯度同步留在机内，却让层内四路 TP 横跨机器。两种放置在更新前归约出的这个标量梯度都应为 1；若不一致，先查样本、分组与归约尺度。若一致，才比较各轮集合通信实际暴露的等待，而不是只数跨机的组有几个。
+
 ## Global Batch 与 Pipeline Schedule 必须一致
 
 Megatron runtime 同时维护：
@@ -214,6 +218,8 @@ MoE 的 EP 与 TP/sequence layout 还会约束 token dispatch 前后的 tensor o
 ### 空模态 Rank 的 Dummy Path 也必须满足并行布局
 
 多模态 batch 在某个 rank 没有图像时，跳过视觉 encoder 看似节省计算，却可能使它不再参加其他 rank 正在执行的 FSDP collective。Dummy forward 因而不仅要“走过同一模块”，还要满足实批次相同的 local activation/metadata layout：若视觉 patch 已按 SP 切片，位置编码也须按同一规则对应；反之，全局 dummy activation 与局部 position tensor 不能直接相加。空输入、padding、patch merge 和 position slicing 应一起进入并行回归矩阵，而不是分别验证 collective 可启动和正常图像可训练。
+
+把网格简化为按序号排列的八个 patch，假设两卡连续等分。第二张卡要把第 4～7 号特征与第 4～7 号位置一一配对（从 0 编号）。若它也从 0 编起，两边形状都是四行，程序能跑，位置却错了；若不切占位输入，八行特征又对不上四行位置。于是测试至少要核对三件事：空端有没有参加必需的通信，每一行的全局编号是否一致，占位结果有没有误入有效样本的损失。这个连续切片只作示意，若真实批次先重排再切分，必须按重排后的索引核对。
 
 这用额外 dummy compute 与形状验证维持 collective liveness，但不证明任意稀疏模态分支都正确。VeOmni 的[具体修复](https://github.com/ByteDance-Seed/VeOmni/pull/697/files)先将 dummy pixel input 按真实 collator 的 SP 规则切片，保留全局 grid metadata 供 position path 生成匹配的局部份；这是实现边界，不是我们已复现所有模型、GPU/NPU 或 SP 配置。无 SP、无稀疏模态时原路径仍合理；布局无法对应时应拒绝该配置，回退已验证的非切片路径。<!-- source-family:SF-VEOMNI-697 -->
 
@@ -315,6 +321,8 @@ job contract，执行计划需要把三个互相耦合的变量放在一起：co
 
 一个用于理解方向的简化账本是 `E_total ≈ P_static * T + E_dynamic`：`T` 是执行时长，`P_static` 是该窗口近似的静态功率，`E_dynamic` 是随执行活动变化的能量，而非实测常数。缩短时间可能减少静态项，降频可能降低动态项却拉长时间；因此最快与最低能耗不必是同一个执行点。Time–energy Pareto frontier 上的候选满足：不存在另一方案在时间和能耗两项上都不差、且至少一项更好；它不是一个普适最优 frequency。
 
+用一组假设值选一次计划。静态功率取 100 W，同样一步，甲用 1 秒、动态耗能 200 J，总计 300 J；乙用 1.2 秒、动态耗能 150 J，总计 270 J。乙省了 50 J 动态能量，却多付 20 J 静态能量。若截止时间是 1.1 秒就只能选甲，放宽到 1.3 秒才有机会选乙。若丙再降频到 1.5 秒而动态耗能只降到 140 J，总计反升到 290 J，既比乙慢又更费电，可以从这两维的候选中剔除。这样的淘汰以完成相同更新、测量边界一致且均满足其余约束为前提。
+
 ```text
 parallelism fixes legal dependencies and local shapes
 → partition independent compute / communication regions
@@ -406,7 +414,7 @@ TP / PP / DP / CP / EP / state sharding
 
 Megatron 将 Transformer operators、多维 process groups、pipeline schedule、distributed optimizer、kernel 和 checkpoint 组织成一套训练执行体系。它的核心不是并行维度数量，而是维护每份 global state 在各时间点的 ownership 与 communication transition。
 
-多维组合让大模型训练可扩展，也让 topology、global batch、local kernel shape 和 checkpoint layout 成为同一配置的一部分。框架名称不能替代这些机制契约。
+多维组合让大模型训练可扩展，也让 topology、global batch、local kernel shape 和 checkpoint layout 成为同一配置的一部分。框架名称不能替代这些机制契约。沿这条梯度追到更新完成，还要问一件事：下一次前向要读完整参数时，由谁发起取回，最后一个读者何时放手？下一章把这两个时刻落实到训练运行时。
 
 ## Review notes
 

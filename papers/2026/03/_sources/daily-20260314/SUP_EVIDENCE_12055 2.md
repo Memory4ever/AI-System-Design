@@ -1,6 +1,6 @@
 # SeGP-CL：必要Source / actual owner差额与PRE提案
 
-mar14_supplement准备，仅03-14补Mar13 BJT。root11题摘及七exact-v1身份/日级日期已独核复用；current latestv3不倒灌首稿。SUP_SOURCE_REM11_12055.raw精确v1 GET200435270B/2026-10-10T03:22:50.971591Z；完整AB及必要§III-A–E B41–117/Eq1–32实际读，必要§IV/TablesI–VI B118–223包含直接反侧/成本实际读，不宣称全部Fig像素/附录/代码复现。
+mar14_supplement准备，仅03-14补Mar13 BJT。root11题摘及七exact-v1身份/日级日期已独核复用；current latestv3不倒灌首稿。[SUP_SOURCE_REM11_12055.raw](https://arxiv.org/html/2603.12055v1)精确v1 GET200435270B/2026-10-10T03:22:50.971591Z；完整AB及必要§III-A–E B41–117/Eq1–32实际读，必要§IV/TablesI–VI B118–223包含直接反侧/成本实际读，不宣称全部Fig像素/附录/代码复现。
 
 准入→命题：没有旧images时新数据distillation可不覆盖旧新semantic边界→frozen上一task双tower以旧text和旧raw prototype双目标PGD制造新image局部anchors，分别保cross-modal分布与reset-LoRA文本参考，再用同anchor估raw漂移移旧prototype→选择保留接口不只保护参数，还要区分训练reference和部署readout的更新身份。**拟2+1+2=5标准；具体持续训练state/readout接口gap触发必要定点深入。** Design2只计exemplar-free边界anchors与两reference/旧readout递推这一具体替代接口；不借PGD/KL/LoRA/KNN成熟原则、5benchmarks或SOTA加分。Reach1限VLM-CIL训练/readout组件，Durability2为受限可复用保持接口。不是直接证明全部旧功能/全部模态几何不变。
 

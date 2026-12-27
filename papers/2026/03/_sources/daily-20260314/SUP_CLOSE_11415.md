@@ -1,6 +1,6 @@
 # 11415 BLooP：最低投入关闭与原文配置反侧
 
-mar14_supplement；精确[2603.11415v1](https://arxiv.org/html/2603.11415v1)，缓存`SUP_NECESSARY_11415.raw`/`SUP_ROUTING_DECODE_MANIFEST_RESULT.json`。两作者、完整题摘/唯一v1、当前Comments LREC2026已实际核；没有具名先稿/纠错/撤回信号，未来会议名不单独证明此前正文公开。owning/findable官方DOI/URL/arxiv.content、registered Mar13 01:55:03UTC与Thu01:14:19UTC v1，结合既有official日程/非预分配规则夹证Mar13BJT，不单以注册/提交作first-public。
+mar14_supplement；精确[2603.11415v1](https://arxiv.org/html/2603.11415v1)，缓存[`SUP_NECESSARY_11415.raw`](https://arxiv.org/html/2603.11415v1)/`SUP_ROUTING_DECODE_MANIFEST_RESULT.json`。两作者、完整题摘/唯一v1、当前Comments LREC2026已实际核；没有具名先稿/纠错/撤回信号，未来会议名不单独证明此前正文公开。owning/findable官方DOI/URL/arxiv.content、registered Mar13 01:55:03UTC与Thu01:14:19UTC v1，结合既有official日程/非预分配规则夹证Mar13BJT，不单以注册/提交作first-public。
 
 原copying需要额外训练/attention→当前token查source intra-sentence bigram后给所有续接token同常数logit boost→局部training-free解码配置。**1+1+2=4**：hash lookup+constant boost是source-conditioned局部选择规则，不引入新事实认证、任务正确性条件、可迁移校准或资源边界；不把复制/采样分责、引用不等truth等成熟原则、新名称或task指标关联加分。窄准入保持，最低投入关闭不是因summarization应用、已有Books或效率安排撤候选。
 

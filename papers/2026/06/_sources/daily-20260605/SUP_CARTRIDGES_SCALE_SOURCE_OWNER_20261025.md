@@ -8,7 +8,7 @@ A103过程：reader R101–102首次必要/正式6分/actual Ch45小gap与原两
 
 精确 `2606.04557v1`，题名 *Cartridges at Scale: Training Modular KV Caches over Large Document Collections*。官方abs/notice/唯一v1与exact DOI已R89–91独核，当前无撤回提示；原字段见SUP_TITLE_STOP_BATCH4_20261025.md。Submitted-v1 `2026-06-03T07:42:55Z`；精确DOI `10.48550/arxiv.2606.04557` 为findable/arxiv.content，registered `2026-06-04T02:01:20.000Z`。最早公告界Jun04 08:00BJT、最晚Jun04 10:01:20BJT完整同日，不冒实际公开时刻/全球首稿，不混Updated-v1。
 
-官方必要HTML `https://arxiv.org/html/2606.04557v1` GET200/419584bytes，原件SUP_2606.04557v1_20261025.html，SHA256 `a8092cba1fd6ea0ac803f8ea8bd694cfc7c33620f37b150b6d9fd0693c8f0c0b`。实际文本读§1–7、§2.1–2.5/Eq1–2、§3–4/T1–4/F1/3/4说明、§5成本/Grouping、完整Limitations/Potential Risks；A/T5及inference、B per-cartridge LR、C self-study关键对照/T6、F retrieval/indexing/T9–10、G recall定义及相关T11–14切片、J/T16–17质量分析。不是全附录/完整refs/全部prompt或图像素，未执行公开代码/复现/生产请求；支持和直接反侧足够停止，无需扩全附件。
+官方必要HTML `https://arxiv.org/html/2606.04557v1` GET200/419584bytes，原件[SUP_2606.04557v1_20261025.html](https://arxiv.org/html/2606.04557v1)，SHA256 `a8092cba1fd6ea0ac803f8ea8bd694cfc7c33620f37b150b6d9fd0693c8f0c0b`。实际文本读§1–7、§2.1–2.5/Eq1–2、§3–4/T1–4/F1/3/4说明、§5成本/Grouping、完整Limitations/Potential Risks；A/T5及inference、B per-cartridge LR、C self-study关键对照/T6、F retrieval/indexing/T9–10、G recall定义及相关T11–14切片、J/T16–17质量分析。不是全附录/完整refs/全部prompt或图像素，未执行公开代码/复现/生产请求；支持和直接反侧足够停止，无需扩全附件。
 
 定点检索exact family/题名/Cartridges未发现同事件已成必要/owner有效链；不以无marker直接认定gap。旧Cartridge作为本文背景不重新计首次发明/另建候选；shared wrapper与query-side LoRA是不同受训对象，具体比较如下。
 

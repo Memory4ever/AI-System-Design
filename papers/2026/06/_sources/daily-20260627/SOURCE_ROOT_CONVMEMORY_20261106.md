@@ -1,6 +1,6 @@
 # Jun27：ConvMemory follow-up 的身份及必要证据
 
-非Report作者：root；访问2026-11-06。精确原文[2606.26753v1](https://arxiv.org/html/2606.26753v1)，实际HTTP200原件 `ROOT_BODY_2606.26753v1_20261106.html`。只读本次现稿§2、§4–15及§17直接限制/发布资格；未重读旧论文Methods、代码、运行tests或复现。重要follow-up采用域深入，不按普通6分材料默认扩审。
+非Report作者：root；访问2026-11-06。精确原文[2606.26753v1](https://arxiv.org/html/2606.26753v1)，实际HTTP200原件 [`ROOT_BODY_2606.26753v1_20261106.html`](https://arxiv.org/html/2606.26753v1)。只读本次现稿§2、§4–15及§17直接限制/发布资格；未重读旧论文Methods、代码、运行tests或复现。重要follow-up采用域深入，不按普通6分材料默认扩审。
 
 ## 身份与范围
 

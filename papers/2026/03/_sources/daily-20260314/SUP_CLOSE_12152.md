@@ -1,6 +1,6 @@
 # LifeSim：exact-v1必要增量与最低处置提案
 
-mar14_supplement准备，仅03-14补Mar13 BJT。完整原Atom题摘及精确v1 ABS/三作者/无当前具名早稿说明见SUP_FINAL_NARROW7.md；正常公告规则与SubmittedMar12T16:49:34Z、owning arxiv.content/findable RegisteredMar13T02:12:03Z夹Mar13 arXiv事件日，日级与准入尚待非准备者独核。SUP_CORE_STOP_12152.raw官方exact-v1 GET2001353354B，2026-10-10T03:45:45.864343Z。
+mar14_supplement准备，仅03-14补Mar13 BJT。完整原Atom题摘及精确v1 ABS/三作者/无当前具名早稿说明见SUP_FINAL_NARROW7.md；正常公告规则与SubmittedMar12T16:49:34Z、owning arxiv.content/findable RegisteredMar13T02:12:03Z夹Mar13 arXiv事件日，日级与准入尚待非准备者独核。[SUP_CORE_STOP_12152.raw](https://arxiv.org/html/2603.12152v1)官方exact-v1 GET2001353354B，2026-10-10T03:45:45.864343Z。
 
 实际必要阅读：§2–3 B17–108（包括Table2所有行B51–68及评价/配置）、§5 B105–132/Table3–4行为校准和直接反侧、§7–8 B147–154结论/限制、Appendix D B409–429指标定义及E.1 B434人审协议。B431/B435长prompt未完整展示、不用其中实施细节；未读全部案例/附录、代码或图像像素，不称复现。
 

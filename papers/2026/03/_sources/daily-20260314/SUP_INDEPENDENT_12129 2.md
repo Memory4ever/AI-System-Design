@@ -4,7 +4,7 @@
 
 ## 实际读取与身份
 
-实际读主 ledger 本项“12129：root 最低投入准备”337–345，不将其判断当原证。再完整读 SUP_ABS_12129.txt 的题名 / 作者 Neil F. Johnson / 完整摘要 / v1 history；没有可见撤回、纠错或具名重要修订信号，不追查全历史。核 SUP_STOP_GATE_MANIFEST_RESULT.json 本项 exact-v1：https://arxiv.org/html/2603.12129v1，GET 200，122169 bytes，UTC 2026-10-10T02:27:19.327837Z，最终 URL 不变。直接读 SUP_NECESSARY_12129.raw 的标题身份及其文本投影的以下必要局部：
+实际读主 ledger 本项“12129：root 最低投入准备”337–345，不将其判断当原证。再完整读 SUP_ABS_12129.txt 的题名 / 作者 Neil F. Johnson / 完整摘要 / v1 history；没有可见撤回、纠错或具名重要修订信号，不追查全历史。核 SUP_STOP_GATE_MANIFEST_RESULT.json 本项 exact-v1：https://arxiv.org/html/2603.12129v1，GET 200，122169 bytes，UTC 2026-10-10T02:27:19.327837Z，最终 URL 不变。直接读 [SUP_NECESSARY_12129.raw](https://arxiv.org/html/2603.12129v1) 的标题身份及其文本投影的以下必要局部：
 
 - 143–357：实际人口、digit 输入、LLM 概率与环境 C 的分责、技术层级含义。
 - 357–543：Table 1 的人口 / 初始 disposition / L1–5 定义，Figure 1 caption 与 L4/L5 正反结果。

@@ -9,7 +9,7 @@
 | 材料 | 实际请求 UTC | 原件/回执 | 字节 / SHA256 |
 | --- | --- | --- | --- |
 | [Lynx v1](https://arxiv.org/html/2509.15496v1) | 2026-10-23T22:09:51.177220+00:00 | [raw](./SUP_curl-ROOT_CORE_LYNX_20261024_20261012.raw) / [request](./SUP_curl-ROOT_CORE_LYNX_20261024_20261012.request.json) | 137867 / `e92b0420f69932c3648472edf7de9d04235bedfb7f51d29c6275a080104a6bbf` |
-| [Diff-Feat v1](https://arxiv.org/html/2509.15553v1) | 2026-10-23T22:09:51.739282+00:00 | [raw](./SUP_curl-ROOT_CORE_DIFFEAT_20261024_20261012.raw) / [request](./SUP_curl-ROOT_CORE_DIFFEAT_20261024_20261012.request.json) | 409049 / `18d7fcac71f12dc6ef0f74192f3ea293f04878aee67794c50fc4aeaabc76bed3` |
+| [Diff-Feat v1](https://arxiv.org/html/2509.15553v1) | 2026-10-23T22:09:51.739282+00:00 | [raw](https://arxiv.org/html/2509.15553v1) / [request](./SUP_curl-ROOT_CORE_DIFFEAT_20261024_20261012.request.json) | 409049 / `18d7fcac71f12dc6ef0f74192f3ea293f04878aee67794c50fc4aeaabc76bed3` |
 
 文件名末尾 20261012 来自已有 capture 工具命名，不是实际请求日期；采用上表与回执原字段。字节/SHA/status/exit_code 已实际复算匹配。HTML 用结构化 section/MathML alttext 读取，不把公式的重复视觉渲染当不同公式。没有核代码、复现实验或看全部示例图/视频像素；这些不作为本次有限命题的缺口配额。
 

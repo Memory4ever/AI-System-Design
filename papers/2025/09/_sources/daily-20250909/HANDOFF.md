@@ -14,7 +14,7 @@ Seed type2 token0返回15/total49（置顶先单核，非置顶Oct23→Aug21已�
 
 `NARROW_RECOVERY_REQUESTS.json`保留04:43:17～24Z本日三项原200；DeepSeek更新页09/29→22→08/21；ZAI page2 Next解析累计18/nextPage3/hasMore=false，最旧2025/12/07；MiniMax Agent Techblog与llms.txt只2026-05-13至末。这些已执行，不记普通未查入口为terminal。`QWEN_REQUEST.json/QWEN_CONFIG.json`本日新API200/60原date记录，ASR06:38:04Z落窗、Next09/10 20Z窗外；`QWEN_ASR_CONTENT.json`原token数组全文实际读到。
 
-MiMo本日`MIMO_ENTRY.html`8个Paper有限表已跨窗；真实首页chunk路径由HTML和runtime t.u恢复，`MIMO_HOME.js/MIMO_INDEX.js/MIMO_6159.js/MIMO_8557.js/MIMO_MORE_REQUESTS.json`保存。先漏async段的404保留，再正确async两chunk200。Blog More实现是initialVisibleCount8、slice后7条展开，无后续网络请求；实际15条数组与metadata截至12/18～19旧项已读，不授2025年9月全发布覆盖。未开展2026无关机制审阅。
+MiMo本日[`MIMO_ENTRY.html`](../../../07/_sources/daily-20250701/mimo.raw)8个Paper有限表已跨窗；真实首页chunk路径由HTML和runtime t.u恢复，`MIMO_HOME.js/MIMO_INDEX.js/MIMO_6159.js/MIMO_8557.js/MIMO_MORE_REQUESTS.json`保存。先漏async段的404保留，再正确async两chunk200。Blog More实现是initialVisibleCount8、slice后7条展开，无后续网络请求；实际15条数组与metadata截至12/18～19旧项已读，不授2025年9月全发布覆盖。未开展2026无关机制审阅。
 
 `ARXIV_FINAL_THEMES.json`保留本日三个明确Sep8主线查询（multimodal/world model/VLA/diffusion；LLM GPU/kernel/distributed/inference；RAG/memory/multi-agent/reasoning/RL），真实空返回；早先THEMES/SECOND/THIRD有大量天文噪声，不扩为科学队列，空查询不授零论文。`ARXIV_CL_MONTH_RECOVERY.html`恢复2025-09月官方3438218B，原2509失败保留；只05500～06999邻段81题名，72相关/含糊完整v1题摘，64潜力/8关闭逐项见SCREENING。宽2214不是候选/全文队列。真实日路由400/404、advanced date_from09/08/to09/09 announced_date_first返回200 no results；官方现行公告政策Sunday–Thursday20Eastern为路由，不把可能08BJT批次认定这些身份实际公开。DATE_RECOVERY_SEARCH具名查询只有辅助podcast索引，不授first-public。
 

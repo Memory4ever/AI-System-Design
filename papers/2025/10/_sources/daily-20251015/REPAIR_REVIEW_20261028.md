@@ -54,7 +54,7 @@ reader本次所有下载session结束，无Books锁。尚需 writer真实Source/
 
 ### BGPO 2510.11683v1
 
-实际读取[精确v1](https://arxiv.org/html/2510.11683v1) §2.2、完整§3/Eq9–19/Algorithm1、§4.1–4.5/Table1–3及§7。curl原件 `READER_BGPO_v1_20261028.html` exit0。支持：按advantage正负分Taylor/Jensen单项下界，逐MC反传后才统一更新；新旧策略在同一组mask样本上重合时，值/梯度等价于ELBO替代目标。直接反侧：不是精确扩散似然或离策略多步恒等；驻留的是MC激活子图而非整个RL显存/总费用恒定。LLaDA8B/8H800，response512或256、batch16/group8、MC16或32；VRPO受显存限MC2/4，best-checkpoint每20步选择，不是同计算预算因果。Table2非严格单调，所谓gold gradient用本算法MC256近似且只同batch八次，不是真梯度或跨seed保证。仅采用这一受限估计/执行取舍；无代码复现、生产/普遍收敛保证，precision与完整rollout成本本必要域Not Disclosed。
+实际读取[精确v1](https://arxiv.org/html/2510.11683v1) §2.2、完整§3/Eq9–19/Algorithm1、§4.1–4.5/Table1–3及§7。curl原件 [`READER_BGPO_v1_20261028.html`](https://arxiv.org/html/2510.11683v1) exit0。支持：按advantage正负分Taylor/Jensen单项下界，逐MC反传后才统一更新；新旧策略在同一组mask样本上重合时，值/梯度等价于ELBO替代目标。直接反侧：不是精确扩散似然或离策略多步恒等；驻留的是MC激活子图而非整个RL显存/总费用恒定。LLaDA8B/8H800，response512或256、batch16/group8、MC16或32；VRPO受显存限MC2/4，best-checkpoint每20步选择，不是同计算预算因果。Table2非严格单调，所谓gold gradient用本算法MC256近似且只同batch八次，不是真梯度或跨seed保证。仅采用这一受限估计/执行取舍；无代码复现、生产/普遍收敛保证，precision与完整rollout成本本必要域Not Disclosed。
 
 ### RAE 2510.11690v1
 
@@ -74,7 +74,7 @@ reader本次所有下载session结束，无Books锁。尚需 writer真实Source/
 
 ## R6 · 首两项证据/评分与中文All形状通过
 
-实际读 A4 / REPAIR_EVIDENCE 的11012、11016两个完整准备段，并用 bundled Python/lxml 解析原件（系统默认Python无lxml不代表原件失败）。COCO `REPAIR_CORE_11012.html`实际核§3/Eq5–10、§4全部直接方法/人口/Table3–6与成本/失败说明；InstructUE `SUP_CORE_INSTRUCTUE.raw`实际核§3.3.3/Eq6和§4.1–4.4/Table2–3，旧最低门复用。两项2+1+2=5标准必要证据通过上述窄命题，不采全胜/因果faithfulness/统一节费；不能以judge高分证明树的真实推理、以label调instruction证明无监督去噪。COCO成本线性式/树分支张力，InstructUE手写指令和AvgPooling分项反侧已保留。只是Source/评分通过，实际owner/完整邻接/PRE仍需writer完整稿，不预授写书或POST。
+实际读 A4 / REPAIR_EVIDENCE 的11012、11016两个完整准备段，并用 bundled Python/lxml 解析原件（系统默认Python无lxml不代表原件失败）。COCO [`REPAIR_CORE_11012.html`](https://arxiv.org/html/2510.11012v1)实际核§3/Eq5–10、§4全部直接方法/人口/Table3–6与成本/失败说明；InstructUE [`SUP_CORE_INSTRUCTUE.raw`](https://arxiv.org/html/2510.11016v1)实际核§3.3.3/Eq6和§4.1–4.4/Table2–3，旧最低门复用。两项2+1+2=5标准必要证据通过上述窄命题，不采全胜/因果faithfulness/统一节费；不能以judge高分证明树的真实推理、以label调instruction证明无监督去噪。COCO成本线性式/树分支张力，InstructUE手写指令和AvgPooling分项反侧已保留。只是Source/评分通过，实际owner/完整邻接/PRE仍需writer完整稿，不预授写书或POST。
 
 中文All形状已实际核本日 `SUP_HUNYUAN_BLOG.raw` 的 Se：renderType0=blog.allTab、1=paperTab、2=modelTab；le=1000为页面大小，ae按hy3/hy3-preview去除指定重复卡，非英文或论文子集。`hunyuan-blog.js`实际绑定 POST /api/blog/publicList。结合本轮zh/raw11/total11可认证**本日当前中文All11/11有限来源层**；不要求再拉1000/点UI，也不让当前2026目录证明2025零。历史目标段缺仍外部保留。其它来源按本日既有效实际记录限定复用，不重扫整站。
 

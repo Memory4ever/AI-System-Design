@@ -50,7 +50,7 @@ root R3已否决这项提前关闭：AB明确local/cloud架构及不外泄主张
 
 ## A3 — 首个必要Source与具体owner提案：19775
 
-精确原件：`SUP_CORE_2605.19775v1_20261019.html`；公开date由P1实际DOI/arxiv.content/findable/唯一v1Submitted `2026-05-19T12:43:51Z` 与registered `2026-05-20T02:30:30Z`、官方EDT公告日程构成 `[2026-05-20T00:00:00Z,2026-05-20T02:30:30Z]`，完整同May20BJT；这不是registered改名公告时刻。原v1官网RelatedDOI存在ISCA66397.2026.00084，须窄核出版方先稿日期后才能确定本日首次资格。
+精确原件：[`SUP_CORE_2605.19775v1_20261019.html`](https://arxiv.org/html/2605.19775v1)；公开date由P1实际DOI/arxiv.content/findable/唯一v1Submitted `2026-05-19T12:43:51Z` 与registered `2026-05-20T02:30:30Z`、官方EDT公告日程构成 `[2026-05-20T00:00:00Z,2026-05-20T02:30:30Z]`，完整同May20BJT；这不是registered改名公告时刻。原v1官网RelatedDOI存在ISCA66397.2026.00084，须窄核出版方先稿日期后才能确定本日首次资格。
 
 **具体准入及评分：2+2+2=6。** 原有DP吞吐策略在长输出下可能被本地KV容量/抢占支配；作者比较DP/TP/PP揭示释放weight residency和通信代价的折中。并非新的全局最优或通用32B阈值，标准审阅已读III–VI及VII直接讨论限制。
 
@@ -138,7 +138,7 @@ A4列19已另对05-20**运行前baseline主§3**逐字定位，全部属于原70
 
 ## A8 — BA-Att19726必要Source与具体Only提案
 
-精确v1已保存SUP_CORE_2605.19726v1_20261019.html，实际AB/§2–4/§6：Q/K按norm置换、K/V一致置换，block均值+对角二阶统计提出top-k支集，稀疏核后逆置换输出；均值选块代替dense oracle但不等dense输出。A10080GB/PyTorch/Triton B128、greedy、Fast-DLLM，DLM/视频质量与operator加速分层。LongBench 16K LLaDA31.5→31.3、Ultra37.2持平，RULER32K73.63→72.88，Muir48.12→47.69与若干image任务反退；视频96prompt/50step且先10step dense warmup。6.95×在§4.3为256K的Sort kernel，Abstract/§6写128K冲突，不采用精确长度/倍率或E2E加速；fullSort+Cov只有5.70×同局部。模型/训练/全部sorting、stats、quadratic低分辨率矩阵、mask/索引/布局与warmup不可省。
+精确v1已保存[SUP_CORE_2605.19726v1_20261019.html](https://arxiv.org/html/2605.19726v1)，实际AB/§2–4/§6：Q/K按norm置换、K/V一致置换，block均值+对角二阶统计提出top-k支集，稀疏核后逆置换输出；均值选块代替dense oracle但不等dense输出。A10080GB/PyTorch/Triton B128、greedy、Fast-DLLM，DLM/视频质量与operator加速分层。LongBench 16K LLaDA31.5→31.3、Ultra37.2持平，RULER32K73.63→72.88，Muir48.12→47.69与若干image任务反退；视频96prompt/50step且先10step dense warmup。6.95×在§4.3为256K的Sort kernel，Abstract/§6写128K冲突，不采用精确长度/倍率或E2E加速；fullSort+Cov只有5.70×同局部。模型/训练/全部sorting、stats、quadratic低分辨率矩阵、mask/索引/布局与warmup不可省。
 
 数学采用严格收窄：§3.2只界token logit相对blockmean，不能仅靠softmaxLipschitz抹掉聚合/归一化与value误差；按norm排序不保证方向半径单调更小。§3.4 Eq12把独立遍历的零均值residual内积期望近似tr(ΣQΣK)，Eq14又含额外mean平方项，与前式并非一般恒等；仅采用为经验selector补偿，不写“去除bias”的定理、无损或可直接运行通用recipe。§6 AR causalmask明确未覆盖。2+1+2=5，普通Source足；具体数学/普胜反侧已核，不因冲突终止全项，也不追无关附件。
 

@@ -4,7 +4,7 @@
 
 ## 2509.18993v1 CR-Net
 
-[精确HTML v1](https://arxiv.org/html/2509.18993v1)实际200/exit0，2026-10-25T04:46:29.602687+00:00至04:46:31.514487+00:00；原件 `ROOT_CORE_2509_18993_20261025.raw` / 同名 `.request.json`，648463B，SHA256 `db63c249f11ecf4f4f9631ca53bb507450a9bda58726b586b46a3e64250c741d`。实际用标准HTMLParser保MathML alttext读取§2.1、§3–5/Eq3–10/Alg1/T1–4、B.1–2、D.2.1–6/T7–12、E.1–2/T16–17、F/T18–19。只读相关caption/prose/table文字，未核图像素、代码/训练实现或复现；未审C理论证明、全部D.1观察与D.3变体，不采用其普遍低秩定理或所有MoE/GQA结论。
+[精确HTML v1](https://arxiv.org/html/2509.18993v1)实际200/exit0，2026-10-25T04:46:29.602687+00:00至04:46:31.514487+00:00；原件 [`ROOT_CORE_2509_18993_20261025.raw`](https://arxiv.org/html/2509.18993v1) / 同名 `.request.json`，648463B，SHA256 `db63c249f11ecf4f4f9631ca53bb507450a9bda58726b586b46a3e64250c741d`。实际用标准HTMLParser保MathML alttext读取§2.1、§3–5/Eq3–10/Alg1/T1–4、B.1–2、D.2.1–6/T7–12、E.1–2/T16–17、F/T18–19。只读相关caption/prose/table文字，未核图像素、代码/训练实现或复现；未审C理论证明、全部D.1观察与D.3变体，不采用其普遍低秩定理或所有MoE/GQA结论。
 
 ### 机制、shape与采用范围
 
@@ -26,7 +26,7 @@ Eq7逆除以c，仅在c非零且数值条件适合时才有实数代数逆。Eq6
 
 ## 2509.18886v1 Confidential LLM Inference
 
-[精确HTML v1](https://arxiv.org/html/2509.18886v1)实际200/exit0，2026-10-25T04:46:31.591000+00:00至04:46:32.137094+00:00；`ROOT_CORE_2509_18886_20261025.raw` / 同名request，186801B，SHA256 `bde6e35560efa865a9ff6ceb0ed4bcbcb4b331c1e546002e3dac885b0458fd0e`。实际完整读II–VI/VIII及TableI文字、F2–14相关caption与setup/反侧说明；未像素量化曲线、检查实现/attestation实际执行、攻击实测或复现。全部硬件/驱动/价格/可用性只属论文2025配置，不当2026当前产品事实。
+[精确HTML v1](https://arxiv.org/html/2509.18886v1)实际200/exit0，2026-10-25T04:46:31.591000+00:00至04:46:32.137094+00:00；[`ROOT_CORE_2509_18886_20261025.raw`](https://arxiv.org/html/2509.18886v1) / 同名request，186801B，SHA256 `bde6e35560efa865a9ff6ceb0ed4bcbcb4b331c1e546002e3dac885b0458fd0e`。实际完整读II–VI/VIII及TableI文字、F2–14相关caption与setup/反侧说明；未像素量化曲线、检查实现/attestation实际执行、攻击实测或复现。全部硬件/驱动/价格/可用性只属论文2025配置，不当2026当前产品事实。
 
 ### 保护边界先于百分比
 
@@ -109,7 +109,7 @@ TIV只比较actionencoding的视频预测指标，twohot在所列点较好；它
 
 ## A63新增首必要：19249 RLPT
 
-root明确接受此前未开始的有限必要域；A61/R48完整题摘、日期、准入及2+2+2=6沿用，不第三。[精确v1](https://arxiv.org/html/2509.19249v1)原件 `ROOT_NECESSARY_19249_HTMLv1_20261025.raw` / 同名request，2026-10-25T07:40:27～07:40:35Z真实200/exit0、231258B，SHA256 `114b583da333fb9e26093bf908086d71035d98ca6321a85bb97236f9780dcfba`。实际完整读§2–4/式1–6、T1–3及F2–4直接caption、§6，另读F1caption限定scaling主张；未读全Related Work/参考文献、图像素或外部代码，没有运行训练。
+root明确接受此前未开始的有限必要域；A61/R48完整题摘、日期、准入及2+2+2=6沿用，不第三。[精确v1](https://arxiv.org/html/2509.19249v1)原件 [`ROOT_NECESSARY_19249_HTMLv1_20261025.raw`](https://arxiv.org/html/2509.19249v1) / 同名request，2026-10-25T07:40:27～07:40:35Z真实200/exit0、231258B，SHA256 `114b583da333fb9e26093bf908086d71035d98ca6321a85bb97236f9780dcfba`。实际完整读§2–4/式1–6、T1–3及F2–4直接caption、§6，另读F1caption限定scaling主张；未读全Related Work/参考文献、图像素或外部代码，没有运行训练。
 
 有限机制是把语料切成句段，以之前内容预测下一段（ASR），或同时给前文与后一段填中间段（MSR），显式生成思考后抽取标记内的预测文本；后续原文提供参考，但**奖励仍是generative reward model对语义前缀匹配的二元判断**。它不是从文本自动取得客观真值，也不监督或验证整条思考正确。原先要求恰好一段会处罚合理跨句预测，改为与多个后续句段的语义前缀匹配；这缓解分句长度不均，却仍可能拒绝同样合理的另一续写、奖励错误原文或被judge误判。MSR训练有未来片段条件，不能说部署自回归预测也获得未来上下文；两任务的样本、提示和可见信息须区分。式4写单段参数，而实际prompt用多段reference，这个接口差别不静默抹平。
 
@@ -121,7 +121,7 @@ T1区分base→cold-start→RLPT，不能把冷启动巨大增益归给RL；Llam
 
 ## A63新增首必要：18344 SubSpec
 
-[精确v1](https://arxiv.org/html/2509.18344v1)原件 `ROOT_NECESSARY_18344_HTMLv1_20261025.raw` / request，2026-10-25T07:40:28～07:40:29Z真实200/exit0、245793B，SHA256 `ef42d058411d397e8d70a1af83a5571ee089773f8408e27c1d88550caf6542a8`。实际读§2.2/3–5、式1–3、T1–3/5及F2–5直接caption，Appendix A/B/D/E/H；未核图像素、F额外timeline、G另reasoning人口、C综述、源码或设备复现。A61/R48日门/准入/原6复用，有限命题只对应offload下的draft/target状态与全费用。
+[精确v1](https://arxiv.org/html/2509.18344v1)原件 [`ROOT_NECESSARY_18344_HTMLv1_20261025.raw`](https://arxiv.org/html/2509.18344v1) / request，2026-10-25T07:40:28～07:40:29Z真实200/exit0、245793B，SHA256 `ef42d058411d397e8d70a1af83a5571ee089773f8408e27c1d88550caf6542a8`。实际读§2.2/3–5、式1–3、T1–3/5及F2–5直接caption，Appendix A/B/D/E/H；未核图像素、F额外timeline、G另reasoning人口、C综述、源码或设备复现。A61/R48日门/准入/原6复用，有限命题只对应offload下的draft/target状态与全费用。
 
 把target将offload的层另存低bit替身，组成全驻GPU的draft；target已驻GPU层共享权重，历史KV采用target已验证的状态，draft先追加、target验证时覆盖新KV。共享上下文不等于量化层产生的KV天然与target相同，也不代表可把未验证分支发布为已确认prefix；tree位置/mask、分支回滚与所有层状态须保持对应。此处draft是使用共同已验证历史的proposal过程，不能当独立完整量化模型的cache随意互换。本文给出树验证接口但没有展开完整随机拒绝/残差重采样公式或可核实现，故只按**正确target验证及状态发布的条件**保留lossless机制，不认证其随机实现已严格同分布、bitwise或任务质量已独立复现。
 
@@ -137,7 +137,7 @@ CPU原权重、GPU替身/共享层/target历史KV、树节点与验证workspace�
 
 ## A78新增首必要：18629 HyperAdapt
 
-root明确接受此前未开始的首必要，R51日期/准入及原2+1+2=5沿用。[精确v1](https://arxiv.org/html/2509.18629v1)原件 `ROOT_NECESSARY_18629_HTMLv1_20261025.raw` / request，2026-10-25T08:40:14～08:40:16Z真实200/exit0、268843B，SHA256 `04c1702a6808992d4f419e9eb6edfaabf2a57c5625c57e7b9a6565d7445e51ca`。实际完整读§2/3含Lemma1完整证明、§5/T1–3、§6与F2/4直接caption、Appendix A/T4–7；未Related Work、图像素、外部实现或训练复现。
+root明确接受此前未开始的首必要，R51日期/准入及原2+1+2=5沿用。[精确v1](https://arxiv.org/html/2509.18629v1)原件 [`ROOT_NECESSARY_18629_HTMLv1_20261025.raw`](https://arxiv.org/html/2509.18629v1) / request，2026-10-25T08:40:14～08:40:16Z真实200/exit0、268843B，SHA256 `04c1702a6808992d4f419e9eb6edfaabf2a57c5625c57e7b9a6565d7445e51ca`。实际完整读§2/3含Lemma1完整证明、§5/T1–3、§6与F2/4直接caption、Appendix A/T4–7；未Related Work、图像素、外部实现或训练复现。
 
 W0为n×m，拟合左右diagonal A/B，得到W'=AW0B、ΔW=AW0B−W0，只有n+m可训练数；A/B初始identity，初始forward匹配base。这是受限乘法适配而非LoRA低秩加法，ΔW可高秩并不表示nm自由度或可更新任意方向：W0的零元素仍为零，W0=I时所有可得W'仍diagonal，不能产生LoRA rank1也可表示的非对角项；非零矩形交叉比例也受原W0约束，且两缩放间有整体尺度冗余。对角缩放不是沿原SVD基逐个任意调奇异值，不能由高rank称所有正交语义方向都已有效利用。
 
@@ -151,7 +151,7 @@ T1 RoBERTa355M六GLUE任务，Hyper .2M参数均分86.4，LoRA .8M为87.8、Full
 
 ## A78新增首必要：19189 Functional Scaling Laws
 
-[精确v1](https://arxiv.org/html/2509.19189v1)原件 `ROOT_NECESSARY_19189_HTMLv1_20261025.raw` / request，2026-10-25T08:40:15～08:40:32Z真实200/exit0、1447547B，SHA256 `e8507257f933ce25c5e115deca264035b5772446044613ef94aa73a1e7f97822`。实际完整读§2–7、Assumptions2.1–2.3/5.1、Lemma2.4、Theorems4.1/5.2–5.4与式1–9、Appendix B.2/B.3含实用ansatz/拟合/PGD、F1–10直接caption；针对已见假设冲突另定点读LemmaE.1及噪声协方差证明、C.3误差SDE段。**未独核C/D全套定理证明或全部E辅助引理、曲线像素、代码或训练复现**，不将64页全部附件变队列。R51日期/准入/原6不重。
+[精确v1](https://arxiv.org/html/2509.19189v1)原件 [`ROOT_NECESSARY_19189_HTMLv1_20261025.raw`](https://arxiv.org/html/2509.19189v1) / request，2026-10-25T08:40:15～08:40:32Z真实200/exit0、1447547B，SHA256 `e8507257f933ce25c5e115deca264035b5772446044613ef94aa73a1e7f97822`。实际完整读§2–7、Assumptions2.1–2.3/5.1、Lemma2.4、Theorems4.1/5.2–5.4与式1–9、Appendix B.2/B.3含实用ansatz/拟合/PGD、F1–10直接caption；针对已见假设冲突另定点读LemmaE.1及噪声协方差证明、C.3误差SDE段。**未独核C/D全套定理证明或全部E辅助引理、曲线像素、代码或训练复现**，不将64页全部附件变队列。R51日期/准入/原6不重。
 
 可核核心接口是将连续训练步τ换为累计学习率时间t=∫φdτ；在相应SDE近似中，drift在t下规范化，噪声强度由hφ/b控制。相同末学习率或相同token数不等相同累计进度/噪声注入历史，后期衰减既减少新噪声，也留有限时间消化早期误差。增大batch在固定步数和LR时并不会自动减少t，只有固定数据预算使可做步数改变时才有那项取舍；不照录“较大batch本身缩短内禀时间”的无条件解释。φ有零平台/终点时T逆的定义也须限定，不把time-change作为任意离散AdamW轨迹的恒等变换。
 
@@ -169,7 +169,7 @@ B.3从核积分到九参数ansatz多次近似，不是精确从SDE推得的LLM l
 
 ## A92新增首必要：18542 Symphony-MoE
 
-root明确接受此前未开始的首必要，R51日期/准入/原6沿用。[精确v1 HTML](https://arxiv.org/html/2509.18542v1)原件 `ROOT_NECESSARY_18542_HTMLv1_20261025.raw` / request，2026-10-25T09:20:08～09:20:09Z真实200/exit0、162357B，SHA256 `aa1d688d7c9ae5541d9118728655b1285954303b3006b1b7fbd52244439c70e4`。实际完整读§3/式1–4、§4/T1–3与直接图caption及§5限制；未全Related Work、图像素、源码或训练复现。因正文多次转引关键Appendix而HTML未提供，另实际取[同v1 PDF](https://arxiv.org/pdf/2509.18542v1)，09:26:54～09:26:58Z真实200/exit0、637420B、SHA256 `0ee70ace6969b465c1637593db845cca2e591459bde644064ce0d3e40710627e`，原件 `ROOT_NECESSARY_18542_PDFv1_20261025.raw`。PDF9页，机械定位Appendix只见p4–6正文引用、p9为参考文献，没有取得所许成本/配置/额外Llama结果附录；不把定位称全文证明已读，也不将当前HTML完整等同附件齐全。
+root明确接受此前未开始的首必要，R51日期/准入/原6沿用。[精确v1 HTML](https://arxiv.org/html/2509.18542v1)原件 [`ROOT_NECESSARY_18542_HTMLv1_20261025.raw`](https://arxiv.org/html/2509.18542v1) / request，2026-10-25T09:20:08～09:20:09Z真实200/exit0、162357B，SHA256 `aa1d688d7c9ae5541d9118728655b1285954303b3006b1b7fbd52244439c70e4`。实际完整读§3/式1–4、§4/T1–3与直接图caption及§5限制；未全Related Work、图像素、源码或训练复现。因正文多次转引关键Appendix而HTML未提供，另实际取[同v1 PDF](https://arxiv.org/pdf/2509.18542v1)，09:26:54～09:26:58Z真实200/exit0、637420B、SHA256 `0ee70ace6969b465c1637593db845cca2e591459bde644064ce0d3e40710627e`，原件 [`ROOT_NECESSARY_18542_PDFv1_20261025.raw`](https://arxiv.org/pdf/2509.18542v1)。PDF9页，机械定位Appendix只见p4–6正文引用、p9为参考文献，没有取得所许成本/配置/额外Llama结果附录；不把定位称全文证明已读，也不将当前HTML完整等同附件齐全。
 
 论文先按层类型合并共享backbone：共同token平均/独有token保留，Attention用SLERP，norm线性平均；各源FFN保为独立expert。用各领域5%校准数据的中间激活对anchor做Hungarian neuron matching，再成对重排up/down；之后冻结backbone/experts，只训练top2 linear router，LM+0.01balance loss，没有真实token→expert职责标签。来源限同架构，当前主要Qwen2/2.5 0.5B/1.5B各四领域派生模型，不是可任意拼接不同宽度、tokenizer或残差空间的模型。
 
@@ -183,7 +183,7 @@ root明确接受此前未开始的首必要，R51日期/准入/原6沿用。[精
 
 ## A92新增首必要：18787 AGNTCY Directory
 
-[精确v1](https://arxiv.org/html/2509.18787v1)原件 `ROOT_NECESSARY_18787_HTMLv1_20261025.raw` / request，2026-10-25T09:20:09～09:20:10Z真实200/exit0、265559B，SHA256 `d706926537c8fafa434292d2005582914694f08d28192730d18e39010cb895b3`。实际完整读§3–8/序列图caption/存储与查询表、§10的已实现/未来界；不核全Related Work、外部OCI/DHT/Sigstore规范、全部SDK/项目代码或部署，不据“reference implementation”宣称已运行。R51日期/准入及原6不重。
+[精确v1](https://arxiv.org/html/2509.18787v1)原件 [`ROOT_NECESSARY_18787_HTMLv1_20261025.raw`](https://arxiv.org/html/2509.18787v1) / request，2026-10-25T09:20:09～09:20:10Z真实200/exit0、265559B，SHA256 `d706926537c8fafa434292d2005582914694f08d28192730d18e39010cb895b3`。实际完整读§3–8/序列图caption/存储与查询表、§10的已实现/未来界；不核全Related Work、外部OCI/DHT/Sigstore规范、全部SDK/项目代码或部署，不据“reference implementation”宣称已运行。R51日期/准入及原6不重。
 
 拟保机制是分离两类变化：capability/taxonomy key→不可变的record CID集合，与CID→当前可取内容的registry endpoints；搬迁或复制只改第二层locator，不必重写大capability index。Record/index/delta/referrer分别作为OCI artifacts，签名/评价是独立referrer而非篡改原record；发布先push object及index，再公告索引与locator，取回后验证digest/所需签名，再由本地policy筛选。它提出的是发现/取件接口，不是Agent推理能力被证明、远端运行已授权或任务结果真实。
 

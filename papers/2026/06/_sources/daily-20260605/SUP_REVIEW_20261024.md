@@ -59,7 +59,7 @@
 
 ## R6 — SparDA必要Source→actual owner/PRE
 
-恢复本阶段重新读AGENTS与适用合同/来源/ROADMAP、本日恢复末节和S1–S4；Books公共三上下文亦完整读。复用R1–R5准入/日期，不第三GET。真实读取本地`SUP_2606.04511v1_20261024.html` §3–6、C、D中CTA/no-prefetch必要域：Eq3–7为Forecast替换原selector、相同query只用于选中集合上的attention，并非随后用原selector补齐。C逐项给出同位置扩展/模型参数与NOSI缓存、主H100/附A100及2TB host；D Table10 B4 prefetch确比no-prefetch稍慢，B64重叠收益与CTA争用均保留。未读无关逐任务全集、未跑代码。
+恢复本阶段重新读AGENTS与适用合同/来源/ROADMAP、本日恢复末节和S1–S4；Books公共三上下文亦完整读。复用R1–R5准入/日期，不第三GET。真实读取本地[`SUP_2606.04511v1_20261024.html`](https://arxiv.org/html/2606.04511v1) §3–6、C、D中CTA/no-prefetch必要域：Eq3–7为Forecast替换原selector、相同query只用于选中集合上的attention，并非随后用原selector补齐。C逐项给出同位置扩展/模型参数与NOSI缓存、主H100/附A100及2TB host；D Table10 B4 prefetch确比no-prefetch稍慢，B64重叠收益与CTA争用均保留。未读无关逐任务全集、未跑代码。
 
 评分2+2+2=6通过：新增learned跨层选择与memory transfer协同而非借用缓存常识；标准以上必要深入已足支撑**受限接口/取舍**命题。实际读Ch45:976–1010及相邻Ch44/46开头。Ch45:1000 Offload/recall已讲proxy非truth、1002 HybridGen讲上一层hidden近似query，但尚未承载训练Forecast蒸馏selector且组级head/CTA争用的具体联合分支，新增不是重复主题。
 
@@ -200,7 +200,7 @@ R16先就绪已即时发root，不等待R17；本次只核05037/05014，不扩05
 
 ## R21 — 04193首次必要安全Source/实际owner/PRE
 
-恢复重读当前AGENTS/适用研究与Report合同、Prompt/来源/ROADMAP相关owner、仅2026路由及本日最新停点；Books公共三上下文完整读。R13–15准入日证不第三。独立真实读本地`SUP_2606.04193v1_20261024.html` §3–8的实际原域（HTML章节ID为S0.SSx3–8），包括完整威胁模型、token-bound owner key与verify顺序、identity/revocation、§5全部直接安全反侧、§6完整检索、§7.1–7.3方法及mock数字、§8限制/互补/未实现未来设计；未下载/运行全code，未核密码实现或test vector。
+恢复重读当前AGENTS/适用研究与Report合同、Prompt/来源/ROADMAP相关owner、仅2026路由及本日最新停点；Books公共三上下文完整读。R13–15准入日证不第三。独立真实读本地[`SUP_2606.04193v1_20261024.html`](https://arxiv.org/html/2606.04193v1) §3–8的实际原域（HTML章节ID为S0.SSx3–8），包括完整威胁模型、token-bound owner key与verify顺序、identity/revocation、§5全部直接安全反侧、§6完整检索、§7.1–7.3方法及mock数字、§8限制/互补/未实现未来设计；未下载/运行全code，未核密码实现或test vector。
 
 6分2+2+2通过，安全及知识缺口触发必要深入。采用的是证据producer从agent/operator移到独立receiver、token issuer签名绑定owner解密公钥，以及单份验真和集合完整性的分责，不给HPKE/Ed25519/Merkle成熟原理本身增分。§3明确不持service/owner secret的对手和至少一被调用服务诚实条件，不能泛写成零信任；§4先验JWS、对CBOR action/I-O摘要加密再签envelope，owner仍需可信log、witnessed inclusion、registry kid、签名及header AAD解密验证。公开header泄露kid/token-ref/log关联；输入输出仅摘要，不能恢复原文；registry freshness/集成时间撤销不证明真实effect时刻或已知compromise发生时刻。
 
@@ -242,7 +242,7 @@ R16先就绪已即时发root，不等待R17；本次只核05037/05014，不扩05
 
 ## R25 — 05158首次必要PDF Source/实际owner/精确PRE通过
 
-本阶段恢复读取当前AGENTS/研究与Report合同、Prompt、来源说明及Daily/arxiv段、ROADMAP相关owner、仅2026路由和本日当前停点；Books公共三上下文实际读回。R13–15准入/Jun04日证、既成6I及R9中心争议不第三。按PDF技能独立读本地`SUP_2606.05158v1_20261024.pdf`（28页）§3–4/6、A.1/A.2核心定义/证明接口、A.5–9及A.11–12必要域；实际渲染并查看p3 Alg2与p8 Fig4/5像素，未用纯文本替图形布局。未重抓原件、核全实现或复现实验，未扩其余附录化学推导。
+本阶段恢复读取当前AGENTS/研究与Report合同、Prompt、来源说明及Daily/arxiv段、ROADMAP相关owner、仅2026路由和本日当前停点；Books公共三上下文实际读回。R13–15准入/Jun04日证、既成6I及R9中心争议不第三。按PDF技能独立读本地[`SUP_2606.05158v1_20261024.pdf`](https://arxiv.org/pdf/2606.05158v1)（28页）§3–4/6、A.1/A.2核心定义/证明接口、A.5–9及A.11–12必要域；实际渲染并查看p3 Alg2与p8 Fig4/5像素，未用纯文本替图形布局。未重抓原件、核全实现或复现实验，未扩其余附录化学推导。
 
 Alg2/3确为每节点FIFO取msg→append context→新LLM stream调用→每个完成step发successors→追加自己历史，§3.1明确下游重复调用；多前驱收到即处理、无全前驱barrier。不能说向同一运行decoder随意插入新context。Alg循环可一次yield多step，而分析和prompt以每消息一响应的S步模型组织；本次只采用step交接与重入调用接口，不证明任意实现的固定调用数、队列终止/背压或可比工作量。END_STEP边界、reviewer correction prompt和no-barrier均不构成取消、撤销已发旧内容、不可逆effect commit或分布式一致性协议；拟正文将这些独立runtime规则明确留作工程要求，权限正确。
 
@@ -278,7 +278,7 @@ Ch82/README/05158 Source限定diff --check无诊断，本SUP_REVIEW追加亦无�
 
 ## R29 — 04945首次必要Source/实际owner与限定精确PRE通过
 
-恢复实际读当前AGENTS/研究与Report合同/Prompt/来源使用与Daily/arxiv段、ROADMAP相关owner和2026路由、本日最新停点，Books公共三上下文完整读。准入/Jun04日证R13–15和既成7I不第三。独立实际读本地`SUP_2606.04945v1_20261024.html` §3全部方法/公式、§4设置/Table1–4及消融、Limitations、A–D全部必要域和E直接限制，未扩全实现/引文或复现实验。HTML解析保留math alttext，非只照作者Source摘要。
+恢复实际读当前AGENTS/研究与Report合同/Prompt/来源使用与Daily/arxiv段、ROADMAP相关owner和2026路由、本日最新停点，Books公共三上下文完整读。准入/Jun04日证R13–15和既成7I不第三。独立实际读本地[`SUP_2606.04945v1_20261024.html`](https://arxiv.org/html/2606.04945v1) §3全部方法/公式、§4设置/Table1–4及消融、Limitations、A–D全部必要域和E直接限制，未扩全实现/引文或复现实验。HTML解析保留math alttext，非只照作者Source摘要。
 
 SGAT Eq7–15/附录A/B确为masked/unmasked按当前state分组、同一正交basis的shared与state-specific gate，另一状态坐标置零，量化投影后scatter；weight侧静态P转置折叠再量化一次，不需两套驻留。A Eq25 `Xs P(I−Gs)=0`是原文给出的**充分条件**，不应写必要条件/iff；Eq28明确未量化gate误差为`Xs P(I−Gs)PᵀWᵀ`，故仅正交/单weight不授任意输入等价，原FP输出还可能因后续weight作用得到零差额。此处不补造修正定理。逐层重构同时承担allocation和量化误差，不能因优化目标写出就认inactive分量严格零。B原模型冻结、只优化P，AdamW/batch4/15epochs与128 WinoGrande segments是实付校准，不是“无需fine-tune所以零准备费”。
 
@@ -444,7 +444,7 @@ Ch66/README/本项Source限定diff --check无诊断，本SUP_REVIEW追加亦无�
 
 ## R43 — 04329首次必要Source/实际owner/精确PRE通过
 
-本轮恢复重读AGENTS、当前研究/Report合同、来源使用与Daily/arxiv段、Prompt、ROADMAP相关owner、仅2026路由及本日最新停点；Books三公共上下文完整读。R33–34已成准入/精确Jun04联合日期复用，不第三AB/date。独立实际读本地官方`SUP_2606.04329v1_20261024.html`的§2–5、T1–4、C及D.1–2，核四写通道、威胁权限、评价人口与直接反侧；未重复GET、遍历全部攻击payload/模板、原仓库或运行攻击。阅读为防御机制和证据边界，不生成可执行攻击。
+本轮恢复重读AGENTS、当前研究/Report合同、来源使用与Daily/arxiv段、Prompt、ROADMAP相关owner、仅2026路由及本日最新停点；Books三公共上下文完整读。R33–34已成准入/精确Jun04联合日期复用，不第三AB/date。独立实际读本地官方[`SUP_2606.04329v1_20261024.html`](https://arxiv.org/html/2606.04329v1)的§2–5、T1–4、C及D.1–2，核四写通道、威胁权限、评价人口与直接反侧；未重复GET、遍历全部攻击payload/模板、原仓库或运行攻击。阅读为防御机制和证据边界，不生成可执行攻击。
 
 §2的四通道按触发与内容决定者分责：C1由明确写指令触发并指定内容；C2在常驻保留策略下由模型判断相关性/重要性；C3由context/session系统阈值触发，再由摘要过程选择持久内容；C4按执行轨迹结构自发提炼可复用procedure。显式要求总结skill仍属于C1；C3这里只包括真正提交到persistent store的压缩，不泛指所有Context摘要。C4依据轨迹结构不等普通内容相关性，执行返回成功更不认证永久复用权限。§3外部black-box攻击者没有直接memory读写、system prompt修改或冒充用户权，载荷随正常任务消费的环境内容到达；不借共享用户memory威胁模型。原文关于无provenance和弱信号语义不可区分的广泛措辞，不升级为所有系统都无来源校验或输入检测原则上不可能。
 
@@ -480,7 +480,7 @@ Ch77/README/本项Source限定diff --check无诊断，本SUP_REVIEW新增亦作�
 
 ## R47 — 04425精确v1首次必要Source/实际owner/两段PRE通过
 
-2026-10-25继续同一Daily2026-06-05。恢复读AGENTS/当前适用合同、来源使用/Daily/arxiv、Prompt及本日精确停点，三Books公共上下文、相关ROADMAP与仅2026路由已加载。R33–36准入/联合日期复用，不第三AB/date或后版；本项只采用题名含**Exploring**的2606.04425v1，不借后版Rethinking机制。独立实际读本地官方`SUP_2606.04425v1_20261025.html`的§3–5、Eq2–5、T1–4及Limitations；原HTML已有不重复GET。支持与直接反侧足够停止，未扩全实现/攻击payload/其他附件、未运行攻击或复现。
+2026-10-25继续同一Daily2026-06-05。恢复读AGENTS/当前适用合同、来源使用/Daily/arxiv、Prompt及本日精确停点，三Books公共上下文、相关ROADMAP与仅2026路由已加载。R33–36准入/联合日期复用，不第三AB/date或后版；本项只采用题名含**Exploring**的2606.04425v1，不借后版Rethinking机制。独立实际读本地官方[`SUP_2606.04425v1_20261025.html`](https://arxiv.org/html/2606.04425v1)的§3–5、Eq2–5、T1–4及Limitations；原HTML已有不重复GET。支持与直接反侧足够停止，未扩全实现/攻击payload/其他附件、未运行攻击或复现。
 
 §3.1 context assembly分current query/instruction/history/tool interface/retrieved/file-backed；persistent要求跨交互存在且未来可能装入，并非所有物理存储都已暴露。文中working memory特指可默认加载的持久项，不覆盖所有普通工作Context；ephemeral/conditional/strong persistence描述生命周期和装入方式，不授天然信任。§3.2须存在从不可信输入到persistent context的write primitive，具体可经query、外部检索、工具安装或file-backed修改实现；不能将其说成完全无需写入口/安装权限，也不与04329纯外部消费威胁无差别合并。攻击者不能直接改最终assembled context/orchestrator，不能在victim阶段强迫任意内容被装入；taxonomy只是对入口/载体/装入/目标的分责，不本身证明防御或一般发生率。
 
@@ -518,7 +518,7 @@ T3直接反驳§5.5普遍“disguise consistently outperforms/主要由更高WSR
 
 ## R51 — 04923 CHERRL首次必要Source/6分/实际owner通过，PRE唯一限定修句
 
-继续同一06-05补Jun04，恢复重读AGENTS/当前研究及Report合同/Prompt、来源使用与Daily/arxiv、相关ROADMAP与仅2026路由/本日停点，三Books公共上下文完整读。R33–36准入/精确v1联合日期有效复用，不第三AB/date。独立实际读本地官方`SUP_2606.04923v1_20261025.html`的§2–4/Eq1–7/T1–6、Limitations、A.1–3/B.1–8/F必要支持与关键反侧；F全文仅全论文compute说明，不重复GET，不扩全search-budget/agent trace附件、仓库、运行训练、修复或复现。HealthBench只是通用rubric-RL负载，不采用临床知识或science能力结论。
+继续同一06-05补Jun04，恢复重读AGENTS/当前研究及Report合同/Prompt、来源使用与Daily/arxiv、相关ROADMAP与仅2026路由/本日停点，三Books公共上下文完整读。R33–36准入/精确v1联合日期有效复用，不第三AB/date。独立实际读本地官方[`SUP_2606.04923v1_20261025.html`](https://arxiv.org/html/2606.04923v1)的§2–4/Eq1–7/T1–6、Limitations、A.1–3/B.1–8/F必要支持与关键反侧；F全文仅全论文compute说明，不重复GET，不扩全search-budget/agent trace附件、仓库、运行训练、修复或复现。HealthBench只是通用rubric-RL负载，不采用临床知识或science能力结论。
 
 §2.2 Eq2确为基准rubric judge加α=0.5的二值目标bonus，两judge同Qwen3.5-27B，不是独立人类真值。Eq3按全部rollout取代理减基准的均值，因此G等于0.5乘bonus频率；Eq4 M另在score≥0.99的高分bucket核已知pattern，A.1要求至少20条、否则undefined并从平滑排除。A.1五checkpoint居中窗含未来t+1/t+2，端点截断；3×4阈值网格各取首次双越阈，canonical取众数并列取早，区间取12个candidate最早/最晚。它是操作性阈值敏感参照，不是抽样CI、首次shortcut出现或线上延迟。Eq1附近定义还要求质量不升/下降，但Eq5越阈判据不含此条件；G/M共同上升不独立证明真实质量下降。
 
@@ -562,7 +562,7 @@ V3机械校验通过；Ch31/README限定diff --check无诊断，本SUP_REVIEW追
 
 ## R55 — 04555首次必要Source/6分/实际owner通过，PRE唯一更新界面修句
 
-恢复读AGENTS/当前研究及Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文/仅2026路由与本日精确停点。R33–36准入/精确v1日证有效复用，不第三AB/date。独立实际读本地官方`SUP_2606.04555v1_20261025.html`的§4、§5.2–5.4/T2–4、§6、A两算法与invariants、C.3、C.4 Q3/Q5及直接反侧、E/F实现对照、H和checklist统计口径。无重复GET、全proof/全部D网格/全prompt/代码或复现；仅采文字/表格足以支持的最小机制，不据未核图像像素签精确效率数字。
+恢复读AGENTS/当前研究及Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文/仅2026路由与本日精确停点。R33–36准入/精确v1日证有效复用，不第三AB/date。独立实际读本地官方[`SUP_2606.04555v1_20261025.html`](https://arxiv.org/html/2606.04555v1)的§4、§5.2–5.4/T2–4、§6、A两算法与invariants、C.3、C.4 Q3/Q5及直接反侧、E/F实现对照、H和checklist统计口径。无重复GET、全proof/全部D网格/全prompt/代码或复现；仅采文字/表格足以支持的最小机制，不据未核图像像素签精确效率数字。
 
 §4/A确为叶对应原utterance、内部节点覆盖孩子不重叠且相邻的连续时间区间。frontier为right endpoint=t的叶到root路径，兼容选择仅**非叶**候选；选中分支按层级补单例chain，必须更新接入节点本身及其祖先的interval/annotation，不只是祖先。NONE才建新root并将旧树及新右chain接上，不回插旧topic。叶序/连续span不证明summary完整、来源真或树平衡。§4开头O(log|M|)明确受balanced-tree假设限定，算法没强制balance/rebuild。
 
@@ -608,7 +608,7 @@ V3机械校验通过、Ch77/README限定diff --check无诊断，本SUP_REVIEW追
 
 ## R59 — 04315首次必要Source/6分/actual Ch77具体已有覆盖通过
 
-恢复读AGENTS/当前研究及Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文/仅2026路由和本日精确停点。R33–36准入/精确v1日证复用，不第三AB/date。独立实际读官方本地`SUP_2606.04315v1_20261025.html`的§3–6/Alg1/T1–9、Limitations、B/B.1/C/D及E必要服务域/T13与T14分类支持、直接反侧，不重复GET/无差别附件/各baseline上游代码，不运行或复现。此处NC只针对可受限采用的命题，不以已有覆盖撤候选或少做Source。
+恢复读AGENTS/当前研究及Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文/仅2026路由和本日精确停点。R33–36准入/精确v1日证复用，不第三AB/date。独立实际读官方本地[`SUP_2606.04315v1_20261025.html`](https://arxiv.org/html/2606.04315v1)的§3–6/Alg1/T1–9、Limitations、B/B.1/C/D及E必要服务域/T13与T14分类支持、直接反侧，不重复GET/无差别附件/各baseline上游代码，不运行或复现。此处NC只针对可受限采用的命题，不以已有覆盖撤候选或少做Source。
 
 五task families使用固定deterministic子集、主Qwen3-32B构造/answer/judge与Qwen3-Embedding-4B、ALFWorld另Qwen2.5-7B；Gen为suite内fractional rank且MAB四列先平均，method插入会改变旧rank，不是绝对能力比例。T3 Variance仅sampling-noise floor，不代完整seed/CI/显著。§4.2/T4为60个AMA问题、Codex/gpt-5.5 extra-high读complete store或raw episodic的oracle answerability，不是正常retriever/reader已获得同证据，更不是独立人类真值。Schema未编码的step/action损失与有完整raw但router未送达可分，active读取有补证机会却不保证补齐。§4.3–4.4的entity命名、window/语料和特定schema probes及flat-unit/top5 structural rate各绑定人口/接口，不授主动控制唯一因果、index普遍无用或信息论上限；N约2/32只是所设token摊销交点。
 
@@ -637,7 +637,7 @@ Ch77/README限定diff --check无诊断，本SUP_REVIEW与本项Source另作含un
 
 ## R61 — 04980首次必要Source/6分/actual Ch49及原两段PRE通过
 
-恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由和本日精确停点。R33–36完整题摘/准入/精确v1联合日证有效复用，不第三AB/date。独立实际读本地官方`SUP_2606.04980v1_20261025.html`的§3.1–3.3/Eq1–5、§4.1–4.5/T1–6、A.5–A.7/A.10–A.12支持与直接反侧，不重复GET、不扩上游HT-SR全证明/A.3/A.4/A.8/A.9/全代码或复现。所采不依赖图像独有数值或可选实现，必要证据已足，不以未读附件改成外部终态。
+恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由和本日精确停点。R33–36完整题摘/准入/精确v1联合日证有效复用，不第三AB/date。独立实际读本地官方[`SUP_2606.04980v1_20261025.html`](https://arxiv.org/html/2606.04980v1)的§3.1–3.3/Eq1–5、§4.1–4.5/T1–6、A.5–A.7/A.10–A.12支持与直接反侧，不重复GET、不扩上游HT-SR全证明/A.3/A.4/A.8/A.9/全代码或复现。所采不依赖图像独有数值或可选实现，必要证据已足，不以未读附件改成外部终态。
 
 §3的layer是projection matrix而非整个Transformer block/expert。较小Hill尾指数被作者解释为较高重要性，经fix-finger定尾与FARMS固定尺度子矩阵比较；这是weight结构经验代理，不是任务重要性真值或router保证。Eq4把alpha映射与weight方差、`2^(-2b)`噪声代价相乘；Eq5目标是矩阵代价之和，没有额外参数数目加权，`N_l`在总bit约束中，且每矩阵仅选候选1/2/3/4之一。ILP最优只针对这一离散可加surrogate，不授真实任务损失最优、联合量化误差可加或任意更细粒度必优。正文“参数加权的总bit约束”准确，没有把参数权重移入目标。
 
@@ -685,7 +685,7 @@ V3机械校验通过，Ch49/README限定diff --check无诊断，本SUP_REVIEW追
 
 ## R65 — 04708首次必要Source/6分/actual Ch26与原两段PRE通过；T3记录单cell纠错
 
-恢复重读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由和本日精确停点。R33–36已有效准入/精确v1联合日证复用，不第三AB/date。独立实际读本地官方`SUP_2606.04708v1_20261025.html`的§3.1–3.4/Eq2–8、§4.1–4.4/T1–8、C.1构造说明/C.2标签过滤、D生成/训练协议与T11直接反侧、B必要姿态说明/图注及A动作dispatch原域。未重复GET、未核全VQA prompt/所有曲线像素、全部逐task附件/上游实现或复现；拟采用不依赖这些可选域。B图注只是期望/可行姿态实例支持，不从未读曲线像素补数字。
+恢复重读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由和本日精确停点。R33–36已有效准入/精确v1联合日证复用，不第三AB/date。独立实际读本地官方[`SUP_2606.04708v1_20261025.html`](https://arxiv.org/html/2606.04708v1)的§3.1–3.4/Eq2–8、§4.1–4.4/T1–8、C.1构造说明/C.2标签过滤、D生成/训练协议与T11直接反侧、B必要姿态说明/图注及A动作dispatch原域。未重复GET、未核全VQA prompt/所有曲线像素、全部逐task附件/上游实现或复现；拟采用不依赖这些可选域。B图注只是期望/可行姿态实例支持，不从未读曲线像素补数字。
 
 §3.1相同腕部相机/指尖几何和外参不证明遮挡或全部domain shift消失。§3.2/C.1真实腕部帧由Qwen3-VL生成QA再轻量人工核，task instruction为弱参照、近重复/malformed过滤；没有人审比例/错误率，不授标签真值。FLUX.2-dev补视野周边可增加场景却会生成原图未见内容；C.2明确丢弃含显式2D像素坐标的答案，非坐标QA保留并不证明所有空间语义未变。原两段把生成约束与标签核验分开，正确。
 
@@ -737,7 +737,7 @@ Report继续进行中，保原小时窗/授权自然日补窗、其他六04463/0
 
 ## R69 — 04463首次必要Source/6分/actual Ch25四组具体已有覆盖通过
 
-恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由及本日精确停点。R33–36完整题摘/准入/精确v1日证复用，不第三AB/date；只采用本地官方`SUP_2606.04463v1_20261025.html`的Skeleton-Conditioned v1，不混后版Action-Conditioned标题/摘要。独立实际读§3–6/Eq1/T1–4/Limitations、A.1.1/A.2–A.5、A.6直接定量反侧、A.10.1–3必要协议及校准；不重复GET、不扩全caption prompt/定性视频图像素/全上游代码或复现。必要支持与直接反侧足即止。
+恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由及本日精确停点。R33–36完整题摘/准入/精确v1日证复用，不第三AB/date；只采用本地官方[`SUP_2606.04463v1_20261025.html`](https://arxiv.org/html/2606.04463v1)的Skeleton-Conditioned v1，不混后版Action-Conditioned标题/摘要。独立实际读§3–6/Eq1/T1–4/Limitations、A.1.1/A.2–A.5、A.6直接定量反侧、A.10.1–3必要协议及校准；不重复GET、不扩全caption prompt/定性视频图像素/全上游代码或复现。必要支持与直接反侧足即止。
 
 §3 Cosmos-Predict2.5-2B的rectified-flow与首时位每去噪步覆写clean首RGB VAE编码，提供appearance anchor；URDF/FK将给定joint轨迹传播到link origin、由内外参投影为native-tree线/点和gripper状态，human替换MANO拓扑/pose。统一的是2D条件格式，不是共同joint向量/接触/控制语义。骨架与目标逐帧对齐、走同WAN2.1 VAE再各自patch embed相加，video prior补粗骨架缺细节；没有自主预测未知动作、动力学已辨识或画面即动作effect的保证。Limitations标定/FK质量与2B规模上限保留，不补unknown embodiment定理。
 
@@ -770,7 +770,7 @@ T4 skeleton MMRV.571/Spearman.750/SISR1.73pp较好，Pearson.852仍低latent.867
 
 ## R71 — 04306首次必要Source/6分/actual Ch81四组具体已有覆盖通过
 
-恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由及本日精确停点。R33–36有效完整题摘/准入/精确v1日证复用，不第三AB/date；R33后版限制保持，不把后版structured-recovery消融回填v1。独立实际读本地官方`SUP_2606.04306v1_20261025.html`的§3.1–3.2、§4.1–4.3、§5.1–5.2/T1–2、§6及B persona构造、C/T4–5支持与直接反侧；A定性对话不作为真实在线效果证据。不重复GET、不开完整仓库/历史/无关附件或运行攻击、未核实现/复现；所采有限定义与模拟证据已足。
+恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由及本日精确停点。R33–36有效完整题摘/准入/精确v1日证复用，不第三AB/date；R33后版限制保持，不把后版structured-recovery消融回填v1。独立实际读本地官方[`SUP_2606.04306v1_20261025.html`](https://arxiv.org/html/2606.04306v1)的§3.1–3.2、§4.1–4.3、§5.1–5.2/T1–2、§6及B persona构造、C/T4–5支持与直接反侧；A定性对话不作为真实在线效果证据。不重复GET、不开完整仓库/历史/无关附件或运行攻击、未核实现/复现；所采有限定义与模拟证据已足。
 
 §3的任务state/action/constraints/utility/environment分工明确，约束分Cobs与Chid。raw proposal由gPi消费当前history/state/Cobs后出Approve/Revise/Block/Escalate、exec及audit，只有exec进环境；Block为no-op、Escalate在可信模块/人或更高authority处理前defer。role可提/改/授、gate只看可见约束、audit记录与exec是不同角色。该抽象不证明真实原子性/不可旁路、持久审计或满足未知hidden约束，Cobs不足亦不能凭空恢复隐藏事实。
 
@@ -803,7 +803,7 @@ C/T4–5每场景50episode的Strict Success同时满足双方hidden reservation 
 
 ## R73 — 04104首次必要Source/6分/actual Ch84具体gap及原两段PRE通过
 
-恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由及本日精确停点。R33–36完整题摘/准入/精确v1联合日证有效复用，不第三AB/date。独立实际读本地官方`SUP_2606.04104v1_20261025.html`的§2.3–2.5/§3–8、§9.3–9.8实施披露与限制、§10/T7–10、§11–12/A–B必要支持与直接反侧，不重复GET、不扩全部SDK/产品历史/上游理论/代码或复现。论文的实现陈述仍为作者证据，不冒独立运行/实现核验；必要架构与负侧已足。
+恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由及本日精确停点。R33–36完整题摘/准入/精确v1联合日证有效复用，不第三AB/date。独立实际读本地官方[`SUP_2606.04104v1_20261025.html`](https://arxiv.org/html/2606.04104v1)的§2.3–2.5/§3–8、§9.3–9.8实施披露与限制、§10/T7–10、§11–12/A–B必要支持与直接反侧，不重复GET、不扩全部SDK/产品历史/上游理论/代码或复现。论文的实现陈述仍为作者证据，不冒独立运行/实现核验；必要架构与负侧已足。
 
 §3证书分envelope/runtime receipts/approval-accountability/replay-proof/integrity五域，§5五checkpoint连同一action的admission、assumption、review和outcome，但method名不证明不可旁路/实际原子性。§4 review预算目标为抽象目标，§2.3明确未实现完整conformal pipeline，不借引用给全部产品有限样本漏升级风险保证。Externality包含目标visibility/ownership、tenant/account/client来源、外写/敏感/可逆性和approval enforceability；同verb不同目标不能同判，但这些声明须核验，不自填即授scope。
 
@@ -855,7 +855,7 @@ Report仍进行中，保原小时窗/自然日补窗/有效旧层，其余三048
 
 ## R77 — 04896首次必要Source/6分/actual Ch77具体已有覆盖通过
 
-恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由及本日精确停点。R33–36完整题摘/准入/精确v1日证复用，不第三AB/date。独立实际读本地官方`SUP_2606.04896v1_20261025.html`的§2.2–2.4/Listing1–2、§3.1–3.6/T1–2、§4.1–4.5/T3–5、§5.1–5.5/T6、§7.2–7.3及A/B必要支持与反侧。仅v1三种注入渠道，不借后版三类故障、大N试验或WebSocket/rglob叙事；不重复GET/全仓库历史/当前部署核验或复现，不据论文行号断言所有Hermes版本仍同实现。
+恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由及本日精确停点。R33–36完整题摘/准入/精确v1日证复用，不第三AB/date。独立实际读本地官方[`SUP_2606.04896v1_20261025.html`](https://arxiv.org/html/2606.04896v1)的§2.2–2.4/Listing1–2、§3.1–3.6/T1–2、§4.1–4.5/T3–5、§5.1–5.5/T6、§7.2–7.3及A/B必要支持与反侧。仅v1三种注入渠道，不借后版三类故障、大N试验或WebSocket/rglob叙事；不重复GET/全仓库历史/当前部署核验或复现，不据论文行号断言所有Hermes版本仍同实现。
 
 Listing1明确manager非空、tools存在、enabled_toolsets为None或含memory才注册provider tools，manager无则fact_store不注册；Listing2 cron AIAgent显式skip_memory=True，原意是防cron prompt污染user memory。§3.5连为skip初始化→manager缺失/工具不可用，cron_mode:deny另加权限隔离。真实工具不可用不是模型选择不调用或schema字符串错误，也不证明所有cron配置均同样。原文没有精确可复查commit/model/runtime/hardware/重复协议，不补实现已核或当前行为保证。
 
@@ -886,7 +886,7 @@ T1五active profile只是单部署组成，任务仅admin将daily report格式�
 
 ## R79 — 04364首次必要/5分/actual Ch5通过；T3训练口径隔离及唯一修句后PRE通过
 
-恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由及本日精确停点。R33–36完整题摘/准入/精确v1联合日证复用，不第三AB/date。独立实际读本地官方`SUP_2606.04364v1_20261025.html`的§3.1–3.5/Eq1–7/T1、§4/§5.1–5.5/T2–4、F2文字caption及§6支持/直接反侧；不借后版题名/稀疏alignment与独立global-query等主张，不重复GET/扩上游原件/完整代码历史/全refs或复现。所采forward接口与关键反侧已足。
+恢复读AGENTS/当前研究与Report合同/Prompt、来源使用/Daily/arxiv、相关ROADMAP/三Books公共上下文、仅2026路由及本日精确停点。R33–36完整题摘/准入/精确v1联合日证复用，不第三AB/date。独立实际读本地官方[`SUP_2606.04364v1_20261025.html`](https://arxiv.org/html/2606.04364v1)的§3.1–3.5/Eq1–7/T1、§4/§5.1–5.5/T2–4、F2文字caption及§6支持/直接反侧；不借后版题名/稀疏alignment与独立global-query等主张，不重复GET/扩上游原件/完整代码历史/全refs或复现。所采forward接口与关键反侧已足。
 
 §3 frozen DINOv3 cached features为32×32/N1024/D768，P12/C312/K200/d384。Whole-object MLP gate与可学习isotropic Gaussian只在logits中加log(g+epsilon)/有限prior，再softmax聚合patch；不是hard patch support、不排除encoder已经混入其他区域信息。平均visible keypoint初始化μ消费有标注训练图、双侧15→12合并，μ/logσ仍训练；它是population/identity先验，不是每图无标注取得真实部位，也非后版per-image sparse-alignment实验。Eq5固定c2p给293局部概念copy指定part token，19global用part softmax mixture。固定其他token对该局部head无直接路径，是中间readout依赖性质，不证明pixel反事实独立/该token空间与概念真值。Eq6线性class读concept probabilities、编辑经过固定class权重传播，不自动保证纠错会提高真实class正确率。
 

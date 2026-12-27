@@ -17,6 +17,8 @@ Agent Memory 是聊天记录、向量数据库，还是模型之外的持久状�
 
 先看一个贯穿本章的示意例子。用户曾明确要求“技术说明默认用中文”，今天又说“这封邮件用英文”。直接覆盖画像，会让一次任务要求变成长期偏好；把两句话全部检索回来，又把作用域裁决交给下一次模型猜测。更清楚的设计保存两份来源：长期偏好仍在，英文要求只约束当前邮件。若后来用户明确更改默认语言，再生成带替代关系的新版本，而不是抹去旧记录。这个小例子已经包含本章的主线：类型与作用域、接纳、读取、派生视图、纠错和遗忘。
 
+再跟一件会变的事。上一章查到工单 T-42 涉及的服务 A 当前超时是 30 秒。若下次只问当时参考了哪份资料，带版本的引用可能就够了；若问今天该填什么，昨天的引文再准确也不能替今天作答。下面用语言偏好判断一条记录该管到哪里，用工单检查它变旧以后还会影响谁。
+
 顺读时先界定 [Context 与持久状态](#context-与-memory-的状态边界)，再沿[接纳](#memory-write-是高风险决策)、[授权读回](#memory-read-是受约束检索)和[归并与遗忘](#consolidation-与-forgetting)跟踪一条记录。并发、安全和评估再检查这条责任链在压力下是否仍成立；重点不是记得更多，而是知道为何保留、何时可用、如何纠正。
 
 ## Context 与 Memory 的状态边界
@@ -31,7 +33,7 @@ Context 只在当前 call 中可见；Memory 可跨 turns、sessions 或 tasks �
 判断一个状态是否真的需要进入 Memory，可以从 action ambiguity 出发：若两个 run 的当前 observation 完全相同，
 但由于所属 domain、先前 transition 或未显式可见的 goal 不同，近似最优 action 必须不同，那么仅靠当前 Context
 不存在稳定的无记忆策略；系统至少要保存能区分这些历史条件的状态。反过来，若当前 observation 已足以决定 action，
-增加长期 Memory 只会引入读取成本、错误召回和污染面。
+增加长期 Memory 未必改善决策，却会引入读取成本、错误召回和污染面。例如只校验一份已给全字段的草稿格式，规则和输入都在本轮，就不必为此收集长期画像。换成“按上次约定继续写”，同一草稿可能分别要用中文和英文；若当前没有约定，至少要能找回适用的那一条，找不回就得问。
 
 这种可区分状态可以是 domain identity、局部 transition evidence 或 task-scoped belief，不等于复制完整历史，也不
 自动取得事实 authority。形式化结果只能在其 observation/domain 假设下说明“某类区分信息是必要的”，不能证明
@@ -41,6 +43,8 @@ state 与原始 evidence，并让 Planner/环境 observation 决定行动；短�
 ### Belief State：先保存竞争假设，再决定事实
 
 前面的“历史必须可区分”并不要求系统马上选出唯一解释。比如同一工具超时，既可能是请求未执行，也可能是执行完成但回执丢失；把其中一种猜测写成事实，会让重试与后续推理都建立在错误前提上。Belief state 保存的是待验证的候选解释及支持，不是环境状态的替身。
+
+以 T-42 为例，记录“这次调用到截止时未收到回执”是记录观察。把它压成“尚未更新”就丢了一种可能。假设工单原来已经写着 30 秒，事后再读到 30 秒，新旧两种解释仍都成立。只有能把结果归到这一次操作的证据，例如业务系统按操作号给出的生效记录，才区分得开。这里要留下的可以只是可核查的操作号和待核状态。若只有收到请求的记录，结果仍未知。
 
 <!-- semantic-body-binding:SF-BELIEF-MEMORY-AGENT-MEMORY-UNDER-PARTIAL-OBSERVABILITY:start -->
 把每次新 observation 直接合并成单一“当前事实”，在环境稳定、证据一致时最省 token 和治理成本；部分可观测环境却会让一次错误写入自我强化，后续 retrieval 只看见已经合并的结论。更稳健的 memory state 先保留互斥 hypotheses、各自 evidence weight、更新时间与可证伪条件，再让新 observation 调整、合并或淘汰假设。write、retrieval 与 action planning 消费的是同一份 belief state，而不是彼此不可见的自由文本结论。
@@ -128,9 +132,13 @@ surprise/gradient 更新模型内部参数化 state，owner 是 sequence model�
 相关性检索得到的片段可能遗漏 episode 中真正约束行动的 decision、时间顺序和 supersession。可复用 episode 至少要保存 constraint、decision、timestamp、替代关系与 raw transcript locator。结构化压缩提高检索效率，但当压缩对象无法解释为何采取某个动作时，系统必须退回原始轨迹，而不是把片段拼接冒充完整经历。
 <!-- source-family: arxiv:2608.25655v1; semantic-body-binding: operative-episode-state-not-fragments -->
 
+换一个人或另一个 Agent 接手时，最容易丢的恰好是“后来撤回了什么”。假设任务先建立后取消，检索只命中建立时的细节就会把旧任务列进待办。若两件事都有同一任务号和明确的先后关系，可以按序重放，遇到取消就从待办移除；需要追问原因时，再回读获准保留的那两条事件。若取消从未被捕获，重放也补不出它。
+
 ### Memory IR 把事实、来源与用途分开
 
 把所有记忆保存成自然语言段落，在短会话和人工可读场景下合理；长期 Agent 会把 observation、inference、preference 与 policy 混成不可追踪文本。Memory owner 可以用 typed atom 表达内容类型、source/provenance、validity 与 projection，再按任务生成不同读取视图。收益是 source monitoring 与受控复用，代价是 schema migration 和 extraction error；类型不确定时应保留 raw episodic evidence 而不升级 semantic fact。exact-v1 只支持 MemIR 披露的 benchmark、prompt 与实验，不证明生产部署或自动类型推断完全可靠。<!-- source-family:SF-2026-ARXIV-2605-25869 -->
+
+[一个跨编码助手的交接实例](https://arxiv.org/html/2606.23752v1#S4)把会话、经整理的决定和任务变更追加到同一份日志，再投影出交接说明与待办清单。要改决定就写入事件；只改清单，下次重建时修改就会消失。按工作区隔离、消重和串行写入都有成本。作者在[开发该工具的单一工作区](https://arxiv.org/html/2606.23752v1#S8)记录了 570 个事件，确实借筛选后的交接发现了旧事件过滤缺陷。这说明交接路径能用，不能证明自动捕获完整或大规模协作更快。这份日志裁决的是会话记录，T-42 是否更新仍由工单系统裁决。
 
 Typed view还可以把每个字段的呈现方式约束到当前尚未完成的用途，而不只按相关性挑选摘要。由已执行事件的producer–consumer与control边反向追到待填工具参数、最终回答和验证义务，再分别要求原样字面/类型、指定语义或可核验的artifact恢复。摘要与pointer提供不同能力，不能简单排成同一条压缩强弱序列；当两种用途同时存在且任一单独不够时，保留exact字段，依赖、schema或恢复资格不确定时也不降级。改变的是模型可见history，原event与有版本的runtime对象仍保留。<!-- source-family:SF-2026-ARXIV-2611-08865 -->
 
@@ -234,6 +242,8 @@ defer_verify    证据不足，进入 pending 而非 active memory
 precondition 的 typed state transition，而不是一个 boolean label。**执行器应把 accepted、
 pending 与 superseded/rejected history 分开，使检索只消费满足当前 policy 的状态，同时保留
 冲突、等待验证和撤销路径。来源可靠性也必须作为可审计 evidence，而不能让模型凭语气生成。
+
+回到“默认中文”。同一用户再确认一次，可能只需给原条目补来源；“这封邮件用英文”另开一条随任务到期的约束；“以后技术说明默认英文”才结束旧默认的有效期。若第三句只是助手在草稿中的猜测，不能因它比用户原话更新就覆盖默认值。即使几个分类器都输出了 `Write`，这四种结果也不会相同。
 
 对于能反复运行的系统调优，经验也可先以待验证假说保存，而不直接写成跨任务规则：每条insight保留它预测的效果、适用workload以及关联的实际试验节点。语言模型可提出初始confidence和上调/下调建议，另由测量消费者检查这些节点的性能变化是否符合预测，再决定接受变更、保留短期项或提升为跨session可检索经验。语义相似度负责召回候选，不独占经验权威；较高confidence也只是这份条件下的证据读数，不是普遍因果定律。
 
@@ -394,6 +404,8 @@ $$
 
 这个量问的是“新记忆是否让同一评分器更容易预测这份答案”，不是“新记忆是否为真”。长度归一用于避免直接用答案 token 数放大分数；固定 pre-write 状态则用于减少新旧比较混入其他观察的变化。下列方法分别改变比较对象、评分时点与奖励接收的 span，不能把它们拼成一套统一训练配方。在线没有参考答案时，也不能直接搬用这份监督。
 
+例如参考答案只有一个词元，新旧记忆让它的条件概率从 0.4 升到 0.8，差分就是 `log 2`。若新记忆只抄下了这道题的答案，换题就可能毫无帮助；若两次重写都给出 0.8，第二次的差分为零，即使最终答对了。要奖励的是重写这一步时，还得把题目和这一步之前已有的记忆固定下来。
+
 只给完整轨迹的正确性奖励，无法区分某次 memory rewrite 是否保留了答题所需内容。除了逐 token 干预，还可在有 gold answer 的训练任务中，用同一 policy 对答案的长度归一似然比较压缩 memory 与完整先前轨迹，构造 memory-local 辅助 reward，并只把它加到 memory span 的轨迹 advantage 上。比较必须绑定 scorer/policy 与目标版本；这是一种任务效用 proxy，不是无监督事实判定，也不证明某个 token 的唯一因果贡献。其他 reasoning/tool tokens 仍保留 trajectory-level credit。
 
 这个分支需要额外答案评分与 memory 边界，且不同 step/rollout 已观察的工具信息不等价，baseline 修正并未消除全部状态偏差；提高答案似然也可能固化模型先验。[MemPO 的受限对照](https://arxiv.org/html/2603.00680v1)在同 backbone、环境与 memory 设定下比较辅助 reward，但跨方法完整/截断上下文不同，token 数也不包括全部训练评分成本。它不证明开放任务保真或永久丢弃原始轨迹安全。缺少 gold、scorer 漂移或必要证据被压掉时，应保留原始 episode，回退 outcome-only/可靠内容核验，再由独立 held-out 评价决定是否采用学习出的 memory 策略。<!-- source-family:SF-2026-ARXIV-2603-00680 -->
@@ -478,6 +490,8 @@ $$
 
 当 memory builder、summarizer 与 retriever 由不同策略共同决定最终可用上下文时，只给整条 pipeline 一个下游 reward，无法判断哪一个组件选择值得保留。一个受限训练分支把组件决策展开为搜索树：不同分支代表候选构建、压缩或检索动作，再用分支后续的 Monte Carlo return 为各组件策略估计 credit。变化发生在 **memory-construction policy 的训练信号**，不是把最终 reward 回写成某个长期记忆节点的事实权威。
 
+例如在同一个写入点，对“只保摘要”和“另留原文引用”各试三次后续检索与作答。若二元结果依次为 `1,0,0` 与 `1,1,0`，两支的平均回报就是 1/3 和 2/3。沿第二支回到该写入点，给它较高评价，依据是**在这套后续读取策略下**更常完成任务。若第二支恰好还换了更强的检索器，差值就不能单独归给写入；即使读取策略相同，三次试验也可能只是偶然。若部署时不再允许回读，保存引用这一选择的价值还会再次改变。
+
 树搜索提供更细的相对 credit，却增加分支采样、下游评测和方差成本；共同变化的组件仍可能让相关性被误当因果。它也不提供线上 memory lineage、写入授权或证据 provenance。组件少、可做逐项消融时，冻结其他策略的 matched comparison 更容易解释；环境昂贵或 return 噪声较大时，应回退共享 reward、较浅搜索或人工设计的组件 Gate，并由独立评测决定新策略能否进入生产。
 
 <!-- source-family:SF-TREE-BASED-CREDIT-ASSIGNMENT-FOR-MULTI-AGENT-MEMORY-SYSTEM -->
@@ -485,6 +499,8 @@ $$
 ### Memory Rewrite 的总效用与新增贡献不是同一个 Reward
 
 Memory writer把旧state重写成新state后，用新state在未来任务上的总分作为reward，短历史且无继承内容时简单；反复rewrite却会把旧state已经拥有的收益再次奖给新action。更细的分支固定同一批未来targets，分别让reader消费相邻rewrite前后的memory，以效用差作为本次更新的marginal credit，再将后续rewrite的增量累积回传给早期writer。对目标`t`，若`U_t(m_j)`是第`j`次memory状态的reader效用，则比较的是`U_t(m_j)-U_t(m_(j-1))`，而不是把不同target的分数相减。
+
+例如同一问题在三版记忆下分别得 6、9、8 分。两次改写的增量是 +3 和 −1，合起来正好是终版相对初版多的 2 分。只看终版的 8 分，第二次改坏了也看不出来。若第二次改用一道更难的题，必须在这道题上重评中间版，不能沿用第一题的 9 分。
 
 这个差分在完整future-target求和、合法pre-action potential/control-variate条件下，可以保持期望score-function policy gradient的对应关系；不能由telescoping推出clipped/token-normalized/EMA与KL实际优化完全等价，也不保证方差普遍下降或给出唯一coalitional因果归因。MGPO的[§2–3及AppendixA/F/G](https://arxiv.org/html/2609.37930v1)只在固定reader、有限memory/chunk与IE/隐私保护任务中验证，单次reader采样仍有噪声；完整utility矩阵有二次reader调用成本，作者稀疏gold-target训练可降低而不消除成本，推理并不执行该矩阵。不可校准reader、目标分布漂移或训练预算不足时，保留outcome-only、受控消融或静态writer；这种学习信号仍不能签发memory事实或在线write authority。<!-- source-family:SF-2026-ARXIV-2609-37930 -->
 
@@ -509,6 +525,8 @@ Recency 高不代表正确，similarity 高不代表可披露。Memory read 还�
 
 因此上式只能在合格候选内排序，不能用一个很大的 relevance 去抵销不满足的权限或有效期条件。先硬过滤、再软排序的实现更容易审计；没有候选时应返回缺证或澄清，而不是调权重选出一个本来无资格的条目。
 
+只留一个位置时，假设 T-42 的旧摘要得 0.99，现行且可读的依据得 0.81。若先取第一名再剔除失效项，结果是空；若先限定可用版本再取第一名，才能拿到 0.81 那条。假如资料读权也已撤销，第二种做法也应返回空，不能因为摘要另有存储地址便从中取值。
+
 ### 先对齐当前环境、目标与表示
 
 复用动作经验时，还要分别匹配“现在处在什么环境”和“这次要达成什么目标”。一种有条件的读取先保存动作前环境、当时任务/内部状态、动作及动作后环境；查询时先按环境重合与规模差异限制候选，再按当前任务的内部状态重排，并保留环境适用阈值。[PRAXIS的受限浏览器分支](https://arxiv.org/html/2511.22074v1)把取回经验交给action-selection context，而不是直接重放旧动作。相似页面可能属于不同directive，类似目标也可能遇到已改UI，所以两级匹配不能相互替代，排序分更不是真实成功概率或执行权限。应绑定原转移、目标、表示/索引版本及bank初始化和写入/reset顺序，分验当前适用、终态任务成功与所有失败；仅在至少成功一次任务上统计的重复成功或步数，不能批准无条件可靠性与净省费。采集、embedding/重排、bank维护、额外context与真实执行验证都计费；环境、目标或经验谱系不合时，保原trajectory、新观察和无记忆agent，让当前executor独立验收，不由较宽检索、平均成功或少步骤批准新任务泛化与行动提交。
@@ -528,6 +546,10 @@ Recency 高不代表正确，similarity 高不代表可披露。Memory read 还�
 语义检索已经召回一组近似记录时，仍可能缺少决定答案的区别：相同主体在不同版本、条件或属性下的值不同，更多相似文本不能自动消除混淆。一个受限分支先测已取回候选的两两相似密度；过密时把它当作“需要核对显式字段”的路由信号，再用query解析出的字段、完整事实key与来源条件匹配或重排，而不是让相似度继续取得事实权。[结构化近重复负载](https://arxiv.org/html/2603.17781v1)支持这个读取接口，但高密度既非冲突真值，低密度也不保证支持充分；作者的keyoverlap重排不等于正确exact lookup，单subject/predicate key在真实多值情境下还可能混淆版本或覆盖值。两两比较、解析、key规范化、ingest/维护和最终回答都计费，hash查找的局部成本不代表整条查询或记忆生命周期恒定。字段不完整、parser失配或密度漂移时，应回到原语义/词面候选、完整来源核对或澄清，而不将一个阈值或合成集合的满分当作通用读取保证。<!-- source-family:SF-2026-ARXIV-2603-17781 -->
 
 显式版本冲突还可把“找出语义匹配候选”与“执行当前值策略”拆开：先由模型抽取主体、属性和值及其原始版本标记，再由确定性程序按已声明总序选择，必要时逐hop执行；序号最大只实现这项策略，不证明来源真实。它依赖可靠版本、完整候选和明确的当前值问题，部分序、历史/计数/Yes-No问题不能直接套max。有限matched-setup比较同时改变prompt、温度、格式与任务，只支持整条pipeline差额，不能把收益独归resolver；跨benchmark未优于对照，严格抽取也会漏掉有效候选。抽取、索引和多hop调用均付费；版本或候选不完整时保留conflict set、原文核对与澄清，不由较新或一次max授事实权。 [v1机制与限定比较](https://arxiv.org/html/2606.01435v1#S3) <!-- source-family:SF-2026-ARXIV-2606-01435 -->
+
+时间还有两种不同的问法。问“昨天讨论了什么”，今天才补记的旧事不一定在范围内；问“昨天发生了什么”，它却可能正是证据。[RaMem](https://arxiv.org/html/2606.22844v1#S3)给记录分别标上能推断的事件时间、原话中的时间线索和会话时段。查询有可靠时间依据时，优先取会话时段与查询窗口重叠的记录，预留余量来容忍迟报，同时保留按内容查找的退路。窗口太窄会漏掉补记，太宽又引回别的同类事件。会话重叠更不能代替业务上的生效日期。
+
+怎样知道起作用的是时间与内容的对应关系，而非多写了几个字段？[表 3 的打乱实验](https://arxiv.org/html/2606.22844v1#S4)保持内容和字段格式，在同一库内打乱时间字段。GPT-4.1-mini 的时间条件触发子集上，检索结果前十条至少命中一条指定证据的题目占比（GT R@10）从 0.8066 降到 0.2358，回答 F1 从 0.6009 降到 0.4985。两者降幅不同；只测最后一答，会低估错绑对检索的影响。
 
 选择检索通道还要区分它们读取的表示。给词面索引追加同义词、上位词或动作词桥接，能弥补查询与原会话的词汇间隙；但把这些词一起送入 encoder，也可能让向量偏离原会话的语义。因此，一个有条件的分支保留原始 episode，词面索引使用可重建的扩展文本，dense index 仍编码原文，再按查询类型选择原词面、扩展词面或 hybrid 路径。扩展词是检索辅助，不是用户实际说过的新事实；返回证据仍须能追溯原文。
 
@@ -641,6 +663,8 @@ Bank 仍拥有事实、来源、valid time 与 supersession；controller 只拥�
 
 即使每条记录的相关性分数没有变化，库变大也会改变“是否值得主动提醒”。以库中最大相似度越过固定阈值作为开口条件，会把更多无关记录带来的偶然高分累积成误打断；在无关分数独立同分布、相关分数独立的受限模型中，固定全局假警目标要求单项尾概率随库规模收紧，命中又受相关与无关分布的ROC尾部约束。[一种cue-swap校准](https://arxiv.org/html/2610.34507v1)用同一库上的参考cue最大值给当前cue排rank，但其保证只在cue/store可交换条件下对一次抽样边际成立，不是连续运行的总假警保证。参考cue换到其他会话时已出现失配，同会话校准虽更静默，也可能随库增大漏掉几乎所有值得提醒的项。因而应同时记录库规模、reference来源、误介入与漏介入，而不是只调高similarity阈值；额外参考检索计费，有限reference数还限制可达p值。分布、权限或校准不可信时回到被动检索/明确触发，不能把统计相关当授权或把静默率当有效性。<!-- source-family:SF-2026-ARXIV-2610-34507 -->
 
+算一个极端的提醒器。假设每条无关记录都有 1% 的概率误过线，且彼此独立。面对 100 条，全部不过线的概率是 `0.99¹⁰⁰ ≈ 36.6%`，因此至少误提醒一次的概率约为 63.4%。若这 100 条只是同一条的完全相同副本且评分相同，误提醒概率却仍是 1%。真实库的重复与相关性决定了这个独立假设能不能用。
+
 介入时机还可以与读取预算分开：先选择 silent、只用当前 Context 的 fast response，或触发较深的 memory retrieval；深读由另一消费者整理返回，主 actor 在读回之后仍可保持沉默。这样避免把“决定查记忆”直接等同“已经值得打断”。[PASK 的受限实现](https://arxiv.org/html/2604.08000v1)复用前一步 workspace 与 event anchor，再异步补 subtree evidence，但旧 anchor 可能漏掉新事件，MemLoader 摘要也不签发 freshness 或事实权限；offline merge 不证明整个生命周期费用恒定。Demand label、summary/memory 条件、消费者版本、超时与最终介入理由应分别记录，模型调用、检索、维护和误打断都计费；其平均 latency 已高于1秒，不能当严格实时保证。状态过期、证据未到或介入质量回归时，回到 passive/always-off、只读当前 Context 或等待刷新，不由三种控制 token 批准实际 action。<!-- source-family:SF-2026-ARXIV-2604-08000 -->
 
 持续视听对话还须区分三种记忆刷新时钟，而不把一次检索当成全部状态已更新。一条受限分支周期性从原始视听推定当前主体，检测主体切换时替换专门驻留的profile视图并重算相应文本KV；当前模型另按问题主动查询内容，更新另一份驻留视图，后台则在收完片段后切分episode、抽取并合并持久记录。[EgoMem的必要接口](https://arxiv.org/html/2509.11914v1#S3)把这三种读写责任分开，但人脸或声纹相似只提出主体归属，不是访问他人资料的授权，离线全片段标注也不是即时事件观察。原对照一次只有一个活跃说话者，轮询间隔内的旧profile、同主体后台更新后怎样刷新驻留副本及并发snapshot仍需绑定主体、来源片段和版本；这些是采用要求，不冒原系统已验证一致性。模块识别率、容忍边界误差下的F1和稳态音频吞吐分别验收，不能拼成长期事实正确或硬实时保证。周期识别、检索、KV刷新、片段标注、外部抽取/冲突处理与独立对话回归都付费；主体、版本或证据不清时，保留空profile、只读当前观察、显式确认与等待刷新，不让自动关联或过时记忆批准披露和动作。
@@ -694,6 +718,10 @@ RippleMem 的 text-only LoCoMo / LongMemEval-S 实验为这种两阶段读取提
 
 若问题只描述未来会遇到的情境、没有重述旧事实，入口本身也可在写时准备：从原 scene 或 item 生成“何时这条记录可能有用”的关联 cue，单独编码这些视图，命中后回到 host 的原始证据与来源，而不把生成的 cue 交给回答者当事实。[受限关联回忆分支](https://arxiv.org/html/2606.15405v1#S3)让这类命中绕过 topic 的语义预筛，再进入有预算的 scene/item 排名；若先用同一相似度剪掉它，关联索引就退回原盲区。绕过的只是软检索筛选，授权、用户范围和事实核验不能绕过；额外注入的 persona 也仍消耗 token 并受用途约束。该证据来自离线构建与有限会话问答，scene 型 cue 的收益不能认证每类 trigger，在线更新尚未验证。分段、写时生成、多视图索引、全部读取与回归都计费；cue 幻觉、跨场景关联或预算不合时，保留普通 hybrid、较宽原文回读和有界 graph expansion，不由“能联想到”批准事实相关性、完整召回或主动使用画像。
 <!-- source-family:SF-2026-ARXIV-2606-15405 -->
+
+还有些问题，即使把单条记录准确取回，也少了一步推理。假设用户说过“技术说明默认中文”，另一轮又说明“给海外组的材料统一用英文”。现在只问“给海外组准备一份技术说明”。按主题找到第一条还不够，要把受众条件也找出来。若两条都只是默认且没有优先关系，应请求澄清；写入时自动归纳出的例外并不能替用户裁决。
+
+[RootMem](https://arxiv.org/html/2606.23283v1#S3)把多条经历归纳成一对对象：什么情境触发、如何指导回答的规则，以及支撑这条规则的个人证据。读取时按情境选出有关的规则和证据，再与普通语义召回合用。需要付出归纳和路由的成本，还要在原约定改变时重验推导。[IMLogic 表 3](https://arxiv.org/html/2606.23283v1#S4)给的是预标记忆条目，按选择题作答计分：完整系统 55.23%，去掉路由为 50.90%，去掉个性化证据为 53.34%。这能检验这组构件是否帮助作答，却不是隐含证据本身的召回率，也没有检验原始对话是否被正确写入。
 
 关联扩展也可沿派生记录的来源关系反查，而不继续放大节点相似度：Graph 先找到 seed passage，再由该 raw passage 找到其关联的 fused episodic frame，最后把 frame 在融合时累计的 source pointers 并入回读集合。这条 reverse join 能提出词面不相似但曾被归入同一事件的原证；[必要方法与对照](https://arxiv.org/html/2601.06411v1#S3)的理论式取全并集，实际实验却最多保留2×seed的证据集，不能由 join 宣称完整叙事或完备支持。Fusion/source lineage 只记录派生关系，不认证同事件标签、因果或内容真值；错误融合可能污染长期 store。LoCoMo/LongMemEval受限比较中，open-domain F1为26.6、低于纯图对照34.7，额外frames/raw expansion也未与各基线配齐context/token预算；抽取、融合、检索与回读均增加费用，局部消融不授唯一收益。原证、source集合或预算不足时保留不融合、flat top-k和raw直接读取，再由独立claim–evidence检查裁定，不让派生事件自签当前答案。<!-- source-family:SF-2026-ARXIV-2601-06411 -->
 
@@ -839,6 +867,8 @@ Late construction 把不可逆信息损失延后，却增加每次查询的计�
 
 写时抽取的经济性还要与可缓存的完整历史比较，而不是默认长上下文每轮都付全价。对静态 history 的重复查询，派生 fact store 的成本近似为一次 extraction/embedding 加每轮 retrieval/read；完整历史则是一轮未缓存输入加后续 cached input 与输出。只有两条路径的累计成本交叉后，前置写入才真正摊薄，交点随缓存命中、模型/价格、查询数与历史更新频率变化。Raw history 路径没有 write-time 丢失，但仍受模型信息利用限制；fact extraction 省读成本，却可能删除未来问题所需的时间、共指或细节。<!-- source-family:arxiv:2603.04814v1 -->
 
+假设同一批历史的抽取和建索引花 12 个单位，此后每问花 2；直接读原文首问花 8，命中缓存后每问花 3。问 `n` 次，两条路径分别花 `12+2n` 和 `8+3(n−1)`，到第七问才打平。若每五问就要换一批历史、两边都重建，第一条路径每五问花 22 个单位，第二条花 20 个，差额随批数累积。即使查询多到能摊薄成本，也须先验抽出的事实是否足以回答这批问题。
+
 fact-memory 与 long-context 的受限比较在三个公开记忆任务中观察到这种质量/成本反转，但它使用不同 extractor 与同类 reader/judge，并按静态重复历史和既定输入缓存折扣推算交点；不能据此把结果唯一归因于 memory 架构，也不能把约十轮视作通用阈值。在线新事实、cache invalidation、写入更新、索引/存储、并发和尾延迟须另计；长 history 的实测 API 重试成本也不同于理论缓存模型。低查询频率、细节密集问题或缓存稳定时保留完整历史；高重复读取且抽取可追溯时可使用 fact store，必要时回读 raw episodes，而不以便宜替代事实保真。[实际比较与成本假设](https://arxiv.org/html/2603.04814v1)见 §3–4。
 
 构造策略也可以在具体 query 出现前工作：让 builder 面对冻结语料创建、合并或删除派生文件，但保留不可删的 raw，由之后固定的 answerer 通过工具读取文件与原源。这样把一次性的语料组织成本摊给多次查询，代价是构造时不知道未来问题，可能提前损失桥接细节；它与下面逐 query 生成 memory 的读时路径不是同一接口。[受限 filesystem 策展实验](https://arxiv.org/html/2610.22273v1)用周期 probe 和 terminal outcome 训练 builder，主实验的费用系数实际为零，不能称已学会净降本或精确 dense-reward 等价；flatten 后质量相近而导航费用不同，也提醒结构与效用应分验。Builder、probe、compactor、文件读取和重建都计费，静态语料结果不保证在线更新、删除传播或规模迁移。查询分布漂移、引用失真或预算不合算时，保留原源、固定索引/摘要与 query-conditioned construction；派生文件系统仍不取得事实 authority。<!-- source-family:SF-2026-ARXIV-2610-22273 -->
@@ -905,6 +935,8 @@ Mnemon的[§3–7/Eq3](https://arxiv.org/html/2609.36059v1)说明应分别记seq
 ## Consolidation 与 Forgetting
 
 读取解决本次“取什么”，consolidation 则改变以后“默认能取到什么”。可以把派生摘要理解为 materialized view：它由原始记录计算而来，支持集变化后需要失效、重算或降级。保留 archive 使压缩有回读退路，但 archive 也受授权、保留期和删除义务约束；“不可变”表示不静默篡改历史，不表示永远不得删除。
+
+例如把“默认中文”和“本次邮件用英文”压成“中英文均可”，句子变短了，控制行为的条件也消失了。可以在切换前各问一次：重开本次邮件该用哪种语言？新开一份普通技术说明呢？两次都回答英文或都回答中文，就说明新摘要不足以单独承担这项选择。若只是给人看的目录，能引回两条原话就够了，不必让目录自己做决定。
 
 长期 event log 会无限增长。Consolidation 将多个 episodes 转成较高层 summary 或 semantic fact：
 
@@ -1026,7 +1058,7 @@ Consolidation的单元还可是一件带多论元的事件，而不把每个关�
 - sensitivity 超出用途；
 - low-value state 淘汰。
 
-删除必须传播到 embeddings、cache、summaries 和 backups policy。
+删除要追到索引向量、缓存、摘要和备份恢复流程。假设活动库已经清掉某条记录，昨天的快照却仍包含它。若恢复后先开放查询再补删，用户仍有机会读到旧值。可以在隔离区恢复，按恢复点以后的删除记录重新清理并检查派生副本，再开放读取。只验证原键查不到，既没有测试语义检索和旧缓存，也不能证明备份介质已清除。无法满足要求时，应阻止该副本重新提供服务。
 
 语义 Memory 还存在一个不能靠“再调 threshold”消失的容量边界。在有限维、局部连续的表示空间中，让相近输入
 更容易互相召回可以提高类比与鲁棒性，却也扩大彼此影响的邻域；随着写入密度上升，interference 和 false recall
@@ -1054,6 +1086,10 @@ identity/provenance archive 与 semantic index 分层：前者服务身份关键
 这种路径用额外存储、回放和版本治理换可纠错性，也不能消除轨迹本身错误。经验稀少、任务稳定或无需跨会话复用时，简单 episodic retrieval 仍更合适；无法定位支持 episode 或回归变差时，应撤回 abstraction 而不是继续重写。exact-v1 的 agent benchmark 与 ARC-AGI Stream 只揭示所测 consolidation loop 的退化，不证明所有文本 Memory 都会随更新必然恶化。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-12978 -->
+
+即使归并不丢信息，也可能恰好把选样时的偏差保留下来。试想同一道题有两份都答对的轨迹，写入前的评分器总选更长的那一份。后来读者见到的是“成功回答往往很长”，却看不到落选的短答。只拿摘要对照入库原文，发现不了这一层筛选。
+
+[一项评分偏差实验](https://arxiv.org/html/2606.23195v1#S4)用 DeepSeek-Chat 做 20 道开放问答，每题生成四个候选，分别按带偏和对照评分择优建库。让后续助手从不同库取用，比较产出轨迹的评分分布。长度偏差下，按作者设定无损合并时，两分布的距离为 13.18，换成模型归并后是 2.03。差距缩小不等于答案更好，更不能推成“摘要总能去偏”：换成偏爱权威措辞时，表 1 的探索性单次结果与[附录 A.6](https://arxiv.org/html/2606.23195v1#A1)的多次实验不一致。后者分别在标准合成任务和另一组带机构或期刊引文的事实题上测试，不能把差异只归因于随机种子。要区分选样和归并，先换评分器固定归并，再固定入库内容换归并器，并用独立任务检查实际影响。
 
 持久化前比较旧新候选也可按变化触发，而不每次做全回放：将文本 memory 更新方向同历史 EMA 的 cos 比较，变化异常时才用 coverage、boundary correctness-flip 和 fresh 任务选择集比较旧新 memory。[受限外部记忆对照](https://arxiv.org/html/2606.31121v1)未触发时直接接纳，不是每次写入验收；coverage 仍聚类全历史，同 LLM 构造/评分的小集合不等独立无偏验收，fresh 移除后的退化只支持避免闭环的局部价值。零向量 cos/tie 未闭不补 recipe；六 dataset/两模型/冻结底座不授参数与 skill 联合晋升。历史向量、刷新/生成/比较与全新旧任务回归均计费；触发失准、支持漂移或质量退时，保留旧版本、原始 episodic evidence 及更广回放，不以小集合宣全生命周期常量成本。<!-- source-family:SF-2026-ARXIV-2606-31121 -->
 
@@ -1269,6 +1305,8 @@ supersession，并把 append、merge、decay、删除和重建变成显式操作
 Memory service 不能凭“过去成功”直接修改 approval、retry、budget 或 side-effect semantics。这个边界使自动
 consolidation 可以持续学习，同时避免一次错误 judge 把偶然轨迹升级为长期控制规则。
 
+比如回看一批成功更新工单的轨迹，每次都是“起草、提交、读回”。若这些任务在起草前就已获得批准，蒸馏出来的三个动词恰好遗漏了最重要的前提。增加一张批准已撤回的同类工单作对照：若取回同一经验后仍直接提交，即使十次历史回放都成功，这条经验也只能缩到起草环节。
+
 良性来源也不能免除这份适用域检查：一次低风险任务中的偏好在写入时可被概括成更宽的规则，读取者又可在新任务中把原本保留条件的记录用得过宽。因而保存原始 transcript 与审查 note 措辞是两道不同控制，原文无恶意、摘要写得窄都不能替读时行为验收。[受限 memory-trap 对照](https://arxiv.org/html/2611.07554v1#S2)把两种路径分开，原始历史也出现过度迁移，文字 scope 评分又不能稳定预测越界；应配对原上下文、原文/派生项及域内外后续任务，再核实际确认、验证和结果，不让偏好默默改 approval。其短模拟/主要同模型族与 judge 只支持这种失败路径，不给真实用户事故率或通用修复；记忆制备、配对运行及独立结果审校都计费，域或权限未闭时保当前明确请求、原始证据与既有执行 gate。<!-- source-family:SF-2026-ARXIV-2611-07554 -->
 
 失败经验还要先区分“没有遵从当前规范”和“遵从了不完整或误写的规范”。前者可以修检索与执行步骤，后者即使忠实重放也会复现错误；只有来自被授权开发者、明确适用域的校验反馈，才可用来提出规范解释的修订候选。派生 entry 可记录 capability、trigger、precondition、eligibility、action 与反例，同时保留原规范及 supersession；Memory 提供可检索的解释，不拥有批准改变业务 policy 的权力。
@@ -1325,6 +1363,10 @@ update job、checkpoint lineage、judge 和 before/after evaluation。外部 mem
 把一条文本记忆删除，或直接修改模型权重，在状态单一时曾经可以近似实现遗忘。多模态关联和分阶段学习让事实可从图像、关系边或后续 safety state 中恢复，粗粒度 unlearning 还会误伤公共技能。memory owner 因而要持有跨模态 provenance graph，并把可撤销私有状态隔离到 process sidecar；收益是可验证删除与选择性撤销，代价是额外 lineage、sidecar 生命周期和残留扫描。证据不证明任意架构都能完全遗忘；provenance 不完整时隔离实体并保留人工审计，原始删除和重训作为高成本 fallback 共存。
 
 <!-- june30-body:end -->
+
+不是所有可写的模型记忆都要先重训。设接口只能为一个前缀增删“下一个词元”的关联。把前缀 `S` 的续写从一个词元 `甲` 换成两个词元 `乙、丙`，就得删除 `S→甲`，再增加 `S→乙` 和 `S乙→丙`。只做前两步，第三个关联仍然缺失；若还要回答“上一版是什么”，另需按版本寻址，不能靠当前入口猜回历史值。
+
+[多层 MeMo 的版本操作提案](https://arxiv.org/html/2606.24040v1#S4)把这两件事分开：先从版本变化和槽位找到一笔变更，再按变更取出具体操作或展开模板，交给原有记忆层执行。同一个替换模板可以重用，但若后续改动已依赖这次结果，简单反向执行可能误伤后续版本，仍需精确日志重放。[文中给的是展开示例与评测计划](https://arxiv.org/html/2606.24040v1#S5)，不是已测得的编辑成功率。要另验旧值是否退出当前回答、历史能否按权限查回、无关前缀是否受损，以及索引、日志和重放开销。
 
 ### Hierarchical Skill 不是固定 Taxonomy，而是 Retrieval Plan
 
@@ -1391,6 +1433,8 @@ episodes and failures
 
 关系图也可以被暴露为 Agent 自己查询的记忆接口，而不只由固定 retriever 消费成一个不可分的 bundle：相似匹配、带类型的依赖邻居和不应共同载入的冲突分别返回，需要时才读取 skill body。这样模型能在任务推进中重新查询、按预算放弃某类观察，并留下选择或排除的理由；但搜索结果仍是有来源的关系提案，不是当前环境前置条件或真实兼容性的证明。[受限图接口对照](https://arxiv.org/html/2606.03056v1)中的检索重放使用该 Agent 自己提出的 query，任务基线又并非配对重跑，不能把全部收益唯一归给三通道接口。<!-- source-family:SF-2026-ARXIV-2606-03056 -->
 
+以“生成工单通知”为例。相似度检索可能先命中通知模板，沿依赖边才找到“把内部字段投影为公开字段”；而模板要求的输入是字段表第 2 版，当前投影器只产出第 1 版。命中两项技能不等于它们能拼接。需要读出输出和输入约定，若存在获准的版本转换再把它加入依赖，重新核对整条路径。若没有，宁可回到逐字段核验，也不能把相似的字段名默认为同一含义。
+
 更新前的预览与更新后的记录也不等于独立语义审核：同一个 Agent 可以看过 pair history 后，仅凭一次观察提交关系；无环、禁止相互矛盾的边及可回滚历史，只约束图结构和恢复路径。新增正边在不截断的匹配与邻居并集中不挤出旧成员，并不保证删除、改型、冲突剪枝或固定 Context 预算下仍无损。冷启动分类与双视图编码、反复搜索、body 载入和关系回归都需计费；错误或过期关系应可隔离、撤回并回读原轨迹，回退孤立 versioned skills、人工依赖与当前环境检查，而不以可追溯日志或一次成功自签长期记忆。<!-- source-family:SF-2026-ARXIV-2606-03056 -->
 
 GUI routine 也可以被编译为可搜索 transition graph，避免每屏从头解释；Q/value 只排序 path proposal，observer 与 runtime 必须验证当前 screen state 和 action precondition。它减少重复推理，却增加状态 alias、图陈旧、搜索成本和错误 routine 复用；不匹配时应回退逐步 observation/planning 与可撤销 checkpoint。exact-v1 只支持 AndroidWorld，不证明真实桌面安全或跨应用迁移。
@@ -1400,6 +1444,8 @@ GUI routine 也可以被编译为可搜索 transition graph，避免每屏从头
 ### Procedural Memory 的压缩单位应是可展开的 Contract Graph
 
 依赖图不只是让检索“多走几条边”。例如一个“上传并验证”skill含准备凭据、上传与核对产物三个步骤，压缩若只留下“上传成功”，就同时丢掉前置条件和成功判据。可展开的 macro 必须保住这些边界；少读步骤是一种消费优化，不是减少实际验证义务。
+
+把“上传”展开看，若下游验证需要本次上传返回的对象版本，宏只给出固定路径就不够。路径下早有一份同名旧文件，验证“文件存在”也会通过。可以省略呈现上传的内部步骤，却必须把本次版本传给核验方；若接口根本不返回可归属的标识，就要改用可核验的流程，不能只给宏换个名字。
 
 把整份 skill 当检索单位会加载无关步骤，把它当普通文本摘要又可能删掉 precondition、guard 或 verifier。更稳定的表示是带 intent、输入输出、依赖与 source pointer 的 section-level procedural graph；只有 boundary signature、dependency closure 和 verifier reachability 都保持时，重复 motif 才能折叠成可逆 macro，任务需要时再展开原始段落。收益是跨 skill 复用与更小 context，代价是图构建、版本维护和 contract false-equivalence；无法证明闭包时必须回退完整 skill。`arXiv:2608.05604v1` 的压缩率和依赖/验证可达性只属于作者 technical/embodied benchmark，不构成任意 skill 的语义等价证明。<!-- source-family:SF-2026-ARXIV-2608-05604 -->
 
@@ -1418,6 +1464,8 @@ GUI routine 也可以被编译为可搜索 transition graph，避免每屏从头
 
 广播 ablation 支持共享经验是作者设置中的有效机制，但单一 CAGE-2 B-line、有限任务和 evaluator 不能证明跨域普适。错误 champion、表面高分策略或过期经验会把局部偏差扩散到整群；自然语言摘要还会丢失原 trajectory 的约束。选择置信度不足、环境变化或回归升高时，应隔离该条 memory，回退 local experience、raw trace 验证和重新探索，而不是继续全局传播。
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-16233:end -->
+
+广播还会改变证据的独立性。假设甲把一条经验传给乙和丙，三者都把原结论写入共享库。下轮读到三条同意意见，仍只追溯到甲的一次尝试。若乙、丙各自在不同环境重跑，才多了两次有条件的观察；合并时既要保留共同来源，也要保留两次重跑的环境与结果。
 
 异构任务进一步暴露了“一套固定 extraction prompt”与“每个任务一套规则”之间的张力。前者易部署，却会让
 不相似的反馈相互抵消；后者局部准确，却产生规则碎片和维护成本。更稳健的中间层是先把 extraction feedback
@@ -1634,6 +1682,8 @@ construct candidate memories
 无法取回已经被驱逐的 prerequisite。这解释了为什么“检索没找到”有时不是 retrieval algorithm 的问题，而是
 admission policy 提前改变了可检索世界。
 
+仍看 T-42，假设只能留两条：一条给超时数值，一条给适用的服务与版本，第三条把第一条换了个说法。若按“超时是多少”打分，第一和第三很可能共同胜出。此后即使检索器把库中两条全取回，也只能答出数，不能证明适用于 A。若允许保留，把第二个位置给范围条款，才可能还原完整判断。若条款按规定不得保存，再高的依赖权重也只能提示下次重新查证。
+
 Dependency-aware retention 可以从高 utility block 沿显式 dependency edge 做有界传播，为直接 prerequisites
 保留部分预算：
 
@@ -1822,6 +1872,10 @@ MemoryData 的统一 testbed 为这种 module×workload 归因提供实验性证
 
 依赖边表达的是“这个派生结论采用了哪些支持”，不是世界的因果律。例如一条摘要采用旧默认语言，它应在该偏好被更正后重算；另一条只记录“当时那封邮件使用英文”的历史记录，却未必失效。传播因此必须同时核 scope、时间与替代支持，不能简单把图上所有后代都删掉。
 
+再给 T-42 制造一次更正。假设原资料第 7 版写着 30 秒，摘要据此写成“服务 A 用 30 秒”，助手又按摘要起草了处置说明。现发布勘误，第 8 版把同一生效期的数值纠正为 20 秒。若只按关键词找“30 秒”，既会误伤服务 B 的同值记录，也会漏掉只写“沿用上次超时”的草稿。要找的是依赖第 7 版这条断言的读者。
+
+可以从第 7 版反查摘要，再从摘要找到草稿和缓存。先停止把这些旧结果当作现行依据，再按原文、摘要、草稿的顺序逐层复验。若有读权且没有冲突，用第 8 版重建，连同新的父版本一起发布。若只收到“原值有误”，就只能撤下 30 秒，不能补出 20 秒。若服务 B 的数值有独立来源，不应改变。已发出的工单也不会因为草稿重建而被改写。
+
 Flat append 能保留历史，却会让更新后的事实与依赖旧事实的 conclusion 同时可见；全量重建最清楚，但长期
 Memory 的成本会随规模增长。Graph memory 的真正增量不是“多一个图数据库”，而是把 source evidence、derived
 unit 与 dependency edge 作为可维护状态：更新时先定位受影响 support subgraph，只保留仍有有效证据的派生结论。
@@ -1888,9 +1942,9 @@ web poisoning 都是新增 failure mode。Search2Skill 的作者实验提供这�
 
 时间身份还要显式表示 `supersedes` 关系。`valid_time` 说明事实何时在外部世界成立，`transaction_time` 说明系统何时知道它，revision edge 则说明哪条旧判断被哪条新证据替代；只按最后写入覆盖会丢失迟到数据和可追责历史。查询默认选择当前有效视图，高风险 action 仍可回看完整链。它增加索引与冲突解析成本，却避免“最新记录”等同于“当前真相”。<!-- semantic-body-binding:SF-2026-ARXIV-2608-20685 -->
 
-最后写入覆盖旧值在“只关心当前状态、没有迟到事实”时最简单；但真实 Memory 经常同时面对两条时间线：事实从何时
-起在外部世界有效，以及系统何时收到并提交这条事实。把两者压成一个 timestamp，会让迟到更正看起来像最新事实，
-也会在回放历史视图时静默改写过去。
+把这个例子展开成一次查询。假设更正前的记录是“默认中文”，周五才提交新证据。要回放周四当班人员看到的状态，先把系统时钟截到周四，只能取到旧记录；再查周四适用的值，得到中文。今天复盘周四应当用什么，则把系统时钟放到更正提交之后，再查同一个周四，得到英文。若改查周二，即使今天已知更正，仍应得到中文。两次过滤分别阻止未来证据倒灌进历史判断，以及迟到更正覆盖它本来不适用的日期。
+
+最后写入覆盖旧值在“只关心当前状态、没有迟到事实”时最简单；但把这两条时间线压成一个 timestamp，会让迟到更正看起来像最新事实，也会在回放历史视图时静默改写过去。
 
 ```text
 immutable entity identity
@@ -1941,6 +1995,8 @@ Storage atomicity 不能证明候选事实由 source 支持。一个更强边界
 
 假设两个设备都读到用户状态版本7，一个提交默认语言更正，另一个提交摘要维护。若它们各自把整份状态写回，后提交者可能抹掉前者的修改。`expected_version=7` 的 CAS 让存储只允许一个更新以该前态提交；失败者须重新读取并判断冲突，而不是把重试当作再次覆盖的许可。它解决的是丢失更新，不证明两份内容真实，也不自动使外部工具操作原子化。
 
+若原资料和摘要分开存，单独比较摘要版本还不够。后台任务读了资料第 7 版，期间第 8 版生效，摘要自身没人写过，比较摘要版本仍会通过。要么把父版本也纳入同一次提交检查，要么把派生物按父版本分开存、读取时只接受匹配当前来源的那份。若当前来源无法核对，就不能把旧摘要标作现行。
+
 多个 Agent steps 或 devices 可能并发写同一用户状态。若最后写覆盖，可能丢失更新；若全部 append，读取时会看到冲突。
 
 可按状态类型选择：
@@ -1986,6 +2042,8 @@ grow-only replicated store 可以用 content hash 保证各副本最终拥有同
 ## Memory 安全
 
 持久化扩大了错误的寿命，也扩大了原始授权之外再次被消费的机会。安全边界不能只放在入口：普通网页中的话可能经提取成为偏好，再经摘要成为规则，最后影响工具参数。下面沿来源归属、用途隔离、隐式通道和结构写入分别检查；它们共同约束的是跨时间传播，不是再造一套工具执行授权。
+
+只改变 T-42 处理人的读权，资料和摘要的版本都不变。此时仅比较版本会照常命中；若旧摘要含有原文中的受限数值，重用它就绕过了撤权。即使缓存里仍有这份摘要，也要按本次主体、用途和来源权限重新决定哪些内容可见。若一段文字混合公开与受限依据又不能拆开，先隔离整段，只用仍可读的材料重新生成。撤销这个人的读权不等于抹去其他有权主体的记录。
 
 Memory 是 durable attack surface。需要：
 
@@ -2056,6 +2114,10 @@ scenario evaluation，不证明真实 false-positive prevalence、retention 合�
 
 先确定被测的能力：状态有没有正确形成，必要支持有没有保留，当前问题能否找到并正确使用，以及过期或删除后是否还在影响行为。最终答对只覆盖末端；若基座本来就会答，它甚至可能掩盖前面全部失效。因此下面同时保留无记忆、raw 读取、完整已存 memory 和实际 retrieved memory 等对照，并按同一任务人口解释差额。
 
+给 T-42 做一次可重复的纠错测试。先读出第 7 版的 30 秒，预热摘要和回答缓存，暂停一个已读完旧资料的后台写者。提交勘误后，分别查原键、换一种说法查同一问题、打开旧草稿，再放行旧写者重试，最后冷启动重查。若要求更正提交后立即生效，重建期间宁可报待核，也不能再把 30 秒当现行值；重建完成后，有读权者应能沿新摘要查到第 8 版的 20 秒。逐次记下实际读到的版本和证据，才能分辨一次正确回答是走对了路径还是碰巧猜中。
+
+再单独改变两个条件。只撤读权，查不到受限值才是预期，不能算作检索退步；只换成有独立依据的服务 B，原值仍应可用，才排除了“清空全部记忆”这种假修复。若还允许回看历史，问“上次草稿引用的原文写的是什么”仍应指向第 7 版，不能让现行值改写过去的记录。
+
 成本也要跟随生命周期。在相同计价单位下，可用一条记账式组织它，而不是只报 answer prompt 变短：
 
 $$
@@ -2118,13 +2180,17 @@ synthetic-to-real gap。若环境真值不可获得，应回退真实日志、�
 
 ### 用干预矩阵定位写入、检索与阅读失败
 
-端到端分数下降不能说明 Memory 哪一层失效。固定 reader 后，可以用 truncated full context、oracle evidence、complete stored memory 与 retrieved memory 四个条件构成干预矩阵：前两者估计 reader ceiling，complete memory 与 oracle 的差距指向 construction/write loss，retrieved 与 complete 的差距指向 retrieval loss。收益是让优化拥有明确对象，代价是需要 oracle evidence 和严格保持 reader、prompt 与任务版本一致；若这些控制变量漂移，差分会被错误归因。资源不足时，至少保留 complete-vs-retrieved 对照。该协议诊断组件边界，不证明某种 Memory 结构普遍最优。
+端到端分数下降不能说明哪一层失效。[WhenLoss 的四路对照](https://arxiv.org/html/2605.24579v1#S3)固定题目和阅读模型，分别交给它截断后的历史、只含标注证据的片段、写入后库中的全部内容，以及实际检索出的子集。截断历史模拟的是窗口受限时直接阅读。只给标注证据，同时减少了干扰和证据被截掉的机会，不能把两者的差额全归给截断。
+
+若标注证据能答对，换成全部已存内容却答错，先查写入是否遗漏，也查格式变化和上下文线索是否妨碍阅读。若全部已存内容能答对，换成检索子集才错，再查哪些支持没有送达。反过来，挑出的子集也可能因为干扰少而胜过全库。这样的差额帮助定位下一项检查，不是单一原因的证明。四路要保持任务、阅读模型和提问方式可比，另付标注、构造和回放成本；预算不足时，至少保留全库与检索子集的配对。
 
 <!-- source-family:SF-2026-ARXIV-2605-24579 -->
 
 “已完整检索”的条件分数还不等于统一的 reader ceiling：若各系统只在自己取齐 gold evidence 的题上计算 Acc@complete，分母就是不同子集，不能直接把高分归为更会使用同一证据。[EvoMemState 的受限诊断](https://arxiv.org/html/2611.03743v1#S2.SS2)显示，取齐注册证据后仍可答错，固定 self-reflection 在所测系统中也未一致改善；这不证明所有反思有害，更不把一个额外 guidance 步骤当可靠修复。需要定位使用失败时，应另固定同一题、同一实际记录/关系、reader 与预算，成对比较直接回答、反思或其他 guidance，并共同报告完整检索率、条件人口与总体质量；scope、时间优先级和冲突关系也要回到原始记录核实。Gold-set/关系审校、全部检索与额外 guidance/回答、judge 和独立保留效用复测均付费；人口、支持或净收益不合时保直接回答、原 evidence/显式冲突与无 guidance 对照，不以 access 完整或更高条件准确率批准事实正确和永久规则。<!-- source-family:SF-2026-ARXIV-2611-03743 -->
 
-组件干预之外，还可用逐session的参考操作检查写入漏斗：分别保存本轮应提取的事实、实际提取项，以及应替换的old→new对，再分账gold覆盖、全部写出项的支持度、目标字段匹配项与更新C/H/O。[一个受限操作级基准](https://arxiv.org/html/2511.03506v1#S5)显示，目标项precision可较高而总体coverage很低；按全部应更新项计算的低错误率也可能只是旧值未提取、很少真正进入更新，不能认证更新器可靠。assistant提出但user未确认的干扰项另计未被写入的比例，同时报告有用事实覆盖，拒绝全部不是可靠记忆；这类合成gold只在标注权限内有效。更新仅取top-k时，漏掉已存old也会表现为遗漏，须检查whole-store支持并结合前述干预矩阵，不能由操作相关性唯一归因。逐轮gold/原版本、调用与judge身份、检索预算及所有写入、取读、维护和审校均计费；参考不可信或信息预算失配时，保原对话、pending/Unknown及直接检索对照，不由低错率、高field匹配或少写更快批准事实正确和净收益。
+还可以直接查每轮应当完成的写入。先保存本轮应提取的事实、实际提取项和应替换的旧值与新值，再分别看参考事实覆盖、全部写出项的支持度和目标字段的匹配情况。[HaluMem §5.2 式 (4)](https://arxiv.org/html/2511.03506v1#S5)把更新正确（C）、更新错误（H）、遗漏更新（O）都除以**应当更新的总项数**。按这个定义举个例子：应改 100 项，实际只改了 10 项，9 项正确、1 项错误，则这三率是 9%、1%、90%。若换问“实际改动中有多少改错”，答案却是 1/10。先前没提取到旧值会让更新机会消失，因而 1% 并不说明更新器可靠，目标项精度高也不说明覆盖充分。
+
+助手提出但用户未确认的干扰项，另计有多少没有被写入，同时报告有用事实覆盖；拒绝全部写入也不代表记得可靠。这类合成标签只能判定所标注的范围。更新时若只检查前 k 条记录，已入库的旧值也可能因为没被取回而表现为遗漏。因此还要核实整个库里是否存在旧值，并结合前面的干预矩阵定位，不能只凭两个指标相关认定唯一原因。各轮参考与原始版本、调用和评判器身份都要保留，写入、读取、维护与审校也要一起计费。参照不可信或各路可见信息与预算不匹配时，保留原对话、待确认或未知状态，以及直接检索对照；低错误率、字段匹配度高或少写后更快，都不能单独证明事实正确或有净收益。
 
 <!-- source-family:SF-2025-ARXIV-2511-03506 -->
 
@@ -2159,7 +2225,11 @@ Memory 的来源资格还要绑定输出目标，而不只是 query 相关性。
 ### 从局部结果到可执行的系统边界
 
 <!-- body-source:SF-2026-ARXIV-2606-22338 -->
-机器人记忆也需要把 construction、retention、retrieval 与 action-use 分开，并把干扰条件作为结果身份的一部分；否则静态问答得分无法说明观察被干扰后哪一层仍可靠。这里的 exact-v1 只覆盖披露的 workload、状态身份和评估合同，且只评一个 released checkpoint/system、单 episode condition，没有多 seed 和真实机器人验证。因此 benchmark pass 不能外推为长期可靠记忆；没有这些新增约束、证据不足或触发回退时，静态问答、原始观察和简单检索仍应作为相应基线保留。
+干扰并不一定来自矛盾记录。假设机器人看完示范要重新抓起同一个物体，期间又看了几段完全无关的操作。示范还完整地放在历史里，但有限的采样位置可能已让给后来的画面；即使采到了正确画面，策略也可能没用上。最后没抓对，并不能直接判为遗忘。
+
+[一项 RoboMME 仿真对照](https://arxiv.org/html/2606.22338v1#S3)选取能把示范与执行分开的 9 类任务，各 50 个测试回合。在原示范后插入 0、1、3 或 7 段来自其他任务族的历史，每段固定 32 个存储帧，避免刻意加入同一任务的冲突指令。另设空历史条件。各系统沿用自己的取样和使用方式，不为各档重新训练。
+
+[表 3](https://arxiv.org/html/2606.22338v1#S5)中，FrameSamp-Modul 空历史成功率为 18.2%，只有示范时是 45.3%，加入七段后回到 19.3%。同样取样表示、改为把记忆接入上下文的 FrameSamp-Context，只有示范时是 26.7%。所以先拿各自的空历史作参照，再看有用信息隔得更远后还剩多少帮助。不同系统各用一个已发布检查点，每回合每条件只评一次；这不是只换接入方式的配对训练，也没有多随机种子或真机验证。若要定位损失，还须查示范是否进入记忆、采样保留了哪些帧、实际送到了哪里，以及给定正确帧后动作能否恢复。静态问答、直接给原观察与简单检索各能隔离一部分问题，不能相互代证。
 
 ### 顺序任务要拆开 Acquisition、Retention、Forgetting 与 Transfer
 
@@ -2329,7 +2399,7 @@ Memory 的价值来自受治理的保存、选择和遗忘，而非积累最多�
 
 ## 本章在知识树中的位置
 
-Prompt、Context、RAG、Memory 共同构成 Agent 的 information state。工单例至此有了可回查的依据和有作用域的任务约束；没有任何一步因此取得写权限。[下一章](./78-tool-calling.md)把拟改字段交给 Tool Calling，看可信执行器如何把参数合法的提议与一次实际环境变更分开。
+Prompt、Context、RAG、Memory 共同构成 Agent 的信息状态。回到 T-42：资料勘误能改变草稿该写的数值；读权撤销会改变谁还能看到依据；任务取消意味着不能再按旧要求发起修改。若取消前已经发出请求，迟到的回执还要按操作号核实，它可能证明过去的修改已生效，却不能授权再改一次。记忆能保留这些区别，不能替业务系统改变结果。[下一章](./78-tool-calling.md)把拟改字段交给 Tool Calling，看可信执行器如何把参数合法的提议与一次实际环境变更分开。
 
 第25章的 world state 与本章的 Agent Memory 必须分开：Memory 保存事实、经验与派生策略，World Model 预测 action-conditioned transition。predicted or imagined state 只能作为带 provenance/confidence 的 planning evidence，不能未经新 observation 验证就写回 authoritative fact memory。
 
@@ -2609,7 +2679,7 @@ Prompt、Context、RAG、Memory 共同构成 Agent 的 information state。工�
 - **SF-2026-ARXIV-2606-30788 / arXiv:2606.30788v1**：用 process sidecar 隔离可撤销学习状态，避免撤销私有记忆破坏公共技能。Method=`arXiv:2606.30788v1 — §3 Method; §Safety post-training.; §Sensitivity through training.`；Evaluation=`arXiv:2606.30788v1 — §2 Setting and evaluation; §5 Experiments; §5.1 Setup`，模型为 Qwen-2.5-0.5B/1.5B-Instruct 与 Llama-3.2-1B-Instruct；Non-proof=`arXiv:2606.30788v1 — §6 Discussion and limitations; §7 Conclusion; §B.7 Boundary cases for the second-order frontier`，不证明其他模型、任务或生产 SLO 的完全遗忘；Hardware/Precision/Input length/Output length/Batch/Concurrency/SLO/Evaluator=`Not Disclosed`；Artifact=`Not Disclosed — no later artifact used`。若 provenance、实体边界或 validation-selected edit 不成立，隔离实体并转人工审计，保留原始删除或重训 fallback。
 <!-- june30-review:end -->
 
-- `SF-2026-ARXIV-2606-22338` — primary `arXiv:2606.22338v1`；Method=`arXiv:2606.22338v1 §3 The Benchmark; §4 Memory Systems`；Evaluation=`arXiv:2606.22338v1 §5 Results`；Non-proof=`arXiv:2606.22338v1 §6 Limitations`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
+- `SF-2026-ARXIV-2606-22338` — primary `arXiv:2606.22338v1`；Method=`arXiv:2606.22338v1 §3 The Benchmark; §4 Memory Systems`；Evaluation=`arXiv:2606.22338v1 §5 Results`；Non-proof=`arXiv:2606.22338v1 §6 Limitations`；Artifact=[论文列出的项目入口](https://robotmemorybench.com/)。§6 说明所述数据包含回合结果与步数，不含逐步动作与帧；这里只核对论文表 3，未复现实验。
 
 - ChronoMem（arXiv:2607.27773v1；Status: Experimental）：https://arxiv.org/html/2607.27773v1
   - 证据边界：exact-v1 支持 linear-history whole-memory snapshot、natural-language target selection 与 deterministic ID restore；不证明 branch/merge、高并发事务、retrieval-index 原子同步或外部副作用可被 rollback。
@@ -2712,12 +2782,12 @@ Primary-source 入口：
 
 #### Source-specific exact-v1 Review notes
 
-- `SF-2026-ARXIV-2606-22844` — primary `arXiv:2606.22844v1`; Method=`arXiv:2606.22844v1 — §RaMem: Contextual Reinstatement for Long-term Agentic Memory; §3 Method; §3.1 Episodic Memory Anchoring`; Evaluation=`arXiv:2606.22844v1 — §4.3 Context Collapse Analysis; §4.5 Hyper-parameter Analysis; §4.6 Component Analysis`; non-proof=`arXiv:2606.22844v1 — §5 Conclusion`; fallback=该 family 的 failure pressure 是：We refer to this failure as context collapse: memories lose the surrounding context needed to judge whether they provide valid evidence for the current query. 披露的 evaluation signal 是：Experiments on long-term memory benchmarks show that RaMem consistently improves performance over strong memory baselines, with average F1 gains of more than 10% across several backbones. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；来源/时间/版本不足时隔离 candidate memory，保留原始轨迹且禁止自动覆盖。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23195` — primary `arXiv:2606.23195v1`; Method=`arXiv:2606.23195v1 — §Memory Contagion: Cross-Temporal Propagation of Evaluator Bias via Agent Memory; §3 Method; §3.2 Memory Store and Consolidation`; Evaluation=`arXiv:2606.23195v1 — §4.4 Results: Phase 4 (Dose-Response Analysis); §A.3 Retrieved Memory Analysis; §A.5 Sensitivity Analysis: Additive Model Assumption`; non-proof=`arXiv:2606.23195v1 — §5 Discussion; §6 Conclusion`; fallback=该 family 的 failure pressure 是：However, existing research assumes memories are derived from unbiased experiences. 披露的 evaluation signal 是：Recent work shows that agent memories degrade during continuous consolidation. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；来源/时间/版本不足时隔离 candidate memory，保留原始轨迹且禁止自动覆盖。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23283` — primary `arXiv:2606.23283v1`; Method=`arXiv:2606.23283v1 — §Towards Root Memories: Benchmarking and Enhancing Implicit Logical Memory Retrieval for Personalized LLMs; §2 The IMLogic Benchmark: Towards Implicit Logical Memory Retrieval; §2.3 Benchmark Construction`; Evaluation=`arXiv:2606.23283v1 — §2 The IMLogic Benchmark: Towards Implicit Logical Memory Retrieval; §2.3 Benchmark Construction; §4.1.1 Experiment Settings.`; non-proof=`arXiv:2606.23283v1 — §6 Conclusion`; fallback=该 family 的 failure pressure 是：However, existing retrieval methods in these systems primarily rely on semantic similarity, potentially missing logically critical memories with limited semantic overlap. 披露的 evaluation signal 是：Current benchmarks remain inadequate for evaluating this problem. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；来源/时间/版本不足时隔离 candidate memory，保留原始轨迹且禁止自动覆盖。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-22844` — `arXiv:2606.22844v1`，RaMem，§3、§4.1、§4.3–4.6。LoCoMo 表 1，GPT-4o、GPT-4.1-mini、Qwen3-8B、Qwen2.5-3B相对 SimpleMem 的平均 F1 分别从 39.06、43.24、33.45、17.98 变为 51.66、54.23、44.55、24.65。正文用表 3 时间字段置换，子集数值不可当总体值。
+- `SF-2026-ARXIV-2606-23195` — `arXiv:2606.23195v1`，Memory Contagion，§3–4、附录 A.3、A.5–7。表 1 为评分分布的一阶 Wasserstein 距离，不是错误率。温度 0，长度偏差两路报告的 95% 区间为 [9.05, 21.10]、[0.10, 3.30]；权威偏差探索性单次读数不能替代多次对照。§4.4 只测指定混入比例，不定安全阈值。
+- `SF-2026-ARXIV-2606-23283` — `arXiv:2606.23283v1`，IMLogic / RootMem，§2.3–2.4、§3、§4.1–4.3、附录 C.1.2。模型挖掘、人工筛查关联；记忆级选择题用 GPT-5.1 作答，Top-30，最多 10 个规则单元，语义补充为 all-MiniLM-L6-v2。正文表 3 与原始对话输入的表 2 分开读。
 - `SF-2026-ARXIV-2606-23525` — SelfCompact exact-v1；原泛trace非正文采用。本轮Daily2026-06-24补Jun23实际owner为[AGENT-CONTEXT Ch75](./75-context.md)的本任务view压缩时点段（AdaCoM后），并非持久Memory接纳。必要Source R17/最小PRE R22；保summary derived、未来依赖非无损、probe/重prefill与预算反侧，实际POST只据本日canonical后到层。
-- `SF-2026-ARXIV-2606-23752` — primary `arXiv:2606.23752v1`; Method=`arXiv:2606.23752v1 — §ESAA-Conversational: An Event-Sourced Memory Layer for Continuity, Handoff, and Curation Across Heterogeneous LLM Coding Agents; §2.2 Agent Memory; §4 Architecture`; Evaluation=`arXiv:2606.23752v1 — §8 Self-Referential Case Study`; non-proof=`arXiv:2606.23752v1 — §9 Discussion; §Validation Scope; §10 Future Work`; fallback=该 family 的 failure pressure 是：Each agent, however, persists its conversation in a private and vendor-specific log. 披露的 evaluation signal 是：The result is conversational state drift: goals, decisions, open tasks, and rationales established with one agent are not reliably available when another agent takes over. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；来源/时间/版本不足时隔离 candidate memory，保留原始轨迹且禁止自动覆盖。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-24040` — primary `arXiv:2606.24040v1`; Method=`arXiv:2606.24040v1 — §3 Version-aware Operations; §4 Version and Transaction Correlation Memories`; Evaluation=`arXiv:2606.24040v1 — §5 Examples; §5.1 Direct sequence-level replacement; §5.2 Structured diff-level update`; non-proof=`arXiv:2606.24040v1 — §6 Evaluation Roadmap and Scope; §7 Conclusion`; fallback=该 family 的 failure pressure 是：MeMo proposes language models with explicit multi-layer correlation matrix memories (CMMs), where memorization, retrieval, and forgetting are architectural operations. 披露的 evaluation signal 是：This paper asks how such memories can reduce the need for retraining when knowledge changes. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；来源/时间/版本不足时隔离 candidate memory，保留原始轨迹且禁止自动覆盖。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-23752` — `arXiv:2606.23752v1`，ESAA-Conversational，§4 表 1、§8、§9.4、§10。作者开发过程的单工作区自用案例，主要涉及 Codex、Claude 与 Grok；非跨团队对照，也不证明日志完整或支持取证级审计。
+- `SF-2026-ARXIV-2606-24040` — `arXiv:2606.24040v1`，Multi-layer MeMo 版本操作，§3–4、§5.1 式 (28)–(32)、§5.2、§6–7。序列替换与结构差分是提案示例；正文用占位词元复算，实际更新、历史保留和回退仍待实验。
 
 #### Source-specific Review notes
 

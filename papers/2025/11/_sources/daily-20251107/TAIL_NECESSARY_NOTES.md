@@ -4,7 +4,7 @@
 
 ## 来源有限尾项已执行
 
-MiMo More已从实际原站前端核明：原首页引用`index.c5195ace.js`与`4752.2908c99e.js`，原生route定位home async chunk8557/6159。初次漏掉`async/`返回Object Not Found，保留原响应[mimo-home-component.js](mimo-home-component.js)；按实际runtime路径纠正一次后，home数组与More handler可读：[home](mimo-home-component-corrected.js)、[controls](mimo-home-controls.js)。`initialVisibleCount=8`，`m=o.slice(0,c),p=o.slice(c)`，More仅切换隐藏余项，没有后端分页；实际总15个Blog条目已在先前原页可见。故“More尚未翻页”不再是普通待办。但条目数组没有日期，当前列表不证明2025历史完整。原route `/blog/`实际返回12/16 MiMo-V2-Flash而非历史索引，见[响应](nov07-mimo-blog-index.txt)，只采用日期/入口身份，未扩研究12月。停止本路径；取得本窗可核历史目录再定点重开，不宣称无命中。
+MiMo More已从实际原站前端核明：原首页引用`index.c5195ace.js`与`4752.2908c99e.js`，原生route定位home async chunk8557/6159。初次漏掉`async/`返回Object Not Found，保留原响应[mimo-home-component.js](mimo-home-component.js)；按实际runtime路径纠正一次后，home数组与More handler可读：[home](../../../10/_sources/daily-20251015/SUP_MIMO_HOME.raw)、[controls](../../../10/_sources/daily-20251015/SUP_MIMO_BLOG.raw)。`initialVisibleCount=8`，`m=o.slice(0,c),p=o.slice(c)`，More仅切换隐藏余项，没有后端分页；实际总15个Blog条目已在先前原页可见。故“More尚未翻页”不再是普通待办。但条目数组没有日期，当前列表不证明2025历史完整。原route `/blog/`实际返回12/16 MiMo-V2-Flash而非历史索引，见[响应](nov07-mimo-blog-index.txt)，只采用日期/入口身份，未扩研究12月。停止本路径；取得本窗可核历史目录再定点重开，不宣称无命中。
 
 MiniMax Agent Tech Blog：官方llms索引50行见[raw](nov07-minimax-native-index.txt)，只指当前Tech Blog及Agent Team。web读取`.md`失败后，同一路径一次原生文本成功：[minimax-techblog-native.md](minimax-techblog-native.md)，仅列`2026-05-13`，未恢复2025历史条目。有限来源恢复到此结束，外部目录保留，不展开Agent Team正文或继续猜分页。
 

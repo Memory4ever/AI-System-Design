@@ -17,8 +17,8 @@
 | Z.ai | [Research p1](raw-zai-research.html)15项最早Dec10 BJT；[p2](raw-zai-p2.html)18项最早Dec8 BJT，hasMore=false停止p3；[release](raw-zai-release.html)Dec8→Sep30 | release本窗没有留存匹配；Research历史段受阻。p2顺序非严格日期序，不用最小日期证明全历史。 |
 | Seed | [Blog p0](raw-seed-blog-p0.json)18、[p20](raw-seed-blog-p20.json)18；[Paper p0](raw-seed-paper-p0.json)18、[p20](raw-seed-paper-p20.json)20 | article_type2/1、year2025、count20、token0/20、order_desc=true、header US实际执行。p0未来pinned单独隔离；首个非pinned Blog Oct23 BJT、Paper Oct22 BJT，p20已到更早月份，停止40，虽has_more=true不扫全年。仅查本窗，不读AI for Science正文。 |
 | ERNIE | [p1](raw-ernie-p1.html)10个日期标题最早Nov21；真实Next→[p2](raw-ernie-p2.html)6个日期标题Nov11→Nov7→Oct16→Sep12→Aug14→June30，无Next | 停止p3；本窗无留存标题。 |
-| MiMo | [首页](raw-mimo-home.html)8篇带日字段Paper，2026Jan8→2025Oct21跨过本窗；15个Blog标题无日字段；[Blog路线](raw-mimo-blog-route.html)单篇Dec16 2025而非历史列表 | Paper留存日期无匹配；Blog日期段受阻，不以无日期卡片关闭潜力。More无可用href，停止。 |
-| MiniMax | [英文](raw-minimax-en.html)12卡，[中文](raw-minimax-zh.html)13卡，Dec23→Oct27，中文另Jan15；Agent Tech实际[HTML](raw-minimax-agent-tech.html)→官方[llms索引](raw-minimax-agent-index.txt)→[原MD](raw-minimax-agent-tech.md) | 普通Blog无Nov15留存卡；Agent Tech是Daily必查，实际MD只有2026-05-13 Agent Team，2025段未恢复。没有记未触发，没有读未来正文作本窗贡献。 |
+| MiMo | [首页](raw-mimo-home.html)8篇带日字段Paper，2026Jan8→2025Oct21跨过本窗；15个Blog标题无日字段；[Blog路线](../daily-20251112/mimo-more.html)单篇Dec16 2025而非历史列表 | Paper留存日期无匹配；Blog日期段受阻，不以无日期卡片关闭潜力。More无可用href，停止。 |
+| MiniMax | [英文](raw-minimax-en.html)12卡，[中文](raw-minimax-zh.html)13卡，Dec23→Oct27，中文另Jan15；Agent Tech实际[HTML](raw-minimax-agent-tech.html)→官方[llms索引](../daily-20251110/minimax-agent.txt)→[原MD](raw-minimax-agent-tech.md) | 普通Blog无Nov15留存卡；Agent Tech是Daily必查，实际MD只有2026-05-13 Agent Team，2025段未恢复。没有记未触发，没有读未来正文作本窗贡献。 |
 | arXiv | [查询脚本](fetch_discovery.py)四主题12分类，submittedDate发现窗Nov15 01:00–Nov16 00:59:59，start0/max100；四请求timeout；[替代API请求](raw-arxiv-fallback.xml.request.json)同窗start0/max50也timeout | 五次无有效响应，不能写0条/分页读完；停止第二host后无重复空试。历史日列表CDX limit2也timeout；月份列表只确认1527项/page1 1–50，未把全月变题摘队列。 |
 
 ## arXiv 日期与有界补检

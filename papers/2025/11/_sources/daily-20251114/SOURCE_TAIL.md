@@ -4,13 +4,13 @@
 
 ## Z.ai Research
 
-原 Research HTML与精确引用的 hashed page script 实际取得，见 [HTML](raw-zai-research.html)、[page JS](raw-zai-research-page.js) 及各request。真实 More 用 `?page=nextPage`。实际 [page2](raw-zai-research-p2.html) GET200，hydration累计18个 blogsItems 身份，`nextPage=3,hasMore=false`，createAt最早2025-12-07；顺序并非严格按日期，已按日期字段判边界。HTML显示日期与createAt不一致时保留原字段，不强行同日归一。停止page3；已穷尽当前目录返回，但没有恢复November旧目录/删除条目。发布说明Dec8→Sep30的断档不能替Research覆盖。精确重开条件：官方旧Research列表/对应November原文，且有本窗事件信号。
+原 Research HTML与精确引用的 hashed page script 实际取得，见 [HTML](raw-zai-research.html)、[page JS](../../../10/_sources/daily-20251008/zai_page_bundle.js) 及各request。真实 More 用 `?page=nextPage`。实际 [page2](raw-zai-research-p2.html) GET200，hydration累计18个 blogsItems 身份，`nextPage=3,hasMore=false`，createAt最早2025-12-07；顺序并非严格按日期，已按日期字段判边界。HTML显示日期与createAt不一致时保留原字段，不强行同日归一。停止page3；已穷尽当前目录返回，但没有恢复November旧目录/删除条目。发布说明Dec8→Sep30的断档不能替Research覆盖。精确重开条件：官方旧Research列表/对应November原文，且有本窗事件信号。
 
 ## MiMo Paper / Blog
 
-首页论文8条日期到Oct21边界；Blog 15条标题缺日期，More无href。实际页面引用的 [index script](raw-mimo-index.js) 不含More实现，进一步仅检查其引用的 [entry script](raw-mimo-entry.js) 路由/frontmatter，辨认真实 `/blog/` route，未遍历所有文章。
+首页论文8条日期到Oct21边界；Blog 15条标题缺日期，More无href。实际页面引用的 [index script](../../../10/_sources/daily-20251015/SUP_MIMO_MAIN.raw) 不含More实现，进一步仅检查其引用的 [entry script](../daily-20251112/mimo4752.js) 路由/frontmatter，辨认真实 `/blog/` route，未遍历所有文章。
 
-实际 [GET /blog/](raw-mimo-blog.html.request.json) 返回200、response URL仍为该路径，但 [HTML](raw-mimo-blog.html) 的身份是 **MiMo-V2-Flash** 单篇，显示 **December16,2025**，不是Blog目录。路由成功不等于取得历史目录。该窗外正文不使用、不生成12月队列；停止猜其他路径，浏览器不可用的既有事实不反复重试。精确重开条件：可核的官方历史Blog日期列表，或带本窗日期的具体原文。当前受阻是历史Blog段，不是已检查得出0研究。
+实际 [GET /blog/](raw-mimo-blog.html.request.json) 返回200、response URL仍为该路径，但 [HTML](../daily-20251112/mimo-more.html) 的身份是 **MiMo-V2-Flash** 单篇，显示 **December16,2025**，不是Blog目录。路由成功不等于取得历史目录。该窗外正文不使用、不生成12月队列；停止猜其他路径，浏览器不可用的既有事实不反复重试。精确重开条件：可核的官方历史Blog日期列表，或带本窗日期的具体原文。当前受阻是历史Blog段，不是已检查得出0研究。
 
 ## MiniMax 双语目录
 

@@ -1,6 +1,6 @@
 # 11332 必要 Source / 具体 owner PRE 提案
 
-作者mar14_supplement，精确v1官方PDF `SUP_PDF_11332.raw`（869026B，manifest200）；HTML不可用不作全文受阻。实际读p1–8的问题/技术机制，§2.1–2.2全部计算定义、softmax-hardmax假设，§3 Theorem3.1/Lemma3.2、§4.4 extended Baur-Strassen必要声明、§5 Theorem5.1/主proof的梯度抽取接口、§6完整开放问题及Appendix C声明/PropositionC1（不读全部证明或其它附录）。p14/p23完整页面视觉核定理分数与减项，text `SUP_PDF_11332.txt`由官方PDF转换保留。无运行代码/复现或生产性能采用。
+作者mar14_supplement，精确v1官方PDF [`SUP_PDF_11332.raw`](https://arxiv.org/pdf/2603.11332v1)（869026B，manifest200）；HTML不可用不作全文受阻。实际读p1–8的问题/技术机制，§2.1–2.2全部计算定义、softmax-hardmax假设，§3 Theorem3.1/Lemma3.2、§4.4 extended Baur-Strassen必要声明、§5 Theorem5.1/主proof的梯度抽取接口、§6完整开放问题及Appendix C声明/PropositionC1（不读全部证明或其它附录）。p14/p23完整页面视觉核定理分数与减项，text `SUP_PDF_11332.txt`由官方PDF转换保留。无运行代码/复现或生产性能采用。
 
 ## 原约束与新增机制
 

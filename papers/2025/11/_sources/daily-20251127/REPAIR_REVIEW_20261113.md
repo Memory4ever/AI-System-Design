@@ -81,7 +81,7 @@ Books背景三文件已本轮读完；按ROADMAP对读当前Ch72资产/信任边
 
 ## R6 · Beluga 标准域独立实读（供writer拟稿，尚无Books判定）
 
-在R3实际事前6分/标准路由后，已读本日精确 `repair-20172v1-full.html` §4–8：两次必要分段输出补齐首次截断的§6与评价，不将截断当已读。当前核实的是作者原型/测量，不是本机运行或代码复现。
+在R3实际事前6分/标准路由后，已读本日精确 [`repair-20172v1-full.html`](https://arxiv.org/html/2511.20172v1) §4–8：两次必要分段输出补齐首次截断的§6与评价，不将截断当已读。当前核实的是作者原型/测量，不是本机运行或代码复现。
 
 - 机制：商业CXL2交换池/主机DAX映射、GPU custom gather/scatter与CUDA stream；**不是多主机自动硬件coherence**。§5.1明确单writer/多reader使用条件，CPU ntstore/读前CLFLUSH，GPU路径UC与禁DDIO等软件责任；不把共享地址空间写成自动一致/任意并发安全。
 - 路径与代价：§5.2–5.4微基准有I/O大小/launch/UC小拷贝边界、root-complex和单memory-device带宽瓶颈、2MB软件interleave与背景同向流量的p99恶化。未来GPU直连/更大coherent fabric不是本原型已经实现。

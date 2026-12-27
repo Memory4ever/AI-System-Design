@@ -64,7 +64,7 @@ root 已核撤回 v2 日期为 2026/01/07，不是本日发生的撤回。当前
 
 ### CodeCRDT 必要反侧补读
 
-作者实际读 [2510.18893v1](./2510.18893v1.html) §4.3、§5.2、§6.2/6.3、§7.2、Appendix B.1 后停止。Yjs 的强最终一致保证相同文本收敛；语义重复声明、类型和引用问题另由 evaluator 处理。语义冲突仅人工检查60/600，正文同时给出约5～10%及简单/复杂任务20%/80%，这些口径不能组成可靠全量冲突率。
+作者实际读 [2510.18893v1](https://arxiv.org/html/2510.18893v1) §4.3、§5.2、§6.2/6.3、§7.2、Appendix B.1 后停止。Yjs 的强最终一致保证相同文本收敛；语义重复声明、类型和引用问题另由 evaluator 处理。语义冲突仅人工检查60/600，正文同时给出约5～10%及简单/复杂任务20%/80%，这些口径不能组成可靠全量冲突率。
 
 六个 TypeScript/React 任务、每模式50次，Claude Sonnet4.5/Bedrock，120s timeout、最多5并行作者；质量为同模型 rubric，无人类验证或 runtime 功能证明。总体端到端慢13.1%，任务由快21.1%到慢39.4%；最长代码膨胀82～189%同时伴随减速。按字符归一化5/6更快不等于固定需求端到端更快，也未因果隔离全部协调开销。超5 agent扩展表为推测，不是测量。该补读不授日期、评分、Evidence 完成或 Books。
 
@@ -76,21 +76,21 @@ root FINAL原范围通过但要求窄同步后回核，见FINAL_INDEPENDENT_REVI
 
 ## 必要安全/反侧核心的实际边界
 
-- [ATA v1](./2510.16381v1.html)：已读方法入口及 §4.5 Security/§4.7 Fairness。immutable 人工规则 KB 与形式证明器只隔离规则逻辑；NER/关系抽取仍可受虚假事实输入影响，作者承认事实操纵及抽取偏差未解决。不能把此架构称全链 prompt-injection immunity 或事实真实保证。云 Gemini demo 不证明全程本地隐私。
-- [DistilLock v1](./2510.16716v1.html)：已读 threat model 与排列/TEE 入口、Appendix C 配置。TEE 不可攻破是明确前提；外部 GPU 参数可见与小模型蒸馏攻击不代表所有攻击。SGX/A100、Alpaca、三 seed 设置仅核身份，未完成全部攻击/成本对照审阅。
-- [Auditing v1](./2510.16255v1.html)：§3 Methods 的 D/S/M/P/B/B* 工具，递归数据检索、baseline/post 模型查询、攻击定点 elicitation；低 FPR 下仍漏检，良性微调的偶然退化可混淆。不能把摘要 detection rate 外推部署保证，未完成全部实验审阅。
-- [Unlearning backdoor v1](./2510.17021v1.html)：§3 white-box 训练管线，触发样本被纳入 retain 目标；§4/5 位置与值范数机制；§8 限制是小规模开放权重、固定位置文本触发、MUSE/WMDP。证明局部审计盲区的潜力，不证明任意遗忘方法可被攻破。
-- [SentinelNet v1](./2510.16219v1.html)：§3.2 观察所有通信但不能改节点内部状态；§4 对比 credit/bottom-k；§6 模拟攻击、平方级 agent 开销、监督标签依赖、恶意多数超出作者典型假设。作者对自适应攻击的讨论不是已验证通用防御保证。
-- [MCP v1](./2510.16558v1.html)：§2.2 host 更新/确认界面，§3.1 假设连接安全，攻击位于 registry 与集成后 server 元数据；§3.2 四 host、三个模型（Claude Desktop 例外）、每对五次；§6.2 列表陈旧与删除账户链。原文以 GitHub API 404 推定可重注册，404 本身不足证明名字可注册，212 不作为实际劫持成功数；未检查/复现第三方服务漏洞。定点原文仅用于保留边界，不扩扫 weekly MCP release。
-- [Toxicity v1](./2510.15007v1.html)：§2/3 单标签遗漏多种毒性导致漏报/误罚；val/test 多标签十人多数标注，训练保持部分标签。评价协议差额有潜力；未采用伪标签普遍优越的理论，不能由 PCA 重叠证明全部标签语义。
-- [DeceptionBench v1](./2510.15501v1.html)：§2.3/2.4 人工检查的诱导场景、GPT-4o 标记 thought/response，L3 是多轮 prompt 诱导而非训练时 RL；§4 风险结论限这些提示与 evaluator。文字 thought 不等真实内部心理状态，不能把场景 deception rate 变成部署欺骗概率。
-- [CORE v1](./2510.15455v1.html)：§2 目标是减少上传 UI 元素并容忍决策偏差，§3 block/local-cloud 分工；cardinality exposure reduction 不是差分隐私或所有敏感元素不上传。未声明本地完全隔离/正式隐私保证。
-- [GuessBench v1](./2510.15421v1.html)：§5.1 passive 对照直接给完整 target description，§5.3 通过 QA filter 缩候选池并离线重算 single-candidate 提前停止；改善可能依赖该过滤器和终止协议，不能泛化为随意缩 reasoning budget。主动/被动信息条件差别已保留。
+- [ATA v1](https://arxiv.org/html/2510.16381v1)：已读方法入口及 §4.5 Security/§4.7 Fairness。immutable 人工规则 KB 与形式证明器只隔离规则逻辑；NER/关系抽取仍可受虚假事实输入影响，作者承认事实操纵及抽取偏差未解决。不能把此架构称全链 prompt-injection immunity 或事实真实保证。云 Gemini demo 不证明全程本地隐私。
+- [DistilLock v1](https://arxiv.org/html/2510.16716v1)：已读 threat model 与排列/TEE 入口、Appendix C 配置。TEE 不可攻破是明确前提；外部 GPU 参数可见与小模型蒸馏攻击不代表所有攻击。SGX/A100、Alpaca、三 seed 设置仅核身份，未完成全部攻击/成本对照审阅。
+- [Auditing v1](https://arxiv.org/html/2510.16255v1)：§3 Methods 的 D/S/M/P/B/B* 工具，递归数据检索、baseline/post 模型查询、攻击定点 elicitation；低 FPR 下仍漏检，良性微调的偶然退化可混淆。不能把摘要 detection rate 外推部署保证，未完成全部实验审阅。
+- [Unlearning backdoor v1](https://arxiv.org/html/2510.17021v1)：§3 white-box 训练管线，触发样本被纳入 retain 目标；§4/5 位置与值范数机制；§8 限制是小规模开放权重、固定位置文本触发、MUSE/WMDP。证明局部审计盲区的潜力，不证明任意遗忘方法可被攻破。
+- [SentinelNet v1](https://arxiv.org/html/2510.16219v1)：§3.2 观察所有通信但不能改节点内部状态；§4 对比 credit/bottom-k；§6 模拟攻击、平方级 agent 开销、监督标签依赖、恶意多数超出作者典型假设。作者对自适应攻击的讨论不是已验证通用防御保证。
+- [MCP v1](https://arxiv.org/html/2510.16558v1)：§2.2 host 更新/确认界面，§3.1 假设连接安全，攻击位于 registry 与集成后 server 元数据；§3.2 四 host、三个模型（Claude Desktop 例外）、每对五次；§6.2 列表陈旧与删除账户链。原文以 GitHub API 404 推定可重注册，404 本身不足证明名字可注册，212 不作为实际劫持成功数；未检查/复现第三方服务漏洞。定点原文仅用于保留边界，不扩扫 weekly MCP release。
+- [Toxicity v1](https://arxiv.org/html/2510.15007v1)：§2/3 单标签遗漏多种毒性导致漏报/误罚；val/test 多标签十人多数标注，训练保持部分标签。评价协议差额有潜力；未采用伪标签普遍优越的理论，不能由 PCA 重叠证明全部标签语义。
+- [DeceptionBench v1](https://arxiv.org/html/2510.15501v1)：§2.3/2.4 人工检查的诱导场景、GPT-4o 标记 thought/response，L3 是多轮 prompt 诱导而非训练时 RL；§4 风险结论限这些提示与 evaluator。文字 thought 不等真实内部心理状态，不能把场景 deception rate 变成部署欺骗概率。
+- [CORE v1](https://arxiv.org/html/2510.15455v1)：§2 目标是减少上传 UI 元素并容忍决策偏差，§3 block/local-cloud 分工；cardinality exposure reduction 不是差分隐私或所有敏感元素不上传。未声明本地完全隔离/正式隐私保证。
+- [GuessBench v1](https://arxiv.org/html/2510.15421v1)：§5.1 passive 对照直接给完整 target description，§5.3 通过 QA filter 缩候选池并离线重算 single-candidate 提前停止；改善可能依赖该过滤器和终止协议，不能泛化为随意缩 reasoning budget。主动/被动信息条件差别已保留。
 
 上述十份 v1 只完成影响筛选/保证范围的必要定点阅读，**不是十份标准/深入候选审阅完成**。没有复现实验、核验代码或正面采用。原件存在不证明作者读完所有章节；日期未恢复前不进入 Books。
 
 ## 来源定点纠正（2026-10-05T05:08:33+08:00）
 
-Seed 自身 seed-main.js 的参数为 article_type，论文请求加 x-tt-locale: US。此前 type=1/2 是错误请求，不能证明目录故障或有效论文/Blog覆盖。实际正确请求与原响应见 seed_papers_locale_p0.json、seed_blog_p0.json，均 publish_year=2025,count=20,order_desc=true,page_token=0。论文18条（total94,next20,has_more=true），非置顶日期已跨目标时段至10/09；Blog18条（total45,next20,has_more=true），10/23 Seed3D后跨至09/09。只处理该窗口切片，不遍历全部年度库存。量子嵌入是科学应用且当前时间字段在本窗后；Seed3D为本窗后路由，不把simulation-ready资产直接称动态World Model。原错误请求保留，不作日期准入。
+Seed 自身 [seed-main.js](../daily-20251002/seed-js.raw) 的参数为 article_type，论文请求加 x-tt-locale: US。此前 type=1/2 是错误请求，不能证明目录故障或有效论文/Blog覆盖。实际正确请求与原响应见 seed_papers_locale_p0.json、seed_blog_p0.json，均 publish_year=2025,count=20,order_desc=true,page_token=0。论文18条（total94,next20,has_more=true），非置顶日期已跨目标时段至10/09；Blog18条（total45,next20,has_more=true），10/23 Seed3D后跨至09/09。只处理该窗口切片，不遍历全部年度库存。量子嵌入是科学应用且当前时间字段在本窗后；Seed3D为本窗后路由，不把simulation-ready资产直接称动态World Model。原错误请求保留，不作日期准入。
 
-Z.ai 自身 zai-research.js 的 LoadMore 通过 URL page 参数导航；实际 zai_page2.raw 累积18条，最早12/07，nextPage=3/hasMore=false。已读末页日期与标题，普通恢复消除，仍有真实历史缺段。DeepSeek实际 deepseek_news.raw 独立研究索引十条，相邻10/21 OCR和05/14，只停止目标切片，不用首页模型导航代替Research。
+Z.ai 自身 [zai-research.js](../daily-20251008/zai_page_bundle.js) 的 LoadMore 通过 URL page 参数导航；实际 zai_page2.raw 累积18条，最早12/07，nextPage=3/hasMore=false。已读末页日期与标题，普通恢复消除，仍有真实历史缺段。DeepSeek实际 deepseek_news.raw 独立研究索引十条，相邻10/21 OCR和05/14，只停止目标切片，不用首页模型导航代替Research。

@@ -30,7 +30,7 @@ writer 可复用本节有效原件并在 W canonical 给后续主题/同义词/�
 
 Hunyuan 实际读本日 `SUP_HY_ZH.json`：根 code=0，data 真实键为 list/totalNum（不是 total），totalNum=11/list11，全部 id/title/customUrl/publicAt/publishedAt/displayPublishTime 已逐项读与 UTC 转换。三日期均 2026；100061 publicAt=2026-07-05T09:44:54Z、publishedAt=Jun24T13:42:37Z、displayPublishTime=Apr22T16:00:00Z，保持字段角色。中文标题包括 batch-size RL scaling 等，不能以 EN9 替代这 11 个，也不能以当前 11 个说明 2025 无研究。
 
-原请求 zh 来源目前有本日 SUP_SOURCES §3 明载 accept-language:zh，但旧 RECOVERY_FETCH 的 pageSize200 请求没有该 header（它是 EN9 请求，不混同）；本轮另从本日 research 壳显式 main JS 恢复 `READER_HY_CALLER_20261029.js`，实际 HTTP200/542746 bytes，已核 Axios 创建按 language 选 zh/en，request interceptor 强制 accept-language=zh。research route 指向 Blog；继续只核 Blog 精确 caller/All renderType，不读未来文章正文。未因当前目录年份扩 2026 或其它站。
+原请求 zh 来源目前有本日 SUP_SOURCES §3 明载 accept-language:zh，但旧 RECOVERY_FETCH 的 pageSize200 请求没有该 header（它是 EN9 请求，不混同）；本轮另从本日 research 壳显式 main JS 恢复 [`READER_HY_CALLER_20261029.js`](../../../07/_sources/daily-20250703/hunyuan-js.raw)，实际 HTTP200/542746 bytes，已核 Axios 创建按 language 选 zh/en，request interceptor 强制 accept-language=zh。research route 指向 Blog；继续只核 Blog 精确 caller/All renderType，不读未来文章正文。未因当前目录年份扩 2026 或其它站。
 
 ## R4. 有限 registered/created 发现实际完成与 writer 首必要交接
 
@@ -44,11 +44,11 @@ reader 继续做官方列表相关标题的有界补检、来源范围/日期独
 
 ## R5. 官方有限标题补检停止与中文 All 核毕
 
-本日本已保存官方 `list_cs.CL.raw`，本轮只浏览 **2510.19842–20819 身份带**实际 64 个标题，先 50 后余 14，止 20810；身份带仅由本轮发现定位导航，不凭 ID 推公开日。没有把整月 2000 条作题摘队列。标题与五主题 140 身份交38，另26个标题，其中明显传统 NLP/领域应用不自动进入 Methods。
+本日本已保存官方 [`list_cs.CL.raw`](../daily-20251021/list_cs.CL.raw)，本轮只浏览 **2510.19842–20819 身份带**实际 64 个标题，先 50 后余 14，止 20810；身份带仅由本轮发现定位导航，不凭 ID 推公开日。没有把整月 2000 条作题摘队列。标题与五主题 140 身份交38，另26个标题，其中明显传统 NLP/领域应用不自动进入 Methods。
 
 writer 必要题摘补线索（不预判准入/日期）：19967 LyriCAR curriculum、20002 Greek corpus curation、20151 BoundRL、20280 predictive context embeddings、20303 Citation Failure、20304 generative PRM、20356 FreeChunker、20358 BabyLM negative RL、20386 NeoDictaBERT、20411 teacher demonstrations、20479 RECALL、20498 directional-neighborhood preference、20505 RELOOP、20548 GlobalRAG、20647 reasoning lingua franca、20670 CantoNLU、20700 structural MBR、20780 translation evaluators、20797 context compression baselines。这些是有界查漏题摘线索，**不是19个预定候选/全文配额**；read AB 后按具体贡献决定。其余7个标题：19858教育对话分析、19866高中physics教案、19996传统依存句法算法更正、20239诊断、20381交通法规QA赛题、20584通信数据编码、20727临床毒性抽取；标题不足以采用，传统依存句法不属本项目主线，纠正标签不绕过范围门。writer 若从完整AB读出具体一般机制可具名重开，不以这7个标题-C冻结贡献。
 
-Hunyuan caller 链已实核：research route→Blog 的 lazy chunk `index-CUQAWQeM.js` 保存为 `READER_HY_RESEARCH_20261029.js`，明确 All/Papers/Models 分别 renderType0/1/2，按 pageNum/pageSize/renderType 调 `Ne`；对应显式 import `index-cEoitnb7.js` 保存为 `READER_HY_API_20261029.js`，`Ne` 真实 POST `/api/blog/publicList`，返回 f.data.list。当前 caller 默认 pageSize1000，与本次用户 size100 请求不冲突，均足以容纳11条。writer `REPAIR_HY_ZH_ALL_20261029.json/.headers` 的实际中文请求 page1/size100/renderType0，HTTP200，code0/data{list,totalNum}，totalNum11/list11；全部 id/title/三日期与本日本已有中文原件完全一致，已逐项实际读回。中文 All 当前有限列表层通过，停止p1（total11<100）；不授2025历史无事件，不重抓UI/英文或读未来正文。
+Hunyuan caller 链已实核：research route→Blog 的 lazy chunk `index-CUQAWQeM.js` 保存为 [`READER_HY_RESEARCH_20261029.js`](../daily-20251001/hunyuan-blog.js)，明确 All/Papers/Models 分别 renderType0/1/2，按 pageNum/pageSize/renderType 调 `Ne`；对应显式 import `index-cEoitnb7.js` 保存为 `READER_HY_API_20261029.js`，`Ne` 真实 POST `/api/blog/publicList`，返回 f.data.list。当前 caller 默认 pageSize1000，与本次用户 size100 请求不冲突，均足以容纳11条。writer `REPAIR_HY_ZH_ALL_20261029.json/.headers` 的实际中文请求 page1/size100/renderType0，HTTP200，code0/data{list,totalNum}，totalNum11/list11；全部 id/title/三日期与本日本已有中文原件完全一致，已逐项实际读回。中文 All 当前有限列表层通过，停止p1（total11<100）；不授2025历史无事件，不重抓UI/英文或读未来正文。
 
 ## R6. 已有73日期层与首两篇准入/证据独核
 
@@ -172,13 +172,13 @@ SALT新增区别于前段“每个当前观察重新分支采候选”，明确�
 
 首必要互斥实际完成，未核代码/真实系统或复现；writer可直接采用以下已读域，不再第二首次Methods，后续只补决定其窄采用命题的配置/支持/反侧。raw下载不等全Evidence。
 
-**20670 CantoNLU**：`READER_MIN_20670v1_20261029.html`，200/173755B，完整实读§5/6/7及表2–3。确有同一700M字符Cantonese语料的continual-pretrain与from-scratch两分支，另Mandarin原base和closed-corpus Cantonese基线；syntax的POS/DEPS与整体平均不同排序。因此R15具名重开为窄P成立。重要混杂是monolingual自训32k BPE而transfer保Chinese tokenizer，Mandarin预训预算未知、closed-Cantonese语料未知，不能归因语言/架构/训练路径唯一原因。LAJ/WSD不做下游FT、其它任务做FT，DEPS只有约1k句；正文direct-transfer平均68.1与表67.5不齐，不采其精确总均值/普遍跨语言定律。只保“当前预算/表示下任务切片换序，平均不替局部选择”的局部证据，未读整个benchmark构造，后续要采用需对应数据/任务人口，不由AB不足整体C。
+**20670 CantoNLU**：[`READER_MIN_20670v1_20261029.html`](https://arxiv.org/html/2510.20670v1)，200/173755B，完整实读§5/6/7及表2–3。确有同一700M字符Cantonese语料的continual-pretrain与from-scratch两分支，另Mandarin原base和closed-corpus Cantonese基线；syntax的POS/DEPS与整体平均不同排序。因此R15具名重开为窄P成立。重要混杂是monolingual自训32k BPE而transfer保Chinese tokenizer，Mandarin预训预算未知、closed-Cantonese语料未知，不能归因语言/架构/训练路径唯一原因。LAJ/WSD不做下游FT、其它任务做FT，DEPS只有约1k句；正文direct-transfer平均68.1与表67.5不齐，不采其精确总均值/普遍跨语言定律。只保“当前预算/表示下任务切片换序，平均不替局部选择”的局部证据，未读整个benchmark构造，后续要采用需对应数据/任务人口，不由AB不足整体C。
 
 **19967 LyriCAR**：复用writer已取exact-v1原件，reader首次完整实读§2（含Alg1）、3.1.2/3.3。P不在歌词涨分，而在BERT-PPL/lexicon给三难度阶段、滑动窗口validation reward方差低于阈值即晋级的采样/更新接口。低方差可为常量低质量而非mastery，题名“无标注”也不免judge/词典监督；离散TextQuality={-1,0,1}与“only0.5–0.7 ambiguity评分”未闭，rhythm/rhyme标题/式标签错置，不补完整recipe。stage同时改LR/KL，同数据/epochs不等同全部预算/目标几何；8A80080/8B局部，40%steps不等净费用。minimum→窄P，后续不采翻译普适、安全或真实mastery声明，已有课程/组采样owner若实际覆盖可NC。
 
 **20411 Teacher-Contingent**：复用writer exact-v1原件，reader首次完整实读§4、5.3、7/Limitations。固定teacher对student续写给替代答→chosen/rejected训练，与CEFR regressor对BlenderBot五候选重排/顺逆复杂度schedule构成具体教师消费条件；负面边界是表面grammar/cohesion≠pragmatic contingency、CEFR难度≠当前student ZPD。组件大多继承，但同一评价问题下“更像教师/词汇受控”不保证多turncontingency，属于可核训练监督/评价切片窄P，不是儿童学习/认知等效。两个实验同时换teacher家族/规模和训练流程，§5.3说preference pairs更新而Discussion又说withoutongoingfeedback，不把比较写成单因果。单teacher/成人英语电话语料、风格模仿与proxy限制保留；没核所有结果/附录，后续仅补拟采用的局部对照，不能先C或H。
 
-**19973 6G tutorial**：`READER_MIN_19973v1_20261029.html`，200/382752B，首次实读IV-A/B/C、V-B/C/D，具名一般机制超taxonomy，minimum→窄P。v1真实是Gemini Flash2.5 API+fluid-flow DT/模拟E2，fixed初始minimum+buffer与feasible-range **uniform随机** anchor比较；memory将semantic/time-decay、failurebonus和code中的anchorpenalty合成top5取回，失败定义为unresolved或agreement后SLA违例。故有明确初始条件/反侧记忆选择接口，但改变anchor也改prompt/搜索范围，失败召回比不等认知偏差因果或unbiasedmemory；公式18无anchorpenalty、code有，时间衰减口径也不直接当完整recipe。v1没有当前AB的TruncatedWeibull、1B/RTXA4000亚秒实验，**不得倒投**；所谓SLA是模型/模拟结果，不含Gemini API全墙钟及真实网络保证。未读其它taxonomy、全推导/图像素/代码或全6G，无需扩域；按这两个窄接口补必要实证即可。
+**19973 6G tutorial**：[`READER_MIN_19973v1_20261029.html`](https://arxiv.org/html/2510.19973v1)，200/382752B，首次实读IV-A/B/C、V-B/C/D，具名一般机制超taxonomy，minimum→窄P。v1真实是Gemini Flash2.5 API+fluid-flow DT/模拟E2，fixed初始minimum+buffer与feasible-range **uniform随机** anchor比较；memory将semantic/time-decay、failurebonus和code中的anchorpenalty合成top5取回，失败定义为unresolved或agreement后SLA违例。故有明确初始条件/反侧记忆选择接口，但改变anchor也改prompt/搜索范围，失败召回比不等认知偏差因果或unbiasedmemory；公式18无anchorpenalty、code有，时间衰减口径也不直接当完整recipe。v1没有当前AB的TruncatedWeibull、1B/RTXA4000亚秒实验，**不得倒投**；所谓SLA是模型/模拟结果，不含Gemini API全墙钟及真实网络保证。未读其它taxonomy、全推导/图像素/代码或全6G，无需扩域；按这两个窄接口补必要实证即可。
 
 这四个minimum不等四个标准/深入审阅已完成，更不预定四个Books新增。writer消费本节后，对自己采用的精确命题负责，并由本日sole reader检查完整PRE/实存；没有第三Methods审核。
 

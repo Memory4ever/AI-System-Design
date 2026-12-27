@@ -6,7 +6,7 @@
 
 `2606.04484v1`题名 *AgentJet: A Flexible Swarm Training Framework for Agentic Reinforcement Learning*，不是Jul21 v2/当前月页的Distributed题名。Submitted-v1 `2026-06-03T06:02:52Z`，exactDOI findable/arxiv.content registered `2026-06-04T01:59:40.000Z`；最早Jun04 08:00BJT至最晚09:59:40BJT完整同日，R89–91通过。原abs/notice/字段在SUP_TITLE_STOP_BATCH4_20261025.md，未见撤回/纠正信号的原层复用。
 
-官方HTML `https://arxiv.org/html/2606.04484v1` GET200/488035bytes，原件SUP_2606.04484v1_20261025.html，SHA256 `69c7df833178b03779453b1fa9084c199b31db6d376f2768700e31391f16dbef`。实际读§1、§3.1–3.4.2/Eq1/Alg1/F1–5说明、§4、§5.1–5.4/T1–3/F7–10说明及§7结论。§2只是作者相关工作陈述不代他源已核；不展开§6自动研究/附录A/B完整prompt、图曲线像素、repo/代码/训练/复现，不采用其自动研究自主性或全部能力宣传。所采贡献仅episode→call evidence→timeline训练消费的身份接口，支持与直接反侧足即止。
+官方HTML `https://arxiv.org/html/2606.04484v1` GET200/488035bytes，原件[SUP_2606.04484v1_20261025.html](https://arxiv.org/html/2606.04484v1)，SHA256 `69c7df833178b03779453b1fa9084c199b31db6d376f2768700e31391f16dbef`。实际读§1、§3.1–3.4.2/Eq1/Alg1/F1–5说明、§4、§5.1–5.4/T1–3/F7–10说明及§7结论。§2只是作者相关工作陈述不代他源已核；不展开§6自动研究/附录A/B完整prompt、图曲线像素、repo/代码/训练/复现，不采用其自动研究自主性或全部能力宣传。所采贡献仅episode→call evidence→timeline训练消费的身份接口，支持与直接反侧足即止。
 
 ## 必要支持与直接反侧
 

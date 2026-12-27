@@ -158,7 +158,7 @@ DALA13193竞拍按预期value-density分配发言/沉默，价值代理不是效
 
 本日新Kimi原HTML实际题名/日期读至May29，最新overview为Nov7，K2Thinking与Turbo为Nov6，其后Sep16等，当前可读目录未见Nov18。ERNIE本日新p1十卡从2026May9至2025Nov21，p2六卡Nov11/Nov7/Oct16/Sep12/Aug14/June30；实际末页2/2仅Prev，止这两个可读页，不读未来正文、不认证历史删项或任意timezone。两源均不从当前无目标项推全年无遗漏。
 
-MiMo新home与本日原`mimo_home_tail.html`逐字比较相同，actual渲染文字八Paper日期为2026Jun29/Mar13/Feb3/Jan8与2025Oct21/Sep19/Jun4/May12，十五Blog题名/teaser实际读，无文章日。进一步实际读作者新mapped chunks8557/6159：Blog明确`initialVisibleCount:8`、固定十五项数组，组件将数组分`m/p`两段，`More`只切state及aria-expanded/hidden并渲染余七项，**本可见More不是另一次网络分页**。这是本日fresh源码核，不继承Nov18结论或猜URL；未运行UI、不授全站正文/隐藏历史。Paper日期与该Blog无日分别记，不能把前者套给后者或靠新模型名排日。
+MiMo新home与本日原[`mimo_home_tail.html`](../../../07/_sources/daily-20250701/mimo.raw)逐字比较相同，actual渲染文字八Paper日期为2026Jun29/Mar13/Feb3/Jan8与2025Oct21/Sep19/Jun4/May12，十五Blog题名/teaser实际读，无文章日。进一步实际读作者新mapped chunks8557/6159：Blog明确`initialVisibleCount:8`、固定十五项数组，组件将数组分`m/p`两段，`More`只切state及aria-expanded/hidden并渲染余七项，**本可见More不是另一次网络分页**。这是本日fresh源码核，不继承Nov18结论或猜URL；未运行UI、不授全站正文/隐藏历史。Paper日期与该Blog无日分别记，不能把前者套给后者或靠新模型名排日。
 
 机构新web原件有限实际读取：DeepMind Publications p1三十标题/日期从2026Sep16至2025Nov4，p2三十从2025Oct30至Mar28，265为目录总数而非本次全读数；相邻Nov21/Nov4在该排序切片跨过目标Nov18，没有把30个后来摘要加入候选。News当前可见p1只2026月份并有Page2…19，**不授2025News历史恢复**。Google Publications当前1–15/11617与year2025计680只年级/默认新侧，缺原日级公开字段；不同于已核2025/11 Blog十项，不以Blog替全pubs。
 

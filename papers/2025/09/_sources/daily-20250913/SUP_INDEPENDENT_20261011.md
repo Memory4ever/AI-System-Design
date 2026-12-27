@@ -155,7 +155,7 @@ ButterflyQuant实际paragraphs21–98（§3.1–3.5、§4/Table1相关）、100�
 
 实际重新看当前SCREEN与相关精确AB后，Chile09871的关闭理由遗漏了probabilistic human truth、分项/年龄45–59对齐不均这一具体反侧：已要求改保留synthetic-persona人口代表性窄P，日期未知不预授Evidence；不用为AB已经足够的P扩全文。HGEN09843可按实际只处理heterogeneous-node classification/meta-path ensemble、没有建立本项目模型/系统直接贡献的范围关闭，不以“generic graph”或理论一词机械判定；与09597实际vision/language表示失配问题分开。
 
-Rosacea09844由本人实际GET `https://arxiv.org/html/2509.09844v1`，200/98237 bytes，SUP_REVIEW_rosacea_20261012.raw SHA `9212bf5222d19c7339f9470e7a7498fdd736957a98d60c8c39d599d68fb5ff10`；原件完成2026-10-12T04:24:18+08:00，不冒称请求起点。实际必要paragraphs14–51（privacy动机、固定红色ROI、mask/ResNet、实验设置/全部评价说明与结论）；未看Fig5像素或独立运行识别攻击。方法只用合成训练图的固定ROI与下游诊断，实验报告accuracy/recall/precision/F1，没有身份匹配真值、reidentification攻击/威胁人口、泄漏率或DP保证。声称遮掉眼嘴不能推出保留脸部区域无身份；合成数据也未证明generator原训练全生命周期私有。结果段6/50遗漏即44/50=88%且precision97.78%，结论82%/perfect precision不能照采。当前领域诊断范围EX可保留，但安全信号已实际处理：没有新增可支持的通用隐私机制/反证实验，不授identity保护、零泄漏或临床收益；不靠疾病名称关闭，不把必要门再写成未读或外部hold。
+Rosacea09844由本人实际GET `https://arxiv.org/html/2509.09844v1`，200/98237 bytes，[SUP_REVIEW_rosacea_20261012.raw](https://arxiv.org/html/2509.09844v1) SHA `9212bf5222d19c7339f9470e7a7498fdd736957a98d60c8c39d599d68fb5ff10`；原件完成2026-10-12T04:24:18+08:00，不冒称请求起点。实际必要paragraphs14–51（privacy动机、固定红色ROI、mask/ResNet、实验设置/全部评价说明与结论）；未看Fig5像素或独立运行识别攻击。方法只用合成训练图的固定ROI与下游诊断，实验报告accuracy/recall/precision/F1，没有身份匹配真值、reidentification攻击/威胁人口、泄漏率或DP保证。声称遮掉眼嘴不能推出保留脸部区域无身份；合成数据也未证明generator原训练全生命周期私有。结果段6/50遗漏即44/50=88%且precision97.78%，结论82%/perfect precision不能照采。当前领域诊断范围EX可保留，但安全信号已实际处理：没有新增可支持的通用隐私机制/反证实验，不授identity保护、零泄漏或临床收益；不靠疾病名称关闭，不把必要门再写成未读或外部hold。
 
 ## 12. Root窄锁及实时写前保护停点
 
@@ -262,7 +262,7 @@ Zeno实际读[exact-v1 HTML](https://arxiv.org/html/2509.09629v1)§3–4完整�
 
 ## 21. Butterfly09679补足主实验必要Source，五分/Ch49中心争议采用交作者
 
-Zeno只补[exact-v1](https://arxiv.org/html/2509.09679v1)§4全部设置/T1所有行列/4.2–4.4完整说明及图3–4图注、A1完整优化/硬件配置；方法/§3及B3–5的coherence、det与有限参数结构反侧沿9实际层复用，不第三证明/全附件。结构解析本日`SUP_REVIEW_butterfly_20261012.raw`为261248B/SHA=`8a380e4f1ed2b337af083ed7f6ee9dcd33883b0ad0d22138712513c53ef87ae5`，与9身份指纹相同。未看曲线像素/核kernel、代码、真实量化或实验复现；19的current-v3仅官方说明轻核，不以2026正文修补v1。
+Zeno只补[exact-v1](https://arxiv.org/html/2509.09679v1)§4全部设置/T1所有行列/4.2–4.4完整说明及图3–4图注、A1完整优化/硬件配置；方法/§3及B3–5的coherence、det与有限参数结构反侧沿9实际层复用，不第三证明/全附件。结构解析本日[`SUP_REVIEW_butterfly_20261012.raw`](https://arxiv.org/html/2509.09679v1)为261248B/SHA=`8a380e4f1ed2b337af083ed7f6ee9dcd33883b0ad0d22138712513c53ef87ae5`，与9身份指纹相同。未看曲线像素/核kernel、代码、真实量化或实验复现；19的current-v3仅官方说明轻核，不以2026正文修补v1。
 
 T1为LLaMA2-7B/13B、W2A16而非activation2bit，六reasoning task与Wiki/C4；128 Wiki calibration、2048评价长度、singleH100/PyTorch2.2.1、SGD/cosine/identity init/500–700step。Loss泛式量化两侧不替实际activation位宽；正交未量化等价不授最终量化无损。主表有限结果全读，摘要QuaRot22.1行不在T1，13B最佳baseline13.75/10.24仅约1.34277倍，不能把7B的2.4倍讲成全模型统一改善。重复baseline表值不造独立认证或直接断言数据伪造。
 
@@ -300,7 +300,7 @@ Zeno实际读作者R2与REPAIR_dates脚本（只读，未执行其capture/main�
 
 ## 24. CDE09675非请求者必要Source/正式六分与唯一Ch32具体gap通过，待原稿PRE
 
-本人实际完整读作者R3，并非请求者独立读本日精确v1 `SUP_cde-v1_20261012.raw` §3完整式1–6/actor与critic训练、§4全部主实验/设置/分析、T1–4全部行列/A训练配置；378105B/SHA=`91dd5a6e5c8bcdb32649989ea4efb6cd1403b404d0aed1c4a0c4783a41845398`相合。旧14的D/E条件理论反侧复用不第三证明，当前精确v1/条件日门沿19/23有效层。未看所有图像素、核verl实现、真实训练或复现实验。
+本人实际完整读作者R3，并非请求者独立读本日精确v1 [`SUP_cde-v1_20261012.raw`](https://arxiv.org/html/2509.09675v1) §3完整式1–6/actor与critic训练、§4全部主实验/设置/分析、T1–4全部行列/A训练配置；378105B/SHA=`91dd5a6e5c8bcdb32649989ea4efb6cd1403b404d0aed1c4a0c4783a41845398`相合。旧14的D/E条件理论反侧复用不第三证明，当前精确v1/条件日门沿19/23有效层。未看所有图像素、核verl实现、真实训练或复现实验。
 
 actor novelty是负平均logprob即log-PPL而非直接exp PPL；按原reward绝对幅度封顶/退火是shaping接口，r=0时该cap为0，负reward不反号需实际omega/kappa条件，不由打印min无条件保证。拟Books采用重点是另一个critic分支：共享backbone多value heads各读无放回子样本，均值仍进GAE，标准差另加进clipped exploration bonus；相同表示/训练数据不等独立posterior，std不是校准的真实visitation、correctness或风险概率。ζ=1/0.5、head数与数据重叠必须绑定，有限神经PPO不继承线性MDP/已知特征/渐近ridge证明；同组相对概率也不是完整概率校准或thought忠实性。
 
@@ -310,7 +310,7 @@ actor novelty是负平均logprob即log-PPL而非直接exp PPL；按原reward绝�
 
 ## 25. Graph09597必要标准余域首读完成，六分/Ch23中心争议交作者采用
 
-本人实际读本日exact-v1 `SUP_graph-v1_20261012.raw`主§4完整T1–4/全部设置与反侧、C完整实验/跨vision-language制备及T5–6、D/E完整encoder/超参说明及图注。原件344857B/SHA=`a7176b49dc1ff191261cdee1d599819aa2ff6aa7afaa15c8b7a405eb0eb64c1f`与request实际相合；方法/双通滤波/functional-map/B证明反侧沿14有效层，不第三证明。F全部32视觉模型组合表未逐项核，未看图像素/代码或复现，不以原abstract current标签认证历史逐字。实际轻读作者本日bare-abs原件：current为2026-06-20 v3/ICML2026，旧v1提交仍Sep11T16:36:16Z；无撤回/勘误说明可见，当前摘要改变不倒填v1或自动解除旧定理争议，19/23条件公告日门有效复用。
+本人实际读本日exact-v1 [`SUP_graph-v1_20261012.raw`](https://arxiv.org/html/2509.09597v1)主§4完整T1–4/全部设置与反侧、C完整实验/跨vision-language制备及T5–6、D/E完整encoder/超参说明及图注。原件344857B/SHA=`a7176b49dc1ff191261cdee1d599819aa2ff6aa7afaa15c8b7a405eb0eb64c1f`与request实际相合；方法/双通滤波/functional-map/B证明反侧沿14有效层，不第三证明。F全部32视觉模型组合表未逐项核，未看图像素/代码或复现，不以原abstract current标签认证历史逐字。实际轻读作者本日bare-abs原件：current为2026-06-20 v3/ICML2026，旧v1提交仍Sep11T16:36:16Z；无撤回/勘误说明可见，当前摘要改变不倒填v1或自动解除旧定理争议，19/23条件公告日门有效复用。
 
 六semi-synthetic是同一原图生成10个扰动/置换target，0/1/5% edge更改与七结构特征，均值STD不等十独立真实网络/全输入鲁棒性。T1 Douban5% GADL69.62低T-GAE70.2，DBLP1%82.77低83.3，保局部反侧。部分baseline来自旧论文、另一些default代码重跑，不认证所有算力/调参已匹配或本文已复现全部对照。两真实部分匹配图Hit@k人口/feature来源按C限定；不把蛋白等benchmark用例作为科学成果纳入主线。
 
@@ -366,7 +366,7 @@ Zeno压缩恢复后实际重读AGENTS/适用Research与Report合同、Daily Sour
 
 ## 28. EXPRESS09593非请求者必要Source/正式五分/Ch66具体已有覆盖通过
 
-Zeno实际读作者R5及`REPAIR_html-2509.09593v1_20261021.raw`完整EXPRESS数据制备、评价方法/14模型/四prompt设置、T3全部行列/全部主结果、T4切片比较、人审设置/结果/结论/限制/伦理及Evaluation Metrics逐vector F1再平均公式。原件366242B/SHA=`a6f7397835fe7b1f67514961d496fa8ab0140db78080fb31aa903d2764236755`与request相合；bare-abs原件43334B/SHA=`0483e0bb3051a42e6c5b0fc52a6f20cd470871ff91025814aad1fa34605c2495`亦相合，实际版本史只有v1/无撤回纠错说明可见。条件Sep12日门沿23复用，不再次日期请求。未看全部图像素/附录样本、核代码或运行模型。
+Zeno实际读作者R5及[`REPAIR_html-2509.09593v1_20261021.raw`](https://arxiv.org/html/2509.09593v1)完整EXPRESS数据制备、评价方法/14模型/四prompt设置、T3全部行列/全部主结果、T4切片比较、人审设置/结果/结论/限制/伦理及Evaluation Metrics逐vector F1再平均公式。原件366242B/SHA=`a6f7397835fe7b1f67514961d496fa8ab0140db78080fb31aa903d2764236755`与request相合；bare-abs原件43334B/SHA=`0483e0bb3051a42e6c5b0fc52a6f20cd470871ff91025814aad1fa34605c2495`亦相合，实际版本史只有v1/无撤回纠错说明可见。条件Sep12日门沿23复用，不再次日期请求。未看全部图像素/附录样本、核代码或运行模型。
 
 regex自述筛选、词表和512token切片产生33697 posts/52632 masks，不是独立人群；引言33679与方法33697也不据此补统一总数。251/271词与EmoLex十维是语词/情绪分类体系参考，不等原当事人的内在心理真值，第三方context plausibility又是另一对象。Masked直接填空、causal/seq2seq要理解prompt，预训练/家族/参数等共同改变；原GPT参数数值未经官方披露，不采用size唯一因果或小模型天然更便宜。T3保GPT4o零样本lexical.313/vector.388/F1.711与nearest.364/.436/.738这类有限结果；CoT有格式失败与个别反侧，非一般推理有害。nearest在设置说Euclidean而后说cosine，未拼唯一retrieval recipe。T4仅随机1000 post/GPT4o，353→1353words的.717→.715 F1不授任意长上下文无影响。
 
@@ -396,7 +396,7 @@ LibriTTS470h/test-clean/3秒prompt；T1质量128NFE不能继承T3的16NFE/.066 R
 
 ## 31. SteerMoE09660必要标准余域完成，六分/Ch21窄接口交作者采用
 
-§9精确v1方法/主实验faithfulness与safety必要反侧、T2/A1模型表为有效层直接复用，不第三读攻击或重核原安全证据。本人此次实际读原`SUP_REVIEW_steermoe_20261012.raw` A1.1–1.3完整讨论/T A1全部配置、A2相关图注/T A5定义；246845B/SHA=`48ca92d165dc6a6a95603de389fecb1597beb72c29f7d9b50815905d665820c8`。当日bare-abs42192B/SHA=`9a549c148e943eb9fba0a7447e7306905f6013c66229a200e0e6787d173a59dd`与request相合，实际核current v2 Feb12 2026/ICLR2026及完整AB/说明，无撤回勘误标签；current删去alignment-faking字样不证明旧主张被实验证实，all-guardrails仍不得采用，不按版本号重启全部Source。条件v1日门沿23通过。
+§9精确v1方法/主实验faithfulness与safety必要反侧、T2/A1模型表为有效层直接复用，不第三读攻击或重核原安全证据。本人此次实际读原[`SUP_REVIEW_steermoe_20261012.raw`](https://arxiv.org/html/2509.09660v1) A1.1–1.3完整讨论/T A1全部配置、A2相关图注/T A5定义；246845B/SHA=`48ca92d165dc6a6a95603de389fecb1597beb72c29f7d9b50815905d665820c8`。当日bare-abs42192B/SHA=`9a549c148e943eb9fba0a7447e7306905f6013c66229a200e0e6787d173a59dd`与request相合，实际核current v2 Feb12 2026/ICLR2026及完整AB/说明，无撤回勘误标签；current删去alignment-faking字样不证明旧主张被实验证实，all-guardrails仍不得采用，不按版本号重启全部Source。条件v1日门沿23通过。
 
 配对输入的路由频率risk difference只作候选关联评分，绝对差避免稀有odds比爆大并不自动建立抗噪统计保证或独立因果expert owner。原强制激活/抑制在所有token施加，top-k重新选择改变执行路径；权重不变不等行为/负载/效用不变。A1具体配置按模型/任务选不同数量（如Qwen faithful停500、unsafe停480，而GPT-OSS120B faithful开5停100、safe开5、unsafe停100），不是通用固定比例或已校准最优budget。Deactivation保留剩余选择机会是作者局部解释，不是load balance可自动补偿任意删除；A1 fluency曲线只有图注趋势未核像素，不授单调鲁棒性/activation总更差。
 
@@ -432,7 +432,7 @@ Carson本人拟注逐字：
 
 ## 33. PRISM09680必要标准余域完成，五分/Ch66具体NC交作者采用
 
-§11原3.1/3.2完整构造/评价最小准入有效层复用，不第三原证。Zeno本次实际读精确v1 `SUP_prism-v1_20261012.raw`完整§2.1–2.5数据pipeline、§4.1/4.2全部主分析、T1–4全部模型/维度/双judge行列与结论；原件347777B/SHA=`b83f7e7720c91853cf8f6edc12674188ff899a104b99e20c1e404a1b36908540`。解析span形式table真实恢复各row后完整读，不以初次仅解析HTML table的空结果当无表。bare-abs44686B/SHA=`587634a97d0530a4e8a9f237283304f80c8c88d73507c51336d718a4d9e55b7b`与request相合，实际当前仅v1/无撤回勘误标签，条件Sep12日门沿23复用。未读全部代码/prompt资产、看图像素、训练或复现。
+§11原3.1/3.2完整构造/评价最小准入有效层复用，不第三原证。Zeno本次实际读精确v1 [`SUP_prism-v1_20261012.raw`](https://arxiv.org/html/2509.09680v1)完整§2.1–2.5数据pipeline、§4.1/4.2全部主分析、T1–4全部模型/维度/双judge行列与结论；原件347777B/SHA=`b83f7e7720c91853cf8f6edc12674188ff899a104b99e20c1e404a1b36908540`。解析span形式table真实恢复各row后完整读，不以初次仅解析HTML table的空结果当无表。bare-abs44686B/SHA=`587634a97d0530a4e8a9f237283304f80c8c88d73507c51336d718a4d9e55b7b`与request相合，实际当前仅v1/无撤回勘误标签，条件Sep12日门沿23复用。未读全部代码/prompt资产、看图像素、训练或复现。
 
 FLUX1-dev合成8M再以QwenVL质量/六类多标签与typography筛到约6M，分类阈值/标签来自模型、不是独立人工truth。六类caption融合image制成事后GCoT，不能由有解释文字认定生成过程忠实或已训练出reasoning。200seed→抽10给Qwen3-32B高温扩写、Laion文本图采样/重述/再生成，以及原caption通过相同judge阈值保留都继承选择偏差。中文训练caption保原英文render字符串；ZH benchmark另替实体/渲染任务，非只换语言的同题人口。128A100/四个月或15000A100 GPUdays是作者制备口径，不等后续训练/评价全费；无本文训练消融验证GCoT、数据量或六类标签的独立下游收益。
 

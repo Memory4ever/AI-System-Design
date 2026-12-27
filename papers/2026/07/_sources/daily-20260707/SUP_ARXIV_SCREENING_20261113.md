@@ -144,7 +144,7 @@ R4准确指出title术语查询仍会漏新命名机制。于是仅在已保存�
 | 02897 | forget/retain独立图过简→同图private/public纠缠→unlearning collateral damage的评价假设。 |
 | 03397 | text-only guidance可能语义崩溃→text/denoiser联合concept-graph对齐→bias mitigation与生成保真目标。 |
 
-**02879 MedCalc-Pro改判：** R4后仅定点读exact-v1 Introduction/Table1、§3.2–3.3（`SUP_MEDCALC_CORE.html`），足以判断准入增量，不展开全实验。Table1与核心任务说明把“指定单tool”对比为fuzzy目标、多tool、dependency；§3.3先识别依赖、sub→parent执行，再做completeness/type/enum/unit检查与原始文本evidence audit，失败回parameter extraction。即使检查项本身成熟，benchmark明确隔离tool selection、parameter extraction、dependency与sub/parent结果，这确实提出评价盲区/错误传播链，不能只因医疗应用或模块组合排除。故恢复为第58个原query潜贡献，不评分，不授安全/临床有效性；没有因此扩医疗正文或AIforScience研究。
+**02879 MedCalc-Pro改判：** R4后仅定点读exact-v1 Introduction/Table1、§3.2–3.3（[`SUP_MEDCALC_CORE.html`](https://arxiv.org/html/2607.02879v1)），足以判断准入增量，不展开全实验。Table1与核心任务说明把“指定单tool”对比为fuzzy目标、多tool、dependency；§3.3先识别依赖、sub→parent执行，再做completeness/type/enum/unit检查与原始文本evidence audit，失败回parameter extraction。即使检查项本身成熟，benchmark明确隔离tool selection、parameter extraction、dependency与sub/parent结果，这确实提出评价盲区/错误传播链，不能只因医疗应用或模块组合排除。故恢复为第58个原query潜贡献，不评分，不授安全/临床有效性；没有因此扩医疗正文或AIforScience研究。
 
 `SUP_TITLE_NAV_DATES.json`保存上述29＋02879共30精确DOI，30/30 client arxiv.content/state findable/Submittedv1同提交段。27 registered Jul07、19391/19393/19395 Jul23；最早Jul06→最晚Jul07以后全部跨日，无法落本窗。包括3已关闭者的日期只是共用恢复请求顺带返回，不为不影响处置另开日期待办。02879独立精确记录也保`SUP_MEDCALC_DATACITE.json`。
 

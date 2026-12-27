@@ -4,7 +4,7 @@ Sole first preparer: Lovelace, after Bernoulli103 explicit handoff accepted in r
 
 ## Identity, source and actual scope
 
-Primary: [Predictable Compression Failures: Why Language Models Actually Hallucinate, v1](https://arxiv.org/html/2509.11208v1). Existing AB/current/day gate reader142 remains valid. `REVIEW_SOURCE_11208V1_20261023.raw` is 311509 bytes, HTTP200, 9.023942s, SHA256 `f6b77715b83f717345b51f7982df35195b68807ebd3317f341f05d932f2d1a20`; headers/request saved, request exited0. Clock observations only bound the request 12:38:55Z to12:39:46Z on2026-10-23, not exact endpoints. No running request.
+Primary: [Predictable Compression Failures: Why Language Models Actually Hallucinate, v1](https://arxiv.org/html/2509.11208v1). Existing AB/current/day gate reader142 remains valid. [`REVIEW_SOURCE_11208V1_20261023.raw`](https://arxiv.org/html/2509.11208v1) is 311509 bytes, HTTP200, 9.023942s, SHA256 `f6b77715b83f717345b51f7982df35195b68807ebd3317f341f05d932f2d1a20`; headers/request saved, request exited0. Clock observations only bound the request 12:38:55Z to12:39:46Z on2026-10-23, not exact endpoints. No running request.
 
 Actual complete S1-7, all definitions/assumptions/Theorems1-5/Propositions1-2/Algorithm1/Boxes1-2 and main tables, A proofs/lemmas1-3/Theorem6/Propositions3-4, B methodology, C-H all text and Tables1-4 read. No bibliography traversal, external code/dataset/logs, model execution or reproduction. Equations read from original MathML alttext, no image or PDF claim. No evidence-bearing figure assets present in these domains requiring a new image GET.
 

@@ -9,7 +9,7 @@
 | 精确v1 | 实际读取位置 | 独立反侧/限制 |
 | --- | --- | --- |
 | 13237 VLA attack | RAW_NECESSARY_CORES_A L50～182（截断75～133另完整补读），RAW_CORE_LOCATORS L240～246 | 只需encoder参数不等黑盒；LIBERO四套/各10任务50执行/三seed，224图像50patch。prose标题与L121/L125公式label交错，不采用错误标签；多camera实时alignment及遮挡限制不授物理安全。 |
-| 12966 Pyramid SD | RAW_CORE_LOCATORS L48～157可见摘取；[本轮精确HTML](CICERO-core-12966v1.html) §3～3.3/4.1～4.3 | RTX4090 24GB、Llama1B/3B/8B、2048cap/temp.7/五QA samples；Table1 std来自配置组合不是重复seed。§3把标准随机SD简化为top精确匹配及不等式，不能作为一般lossless验证推导；fuzzy明确质量取舍、shared tokenizer及qualifier更近target假设。仅反侧，不授1.91x普遍性能。 |
+| 12966 Pyramid SD | RAW_CORE_LOCATORS L48～157可见摘取；[本轮精确HTML](https://arxiv.org/html/2510.12966v1) §3～3.3/4.1～4.3 | RTX4090 24GB、Llama1B/3B/8B、2048cap/temp.7/五QA samples；Table1 std来自配置组合不是重复seed。§3把标准随机SD简化为top精确匹配及不等式，不能作为一般lossless验证推导；fuzzy明确质量取舍、shared tokenizer及qualifier更近target假设。仅反侧，不授1.91x普遍性能。 |
 | 12672 CALM | RAW_SAFETY_CORE_C L108～152 | SVD概念与orthogonal projection、每decode O(d²)；4000 paired概念/PPL与独立harm test分开，无weight retrain不等无数据/成本或安全证书。 |
 | 13190 SHIELD | RAW_SAFETY_CORE_C L76～126 | Alg1返回concat提示，Block不是模型外权限gate；类别/动作结合有潜力，不能被软文本enforceability措辞授不可绕过保证。 |
 | 13351 Protect | RAW_SAFETY_CORE_C L85～119；RAW_SAFETY_FIND_A L263～281 | Gemini2.5pro/temp0、人类抽样实际有验证；图像保留全部Failed规则与Table3 Failed→Passed2104冲突，21%改标签不是准确率；audio承文本标签不是独立多模态真值，LoRA/bf16/3epochs条件不外推。 |
@@ -27,7 +27,7 @@ Ch74 L32～112与Ch75 L1～45实际正文已读：source/trust、parse→schema�
 
 ## 来源定点恢复
 
-本日独立有限GET https://qwen.ai/research 实际200并保存[CICERO-qwen-research.html](CICERO-qwen-research.html)及headers，body仅壳；从本日原壳script取own main.js，再按实际4323→p_research-index路由取Research bundle，均curl max12秒200各单请求止。实际读main Research lazy/path映射及route的type=qwen_ai、zh-CN/en-US与articles拼接；动态历史日期仍未返回，不虚造已GET文章API。原件[main](CICERO-qwen-main.js)、[route](CICERO-qwen-route.js)及各headers可核。仅恢复普通入口，不借15/25抓取，不授历史无事件。
+本日独立有限GET https://qwen.ai/research 实际200并保存[CICERO-qwen-research.html](CICERO-qwen-research.html)及headers，body仅壳；从本日原壳script取own main.js，再按实际4323→p_research-index路由取Research bundle，均curl max12秒200各单请求止。实际读main Research lazy/path映射及route的type=qwen_ai、zh-CN/en-US与articles拼接；动态历史日期仍未返回，不虚造已GET文章API。原件[main](../daily-20251015/CICERO-qwen-main.js)、[route](../../../../2026/10/_sources/daily-20261007/qwen-research-chunk.raw.js)及各headers可核。仅恢复普通入口，不借15/25抓取，不授历史无事件。
 
 其余十三来源及分类标题有限恢复、排除12766/标题分层仍未独立做完，不授来源日级覆盖。
 
@@ -99,14 +99,14 @@ Coral实际读CORAL_TITLES L104～162：scalar/vector RVV、matrix仍开发、CH
 
 | v1身份 | 具体贡献/关闭判断与停点 |
 | --- | --- |
-| 13161 Mirror-SD | 串行draft成本限制→early-exit top-k/branch-complete续写+target suffix重叠、SS与GPU/NPU分工→重新比较接受率/关键路径。潜力保留；另实际读§3～3.4、§4.1/4.2、B、F.1（[原HTML](CICERO-core-13161v1.html)）。batch1/gamma7/k8/mid-exit、八M2 Ultra、0.6B UltraChat draft、tau0/1；§2 greedy-match概括不能当一般随机SD证明，B证明在verified draft conditional law parity下的接受率统计相同，不自动推出所有branch selection/target分布或相同输出。§4.2 0.6M/0.6B文本不一致，F.1 M2 Ultra/Thunderbolt5硬件连线仅作者主张未独立验证；不采用性能/lossless保证，不扩附件。 |
+| 13161 Mirror-SD | 串行draft成本限制→early-exit top-k/branch-complete续写+target suffix重叠、SS与GPU/NPU分工→重新比较接受率/关键路径。潜力保留；另实际读§3～3.4、§4.1/4.2、B、F.1（[原HTML](https://arxiv.org/html/2510.13161v1)）。batch1/gamma7/k8/mid-exit、八M2 Ultra、0.6B UltraChat draft、tau0/1；§2 greedy-match概括不能当一般随机SD证明，B证明在verified draft conditional law parity下的接受率统计相同，不自动推出所有branch selection/target分布或相同输出。§4.2 0.6M/0.6B文本不一致，F.1 M2 Ultra/Thunderbolt5硬件连线仅作者主张未独立验证；不采用性能/lossless保证，不扩附件。 |
 | 13170 Thinking Hats | 完整题摘仅six-hat taxonomy/data survey/overview，无具体改变推理设计的机制或可核反证，按贡献关闭；日期未核不另追。 |
 | 13194 StressTransfer | 普通TTS弱语义重点控制→LLM stress tags和对齐合成评价→可比较stress条件接口与表达保真。潜力，不把judge分数等speaker意图真值；不因TTS标签作领域应用排除。 |
 | 13255 HFTP | 行为语言能力不足定位组件→频域probe neuron-wise syntactic层与模型升级相似性分歧→重新看组件解释与行为提升关系。潜力；脑相关仅对照，非用AI做医学应用；相似性非因果机制同一。 |
-| 13271 Concept | 流畅文本能力不等抽象线索/策略intent更新→固定词汇层级提示与human实际game logs→可能揭示动态hypothesis更新盲区。潜力；实际[§3.1～3.3/4/Limitations](CICERO-core-13271v1.html)：100games/语言、English1103/filtered818，human总found>.9但仅63%十猜内；static10guess/dynamic按human次数，nonreason10token vs reason1000/temp1、EM拒synonyms/截断计错。human总found与模型10guess不能等预算直接比较；动态附更多信息却较差是条件内反侧，不授全LLM推理失败。 |
+| 13271 Concept | 流畅文本能力不等抽象线索/策略intent更新→固定词汇层级提示与human实际game logs→可能揭示动态hypothesis更新盲区。潜力；实际[§3.1～3.3/4/Limitations](https://arxiv.org/html/2510.13271v1)：100games/语言、English1103/filtered818，human总found>.9但仅63%十猜内；static10guess/dynamic按human次数，nonreason10token vs reason1000/temp1、EM拒synonyms/截断计错。human总found与模型10guess不能等预算直接比较；动态附更多信息却较差是条件内反侧，不授全LLM推理失败。 |
 | 13293 Mismatch Aware Guidance | 精确v1题名非后版Cross-modal Consistency；style-content CFG冲突→LLM/NLI检测mismatch调guidance→重看强condition与语义保真取舍。潜力不借v2机制，不授NLI真值。 |
 | 13331 GroupVQ | 普通VQ码本利用/表达瓶颈→group独立、group内joint及training-free postadjust→重看tokenization码率/重构利用取舍。潜力，不因视觉标签或模块局部而排除。 |
-| 13316 Visual Interestingness | 高judge一致性不等human偏好→单图/双图human对照与可蒸馏排序→改变评价代理选择。潜力；实际[§3.1/3.2/4.1/4.2/6](CICERO-core-13316v1.html)：1000图/258workers/5HIT，human99.9%单图positive使高agreement退化；2500pairs/553workers，36%swap位置错误剔除后剩1599，66.2%整体/73.8%human-consensus/56.5%dissent仅保留切片，不把95.5%模型自一致等偏好真值，不授所有图general alignment。 |
+| 13316 Visual Interestingness | 高judge一致性不等human偏好→单图/双图human对照与可蒸馏排序→改变评价代理选择。潜力；实际[§3.1/3.2/4.1/4.2/6](https://arxiv.org/html/2510.13316v1)：1000图/258workers/5HIT，human99.9%单图positive使高agreement退化；2500pairs/553workers，36%swap位置错误剔除后剩1599，66.2%整体/73.8%human-consensus/56.5%dissent仅保留切片，不把95.5%模型自一致等偏好真值，不授所有图general alignment。 |
 | 13454 VIST3A | 3D重建labels/监督瓶颈→小stitch模块对齐预训练video latent与reconstruction decoder、直接reward→比较跨生成/重建表示监督和对齐成本。潜力，不把无标注或摘要SOTA授真实物理状态/通用性能。 |
 
 这九项准入已由非作者实际校准；作者应实际读完这些具名AB，引用此校准及三项必要反侧完成本日SCREENING/CORE/README/STOP的最小同步。不要将其扩成四分类全池/全附件。原114AB/40必要有效工作不重跑。

@@ -94,7 +94,7 @@ writer 已由root定点要求执行本日官网形状 zh/page1/size100/renderTyp
 
 本日新 `repair-hunyuan-zh-all-20261028.json` 实际解析全部11条 title/lang/id/publicAt/displayPublishTime，而非只看total：code0、totalNum11/list11、11唯一ID、全部lang=zh。相对旧英文集合新增100119（Hy Image3.5 preview）/100041（Hy-MT2）；共有9项的中英文publicAt/display也并非处处相同，不能跨语言沿日期。独立逐条秒级timestamp转BJT：publicAt范围2026-02-03 18:02:09至2026-09-22 13:03:09；displayPublishTime范围2026-02-03 12:18:08至2026-09-22 00:00:00，11条两日期均2026。100061 publicAt2026-07-05与display2026-04-23不同，不拿created/updated替公开，也不把排序当严格publicAt降序。
 
-实际读新响应headers为HTTP200，Date `Wed, 28 Oct 2026 11:53:02 GMT`；它是响应头，不冒充请求accept-language证据。实际读本日 `repair-hunyuan-bundle-20261028.js` 必要语言函数：Axios配置按vt.language取en/zh，request interceptor另显式将accept-language设zh。publicList/All映射及本次实际命令待writer原记录一并核，未借其它日bundle或11条数据。
+实际读新响应headers为HTTP200，Date `Wed, 28 Oct 2026 11:53:02 GMT`；它是响应头，不冒充请求accept-language证据。实际读本日 [`repair-hunyuan-bundle-20261028.js`](../../../07/_sources/daily-20250703/hunyuan-js.raw) 必要语言函数：Axios配置按vt.language取en/zh，request interceptor另显式将accept-language设zh。publicList/All映射及本次实际命令待writer原记录一并核，未借其它日bundle或11条数据。
 
 上述新原件只支持当前中文11条有限目录，不支持2025历史完整、当日零事件或11正文已读。page1/size100若实际请求已证，则list11=total11可停止该语言目录页，不需要人为造page2；历史缺段仍隔离。下一步只核writer本次完整请求/All参数出处及实际§1/2/5/6保存差额，未改变91日期或其它Source/必要层。
 

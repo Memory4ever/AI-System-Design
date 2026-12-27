@@ -6,7 +6,7 @@ actual读回Dalton13：01317v2 §4–5约束与攻击取舍、NoLBERT01110v2 §2
 
 ## 2. PDRR14099v2必要非链检索域／窄P提案
 
-[精确原HTML](https://arxiv.org/html/2505.14099v2) Approach完整实际读（本地SUP_html-2505.14099v2_20261014.raw）：Plan预测chain/parallel并生成含bridgeentity的分解triples；relation/triple pruning对齐局部decomposition而不是整题相似度。chain逐步桥接且每hop top2 beam，parallel各独立子问题保所有retrievedtriples、不做同样tripleprune，避免交集/比较/极值答案被链式剪枝丢失。这是具体检索消费资格，不仅四role名字，提窄P；Ch76潜力owner，planning交Ch79，不先授Books。
+[精确原HTML](https://arxiv.org/html/2505.14099v2) Approach完整实际读（本地[SUP_html-2505.14099v2_20261014.raw](https://arxiv.org/html/2505.14099v2)）：Plan预测chain/parallel并生成含bridgeentity的分解triples；relation/triple pruning对齐局部decomposition而不是整题相似度。chain逐步桥接且每hop top2 beam，parallel各独立子问题保所有retrievedtriples、不做同样tripleprune，避免交集/比较/极值答案被链式剪枝丢失。这是具体检索消费资格，不仅四role名字，提窄P；Ch76潜力owner，planning交Ch79，不先授Books。
 
 关键反側：KB无相关信息时fallbackCoT不是verifiedfact；分类错可选错pruning，goldtype是有真值oracle的ablation，不合并普通预测指标。Table2中alpha原论文、betaGPT3.5与其余GPT4o不可直接同公平条件；并非所有dataset领先。作者只chain/parallel两结构，“training-free”不表示无推理调用/索引/检索费用。这里只决定门，不授全评价/可复现/任何图推理正确性；日期另核。
 

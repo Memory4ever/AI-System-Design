@@ -1148,6 +1148,8 @@ Parent明确具名新授ownership：24970 24963 24957 24949 24908 24906 24873 24
 
 ### C3 — 2610.24957 Accessibility Profiles
 
+> 2026-12-24：本节仅为原审阅留档。作者已撤回 2610.24957；原候选、分数和 Ch66 书稿绑定均已撤销，以下历史回执不作为正面证据。
+
 资格沿C current唯一v1/Tue20，2+1+2=5沿R42。实际读[exact-v1](https://arxiv.org/html/2610.24957v1)§3/4/5.1–5.2/6、B.1–B.4/F/J必要构造/估计/反侧。冻结deploymentconfig仅换meaning-preserving formulation，未知真实Dq以uniformvalidatedfinite集合近似；Accessk=E[1−(1−A)^k]/Reliablek=E[A^k]基于independentformulationdraw，finite m/c用组合比Ustat而非直接plug-in Ahat^k。全部模型共享题/问法，原问在集合内，greedy但backend仍.2–4.9%正确性变化；T.7五sample×七formulation控制11/12设置换word比同word重采样多变，低capability例外。106–902inquiries/median7–10≥5筛选population，GPT4.1mini生成、词重叠>.8筛除、GPT5/5.4mini+双向NLI>.75验证；1072humanpairs96.9–98%是human–pipeline agreement非interannotator/全任务语义证书。118nearmeanpairs中62反序，pairedbootstrap有限非全用户分布/多重比较保证。可靠/缺失是empiricalendpoint，更多问法可改brittle；同预算半题两formulations只估K2端点，J不能证明无限reliableshare/所有小benchmark同精度。全部生成/校核/scorer/重复与部署核验费用保留，不把oracle at-least-one成功当selector可识别。未核code/复现。
 
 唯一Ch66 `PLATFORM-EVALUATION-SYSTEM`：实际读开篇/Ch65与67边界、2610-02425完整pass@k/pass^k段及后一Xiangqi反例、前single-run层级与后2609-22547曲线两段。旧文已分至少/全部重复，但固定prompt重复不包含**同inquiry等义formulation人口的profile与平均相近反序**。PRE在Xiangqi2610-02425完整反例段后、曲线交叉段前，待root条件授精确位：

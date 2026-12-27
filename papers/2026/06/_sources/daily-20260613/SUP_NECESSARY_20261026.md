@@ -4,7 +4,7 @@
 
 ## N1 Mental-R1 2606.13176v1：stage-indexed signed entropy bonus
 
-原件：[exact-v1 HTML](https://arxiv.org/html/2606.13176v1)，本日raw `SUP_RAW_HTML_2606.13176_20261026.raw`。实际读III-A/B、Alg1/Eq4–8，III-C/D、IV-A/B、TIII必要消融与IV-C/E/F/Fig2/5。首轮输出有中段截断后只补III-C/D/IV-A/B，不重读全部附录。当前event页没有明示撤回/纠错信号，v2号本身不证明重要修订；本笔记不对照全版本。
+原件：[exact-v1 HTML](https://arxiv.org/html/2606.13176v1)，本日raw [`SUP_RAW_HTML_2606.13176_20261026.raw`](https://arxiv.org/html/2606.13176v1)。实际读III-A/B、Alg1/Eq4–8，III-C/D、IV-A/B、TIII必要消融与IV-C/E/F/Fig2/5。首轮输出有中段截断后只补III-C/D/IV-A/B，不重读全部附录。当前event页没有明示撤回/纠错信号，v2号本身不证明重要修订；本笔记不对照全版本。
 
 采用：对用显式tags划分的五个输出stage，各自求全词表token entropy的stage均值；在GRPO最大化目标外加各stage均值的signed coefficient加权和。`beta_t=-M*tanh(t-tau)`，早期正、后期负，stage等权不等token等权，符号/分段/长度聚合都是目标identity。tags是作者指定输出结构，不是测得内部认知阶段；较低entropy亦非正确性。缺段/空段处理未闭合，不照抄为所有early-training输出完整recipe。
 
@@ -40,7 +40,7 @@ GF行政交接：已直接发Jun12 writer原错位/真实节号/§4.2及§6.5–
 
 ## N3 ReSET 2606.13233v1：采样分布与小M执行各有独立合同
 
-原件：[v1](https://arxiv.org/html/2606.13233v1)，本日raw `SUP_RAW_HTML_2606.13233_20261026.raw`。实际必要§3–6/Eq1–3、表1–3和sampling/kerneltable；B.1/B.4–6及D。小M kernel实现机制到§5足够，不为采用原理遍历全CUDA代码。
+原件：[v1](https://arxiv.org/html/2606.13233v1)，本日raw [`SUP_RAW_HTML_2606.13233_20261026.raw`](https://arxiv.org/html/2606.13233v1)。实际必要§3–6/Eq1–3、表1–3和sampling/kerneltable；B.1/B.4–6及D。小M kernel实现机制到§5足够，不为采用原理遍历全CUDA代码。
 
 机制：用双换行近似step，不是语义真值；offline step均值不可在线用未来token，因此step初期用跨边界window、后期用本step runningmean。当当前step估计高于runningglobalmean，以step均值作为“该步相对低熵”的阈值；否则保globalcalibrated cutoff。不是一律对低不确定step所有tokens锐化（T3反退），更不是从改变温度恢复BF16原分布。Tlow/main§4说每model/task独立calibrationsplit，B5只披露每model5道NuminaMath估tau80th；文末又说不tasktune，资格不完全闭合，不写“零调参/统一最优”。T1还有GPQA R1Q7B、LCB R1Q7B/Q3-14B较RTN反退，平均提高非逐项无损。
 
@@ -82,7 +82,7 @@ actualowner `TRAIN-GRPO`/Ch33，实际完整读1445–1510 OPD段：当前teache
 
 ## N5 Module-wise Manifold 2606.13276v1：固定几何约束也需要模块/尺度身份
 
-唯一必要首备由作者实际读exact-v1 §2–5/T1/F1–2、AppendixA配置/optimizer参数/transpose/retraction/instability标准，原件本日 `SUP_RAW_HTML_2606.13276_20261026.raw`。未为采用这项受限机制遍历不采用的所有proof sketch。
+唯一必要首备由作者实际读exact-v1 §2–5/T1/F1–2、AppendixA配置/optimizer参数/transpose/retraction/instability标准，原件本日 [`SUP_RAW_HTML_2606.13276_20261026.raw`](https://arxiv.org/html/2606.13276v1)。未为采用这项受限机制遍历不采用的所有proof sketch。
 
 具体机制：Stiefel固定Gram为I，DGram只约束offdiagonal=0而保columnnorm自由；这两种是权重可行几何，不是只把gradient正交化。GPT2small124M/OpenWebText，50kiter，seq1024/batch64、65536token/step、BF16/torchcompile、globalclip1、单seed1337、模型hidden矩阵Muon/ManifoldMuon，embedding/head等另AdamW。MuonLR.02/momentum.95，manifold双20innersteps/.1，wide内部transpose后retract；unconstrainedMuon decay.1，manifold-managed不加decay，所以Stiefel隐含scalecontrol与DGram无scalecontrol是明确混杂，不能称所有条件下DGram必坏。
 
@@ -138,7 +138,7 @@ actualowner `INFER-TENSORRT-LLM`/Ch49，实际读当前1390附近08118 residual�
 
 ## N8 TWLA 2606.13054v1：只采用近邻有限交互的精度分配
 
-作者唯一实际必要读exact-v1 §3–4/T1–3、B2、B7/B8采用相关假设/DP与C3直接成本反侧，原件 `SUP_RAW_HTML_2606.13054_20261026.raw`。不采用完整旋转/ternary闭式recipe或普遍率失真保证，未扩代码/所有附件。
+作者唯一实际必要读exact-v1 §3–4/T1–3、B2、B7/B8采用相关假设/DP与C3直接成本反侧，原件 [`SUP_RAW_HTML_2606.13054_20261026.raw`](https://arxiv.org/html/2606.13054v1)。不采用完整旋转/ternary闭式recipe或普遍率失真保证，未扩代码/所有附件。
 
 核心采用命题限§3.4：参考所有activation A8，只改变第ℓ层bit取得unary NLLcost Cℓ；再同时改变相邻两层，减去baseline和两个unary得K。固定表后是unary+adjacentpair链，DP对这个surrogate与未加shape权重的sumℓbℓ预算求exact最小，不是对真实全网NLL/内存/延迟全局最优。bit候选2/4/6/8，层平均4bit可含早A6/A8和晚A2，不等每activationA4或等物理bytes。
 
@@ -194,7 +194,7 @@ actualowner `TRAIN-GRPO`/Ch33（训练producer），Ch80拥有inference reflecti
 
 ## N12 Jeffrey Guidance 2606.13240v1：显式改属性marginal，不授实际采样精确
 
-作者唯一必要实际读§2.1/3.1–3.2/4.1、AppendixC含C1及F1/F3。只采用target定义→密度ratio估计→cleanestimate guidance近似与FID直接反侧，不扩fairness§3.3/4.2、属性分类器所有附录或完整exactsampling算法。原件本日SUP_RAW_HTML_2606.13240_20261026.raw。
+作者唯一必要实际读§2.1/3.1–3.2/4.1、AppendixC含C1及F1/F3。只采用target定义→密度ratio估计→cleanestimate guidance近似与FID直接反侧，不扩fairness§3.3/4.2、属性分类器所有附录或完整exactsampling算法。原件本日[SUP_RAW_HTML_2606.13240_20261026.raw](https://arxiv.org/html/2606.13240v1)。
 
 静态Jeffrey joint p*(x,y)=p(x|y)p*(y)，需target绝对连续于原attribute marginal；densityratio p*/p使x重权，deterministic differentiable y=u(x)简为p(x)ρ(u(x))。论文新增把这个明示边缘目标接到diffusionguidance、用train-vs-generated Inceptionfeatures二分类器估ratio。实际在xhat0上的梯度代替对posterior积分后取loggrad，非线性不交换；t>0真实noisymarginalscore未被复现，λ!=1又改target，guidancewindow限制。AppendixC Eq24负号/λ与Eq23/正文Eq15正号不一致，不采用其完整精确samplerrecipe；采用近似方向以正文Eq15与C28为域，不私修源式后宣全正确。
 
@@ -306,7 +306,7 @@ actualowner `MODEL-DECODER-ONLY`/Ch18。已读280–325完整latent路径、1022
 
 ## N21 PERIA 2606.12830：当前v2方法澄清，仅恢复受影响层
 
-53 current事件页轻量信号见SOURCE补层与root§53；唯一具体12830 Comments称camera-ready additional experiments/analyses/clarified methodology。v2记录Oct22 14:28:02UTC，不作为Jun12新事件或新家族，不重评分。已实际读[current-v2 §4.3](https://arxiv.org/html/2606.12830v2#S4.SS3)与[C.3](https://arxiv.org/html/2606.12830v2#A3.SS3)完整两节，原件`SUP_RAW_HTML_2606.12830v2_20261026.raw`；未遍完整版本diff或全Methods。
+53 current事件页轻量信号见SOURCE补层与root§53；唯一具体12830 Comments称camera-ready additional experiments/analyses/clarified methodology。v2记录Oct22 14:28:02UTC，不作为Jun12新事件或新家族，不重评分。已实际读[current-v2 §4.3](https://arxiv.org/html/2606.12830v2#S4.SS3)与[C.3](https://arxiv.org/html/2606.12830v2#A3.SS3)完整两节，原件[`SUP_RAW_HTML_2606.12830v2_20261026.raw`](https://arxiv.org/html/2606.12830v2)；未遍完整版本diff或全Methods。
 
 v2明确OR-GIGPO按动作执行**之后**返回的observation合组，不要求相同pre-action anchor state；同prompt的hash先分组，仅文字代表SequenceMatcher≥.9再merge，image用exact，>1entry才算stepadvantage，ω1/γ.99。它不是由同观测证明同state/action价值或因果credit。v2还明确ratio是generated thought/action token级、排toolobservation token，条件含完整先前context；turnadvantage广播到对应token spans，不采原v1抽象trajectory比率作为精确实现。两层优势结构继承GIGPO，不把相似文字当语义等价定理。此澄清实质影响原采用组资格，后续必要评价/actualowner以当前明确层收窄；当前只补受影响方法，不授标准审阅/Books完成。待root独核此窄层，不新增候选或扩大来源。
 

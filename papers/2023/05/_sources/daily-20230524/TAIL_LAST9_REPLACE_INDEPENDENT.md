@@ -1,0 +1,19 @@
+# 2023-05-24 Daily：尾部后九条 Replace 独立原件复核
+
+**结论：九组父子版已经裁定；建议两项重要修订仅入报告、七项保留排除或不重计。** 复核者为 04-01～04-10 分片作者，未写本日报或相应 Books。核的是 [§5 所列后九](../../24/README.md#5-缺口与下一步)，不重复主协调的[三 Cross 与首九 Replace](TAIL_CROSS_REPLACE_INDEPENDENT.md)，不复扫宽榜，不代整日终审。
+
+**窗口与身份。** 对读 [01:22:54Z](https://web.archive.org/web/20230523012254id_/https://arxiv.org/list/cs/new) 和 [15:49:55Z](https://web.archive.org/web/20230523154955id_/http://arxiv.org/list/cs/new) 两份原榜 `announced Tue, 23 May 23`；下列九个位置均为 Replace。各链接确版与版本历史配对：本窗所替换的 v2、v4 的提交分布在 05-19、21、22 UTC，均落在上周五纽约截止之后、周一纽约截止之前，其后版本（如有）均在本周公告之后。由原榜定北京 05-23，而非把提交或之后现行版本当作当天公开。
+
+| 原榜 / 确版对 | 实际差额、边界及独立处置 |
+| --- | --- |
+| #1146 IDQL [v1](https://arxiv.org/pdf/2304.10573v1#page=19)→[v2](https://arxiv.org/pdf/2304.10573v2#page=17) | 保留纠错但不重计：真实图像核到 v1 p19 Fig. 8 已有 Locomotion/AntMaze 的 batch 256/512/1024/2048 曲线，F.4 也已写任务差异；图注却错成在线微调。v2 p17 Fig. 6 将同一图改对；冻结 actor 的在线曲线本在 v1 正文 Fig. 4，v2 移至 Appendix F Fig. 9，并非首次加入。Tables 1–3 核心 D4RL 对照、训练时间和采样方式已见 v1；Table 2 的 locomotion 汇总 `738.8→739.2` 与原表内部一致性相符，不是新跑或新机制。只取普通仿真，不推真实控制。 |
+| #1154 SearChain [v3](https://arxiv.org/pdf/2304.14732v3#page=7)→[v4](https://arxiv.org/pdf/2304.14732v4#page=7) | **建议入稿，仅报告。** v3 §4/Table 1 已有四个多跳 QA、链式查询与检索纠正/补齐，原 HotpotQA `56.91` 与 Tables 3–4 的检索正反影响不能重计。v4 §4.1–4.2/Table 1 新增 slot filling、FEVER、ELI5 及两个分支移除对照：HotpotQA 完整/去验证/去补齐 `56.91/46.11/53.05`，zsRE `57.29/43.58/45.78` 为 cover-EM；ELI5 `25.57/22.98/25.02` 为 ROUGE-L。gpt-3.5-turbo/ColBERTv2、任务各自样本和输出分母，不能混量尺；不同调用路径未配平，不推来源可靠性保证。Bing 定性个例不是独立同预算评测。 |
+| #1185 Fast Conformer [v3](https://arxiv.org/pdf/2305.05084v3)→[v4](https://arxiv.org/pdf/2305.05084v4) | §2 与 Tables 1–8 原已有 8× 下采样、局部/全局 token、短音频与长音频对比。Table 7 的 RNNT `83→45 ms`/`1.84×` 和分数 `23.2/27.9` 已有；Table 8 同组及缓冲设置也非新增。当前主要为撰写、援引、结论补述，不重计 ASR 架构、长程或速度；未取任何音频附件。 |
+| #1193 MEGABYTE [v1](https://arxiv.org/pdf/2305.07185v1)→[v2](https://arxiv.org/pdf/2305.07185v2) | §2 的 global patch/local byte 路径和跨 patch 读取相同；v1 Tables 9/11 移到 v2 Tables 6/8。8192 bytes 的 PG19 生成 `132/93 s`，基本/滑窗/交错推理的 bpb `.9079/.8918/.8926` 已有，后两者 `2×` 名义计算。长窗 8192/16384 的 `.8751/.8787` 也仍在附录 D.3。不重计为新吞吐、回读或能力；只取正常文本/表格证据。 |
+| #1194 InteR [v1](https://arxiv.org/pdf/2305.07402v1)→[v2](https://arxiv.org/pdf/2305.07402v2#page=7) | **建议入稿，仅报告。** v1 Tables 1–3 只给 TREC DL’19/20 及其轮数/检索策略对照；不重复计原迭代方法或这两组提升。v2 §§5.3–5.4/Table 2 新增六个 BEIR 低资源任务。实际读表：TREC-NEWS InteR/HyDE `52.8/44.0`，ArguAna `40.9/46.6` 反向（nDCG@10 百分制）；ArguAna 用一轮、默认两轮，各查询抽取多个 LLM 示例和候选文档，非等预算比较。新差额是方法跨任务并不稳定，不把零样本/不另训当作零调用或真实搜索 SLA。 |
+| #1226 FastComposer [v1](https://arxiv.org/pdf/2305.10431v1)→[v2](https://arxiv.org/pdf/2305.10431v2) | 只对定位注意力、延后开启条件和汇总表，不采图像示例。Tables 1–2 的基线与作者总耗时未变，如单对象 `2500/1084/789/2 s`、双对象 `4998/789/2 s` 所列行；§5.2 的概括倍率文字有改，但输入样本数和是否包含每对象优化不同，不能当同推理吞吐或新版计时。新增未来发布承诺不证当天代码/模型已可取。不重计。 |
+| #1233 Catch-Up Distillation [v1](https://arxiv.org/pdf/2305.10769v1)→[v2](https://arxiv.org/pdf/2305.10769v2) | 论文题名，不是 arXiv Catchup。普通图像设置的连续时间目标、Runge–Kutta 与追加蒸馏 v1 已有；两版 main table 的一 NFE FID `3.37`、CIFAR-10 `50w+12w` iterations、batch `128` 与 CD `130w+80w`、batch `256` 已出现；附录 Table 10 的 ImageNet-64 配置列本来就有，v2 改正标题和细讲预算/重排算法。匿名代码链接未证实独立公开事件；不重计实测、配置或墙钟优势。 |
+| #1246 HaluEval [v1](https://arxiv.org/pdf/2305.11747v1)→[v2](https://arxiv.org/pdf/2305.11747v2) | 仅取普通事实性评估的聚合，不读操作性样例。HELMA→HaluEval 名称变化；双版 §2 的 5,000 一般查询 Fleiss κ `.811`、Table 6 的 ChatGPT QA/Dialogue/Summary/General `62.59/72.40/58.53/86.22` 和后续对照均已存在，`without fine-tuning` 不是 v2 新实验。无新版标签协议或有效比较差额，不重计。 |
+| #1248 Pseudo-Code Instructions [v1](https://arxiv.org/pdf/2305.11790v1)→[v2](https://arxiv.org/pdf/2305.11790v2) | Tables 4–9 已有 0-shot/2-shot、结构、docstring/comment 对照。观察 BLOOM-7B 表内末项 0-shot code/NL `.176/.122`，2-shot code `.124`，双版同值；v2 将样本设置写进标题和正文、重排附录，不是改推理路径或新对照。132 条伪码的资源说法前版已有；不证明代码实际被执行或可与自然语言对比净成本。不重计。 |
+
+**交接给 Archimedes。** 两项建议采用的命题是本窗新对照，不重新评分、不重复首发，也不据此改 Books；请将采纳和其余七项的关闭原因同步进本日正文/来源侧车，再用本回执作 §6 分项。三 Cross 与首九 Replace 使用主协调的既有票；本回执不签整日，也不改日报、Books 或共享游标。

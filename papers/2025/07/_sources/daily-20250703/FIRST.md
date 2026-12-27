@@ -58,11 +58,11 @@ root 首批实际读完整精确 v1 题摘 14 项：FlashDP、JAM、HARP、SODA�
 
 ## 定点补读后的改判（待非作者确认）
 
-CARE-RAG v1 `care-v1.raw` §3 / Tables 1–2、Appendix B.3：作者给出每集随机 1,000 样本人工核查、旧答案/类型不符的具体数及修复前后指标，足以保留“标注时间与 reference set 改变评价”的潜在反证。中心收益还未审阅，且 B.3 有 `[current date/year of dataset repair]`、`using the notation from your paper`、`Please verify this table label` 等残留说明，WikiQA/2Wiki命名不一致，不能直接采纳错误比例或安全可靠性主张。日期未确定，隔离，不给正面性能结论。
+CARE-RAG v1 [`care-v1.raw`](https://arxiv.org/html/2507.01281v1) §3 / Tables 1–2、Appendix B.3：作者给出每集随机 1,000 样本人工核查、旧答案/类型不符的具体数及修复前后指标，足以保留“标注时间与 reference set 改变评价”的潜在反证。中心收益还未审阅，且 B.3 有 `[current date/year of dataset repair]`、`using the notation from your paper`、`Please verify this table label` 等残留说明，WikiQA/2Wiki命名不一致，不能直接采纳错误比例或安全可靠性主张。日期未确定，隔离，不给正面性能结论。
 
-EdgeLoRA v1 `edgelora-v1.raw` §3.2 / Algorithm 1、§4.1：不是只做缓存，先由 profile-trained 多标签 router 得 top-k、然后在 top-k 内选已缓存的最高分 adapter；无缓存才加载最高分。这具体改变“只按质量 argmax”到“质量候选集合内按 cache residency”的决策，故原成熟组合关闭撤回，保留质量/换入成本取舍；top-k质量损失及动态adapter扩池边界尚未证明。LRU/LFU正文不一致不能抹掉，宣传4×不采用。
+EdgeLoRA v1 [`edgelora-v1.raw`](https://arxiv.org/html/2507.01438v1) §3.2 / Algorithm 1、§4.1：不是只做缓存，先由 profile-trained 多标签 router 得 top-k、然后在 top-k 内选已缓存的最高分 adapter；无缓存才加载最高分。这具体改变“只按质量 argmax”到“质量候选集合内按 cache residency”的决策，故原成熟组合关闭撤回，保留质量/换入成本取舍；top-k质量损失及动态adapter扩池边界尚未证明。LRU/LFU正文不一致不能抹掉，宣传4×不采用。
 
-TriVLA由root指出的未来预测状态conditioning作为潜在贡献保留；`trivla-v1.raw`仅作为定点机制恢复原件，不宣称全文审阅完成。
+TriVLA由root指出的未来预测状态conditioning作为潜在贡献保留；[`trivla-v1.raw`](https://arxiv.org/html/2507.01424v1)仅作为定点机制恢复原件，不宣称全文审阅完成。
 
 追加 Z.ai GLM-4.1V-Thinking：`glmv-v1-abstract.raw` 是精确v1完整题摘，RLCS curriculum sampling 是需检验的训练条件。2026-10-06T16:54:44Z 定点重核官方 [GLM-V repository](https://github.com/zai-org/GLM-V) Project Updates：`2025/07/01` 同时 released model and technical report，没有官方07/02 release字段。先前07/02线索撤回，不用于本窗归属。官方日历字段没有精确时刻/原始时区，不能确认09:00窗界。该家族不复用当前 GLM-4.5V 的v6摘要，也不因artifact release重复算论文首公开。
 

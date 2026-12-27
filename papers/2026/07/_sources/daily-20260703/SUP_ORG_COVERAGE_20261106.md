@@ -27,7 +27,7 @@
 - v2.5：Apr22 2026；v2.5-Pro：Apr27 2026。
 - v2-Omni、v2-Pro、v2-TTS：Mar18 2026。
 
-所以这七具名卡已解除Jul02日期缺口，无需Methods。MiMo2.6总介绍的`/mimo-v2-6/index.html`与`/mimo-v2-6/`只shell、官方HF Pro-RL README仅year；随后使用README明示的真实canonical **`https://mimo.xiaomi.com/mimo-v2-6`**（无尾斜线）取得9799byte页面，真实iframe src是`/mimo-v2-6/article.html`，本日`SUP_ORG_MIMO_V26_CANON_20261106.html`及`SUP_ORG_MIMO_V26_ARTICLE_20261106.html`已保存。正文明确`<time datetime="2026-09-22">September 22nd, 2026</time>`，故该卡窗外，不靠后续文章倒推。Materials R&D卡按题意是科学应用，不扩为本日模型机制候选。至此本次MiMo具名无日期卡恢复闭合，不把shell或初次日期regex遗漏当真实外部阻断。
+所以这七具名卡已解除Jul02日期缺口，无需Methods。MiMo2.6总介绍的`/mimo-v2-6/index.html`与`/mimo-v2-6/`只shell、官方HF Pro-RL README仅year；随后使用README明示的真实canonical **`https://mimo.xiaomi.com/mimo-v2-6`**（无尾斜线）取得9799byte页面，真实iframe src是`/mimo-v2-6/article.html`，本日[`SUP_ORG_MIMO_V26_CANON_20261106.html`](../../../11/_sources/daily-20261110/mimo-v26.html)及[`SUP_ORG_MIMO_V26_ARTICLE_20261106.html`](../../../11/_sources/daily-20261110/mimo-frame-v26.html)已保存。正文明确`<time datetime="2026-09-22">September 22nd, 2026</time>`，故该卡窗外，不靠后续文章倒推。Materials R&D卡按题意是科学应用，不扩为本日模型机制候选。至此本次MiMo具名无日期卡恢复闭合，不把shell或初次日期regex遗漏当真实外部阻断。
 
 ## 外部保留与当前普通事项
 

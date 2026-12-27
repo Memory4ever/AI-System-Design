@@ -110,7 +110,7 @@
 
 ## R10. 00272 unlearning 隐私边界的先行原证
 
-按已校准 5 分及真实隐私反侧触发，实际读取本日 `repair-html-2512.00272v1.html` §2–5、必要 adaptive reconstruction Appendix N 及理论 O.1–O.4 的观测/密度/GMM/独立噪声假设。只为判定拟采用的“预测/效用保留与隐私是不同对象”，不遍历其余附录或复算全部理论，不执行攻击。精确版本及 current 改题沿旧记录分责，不以改名推定新事件。
+按已校准 5 分及真实隐私反侧触发，实际读取本日 [`repair-html-2512.00272v1.html`](https://arxiv.org/html/2512.00272v1) §2–5、必要 adaptive reconstruction Appendix N 及理论 O.1–O.4 的观测/密度/GMM/独立噪声假设。只为判定拟采用的“预测/效用保留与隐私是不同对象”，不遍历其余附录或复算全部理论，不执行攻击。精确版本及 current 改题沿旧记录分责，不以改名推定新事件。
 
 原证确有前后两模型 white-box gradient-difference 风险、retain/forget 混合导致重建混杂、以teleportation/retain投影降低局部攻击信号的设计分支；但**prediction-preserving 不等数据已删除或任意攻击隐私**。主实例用 retain minibatch 的 top-k variance 子空间余量更新，不是全输入函数不变证书；95–99% variance也不等完整 null space。Eq8 左乘投影与“input null space”的维度/侧别未在当前读域充分闭合，不替作者补成通用实现。真正 global symmetry 变换与这种局部投影实例必须分开，不将后者当无条件等价重参数化。
 
@@ -120,7 +120,7 @@
 
 ## R11. 00390 评价边界与修正查询分页实核
 
-按已评分 5 分/设计反侧路由，实际读取 `repair-html-2512.00390v1.html` §3–7/表1–2。固定 epilogue 文档分别接高/低相关 prologue，用两者平均分差的绝对值 Δ 度量 priming，11 persona（含空默认）×4长度×2等级×10 trials；三被评模型 Llama3-8B/70B 与 GPT3.5，persona由o4-mini生成。原文前述49 topics、§4.2却称39，保人口冲突；只有配置优于默认的次数，无同等准确度、显著性/CI或独立新任务选择验证。表1 HA 对 GPT为0/8、两Llama却8/8，支持“prompt干预的最佳profile依赖模型/任务”而非普遍人格机制。**Δ变小不等判断正确或去偏成功**：恒分judge也可让Δ=0，§6作者明确未评 prediction accuracy。可采用该受限评价反侧，不采用性格本体、通用可靠去偏或具体profile生产推荐；若中心采用仍是“已证正确的bias mitigation”则暂缓，不以一般judge敏感性NC代签。无必要去补无关心理学引用/完整生成人格列表。
+按已评分 5 分/设计反侧路由，实际读取 [`repair-html-2512.00390v1.html`](https://arxiv.org/html/2512.00390v1) §3–7/表1–2。固定 epilogue 文档分别接高/低相关 prologue，用两者平均分差的绝对值 Δ 度量 priming，11 persona（含空默认）×4长度×2等级×10 trials；三被评模型 Llama3-8B/70B 与 GPT3.5，persona由o4-mini生成。原文前述49 topics、§4.2却称39，保人口冲突；只有配置优于默认的次数，无同等准确度、显著性/CI或独立新任务选择验证。表1 HA 对 GPT为0/8、两Llama却8/8，支持“prompt干预的最佳profile依赖模型/任务”而非普遍人格机制。**Δ变小不等判断正确或去偏成功**：恒分judge也可让Δ=0，§6作者明确未评 prediction accuracy。可采用该受限评价反侧，不采用性格本体、通用可靠去偏或具体profile生产推荐；若中心采用仍是“已证正确的bias mitigation”则暂缓，不以一般judge敏感性NC代签。无必要去补无关心理学引用/完整生成人格列表。
 
 独立结构化读回有效查询全部分页和正控原件：language 100+13=113 唯一、multimodal78唯一、systems100+100+10=210唯一；各自身无重复键、末页无next。三个 `repair-control-*.json` 的完整 client-id/date/主题/字段再AND具名 DOI 与原查询一致，分别真返回00722/00074/00719各1。**R3查询差额已闭合**，旧三空保失败记录，不授零；本节通过这些实际主题入口/分页/正控的执行范围，不把跨组重复累加成401家族，也不把registered当公告/全球first或授所有条目题摘、Evidence完成。相关官方分类标题原件与语义筛选结论仍等作者具名包后核，不要求二人无差别重读所有附件。
 

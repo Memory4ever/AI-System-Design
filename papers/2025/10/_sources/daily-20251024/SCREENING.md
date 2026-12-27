@@ -53,18 +53,18 @@
 
 以下12份实际精确v1原件，读到相关命题即停，未遍历全部附件。源行号指原HTML，raw下载本身不计阅读。日期仍hold，因此不宣布12候选审阅完成。
 
-- [HA-RAG](2510.20878v1.html) II-B、III-A/C/D（310、607、910、929）：混合GSE/INT8/FP8本身有损；实验仅Llama2-7B/A10040GB、MSMARCO1000文章/512token块/TriviaQA。TTFT随warmup热度变化，前2048约1.65x后2048约2.55x；输出ROUGE-1与TurboRAG比相似不是gold答案正确，60%完全相同不等于100%质量保持；没有多租户/SLO或cache失效保证。
-- [RAG-Stack](2510.20296v1.html) §4.1～4.3/5（684～950）：相同retrieval recall可换出不同文档并改变生成质量；质量须重评。IR/CM/PE是blueprint，prototype尚在建设，未把性能预测接口当实测优化收益。
+- [HA-RAG](https://arxiv.org/html/2510.20878v1) II-B、III-A/C/D（310、607、910、929）：混合GSE/INT8/FP8本身有损；实验仅Llama2-7B/A10040GB、MSMARCO1000文章/512token块/TriviaQA。TTFT随warmup热度变化，前2048约1.65x后2048约2.55x；输出ROUGE-1与TurboRAG比相似不是gold答案正确，60%完全相同不等于100%质量保持；没有多租户/SLO或cache失效保证。
+- [RAG-Stack](https://arxiv.org/html/2510.20296v1) §4.1～4.3/5（684～950）：相同retrieval recall可换出不同文档并改变生成质量；质量须重评。IR/CM/PE是blueprint，prototype尚在建设，未把性能预测接口当实测优化收益。
 - [AsyncHZP](2510.20111v1.html) §3.1、5.1～5.5（202、505～742）：未具名accelerator300+BF16TFLOPS/64GB/16卡每node、8卡fullmesh400GB/s、RoCE200Gbps，Megatron dense/MoE、16Mtoken/Gbatch。recompute/offload按需但未展开。异步消融只有102.9%与100.3%相对速度；分组/并行/调度不要合并成单一25%归因。256→1024卡linearity91.12%，变长attention成本不均仍损scale；不是异步无代价或未知GPU通用保证。
-- [Collective](2510.20171v1.html) §4.5/5.3/5.5/6.3（862、941、986、1187）：zero-copy测量排除handshake，只在可重用buffer时可摊销；NCCLzero-copy微基准同样快但production buffer registration限制不同。FTAR采用replica-group shrink/grow，丢部分梯度有模型研究者协作前提，不是任意单节点失效后数学等价训练。TP小GEMM有损。推理只balanced workload，k1/4、batch128/256、host4/8/16、3次平均，不能称所有100k环境收益或零故障。
-- [Seed3D](2510.19944v1.html) §7/8（755～1002）：geometry1000图测ULIP/Uni3D相似，纹理/PBR视觉指标；14人43图6方法评视觉。PBR ground-truth multiview星号上界与generated-image链路分开。IsaacSim用VLM估scale、自动collision mesh和default摩擦；支持可导入资产而非识别真实质量/摩擦/接触动力学或sim-to-real安全保证。
-- [VAMOS](2510.20818v1.html) III-C/D、IV-A/C/F（612、625、642、681、859）：affordance从仿真binary traversal训练，路径最小分数重排，greedy/softsample不是验证器。receding horizon依赖low-levelcontroller和感知；Spot仿真proxy与实机controller不同。跨机体N10，另采每robot50静态图/手标stair-ramp路径+噪声微调；60→90%不外推普遍跨机体/碰撞安全。
-- [WM-MoE](2510.21867v1.html) §3.1/3.2、4.1/4.3/4.4/4.9/5（395、402、612、677、717、1987～）：frozenLM特征+专家输出未来轨迹，minADE/FDE/MR为best-of-G而非闭环控制。RTX409024GB；结果仍MR非零。失败分析明确急变意图、倒车/公交停靠错误及缺robust因果机制；新增LLM延迟/内存，不能从“world model”字样推出counterfactual安全规划。
-- [Stance bias](2510.20154v1.html) §3.1～3.3、4.1/4.2、Limitations：AAE只linguistic proxy不代表种族；readability不是社会经济真值；样本下采样并1000balanced重采样、5旧model同样本。F1只favor/against并另有neutral输出；dialect差别总体小，结论强于正文局部结果，不能写所有群体显著偏置或因果训练归因。
-- [Spatial](2510.20198v1.html) §3/4、4.4/4.5/5：四model每配置10次，400～90Ktoken textual grids；word-search自称找到与坐标准确分开，slide每步单算以去cascade但错误原因未区分读入/内部壁障表征。只能支持这些文本任务退化，不从中证明架构不可能空间推理。
-- [DeepWideSearch](2510.20168v1.html) §4.1/4.2/4.4、5.1、6.3、8：两种转换、human annotation/时间字段；Avg@4/Max@4/Pass@4区别，success严格全表相等。agents同GoogleSearch/Visit，HTML摘要成本计入；无tool模型不当等预算同能力对照。合成路径与真实wide→deep不同，低strict-success不等于全部信息不可靠，方法间difficulty差异保留。
-- [CreativityPrism](2510.20091v1.html) §3/4.1/4.2/5.1/5.2（598～）：v1九dataset而当前摘要八task，不能串版本。六任务用LLMjudge；TTCT没有humanannotation仅judge互相关；CS4人机相关.55、TTCW只4可靠指标。overall只是三个维度均值比较proxy，不等普遍创造性；私有data/训练归因是hypothesis。未比较无关修订附件。
-- [ToolScope](2510.20036v1.html) §4.1/4.2、Limitations、H.2/J合并必要反例（3151/3516）：CSR@k是选择集合匹配而非执行成功/权限副作用。GPT4o自动合并评判与自动纠正可能错，Command-R BFCL有-1.2%回归；相似意图/可选参数对齐不证明语义等价，J的triangle noisy-doc合并不构成任意真实API安全证明。停止于这项反侧，不遍历其他附录。
+- [Collective](https://arxiv.org/html/2510.20171v1) §4.5/5.3/5.5/6.3（862、941、986、1187）：zero-copy测量排除handshake，只在可重用buffer时可摊销；NCCLzero-copy微基准同样快但production buffer registration限制不同。FTAR采用replica-group shrink/grow，丢部分梯度有模型研究者协作前提，不是任意单节点失效后数学等价训练。TP小GEMM有损。推理只balanced workload，k1/4、batch128/256、host4/8/16、3次平均，不能称所有100k环境收益或零故障。
+- [Seed3D](https://arxiv.org/html/2510.19944v1) §7/8（755～1002）：geometry1000图测ULIP/Uni3D相似，纹理/PBR视觉指标；14人43图6方法评视觉。PBR ground-truth multiview星号上界与generated-image链路分开。IsaacSim用VLM估scale、自动collision mesh和default摩擦；支持可导入资产而非识别真实质量/摩擦/接触动力学或sim-to-real安全保证。
+- [VAMOS](https://arxiv.org/html/2510.20818v1) III-C/D、IV-A/C/F（612、625、642、681、859）：affordance从仿真binary traversal训练，路径最小分数重排，greedy/softsample不是验证器。receding horizon依赖low-levelcontroller和感知；Spot仿真proxy与实机controller不同。跨机体N10，另采每robot50静态图/手标stair-ramp路径+噪声微调；60→90%不外推普遍跨机体/碰撞安全。
+- [WM-MoE](https://arxiv.org/html/2510.21867v1) §3.1/3.2、4.1/4.3/4.4/4.9/5（395、402、612、677、717、1987～）：frozenLM特征+专家输出未来轨迹，minADE/FDE/MR为best-of-G而非闭环控制。RTX409024GB；结果仍MR非零。失败分析明确急变意图、倒车/公交停靠错误及缺robust因果机制；新增LLM延迟/内存，不能从“world model”字样推出counterfactual安全规划。
+- [Stance bias](https://arxiv.org/html/2510.20154v1) §3.1～3.3、4.1/4.2、Limitations：AAE只linguistic proxy不代表种族；readability不是社会经济真值；样本下采样并1000balanced重采样、5旧model同样本。F1只favor/against并另有neutral输出；dialect差别总体小，结论强于正文局部结果，不能写所有群体显著偏置或因果训练归因。
+- [Spatial](https://arxiv.org/html/2510.20198v1) §3/4、4.4/4.5/5：四model每配置10次，400～90Ktoken textual grids；word-search自称找到与坐标准确分开，slide每步单算以去cascade但错误原因未区分读入/内部壁障表征。只能支持这些文本任务退化，不从中证明架构不可能空间推理。
+- [DeepWideSearch](https://arxiv.org/html/2510.20168v1) §4.1/4.2/4.4、5.1、6.3、8：两种转换、human annotation/时间字段；Avg@4/Max@4/Pass@4区别，success严格全表相等。agents同GoogleSearch/Visit，HTML摘要成本计入；无tool模型不当等预算同能力对照。合成路径与真实wide→deep不同，低strict-success不等于全部信息不可靠，方法间difficulty差异保留。
+- [CreativityPrism](https://arxiv.org/html/2510.20091v1) §3/4.1/4.2/5.1/5.2（598～）：v1九dataset而当前摘要八task，不能串版本。六任务用LLMjudge；TTCT没有humanannotation仅judge互相关；CS4人机相关.55、TTCW只4可靠指标。overall只是三个维度均值比较proxy，不等普遍创造性；私有data/训练归因是hypothesis。未比较无关修订附件。
+- [ToolScope](https://arxiv.org/html/2510.20036v1) §4.1/4.2、Limitations、H.2/J合并必要反例（3151/3516）：CSR@k是选择集合匹配而非执行成功/权限副作用。GPT4o自动合并评判与自动纠正可能错，Command-R BFCL有-1.2%回归；相似意图/可选参数对齐不证明语义等价，J的triangle noisy-doc合并不构成任意真实API安全证明。停止于这项反侧，不遍历其他附录。
 
 ## 官方 core 的贡献关闭
 

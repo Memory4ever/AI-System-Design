@@ -14,7 +14,7 @@
 
 ## R2 混元中文 All 实际独核
 
-实际读取本日 `hunyuan-zh1.request.json`、`hunyuan-zh1.raw`、`fetch_source.py`、`hunyuan-api-js.raw`、`hunyuan-blog-js.raw`。请求为官方 `https://api.hunyuan.tencent.com/api/blog/publicList`，POST pageNum=1/pageSize=20/renderType=0；fetcher 实际设置 `accept-language: zh`，本日 raw `code=0/msg=success/data.totalNum=11/data.list.length=11`，逐条 `lang=zh`。官方 chunk 的 tab 映射 renderType 0=All、1=Paper、2=Model，读取 list 而非猜测顶层 items；日期显示函数优先 displayPublishTime，再 publishedAt，再 createdAt。当前字段不可擅自互换为首次公开日。
+实际读取本日 `hunyuan-zh1.request.json`、`hunyuan-zh1.raw`、`fetch_source.py`、[`hunyuan-api-js.raw`](../daily-20251016/SUP_HUNYUAN_API_BIND.raw)、[`hunyuan-blog-js.raw`](../daily-20251001/hunyuan-blog.js)。请求为官方 `https://api.hunyuan.tencent.com/api/blog/publicList`，POST pageNum=1/pageSize=20/renderType=0；fetcher 实际设置 `accept-language: zh`，本日 raw `code=0/msg=success/data.totalNum=11/data.list.length=11`，逐条 `lang=zh`。官方 chunk 的 tab 映射 renderType 0=All、1=Paper、2=Model，读取 list 而非猜测顶层 items；日期显示函数优先 displayPublishTime，再 publishedAt，再 createdAt。当前字段不可擅自互换为首次公开日。
 
 实际逐条核身份/title/上述日期字段：100119 Hy Image3.5、100116 Batch Size Scaling、100100 Hy4、100091 ELR、100087 Hyra、100064 Hy3、100041 Hy-MT2、100039 Real life context、100061 Hy3 preview、100015 Token-level Gradient Diagnosis、100025 Learning from context。全部展示日期在 2026，最旧100025为2026-02-03，最新100119/100116为BJT2026-09-22。100061 展示 Apr23 而 published/public 为 Jun/Jul，直接说明不能用展示或 created 字段冒首次公开。
 

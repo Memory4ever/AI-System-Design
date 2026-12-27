@@ -19,6 +19,8 @@
 
 在固定两槽 batch 中，A 第 1 轮就完成，C 仍要等 B 第 5 轮结束。这期间有 4 个原可用于计算的槽次，固定成员使 C 不能使用；这不等于 GPU 一定实际计算了 4 行空结果。有的实现会 mask 掉空位，甚至让 kernel 少算；问题是腾出的机会仍不能给别的请求。用三份各需 2、4、6 轮的请求复算，固定三槽的 18 个槽次中只有 12 个有效推进，也是同一种容量机会的计数。
 
+仅仅让批大小可变，能收回这些空槽吗？[Clipper 的预测组批（2017，§4.3）](https://www.usenix.org/system/files/conference/nsdi17/nsdi17-crankshaw.pdf#page=7)会根据模型服务的延迟特性调整每批最多从队列取多少条查询。若每条查询只做一次前向，这时仍值得权衡等多久、凑多大一批，却没有请求内的下一轮可以换人。对上面的长短请求，即使每次开批都能选不同的大小，只要一开批就等全部成员结束，C 仍然用不上那 4 个槽次。
+
 ## Continuous Batching 的直觉
 
 要让 C 不必等 B，调度器不必打断 GPU 正在运行的一轮。只需在本轮结束时，根据各自实际返回的 token 提交进度，移出已完成的 A，再重新构造下一轮。B 仍按自身的 token 依赖往前走，且本轮没有选中的请求不一定要退出系统。这里的关键是 **iteration-level scheduling**，不是更大的 batch，也不是把新工作插进已经提交的 kernel。
@@ -65,6 +67,23 @@ Scheduler 先从 running 和 waiting 中选本轮 work，runner 再据此打包�
 | 5 | B 输入 `b5` | 1 | B 输出 `b6` 并结束 |
 
 第 1 轮还有 6 个未用 token，却没有第三个在途名额，C 只能等。第 2 轮 A 已提交完成，名额可以给 C；但和 B 同轮时只剩 7 个 token，不能把 C 的 12 个 prompt token 一次送进去。第 3 轮才处理 C 的最后一个 prompt 位置，从它的 logits 得到 `c1`；第 4 轮输入 `c1` 才写入 `c1` 对应的输出位置的 K/V。这就是第45章状态游标在 batch 中的用法。若 A 的页尚不能安全复用、其他可用页也不足以支持第 2 轮 B 与 C 的计划，C 即使有名额，也只能减少 chunk 或继续等。若还有请求 D 在等，C 第 4 轮完成后，D 可在页与 token 预算允许时于第 5 轮继续补位。
+
+把第 1 轮到第 2 轮的变化拆开看。左图是调度器换成员，右图是执行器在同一层里组织这 8 个输入位置。假设 B、C 使用相同的投影权重，且各自只做普通的因果自注意力：
+
+```text
+谁能参加下一轮？             第 2 轮的哪些行可以一起算？
+
+第 1 轮 [A, B]，C 等待        [B: b2 | C: 前 7 个输入]
+           ↓                            ↓
+       A 完成，B 继续              一次 QKV 投影（8 行）
+           ↓                      ↙                 ↘
+       C 取得名额            B：1 行查询          C：7 行查询
+           ↓                读自己的 10 位       各读自己的 1～7 位
+第 2 轮 [B, C]                    ↘                 ↙
+                                  合回 8 行做输出投影
+```
+
+B 先前缓存了 8 个 prompt 位置和 `b1`，本轮连同 `b2` 共 10 个位置。C 的第一个位置却只能看自己；若把拼接后的 8 行当成一条普通因果序列，C 就会误读排在前面的 `b2`。投影逐行使用同一份权重，Attention 则须保留各自的历史边界。[Orca 的选择性组批（2022，图 5）](https://www.usenix.org/system/files/osdi22-yu.pdf#page=7)在 Attention 前按请求拆开，之后再合并。即使用一个 kernel 处理多段，也要隔离可见范围。右图借用的是这个分工，7 个位置的分块来自本例的预算，并非原图的调度策略。
 
 这样排不必让 B 等一整段 C 的 Prefill，但 B 在混合轮里仍可能受较长 chunk 影响。C 的排队时间与 B 的输出间隔是两项指标，不能用「每轮都选中了 B」来证明后一项达标。
 
@@ -115,11 +134,13 @@ KV 不足时，把请求从 running 移回 waiting 需要选择 state policy：
 - 释放后 recompute：节省 memory，恢复需要额外 Prefill。
 - Offload：消耗 transfer bandwidth 与远端容量。
 
+假设在第 3 轮末暂停 C。保存它的 12 个提示位置和已经采到的 `c1`，恢复时只需输入 `c1`。若释放全部缓存，至少要保住原提示和这次选词的记录，按原模型与位置重建前缀；重新采一个首词可能改写已经交付的内容。若每次刚重建到这里就又把 C 赶出显存，GPU 会一直有事做，客户端却再也收不到 `c2`。
+
 因此 preemption policy 同时影响计算、memory 和 latency。反复抢占同一个长请求还可能形成 livelock-like thrashing；runtime 需要通过 reserve、watermark 或 admission 约束避免没有请求真正前进。
 
 ## Trade-off
 
-Continuous Batching 提高 GPU 利用率，但代价是调度器更复杂。
+Continuous Batching 有机会提高 GPU 利用率，但代价是调度器更复杂。
 
 它需要更细粒度的请求状态管理。每个请求不再只是 pending / running / finished，而是处在 Prefill、Decode、waiting、swapped、finished 等不同状态中。
 
@@ -137,7 +158,7 @@ Continuous Batching 提高 GPU 利用率，但代价是调度器更复杂。
 
 在 Decode 阶段，active KV length 会改变每步 DRAM traffic。随着 batch 增大，系统可能先获得更高并行度，随后进入 bandwidth plateau；继续增加 request count 只会扩大排队、HBM 占用与尾延迟。调度器因此应同时观察 active sequence、KV footprint 与 bandwidth headroom，而不是把“大 batch”视为单调更优。
 
-旧的固定 batch 在短上下文、同质请求或尚未饱和时仍然简单有效。一旦边际 throughput 接近零，admission 应停止扩 batch，把新请求留在队列或路由到其他 replica。该规则依赖真实硬件 profiling，不能从某个模型的饱和点外推通用阈值。
+旧的固定 batch 在短上下文、同质请求或尚未饱和时仍然简单有效。在相同流量下，若扩批的边际吞吐接近零，已在运行的请求还开始错过交付期限，就应停止扩批，把新请求留在队列或路由到其他 replica。该规则依赖真实硬件 profiling，不能从某个模型的饱和点外推通用阈值。
 
 ## 按调度约束深入
 
@@ -207,6 +228,10 @@ Typed effect batching 保留利用率，却增加 copy-on-write、状态存储�
 
 ## 搜索与验证引入新的工作类型
 
+在[第20章两步搜索](../part-02-model/20-sampling.md#greedy-decoding每步取最大值)的第二轮，宽度 2 的同一请求要输入 `a` 和 `b` 两行，最终却只交付一条路径。沿用[下一章](./47-pagedattention.md#prefix-sharing-与-copy-on-write)的每页 4 槽，假设两条分支共用恰好写满的一页前缀，各分配一页写入新位置。选中 `bx` 后先撤去 `a` 分支，共享页的分支引用从 2 减到 1；等 `b` 分支也退出才归零。
+
+若改成第二轮已经下发、还没返回时取消整个请求，两条分支都不再续写，迟到的结果也不能发给用户。但即使没有其他引用或缓存保留策略，也要等在途读写结束才能把三页全部归还。沿[第50章的请求循环](./50-vllm.md#一个-request-的-engine-流)查在途工作，沿[第51章的前缀树](./51-sglang.md#prefix-tree-怎样节省-work)查共享引用，才能判断这轮真正腾出了多少空间。
+
 多候选搜索又会把逻辑样本数与实际工作数分开。相同模型、prefix 和 sampling 条件下，可以只算一次 logits，再按该 prefix 代表的候选数独立抽样；相同 next token 继续共享，分歧时才分裂。这不同于只共享 KV 却仍逐候选 forward：scheduler 须保存 multiplicity 和各候选状态，不把共用 logits 变成共用随机 draw。PRM 验证另是一类 Prefill work，可跨请求排队，用测得的 token 规模、同 parent 兄弟完成和单样本最大 defer 次数，分别控制吞吐、步骤等待与低负载饥饿。
 
 验证排队会推迟淘汰、扩大活跃 KV，batch 过大也可能反而降吞吐；计数阈值不是墙钟 deadline。已验证 step score 低于当前 k 个更高者时，可按该 step 规则剪枝，但满分早停会改变 tie 选择，PRM 分数也不是答案真值。[SpecScale 的受限数学搜索](https://arxiv.org/html/2609.39334v1)展示这组执行分工，高负载下 naive speculation 与部分质量切片仍会退步。固定小 beam、短路径或没有足够验证工作时，同步验证与普通独立候选更简单；无法固定数值路径、尾延迟或候选语义时，回到原搜索与采样并分别验收质量、成本，不把局部近似准确率签成 lossless search。<!-- source-family:SF-2026-ARXIV-2609-39334 -->
@@ -218,7 +243,7 @@ Typed effect batching 保留利用率，却增加 copy-on-write、状态存储�
 traffic 需要复现，可以把 determinism 从 batch-wide execution mode 改成 request policy：普通 Decode 先走
 高吞吐 fast path，标记请求积累固定窗口后进入 fixed-shape verifier。
 
-如果选择全量 batch-invariant 路径，同一序列的 KV 即使完整，归约顺序仍会随切分变化。以每块 32 个 token 为例，分别归约 80 个已缓存和 48 个新 token 会各保留一个掩蔽尾块，共处理 5 块；在 attention 前先写入新 KV 并更新 page table，按同一逻辑序列归约时只需 4 块。Decode 的 Split-KV 还应固定每份 KV 的长度，让分份数随序列长度变化，避免按当前 query 数或其他并发请求调整归约边界。这个布局约束要用同一模型、精度和运行栈下的不同并发、分段长度与命中位置检验，另记写入顺序、固定切分造成的占用变化和实际吞吐。[一份 vLLM/FlexAttention 实验](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/#batch-invariant-attention)给出固定模型贪心生成的对照，其中部分 FlexAttention 修改未随首版库发布。超出已验算子或切分条件时，回到固定 batch 或独立重放；训练与采样栈的数值一致性另验。
+为什么要为批次无关的执行固定归约边界？即使同一序列的 KV 完整，按新旧两段分别计算，也可能让请求何时入批、在哪里命中缓存改变浮点加法的括号。以每块 32 个 token 为例，分别归约 80 个已缓存和 48 个新 token 会各保留一个掩蔽尾块，共处理 `⌈80/32⌉ + ⌈48/32⌉ = 3 + 2 = 5` 块；在 attention 前先写入新 KV 并更新 page table，按同一逻辑序列归约时只需 4 块。Decode 的 Split-KV 还应固定每份 KV 的长度，让分份数随序列长度变化，避免按当前 query 数或其他并发请求调整归约边界。这个布局约束要用同一模型、精度和运行栈下的不同并发、分段长度与命中位置检验，另记写入顺序、固定切分造成的占用变化和实际吞吐。[一份 vLLM/FlexAttention 实验](https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/#batch-invariant-attention)给出固定模型贪心生成的对照，其中部分 FlexAttention 修改未随首版库发布。超出已验算子或切分条件时，回到固定 batch 或独立重放；训练与采样栈的数值一致性另验。
 
 ```text
 committed deterministic prefix
@@ -243,11 +268,7 @@ runtime 的 bitwise equivalence。
 
 <!-- source-family:SF-2026-ARXIV-2605-28053 -->
 
-固定窗口 verifier 让复现边界最清楚，但仍会验证大量本来不会翻转的 token。若已在目标 runtime 上校准，调度器可用
-top-1 与 top-2 logit margin 作为触发信号：fast path 先产生 request-private token 与对应 KV；只有低 margin token
-进入 reference path，reference verifier 决定 commit；若二者不一致，必须同时修复该 token 与当前 KV column，不能
-只改输出文本。Trigger 只拥有“是否送验”的 proposal，reference path 才拥有提交权，scheduler 还要把稀疏 verifier
-形成的 tail work 计入队列与 SLO。
+固定窗口验证便于界定复现范围，却可能把大量不会翻转的词元也验一遍。[另一条路径](https://arxiv.org/html/2605.30218v1#S3)先用 BF16 生成请求私有的候选和暂存 KV，计算最高和次高 logit 的差 `g`。若 `g≥τ`，直接提交快速路径的词元和暂存 KV；若 `g<τ`，才由确定性参考路径裁决。两者选词一致时沿用原结果，不一致时同时修正该词元和本步 KV 列，不能只改输出文本。调度器还得为这些稀疏的验证工作预留时间；它们可能集中出现在少数轮次，拖长其他请求的等待。
 
 在 token flip 稀疏时，这能少付 verifier 税；代价是 margin calibration drift、near-tie 漏检、reference path 成本和
 尾延迟，高 margin 也只表示局部排序稳定，不表示语义正确。Audit/CI、flip 密集、quantized/MoE 或校准 OOD workload

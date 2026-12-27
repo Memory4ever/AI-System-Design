@@ -4,7 +4,7 @@ Author Schrodinger. Exact v1, source reading only; no reproduction, implementati
 
 ## 10913v1 DDS safety / design counterevidence
 
-Raw `SUP_dds_20261012.raw` (HTML200). Actual necessary reading: indexed paragraphs30-105, equations S2.E9-12/S3.E17-22, Algorithm1 and Tables1-6. Not all references/attachments/proof.
+Raw [`SUP_dds_20261012.raw`](https://arxiv.org/html/2509.10913v1) (HTML200). Actual necessary reading: indexed paragraphs30-105, equations S2.E9-12/S3.E17-22, Algorithm1 and Tables1-6. Not all references/attachments/proof.
 
 Eq17/18 single-shot output x plus amplified actual-minus-estimated noise explains residual shift rather than assuming denoising restores training distribution. Section3.2/Algorithm1 fixes diffusion denoiser and adversarially updates injected epsilon from Gaussian initialization with sign gradients/local clamp; the base classifier is then trained on shifted outputs. Eq19 global supremum is replaced by finite local search, not a worst-case optimizer guarantee. M1 default vs M10 increases training time; unrestricted r_adv on MNIST is not a universal certified threat radius. Certification is for the Gaussian-smoothed composite classifier Eq12 within an l2 ball, with estimated class probabilities; not arbitrary physical/semantic attacks, original unsmoothed classifier safety or all inputs.
 
@@ -22,7 +22,7 @@ Homogeneous GraphMAE2 extended to heterogeneous features by node-type masking (s
 
 ## 11078v1 Patient-Zero affected old EX layer
 
-Raw `SUP_patient-v1_20261012.raw`. Actual paragraphs18-64 (section3.1/3.2, relevant4.1-4.5, limitations); Algorithm1 and Table4 still ordinary minimum followup before final admission.
+Raw [`SUP_patient-v1_20261012.raw`](https://arxiv.org/html/2509.11078v1). Actual paragraphs18-64 (section3.1/3.2, relevant4.1-4.5, limitations); Algorithm1 and Table4 still ordinary minimum followup before final admission.
 
 Not equivalent to old v2 dualtrack AB: atomic fact memory, three entail/neutral/contradict labels, neutral append only universal local neutrality/global noncontradiction, contradiction regeneration. LLM validation is not logical oracle, exact rules don't establish termination/global consistency/privacy. 60 synthetic patients, two13question sessions vs one; judge GPT4o emotional/fluency7point and record alignment. Claimed improvement with memory updates may offer local general memory-control condition beyond medical application; propose restoring minimal P rather than reusing old EX blindly. No real patient records != verified DP; clinical/distribution shortcomings explicitly limited.
 
@@ -30,7 +30,7 @@ Algorithm1/Table4 now actually read. Lines10-13 append Fnew during fact loop bef
 
 ## 11208v1 affected theoretical / hallucination core
 
-Raw `SUP_compression-v1_20261012.raw`. Actual paragraphs24-64 (setup/QMV/closure/EDFL/ISR),80-98 audit/discussion/limits,120-126 proof/estimator premise,132-144 protocol notes. Necessary equations/statement blocks and audit-definition tail still ordinary followup.
+Raw [`SUP_compression-v1_20261012.raw`](https://arxiv.org/html/2509.11208v1). Actual paragraphs24-64 (setup/QMV/closure/EDFL/ISR),80-98 audit/discussion/limits,120-126 proof/estimator premise,132-144 protocol notes. Necessary equations/statement blocks and audit-definition tail still ordinary followup.
 
 QMV O(log n) requires harmonic coordinate stability or additive position-logit assumptions, not every Transformer merely has RoPE/LayerNorm. Closure requires realizable tied-branch probability mixture/exchangeable target; normalized averaging and Jensen do not prove arbitrary trained models Bayes/MDL optimum. EDFL data-processing lowerbound KL >= BerKL is a necessary information requirement; budget >= target requirement does not suffice to guarantee target reliability. Fixed ISR1 is a planner, not certified safety solely from this inequality; JS dispersion bound is not correctness.
 
@@ -42,4 +42,4 @@ Statement/equation blocks and audit tail144-174 now actually read. Theorem5 equa
 
 Current official abs `SUP_emo-abs_20261012.raw` actually reads comments needing content modification, v2 Sep22 marked withdrawn, v3 Sep23 current restored article. This is not current entire-family permanent withdrawal; v2 is never adopted, currentv3 doesn't replace historicalv1 or establish a new Sep14 event. Bounded history/header check only, not all versions.
 
-Exactv1 `SUP_emo-v1_20261012.raw` actual indexed paragraphs30--107:350 Reddit image/title pairs across four emotions, flair labels/manual relevance, Claude4 generated description then at least two human revisions, MC human crossvalidation. 350 evenly across4 without integer counts is unresolved, not fabricated. Description score blends embedding cosine and Claude4 judge with unspecified weights and0.75 threshold; same model aids reference and judging, not independent truth. Gated evaluation evaluates cognition only if perception average>75%, so different models can have different selected populations; no passing-item counts permit uniform denominator or causal perception-prerequisite inference. Nine APIs/models, no full configuration/CI/compute control, English/Western Reddit limitation. Keep hierarchical evaluation blindspot narrowP; no universal emotion capability/causal attribution/clinical truth or accepted date/Books proposition. Necessary correction gate read, no unused wholeproof/version queue.
+Exactv1 [`SUP_emo-v1_20261012.raw`](https://arxiv.org/html/2509.11101v1) actual indexed paragraphs30--107:350 Reddit image/title pairs across four emotions, flair labels/manual relevance, Claude4 generated description then at least two human revisions, MC human crossvalidation. 350 evenly across4 without integer counts is unresolved, not fabricated. Description score blends embedding cosine and Claude4 judge with unspecified weights and0.75 threshold; same model aids reference and judging, not independent truth. Gated evaluation evaluates cognition only if perception average>75%, so different models can have different selected populations; no passing-item counts permit uniform denominator or causal perception-prerequisite inference. Nine APIs/models, no full configuration/CI/compute control, English/Western Reddit limitation. Keep hierarchical evaluation blindspot narrowP; no universal emotion capability/causal attribution/clinical truth or accepted date/Books proposition. Necessary correction gate read, no unused wholeproof/version queue.

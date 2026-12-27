@@ -2,7 +2,7 @@
 
 补充当前event页轻核：SUP_ABS_STOP_12230_CURRENT.raw/.txt官方GET20043061B/2026-10-10T03:56:30.138014Z已实际完整题摘/四作者/Comments/history读取，v2说明新增原submitted response公共docket链接。它是已具名回应出处，不将Jan8 RFI、March9稿内署日或April5版本提交反推为回应正文公开日；没有从该说明识别影响本项EX的机制/评价/安全纠错，不比较全版本/不扩docket全库。root随后必要core/贡献独核PASS，不评分或新增候选。
 
-mar14_supplement准备，仅03-14补Mar13。完整v1 ABS题摘/四作者见SUP_ABS_STOP_12230.raw.txt，arXiv事件日夹证SUP_DATE_STOP_12230.raw.raw已经root独核；不是用Jan8 RFI日期、稿内March9署日或v2 April5提交倒造全文先公开日。SUP_CORE_STOP_12230.raw精确v1 GET200160275B/2026-10-10T03:45:45.865151Z。latestv2版本号本身不触发全diff。
+mar14_supplement准备，仅03-14补Mar13。完整v1 ABS题摘/四作者见SUP_ABS_STOP_12230.raw.txt，arXiv事件日夹证SUP_DATE_STOP_12230.raw.raw已经root独核；不是用Jan8 RFI日期、稿内March9署日或v2 April5提交倒造全文先公开日。[SUP_CORE_STOP_12230.raw](https://arxiv.org/html/2603.12230v1)精确v1 GET200160275B/2026-10-10T03:45:45.865151Z。latestv2版本号本身不触发全diff。
 
 实际必要原文B1–115：完整题摘、§1.1–1.3威胁/架构/多agent边界、§2全部分层防御/反侧、§3全部研究建议与§4结论；大请求中B38–45因显示截断另行实际恢复。另B140–148读RFI/CVE引用身份，B169–171读BrowseSafe/IHEval引用身份，不逐份扩扫引用论文/产品/CVE全史。没有读取代码、复现、真实厂商incident日志或认证当前协议状态。
 

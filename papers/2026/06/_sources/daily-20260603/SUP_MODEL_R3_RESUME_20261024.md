@@ -53,7 +53,7 @@
 
 ## 3. 2606.00919 RCSP：必要Source与唯一owner提案
 
-已实际读[exact-v1](https://arxiv.org/html/2606.00919v1) §4–7/Eq1–4/Tables2–4及Appendix0.A/Table5，[HTML原件](SUP_MODEL_R3_2606.00919v1_20261024.html)自标2606.00919v1 /30May2026；旧CALIBRATION的Eq2/T4有效片段复用，不做旧新全稿比较。无已见撤回/勘误标签；当前AB history有v2，不用其新增回填。
+已实际读[exact-v1](https://arxiv.org/html/2606.00919v1) §4–7/Eq1–4/Tables2–4及Appendix0.A/Table5，[HTML原件](https://arxiv.org/html/2606.00919v1)自标2606.00919v1 /30May2026；旧CALIBRATION的Eq2/T4有效片段复用，不做旧新全稿比较。无已见撤回/勘误标签；当前AB history有v2，不用其新增回填。
 
 日期：[原AB history](SUP_MODEL_V1_ABSTRACTS_20261023.json)v1唯一May30 23:02:33Z，最早公告同Jun2 08:00BJT；[DC原件](SUP_MODEL_DATACITE_20261023.json)精确DOI、findable、同arxiv.content query，registered=`2026-06-02T04:02:58Z`=12:02:58BJT。联合区间位于Jun02，沿当前合同限定公告日，非registered直接等公开。
 

@@ -200,7 +200,7 @@ R17 GIVE/FLUX3D与R19 SGPO/OPD gates/plasticity唯一必要Source已实际消费
 
 ## Source C1 — Audio–Image Alignment ASR（24080v1）
 
-当前DataCite/AB是Sept v2、含shuffle/compute controls；本次只采用exact-v1《Audio–Image Alignment as a Continued-Pretraining Stage Improves Low-Resource ASR》，不得倒填v2控制。作者实际读§III–VII、Fig1–2/T1–4完整必要方法/评价/直接反侧，原件SUP_2606_24080_v1_20261030.html。
+当前DataCite/AB是Sept v2、含shuffle/compute controls；本次只采用exact-v1《Audio–Image Alignment as a Continued-Pretraining Stage Improves Low-Resource ASR》，不得倒填v2控制。作者实际读§III–VII、Fig1–2/T1–4完整必要方法/评价/直接反侧，原件[SUP_2606_24080_v1_20261030.html](https://arxiv.org/html/2606.24080v1)。
 
 训练接口：原FastConformer音频预训→成对语音/图像SigLIP contrastive中间适配→有转录CTC-TDT微调，部署只读音频。图像来自Vaani图片提示采集，与语音语义相关而非逐词转录。17层audio全更新+MLP；冻结SigLIP2-base95M单768dim向量或large650M topnorm16patch/Qwen3VL visual约500M merged16token，后两用16audioqueries与MaxSim，不是全部同容量。沿用原音频预训数据11,848,593pairs/287Kimages/16,580h，无新audio；200Ksteps/batch64/AdamW bf16/DPP gather，图像特征缓存并不免费。之后8H100、16/GPU、30epochcap CTC-TDT微调，BPE2000；这一步仍用transcript，不能称整链无标签。
 

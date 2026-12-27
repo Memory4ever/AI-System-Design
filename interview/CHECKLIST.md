@@ -29,6 +29,7 @@
   - AI System Design 已完成：[多 LoRA 推理服务基线 Mock（2026-12-07）](./week-01/2026-12-07-multi-lora-system-design-mock.md)。Coding Mock 尚未在此记录验收；联合项暂不勾选。
 - [ ] 在 Mock 前不突击复习，如实记录基线分数和失败主题。
 - [ ] **第1周完成：**岗位矩阵和基线证据已 Review。
+  - 2026-12-24：复盘完成、Gate 未通过（partial）；Coding 基线尚无独立限时证据，见 [W01 周复盘](../tasks/2026-12-24-w01-weekly-review.md)。
 
 ## 第2周：GPU 与 CUDA 基础
 

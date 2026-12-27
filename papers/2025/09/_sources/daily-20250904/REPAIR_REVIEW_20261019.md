@@ -92,7 +92,7 @@ Books判断：已实际读治理三文件、ROADMAP owner，当前Ch78完整790�
 
 ## 5. 01684 新必要原文与采用前校准
 
-日证沿§3同Sep03，不重复GET。已实际读作者新保存[exact-v1原件](REPAIR_CORE_2509.01684v1_20261019.raw.html)完整§2/3.1–3.3、4.1–4.3/Tables1–2及图注、AppendixA.1 Algorithm1与B.1–B.2；未看曲线像素、C全部prompt/D全部案例、代码或复现。此前只有准入潜力，不把本次读取冒旧完整Source。
+日证沿§3同Sep03，不重复GET。已实际读作者新保存[exact-v1原件](https://arxiv.org/html/2509.01684v1)完整§2/3.1–3.3、4.1–4.3/Tables1–2及图注、AppendixA.1 Algorithm1与B.1–B.2；未看曲线像素、C全部prompt/D全部案例、代码或复现。此前只有准入潜力，不把本次读取冒旧完整Source。
 
 准入P维持：variable-duration动作的完成/admission合同会影响训练人口；作者用duration/批均时长重加权、独立静态LM插桩产生部分信用，并以50% self-improvement prompt继续训练，均有可核接口。必要采用边界如下，给作者直接消费，不待全批：
 
@@ -129,7 +129,7 @@ Books判断：已实际读治理三文件、ROADMAP owner，当前Ch78完整790�
 
 ## 9. 01750 新必要Source事实，供正式采用限域
 
-实际读新保存[exact-v1](REPAIR_CORE_2509.01750v1_20261019.raw.html)完整II-A/B/C、III-A/B/C/Eq1–10/Alg1及IV设置/全部文字/TableI/图注、V；没有从图注冒读图像像素，不核实现或复现。日证/AB准入沿§3/Cicero旧层，不重GET。
+实际读新保存[exact-v1](https://arxiv.org/html/2509.01750v1)完整II-A/B/C、III-A/B/C/Eq1–10/Alg1及IV设置/全部文字/TableI/图注、V；没有从图注冒读图像像素，不核实现或复现。日证/AB准入沿§3/Cicero旧层，不重GET。
 
 P保留：共享无标签public样本上客户端上传top-k logits与LoRA中间投影，server做按维度支持/绝对logit幅值归一再双向distillation，确有聚合/表示消费者的设计选择。正式采用必须限以下具体边界：
 
@@ -143,7 +143,7 @@ P保留：共享无标签public样本上客户端上传top-k logits与LoRA中间
 
 ## 10. 01840 必要Source：对称FCP接口与训练符号冲突分账
 
-实际读作者新保存[exact-v1](REPAIR_CORE_2509.01840v1_20261019.raw.html)完整II-B、III-A/B/Eq6–12、IV-A/B/C/TableI与图注、V及Appendix-A全部必要置换证明。未看图像像素、核代码/复现或外推开放LLM。旧AB准入与§3日期有效，不再GET。
+实际读作者新保存[exact-v1](https://arxiv.org/html/2509.01840v1)完整II-B、III-A/B/Eq6–12、IV-A/B/C/TableI与图注、V及Appendix-A全部必要置换证明。未看图像像素、核代码/复现或外推开放LLM。旧AB准入与§3日期有效，不再GET。
 
 P维持：对每个候选label构造含test候选的augmented set，把context相互可见、query仅见context与自身的定制Transformer作为对称打分器，以推理替代每标签重训；再在辅助任务训练set-size目标。这是具体ICL/校准接口，不因符号错误整稿C。正式采用必须分开：
 
@@ -163,7 +163,7 @@ P维持：对每个候选label构造含test候选的augmented set，把context�
 
 ## 12. 01842 必要Source与收敛反例
 
-实际读[新exact-v1](REPAIR_CORE_2509.01842v1_20261019.raw.html)完整§3/Alg1/LoRA、§4–6/Tables1–2/图注、§7、AppendixA/B完整必要norm与收敛论证；未看曲线像素、核代码/全部C超参/D实现或复现。按batch后L1阈值永久冻结各矩阵/LoRA(A,B)，但保持下游对上游梯度传递，是具体component-level训练启发式，P不因附录错误整稿C。
+实际读[新exact-v1](https://arxiv.org/html/2509.01842v1)完整§3/Alg1/LoRA、§4–6/Tables1–2/图注、§7、AppendixA/B完整必要norm与收敛论证；未看曲线像素、核代码/全部C超参/D实现或复现。按batch后L1阈值永久冻结各矩阵/LoRA(A,B)，但保持下游对上游梯度传递，是具体component-level训练启发式，P不因附录错误整稿C。
 
 **不采用Theorem2/Cor3的stationary与有限收敛保证。** AppendixA的L1上界其它norm不等stationarity；AppendixB把loss下降误作每个梯度单调，把冻结某坐标误作其梯度固定。独立反例：L(x,y)=.5(x-y)^2+.5(y-1)^2，初态x=y=0，阈值.1；grad_x=0可先冻x，grad_y=-1，以eta=.5更新y到.5，loss从.5降到.25而grad_x=-.5，已超阈值。这是光滑下有界凸函数，步长也小于2/L_smooth，直接否定“冻结后永久低梯度”的推理。eta趋零只控制更新量，不能推出grad趋零；有限T预算耗尽也不能冒所有矩阵都满足阈值。原Alg1无patience/unfreeze，验证、重测/解冻或回退是工程要求，不伪称原实现已有。
 
@@ -203,17 +203,17 @@ registered实际全在Sep03 03:22:15Z–04:23:39Z，即BJT11:22:15–12:23:39。
 
 ## 16. 00202/00217实际必要Source事实
 
-**00202**：实际读[exact-v1](REPAIR_CORE_2509.00202v1_20261019.raw.html)完整§3–5.2、6.1–6.5/Table1及图注、§8限制；未核AppendixA全部推导、§7哲学外推、图像像素、代码或复现。固定W_hist/W_gen的缓存hit可常数、固定KV window可以O(1)于N，**不等整体amortized O(1)或完整历史驻留O(1)**。§4.1明确每次历史更新cache miss需C1*N+C0，§5每k=W_gen token重算增长的历史：固定k生成n新token的miss总和随sum_j(jk)增长，平均每token至少Theta(n/k)（固定维度/窗口条件），不能从k−1常数步推摊销常数。保原每miss线性/每hit常数的真实分账，不替作者改成递归增量summary并声称源已有。
+**00202**：实际读[exact-v1](https://arxiv.org/html/2509.00202v1)完整§3–5.2、6.1–6.5/Table1及图注、§8限制；未核AppendixA全部推导、§7哲学外推、图像像素、代码或复现。固定W_hist/W_gen的缓存hit可常数、固定KV window可以O(1)于N，**不等整体amortized O(1)或完整历史驻留O(1)**。§4.1明确每次历史更新cache miss需C1*N+C0，§5每k=W_gen token重算增长的历史：固定k生成n新token的miss总和随sum_j(jk)增长，平均每token至少Theta(n/k)（固定维度/窗口条件），不能从k−1常数步推摊销常数。保原每miss线性/每hit常数的真实分账，不替作者改成递归增量summary并声称源已有。
 
 实验41M、WikiText103、1K/2K训练、4090；语义近似/长程精确检索未验，PPL短窗相近不授无限历史保真。2K-512最后PPL30.3而base2K29.5，1K训练约890s对620s有额外费；参数数相等不唯一归因架构或同训练算力。推理从随机integer input只生6tokens，取第1 miss/第3 hit，且baseline刻意无预分配、存在torch.cat搬运瓶颈，不能据此发布长运行含周期miss的端到端倍速/峰值总内存保证。原historical tokens/输入、压缩、重算、FFN/projection、训练、全部KV与workspace分账。中心普遍复杂度结论不采，P保留为条件化缓存/状态接口；正式采用/分数/owner待稿。
 
-**00217**：实际读[exact-v1](REPAIR_CORE_2509.00217v1_20261019.raw.html)完整§3–5/Eq1/Table1及所有图注、AppendixA/B；未看Figure4像素、核真实拓扑/模型/模拟器/代码或复现。所谓H100/1.2T–1.6T/up-to24k device，实际是in-house roofline simulator，仅注“validated against Megatron heuristic”而无完整误差域，不是已实测该集群。4000policy-forward+simulator调用含invalid/约10min是搜索预算，非完整推理训练/部署成本或生产SLO；主表mean10与Megatron best10分开。
+**00217**：实际读[exact-v1](https://arxiv.org/html/2509.00217v1)完整§3–5/Eq1/Table1及所有图注、AppendixA/B；未看Figure4像素、核真实拓扑/模型/模拟器/代码或复现。所谓H100/1.2T–1.6T/up-to24k device，实际是in-house roofline simulator，仅注“validated against Megatron heuristic”而无完整误差域，不是已实测该集群。4000policy-forward+simulator调用含invalid/约10min是搜索预算，非完整推理训练/部署成本或生产SLO；主表mean10与Megatron best10分开。
 
 可采用的P接口为多粒度layout proposal→独立可行/性能consumer→有限budget incumbent，而不授全局最优/硬件吞吐。原r(a)=alpha*raw+beta*(raw-b)随incumbent b变，文中同时写final highest reward、elite按reward幅值和best raw，三者不能跨历史静态同序：alpha=beta=1时raw10/b0的r20可高于后来raw15/b14的r16。故不得把reward排行自动当原始throughput最佳，invalid负reward也不得按绝对幅值升为elite；需要保存raw/feasibility/评价器版本，这是采用约束而非声称原实现已修。每head maxprob≥.95只是policy集中，不是optimality证书；chunk重启保elite/b仍付所有无效探索、模拟、PPO更新和最后实际布局验证。AppendixB额外all-gather替部分all-reduce是所示MLP分片路径，不能签任意拓扑通信更省或Megatron都差。正式采用/评分/当前owner仍待作者实际提案。
 
 ## 17. 00195 FlashTTS必要Source/直接反侧
 
-实际读[exact-v1](REPAIR_CORE_2509.00195v1_20261019.raw.html)完整§4.1–4.3/Alg1/两阶段调度/LookAhead/roofline与offload、§5、§6.1–6.4全部文字/图注、AppendixA.1/A.2必要证明；未看曲线像素、核vLLM实现/真实设备或复现，不以约6500行/版本号代实现检查。v1 FlashTTS与current FastTTS改名沿§15分责。
+实际读[exact-v1](https://arxiv.org/html/2509.00195v1)完整§4.1–4.3/Alg1/两阶段调度/LookAhead/roofline与offload、§5、§6.1–6.4全部文字/图注、AppendixA.1/A.2必要证明；未看曲线像素、核vLLM实现/真实设备或复现，不以约6500行/版本号代实现检查。v1 FlashTTS与current FastTTS改名沿§15分责。
 
 P的具体接口：常规beam优先，queue空时用刚完成beam的空闲slot延伸未来步；前轮verifier分箱仅给speculation优先级，当前step的普通selection不读未来speculative tokens。后续clone/truncate、LookAhead verifier前向以及parent-prefix grouping/两模型KV配额分别消费不同状态，不能把它们统称经典target-law exact speculation。
 
@@ -243,7 +243,7 @@ P的具体接口：常规beam优先，queue空时用刚完成beam的空闲slot�
 
 ## 20. 01685实际必要原域，形式改写不继承收敛
 
-实际读作者新[exact-v1](REPAIR_CORE_2509.01685v1_20261019.raw.html)§4的Eq22–29/Alg1、另定点完整4.1/Eq31–32、完整§5/Theorem10/5.1、6.4/6.7/Table2及AppendixE算法；首长输出Remark6/4.1中间截断，4.1已补，未授Remark6全部、§3等价证明、B.2/B.3全proof、全部数值实验/图像或实现/复现。旧P/date沿有效层，不以下载时间授新事件。
+实际读作者新[exact-v1](https://arxiv.org/html/2509.01685v1)§4的Eq22–29/Alg1、另定点完整4.1/Eq31–32、完整§5/Theorem10/5.1、6.4/6.7/Table2及AppendixE算法；首长输出Remark6/4.1中间截断，4.1已补，未授Remark6全部、§3等价证明、B.2/B.3全proof、全部数值实验/图像或实现/复现。旧P/date沿有效层，不以下载时间授新事件。
 
 可保P接口：SPD预条件的Mahalanobis核及归一化常数组织粒子相互作用，能把更新中的weighted particle average写成特定带列bias的attention形式；不是普通learned Q/K/V、causal多层语言模型训练自然拥有同一PDE或采样收敛。Eq32需Q^T K=beta/(2T) X^T M^-1 X、V=X并含normalizer/norm bias；source投影记号重复V/漏Q、softmax常数“列/行”叙述及Eq28多余beta与Alg1/§4.1不一致，不照抄一套精确实现recipe。
 

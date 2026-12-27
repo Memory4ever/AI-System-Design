@@ -1,6 +1,6 @@
 # Exact-v1 PDF necessary core extraction
 
-原源 https://arxiv.org/pdf/2602.18581v1；本地 V3_2602.18581v1.pdf。pypdf extracted PDF p6–11 only; math typography is imperfect, check original PDF for notation. This extraction is evidence, not an endorsement of conclusions.
+原源 https://arxiv.org/pdf/2602.18581v1；本地 [V3_2602.18581v1.pdf](https://arxiv.org/pdf/2602.18581v1)。pypdf extracted PDF p6–11 only; math typography is imperfect, check original PDF for notation. This extraction is evidence, not an endorsement of conclusions.
 
 ## PDF p6
 

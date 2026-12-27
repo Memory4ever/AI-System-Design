@@ -16,7 +16,7 @@
 
 Blog所链[2510.23513v1](https://arxiv.org/abs/2510.23513v1)是Point Convergence of Nesterov's Accelerated Gradient Method: An AI-Assisted Proof，现有版本历史v1 Oct27提交、v2 Jan19 2026；正式ID在2025年10月首次announcement才赋值（历史arXiv规则），不是Nov24新论文。仅定点恢复身份与题摘，不声称旧日报已审，不以Submitted精确赋公开时刻。理论first-public恢复属于10月线索、不扩本窗追全部证明；本窗Blog没有显示新的修订事件。若原核心或作者稿实有新理论/LLM评价反证再定点重开，不以AI for Science标签屏蔽通用优化理论。
 
-实际恢复说明（2026-10-04T20:19:57+08:00工具clock记录）：本日[abs响应](raw-nag-v1-abs.html)摘要在“was”处截断，未当完整题摘；随后[exact-v1 HTML](raw-nag-v1.html)原Abstract实际读至“elicited.”，完整题摘已恢复，当前v2摘要不替v1。只读此题摘及必要开头L-smooth/convex条件，不声称已核全部证明、算法适用域或无条件momentum稳定性。
+实际恢复说明（2026-10-04T20:19:57+08:00工具clock记录）：本日[abs响应](raw-nag-v1-abs.html)摘要在“was”处截断，未当完整题摘；随后[exact-v1 HTML](https://arxiv.org/html/2510.23513v1)原Abstract实际读至“elicited.”，完整题摘已恢复，当前v2摘要不替v1。只读此题摘及必要开头L-smooth/convex条件，不声称已核全部证明、算法适用域或无条件momentum稳定性。
 
 ## 3. arXiv本窗边界
 

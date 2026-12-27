@@ -1,6 +1,6 @@
 # 2606.26772v1：公开 hypernetwork 与私有数据摘要
 
-root（非 Report 作者），2026-11-06。沿用 R107–109 准入与正常日门，评分7，完成与拟采用命题匹配的深入必要审阅。精确 [v1 HTML](https://arxiv.org/html/2606.26772v1) 实际 HTTP200，原件为 `ROOT_BODY_2606.26772v1_20261106.html`。实际读 §2.1、§3–4、§5–6；因隐私保证、预算和 public/private 支持直接相关，定点补 Appendix A 的 Corollary3 证明、Appendix E 计算/基线/模型设置及 Appendix F 分布变化实验。没复现代码，未全读复杂误差证明或所有图。
+root（非 Report 作者），2026-11-06。沿用 R107–109 准入与正常日门，评分7，完成与拟采用命题匹配的深入必要审阅。精确 [v1 HTML](https://arxiv.org/html/2606.26772v1) 实际 HTTP200，原件为 [`ROOT_BODY_2606.26772v1_20261106.html`](https://arxiv.org/html/2606.26772v1)。实际读 §2.1、§3–4、§5–6；因隐私保证、预算和 public/private 支持直接相关，定点补 Appendix A 的 Corollary3 证明、Appendix E 计算/基线/模型设置及 Appendix F 分布变化实验。没复现代码，未全读复杂误差证明或所有图。
 
 ## 机制及证明权限
 

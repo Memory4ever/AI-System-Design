@@ -62,6 +62,8 @@ KAI 强调 GPU workload placement 和 consolidation，其目标通常是：
 
 但 consolidation 可能增加同节点干扰和故障 blast radius。平台应按 workload class 设置 packing policy，而不是对所有任务最大化密度。
 
+仍用 `4+4` 的目标份额，假设两队上小时各用了四卡时。现在两台机器各空两张卡，A 需要同机四张，B 的四个单卡任务可以分散。即使把下次选择权先交给 A，它也没有合法位置；若不断让 B 填洞，A 可能一直等下去。可以让一台上的小任务结束后不再补位，等它凑齐四张。这段时间的空卡和 B 的额外等待就是保留整机的代价。比较策略时，要把各类作业从入队到可运行的时间和累计卡时一起看。
+
 ## GPU Sharing 不是免费容量
 
 KAI 支持 GPU sharing，但共享后的 capacity 必须按实际机制解释。逻辑 fractions 不等于物理隔离：

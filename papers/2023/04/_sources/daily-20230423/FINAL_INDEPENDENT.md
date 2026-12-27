@@ -1,0 +1,7 @@
+# 2023-04-23：整日独立复核
+
+复核者：主协调，非本日报作者。结论：通过限定来源覆盖、当窗排除与无 Books 写入处置。
+
+- 实读两份 04-22 [09:18:04Z](https://web.archive.org/web/20230422091804id_/https://arxiv.org/list/cs/new)、[12:02:40Z](https://web.archive.org/web/20230422120240id_/https://arxiv.org/list/cs/new)及 04-21 [07:47:34Z](https://web.archive.org/web/20230421074734id_/https://arxiv.org/list/cs/new) 原件，对照 New/Cross/Replace 栏头均是 Fri, 21 Apr 23。只在条目 `dt` 中取主 ID，三份均为 502 个榜位，有序 ID 以换行分隔的 SHA-256 同为 `0a429db1c84b8a937020ee6712dfbbe8d971b312d2d573e31d268c2126d846d3`（正文额外交叉引用不计）；[同期日程](https://raw.githubusercontent.com/arXiv/arxiv-docs/5bf2461bdc0a40e007fff29302c1ff39d52e36d5/source/help/availability.md)与本窗 DataCite 登记零条互相支持，不重筛旧榜，也不外推所有特殊发布。
+- 独立解析 Google 定窗 Atom，只有 Visual Blocks 一条，`2023-04-21T12:01:00.004-07:00` 为北京 04-22 03:01。[博客](https://research.google/blog/visual-blocks-for-ml-accelerating-machine-learning-prototyping-with-interactive-tools/)的节点图、扰动和 15 人／四案与[作者论文页](https://research.google/pubs/rapsai-accelerating-machine-learning-prototyping-of-multimedia-applications-through-visual-programming/)同一，且博客将开源细节明确标为 05-08 更新。[ACM 登记](https://api.crossref.org/works/10.1145/3544548.3581338)列公开与在线日期均 04-19，登记时刻 04-20 04:26:08Z 也早于本窗；不能重收同一工作，也不把 05-08 内容视为当日的新版本。
+- 分层核查 OpenAI 同期 Research 捕获及 RSS 日界、机构博客与论文目录区分、两家官方仓的限域、Seed 年档范围与暂停源；同期顶层目录缺口仅限报告所述，不作为零发布证明。主要具名排除为旧批与 Visual Blocks／Rapsai 的重复传播；未声称全网和全部历史目录均可访问。无准入项，无书稿写入。复核 §5 已把未恢复日档和暂停源按需要的精确原件隔离，不留可执行审阅。

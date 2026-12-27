@@ -1,6 +1,6 @@
 # 11535 Expert Threshold：必要 Source / actual Ch21 NC
 
-mar14_supplement；精确[2603.11535v1](https://arxiv.org/html/2603.11535v1)，本地`SUP_NECESSARY_11535.raw`，请求实际200/493393B/14:19:55UTC见`SUP_ROUTING_DECODE_MANIFEST_RESULT.json`。完整题摘/唯一v1/history、DOI/题名与当前说明已核，无具名早稿/纠错/撤回信号；abs第一作者Hanchi Sun而HTML为Ryan Sun，原差异保留，不声称全部署名字面等同。题名、ID、DOI与正文机制一致可限定同稿，不追全版本史。owning/findable DOI/official URL/arxiv.content、registered Mar13 01:57:47UTC与Thu04:45:48UTC v1，结合已有效官方availability下界夹证Mar13BJT日级公开，不以注册/提交单独作首次正文日。
+mar14_supplement；精确[2603.11535v1](https://arxiv.org/html/2603.11535v1)，本地[`SUP_NECESSARY_11535.raw`](https://arxiv.org/html/2603.11535v1)，请求实际200/493393B/14:19:55UTC见`SUP_ROUTING_DECODE_MANIFEST_RESULT.json`。完整题摘/唯一v1/history、DOI/题名与当前说明已核，无具名早稿/纠错/撤回信号；abs第一作者Hanchi Sun而HTML为Ryan Sun，原差异保留，不声称全部署名字面等同。题名、ID、DOI与正文机制一致可限定同稿，不追全版本史。owning/findable DOI/official URL/arxiv.content、registered Mar13 01:57:47UTC与Thu04:45:48UTC v1，结合已有效官方availability下界夹证Mar13BJT日级公开，不以注册/提交单独作首次正文日。
 
 原fixed top-k compute或per-batch EC严格负载约束→per-expert过去batch kth-score EMA、当前token独立比较→在variable fanout/期望balance与因果Decode之间取舍。**2+2+2=6标准完成**：实际人口cutoff替代相对batch选择，改变训练/推理接口及资源波动，非借EMA或负载均衡成熟原则得分；不以Books NC减分。
 

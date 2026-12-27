@@ -16,7 +16,7 @@ DeepSeek原HTML `DEEPSEEK_UPDATES.html` 的Date列表09/29→09/22→08/21跨过
 
 当前作者侧普通研究待办0；确认落窗候选0、Evidence0、Books0，四篇具体潜力的首公开日期保留不变。07 ready交root日级独核，状态仍进行中。root应核上述三入口原响应、累计/末页语义及有限历史隔离；下方旧失败/恢复前措辞为原过程历史，不是最新裁决。未写共享Books、月索引或LEARNING_STATE。
 
-本次Google窄恢复：实际重新GET正确`https://research.google/blog/2025/09/?page=2`，200/162069bytes，原响应GOOGLE_MONTH_PAGE2.html；卡片仅September9，月份2/2末页。与本日已有第1页12条合为13条有限Blog目录，无本窗条目。旧失败记录保留，不继续授终态hold。作者侧普通待办0、0确认本窗家族/0 Evidence/0 Books，ready交root日级独核；其余4项原公開日期保留条件不变，不借此授零事件。
+本次Google窄恢复：实际重新GET正确`https://research.google/blog/2025/09/?page=2`，200/162069bytes，原响应[GOOGLE_MONTH_PAGE2.html](../daily-20250906/GOOGLE_MONTH_PAGE2.html)；卡片仅September9，月份2/2末页。与本日已有第1页12条合为13条有限Blog目录，无本窗条目。旧失败记录保留，不继续授终态hold。作者侧普通待办0、0确认本窗家族/0 Evidence/0 Books，ready交root日级独核；其余4项原公開日期保留条件不变，不借此授零事件。
 
 作者Mendel；检查2026-10-06T11:52:35+08:00。窗口2025-09-06T09:00:00+08:00～2025-09-07T09:00:00+08:00。本日重新读取全部适用合同与ROADMAP/月路由，未加载别日候选作本日判断。共享文件未写。
 
@@ -24,7 +24,7 @@ DeepSeek原HTML `DEEPSEEK_UPDATES.html` 的Date列表09/29→09/22→08/21跨过
 
 d7q0/4/8/12.json保存13机构的原域日期主题查询：September 6, 2025 /2025-09-06/2025年9月6日与model/模型/research/研究，读取返回集合止，均无可用本窗项；搜索无命中不证明零发布。d7open0/4/8.json保存12组官方当前入口，d7extra.json补ERNIE末页、ZAI release notes、MiniMax中文。无Weekly扫描或按需触发。
 
-OpenAI原Research首页与本次news/rss.xml实际下载；xmllint选06/07 Sep2025原pubDate，XPath set is empty。只授现存RSS有限日窗检查。Anthropic本次ANTHROPIC_ENTRY.html的Next.js JSON解析出171publication，原值范围2026-10-01T14:02Z至2021-12-01T00:00-08:00；ANTHROPIC_WINDOW_PARSED.json本窗selected为空，并保留邻近publishedOn/title/slug；非全年逐篇审阅。
+OpenAI原Research首页与本次news/rss.xml实际下载；xmllint选06/07 Sep2025原pubDate，XPath set is empty。只授现存RSS有限日窗检查。Anthropic本次[ANTHROPIC_ENTRY.html](../../../07/_sources/daily-20250701/anthropic.raw)的Next.js JSON解析出171publication，原值范围2026-10-01T14:02Z至2021-12-01T00:00-08:00；ANTHROPIC_WINDOW_PARSED.json本窗selected为空，并保留邻近publishedOn/title/slug；非全年逐篇审阅。
 
 Google本次/blog/2025/和/blog/2025/09/响应在d7route.json：月份第1/2页12条09/30→09/11。点击2实际解析javascript(0):void而cache miss（d7gpage2.json）；page=1/2尝试失败，原research.google月页20秒、www15秒超时。当前cua inventory只有IAB/MCP Apps，Chrome不可用；既有IAB子线程路由三次失败。这是未取得的第2页，不用当前首页或忽略年份查询授历史覆盖。可执行浏览器或原API/HTML分页到达时只重开该页。
 
@@ -34,7 +34,7 @@ Hunyuan本次正确API POST publicList pageNum1/pageSize100/renderType0返回9�
 
 ## arXiv 与日期隔离
 
-本次ARXIV_AVAILABILITY.html原公告政策Sunday–Thursday20 Eastern，九月EDT对应次日08北京时间，本窗不含常规公告时点，不证明特殊发布或作者提前稿不存在。d7route.json原高级检索明确announcement date只到年月，不能伪日级过滤。d7themes.json三组主题覆盖语言/Transformer/reasoning/RL/Agent、多模态/World Model/VLA、GPU/kernel/compiler/accelerator/distributed/inference/RAG/memory；读完整返回题摘，停止结果集合，不宽扫整个分类。d7identity/d7date.json做具名原公开补查；日期精确搜索返回无关旧材料不采用，宽标题恢复仅用于原身份。d7abs.json保存4个exact-v1题摘/当前事件信息，无可见撤回/勘误信号，但不声称核全版本史：
+本次[ARXIV_AVAILABILITY.html](../../../../2026/03/_sources/daily-20260314/SUP_AVAILABILITY.raw)原公告政策Sunday–Thursday20 Eastern，九月EDT对应次日08北京时间，本窗不含常规公告时点，不证明特殊发布或作者提前稿不存在。d7route.json原高级检索明确announcement date只到年月，不能伪日级过滤。d7themes.json三组主题覆盖语言/Transformer/reasoning/RL/Agent、多模态/World Model/VLA、GPU/kernel/compiler/accelerator/distributed/inference/RAG/memory；读完整返回题摘，停止结果集合，不宽扫整个分类。d7identity/d7date.json做具名原公开补查；日期精确搜索返回无关旧材料不采用，宽标题恢复仅用于原身份。d7abs.json保存4个exact-v1题摘/当前事件信息，无可见撤回/勘误信号，但不声称核全版本史：
 
 - 2509.05578v1 OccVLA，submitted Sat6Sep03:47:21UTC：原3D空间细节缺失→把occupancy当预测输出与训练监督而不是必需显式输入→可核验空间表示收益与跳过occupancy推理的条件。不能因自动驾驶场景或局部实验机械排除。未核首公开，不评分、不深审。
 - 2509.05614v1 SpecPrune-VLA，submitted Sat6Sep06:22:19UTC：局部剪枝忽略前动作→跨动作global/local、分层动态剪枝及fine/coarse控制→可能修正剪枝质量/延迟取舍。现有作者GitHub是ICML2026最新版，不能反推2025精确v1或首公开；不采后来1.70x数字。日期未核，不评分。

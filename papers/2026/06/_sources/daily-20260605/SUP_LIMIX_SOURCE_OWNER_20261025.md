@@ -6,7 +6,7 @@
 
 ## 精确原域和采用范围
 
-官方exact-v1原件`SUP_2606.04485v1_20261025.html`，897422bytes，SHA256 `0190c4c8e4409645456ff9a72f9fa8def5662c2b9be087c8b4cb684a647414df`；https://arxiv.org/html/2606.04485v1 。当前notice `SUP_2606.04485_NOTICE_20261025.html`同事件包，不借v2/接受日期。前阶段必要读取有效，本阶段只补核实际§B.2 Theorem B.1、§B.3 Proposition B.2全部证明/解释、§4.2 Eq1–10与§5.1–5.2 T2–5/C.3关键消融；支持与直接反侧已足，不读全dataset表、全部引用、后版或复现。
+官方exact-v1原件[`SUP_2606.04485v1_20261025.html`](https://arxiv.org/html/2606.04485v1)，897422bytes，SHA256 `0190c4c8e4409645456ff9a72f9fa8def5662c2b9be087c8b4cb684a647414df`；https://arxiv.org/html/2606.04485v1 。当前notice `SUP_2606.04485_NOTICE_20261025.html`同事件包，不借v2/接受日期。前阶段必要读取有效，本阶段只补核实际§B.2 Theorem B.1、§B.3 Proposition B.2全部证明/解释、§4.2 Eq1–10与§5.1–5.2 T2–5/C.3关键消融；支持与直接反侧已足，不读全dataset表、全部引用、后版或复现。
 
 ### 共享仿射、归一化和attention的三个不同对象
 

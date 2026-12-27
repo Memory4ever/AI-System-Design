@@ -17,7 +17,7 @@
 
 ## 00467 — 必要完成，唯一Ch66小差额提案
 
-[exact-v1](https://arxiv.org/html/2606.00467v1) / [保存HTML](SUP_CLOSE_2606.00467v1_20261025.html)。当前[官方abs](https://arxiv.org/abs/2606.00467)为Oct02 v2/camera-ready，无所见withdrawn/removed/erratum；不倒填v2。实际读v1 §3–5、T1–8、C四回归定义、D.1多轮及E.1/§5限制；未读全提示/样例、代码或复现。
+[exact-v1](https://arxiv.org/html/2606.00467v1) / [保存HTML](https://arxiv.org/html/2606.00467v1)。当前[官方abs](https://arxiv.org/abs/2606.00467)为Oct02 v2/camera-ready，无所见withdrawn/removed/erratum；不倒填v2。实际读v1 §3–5、T1–8、C四回归定义、D.1多轮及E.1/§5限制；未读全提示/样例、代码或复现。
 
 DSF不是直接读出internal concept：让模型解释目标概念，以六sentence encoders的解释—完整任务定义cosine均值作为外部测量。9模型×6数据集54个model–dataset cell，控制dataset后正相关；不能把cell数当54独立模型、embedding一致当因果或无标签选型已部署验证。文本续写ROUGE/BERTScore/cosine代理不正相关也不证明没有训练污染。九模型/五主toxicity数据集各抽1000，API T0；mixed-effects只六核心模型、message随机截距，DSF聚合相关与逐message回归分母不同。推理硬件、precision、完整调用费/时延/SLO未披露，不补闭源参数估计。
 
@@ -31,7 +31,7 @@ Rescue只在原错人口，corruption另在原对人口；定义交换改变任�
 
 ## 02289 DECK — 必要完成，具体NC提案
 
-[exact-v1](https://arxiv.org/html/2606.02289v1) / [保存HTML](SUP_CLOSE_2606.02289v1_20261025.html)。当前[官方abs](https://arxiv.org/abs/2606.02289)Oct01 v2，无所见撤回/纠错；只用v1，不倒填v2 cross-fit阈值。实际读§3–5/T2–4与A/B完整定义，未核代码/全15评分表或复现。三个generator、四短QA数据集/每条件500、五samples T1、top-k15；同target split选best-AUROC族代表且在全500上选YJ阈值，不是独立held-out部署收益。BB/WB不同可观察量不自动统计独立；两轴定义的反对角分歧是构造必然，作者也已承认，不能再当独立验证。
+[exact-v1](https://arxiv.org/html/2606.02289v1) / [保存HTML](https://arxiv.org/html/2606.02289v1)。当前[官方abs](https://arxiv.org/abs/2606.02289)Oct01 v2，无所见撤回/纠错；只用v1，不倒填v2 cross-fit阈值。实际读§3–5/T2–4与A/B完整定义，未核代码/全15评分表或复现。三个generator、四短QA数据集/每条件500、五samples T1、top-k15；同target split选best-AUROC族代表且在全500上选YJ阈值，不是独立held-out部署收益。BB/WB不同可观察量不自动统计独立；两轴定义的反对角分歧是构造必然，作者也已承认，不能再当独立验证。
 
 Judge/provider不同不证明训练知识独立。外部label切片有限且有不显著行，SelfAware只unanswerable，regex含“unknown”等即算正确拒答，不认证无矛盾或无伪造；substring reference也不是完整truth审查。§5.3 exact_match常零被解释成“response不匹配unanswerable question”，其与peer-response consistency接口未闭，不能从退化scorer推出所有output检测器必失败。概率很高也仍可在高分范围内排序，不存在由high-confidence/repeatability自动推出AUROC0.5的普遍定理。单NF4末层probe与finite ensemble的近chance不排其它层/读出/有外部知识的judge。API/本地硬件全费用不齐，不补SLO。
 
@@ -39,7 +39,7 @@ actual Ch66在“Judge先证明看见目标变化”后的**完整supervised-ens
 
 ## 01202 Shape of Wisdom — 必要完成，仅报告提案
 
-[exact-v1](https://arxiv.org/html/2606.01202v1) / [保存HTML](SUP_CLOSE_2606.01202v1_20261025.html)。当前[官方abs](https://arxiv.org/abs/2606.01202)Oct20 v2明说以全新研究替代v1 decision-trajectory分析，不是撤回；记录此实质变化，不倒填后版centroid实验。实际读v1 §2–8/T1–4，未核图像素/代码或重建artifacts。
+[exact-v1](https://arxiv.org/html/2606.01202v1) / [保存HTML](https://arxiv.org/html/2606.01202v1)。当前[官方abs](https://arxiv.org/abs/2606.01202)Oct20 v2明说以全新研究替代v1 decision-trajectory分析，不是撤回；记录此实质变化，不倒填后版centroid实验。实际读v1 §2–8/T1–4，未核图像素/代码或重建artifacts。
 
 3000四选MMLU×三7/8B=9000轨迹；全panel按decode同letter的token组计分，600/model且四regime各150的traced子集另用单token分数，两个读出人口不合并。Margin=gold−最强错误、drift相邻层差、distance=abs(margin)是依已知gold的诊断，不是部署无标签confidence。正文说tail stable但未给tail窗/阈值，故42.1%“未settled”只保作者操作分组，不能复算稳定定义或借为runtime早退。Attention/MLP scalars线性held-out drift R²不证组件干预；§7 subtraction/substitution是**记账replay**，不是替换实际hidden再run模型，source配对改变结果且长程误差增长。§6删span并重run是真输入干预，但span如何标记/与effect独立的完整规则未闭，不用shuffle证明全语义因果。硬件/precision/推理采样与全费未齐。
 
@@ -47,7 +47,7 @@ actual Ch5从readout→intervention阶梯、Jacobian lens/后续计算读出组�
 
 ## 00920 repeated-run — 必要完成，具体NC提案；中心数字不采用
 
-[exact-v1](https://arxiv.org/html/2606.00920v1) / [保存HTML](SUP_CLOSE_2606.00920v1_20261025.html)。当前[官方abs](https://arxiv.org/abs/2606.00920)Oct10 v2明确大幅修订/改题，99题/15,840与v1的100题/16,000不同；只记录对原数必要影响，不读后版全文或倒填其variance结论。实际读v1 §3–5/T1–2与Limitations。
+[exact-v1](https://arxiv.org/html/2606.00920v1) / [保存HTML](https://arxiv.org/html/2606.00920v1)。当前[官方abs](https://arxiv.org/abs/2606.00920)Oct10 v2明确大幅修订/改题，99题/15,840与v1的100题/16,000不同；只记录对原数必要影响，不读后版全文或倒填其variance结论。实际读v1 §3–5/T1–2与Limitations。
 
 同100新近LeetCode题、16API模型、2prompt、各R5；T.3/p.9但o4-mini不支持该控制，output4096而两reasoning更高budget，不能将思考效应单独识别。执行deterministic不使生成deterministic，新近不证无污染；API刷新、code提取、timeout/无效分母都属identity。公式RLPR=sumY/(NR)、PSR=mean_i[all5pass]、AV按题samplevariance；PSR是观测五次全通过比例，不是单次retry-free概率或无限次稳定。T2 GPT4.1 Detailed PSR47.5%不可能来自N100个binary指示器，未明平均/权重；与其排名反转和精确gap不当已核正面证据。RLPR按500次pooled Wilson还忽略题内相关，不据此授跨题precision。v2新人口说明存在改变而不自动修复v1；完整model版本/CI/逐题Y或明确加权才可定点重开这些数。
 

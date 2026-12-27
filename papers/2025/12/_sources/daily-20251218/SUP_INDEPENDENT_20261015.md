@@ -35,7 +35,7 @@
 
 ## 4. 作者启动包到达及 WorldPlay 必要原域预读
 
-上述启动记录保存后，实际读到新保存的 `SUP_SCOPE_20261015.md` 全文及 `RAW_WORLDPLAY_V1_20261015.html` 原件；前节“尚未出现”仅指启动时点。作者 scope 仍声明本轮普通研究未完成、无 Books 锁、无 DAY/FINAL，和本 reader 边界一致。原件显示 WorldPlay 标题及 `/pdf/2512.14614v1` 版本链接；本次实际解析读取的是该 HTML 的完整 Abstract、§3.3/3.4/3.5、§4.2、Appendix C.3/C.4 与 F，不是只检索命中词。原作者 URL：`https://arxiv.org/html/2512.14614v1`。未重新下载 PDF，也未请求 legacy 端点。
+上述启动记录保存后，实际读到新保存的 `SUP_SCOPE_20261015.md` 全文及 [`RAW_WORLDPLAY_V1_20261015.html`](https://arxiv.org/html/2512.14614v1) 原件；前节“尚未出现”仅指启动时点。作者 scope 仍声明本轮普通研究未完成、无 Books 锁、无 DAY/FINAL，和本 reader 边界一致。原件显示 WorldPlay 标题及 `/pdf/2512.14614v1` 版本链接；本次实际解析读取的是该 HTML 的完整 Abstract、§3.3/3.4/3.5、§4.2、Appendix C.3/C.4 与 F，不是只检索命中词。原作者 URL：`https://arxiv.org/html/2512.14614v1`。未重新下载 PDF，也未请求 legacy 端点。
 
 实际必要证据：
 

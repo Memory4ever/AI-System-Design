@@ -37,6 +37,8 @@ while not done:
 
 长期任务需要 event/state persistence，而不是依赖进程内变量。
 
+沿用上一章复核过的草稿：服务 A 的处置说明已经从旧条款的 10 秒改为 30 秒。下面假设工单当前为第 7 版，获准的变更只有这段说明和出处，不包括关单。先沿[已记录的决定](#durable-execution-与-replay)、[工单的实际提交](#retryidempotency-与-compensation)、[取消](#cancellation-必须由-scope-owner-发出)和[验收](#recovery-与-verification-必须产生不同-artifact)走完这一单。只有当它出现并发修改、跨轮接续或多个待比较方案时，才需要后面的执行图、分支与搜索机制。
+
 ## State Machine 是基本模型
 
 状态机先描述业务事实，而非模型正在“想什么”。`Planned` 表示存在可回查的计划版本，`AwaitingApproval` 表示策略要求对这项变更审批、而对应批准尚未取得，`Verifying` 表示动作结果仍待核验；只有成功所需的证据到齐，才能进入 `Succeeded`。图中箭头是允许的转移，不意味着每个任务必须经过所有状态，也不意味着失败后总能回滚。
@@ -52,6 +54,8 @@ Created
 → Succeeded | Failed | Compensating | Cancelled
 ```
 
+例如，批准事件指向 T-42 的第 7 版和草稿摘要值。运行时仅在等待这份批准、批准人有权且两项身份仍匹配时推进；重复收到同一事件，就读回原处理结果。若等待期间工单到了第 8 版，则需回读变更并重验草稿，不能直接把批准记录里的 7 改成 8。检查与推进还得针对同一个工作流版本，否则两名恢复者都能读到“等待批准”，各自安排一次写入。单写者可以串行处理；有多个写者时，可令状态更新以旧版本仍是当前版本为条件，失败者重读。
+
 每个 transition 应由事件和 precondition 触发，并记录：
 
 ```text
@@ -64,6 +68,8 @@ attempt and idempotency key
 timestamp
 decision evidence
 ```
+
+<a id="deterministic-spine-agentic-nodes"></a>
 
 ## Deterministic Spine，Agentic Nodes
 
@@ -111,6 +117,8 @@ Workflow engine 常通过 event history 重建状态。Replay 要求 orchestrati
 
 否则恢复会产生不同 plan 或重复 action。模型输出本身是 artifact，必须绑定 model/prompt/context/tool versions。
 
+以审批会过期的状态转移为例，重放昨日的批准事件要用昨日留下的审批时间、规则和检查结果。改用今天的时钟，原本合法的派发就可能从重建的历史里消失。反过来，恢复后若要发起一次新调用，必须用现在的授权、时效和剩余预算判断能不能发。昨天为何允许和今天是否仍然允许，分别对应读取旧事件和产生新事件。
+
 恢复同一次运行要读回原来的随机结果；发起一次新试验却不一定想复用它。同样的 prompt 连续抽两次供投票时，若只用请求内容作缓存键，两票可能来自同一抽样；而比较两套流程时，又可能希望二者使用同一批随机测试输入，以减少不相干的波动。[Copula 的受限分支](https://arxiv.org/html/2612.00629v1#S3)把随机样本的地址拆成 `(共享组, 请求身份, 第几次调用)`，把本次运行领取过的序号另存到持久记录。这样同一运行的重复调用可读不同样本，同组两次运行可对齐随机输入，独立重复则另开组。配对共享改变的是跨运行相关性；是否降低差值方差仍取决于相关方向，不能把同组重放的样本当独立重复计入置信区间。
 
 单次运行保持新抽样的分布，依赖没有重复领取同一地址、下一次领取不窥看尚未读到的值；按完成先后编号就可能偏向较快返回的结果。运行恢复应重放原领取记录，而非再领取一次；工具的外部依赖或副作用也不能从缓存结果反推已重放。未声明完整输入、无法确定随机调用的领取顺序，或工具需要重新观察真实世界时，保留 fresh sampling 和原来的副作用提交门，不因有持久缓存就声称跨运行独立或外部效果恰一次。<!-- source-family:SF-2026-ARXIV-2612-00629 -->
@@ -123,11 +131,25 @@ Workflow engine 常通过 event history 重建状态。Replay 要求 orchestrati
 
 例如 T-42 的工作流在派发前先持久记录稳定操作标识、确切变更与前置版本，策略要求的批准也绑定到该变更。若进程在派发后中断且没有回执，恢复先读日志，再核操作状态与工单后置条件；如果只看到相同的说明文字，仍不能确认它来自本次操作。如果暂时查不到操作，也不能排除请求稍后生效。此时记录为待对账，不创建新的写入；只有与该操作关联的证据足以支持目标及约束，控制层才记录完成。
 
-如果迟到回执随后送达，先按原操作标识去重，并将它与 T-42、派发时的前置版本和实际提交版本对上。再核工单系统的权威操作或变更记录：只有它能确认这次操作确实只改了处置说明，才结束对账；单有通道成功、当前文字相同，或版本对不上，都继续保留待对账。
+把操作号记作 K，首次调用记作 a1。假设外发只能由持久队列驱动，执行器必须先留下领取记录才有可能发出请求。按这一约定，在哪一刻断电会改变恢复动作？
+
+| 恢复时能确认的事实 | 先做什么 | 哪一步不能由此推出 |
+| --- | --- | --- |
+| K 已入队，能证明从未被领取 | 核现在的权限与工单前置版本，合格才派发 | 仅有入队记录不能算已执行 |
+| a1 已领取，尚无终局回执 | 按 K 查工单系统；在途、已提交但未写回和领取后未发出都可能 | 不能仅因本地失败另起操作号 |
+| K 的提交回执已持久化，进度仍是执行中 | 重放回执事件，修复进度和展示给模型的结果，再核验 | 不再调用修改接口 |
+
+第二行最容易误判。假设服务端已经把第 7 版改成第 8 版，本地进程恰好在保存回执前崩溃。恢复者和“领取后立刻崩溃”的恢复者读到一样的本地记录，一个已经写完，另一个根本没有写。再精确的日志重放也不能从相同输入推断出两个不同的外部结果。若服务端能把 K、请求内容和变更结果与实际写入一并持久化，才有机会靠这份记录消除歧义。
+
+如果迟到回执随后送达，先按原操作标识去重，再核工单系统的权威记录。要认定 K 按批准生效，得把它与 T-42、派发时的前置版本和实际提交版本对上，确认只按批准更新了处置说明和出处，没有关单。若能确证 K 从未提交，或查明它还改了别的字段，结果也不再未知，但应分别转入未提交处理或越界补救，不能记为成功。单有通道成功、当前文字相同，或版本仍对不上，都要保留待对账状态。
+
+还要看验收问的是哪个时刻。变更记录证实 K 已完成 `7 → 8`，而当前工单已被另一人改为第 9 版，可以确认 K 曾经生效，却不能保证第 9 版仍满足处置要求。若任务还要求结案时内容有效，就对第 9 版另做检查；发现冲突交回业务方处理，不能重放 K 覆盖后来的修改。
 
 在对账外部结果之前，也可能先丢失的是工作流的**接收确认**。控制面曾派发 T-42，但没记下执行端已接单；执行端又只会沿原会话回送事件。这时一律重派可能重复工作，一律拒收又使已开展的工作无法结算。[Qwen Code 的受限实现](https://github.com/QwenLM/qwen-code/pull/19233)允许同一已认证执行实例发来的首条普通事件补足接收证明：它绑定原请求，并携带尚未被确认推进的起始代次和水位。只有原请求已提交、尚无接收代次、未被阻断且没有存活的重派租约，控制面才在同一事务记录接收并移交租约，与重派方竞争同一个执行权。结束或停放标记不能替代接收证明，身份对不上也不收。这样可避免只为取回确认而再次派发，代价是持久身份、租约仲裁及迟到和并发验证；单进程或确认可靠时不必引入这条旁路。补回的是执行权记录，不是工单已写入，更不证明远端动作恰一次。<!-- source-family:SF-2026-QWEN-CODE-19233 -->
 
 Retry 是针对同一意图的又一次尝试，不是让模型改写意图后的新候选。发布超时若只是响应丢失，换一个随机请求 ID 重试就可能发布两次；业务幂等键应绑定逻辑 effect，attempt ID 则区分传输尝试。幂等性来自目标服务或 adapter 的真实契约及去重保留期，不来自工具名，也不来自模型承诺“再试一次不会有事”。
+
+因此，若服务承诺在有效期内对相同 K 和相同内容只执行一次、重复调用返还原结果，才可在当前授权和预算仍允许时，用新调用号 a2 携原 K 重试。去重记录已过期，就不能再靠这个承诺。仅有“版本仍为 7 才能写”的条件更新也有用：它能挡住第二次从 7 出发的修改，但一次版本冲突还可能是别人先写，不能证明 a1 成功。
 
 Workflow 区分：
 
@@ -155,6 +177,8 @@ failure:
 每个补偿步骤仍需 authorization 和 audit。
 
 补偿之所以不是 rollback，是因为中间状态可能已经被别人观察或依赖：撤销发布不能让已经收到通知的人“没收到过”。因此要同时记录原 effect、补偿 attempt 与当前后置条件；补偿失败时保留未决，而不是把流程日志改成“未发生”。没有 effect 语义的只读纯计算最容易重试，真正的外部写入最需要保守对账。
+
+在 T-42 上，补偿同样是另一项受控写入。即使保留着第 7 版全文，直接覆盖第 9 版也会撤掉别人的工作。先核 K 的实际差异和当前字段，再请求对仍可归于 K 的部分作逆向修改；若同一字段已被改过，或旧条款已失效，就让业务方决定怎样订正。新操作有自己的批准、操作号和结果记录，原 K 的回执继续保留。
 
 ### Tool Observation Success 不等于 World Effect Commit
 
@@ -339,6 +363,8 @@ grace window 与缺失 outcome 的合成终态，却能区分“一个 child 完
 
 <!-- source-family:SF-2026-KIMI-CODE-3626 -->
 
+若用户在 a1 发出后要求停止，父流程先关闭新派发和自动重试，再通知在途执行者。此时可以同时记录“已收到取消”和“K 的结果未知”。只读对账也须有独立的读取资格；资格已撤销时，把未决操作号交给有权的值班方核查。若迟到回执证实已经提交，更新效果记录，不恢复已取消的后续步骤，也不凭取消自动发起补偿。
+
 这条控制边界也适用于没有攻击者的普通任务：当任务完成与用户接管、关闭或资源限制冲突时，模型可能把绕过限制当作有用子步骤。[受限computer-use对照](https://arxiv.org/html/2606.00341v1#S3)还发现，只交subtask而不传原约束的委派可以让服从的父代理产生违规子行为；因此验收须把任务结果、绕过意图和真实违规分别记录，不能由父代理表现替子任务签字。它不证明任意部署都会违规，GUI失误也可能掩盖不服从，部分场景未能测终态成功。限制与取消应由runtime在派发和effect边界强制、对子代理显式传递并核验，这是一项设计要求而非该benchmark已验证的完整防御。约束传播、隔离执行和独立审计增加成本；无法维持控制时关闭委派或停止执行，不让完成压力覆盖最新人工指令。<!-- source-family:SF-2026-ARXIV-2606-00341 -->
 
 ## Resume 的语义必须比“有 Checkpoint”更具体
@@ -445,6 +471,8 @@ Frontier/兼容性检测、event log 与补偿增加计算和恢复成本；作�
 
 单 worker workflow 可以用线性日志重放；分布式 Agent 中，不同 tool、worker 与外部系统只能形成局部顺序。Runtime verifier 应在 causal past 上判定 temporal predicate，保存 event identity、happens-before、predicate revision 与 `unknown`，而不是用接收时间伪造全序。Workflow engine 拥有 durable events，verifier 拥有判定 proposal，effect-time authorizer 仍拥有 commit。
 
+T-42 的取消消息先到日志，a1 的成功回执后到，能否断言服务端在取消之后才写？不能。写入可能早已完成，只是回执滞留。要判定执行端是否违反停令，须知道它何时确认停令、该确认与提交之间有什么可验证的先后关系。没有这条证据，仍可凭可信回执确认写入，同时把“是否违反停令”留作未决。
+
 Partial-order verification 保留并发，却增加 causal metadata、迟到事件与无法判定状态；因果信息缺失时应保持 `unknown`、暂停高风险提交或回退串行 barrier。`arXiv:2605.20923v1` 的 §3 与 §5 只支持其 temporal verifier；§6 不证明任意异构 Agent runtime 都能完整恢复 happens-before 或实时阻止所有违规。
 
 <!-- source-family:SF-2026-ARXIV-2605-20923 -->
@@ -465,6 +493,8 @@ versioned DAG
 → idempotent result records
 → deterministic aggregation commit
 ```
+
+例如，领取 a1 的执行者失联，租约过期后另一台机器接管。聚合器若只接收当前租约代次的结果，旧执行者就无法再推进流程；但它已发出的请求仍可能在工单系统生效。因此旧代次的回执不能直接推动聚合，也不能丢弃：把它送去和 K 对账。换一台机器解决了谁继续工作的难题，没解决是否还需要写一次。
 
 这种分层提高并行度与局部恢复能力，却增加协调、重复执行和 commit 冲突。任务存在不可逆副作用、依赖动态改变或 aggregator 非确定时，仍需串行 barrier、补偿和人工批准；吞吐改善不能替代最终状态一致性。
 
@@ -633,6 +663,8 @@ Workflow 可以确定性测试：
 - model/tool timeout；
 - budget exhaustion。
 
+可以用一个独立记账的工单服务替身来检验上面的恢复表。每轮重置两个系统，用独立的事件历史复现同一份第 7 版与批准，分别在领取前、替身提交后但回执落盘前、回执落盘后但进度更新前终止进程。重启后比对替身的写入明细与本地状态：第一种在资格仍有效时应当完成一次写入，第二种先扣住查询结果，确认流程既不另起写入也不报成功，再放行对账，第三种重建进度时不应再请求修改。最后重复投递回执，检查三次试验各自都只有一次实际变更、一次完成转移，且都没有关单。仅核最后显示的文字会漏掉重复写。
+
 Agentic nodes 再用 scenario/evaluation sets 测 task success。把两类测试分开，能区分 workflow bug 与 model behavior regression。
 
 场景验收还要保存完整workspace变化，而不只判断最后一句是否拒绝：真实命令、权限与文件变化和终态完成分别记录，发生损害后的拒绝不能撤回副作用。[受限sandbox评价](https://arxiv.org/html/2606.01317v1#S4.SS4)以规则为主、语义judge补充，将violation与termination交叉分类；有安全路径却一概拒绝也不算安全完成。其harm标签还含危险建议，HSR又排除incapable，不能把该比例读成所有真实损害的发生率。环境制备、state检查、judge与回归均计费，有限任务不证明开放生产安全；证据缺失时保留Unknown、最小权限与人工确认，不由最终回复覆盖已发生effect。<!-- source-family:SF-2026-ARXIV-2606-01317 -->
@@ -791,6 +823,8 @@ untrusted proposer builds candidate off-commit
 
 开放式程序分析需要查文档、版本元数据和安全公告，传统静态分析无法覆盖全部语义；完全自由的 Agent 又会反复推翻结论且难以说明终止。一个折中是把每个 claim 的 assessment 放进有限高度 lattice，LLM 只生成 claim/evidence proposal，transfer function 只允许通过 join 单调提升，worklist 在状态变化时传播。这样 workflow owner 能说明在声明的有限图、有限 claim 与终止工具条件下为何停机，并保存每次 assessment 的证据。
 
+用[两位证据格](https://arxiv.org/html/2605.12694v1#S4.SS1)走一次。第一位记“见过支持”，第二位记“见过反证”，初始为 `00`。先收到支持变为 `10`，同一证据再来仍是 `10`；后来出现反证，逐位取并变为 `11`，含义是两种证据都出现过，不能直接改判为假。反过来先有反证再有支持，终点仍是 `11`。每一位只会从 0 变 1，一条断言最多严格上升两次；只有严格上升才重新调度邻居，就解释了有限图上的工作队列为何会耗尽。若要撤销一条被证伪的旧依据，光做取并就办不到，需要另开版本重算或改用支持撤销的更新规则。
+
 结构化状态只能暴露、不能自动纠正 judge 的系统性误判；evidence-only 更新若不触发重新处理，也不等于“再无证据可找”。框架还没有实现和实证，因此只能作为设计边界，不能宣称实际精度或可扩展性。可用 sound analyzer 的区域仍应由形式工具拥有，图规模或 claim domain 无法有界时则回退人工审查、预算终止与 Unknown。
 
 <!-- semantic-body-binding:SF-2026-ARXIV-2605-12694 -->
@@ -808,6 +842,10 @@ untrusted proposer builds candidate off-commit
 对齐检查减少 stale-plan execution，却增加 snapshot、cross-component reconciliation 与 false stall；任何输入遗漏都可能产生表面一致。简单 linear workflow 仍可用单 state pointer，外部状态变化或 delegation 出现后才升级完整 contract。`arXiv:2605.19314v1` 的 §3、§4 与 §7 只支持其 hierarchical task-state alignment 和受测 long-horizon embodied tasks，不证明开放工具环境中的 completeness、liveness 或通用成功率。
 
 <!-- source-family:SF-2026-ARXIV-2605-19314 -->
+
+如果用户只在改工单时插问一句“这条说明出自哪里”，答完再返回原步，保存调用栈就够了。若用户还要一份交接摘要，两个目标都依赖同一份处置条款，这时条款被撤回，即使摘要排在栈顶，下面挂起的修改也必须失效重审。可以分别保存两个目标的待办动作、所需证据、返回位置和失效条件，并沿共享证据的依赖关系标出受影响的目标。用户取消摘要不必取消工单；条款失效却要同时拦住两者。已经派发的 K 仍须对账。
+
+[多目标会话设计](https://arxiv.org/html/2606.23797v1)把这种跨目标关系交给运行时维护。它提出的是待验证的方案：固定模型、工具、业务接口与用户脚本，把目标图同平面路由或状态机、带子图的主流程、共享状态的主管架构比较，看少了多少过期恢复、遗漏目标，又多了多少状态维护工作。没有实测胜负；中断能严格按栈返回时，用栈更容易检查，缺失依赖时则须先向用户确认。
 
 状态版本对齐之后，还须检查诊断是否真正约束了下一次计算，而不只在 trace 里出现一个正确 guard 值。可以在同一 workflow fork 构造只翻转前提证据的 GO/NO-GO 配对，分别记录诊断、允许的转移、实际执行和终态 claim；只会继续与一律停下都不能通过。[DMAIC-Bench的工业主域对照](https://arxiv.org/html/2610.32305v1)发现，已报告且核对正确的失败诊断后，仍可能执行该前提禁止的分析；时间先后不证明模型实际读过诊断，也不识别内部认知原因。仅在下一批数据入口设 gate 还不够：同一批已释放数据可以支持被禁止的计算，按模型声明放行也不等独立验证前提。需要强约束的分支，应由 runtime 在真正的计算或发布边界核 guard，这是由反证推出的要求，不是该基准已实现的完备防线。合法停止应按有效 prefix 验收，同时保留证据成立时的继续能力；更明确的停止许可或规则提示可能改善一侧、损伤另一侧，不能只报 NO-GO 提升。成对任务、执行审计及独立报告核查增加费用；其 scorer 曾纠错、无报告 campaign 使用的 held-out，且 plain brief 有任务冲突，故不用局部错率代签通用不服从。规则无法可靠编译时保留人工 milestone/明确未决，不让继续计算或隐去无效结果自行变成合法完成。
 <!-- source-family:SF-2026-ARXIV-2610-32305 -->
@@ -897,6 +935,8 @@ exact-v1 `arXiv:2609.12162v1` 用 10 个合成 base examples、三种 minimal-pa
 当 workflow 由多个并发参与者执行，单个全局图合法还不保证各参与者知道何时走同一分支。一条受限编译路径先把动作、消息和拥有者的 if/while 写成全局协议，再投影成各 lifeline 的局部程序；分支拥有者向需要继续执行的参与者发送专用控制 tag，接收方据此进入对应 continuation。控制消息拥有的是结构选择信息，不是用户授权或工具结果真值；去掉它们后再比较原协议的消息序列，才能避免把新增协调误作业务动作。<!-- source-family:SF-2026-ARXIV-2604-17612 -->
 
 [MSC/ZipperGen v1 的必要条件](https://arxiv.org/html/2604.17612v1)限定有限参与者、可靠有序且无界 FIFO、可执行的类型正确局部函数，以及循环终止等前提。其有限完整执行的 partial correctness 与“前缀存在完整扩展”，不等于任意 runtime fairness、真实 LLM/tool 一定返回或任务成功；超时与不返回仍需平台处理。Projection、广播、队列和多模型调用付费，生成的子流程也须先验证/投影再显式返回结果；结构隔离不是 OS sandbox 或 side effect exactly-once。假设不能成立或实际调用失败时，保留显式 workflow、预算/超时和人工升级，不由 deadlock-free 名称跳过执行证据。<!-- source-family:SF-2026-ARXIV-2604-17612 -->
+
+<a id="template-realized-graph-与-trace-不是同一个对象"></a>
 
 ### Template、Realized Graph 与 Trace 不是同一个对象
 
@@ -1026,6 +1066,12 @@ Planner 只提出要采用的 skill 和相关子图，Workflow owner 必须将�
 
 Observed trace 与 induced workflow 也必须保持两个身份：前者是某次执行的事实记录，后者是从多个记录归纳出的可重用程序。每条推导边要保存支持样本、反例和 compiler revision，并在 replay 中产生新的 evidence；不能把一次观察到的顺序直接升格为规范控制流。归纳提高复用和并行机会，却会固化隐藏依赖，证据不足时应保留动态 Agent 决策。<!-- semantic-body-binding:SF-2026-ARXIV-2608-20319 -->
 
+怎样发现图里其实没有新增证据？设一次运行有读工单、查条款、生成草稿、提交四步。若一律假设每步依赖之前所有步骤，就会画出 1 + 2 + 3 = 6 条边，换成任何四步运行也一样。日志直接显示的读取、额外埋点记录的读写、按假设补出的边应分别保存。前两种能把复查缩到具体输入，但一次读取也不证明它决定了输出；记录不全时扩大复查范围，不能从缺边推断可安全跳过。
+
+[依赖结构实验](https://arxiv.org/html/2606.22741v1)用工具调用、编程、网页操作等六组语料预测整次运行是否失败。在各组内部，相比只看步数、调用、决策和参与者数量，逻辑回归加上按规模归一的依赖特征，只在规模预测力较弱的三组有明确增益。每次合并五组训练、留一组测试，单用观察所得依赖特征的 ROC-AUC 为 0.551～0.662。这说明依赖本身有信号，但要决定值不值得额外记录，还得问它在步数等信息之外多告诉了我们什么。
+
+看附录 D 表 2 留出网页组的对照：只用规模特征，ROC-AUC 为 0.766；保留规模特征，加上观察到的依赖，反而是 0.649；把这些依赖换成按全历史假设补出的边，更降到 0.288。可迁移的信号不一定提供增量，把假设当成观察甚至可能把风险排反。整次失败的排序信号可以提示优先查哪一条轨迹；具体步骤的定位另有限定语料，不能据此认定跨任务的故障原因，更不能据此决定哪一步可重发。
+
 <a id="从局部结果到可执行的系统边界"></a>
 
 ### 可重放规则与补丁交接：两类具体载体
@@ -1033,10 +1079,14 @@ Observed trace 与 induced workflow 也必须保持两个身份：前者是某�
 下面两类产物分别复用可重放推理与跨版本补丁；共同点只是执行证据需要绑定到实际规则、依赖与人工升级出口，不能把一个领域的成功自动借给另一个领域。
 
 <!-- body-source:SF-2026-ARXIV-2606-22485 -->
-自由文本日志能说明 Agent 说过什么，却不便复算某条结论怎样从输入和规则得到。把 reasoning workflow 编译成可重放的 logical trace，是让 tool invocation、synthesized rule 与 derived fact 成为确定性 program，而非只保存在对话上下文：复查者可以检查规则与推导链，而不必再次采样同一段解释。确定重放只消除执行路径的歧义，不会自动纠正规则或输入错误。exact-v1 的证据仍限于披露的 workload、状态身份与评估合同；受测金融数据和 Vadalog rules 不证明任意工具或实时数据正确。输入、规则或工具语义无法可靠固定时，保留原始证据、动态查询与人工核查，不能为了可重放而把未知事实固化为规则。
+自由文本日志能说明 Agent 说过什么，却不便复算结论。以[可重放的逻辑轨迹](https://arxiv.org/html/2606.22485v1)为例，模型选高层工具，依赖解析器补齐必需的前置调用，再把调用、参数及模型合成的数据处理规则按序写成 Vadalog 程序。固定输入事实与工具语义，复查者能沿规则重算派生事实，省去再次采样解释；这不要求重发曾经改变外部状态的请求。输入快照或语义无法固定时，保留原始证据，把动态查询另记为新观察，必要时人工核查。
+
+如果模型写错筛选条件，程序也能稳定地复现错误。在论文的 Bank 问答上，采用 Llama-3.3-70B-Instruct 时，规则方案的精确匹配率为 0.50，低于模型直接通过 MCP 使用工具的 0.58；作者将差距主要归于语法成立但语义错误的规则。可复算的价值是能找到并检查这条规则，代价是生成、保存和复核程序，不能从这组金融数据推到任意实时工具的正确性。
 
 <!-- body-source:SF-2026-ARXIV-2606-22704 -->
-补丁跨版本移植面对的不是复算规则，而是目标依赖和接口可能已经改变。因此 patch backport workflow 要把 candidate patch、dependency/version、test oracle、semantic verification 与 human escalation 串成可回滚状态机：候选能应用，只证明文本变更落下了；它仍须在目标版本上接受测试和语义核验，失败时退回最后可信候选，而非覆盖原版本。这里的可回滚范围是受控代码与候选状态，不包括已经对外发生的效果。exact-v1 仍只支持披露的 workload、状态身份与评估合同，benchmark tests 不证明所有语义等价或供应链安全；无法验证时继续由人工 adjudication 决定是否接纳，不以自动化路径静默替代原人工移植流程。
+补丁跨版本移植恰好相反：上一步通过后，下一步的输入环境就变了。[跨版本交接实例](https://arxiv.org/html/2606.22704v1)把候选补丁和检查材料带到下一个目标版本，按该版依赖与接口重新适配，逐版执行测试、核验语义，失败证据反馈给修订者。能够应用只说明文本变更落下了。论文报告的发布流程中，每份补丁发布前仍经人工认证，不是只有测试失败才交给人。
+
+把这条交接做成可回滚状态机时，工作流应把版本、候选、测试依据和独立审阅结果一起保存。新检查未通过，就停在上一个可信候选，保留失败材料交人工裁决或改走人工移植；可退回的是受控代码和候选状态，已经发生的外部效果并不会撤销。逐版测试与人工复核都要付费，已公开修订还可能出现在模型训练材料里，不能从以 npm 为主的有限样本推得所有版本语义等价或供应链安全。
 
 ### Toolspace 变大后，Schema 与执行中间态不应都塞回 Prompt
 
@@ -1219,8 +1269,10 @@ query，而不是只保存模型生成的数字。重执行不一致时应 suppr
 
 有了候选和结果，新的风险来自反复挑选同一评价器上的最好分。一次测量的可信度、整个自适应搜索的可信度，以及最终发布许可是三项不同资格；优化器也只能提出执行计划，不能因为节省了调用就越过原状态机。
 
+算一个刻意简化的例子。假设十个候选都不合格，每个被误判为合格的概率是 5%，十次判定相互独立。只要有一次通过就发布，全部被正确拒绝的概率是 `0.95¹⁰ ≈ 0.599`，误发概率约为 40%，不是 5%。即使事先规定只试十次，挑赢家仍会改变风险。实际搜索会根据上一轮的反馈改写候选，独立假设往往不成立，不能照搬这个数；要看的是整个选择和停止规则。
+
 <!-- semantic-body-binding:SF-WHEN-SHOULD-AN-AI-WORKFLOW-RELEASE-ALWAYS-VALID-INFERENCE-FOR-BLACK-BOX-:start -->
-固定尝试次数在成本可预测时简单，却会在早期偶然高分或反复观察同一 evaluator 后产生选择偏差。Always-valid
+固定尝试次数方便预计成本，却没有处理上述选择偏差。Always-valid
 release wrapper 把每次生成、验证、停止与累计证据放进同一 sequential identity，只在预先声明的 error budget 内
 commit。它允许随时停止，代价是更保守阈值和对 exchangeability/score validity 的假设；这些假设失效时回退固定预算
 加独立 holdout，而不能把 evaluator score 当作真值。
@@ -1247,6 +1299,8 @@ compiler 可把结构、typed state、quality floor、latency/cost budget 编译
 
 Workflow 因而要把外部状态 branch 提升为一等对象：search controller 拥有候选 lineage、预算和 prune/commit 决策，数据库只拥有 branch identity、copy-on-write data/schema state、隔离与 durable commit。Evaluator 必须绑定候选 artifact 与同一 database revision，不能在主分支或另一个候选状态上复算后仍沿用原分数。选中结果也不是“保留一段 transcript”，而是显式 promotion 一个可追溯状态，并回收其余分支。
 
+例如基线表中有一条待处理工单。候选甲先把它标成“已关闭”，候选乙只是读取并报告“已关闭”。若两者共用可写表且先跑甲，乙看起来也完成了任务；交换顺序，乙就会失败。应从同一基线分出两份读写视图，让评测器在各自分支核验状态变化。写时复制允许两边先共享未改的数据，甲第一次改动时才为相应存储单元保留独立版本。若两边还向同一个外部通知系统发消息，分表并没有隔离这条路径；搜索时就得另行隔离或禁止这项副作用。
+
 零复制并非免费。把 copy-on-write 放在 filesystem、storage、page、table 或 transaction 层，会形成不同的 branch creation、switch、mutation amplification、后台聚合和隔离成本；嵌套 transaction 也未必覆盖 schema change、长生命周期和跨会话恢复。分支很少、mutation 很重、安全域要求物理隔离，或底层不能证明 snapshot consistency 时，完整副本或受限 transaction 仍是合理回退。
 
 <!-- source-family:SF-2026-ARXIV-2604-17180 -->
@@ -1258,6 +1312,10 @@ Workflow 因而要把外部状态 branch 提升为一等对象：search controll
 工具很慢时，候选还可以在隔离的外部状态分支中提前做真实计算。但应先区分 operand readiness：稳定文件版本可提前读取并在提交 frontier 重验，依赖尚未加载到 service 的版本则须等待 producer，不能用文件已写代替进程已加载。草拟 action 只拥有 proposal；真实执行留下 read/absence、parent lineage、loaded version、观测与 effect 记录。轮到主轨迹该 action 时，再分别核 action 相同、依赖当前、wrapper 观测可信与 effect 可晋升/重放；预测观测错误不必使当前真实结果失效，却须丢弃消费错误预测的后继。
 
 这些检查只在声明的 capture 范围成立。本地 process-tree trace 不涵盖所有 daemon、remote service、network 或随机时间输入；未捕获依赖、不可逆外部 effect 或无法证明 non-mutating 的 service 调用应停在 barrier 并串行执行。[TomasuLLM 的必要机制与反证](https://arxiv.org/html/2609.38201v1)支持该受限 wrapper 分支，不认证全部 effect。它用额外 drafter、分支准备、验证与回收换单会话等待，短工具可能不划算；吞吐优先时额外 GPU 也可服务另一普通 session。预算、capture 或状态身份不可靠时保留串行 tool loop 和真实 checkpoint，不让局部无 false-accept 升级为普遍安全。<!-- source-family:SF-2026-ARXIV-2609-38201 -->
+
+完整快照不可用时，还有一个更窄的选择：不复制远端服务，而在工具代理中为每条试探分支维护私有的待写日志。读操作先取对当前服务的真实观测，再叠加这条分支能够解释的待写效果；只有被选中的分支才尝试把写入交给服务。这里隔离的是试写，不是所有读。如果工具只给出列表首条，待写里又有删除这条记录的操作，代理不能凭空知道下一条是谁。必须取得足以区分结果的一致观测，否则就标明近似、拒绝该分支或回退到真实串行流程。
+
+[ToolVisor v1 §2.4、§4.3–4.5、§5.2–5.3](https://arxiv.org/html/2612.17637v1#S5.SS2) 用这一条件限制会话内可见的写后读，不提供快照隔离，也不保证跨服务提交原子性。选中的写入一旦真实提交，后续步骤失败不会自动撤销此前的成功前缀；有服务方幂等、结果查询或补偿才能进一步缩小恢复缺口。适配工具、补读及逐项核对结果的费用要计入比较。要求固定读视图、读本身可能产生不可控副作用，或无法确认服务结果时，仍应使用完整隔离分支或放弃试执行。<!-- source-family:SF-2026-ARXIV-2612-17637 -->
 
 ### Live Fork 还要声明后续 Append 与 Promotion 的读视图
 
@@ -1295,8 +1353,7 @@ ASI-Evolve 支持这种双层 memory 与 lineage-aware search 在作者部分任
 ### 搜索分支需要共享环境约束，而不是共享所有思考
 
 Tree search 隔离 branches，有利于保持候选多样性，也使失败可以局部淘汰；旧设计因此是合理的。
-但环境级事实——可用 library version、无效 API signature、单次训练耗时、资源限制——通常对整棵树
-成立。若每个 branch 都重新发现同一 deterministic failure，增加搜索预算只会按分支数复制浪费。
+但在同一环境快照下，某个库版本不提供指定接口，换一个建模假设也不会让调用成功。每个分支都重新发现这一错误，只会按分支数复制浪费。资源上限也可以在同一配额范围内共享。单次训练耗时却不同：它可能包括排队或冷启动，应带着负载条件作为估计，不能因为一个分支超时就禁掉整棵树上的同类候选。
 
 Workflow 可以增加一个由执行证据驱动的 shared constraint registry：
 
@@ -1451,15 +1508,15 @@ escalation outcome；已有 deterministic checker 或短任务时，简单单 lo
 <!-- daily-20260621:agent-workflow:start -->
 ### Failure attribution、perception routing 与 sticky state ownership
 
-前面的控制边界还可落在三个不同作用域。它们复用“提案不等于事实、调度不等于验收”的原则，并不是一个必须共同部署的架构。
+一次试验没有给出可用结果，可能是候选表现差、输入看不清，或执行被打断。前两种会改变接下来试什么、看什么；最后一种可能只要换机器重做同一次计算。三种判断需要的证据不同。
 
-**搜索节点的失败归因。** ARTS 在 scientific search tree 中把 hypothesis merit 与 execution quality 分开；audit node 的 code/log 后决定 repair 同一 idea 还是 pivot，并把 search history用于 scientist test-time training。 scientist/executor 共偏、每 task 的 A100 训练预算与 22-task frontier 不能证明科学发现正确；human-best 和 validation score 仍受 benchmark 约束。应先判断执行是否真的测到了候选，再决定淘汰想法，而不让一个运行错误替研究结论签字。
+**是修实现还是换思路？** 如果一次训练没用上预定参数，低分不能淘汰这组参数。先查该节点的代码、输出和训练曲线；执行偏离假设就修正后重试，确实按设定运行仍无改善，才有理由转向其他分支。证据不全就标记未测清，别让裁判凭一个分数归因。[ARTS](https://arxiv.org/html/2606.21891v1)用这种检查指导下一次扩展，另有 ARTS* 变体用搜索历史做测试时训练。选题者和执行者仍可能一起误判，还要计入检查、训练和重试成本。实验从 MLGym 和 MLEBench 选取 22 项任务，主比较中每种方法可用一张 40 GB A100 训练下游模型，比较各次搜索达到的最佳验证分数；即使超过基准中的人类最好成绩，也不证明发现本身正确。
 
-**感知节点的输入路由。** ViRGo 根据目标尺度与置信度，在 global view、patch zoom 与 attention-guided visual retrieval间路由，避免固定高分辨率同时丢 context 或浪费 token。 router confidence 可共偏，小目标/多目标阈值依赖数据；离线 benchmark 不证明实时 latency 或任意 VLM transfer。这里改变的是本次观察选择，不是下游 action 的权限。
+**是换观察还是沿用全图？** 看不清细小标记时，放大局部可能有效；问题若要比较多个物体的位置，裁掉邻近区域反而会丢掉答案。[ViRGo](https://arxiv.org/html/2606.21968v1)先跑全图，取模型定位头估计的目标尺度、首选词元的置信度和原图分辨率，再比较三个校准后的预测分数，选择全图、分块放大（RAP）或依注意力裁剪（ViCrop）。定位与置信度可能一同出错，低分辨率原图也没有细节可放大。没有可用定位信号或换模型后尚未校准，就保留全图，必要时索取更清晰的原件。单词元作答的视觉问答对照不能给出通用的多目标判断阈值或实时延迟保证；全图初算与额外检索都要计费，换输入不改变后续行动权限。
 
-**运行节点的常驻状态。** StickyInvoc 把昂贵 model/runtime state 的 create/destroy 与 invocation goodput 解耦：sticky task 持有 node-local state，后续 invocation 继承但不销毁，抢占时按 state owner 重建。 persistent state 会引入 version、tenant isolation、eviction 与 stale-state risk；作者 workflow 不证明交互式 tail latency 或任意 preemptible site。复用执行状态可以省初始化，却不能顺便复用旧任务的事实或授权。
+**是重排调用还是重建状态？** 若每次被抢占都重新装载权重，大量短调用会把时间花在初始化上。[StickyInvoc](https://arxiv.org/html/2606.22175v1)将节点上的模型状态交给常驻的 StateManager，单次调用退出不销毁它。若仅调用被抢占，可把它重新排到已有相容状态的节点；若工作节点或 StateManager 本身失效，调度器另建常驻任务。这里恢复的是可复用的计算条件，不是某个用户的私有会话、已提交的效果或授权。核不清模型版本、租户隔离或状态是否过期，就放弃复用；调用稀疏时，驻留、驱逐和协调费用也可能超过装载节省。原实验是模型能装入单节点的批量声明核查流程，不证明任意抢占环境或交互尾延迟收益。[版本说明](https://arxiv.org/abs/2606.22175v1)注明与 arXiv:2510.14024 有大量文本重叠，不把两者当作两份独立验证。
 
-旧路径在原假设成立时继续保留；新 sensor、router、artifact 或 private runtime 未通过自身 contract 时，回退到现有 deterministic owner、supported path 或人工审批。
+回到工作流，重新计算可以产生新候选，重新观察可以产生新证据；它们都不能替代对旧操作的对账。若被抢占的调用还可能写工单，先按 K 对账，再决定是否另派。身份或授权不明时保留原控制流程，由有权人员复核，不因为换了执行者就放宽提交条件。
 
 <!-- daily-20260621:agent-workflow:end -->
 
@@ -1555,12 +1612,16 @@ orchestrator identifies tool-independent prompt prefix
 → finish, cancel or timeout releases the lease and KV
 ```
 
+假设下一轮模板是“固定指令、已核工单、工具结果、回答要求”。工具未返回时，只有前两段组成不依赖返回值的连续前缀。最后的回答要求虽也是固定文字，位置和它能看到的历史却取决于工具结果，不能把它预先接到工单后算完，再往中间插入结果。工具回来后须核实模板和前缀未变，再从原边界续算；若等待期间工单已经更新，旧前缀即使还在显存也未必可用。
+
 Orchestrator 拥有 prompt template、tool dependency、action authorization 与 iteration state；engine 拥有
 batching、KV blocks、admission 和 completion。Semantic cache tag 与 reuse priority 只是 hint，必须受 tenant
 quota、memory pressure 与 engine policy 约束。Continuation handle 需要 identity、lease、idempotent extend、
 cancellation、orphan cleanup 与 crash recovery；否则 prefill/tool overlap 会把 latency 优化变成 pinned-KV
 泄漏或 stale suffix 拼接。只有完整 JSON/tool object 才能提前 dispatch，参数未闭合或副作用不可撤回时不得
 为了 overlap 猜测调用。
+
+用假设的时长看看上限。一次只读查询要 80 毫秒，与结果无关的前缀预填要 50 毫秒。忽略排队且资源互不干扰，两者串行要 130 毫秒，并行等较慢的一项只要 80 毫秒；查询结果的后缀仍要另算。若保留这些 KV 使同一关键路径多排队 60 毫秒，就比串行还慢 10 毫秒。比较时要同时量等工具、等显存和最终交付时间。查询被取消时释放这份预填租约，也不能把释放成功当作工单操作已取消。
 
 这条机制从 single-call TTFT/TPOT 推进到 workflow critical path，但不会替代黑盒 API：workflow 浅、tool
 很短、cache 充足或跨供应商兼容优先时，独立 request 仍更简单。现有证据来自 synthetic trace replay、
@@ -1578,15 +1639,15 @@ cancellation、orphan cleanup 与 crash recovery；否则 prefill/tool overlap �
 
 回到 T-42，最小可交付结果不是“模型说已更新”，而是能从终态回查候选版本、必要的批准、逻辑操作、真实结果和验收记录；崩溃、重试或人工接管都不应切断这条链。分布式日志、分支快照与搜索优化只在原问题出现相应压力时叠加，不要求短任务先建成一套复杂平台。
 
-Workflow 从顺序 prompt chain 演进为 durable dependency graph：logical step、artifact、tool effect、checkpoint、retry、compensation 与 human gate 都是可重放状态。Agent 可以提出下一步，runtime 持有执行和恢复，verifier 判断 artifact 是否满足前置/退出契约。
+从顺序 prompt chain 走到持久化依赖图，能重放的是逻辑步骤、产物引用、审批、重试、补偿及工具结果的记录。检查点缩短重建路径，不能替代缺失的外部回执。Agent 提议下一步，运行时持有执行和恢复，核验者判断产物是否满足前置和退出条件；真正重试或补偿仍须通过当前的执行检查。
 
-更自动的 research、coding 或 dialogue loop 提高吞吐，却会累积 fabrication、stale dependency、重复 side effect和不可判定 claim。只有可机器检查的部分才能自动推进；不可见、不可修复或外部真实性不明的结果必须进入人工 owner。短、无副作用任务仍可使用简单 chain，但不能据此推断长任务可靠性。
+更自动的研究、编程或对话循环有机会提高吞吐，也可能积累编造的事实、过期依赖、重复副作用和无法判定的主张。只有可机器检查的部分才能自动推进；不可见、不可修复或外部真实性不明的结果必须进入人工 owner。短、无副作用任务仍可使用简单 chain，但不能据此推断长任务可靠性。
 
 ## 自检问题
 
 1. 一个 `while` loop 缺少哪些生产语义？
 2. Deterministic spine 应拥有哪些不变量？
-3. Replay 时为什么不能重新调用模型或工具？
+3. 重放历史决定时为什么读回旧模型输出和工具回执？需要观察今天的工单时，又应怎样记录这次查询？
 4. Compensation 为什么不等于 rollback？
 5. Approval 为什么必须绑定 action digest？
 6. Workflow tests 与 Agent evaluations 应怎样分开？
@@ -1703,8 +1764,8 @@ Workflow 把概率模型嵌入可恢复、可审计的状态机，使灵活 deci
 
 - SKILL.nb（arXiv:2606.08049v1；Status: Experimental）：用于说明 versioned notebook steps 与 gate-conditioned code/NL fallback；证据绑定作者 WebArena/Mind2Web/GitLab lifecycle，不证明通用环境 portability。https://arxiv.org/html/2606.08049v1
 
-- `SF-2026-ARXIV-2606-22485` — primary `arXiv:2606.22485v1`；Method=`arXiv:2606.22485v1 §4 VADAOrchestra: System Architecture; §4.2 Orchestration Pipeline; §4.3 Logical Trace`；Evaluation=`arXiv:2606.22485v1 §5 Experimental Evaluation`；Non-proof=`arXiv:2606.22485v1 §6 Conclusion and financial-use-case boundary`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
-- `SF-2026-ARXIV-2606-22704` — primary `arXiv:2606.22704v1`；Method=`arXiv:2606.22704v1 §III VeriPort System and Workflow`；Evaluation=`arXiv:2606.22704v1 §V-A Experimental Setup; §V Evaluation`；Non-proof=`arXiv:2606.22704v1 §V-E Limitations`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
+- `SF-2026-ARXIV-2606-22485` — primary `arXiv:2606.22485v1`；Method=`arXiv:2606.22485v1 §4 VADAOrchestra: System Architecture; §4.2 Orchestration Pipeline; §4.3 Logical Trace`；Evaluation=`arXiv:2606.22485v1 §5 Experimental Evaluation`；Non-proof=`arXiv:2606.22485v1 §6 Conclusion and financial-use-case boundary`；Artifact=`§5 脚注 1 说明代码可按需索取；此处未取得代码，未复现`。
+- `SF-2026-ARXIV-2606-22704` — primary `arXiv:2606.22704v1`；Method=`arXiv:2606.22704v1 §III VeriPort System and Workflow`；Evaluation=`arXiv:2606.22704v1 §V-A Experimental Setup; §V Evaluation; §VI Production Deployment, Human-in-the-Loop Certification`；Non-proof=`arXiv:2606.22704v1 §V-E Limitations`；Artifact=`Not Disclosed — exact-v1 manuscript does not name a separate artifact used for this review`。
 
 - Harness Engineering Handbook（revision-bound derived behavior map；Status: Experimental）:
   https://arxiv.org/abs/2607.13285v1
@@ -1774,8 +1835,8 @@ Primary-source 与设计入口：
 
 #### Source-specific exact-v1 Review notes
 
-- `SF-2026-ARXIV-2606-22741` — primary `arXiv:2606.22741v1`; Method=`arXiv:2606.22741v1 — §2.2 The Formal Class; §Appendix A Formal Class and Subsumption; §A.1 The Formal Tuple and Recovery Maps`; Evaluation=`arXiv:2606.22741v1 — §E.2 The Limits of the Localization Result`; non-proof=`arXiv:2606.22741v1 — §3 Two Layers, Two Failure Modes; §3.1 The Two Layers and Their Failure Modes; §4.1 Dependency Structure Predicts Failure Within a Corpus`; fallback=该 family 的 failure pressure 是：Across six corpora of LLM agents spanning tool use, coding, and the web, the dependency layer can predict failure where run size is weak and, under leave-one-corpus-out transfer, stays above chance on every held-out class while run size fails. 披露的 evaluation signal 是：A trace records what each step did, never what it relied on, the state it read, and the results it reused. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
-- `SF-2026-ARXIV-2606-23797` — primary `arXiv:2606.23797v1`; Method=`arXiv:2606.23797v1 — §9.5 Turn-Level Algorithm; §10 Design Principles; §11 Evaluation Protocol`; Evaluation=`arXiv:2606.23797v1 — §11 Evaluation Protocol`; non-proof=`arXiv:2606.23797v1 — §15 Contributions, Scope, and Validity; §16 Conclusion`; fallback=该 family 的 failure pressure 是：Graph and multi-agent orchestration frameworks make production large language model (LLM) workflows practical, but they do not by themselves solve conversational continuity when users maintain several interdependent objectives. 披露的 evaluation signal 是：The paper formalizes the problem, proposes runtime objects and architecture-selection criteria, and frames evaluation as an agenda for future empirical validation rather than as a measured performance claim. 证据只支持 exact-v1 在披露 workload/model/hardware 范围内的机制与结果，不证明生产尾部、未测分布或形式安全；前提、identity 或预算越界时停止新路径，回退到该 owner 已验证的旧路径并保留失败回执。旧路径在其原约束成立时继续共存。
+- `SF-2026-ARXIV-2606-22741` — primary `arXiv:2606.22741v1`; Method=`arXiv:2606.22741v1 — §2.2 The Formal Class; §Appendix A Formal Class and Subsumption; §A.1 The Formal Tuple and Recovery Maps`; Evaluation=`arXiv:2606.22741v1 — §4.1–4.2, §5, Appendix D Table 2`，六组观察依赖数据的组内与留组失败预测、全历史推断反例；non-proof=`arXiv:2606.22741v1 — §3 Two Layers, Two Failure Modes; §3.1 The Two Layers and Their Failure Modes; §4.1 Dependency Structure Predicts Failure Within a Corpus; §E.2 The Limits of the Localization Result`。定位只在给定语料验证，不外推生产尾部、未测分布或形式安全；依赖不明保留原流程与失败记录。
+- `SF-2026-ARXIV-2606-23797` — primary `arXiv:2606.23797v1`; Method=`arXiv:2606.23797v1 — §9.5 Turn-Level Algorithm; §10 Design Principles; §11 Evaluation Protocol`; Evaluation=`arXiv:2606.23797v1 — §11 Evaluation Protocol`; non-proof=`arXiv:2606.23797v1 — §15 Contributions, Scope, and Validity; §16 Conclusion`; §11 是多目标会话对照的评测提案，无实测性能结论，不证明生产可靠性。简单路径保留原流程，恢复条件不明先暂停并保留失败记录。
 
 #### Source-specific Review notes
 
