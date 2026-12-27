@@ -8,10 +8,10 @@
 
 ## 2. 本日own Qwen当前字段恢复
 
-本日原 `qwen_new.raw` 确切引用 `https://g.alicdn.com/qwenweb/qwen-ai-fe/0.0.85/js/969.js`；本日已有main/Research route依赖44467与type=qwen_ai/language调用，未猜接口。本轮独立GET [969](SUP_QWEN969.js)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN969.headers)200/10114，实际module44467明 `/api/v2/article/retrieval` 与 `research.research-list`、39759明page_config code：
+本日原 `qwen_new.raw` 确切引用 `https://g.alicdn.com/qwenweb/qwen-ai-fe/0.0.85/js/969.js`；本日已有main/Research route依赖44467与type=qwen_ai/language调用，未猜接口。本轮独立GET [969](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN969.js)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN969.headers)200/10114，实际module44467明 `/api/v2/article/retrieval` 与 `research.research-list`、39759明page_config code：
 
 - `https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US`：[原40](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN_ARTICLES.json)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN_ARTICLES.headers)，200/4781799。
-- `https://qwen.ai/api/page_config?code=research.research-list`：[原60](SUP_QWEN_CONFIG.json)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN_CONFIG.headers)，200/57428，本次默认英语title；不充中文配置或lang误请求。
+- `https://qwen.ai/api/page_config?code=research.research-list`：[原60](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN_CONFIG.json)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN_CONFIG.headers)，200/57428，本次默认英语title；不充中文配置或lang误请求。
 
 实际全100 id/path/title/date白名单读取：CONFIG的id本身是slug，真实没有path字段，不将打印None当身份缺失；ARTICLES id为UUID/path为slug。按slug归并93身份/7重复：DeepResearch、SAPO、ImageEdit2511、ImageLayered、OmniFlash20251201、TTS1128、TTS-VC。UTC/BJT同一eventdate分责，2025目标邻接Sep24Max→Nov13DeepResearch，没有Oct24目录字段，不授全史零事件。
 

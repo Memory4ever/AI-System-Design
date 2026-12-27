@@ -21,7 +21,7 @@
 
 以下已实际读完整题摘，无重要修订/纠错/安全采用信号，日期未核实也可先关闭贡献。不是按小模型、局部结果或已有覆盖排除。
 
-- [2510.20666](arxiv_model_training.raw)：物理 path-loss 与 CNN 的 GNSS jammer 定位；不研究语言/foundation 模型及其系统，MoE 同名不是准入。
+- [2510.20666](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251024/arxiv_model_training.raw)：物理 path-loss 与 CNN 的 GNSS jammer 定位；不研究语言/foundation 模型及其系统，MoE 同名不是准入。
 - [2510.20002](arxiv_supp.raw)：Greek GEMs 的现成模型、清洗/去重/法律语料重复组合；摘要没有新数据选择机制或改变模型/系统设计的可归因边界。
 - [2510.20001](arxiv_supp.raw)：临床任务分类和领域评估综述；未建立主线机制差额，不能借通用评估术语引入暂缓领域应用。
 - [2510.20239](arxiv_supp.raw)：诊断场景现成文本/音频/面部特征与 late-fusion 分类；不是多模态基础模型表示/训练机制。

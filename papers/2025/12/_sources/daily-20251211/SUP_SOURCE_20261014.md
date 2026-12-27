@@ -12,7 +12,7 @@ actual完整读[Scout24](https://openai.com/index/scout24/)Results/Inside rollou
 
 ## 2. Anthropic本日RSC与Alignment有限日期层
 
-本日Research HTML一次GET max60实际200/exit0，51280传输/[283753文件bytes](SUP_anthropic_20261014.html)。标准HTMLParser提scripts、JSONDecoder.raw_decode公开Next push及逐RSC行，30值/27结构root/3scalar，179post出现、176unique slug、170非空日期值；按publishedOn Z转BJT，Dec01 smart contracts08→Dec03 work02:58→Dec05 interviewer01→Dec18 Vend18:33/Dec20 Bloom03:45，Dec10字段无对象。无Dec10仅此数组字段，不全机构零；不是早前直接json.loads失败或空列表，也不继承前日解析执行。
+本日Research HTML一次GET max60实际200/exit0，51280传输/[283753文件bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251211/SUP_anthropic_20261014.html)。标准HTMLParser提scripts、JSONDecoder.raw_decode公开Next push及逐RSC行，30值/27结构root/3scalar，179post出现、176unique slug、170非空日期值；按publishedOn Z转BJT，Dec01 smart contracts08→Dec03 work02:58→Dec05 interviewer01→Dec18 Vend18:33/Dec20 Bloom03:45，Dec10字段无对象。无Dec10仅此数组字段，不全机构零；不是早前直接json.loads失败或空列表，也不继承前日解析执行。
 
 本日实际Alignment目录只选择December2025六与November两元字段停止（不读2026正文）：SGTM Dec08/Replication与Fellows Dec12的旧具名日证/命题可定点复用，不重core；其它Research组未显示历史部分仍需有限终表分责，不要求全年/所有组无事件证明。
 

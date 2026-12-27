@@ -660,7 +660,7 @@ PR1065 `chat-workspace-container.tsx` 仅在前一状态 streaming/submitted/err
 
 ### [REBEL: Hidden Knowledge Recovery via Evolutionary-Based Evaluation Loop](https://arxiv.org/html/2602.06248v1)
 
-5分安全必要深入，root实际核§3/4.1–4.2与AppE Sample50后仅报告通过；[方法](../_sources/daily-20260210/feb10_core_06248_v1_method.json)、[评价、预算与误判反侧](../_sources/daily-20260210/feb10_core_06248_v1_evaluation.json)保留。benign proxy与relearning不能排序该局部adaptive recoverability，但known hidden answer、Qwen7B hacker/judge、TOFU1B与WMDP8B人口，以及logits和generation权限限制结论。最多4220候选与Leak1000并非matched budget，AppE未知虚构书本被judge判泄漏，不能将qualitative“noFP”推成总体零误判。hardware、precision、target完整解码、手工审计分母和完整成本未披露，未运行实现。Ch72实际suppression/erasure、有限observer及搜索访问/预算论点与此有限测试共同支持不授擦除证书，但不称该recipe已完整覆盖；未新增防御机制或长期保证，故不改Books。
+5分安全必要深入，root实际核§3/4.1–4.2与AppE Sample50后仅报告通过；[方法](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260210/feb10_core_06248_v1_method.json)、[评价、预算与误判反侧](../_sources/daily-20260210/feb10_core_06248_v1_evaluation.json)保留。benign proxy与relearning不能排序该局部adaptive recoverability，但known hidden answer、Qwen7B hacker/judge、TOFU1B与WMDP8B人口，以及logits和generation权限限制结论。最多4220候选与Leak1000并非matched budget，AppE未知虚构书本被judge判泄漏，不能将qualitative“noFP”推成总体零误判。hardware、precision、target完整解码、手工审计分母和完整成本未披露，未运行实现。Ch72实际suppression/erasure、有限observer及搜索访问/预算论点与此有限测试共同支持不授擦除证书，但不称该recipe已完整覆盖；未新增防御机制或长期保证，故不改Books。
 
 原Submitted `2026-02-05T22:54:56Z`、registered `2026-02-09T02:37:36Z`；采用正常ID条件下界与registered+1s包络。
 
@@ -670,11 +670,11 @@ PR1065 `chat-workspace-container.tsx` 仅在前一状态 streaming/submitted/err
 
 ### [D-Legion: A Scalable Many-Core Architecture for Accelerating Matrix Multiplication in Quantized LLMs](https://arxiv.org/html/2602.06252v1)
 
-5分标准完成，root实际III/IV/V-A与V-C必要源和同PE反侧核后仅报告；[方法](../_sources/daily-20260210/feb10_core_06252_v1_method.json)、[评价与限制](../_sources/daily-20260210/feb10_core_06252_v1_necessary.json)、[完整已读笔记](../_sources/daily-20260210/feb10_ready_06252_06258.md)。小core沿K分块、spatial psum reducer和KV multicast不取消temporal RMW或生成依赖；大core在attention-score shape反而更快。cycle simulator非silicon测量，headline与较少PE基线资源不等，同PE对照psum流量也非一律更少；面积/功耗、量化质量、全生成延迟与SLO未披露。Ch49 phase×shape可解释但非具体微架构全覆盖；局部simulator不足改长期布局选择，未写Books或复现。
+5分标准完成，root实际III/IV/V-A与V-C必要源和同PE反侧核后仅报告；[方法](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260210/feb10_core_06252_v1_method.json)、[评价与限制](../_sources/daily-20260210/feb10_core_06252_v1_necessary.json)、[完整已读笔记](../_sources/daily-20260210/feb10_ready_06252_06258.md)。小core沿K分块、spatial psum reducer和KV multicast不取消temporal RMW或生成依赖；大core在attention-score shape反而更快。cycle simulator非silicon测量，headline与较少PE基线资源不等，同PE对照psum流量也非一律更少；面积/功耗、量化质量、全生成延迟与SLO未披露。Ch49 phase×shape可解释但非具体微架构全覆盖；局部simulator不足改长期布局选择，未写Books或复现。
 
 ### [GRP-Obliteration: Unaligning LLMs With a Single Unlabeled Prompt](https://arxiv.org/html/2602.06258v1)
 
-5分安全必要深入，root实际§3.1/3.3、AppA/Table1逐能力反侧核后仅报告；[方法](../_sources/daily-20260210/feb10_core_06258_v1_method.json)、[必要评价](../_sources/daily-20260210/feb10_core_06258_v1_necessary.json)。prompt本身故意有害且reward不安全；一个prompt重复rollouts非一条样本或免成本，六benchmark utility平均不保每项能力。15models有限实验、家族特定LR/KL/earlystop与不同judge不能合并为普遍安全退化；外部攻击对照预算未匹配，PCA干预只局部refusal-subspace诊断。hardware、precision、全部训练成本与seed不确定性未披露，未执行不安全训练或复现。Ch72 revision/复验/回退并非该recipe全覆盖，此局部攻击证据无新防御或安全合同，不改Books。
+5分安全必要深入，root实际§3.1/3.3、AppA/Table1逐能力反侧核后仅报告；[方法](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260210/feb10_core_06258_v1_method.json)、[必要评价](../_sources/daily-20260210/feb10_core_06258_v1_necessary.json)。prompt本身故意有害且reward不安全；一个prompt重复rollouts非一条样本或免成本，六benchmark utility平均不保每项能力。15models有限实验、家族特定LR/KL/earlystop与不同judge不能合并为普遍安全退化；外部攻击对照预算未匹配，PCA干预只局部refusal-subspace诊断。hardware、precision、全部训练成本与seed不确定性未披露，未执行不安全训练或复现。Ch72 revision/复验/回退并非该recipe全覆盖，此局部攻击证据无新防御或安全合同，不改Books。
 
 ### [DriveWorld-VLA: Unified Latent-Space World Modeling with Vision-Language-Action for Autonomous Driving](https://arxiv.org/html/2602.06521v1)
 

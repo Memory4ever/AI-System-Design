@@ -11,7 +11,7 @@
 
 ## Anthropic：原Research目标段已恢复
 
-- 原首页GET200，保存 [HTML](ohm-anthropic.html) 与 [receipt](ohm-anthropic.html.receipt.json)。web `See more` 实际仍返同首页10条；未把这个无变化响应当分页成功。
+- 原首页GET200，保存 [HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/ohm-anthropic.html) 与 [receipt](ohm-anthropic.html.receipt.json)。web `See more` 实际仍返同首页10条；未把这个无变化响应当分页成功。
 - 按Next Flight JSON解码原页面的 `_type=publicationList`、`directory.value=research`、实际 `posts` 数组171条；同组件另一个字符串引用不是第二组列表。解码依据见 [脚本](inspect-entry-supplement.mjs) 与 [structured raw](ohm-anthropic.html.extracted.json)。只查看目标月标题/日期/slug字段，不把171条变题摘队列。
 - 目标附近原字段：Nov25 productivity gains；Nov24 prompt-injection defenses；Nov21 reward hacking `publishedOn=2025-11-21T14:32:00.000Z`；Nov12 Project Fetch `2025-11-12T18:19:00.000Z`；Nov4 deprecation commitments。用实际时间字段过滤本窗无条目。上下最近为Nov21与Nov12，而非只检News三则推定Research。
 - 该当前目录目标日期区间已检查，原“Research历史段未恢复”撤销。停止本页结构化目标段，不读窗外核心、不扫其余年份；只支持当前列出的目录，不认证删除/未列材料或历史版本无遗漏。`publishedOn`只用于当前目录区间，不据此反推其他日报候选或重授Project Fetch日期Gate。

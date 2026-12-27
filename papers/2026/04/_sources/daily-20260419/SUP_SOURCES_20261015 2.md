@@ -33,7 +33,7 @@
 
 ## R3 Qwen同事件实读校准交验
 
-本次14:52左右真实GET[retrieval](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US)40项；Max-Preview单项完整原始content及extra已保存[raw JSON](SUP_QWEN_MAX_PREVIEW_20261015.raw.json)。原articleBody、Performance、Build、API Usage、Summary及代码样例完整实读；extra.date、article:published_time、datePublished/dateModified仍为Apr18T10:00+08。未见新纠错/撤回/安全说明，不外推全站无说明。
+本次14:52左右真实GET[retrieval](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US)40项；Max-Preview单项完整原始content及extra已保存[raw JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260419/SUP_QWEN_MAX_PREVIEW_20261015.raw.json)。原articleBody、Performance、Build、API Usage、Summary及代码样例完整实读；extra.date、article:published_time、datePublished/dateModified仍为Apr18T10:00+08。未见新纠错/撤回/安全说明，不外推全站无说明。
 
 具体判准：原有模型能力/Agent编码比较需要可归因的机制或评价边界 → 本文只给闭源preview、托管接口及作者benchmark，没有披露新机制与受控解释 → 不足以改变长期训练/推理/Agent执行设计选择。不是因为闭源本身而排除，不用Books已有主题或没有跨系统owner来代替贡献判断。preserve_thinking是此前已披露接口，这里新checkpoint支持它不构成独立新机制。coming-soon/available同时存在，不能证明稳定production API；未实施API调用、benchmark复现或部署。作者benchmark不直接转成通用系统结论。
 

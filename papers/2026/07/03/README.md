@@ -483,7 +483,7 @@ v1 III/IV/VI借既有TLI产生组合rollout，仅约300–400成功/OODsuite，�
 
 ### [Kimi Code 0.22.0 / 0.22.1](https://www.kimi.com/code/docs/en/kimi-code-cli/changelog.html)
 
-官方完整两entry与[本日release原件](../_sources/daily-20260703/SUP_KIMI_RELEASES_NAV_20261106.json)精确tag @moonshot-ai/kimi-code@0.22.0/.22.1、非draft/prerelease，published_at Jul02 03:14:35Z/13:58:56Z均BJT Jul02；年度精确旧§3无同事件。自动压缩best-effort失败会原图直发，不能签必满足provider大小或过滤；压缩后说明原始/投递细节并保crop/fullres回读，compaction slots只版本事实不认证resume。Ch75视觉artifact/可见pixels/原图回读与多分辨率同ID/revision/scope/fidelity、Ch23预处理/分辨率身份已承载采用点，sole标准Source及具体NC通过，代码/阈值/生产可靠性未验，写书0。
+官方完整两entry与[本日release原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260703/SUP_KIMI_RELEASES_NAV_20261106.json)精确tag @moonshot-ai/kimi-code@0.22.0/.22.1、非draft/prerelease，published_at Jul02 03:14:35Z/13:58:56Z均BJT Jul02；年度精确旧§3无同事件。自动压缩best-effort失败会原图直发，不能签必满足provider大小或过滤；压缩后说明原始/投递细节并保crop/fullres回读，compaction slots只版本事实不认证resume。Ch75视觉artifact/可见pixels/原图回读与多分辨率同ID/revision/scope/fidelity、Ch23预处理/分辨率身份已承载采用点，sole标准Source及具体NC通过，代码/阈值/生产可靠性未验，写书0。
 
 ### [Representation as a Bottleneck for Mechanistic Interpretability: The Manifestation Unit Protocol](https://arxiv.org/abs/2607.00089v1)
 

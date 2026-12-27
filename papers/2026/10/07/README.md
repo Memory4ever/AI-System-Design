@@ -19,17 +19,17 @@
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
 | SRC-OPENAI | Research 当窗卡片及 Ironclad、mathematics 官方正文；[原件](../_sources/daily-20261007/discovery02.web.json) | 已检查 | 无入选；math 当前页含 Oct15 更新，排除依据为 Oct6 主体科学成果，不把更新当本窗新事件 |
-| SRC-ANTHROPIC | Research 首10项后，以官方原HTML内嵌 publishedOn/slug 恢复列表，读至 Oct8 两项→Oct1→Sep30 旧边界；[原件](../_sources/daily-20261007/anthropic-recover.raw.html) | 已检查 | 所见原目录无Oct6项，不以搜索空结果证明全网无遗漏 |
+| SRC-ANTHROPIC | Research 首10项后，以官方原HTML内嵌 publishedOn/slug 恢复列表，读至 Oct8 两项→Oct1→Sep30 旧边界；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261007/anthropic-recover.raw.html) | 已检查 | 所见原目录无Oct6项，不以搜索空结果证明全网无遗漏 |
 | SRC-GOOGLE-AI | DeepMind publications首页Sep16；Google Research blog 2026及首页各页1，实际读Oct16/14→Oct7→Oct6 EarthAI→Oct5/2→Sep29旧边界；EmbeddingGemma2官方Oct6原文/core已审；[原件](../_sources/daily-20261007/orgfinish.web.json) | 已检查 | EarthAI按science范围关闭；EmbeddingGemma2入选。Google Research Pubs原目录未恢复，这里只覆盖官方blog/DeepMind所列子域与精确原文，不授Pubs全体覆盖或无遗漏 |
 | SRC-META-AI | 官方Research空提取、publications失败，替代Research/blog与直接原页有限恢复仍空/timeout，官方当窗定点搜索无可核条目 | 受阻 | 动态原目录无法取得；已隔离，不支持零命中或候选。重开需官方Oct6可读目录/当窗原件，不无限尝试端点 |
 | SRC-QWEN | 官方Research/Blog CSR空；恢复main runtime0.0.85及research chunk，必要API module路径NoSuchKey，前10 GitHub更新至Sep21仅辅助；[原件](../_sources/daily-20261007/qwen-research-chunk.raw.js) | 受阻 | 未取得官方当窗Research条目/日期；有限原入口和bundle恢复已穷尽可用路径，不下载全部bundle。重开需可读原目录或精确发布，不以GitHub更新时间替代 |
 | SRC-DEEPSEEK | 当前主页及官方 updates 已读 Oct17→Sep10→Aug21 日期边界；[原件](../_sources/daily-20261007/orglast.web.json) | 已检查 | 所见目录无Oct6项；不将当前产品卡片或普通代码更新冒充本窗发布 |
 | SRC-MOONSHOT | Platform blog 26 项最新 Nov7 2025；GitHub 当前研究目录/前10项逐项读至Oct19 kimi-code、Oct12 MoonEP后Sep22旧边界；[原件](../_sources/daily-20261007/orgs.web.json) | 已检查 | 当前目录有界检查，不宣称完整代码历史无发布，未逐PR扩扫 |
-| SRC-TENCENT-HUNYUAN | Research动态目录以官方 publicList API 恢复，page1/pageSize1000/en及zh请求都返回total9/en9项，已逐项核标题与公开字段，最新Sep22/23后至Feb旧条目；[原件](../_sources/daily-20261007/hunyuan-publiclist.raw.json) | 已检查 | 无Oct6目录项；API语言回退为en已保留，不伪称中文列表 |
+| SRC-TENCENT-HUNYUAN | Research动态目录以官方 publicList API 恢复，page1/pageSize1000/en及zh请求都返回total9/en9项，已逐项核标题与公开字段，最新Sep22/23后至Feb旧条目；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261007/hunyuan-publiclist.raw.json) | 已检查 | 无Oct6目录项；API语言回退为en已保留，不伪称中文列表 |
 | SRC-ZAI | 官方 Research 首 15 项，最新 Aug26 向前到 Dec2025 | 已检查 | 所见目录无本窗新条目；不宣称其他所有渠道无发布 |
 | SRC-BYTEDANCE-SEED | public_papers页1/13、20/246最新Sep28至May26；官方blog API首12/24逐项日期Oct14→Aug5→Jul至Feb，已越本窗停止，不读旧下一页；[原件](../_sources/daily-20261007/seed-blog-list.raw.json) | 已检查 | 无所见Oct6项；has_more仍真是旧页，不宣称全历史已读 |
 | SRC-BAIDU-ERNIE | 官方 blog 页 1/2，10 条，最新 May9 向前至 Nov2025 | 已检查 | 无本窗条目；旧页不展开 |
-| SRC-XIAOMI-MIMO | Paper8项最新Jun29；Blog首页15项及已恢复route frontmatter有界读，tool-call-repetition官方Sep27窗外，material-research标题science关闭；原bundle部分恢复含manifest、不是整bundle覆盖；[原件](../_sources/daily-20261007/mimo-4752.raw.js) | 受阻 | 若干产品/launch条目未提供可核自然日，当前不能声明Oct6零发布；重开需这些原条目日期或官方完整dated目录，已隔离不入Books |
+| SRC-XIAOMI-MIMO | Paper8项最新Jun29；Blog首页15项及已恢复route frontmatter有界读，tool-call-repetition官方Sep27窗外，material-research标题science关闭；原bundle部分恢复含manifest、不是整bundle覆盖；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261007/mimo-4752.raw.js) | 受阻 | 若干产品/launch条目未提供可核自然日，当前不能声明Oct6零发布；重开需这些原条目日期或官方完整dated目录，已隔离不入Books |
 | SRC-MINIMAX | EN13/CN14卡片读至Oct19后Aug13旧边界；Agent官方Markdown已恢复且读完3条日期Oct8→Sep22→Sep19；[原件](../_sources/daily-20261007/minimax-agent-recover.raw.md) | 已检查 | 无本窗目录项；不展开旧文章 |
 | SRC-ARXIV | model45/system20完整AB已读；旧agent191/MM128仅各首50标题线索STOP，CL相关标题到.05069；收窄执行/RAG及生成查询各首20完整AB，停止20/100与20/87，不扩页；[尾包原件与判断](../_sources/daily-20261007/TAIL_CALIBRATION.md) | 已检查 | 两尾页40完整题摘经独立校准，18进入必要证据、22贡献前关闭；全部18的日期/必要层已处理。宽列表余项非队列，不称全分类召回；提交线索窗不替公告证明 |
 

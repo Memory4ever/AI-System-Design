@@ -18,7 +18,7 @@
 
 2026-10-29T16:54+08:00。已读 writer W1，互斥一致。原件使用 R0 已声明的 `review-hunyuan-*`，均在本日目录，不另建账本。
 
-实际 GET [Research](https://hunyuan.tencent.com/research) 成功，原壳保存在 [research.html](review-hunyuan-research.html)。沿其真实 module src 读取 [index](review-hunyuan-index.js)，再按 `/research` index route → `It.Blog` → `/blog` loader 定点取得 [list](review-hunyuan-list.js) 及该模块实际 import 的 [api](review-hunyuan-api.js)。这不是遍历官网历史或将 JS 当正文研究：只核中文“全部”请求形状。
+实际 GET [Research](https://hunyuan.tencent.com/research) 成功，原壳保存在 [research.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251027/review-hunyuan-research.html)。沿其真实 module src 读取 [index](review-hunyuan-index.js)，再按 `/research` index route → `It.Blog` → `/blog` loader 定点取得 [list](review-hunyuan-list.js) 及该模块实际 import 的 [api](review-hunyuan-api.js)。这不是遍历官网历史或将 JS 当正文研究：只核中文“全部”请求形状。
 
 可复查位置（字节偏移，以保存原件为准）：list 3821 附近 `renderType:0,labelKey:"blog.allTab"`，另有 1=paper、2=model；默认状态为 0；5068 附近调用 `Ne({pageNum:e?1:o,pageSize:_,renderType:b},i.signal)`。api 73 附近 `r.post("/api/blog/publicList",o,...)`；index 130143/130569 附近中文 `accept-language` 头及请求拦截器强制 `zh`。官网页面实际客户端默认 pageSize 为 1000，本次明确请求100，足以容纳当前 total11，不误写默认100。`/research` 与 `/blog` 共享此组件，故不是默认英文9条的替代推断。
 

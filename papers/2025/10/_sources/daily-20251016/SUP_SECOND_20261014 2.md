@@ -6,8 +6,8 @@
 
 | 身份/本日原件 | 具体增量与拟改变选择 | 提案与最低必要域 |
 | --- | --- | --- |
-| [12847v1 TimeSUP](SUP_ABS_12847_V1.raw) | LLM4TS相似度被当跨模态有效对齐→cone与低维时间流形产生pseudo-alignment、lifting改变区分能力→表示对齐判据与输入几何条件分责，不因时间序列应用排除 | P，窄WORLDVIEW-REPRESENTATION/Ch5潜力；不采四pipeline普遍最优/因果证明 |
-| [13891v1 K-frames](SUP_ABS_13891_V1.raw) | 单帧相关采样破坏scene连续性→query-conditioned clip2frame＋可变k预算选择/三阶段训练→长视频输入选择粒度与consumer预算 | P，窄MULTIMODAL-REPRESENTATION潜力；PeakClips/训练费与预算匹配尚非已核Evidence |
+| [12847v1 TimeSUP](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_12847_V1.raw) | LLM4TS相似度被当跨模态有效对齐→cone与低维时间流形产生pseudo-alignment、lifting改变区分能力→表示对齐判据与输入几何条件分责，不因时间序列应用排除 | P，窄WORLDVIEW-REPRESENTATION/Ch5潜力；不采四pipeline普遍最优/因果证明 |
+| [13891v1 K-frames](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_13891_V1.raw) | 单帧相关采样破坏scene连续性→query-conditioned clip2frame＋可变k预算选择/三阶段训练→长视频输入选择粒度与consumer预算 | P，窄MULTIMODAL-REPRESENTATION潜力；PeakClips/训练费与预算匹配尚非已核Evidence |
 | [12186v1 iCodeReviewer](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_12186_V1.raw) | 安全review提示覆盖与误报冲突→按code feature路由issue expert的动态prompt pipeline→是否新增实际筛选/验证成立条件尚含糊 | N，最低只路由/单expert执行及可比falsepositive对照；不采84%acceptance作安全/真实漏洞率 |
 | [12211v1 ReRe](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_12211_V1.raw) | 有效item生成空间使重复/无效负例浪费且零奖励稀疏→受限beam采样＋aux ranking信号→离散合法人口的rollout/奖励分辨条件 | P，窄TRAIN-GRPO潜力，非推荐领域指标单独准入，不授跨backbone全胜 |
 | [12233v1 IMDGA](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_12233_V1.raw) | TAG结构/文本攻击分开→三模块多级联合扰动→是否新增可迁移攻击接口/成立条件而非成熟组合还未明 | N，最低只三模块操作/威胁访问/匹配反侧，不执行payload/全部代码或匿名站附件 |

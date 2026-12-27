@@ -57,7 +57,7 @@ LobRA April print与Sep3 online/登记冲突、LongCat Sep1 release与完整论�
 
 主文明确Sep1没有announcement，且纽约Aug29 Fri14ET及之后、Sep2 Tue14ET之前收到并被接受的文章公告改到Sep2 Tue20ET；也说明正常论文网站公开与email公告的关系。**这解决§2/3提出的mailing/announcement角色疑点**：采用的是目标2025具体官方通知，不仅一般美国假日/Jan6 holiday表，不要求每篇再找一次公告。America/New_York当期EDT，Sep2 20ET=Sep3 00Z/08BJT；审核仍可继续后移，不能从日程自动赋actual日。
 
-实际另读作者[固定2025规则JSON](./REPAIR_AVAILABILITY_2025_API_20261019.raw.json)的path/ref/blob与完整base64正文：`source/help/availability.md`、合同精确commit、blob81652e764361bbee483948eef4daaf39b74684a3，与本人§2实际独取对应。发号前不可分配最终ID规则可复用，公共helper仍只算通常日程，无需改公共工具/合同或把所有年份假日自动套入。
+实际另读作者[固定2025规则JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250903/REPAIR_AVAILABILITY_2025_API_20261019.raw.json)的path/ref/blob与完整base64正文：`source/help/availability.md`、合同精确commit、blob81652e764361bbee483948eef4daaf39b74684a3，与本人§2实际独取对应。发号前不可分配最终ID规则可复用，公共helper仍只算通常日程，无需改公共工具/合同或把所有年份假日自动套入。
 
 据目标通知，§3三条应加强L至Sep3 00Z，与已实际核registered U组合为：GraphKV Sep3 08:00–11:31:34BJT、Metis08:00–11:31:58、ThinkingHard08:00–11:35:17；三者L≤U且整个精度区间同Sep3，**真实组合日期层通过，非Sep2相应arxiv-v1事件**。保留通常helper cross输出为历史观察，不用Updated/created修饰成官方实际时刻；无后版内容/作者回填或全球first/Evidence授权。
 

@@ -8,7 +8,7 @@
 - 新增窗口仅北京时间 **2025-07-10 完整自然日**；旧窗口、候选、日期、评分与正文冻结；不用 catchup。
 - 重读 AGENTS、研究合同、Report 合同、每日来源说明/arXiv 主题、Prompt、ROADMAP、本日 README 与 LS 本日路由。
 - [窄表](SUP_A11_NARROW.json) multimodal 实际 60 条，按去掉版本号的 arXiv family ID 减去 model/agents/systems/hardware 并集，独有 **43**。另 17 身份归 root，不重复筛选；[身份清单](SUP_A11_MM_unique.json)保留全部发现题名，不是全文队列。
-- 复用原入口 `submittedDate:[202507081800 TO 202507091800]`、start=0/max=200、total=60 的单个完整返回页，[raw](SUP_A11_narrow_multimodal.xml)。**提交范围只是线索，不证明 July10 公开日期，不证明公告/修订覆盖**；本侧支没有扩大查询。
+- 复用原入口 `submittedDate:[202507081800 TO 202507091800]`、start=0/max=200、total=60 的单个完整返回页，[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_narrow_multimodal.xml)。**提交范围只是线索，不证明 July10 公开日期，不证明公告/修订覆盖**；本侧支没有扩大查询。
 - 前序 `SUP_A11_EXACT_ROOT.json` 和旧 `narrow-discovery.json` 没有这些独有身份的有效 exact matching 题摘，未以相似标题或新版 AB 复用。
 - 相关/含糊项读取 `https://arxiv.org/abs/<ID>v1` 完整题名与摘要；当前无版本号 abs 页仅轻核撤回/纠错/说明，不以当前摘要替换 v1。raw HTML 与 request.json 保留真实 URL、final URL、HTTP、时刻、字节和 20 秒 timeout；未读全文、未评分、未授 Evidence/Books/日级验收。
 
@@ -92,7 +92,7 @@
 
 ### 小批 A：08036 评价/交付失败线索
 
-**改判 P（贡献潜力，公开日隔离），撤销原题名级 AI for Science 关闭。** 已读[exact v1 完整题摘](https://arxiv.org/abs/2507.08036v1)与 current 事件页，两个请求 HTTP200；[v1 raw](SUP_A11_MM_2507.08036_v1.html)、[完整提取/请求](SUP_A11_MM_2507.08036_v1.request.json)、[current raw](SUP_A11_MM_2507.08036_current.html)。current 未见明确撤回/纠错声明，v2 本身不判重要修订。
+**改判 P（贡献潜力，公开日隔离），撤销原题名级 AI for Science 关闭。** 已读[exact v1 完整题摘](https://arxiv.org/abs/2507.08036v1)与 current 事件页，两个请求 HTTP200；[v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_MM_2507.08036_v1.html)、[完整提取/请求](SUP_A11_MM_2507.08036_v1.request.json)、[current raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_MM_2507.08036_current.html)。current 未见明确撤回/纠错声明，v2 本身不判重要修订。
 
 原判断只由 medical workflow/scoping review 题名推范围，遗漏其实际模型交付/评价反侧。v1 审 68 篇（2018–2024）并调查 50 位 India/Thailand clinician，提出 QA 中近60%非诊断题、单视角/分辨率及缺 patient context 与临床需求不匹配；普通评价指标没有表示真实使用目标，clinician usefulness 与模型/数据进展脱节。具体增量是 **benchmark question mix 与可用上下文/多视角接口会改变任务有效性，不能将 VQA 分数直接当交付效用**，路由 `PLATFORM-EVALUATION-SYSTEM`。医学是失配案例载体，不是重新开展医学诊断/科学任务。
 

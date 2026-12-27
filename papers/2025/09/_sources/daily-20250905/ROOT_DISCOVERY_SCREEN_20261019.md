@@ -118,7 +118,7 @@ Source尚未开始；以上五P只是准入潜力，三C为明确项目贡献边
 
 ## 6. 六项准入已独核，精确日期/current包待非请求者一次核
 
-Boyle作者本日18已实际校准上节十二项决定性原域，接纳6P/5C/03044撤回；该有效层直接复用，不第三方法读取。04515仍普通PDF恢复。本次六P按[精确请求](ROOT_DATE6_20261019.request.json)一次DataCite HTTP200/25837bytes/3.270725s返回，meta6/1页/无next、六唯一集合与request相等；原件[JSON](ROOT_DATE6_20261019.raw.json)/[headers](ROOT_DATE6_20261019.headers.raw)保留。
+Boyle作者本日18已实际校准上节十二项决定性原域，接纳6P/5C/03044撤回；该有效层直接复用，不第三方法读取。04515仍普通PDF恢复。本次六P按[精确请求](ROOT_DATE6_20261019.request.json)一次DataCite HTTP200/25837bytes/3.270725s返回，meta6/1页/无next、六唯一集合与request相等；原件[JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250905/ROOT_DATE6_20261019.raw.json)/[headers](ROOT_DATE6_20261019.headers.raw)保留。
 
 实际逐项完整读六题名/所有creator、DOI/client/publisher/state、全部v1/后来版本dates、created/registered、relatedIdentifiers/Items及非AB说明；均arxiv.content/arXiv/findable、唯一v1 Submitted，related均空。02864 v1 Sep2 22:21:55Z、02942 Sep3 02:16:50Z、02973 Sep3 03:21:10Z、03141 Sep3 08:51:38Z、03310 Sep3 13:41:45Z、03380 Sep3 14:57:04Z，全部在TueSep2 14EDT以后、WedSep3 14EDT以前，人工最早公告界均Sep4 00Z/BJT08，不是LaborDay取消批次。
 
@@ -152,7 +152,7 @@ Boyle作者本日18已实际校准上节十二项决定性原域，接纳6P/5C/0
 
 ## 9. 新九个cross的具名恢复与有限保留提案（待Boyle，非零命中）
 
-先前八项DATE45已Boyle15实际核L=Sep4 00Z、U跨日；本次最后04515准入已Boyle23实际校准，另一次[精确DOI请求](ROOT_DATE04515_20261019.request.json)HTTP200/8898bytes/1.057915s，[完整原件](ROOT_DATE04515_20261019.raw.json)与头保留。实际完整核四作者/题名/唯一v1 Submitted Sep3 00:25:25Z、Updated-v1 Sep8 00:01:44Z、created Sep8 01:26:48.000Z、registered Sep8 01:26:49.000Z、arxiv.content/arXiv/findable、related均空/非AB空。人工L=Sep4 00Z，L≤U而整个BJT区间跨Sep4/5/6/7/8，不能截registered成Sep8公开或以Sept3 Submitted迁入旧报告；未伪补字段精度。本日窄P与8页决定性域保持，未因此授当窗Source/Books。
+先前八项DATE45已Boyle15实际核L=Sep4 00Z、U跨日；本次最后04515准入已Boyle23实际校准，另一次[精确DOI请求](ROOT_DATE04515_20261019.request.json)HTTP200/8898bytes/1.057915s，[完整原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250905/ROOT_DATE04515_20261019.raw.json)与头保留。实际完整核四作者/题名/唯一v1 Submitted Sep3 00:25:25Z、Updated-v1 Sep8 00:01:44Z、created Sep8 01:26:48.000Z、registered Sep8 01:26:49.000Z、arxiv.content/arXiv/findable、related均空/非AB空。人工L=Sep4 00Z，L≤U而整个BJT区间跨Sep4/5/6/7/8，不能截registered成Sep8公开或以Sept3 Submitted迁入旧报告；未伪补字段精度。本日窄P与8页决定性域保持，未因此授当窗Source/Books。
 
 2026-10-19实际辅助搜索按两包各四精确题名：ProST/ArtificiallyFluent/DIET-CP/FedAPT（首包各带2025）；ViLD/MoCE/UAPO/chart-paper（后包精确完整题名）。四条另定点原作者/代码线索query为`"Federated Adversarial Prompt Tuning" "Zhai" github`、`"DIET-CP" github`、`"Mixture-of-Clustered-Experts" github`、`"Adaptive Preference Optimization" "Utility Anchor" github`；04515另一次完整精确题名。结果仅作身份/原始入口导航，arxiv搜索的Date仍Submitted，不作新日证；不采用Pith等第三方自动评审、ResearchGate月份、搜索相对时间或别的同名FedAPT论文。
 

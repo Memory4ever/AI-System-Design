@@ -4,7 +4,7 @@
 
 本日自己的 [官方 RSS 原件](openai_rss_recovery.raw)1245项重新按新增 BJT Oct21（UTC [Oct20 16:00,Oct21 16:00)）本地解析，唯一命中 Atlas，pubDate Tue,21 Oct2025 00:00:00 GMT。原旧09点窗的 Japan/WhatsApp 两项仍具体 C，但不当新增自然日事件。RSS不是 first 证明。
 
-2026-10-15 17:08 前后实际 web 完整读 [官方发布原文](https://openai.com/index/introducing-chatgpt-atlas/)L13–91，明确 October21,2025；可确认本日机构发布，不制造秒/TZ或全网首次。web实际可读；同URL独立直取 [raw](SUP_ATLAS.raw)/[headers](SUP_ATLAS.headers)为HTTP403/9765字节，保不同响应权限，不把403原件称正文成功。当前页L20明确已deprecated，属于当前状态，非历史撤回研究；不将现在已下线写回2025未发布，也不从旧产品推出当前可用。
+2026-10-15 17:08 前后实际 web 完整读 [官方发布原文](https://openai.com/index/introducing-chatgpt-atlas/)L13–91，明确 October21,2025；可确认本日机构发布，不制造秒/TZ或全网首次。web实际可读；同URL独立直取 [raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_ATLAS.raw)/[headers](SUP_ATLAS.headers)为HTTP403/9765字节，保不同响应权限，不把403原件称正文成功。当前页L20明确已deprecated，属于当前状态，非历史撤回研究；不将现在已下线写回2025未发布，也不从旧产品推出当前可用。
 
 拟窄P仅release约束变化：浏览器登录态/历史成为Agent上下文时，官方同时规定可见性关断不读取/不建memory、历史删除关联memory，以及敏感站点需观看、logged-out执行和禁下载/文件系统等权限边界。此为具体产品读写/派生状态与权限接口，不是“有Agent”即贡献。原文同时明确隐藏指令仍可能诱导外泄/非预期操作，控制不是prompt-injection免疫或完整删除证明；未披露独立可比安全评价/实现，不采更快可靠等营销结论。当前只交准入校准，若只现有成熟控制的发布事实，Books可仅报告，但须实际比具体owner后决定，尚未授分或采用。
 
@@ -42,9 +42,9 @@ Atlas web有效/直取403不重复请求；DeepSeek两种日期角色明确，�
 
 ## 6. Qwen 本日接口窄恢复
 
-本日own research壳实际引用969.js；新取 [969原件](SUP_QWEN969.js)HTTP200/10114字节，实际39759/25868/44467模块给`/api/page_config?code=`、`/api/v2/article/retrieval`与language注入。没有重试旧4467.js404，不借前日成功。
+本日own research壳实际引用969.js；新取 [969原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_QWEN969.js)HTTP200/10114字节，实际39759/25868/44467模块给`/api/page_config?code=`、`/api/v2/article/retrieval`与language注入。没有重试旧4467.js404，不借前日成功。
 
-本轮按本日own接口各一次：[article40](SUP_QWEN_ARTICLE.json)（[headers](SUP_QWEN_ARTICLE.headers)，HTTP200/4781799字节）与[config60](SUP_QWEN_CONFIG.json)（[headers](SUP_QWEN_CONFIG.headers)，HTTP200/72628字节），参数分别type=qwen_ai/language=en-US、code=research.research-list/language=zh-cn。实际完整40+60 compact title/path-or-id/date已读，七重合path合并后93目录身份；这是有限目录，不是93AB或未来正文队列。config最近目标邻居Sep24 Qwen3-Max与Nov13BJT DeepResearch，均无Oct21标签；article最早Nov13。不能从这100元记录证明全历史无事件。qwen-tts17的title、目录date和bodyMeta可能有历史冲突，不用future/content正文补全未观察日期；本轮只目录层，若需采用才定点读具体字段。
+本轮按本日own接口各一次：[article40](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_QWEN_ARTICLE.json)（[headers](SUP_QWEN_ARTICLE.headers)，HTTP200/4781799字节）与[config60](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_QWEN_CONFIG.json)（[headers](SUP_QWEN_CONFIG.headers)，HTTP200/72628字节），参数分别type=qwen_ai/language=en-US、code=research.research-list/language=zh-cn。实际完整40+60 compact title/path-or-id/date已读，七重合path合并后93目录身份；这是有限目录，不是93AB或未来正文队列。config最近目标邻居Sep24 Qwen3-Max与Nov13BJT DeepResearch，均无Oct21标签；article最早Nov13。不能从这100元记录证明全历史无事件。qwen-tts17的title、目录date和bodyMeta可能有历史冲突，不用future/content正文补全未观察日期；本轮只目录层，若需采用才定点读具体字段。
 
 首个诊断误把extra整对象（含introduction）打印，输出截断，已改为40条仅title/path/extra.date及60条title/id/date分别补齐；不把截断当全读，不采用future正文或扩2026。止两个实际列表，无猜分页/全chunks/盲UI；目标历史未列artifact仍独立保留，不以零命中代无遗漏。
 
@@ -54,9 +54,9 @@ Atlas web有效/直取403不重复请求；DeepSeek两种日期角色明确，�
 
 本日原FETCH/RECOVERY/THREE_SOURCE及旧FINAL的实际审阅层，仅在身份/字段/停止范围未变时复用；不声称新增网络请求或继承上日Source。日期门改为date-only，不追秒。原字段见原README§2及SCREENING，对应十四Daily入口均保留，以下新增两个有意义恢复分支，不重原失败。
 
-- Hunyuan：本日own index JS实际header为en/zh；正确POST api.hunyuan.tencent.com/api/blog/publicList、pageNum1/pageSize200/renderType0，仅新取zh分支一次，[raw](SUP_HUNYUAN_ZH.json)/[headers](SUP_HUNYUAN_ZH.headers)HTTP200/442610字节。实际compact 11条全部title/id/publicAt/publishedAt/displayPublishTime读完，与本日原EN9条分别保留；三时间不互代，最旧均2026Feb3，只给当前目录历史缺段。未读futurebody，不重原错误host404/超时/browser。
-- Kimi：由本日原blog anchor进入[原生changelog](https://platform.kimi.com/blog/posts/changelog)，[HTML](SUP_KIMI_CHANGELOG.html)/[headers](SUP_KIMI_CHANGELOG.headers)一次200/14815字节。实际目标完整Oct2025段只有Oct27，邻居Nov6/Sep5；页面发表于Nov7和内部分段事件分责，不把0916–1015促销活动区间当Oct21技术发布。原blog25与GitHub18s失败保留，不重失败Github。观察到的日志不代所有历史artifact。
-- Zai：[独立release入口](https://docs.z.ai/release-notes/new-released)一次200，[HTML](SUP_ZAI_RELEASE.html)/[headers](SUP_ZAI_RELEASE.headers)257073字节。实际8个日期heading，目标邻接Sep30/Dec22，无Oct21heading；dateModified2026Oct10不是各release日。仅必要目录/目标段权限，首个main提取连带展示future说明，不因此采用/扩未来研究。与本日Research页2累计18/hasMorefalse的历史缺段分责，不当所有发布零事件。
+- Hunyuan：本日own index JS实际header为en/zh；正确POST api.hunyuan.tencent.com/api/blog/publicList、pageNum1/pageSize200/renderType0，仅新取zh分支一次，[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_HUNYUAN_ZH.json)/[headers](SUP_HUNYUAN_ZH.headers)HTTP200/442610字节。实际compact 11条全部title/id/publicAt/publishedAt/displayPublishTime读完，与本日原EN9条分别保留；三时间不互代，最旧均2026Feb3，只给当前目录历史缺段。未读futurebody，不重原错误host404/超时/browser。
+- Kimi：由本日原blog anchor进入[原生changelog](https://platform.kimi.com/blog/posts/changelog)，[HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_KIMI_CHANGELOG.html)/[headers](SUP_KIMI_CHANGELOG.headers)一次200/14815字节。实际目标完整Oct2025段只有Oct27，邻居Nov6/Sep5；页面发表于Nov7和内部分段事件分责，不把0916–1015促销活动区间当Oct21技术发布。原blog25与GitHub18s失败保留，不重失败Github。观察到的日志不代所有历史artifact。
+- Zai：[独立release入口](https://docs.z.ai/release-notes/new-released)一次200，[HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_ZAI_RELEASE.html)/[headers](SUP_ZAI_RELEASE.headers)257073字节。实际8个日期heading，目标邻接Sep30/Dec22，无Oct21heading；dateModified2026Oct10不是各release日。仅必要目录/目标段权限，首个main提取连带展示future说明，不因此采用/扩未来研究。与本日Research页2累计18/hasMorefalse的历史缺段分责，不当所有发布零事件。
 
 其余有效有限层：Anthropic本日publishedOn邻居Oct14/29（createdAt非发布）；Google官方月档p1十二标题邻居Oct22/20与DM current最旧2026May，正确pubs旧失败不重，月档不代pubs；Meta原18s失败及两种目标补检首屏不重；Seed本日type1/2年2025/US各18记录与total94/45、next20/hasMoretrue只覆盖目标邻接，量子领域C保持，Seed3D Oct22目录/Oct23blog与submission各保原字段，不因此关更早family；ERNIE p1/p2六记录/2of2和MiniMaxEN12/CN13有效有限层复用。MiniMax Agent旧May13单条现仅保历史响应，不再称未变当前目录，本轮新恢复见§8。均不全Source/全年正文，不把宽目录条目变逐篇队列。
 
@@ -68,7 +68,7 @@ MiMo本日Paper8/Blog15及11370v1完整AB/history有效层复用；目录Oct21�
 
 root具名指出旧May13单条已非当前目录，撤销“未变当前字段”复用权限，仅保旧原件历史角色。2026-10-15约17:35 BJT，本日own各一次GET https://agent.minimax.io/docs/techblog 与显式 https://agent.minimax.io/docs/llms.txt ，均经307到agent.minimaxi.com、302到agent.minimax.cn，最终200；不是重旧失败、UI绕路或他日原件继承。
 
-- [techblog HTML](SUP_MINIMAX_AGENT.html)/[headers](SUP_MINIMAX_AGENT.headers)：225926字节，实际main内h2/h3/a读三组完整title/date/path，止当前列表：2026-10-08“Agent越多，我越忙：我如何走出AI编程的监工困境” `/docs/techblog/coding-agent-workflow-and-skills`；2026-09-22“给Coding Agent建一座试验场” `/docs/techblog/coding-agent-eval`；2026-09-19“MiniMax Code正式开源：拆解Coding Agent背后的Harness架构” `/docs/techblog/minimax-code-harness`。
+- [techblog HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_MINIMAX_AGENT.html)/[headers](SUP_MINIMAX_AGENT.headers)：225926字节，实际main内h2/h3/a读三组完整title/date/path，止当前列表：2026-10-08“Agent越多，我越忙：我如何走出AI编程的监工困境” `/docs/techblog/coding-agent-workflow-and-skills`；2026-09-22“给Coding Agent建一座试验场” `/docs/techblog/coding-agent-eval`；2026-09-19“MiniMax Code正式开源：拆解Coding Agent背后的Harness架构” `/docs/techblog/minimax-code-harness`。
 - [显式llms索引](SUP_MINIMAX_LLMS.txt)/[headers](SUP_MINIMAX_LLMS.headers)：8404字节，完整索引实际读完，三Tech路径与页面一致；无单条article body请求，未遍历其他docs条目或future正文。索引描述只是导航，不当核心技术说明已审。
 
 旧May13 Agent Team单条与本轮三条目录各保响应身份，不把前者改成当前，也不从三条2026目录宣2025不存在。目标历史段仍受阻；定点重开需原2025Tech发布/日期或可靠历史目录，不重扫公司Blog、不继续全docs。OpenAI necessary Research403/历史段已按root指出改为受阻，RSS/Atlas有效成果不受影响。

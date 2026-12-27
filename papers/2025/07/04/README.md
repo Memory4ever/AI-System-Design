@@ -262,19 +262,19 @@ Jul3精确v1日证/准入有效，必要机制/安全反侧与正式5分争议�
 
 ### [GPT, But Backwards: Exactly Inverting Language Model Outputs](https://arxiv.org/html/2507.01693v1)
 
-精确v1/Jul3日证沿本日有效组合；必要原域、Zenodo早artifact分责与正式5分见[作者50/53](../_sources/daily-20250704/REPAIR_20261018.md#53-gpt-backwards01693正式5分ch72小gap与逐字pre)，Ohm70/72通过。已知weights、输入长度/greedy及teacher-forced前缀下优化soft候选，须离散再前向；text/logits/top-k权限不同，找到匹配候选不等恢复历史原文，有限搜索失败也不证无解/伪造。TinyStories短输入、较大模型/PII部分恢复与密码9/1040等人口、OOD/AB口径冲突、5400GPUh及所有搜索/梯度/回归费保持，未核代码/像素/复现。早May28 Zenodo仅notebook非已恢复论文正文，不迁日期。Ch72完整22751观察合同后单段已保存，Ohm85实际完整新增/两侧/本人注POST通过生效释放。
+精确v1/Jul3日证沿本日有效组合；必要原域、Zenodo早artifact分责与正式5分见[作者50/53](../_sources/daily-20250704/REPAIR_20261018.md#53-gpt-backwards01693正式5分ch72受限逆向接口与单段pre)，Ohm70/72通过。已知weights、输入长度/greedy及teacher-forced前缀下优化soft候选，须离散再前向；text/logits/top-k权限不同，找到匹配候选不等恢复历史原文，有限搜索失败也不证无解/伪造。TinyStories短输入、较大模型/PII部分恢复与密码9/1040等人口、OOD/AB口径冲突、5400GPUh及所有搜索/梯度/回归费保持，未核代码/像素/复现。早May28 Zenodo仅notebook非已恢复论文正文，不迁日期。Ch72完整22751观察合同后单段已保存，Ohm85实际完整新增/两侧/本人注POST通过生效释放。
 
 ### [Self-Guided Process Reward Optimization with Masked Step Advantage for Process Reinforcement Learning](https://arxiv.org/html/2507.01551v1)
 
-精确v1/Jul3日证有效，必要Source/反例及正式5分见[作者55](../_sources/daily-20250704/REPAIR_20261018.md#55-spro01551正式5分ch33小gap与逐字pre)、Ohm73/76。policy/reference累计logratio在同prompt/同t存活人口中中心化，再混outcome；同索引非同state、logratio非真实task reward，较好总policy可有较坏局部排序。mask/长度选择、singleton0/零方差、快照/系数/更新guard未齐不自补recipe，entropy/缩短response不证无hack或全费更低；8A800/Eurus7B/400step表与图协议、全部rollout/reference与质量回归费用保留。Ch33完整sample-relative baseline后单段已保存，Ohm85实际完整POST通过生效释放。
+精确v1/Jul3日证有效，必要Source/反例及正式5分见[作者55](../_sources/daily-20250704/REPAIR_20261018.md#55-spro01551正式5分ch33前缀信号支持域与单段pre)、Ohm73/76。policy/reference累计logratio在同prompt/同t存活人口中中心化，再混outcome；同索引非同state、logratio非真实task reward，较好总policy可有较坏局部排序。mask/长度选择、singleton0/零方差、快照/系数/更新guard未齐不自补recipe，entropy/缩短response不证无hack或全费更低；8A800/Eurus7B/400step表与图协议、全部rollout/reference与质量回归费用保留。Ch33完整sample-relative baseline后单段已保存，Ohm85实际完整POST通过生效释放。
 
 ### [Gradient-Adaptive Policy Optimization: Towards Multi-Objective Alignment of Large Language Models](https://arxiv.org/html/2507.01915v1)
 
-精确v1/Jul3日证有效，必要几何/理论反例和正式5分见[作者56/57](../_sources/daily-20250704/REPAIR_20261018.md#57-gapo01915正式5分ch31几何与执行交接小gap-pre)、Ohm74/79。共同一阶改善只在各路梯度非零、当前非Pareto-stationary、同参数空间精确解与小步成立，stationary不等全局最优。末层proxy求权重不认证全参更新，norm丢失有反例；B14/B17与KL/零norm未闭不自修recipe。固定偏好混合仍可取舍、PKU/HH/共享RM与少量GPT评价不授真实安全/完整前沿，所有梯度/求解/多偏好训练全费，未核代码/复现。四项条件已实际落正文，Ch31独立06507 marker后单段经Ohm85真实完整POST生效释放。
+精确v1/Jul3日证有效，必要几何/理论反例和正式5分见[作者56/57](../_sources/daily-20250704/REPAIR_20261018.md#57-gapo01915正式5分ch31归一化几何与代理梯度小gappre)、Ohm74/79。共同一阶改善只在各路梯度非零、当前非Pareto-stationary、同参数空间精确解与小步成立，stationary不等全局最优。末层proxy求权重不认证全参更新，norm丢失有反例；B14/B17与KL/零norm未闭不自修recipe。固定偏好混合仍可取舍、PKU/HH/共享RM与少量GPT评价不授真实安全/完整前沿，所有梯度/求解/多偏好训练全费，未核代码/复现。四项条件已实际落正文，Ch31独立06507 marker后单段经Ohm85真实完整POST生效释放。
 
 ### [Activation Reward Models for Few-Shot Model Alignment](https://arxiv.org/html/2507.01368v1)
 
-精确v1/Jul3日证有效，必要Source与正式5分见[作者58](../_sources/daily-20250704/REPAIR_20261018.md#58-activation-rm01368正式5分ch31内部judge适配资产小gap-pre)、Ohm75/80。冻结base仍有带标签head均值与600step selector训练/验证人口和projection前hook，单候选Yes与paired A/B非同标量，内部权限非黑盒默认。构造bias可改变内容，80/920/130切片不证明严格互斥亦不宣泄漏；六/七split冲突、各任务与更多shots反退、单A100与全部标签/搜索/hook/回归费保持，不授online防hack或已核实现。Ch31完整AdaJudge第二段后单段经Ohm85实际完整POST通过生效释放。
+精确v1/Jul3日证有效，必要Source与正式5分见[作者58](../_sources/daily-20250704/REPAIR_20261018.md#58-activation-rm01368正式5分ch31内部judge适配资产小gappre)、Ohm75/80。冻结base仍有带标签head均值与600step selector训练/验证人口和projection前hook，单候选Yes与paired A/B非同标量，内部权限非黑盒默认。构造bias可改变内容，80/920/130切片不证明严格互斥亦不宣泄漏；六/七split冲突、各任务与更多shots反退、单A100与全部标签/搜索/hook/回归费保持，不授online防hack或已核实现。Ch31完整AdaJudge第二段后单段经Ohm85实际完整POST通过生效释放。
 
 ### [Efficient Out-of-Scope Detection in Dialogue Systems via Uncertainty-Driven LLM Routing](https://arxiv.org/html/2507.01541v1)
 
@@ -286,7 +286,7 @@ Jul3精确v1日证/原P有效；必要Source、正式5分与当前具体NC见[�
 
 ### [MuRating: A High Quality Data Selecting Approach to Multilingual Large Language Model Pretraining](https://arxiv.org/html/2507.01785v1)
 
-Jul3精确v1日证有效，必要Source/正式5分/具体gap见[作者63](../_sources/daily-20250704/REPAIR_20261018.md#63-murating01785正式5分ch27跨语比较标签与筛选支持小gap-pre)、Ohm83/87。四英语rater的soft-BT labels经翻译传相对偏好，cross-label与parallel中性约束分别定义监督，不证本地文化质量/语言全保序；heldout90.7是默认margin，93.1换margin/97.2held-in不混用。英语200/1500B与17语各top10%非等语量，Uniform多50%tokens非同compute，部分StoryCloze/XWinograd/NQ和语言反退保持；翻译/标签筛选、全4.5T评分、64H100/BF16/全部pretrain及本地独立验收费不吞进标注费，未核代码/图像/复现。Ch27 retention后/Skywork前指定单段及本人注实际保存，Ohm93完整POST通过生效释放，Skywork原绑定保持。
+Jul3精确v1日证有效，必要Source/正式5分/具体gap见[作者63](../_sources/daily-20250704/REPAIR_20261018.md#63-murating01785正式5分ch27跨语比较标签与筛选支持小gappre)、Ohm83/87。四英语rater的soft-BT labels经翻译传相对偏好，cross-label与parallel中性约束分别定义监督，不证本地文化质量/语言全保序；heldout90.7是默认margin，93.1换margin/97.2held-in不混用。英语200/1500B与17语各top10%非等语量，Uniform多50%tokens非同compute，部分StoryCloze/XWinograd/NQ和语言反退保持；翻译/标签筛选、全4.5T评分、64H100/BF16/全部pretrain及本地独立验收费不吞进标注费，未核代码/图像/复现。Ch27 retention后/Skywork前指定单段及本人注实际保存，Ohm93完整POST通过生效释放，Skywork原绑定保持。
 
 ### [NaturalThoughts: Selecting and Distilling Reasoning Traces for General Reasoning Tasks](https://arxiv.org/html/2507.01921v1)
 
@@ -306,7 +306,7 @@ Jul3精确v1日证/准入有效；必要Source/正式5分和NC见[作者69](../_
 
 ### [TriVLA: A Unified Triple-System-Based Unified Vision-Language-Action Model for General Robot Control](https://arxiv.org/html/2507.01424v1)
 
-原01424日期行不迁移，精确v1不借后版episodic叙事。必要Source/正式5分见[作者72/74](../_sources/daily-20250704/REPAIR_20261018.md#72-trivla01424正式5分ch26在线单次预测特征消费者小gap-pre)、Ohm96/101。冻结SVD单次当前图+噪latent的多尺度特征与图文/state供action DiT，不是真实未来/观测；原模块号/flow/bin/a0式未闭不补recipe。数据/容量/预训练不齐、Calvin4.37对4.33、MetaWorld50/60冲突、全模型142.69ms与36Hz/chunk时钟不合及全部视频/图文/动作/训练费保留，不补未给实机表。最初小gap提案因现Ch26已有one-step current-observation/stochastic-future、内部geometry-motion和双时钟完整正文被101否决，作者74撤销新增改具体已有覆盖，不为保新写扩命题。
+原01424日期行不迁移，精确v1不借后版episodic叙事。必要Source/正式5分见[作者72/74](../_sources/daily-20250704/REPAIR_20261018.md#72-trivla01424正式5分ch26在线单次预测特征消费者小gappre)、Ohm96/101。冻结SVD单次当前图+噪latent的多尺度特征与图文/state供action DiT，不是真实未来/观测；原模块号/flow/bin/a0式未闭不补recipe。数据/容量/预训练不齐、Calvin4.37对4.33、MetaWorld50/60冲突、全模型142.69ms与36Hz/chunk时钟不合及全部视频/图文/动作/训练费保留，不补未给实机表。最初小gap提案因现Ch26已有one-step current-observation/stochastic-future、内部geometry-motion和双时钟完整正文被101否决，作者74撤销新增改具体已有覆盖，不为保新写扩命题。
 
 ### [ICLShield: Exploring and Mitigating In-Context Learning Backdoor Attacks](https://arxiv.org/html/2507.01321v1)
 
@@ -314,7 +314,7 @@ Jul3精确v1日证有效，必要Source/正式5分/具体gap见[作者70修后](
 
 ### [DeRIS: Decoupling Perception and Cognition for Enhanced Referring Image Segmentation through Loopback Synergy](https://arxiv.org/html/2507.01738v1)
 
-Jul3精确v1日证有效，必要Source与正式5分/具体gap见[作者71](../_sources/daily-20250704/REPAIR_20261018.md#71-deris01738正式5分ch23有费query回路小gap-pre)、Ohm95/100。高分辨率Swin/Mask2Former与低分辨率BEiT3以mask池化/queries逐轮交互，mask/referring/nonreferent各受监督，不证人类cognition因果独立。异图低相似句造无目标仍可能产生假阴性，NSC后测试presence加权的Nacc微升但两IoU退步，15→20转换也有退步；三轮23.4ms/160.6min对一轮22.5/146.8非零费，更多轮次只小局部改善。保记号/预训练归因/指标人口、8A100配置/全费及未核像素/实现/复现。批准单段实际保存，Ohm103完整POST通过生效释放，OmniNeg/SAM3/hard-negative/JAM原绑定保持，并发Godel差额不作本项证据。
+Jul3精确v1日证有效，必要Source与正式5分/具体gap见[作者71](../_sources/daily-20250704/REPAIR_20261018.md#71-deris01738正式5分ch23有费query回路小gappre)、Ohm95/100。高分辨率Swin/Mask2Former与低分辨率BEiT3以mask池化/queries逐轮交互，mask/referring/nonreferent各受监督，不证人类cognition因果独立。异图低相似句造无目标仍可能产生假阴性，NSC后测试presence加权的Nacc微升但两IoU退步，15→20转换也有退步；三轮23.4ms/160.6min对一轮22.5/146.8非零费，更多轮次只小局部改善。保记号/预训练归因/指标人口、8A100配置/全费及未核像素/实现/复现。批准单段实际保存，Ohm103完整POST通过生效释放，OmniNeg/SAM3/hard-negative/JAM原绑定保持，并发Godel差额不作本项证据。
 
 ### [Confidence and Stability of Global and Pairwise Scores in NLP Evaluation](https://arxiv.org/html/2507.01633v1)
 

@@ -10,14 +10,14 @@
 
 | 来源 | 本輪实际范围/停止 | 结果/边界 |
 | --- | --- | --- |
-| SRC-OPENAI | [RSS](SUP_OPENAI.raw) Feb27所有相关标题及四批search中的same-day原发布。旧stateful runtime成熟服务组合EX复用；mental-health核心已在官方search完整说明未来trusted-contact/既有训练工作与诉讼原则，未披露新增训练/模型/安全验证机制；partner/funding非研究机制 | 已检查该有限日期段；不授整站无遗漏、GA或临床效能 |
+| SRC-OPENAI | [RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_OPENAI.raw) Feb27所有相关标题及四批search中的same-day原发布。旧stateful runtime成熟服务组合EX复用；mental-health核心已在官方search完整说明未来trusted-contact/既有训练工作与诉讼原则，未披露新增训练/模型/安全验证机制；partner/funding非研究机制 | 已检查该有限日期段；不授整站无遗漏、GA或临床效能 |
 | SRC-ANTHROPIC | [Research](SUP_ANTHROPIC.txt)现页及限定Feb27 search；旧war statement政策非模型机制有效EX复用 | 历史Research日期段未完整恢复，终态受阻；需原历史目录/具体dated原发布 |
-| SRC-GOOGLE-AI | [Google Feb归档](SUP_GOOGLE.txt)当前展示Feb17/11/10/9/5/4/3七条即止；[Pubs year2026](SUP_GOOGLE_PUBS.txt)第一展示段只year缺day，不把页存量变AB；[DeepMind100item RSS](SUP_DEEPMIND_RSS_100.xml)实际Feb26T16:01:50Z Nano Banana2属于Feb27，但旧02-27同家族release去重；当前modified blog不恢复原spec | Google有限目录已查；Pubs精确日/DeepMind Research历史缺段终态受阻；RSS有限100不证明删史/论文目录无遗漏 |
+| SRC-GOOGLE-AI | [Google Feb归档](SUP_GOOGLE.txt)当前展示Feb17/11/10/9/5/4/3七条即止；[Pubs year2026](SUP_GOOGLE_PUBS.txt)第一展示段只year缺day，不把页存量变AB；[DeepMind100item RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_DEEPMIND_RSS_100.xml)实际Feb26T16:01:50Z Nano Banana2属于Feb27，但旧02-27同家族release去重；当前modified blog不恢复原spec | Google有限目录已查；Pubs精确日/DeepMind Research历史缺段终态受阻；RSS有限100不证明删史/论文目录无遗漏 |
 | SRC-META-AI | [Research](SUP_META.txt)57字符壳；bounded official search恢复[dated vSONAR](SUP_META_VSONAR.txt)全文题摘 | vSONAR ICLR旧稿/Feb27事件身份保留，不以dated目录当first-public；历史完整目录仍受阻 |
-| SRC-QWEN | [官方API](SUP_QWEN.raw)40项native dated列表，Feb3/10/16相邻日期段无Feb27；只读相关标题/日期，不展开全年content | 已检查有限native日期目录；不授外部全网召回 |
+| SRC-QWEN | [官方API](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_QWEN.raw)40项native dated列表，Feb3/10/16相邻日期段无Feb27；只读相关标题/日期，不展开全年content | 已检查有限native日期目录；不授外部全网召回 |
 | SRC-DEEPSEEK | homepage533字符不阴性；search恢复[官方en/news](SUP_DEEPSEEK_NEWS.txt)Research Index从Jun24→Feb25 DualPath→Jan28/12至旧2025，无Feb27 | 已检查15入口项/可见日期段；不授删除历史或旧repo release全覆盖 |
 | SRC-MOONSHOT | [Kimi blog](SUP_KIMI.txt)当前Nov2025→Jun2024段及bounded Feb27主题search；未见2026历史段 | 终态受阻；repo创建不能替代历史research/release，需原dated blog/具体版本发布 |
-| SRC-TENCENT-HUNYUAN | 首查[Research](SUP_HUNYUAN.txt)动态壳，实际POST publicList pageNum1/pageSize1000取得[EN9](SUP_HUNYUAN_EN.raw)，totalNum9，Sep22→Aug28/6→Jul21/8→Apr30/23→Feb13/3，无Feb27 | EN9有限已查；CN“全部”历史论文目录仍受阻，不以EN替代CH不授全Coverage |
+| SRC-TENCENT-HUNYUAN | 首查[Research](SUP_HUNYUAN.txt)动态壳，实际POST publicList pageNum1/pageSize1000取得[EN9](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_HUNYUAN_EN.raw)，totalNum9，Sep22→Aug28/6→Jul21/8→Apr30/23→Feb13/3，无Feb27 | EN9有限已查；CN“全部”历史论文目录仍受阻，不以EN替代CH不授全Coverage |
 | SRC-ZAI | [官方Research](SUP_ZAI.txt)Aug26→Aug14/Jun16/May20/Apr29/7/1→Mar15→Feb21/11/2→Jan；越过Feb27，无相关当日条目 | 已检查这条native历史日期段；不授外部全量 |
 | SRC-BYTEDANCE-SEED | [page60](SUP_SEED60.raw)19项Feb27 CUDA→Jan27，next80；[page80](SUP_SEED80.raw)2项Jan22/20、has_more=false；[blog](SUP_SEED_BLOG.raw)12项Aug5→Feb12；CUDA[项目](SUP_CUDA_PROJECT.txt)Feb27只标workdir/dataset公开，无原稿first-public声明 | 有限native段已查；CUDArelease贡献EX，原稿首公开保留，不由回填PublishDate/Registered授原稿日期 |
 | SRC-BAIDU-ERNIE | [blog](SUP_ERNIE.txt)第一页10项May9→Feb6/Jan29；本輪?Page2实际返回同一页，不授翻页成功，正确原href为/blog/zh/page/2/，本輪已取[正确page2](SUP_ERNIE_P2_CORRECT.txt)：8项Nov11/7→Oct16→Sep12与更早2025，已越目标窗口 | 已检查实际第一页+正确第二页；错误query同页返回不当翻页成功 |
@@ -34,10 +34,10 @@
 | [CourtGuard2602.22557v1](https://arxiv.org/abs/2602.22557v1) | [exactAB](SUP_ABS_COURTGUARD.txt) | 同identity原公开日/本日实质新事件；准入root受限校准已有效 |
 | [Spectral Study2602.22345v1](https://arxiv.org/abs/2602.22345v1) | [exactAB](SUP_ABS_22345.txt) | 同identity原公开日/本日实质新事件；thesis旧家族也需明确 |
 | [CMDM2602.22594v1](https://arxiv.org/abs/2602.22594v1) | [exactAB](SUP_ABS_22594.txt)/[authorproject](SUP_CMDM_PROJECT.txt) | 原公告或dated作者发布；CVPR2026不是公开日 |
-| [DPE2602.22859v1](https://arxiv.org/abs/2602.22859v1) | [exactAB](SUP_ABS_22859.txt)/[once§3.2](SUP_DPE_ONCE.txt) | 同identity原公开日/本日实质新事件；v2 May7提交不是本日事件 |
+| [DPE2602.22859v1](https://arxiv.org/abs/2602.22859v1) | [exactAB](SUP_ABS_22859.txt)/[once§3.2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_DPE_ONCE.txt) | 同identity原公开日/本日实质新事件；v2 May7提交不是本日事件 |
 | [ManifoldGD2602.23295v1](https://arxiv.org/abs/2602.23295v1) | [exactAB](SUP_ABS_23295.txt) | 同identity原公开日/本日实质新事件 |
 | [ConFoThinking2603.00165v1](https://arxiv.org/abs/2603.00165v1) | [exactAB](SUP_ABS_00165.txt) | 原公告/作者公开日；MarID不自动等晚公开，FebSubmitted也不等Feb公开 |
-| [AdaFocus2603.00171v1](https://arxiv.org/abs/2603.00171v1) | [exactAB](SUP_ABS_00171.txt)/[once§3/表3–4](SUP_ADAFOCUS_ONCE.txt) | 原公告/作者公开日，onlyprecise版本不采用当前v3标题/结果替换 |
+| [AdaFocus2603.00171v1](https://arxiv.org/abs/2603.00171v1) | [exactAB](SUP_ABS_00171.txt)/[once§3/表3–4](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_ADAFOCUS_ONCE.txt) | 原公告/作者公开日，onlyprecise版本不采用当前v3标题/结果替换 |
 | [InfiniteSA2603.00175v1](https://arxiv.org/abs/2603.00175v1) | [exactAB](SUP_ABS_00175.txt) | 原公告/作者公开日，v2–v5只作轻量revision信号非本日实质事件 |
 | [NextMem2603.15634v1](https://arxiv.org/abs/2603.15634v1) | [exactAB](SUP_ABS_15634.txt) | 原公告/作者公开日；ID月份与Submitted组合不授Feb27 |
 | [AetherFloat2603.08741v1](https://arxiv.org/abs/2603.08741v1) | [exactAB](SUP_ABS_08741.txt) | 原公告/作者公开日，重新开本family不扩整月 |
@@ -48,8 +48,8 @@
 | [Summer22B2603.00173v1](https://arxiv.org/abs/2603.00173v1) | [exactAB](SUP_ABS_00173.txt) | 原公告/作者公开日；raw report发表/后续sourcefamily需消歧 |
 | [GUIPruner2602.23235v1](https://arxiv.org/abs/2602.23235v1) | [exactAB](SUP_ABS_23235.txt) | 原公告/作者公开日，精确compression/coordinate证据以后另审 |
 | [AffineAttention2602.23057v1](https://arxiv.org/abs/2602.23057v1) | [exactAB](SUP_ABS_23057.txt) | 原公告/作者公开日，精确scale/bias与stability证据以后另审 |
-| [DSKD2602.22351v1](https://arxiv.org/abs/2602.22351v1) | [exactAB](SUP_ABS_22351.txt)/[once§4](SUP_DSKD_ONCE.txt) | 原公告/作者公开日；一次方法core使原EX撤销，不授原实验已审 |
-| [ViCLIP-OT2602.22678v1](https://arxiv.org/abs/2602.22678v1) | [exactAB](SUP_ABS_22678.txt)/[once§4.3/4.4](SUP_VICLIP_ONCE.txt) | 原公告/作者公开日；graph-target/OT耦合使原EX撤销，不授证明/梯度实现 |
+| [DSKD2602.22351v1](https://arxiv.org/abs/2602.22351v1) | [exactAB](SUP_ABS_22351.txt)/[once§4](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_DSKD_ONCE.txt) | 原公告/作者公开日；一次方法core使原EX撤销，不授原实验已审 |
+| [ViCLIP-OT2602.22678v1](https://arxiv.org/abs/2602.22678v1) | [exactAB](SUP_ABS_22678.txt)/[once§4.3/4.4](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_VICLIP_ONCE.txt) | 原公告/作者公开日；graph-target/OT耦合使原EX撤销，不授证明/梯度实现 |
 
 轻查各上述当前官方abs已有Submission history、Comments与撤回/纠错说明，无取得的撤回/纠错信号改变本輪19项处置；不是证明完整版本史无风险。旧22453撤回有效处置冻结，不用其窗外v4救回。
 

@@ -2,7 +2,7 @@
 
 ## 1. 本日OpenAI/Anthropic新原件及具名事件
 
-本日一次OpenAI原RSS compressed/max90s实际200/exit0、transfer133638、file785022，[原件](SUP_openai_20261014.xml)标准XML完整1288items；不同本日请求，即使字节数与前日报相同也不复制其Source完成。按明确GMT转BJT实际Dec08三项：Virgin08、Enterprise12、Instacart14；前界AustraliaDec05 03、后界Dec09三08与14/17，不从小时旧window筛新增自然日。Virgin同exact官方访谈/原有效C必要core可定点复用，不再读问答/搬其日期。三item不等三个技术候选/全机构召回。
+本日一次OpenAI原RSS compressed/max90s实际200/exit0、transfer133638、file785022，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251209/SUP_openai_20261014.xml)标准XML完整1288items；不同本日请求，即使字节数与前日报相同也不复制其Source完成。按明确GMT转BJT实际Dec08三项：Virgin08、Enterprise12、Instacart14；前界AustraliaDec05 03、后界Dec09三08与14/17，不从小时旧window筛新增自然日。Virgin同exact官方访谈/原有效C必要core可定点复用，不再读问答/搬其日期。三item不等三个技术候选/全机构召回。
 
 actual[Instacart原文](https://openai.com/index/instacart-partnership/)核心：已登录账户/ready-to-review cart→app内Instant Checkout/ACP→既有履约网络；本稿没有新增ACP授权/支付原语、可核failure协议或受控系统比较，只是既有协议在grocery app的集成/采用。窄贡献C提案，非因机构/商业标签排除；不采“secure/无缝”保证，不重ACP全部原规范。actual[Enterprise AI原文](https://openai.com/index/the-state-of-enterprise-ai-2025-report/)核心为客户aggregated logs与9000员工自报survey，展usage增长/采用和组织差异；相关性/自报时间节省不授模型能力/实施因果或新可靠性机制。当前贡献C提案，若必要原PDF发现具体新测量/反证才局部重开，不因数量/商业报告自动EX，未读PDF/全部研究附件。
 
@@ -18,7 +18,7 @@ Zai本日Research实际All15末Dec10TTS/Dec09ASR/查看更多；2026对象只元
 
 ## 3. Qwen/DeepSeek/Kimi/ERNIE/MiMo/MiniMax新本日范围
 
-Qwen Blog0行后，只复用已有效**公开retrieval协议**，本日单次compressed max180 GET `/api/v2/article/retrieval?type=qwen_ai&language=en-US`真实200/exit0、transfer1058040、[完整file4781799](SUP_qwen_retrieval_20261014.json)标准JSON success/data.articles40。只元extra.date/title：SAPO/TTSDec05→OmniFlashDec09 05BJT→Dec19/23/31，Dec08字段无项；型号2025-12-01非公开日。无total/next不授全部2025/机构零研究，不读SAPO/TTS/2026body/privategit/模型服务，也不沿前日失败/恢复口径。
+Qwen Blog0行后，只复用已有效**公开retrieval协议**，本日单次compressed max180 GET `/api/v2/article/retrieval?type=qwen_ai&language=en-US`真实200/exit0、transfer1058040、[完整file4781799](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251209/SUP_qwen_retrieval_20261014.json)标准JSON success/data.articles40。只元extra.date/title：SAPO/TTSDec05→OmniFlashDec09 05BJT→Dec19/23/31，Dec08字段无项；型号2025-12-01非公开日。无total/next不授全部2025/机构零研究，不读SAPO/TTS/2026body/privategit/模型服务，也不沿前日失败/恢复口径。
 
 DeepSeek本日主站真实Research link14→V3.2 News原date2025-12-01，只发布日期/title与发布段身份，不重V3.2方法/性能。旧SGLang14691的official created_at Dec09 03:22:07Z＝BJT11:22:07有效同事件层定点复用，仍窗后而非Dec08运行日志归日，不重API/全部comment或预签bug成立。Kimi本日额外www.kimi.com/blog实际重定向kimi.ai Research17卡、最晚2025Nov06；**注册Platform Blog**实际26条末2024May29、最晚2025Nov07/ThinkingNov06，并经真实link读changelog Nov06→Oct27→Sep05→2024Apr30，两个入口/分母不混，不抄旧26为Research新17或扫所有repo。
 
@@ -30,7 +30,7 @@ MiniMax本日EN12末Dec23→Oct27；CN实际重定向minimax.cn、13条至Jan15�
 
 ## 4. Hunyuan/Seed实际有限尾层及已发生独核
 
-Hunyuan本日Research0行后，只调用公开`https://api.hunyuan.tencent.com/api/blog/publicList`，POST body `{"pageNum":1,"pageSize":20,"renderType":0}`，Content-Type JSON/Accept-Language en-US；一次实际200/exit0、[315236bytes原件](SUP_hunyuan_20261014.json)。标准JSON code0、data.totalNum9/list9；publishedAt/displayPublishTime按UTC秒转BJT九项均2026、最早Feb03。Hy3 publishedJun25/displayApr23分离，updated不是发布；不读2026正文，不沿原11项为本次新9项，未返回2025历史段不作零研究。session72479正常结束；Feynman§9已actual标准解析核该有限字段层，无需第三次请求。
+Hunyuan本日Research0行后，只调用公开`https://api.hunyuan.tencent.com/api/blog/publicList`，POST body `{"pageNum":1,"pageSize":20,"renderType":0}`，Content-Type JSON/Accept-Language en-US；一次实际200/exit0、[315236bytes原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251209/SUP_hunyuan_20261014.json)。标准JSON code0、data.totalNum9/list9；publishedAt/displayPublishTime按UTC秒转BJT九项均2026、最早Feb03。Hy3 publishedJun25/displayApr23分离，updated不是发布；不读2026正文，不沿原11项为本次新9项，未返回2025历史段不作零研究。session72479正常结束；Feynman§9已actual标准解析核该有限字段层，无需第三次请求。
 
 Seed本日网页papers首20/246/1of13只有2026元字段，随后仅复用有效公开接口协议、重新请求`https://seed.bytedance.com/api/get_article_list_v2?article_type=1&count=20&order_desc=true&publish_year=2025`及type2同参数，各一次/x-tt-locale US。真实200/exit0，[paper49453bytes](SUP_seed_papers_us_20261014.json)/[Blog41802bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251209/SUP_seed_blog_us_20261014.json)，标准JSON真实顶层sub_article_list，各18/total94与45/next20/has_moretrue/BaseResp.StatusCode0；嵌套ArticleMeta/ArticleSubContentEn/Zh的Title/PublishDate/UpdateTime/IsPinned不等row.Title空。18项元字段全部实际读，paper Dec15→Dec02→Oct22、Blog Dec24/18/Dec16 18:47:38→Dec02→Nov27，Dec08无字段对象；pin排序/午夜编码不补公众时刻，不扩94/45或复读GRRL。Feynman§9 actual同原件核字段通过，无需重抓/重新解析；paper87507与Blog请求均正常结束。
 

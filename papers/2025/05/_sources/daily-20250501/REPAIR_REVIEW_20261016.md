@@ -49,9 +49,9 @@
 
 | 精确身份与原件 | 唯一v1 Submitted：UTC→EDT | L至U：北京时间Apr30 | 实际裁决 |
 | --- | --- | --- | --- |
-| [2504.20922v1 abs](REPAIR_20261016_ABS_2504.20922v1.raw) / [DataCite](REPAIR_20261016_DATACITE_2504.20922.raw) | Apr29 16:38:15Z→周二12:38:15，早于14点截止 | 08:00:00至10:09:23；U原值Apr30T02:09:23Z | L<=U且全区间在Apr30，有限arXiv v1公告日资格通过。 |
-| [2504.20835v1 abs](REPAIR_20261016_ABS_2504.20835v1.raw) / [DataCite](REPAIR_20261016_DATACITE_2504.20835.raw) | Apr29 14:59:42Z→周二10:59:42，早于14点截止 | 08:00:00至10:07:18；U原值Apr30T02:07:18Z | 同上，Apr30通过。 |
-| [2504.20271v1 abs](REPAIR_20261016_ABS_2504.20271v1.raw) / [DataCite](REPAIR_20261016_DATACITE_2504.20271.raw) | Apr28 21:28:17Z→周一17:28:17，晚于周一14点，进入周二批次 | 08:00:00至09:53:38；U原值Apr30T01:53:38Z | 同上，Apr30通过。 |
+| [2504.20922v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_ABS_2504.20922v1.raw) / [DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.20922.raw) | Apr29 16:38:15Z→周二12:38:15，早于14点截止 | 08:00:00至10:09:23；U原值Apr30T02:09:23Z | L<=U且全区间在Apr30，有限arXiv v1公告日资格通过。 |
+| [2504.20835v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_ABS_2504.20835v1.raw) / [DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.20835.raw) | Apr29 14:59:42Z→周二10:59:42，早于14点截止 | 08:00:00至10:07:18；U原值Apr30T02:07:18Z | 同上，Apr30通过。 |
+| [2504.20271v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_ABS_2504.20271v1.raw) / [DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.20271.raw) | Apr28 21:28:17Z→周一17:28:17，晚于周一14点，进入周二批次 | 08:00:00至09:53:38；U原值Apr30T01:53:38Z | 同上，Apr30通过。 |
 
 三件own-v1 Updated分别为Apr30T01:03:08Z、00:57:31Z、00:12:01Z，保留processing原义而不作为公开下界或精确公告时刻。登记记录同日不等于单证公开日；本次通过来自历史发号规则、唯一v1提交批次与精确findable登记的联合约束。此裁决解除§3首三材料尚未到达及等待代码的旧停点；不要求全球首次发布证明或同bytes快照，也不把未知假想渠道设成新普通待办。若有具体早稿/修订反信号到达，只重开对应事件。
 
@@ -73,10 +73,10 @@
 
 | 精确原件 | v1 Submitted UTC→EDT | registered原上界UTC | BJT可能区间及裁决 |
 | --- | --- | --- | --- |
-| [20752v1](REPAIR_20261016_ABS_2504.20752v1.raw) / [DataCite](REPAIR_20261016_DATACITE_2504.20752.raw) | Apr29 13:33:29Z→周二09:33:29，早于14点 | Apr30 02:05:19Z | Apr30 08:00至10:05:19，同日且有序，公告日资格通过。 |
-| [20493v1](REPAIR_20261016_ABS_2504.20493v1.raw) / [DataCite](REPAIR_20261016_DATACITE_2504.20493.raw) | Apr29 07:34:22Z→周二03:34:22，早于14点 | Apr30 01:59:03Z | Apr30 08:00至09:59:03，通过。 |
-| [20414v1](REPAIR_20261016_ABS_2504.20414v1.raw) / [DataCite](REPAIR_20261016_DATACITE_2504.20414.raw) | Apr29 04:23:10Z→周二00:23:10，早于14点 | Apr30 01:57:06Z | Apr30 08:00至09:57:06，通过。 |
-| [20196v1](REPAIR_20261016_ABS_2504.20196v1.raw) / [DataCite](REPAIR_20261016_DATACITE_2504.20196.raw) | Apr28 18:59:28Z→周一14:59:28，晚于周一14点 | Apr30 01:51:51Z | Apr30 08:00至09:51:51，通过。 |
+| [20752v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_ABS_2504.20752v1.raw) / [DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.20752.raw) | Apr29 13:33:29Z→周二09:33:29，早于14点 | Apr30 02:05:19Z | Apr30 08:00至10:05:19，同日且有序，公告日资格通过。 |
+| [20493v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_ABS_2504.20493v1.raw) / [DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.20493.raw) | Apr29 07:34:22Z→周二03:34:22，早于14点 | Apr30 01:59:03Z | Apr30 08:00至09:59:03，通过。 |
+| [20414v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_ABS_2504.20414v1.raw) / [DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.20414.raw) | Apr29 04:23:10Z→周二00:23:10，早于14点 | Apr30 01:57:06Z | Apr30 08:00至09:57:06，通过。 |
+| [20196v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_ABS_2504.20196v1.raw) / [DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.20196.raw) | Apr28 18:59:28Z→周一14:59:28，晚于周一14点 | Apr30 01:51:51Z | Apr30 08:00至09:51:51，通过。 |
 
 20752 DataCite version2、abs history v2 May7 09:47:51Z；20196 version2、history v2 Dec19 00:21:29Z，后者DataCite v2 Updated为Dec22。它们不更改唯一v1提交或首次登记字段，不把后版日期当本轮事件。20196的v1题名`Prompting LLMs for Code Editing: Struggles and Remedies`与DataCite当前`Understanding and supporting how developers prompt for LLM-powered code editing in practice`不同，但同DOI/ID及九作者逐项对应，history明确v1/v2同家族，差异不是身份失配。只采用v1内容，未因此读双版全文或要求同bytes。
 
@@ -159,10 +159,10 @@ AUROC与正例数曲线未提供部署prevalence下校准/FPR保证；matched-ID
 
 | 原件 | v1 Submitted UTC→EDT | registered UTC→BJT上界 | 本次具体事件结论 |
 | --- | --- | --- | --- |
-| [20039 AutoJudge](REPAIR_20261016_DATACITE_2504.20039.raw) | Apr28 17:59:28Z→13:59:28，截止前32秒 | Apr29 03:44:40Z→Apr29 11:44:40 | L<=U，同落Apr29；对应v1公告早于Apr30窗口。 |
-| [19898 GenCLS++](REPAIR_20261016_DATACITE_2504.19898.raw) | Apr28 15:30:58Z→11:30:58 | Apr29 03:41:16Z→Apr29 11:41:16 | 同上。 |
-| [19739 contrastive FER prompts](REPAIR_20261016_DATACITE_2504.19739.raw) | Apr28 12:36:14Z→08:36:14 | Apr29 03:37:29Z→Apr29 11:37:29 | 同上；精确原题名保留，不以旧简称AffectVLM换成另一身份。 |
-| [19724 RepText](REPAIR_20261016_DATACITE_2504.19724.raw) | Apr28 12:19:53Z→08:19:53 | Apr29 03:37:07Z→Apr29 11:37:07 | 同上。 |
+| [20039 AutoJudge](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.20039.raw) | Apr28 17:59:28Z→13:59:28，截止前32秒 | Apr29 03:44:40Z→Apr29 11:44:40 | L<=U，同落Apr29；对应v1公告早于Apr30窗口。 |
+| [19898 GenCLS++](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.19898.raw) | Apr28 15:30:58Z→11:30:58 | Apr29 03:41:16Z→Apr29 11:41:16 | 同上。 |
+| [19739 contrastive FER prompts](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.19739.raw) | Apr28 12:36:14Z→08:36:14 | Apr29 03:37:29Z→Apr29 11:37:29 | 同上；精确原题名保留，不以旧简称AffectVLM换成另一身份。 |
+| [19724 RepText](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_DATACITE_2504.19724.raw) | Apr28 12:19:53Z→08:19:53 | Apr29 03:37:07Z→Apr29 11:37:07 | 同上。 |
 
 20039当前version4，v2/v3/v4 Submitted分别Sep30/Oct28/Nov20、相应Updated为Oct1/Oct29/Nov21，未有Apr30版本事件；当前题名只作当前元数据，不授权v1方法。另三件version1且仅v1 Submitted/Updated，没有所读元字段中的Apr30具体修订信号。relatedIdentifiers为空不证明全family无其他artifact，不为排除假想渠道发新请求。
 
@@ -262,7 +262,7 @@ Table3 original人评0是刻意选不满意结果的构造；self-selection .167
 
 除PARD外，按EDT减4、周五14至周一14提交的规则，正常最早界均Apr29 BJT08，与上界有序且同日。PARD最早Apr24 BJT08、最晚Apr29 BJT11:06:52，不能精确归Apr29，但整个可能区间早于Apr30，足以排除该v1事件本窗资格。19483的v1 Updated July28不是新Submitted；19327/19023/18884/18839后来版本及TASLPRO2026关联不生成Apr30事件。十三项与§11四项合为17窗前v1通过，不撤贡献P、不伪称全family已审或无其他artifact。
 
-另外实际读[19342v2 abs](REPAIR_20261016_ABS_2504.19342v2.raw)和[PARDv2 abs](REPAIR_20261016_ABS_2504.18583v2.raw)的精确题名/作者/history/现有comments。19342v2 Apr29 19:33:10Z＝Tue15:33:10EDT，最早May1 BJT08，故不属Apr30；不以v1登记为v2上界。PARDv2 Apr29 02:56:39Z＝Mon22:56:39EDT，最早Apr30 BJT08，但UpdatedApr30与v1登记不能确定v2公开日。现有comments为15pages/6figures，没有具名重要修订/撤回/安全变更信号；版本号本身不触发全Methods或两版比较。本次没有把PARDv2签为Apr30候选或整family窗外，后有具体重要差额只重开该事件。
+另外实际读[19342v2 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_ABS_2504.19342v2.raw)和[PARDv2 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_ABS_2504.18583v2.raw)的精确题名/作者/history/现有comments。19342v2 Apr29 19:33:10Z＝Tue15:33:10EDT，最早May1 BJT08，故不属Apr30；不以v1登记为v2上界。PARDv2 Apr29 02:56:39Z＝Mon22:56:39EDT，最早Apr30 BJT08，但UpdatedApr30与v1登记不能确定v2公开日。现有comments为15pages/6figures，没有具名重要修订/撤回/安全变更信号；版本号本身不触发全Methods或两版比较。本次没有把PARDv2签为Apr30候选或整family窗外，后有具体重要差额只重开该事件。
 
 | May1 v1 ID | Submitted UTC | registered UTC → May1 BJT上界 |
 | --- | --- | --- |
@@ -311,7 +311,7 @@ issue的HugoZHL署名Hugo Zhang，自述此前设计/实现MiMo RL infrastructur
 
 Genie20854 v1 Submitted Apr29 15:23:55Z＝Tue11:23:55EDT，正常最早Apr30 BJT08，registered Apr30 02:07:44Z＝BJT10:07:44；OSVBench20964 v1 Apr29 17:34:49Z＝Tue13:34:49EDT，最早同上，registered Apr30 02:10:23Z＝BJT10:10:23。两区间有序且同日，Apr30对应v1公告资格通过。实际读两件exact-v1 abs完整title/AB/作者/已有comments/history：Genie仅v1、poster备注，OSVBench后来v2 Dec7不回投，未读两版Methods。
 
-实际解析[USENIX poster原件](REPAIR_20261016_GENIE_POSTER.raw)目标完整entry/七作者及[会址日程](REPAIR_20261016_GENIE_SCHEDULE.raw)。Genie poster题名仅an/Largescale词面差、七作者一致，列在Unpublished Work；poster为Philadelphia TueApr29 18:00–19:30 EDT，换算Apr30 BJT06:00–07:30。故同一自然日的poster展示与v1公告均可记录，不把会议首日Apr28、proceedings批次或网页首发日混作这个poster的公开日期。未证明poster全文与v1同bytes、网页何时首发或全球first。
+实际解析[USENIX poster原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_GENIE_POSTER.raw)目标完整entry/七作者及[会址日程](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_20261016_GENIE_SCHEDULE.raw)。Genie poster题名仅an/Largescale词面差、七作者一致，列在Unpublished Work；poster为Philadelphia TueApr29 18:00–19:30 EDT，换算Apr30 BJT06:00–07:30。故同一自然日的poster展示与v1公告均可记录，不把会议首日Apr28、proceedings批次或网页首发日混作这个poster的公开日期。未证明poster全文与v1同bytes、网页何时首发或全球first。
 
 两项有限准入均成立：Genie以真实网络completion反馈解锁模拟workload依赖，区别固定时间戳回放/孤立collective微测；OSVBench不仅给OS排名，还将assumptions、固定declarative spec及有限语义/语法域显式化，改变生成规格的消费者及oracle资格。后者决定域实际读v1 §3.1–3.3，不因OS名称自动排除，也不以普通排行榜入选。具体Source/评分/Books以下逐项裁决，不等其它源或CodeBC。
 
@@ -419,7 +419,7 @@ Godel应将上述三项真实纠正自包含加入**标明历史范围的连续�
 
 root新发现覆盖上一节“保存当前一致稿后可DAY”的旧待办范围：05-02旧74P中50个精确ID，经新完整DataCite原件实际归Apr30；只有五个在本日原43，另45尚未在本日报实际处理。它们是同一材料的真实日期归属/漏项交接，不是借05-02成功继承来源覆盖或贡献裁决。本日现有33家族的已核身份/Source/Books、XS/monitor/MiMo三整合及Cache一次共享修正不因此撤销或重做，但**当前不能签普通0、DAY、完成态或计数**。
 
-本人实际读05-02[root独核§10](../daily-20250502/REPAIR_REVIEW_20261016.md)，并直接解析其[完整OR/client原JSON](../daily-20250502/ROOT_REVIEW_BEFORE50_20261016.raw)，没有新请求/分页或全月扫描。实际query含50个精确DOI的OR和`client-id=arxiv.content`；meta.total=50/totalPages=1/page=1、无next。查询ID、返回ID集合相等、50个唯一，非投影缺字段旧cache。逐条核doi/id、title、url、creators非空、publisher arXiv、state findable、明确client arxiv.content、唯一v1 Submitted、registered与version；provider关系未返回，不伪称已核provider。当前title/作者或描述可能属后版，仅作元数据身份，不授权v1方法/贡献。
+本人实际读05-02[root独核§10](../daily-20250502/REPAIR_REVIEW_20261016.md)，并直接解析其[完整OR/client原JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/ROOT_REVIEW_BEFORE50_20261016.raw)，没有新请求/分页或全月扫描。实际query含50个精确DOI的OR和`client-id=arxiv.content`；meta.total=50/totalPages=1/page=1、无next。查询ID、返回ID集合相等、50个唯一，非投影缺字段旧cache。逐条核doi/id、title、url、creators非空、publisher arXiv、state findable、明确client arxiv.content、唯一v1 Submitted、registered与version；provider关系未返回，不伪称已核provider。当前title/作者或描述可能属后版，仅作元数据身份，不授权v1方法/贡献。
 
 50件v1 Submitted实际范围Apr29 05:15:52Z至17:59:48Z，全部在已核历史规则的Mon14～Tue14 EDT档内；正常最早Apr30 00Z/BJT08。各registered为Apr30 01:57:36Z至02:11:11Z，逐项有序且整个区间同Apr30 BJT，故有限v1 arXiv公告日资格可用。本人直接逐条检查并以本地只读复算交叉确认，没有把工具运算替代原字段语义，也不将registered改名实际公告。此层不证明globalfirst、historical bytes、Contribution或全部family修订已审。
 
@@ -853,7 +853,7 @@ Newton非writer直接完整顺读[当前Ch72 487–551](../../../../../books/par
 
 七模型、AIME2024/2025、vLLM/每调用8192新token上限的有限比较采用原last-answer为baseline，没有同总token/提取费的普通SC/随机分段对照，硬件/precision/重复训练无适用声明、推理seed/重复与置信区间未闭。§4.2“未见last正确而mode错误”与§4.4明列DeepScaleR/AIME24 greedy负6.66pp、QwQ/AIME25 non-greedy负3.33pp不可合为“总不退”；以noise解释也不是统计消除反例。本次不用图中精确headline或通用非劣，只保有限聚合反侧。熵按原last正确/错误分组的相关，不是校准后的正确概率，更不允许低熵自签停止；全部首轨迹、重播prefix/后缀生成、抽取/聚合与验证计费，不能按“一个trace”签一次调用或低总费。
 
-直接实际解析[current原件](REPAIR_CURRENT_2504.20708_20261016.raw)完整title/AB/comments/history，仅v1 Apr29 12:39:07Z、Preprint/实现链接，所见无具名撤回纠错；没把实现链接当已核代码或先稿公开，不重日期联合界/AB初筛。**2+1+2=5必要Source通过**：prefix条件续采替代单末答的有限证据2、局部推理/评价链1、相关性/预算/可靠性分责2。原文的普遍稳定性叙述被已实际读到的反侧收窄，不用降分或C隐藏冲突。
+直接实际解析[current原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/REPAIR_CURRENT_2504.20708_20261016.raw)完整title/AB/comments/history，仅v1 Apr29 12:39:07Z、Preprint/实现链接，所见无具名撤回纠错；没把实现链接当已核代码或先稿公开，不重日期联合界/AB初筛。**2+1+2=5必要Source通过**：prefix条件续采替代单末答的有限证据2、局部推理/评价链1、相关性/预算/可靠性分责2。原文的普遍稳定性叙述被已实际读到的反侧收窄，不用降分或C隐藏冲突。
 
 实际完整读Ch20 332–412局部/多轨迹、coverage-selection、从已完成轨迹prefix分叉及完整费用/相关错误、490–512稳定盆地/多数非真值/全预算与两侧。369–372一带已具体承载原轨迹prefix另采后缀、相关错误与独立验收；498–510另有票数/外部真值与prefill/KV/judge成本分责。采用范围仅是这些机制与本次有限检验，不发布cue词表/未核prompt的通用优越recipe，故**唯一`MODEL-SAMPLING`/Ch20具体已有覆盖NoChange通过**；Ch66只是评价消费者，不因含“reasoning”改投Ch33训练或Ch79行动规划。作者可直接复用本节融报告，不需root第三Source/另一接纳收据，无新正文/注/锁/POST。全日报普通项继续，未DAY；本人只追加本文件，未写作者/共享或stage/commit/push。
 

@@ -1,10 +1,10 @@
 # 2025-11-20 arXiv 窄主题首批校准
 
-作者 Dalton。完整exact-v1题摘已实际逐项读取，原始 [arxiv_batch_v1.xml](arxiv_batch_v1.xml) 含14份完整标题、摘要与原日期字段，不是改写摘要。以下是待独立校准的潜在方向，不是14个确定当窗候选、不评分、不授Evidence/Books。仅已明白的潜在贡献继续；未确认落窗前不把每项展开全实验/owner。
+作者 Dalton。完整exact-v1题摘已实际逐项读取，原始 [arxiv_batch_v1.xml](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_batch_v1.xml) 含14份完整标题、摘要与原日期字段，不是改写摘要。以下是待独立校准的潜在方向，不是14个确定当窗候选、不评分、不授Evidence/Books。仅已明白的潜在贡献继续；未确认落窗前不把每项展开全实验/owner。
 
 ## 入口与实际停止
 
-所有实际query/start/max_results/sort在各XML同名receipt中保留。初查 [system](arxiv_system_p0.xml) 13条全部标题、[agent](arxiv_agent_p0.xml)22条全部标题；[learning](arxiv_learning_p0.xml)总107只读首25标题、[multimodal](arxiv_multimodal_p0.xml)总45只读首25标题后停止，因应用噪声收窄。learning改为LLM限定及Nov18切片 [narrow](arxiv_learning_narrow.xml)44条只首25，多模态 [narrow](arxiv_multimodal_narrow.xml)22条只作相关标题线索。不是把107/45/44条变为全量题摘关闭队列；进一步pre-training/优化稳定性/理论表达focus仍普通待办。
+所有实际query/start/max_results/sort在各XML同名receipt中保留。初查 [system](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_system_p0.xml) 13条全部标题、[agent](arxiv_agent_p0.xml)22条全部标题；[learning](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_learning_p0.xml)总107只读首25标题、[multimodal](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_multimodal_p0.xml)总45只读首25标题后停止，因应用噪声收窄。learning改为LLM限定及Nov18切片 [narrow](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_learning_narrow.xml)44条只首25，多模态 [narrow](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_multimodal_narrow.xml)22条只作相关标题线索。不是把107/45/44条变为全量题摘关闭队列；进一步pre-training/优化稳定性/理论表达focus仍普通待办。
 
 选14个身份的依据是TP故障/状态恢复、分层训练内存、partition/scheduling耦合、同步RL rollout、预训优化/概率行为、VLA动作生成及交互训练、生成表示塌缩、语义路径检索和有待辨明的新runtime hook。传统医学、语料情感分类、纯领域科学应用标题没有转全文队列；不能按神经生物、电影或小模型名称自动排除通用模型机制。跨查询去重后精确下载14个v1，不把搜索当前v2/v3/v5回填旧事件。
 

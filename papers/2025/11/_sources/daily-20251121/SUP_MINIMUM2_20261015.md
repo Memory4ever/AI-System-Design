@@ -20,7 +20,7 @@
 
 ## 5. 15976 TOD-ProcBench：窄P
 
-HTML404不冒正文；[PDF](SUP_CORE_2511.15976_20261015.pdf)200/853725bytes，实际通过[原PDF文本调用](SUP_WEB_TOD_20261015.raw)读§3.2–3.5/4.1–4.3必要域（L143–201、209–239、283–380）。三格式在条件/动作结构上变换，测试把instruction retrieval与next action分账；反例将参数或branch动作替换后最小改写响应，再做不蕴含检查与人工筛选。相同工作流动作不代表细条件遵从，且先归因instruction再比对不自动改善判定；这是一条具体评价盲区P，不仅新增TOD任务。人核基底、后续格式/语言LLM judge及生成任务同族judge角色不互相替代；不采所有协议等价、普遍合规能力/结果数字或生产安全。无需全部34页附件。
+HTML404不冒正文；[PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/SUP_CORE_2511.15976_20261015.pdf)200/853725bytes，实际通过[原PDF文本调用](SUP_WEB_TOD_20261015.raw)读§3.2–3.5/4.1–4.3必要域（L143–201、209–239、283–380）。三格式在条件/动作结构上变换，测试把instruction retrieval与next action分账；反例将参数或branch动作替换后最小改写响应，再做不蕴含检查与人工筛选。相同工作流动作不代表细条件遵从，且先归因instruction再比对不自动改善判定；这是一条具体评价盲区P，不仅新增TOD任务。人核基底、后续格式/语言LLM judge及生成任务同族judge角色不互相替代；不采所有协议等价、普遍合规能力/结果数字或生产安全。无需全部34页附件。
 
 ## 6. 16198 SemanticCite：C贡献
 

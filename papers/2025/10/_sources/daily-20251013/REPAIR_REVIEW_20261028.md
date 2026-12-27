@@ -29,7 +29,7 @@ writer 随后来信明确 reader 独占 09309/09827/10560/15962/2512.05119；取
 
 实际恢复 [2025-01-06 官方 availability 原版](../../../11/_sources/daily-20251112/R1105_rules2025.raw)，GitHub contents API 固定 ref `46793211923f3e84140efe04524a250a93b2577b`、raw Accept：HTTP200/exit0/2428 bytes，已完整读。首次 raw.githubusercontent.com HTTP000/exit35/0 bytes、无保存原件，真实失败不伪为全文；之后上述替代已成功。文档载明最终 ID 不能在公告前分配、不可 back-date、ID 月为首次公告月，以及 Eastern US 公告表与 moderation 可能延期。2025-10 的 America/New_York 是 EDT（UTC-4）；周四14→周五14提交最早周日20，周五14→周一14最早周一20。延期只推晚，不能把 schedule 当已实际公告。
 
-[DataCite 日期定义原件](reader-datacite-dates-definition-20261028.raw) HTTP200/exit0/51980 bytes；实际核 registered/created 定义域（并经官方网页 L18–27 交叉核），未称整站全文。registered 是 global handle server 的 findable 登记，created 可早于注册；不以 created 或 Updated 冒公告。
+[DataCite 日期定义原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/reader-datacite-dates-definition-20261028.raw) HTTP200/exit0/51980 bytes；实际核 registered/created 定义域（并经官方网页 L18–27 交叉核），未称整站全文。registered 是 global handle server 的 findable 登记，created 可早于注册；不以 created 或 Updated 冒公告。
 
 五个 DOI JSON 与五个 abs-v1 均 HTTP200/exit0。按 09309/09827/10560/15962/05119 顺序，JSON bytes=4426/3809/4687/4395/5182；abs bytes=42846/42294/43437/42432/44376。原件为本目录 `reader-<五位尾号>-datacite-20261028.json` 与 `reader-<五位尾号>-abs-20261028.raw`。实际完整核 JSON 的 DOI/URL/title/client/state/registered/dates，abs 的 identity/DOI/完整 submission-history；五项各唯一一条 v1，题名及 Submitted 一致，登记方均 arxiv.content、state 均 findable。保存 body 不等整篇论文已读。
 
@@ -53,7 +53,7 @@ writer 可直接采用上述日期实例和本日原件继续其余日期批，�
 
 ## R5 本日中文 All 与查询字段校准
 
-实际核 writer [本日中文原件](repair-hunyuan-zh-all-20261028.json)与 [响应头](repair-hunyuan-zh-all-20261028.headers)：HTTP200，code0/success，totalNum11=list11，十一项 lang 均 zh、renderType 含1/2，id/title/publishedAt 已完整读目录字段。与本日旧默认原件9项/lang=en确有不同，不是 UI 失败后的替代猜测；此中文目录范围层通过。未读取十一篇正文，不以 2026 目录推2025历史完整或零事件。官网参数形状仍由 writer 完成其已开始的 bundle 必要域，不重复下载。
+实际核 writer [本日中文原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/repair-hunyuan-zh-all-20261028.json)与 [响应头](repair-hunyuan-zh-all-20261028.headers)：HTTP200，code0/success，totalNum11=list11，十一项 lang 均 zh、renderType 含1/2，id/title/publishedAt 已完整读目录字段。与本日旧默认原件9项/lang=en确有不同，不是 UI 失败后的替代猜测；此中文目录范围层通过。未读取十一篇正文，不以 2026 目录推2025历史完整或零事件。官网参数形状仍由 writer 完成其已开始的 bundle 必要域，不重复下载。
 
 实际核 `repair-registered-valid-20261028.json` 的 self 使用顶层 `client-id=arxiv.content`、注册 UTC Oct11 16:00→Oct12 15:59:59.999，meta.total/pages均0；核 `repair-registered-positive-valid-20261028.json` 同客户端/registered字段/精确09905 DOI正控，返回该一身份。旧 `query=client.client-id:...` 的两个0不具此正控，不纳覆盖。本人一次把单对象正控同列表一起 jq 解析报类型错，属于本地读取命令错误；随后仅采用已成功解析的两个列表，未把错误当请求失败。
 

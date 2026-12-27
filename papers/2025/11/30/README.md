@@ -22,7 +22,7 @@ arXiv 的具年假日原公告、精确v1与arxiv.content/findable/registered联
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
 | SRC-OPENAI | [Research](https://openai.com/research/)与[RSS](https://openai.com/news/rss.xml)；单响应1245item日期实际XML解析，11/26 19Z与12/01 05Z邻接；目标窗口命中0 | 已检查 | RSS当前库存不保证历史删除完整；官方日期补检未恢复其他具体事件 |
-| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research)首屏与See more后，有限恢复[本日原生HTML](../_sources/daily-20251130/anthropic.html)279365bytes，实际JSON解码Next flight，publishedOn邻接11/25 11:05Z与12/01 00Z；所列本窗没有事件 | 已检查 | 当前CMS目录不能保证历史删除完整；不是搜索零匹配推零事件 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research)首屏与See more后，有限恢复[本日原生HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251130/anthropic.html)279365bytes，实际JSON解码Next flight，publishedOn邻接11/25 11:05Z与12/01 00Z；所列本窗没有事件 | 已检查 | 当前CMS目录不能保证历史删除完整；不是搜索零匹配推零事件 |
 | SRC-GOOGLE-AI | 复用[11月Blog归档](https://research.google/blog/2025/11/)10条至11/04无Next、DeepMind p4/5共48标题；本轮pubs有效参数`category=2025`，language model/agent各3页37条、inference11条、multimodal14条各1页，99标题/94唯一URL全部读完；定点恢复ASAP、DS-STAR、DiLoCo、Inference-Aware原发布 | 受阻 | 年度目录不是本日切片；ASAP/DS-STAR初始arXiv事件已证窗前，余未获完整日级资格，不以年度页或Blog授全部pubs覆盖 |
 | SRC-META-AI | 复用旧有限停止；本轮重取Research仅Muse标题壳，Nov28/29官方研究域补检返回窗外/错年条目 | 受阻 | 目标FAIR历史切片仍不可提取；壳/空搜索不作零结果 |
 | SRC-QWEN | 复用旧迁移与[TTS核心更新](https://qwen.ai/blog?id=qwen3-tts-1128)贡献关闭；本轮新Blog仍仅Qwen壳，官方日期补检只恢复同一更新 | 受阻 | 旧研究列表缺失；已贡献关闭项不为无关日期反复请求 |

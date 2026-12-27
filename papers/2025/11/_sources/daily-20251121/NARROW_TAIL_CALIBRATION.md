@@ -6,7 +6,7 @@
 
 API连续429/超时后停止同路径空追，官方advanced入口实际200恢复。初始title=LLM、Nov19→Nov20、submitted_date（最近）返回38/38，都是提交/修订发现，不是当天38篇。改original提交范围Nov19→Nov21（日期终点排除Nov21），系统query `LLM AND (inference OR GPU OR serving OR quantization)` 得19/19，Agent `agent AND (memory OR tool OR planning OR defense)` 得7/7；query完整参数和执行时刻在各HTML receipt。title多模态宽query首50/56混进一般diffusion/领域预测，停止不翻第2页；缩为VLA/title得6/6、flow matching/DiT/diffusion language得4/4。只相关机制读题摘，不把宽50或CL月表1527变全文/全题摘队列。词项Boolean如何被站点解析不宣称完美召回，实际标题有无关项即按语义收窄。
 
-原入口：[系统](arxiv_system_advanced.html)、[Agent](arxiv_agent_advanced.html)、[宽多模态停50](arxiv_multimodal_advanced.html)、[VLA窄](arxiv_vla_narrow.html)、[生成窄](arxiv_generation_narrow.html)、[LLM最近修订定位](arxiv_title_search.html)。无关领域应用标题保留原表线索，不逐条实验关闭。
+原入口：[系统](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/arxiv_system_advanced.html)、[Agent](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/arxiv_agent_advanced.html)、[宽多模态停50](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/arxiv_multimodal_advanced.html)、[VLA窄](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/arxiv_vla_narrow.html)、[生成窄](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/arxiv_generation_narrow.html)、[LLM最近修订定位](arxiv_title_search.html)。无关领域应用标题保留原表线索，不逐条实验关闭。
 
 ## 完整题摘及具体增量
 
@@ -48,7 +48,7 @@ JEDIS原web返回未展示history秒字段，当前只保留实际页头自然�
 
 ## 最小澄清后五项增量（不改前记录）
 
-原[含糊完整题摘](WEB_AMBIGUOUS_SYSTEM.json)、[最小方法](WEB_AMBIGUOUS_MINIMAL_CORE.json)、[FMPlug/genre追加core](WEB_AMBIGUOUS_FINAL_CORE.json)、[sharp constraint](WEB_FMPLUG_SHARP_CORE.json)、[COPYCHECK精确v1](copycheck_v1.html)均实际读。这五项潜力保留，不因local、旧组件或无全实验关闭；新增后本包24潜力，连首包8共32，不是32确定当窗候选。
+原[含糊完整题摘](WEB_AMBIGUOUS_SYSTEM.json)、[最小方法](WEB_AMBIGUOUS_MINIMAL_CORE.json)、[FMPlug/genre追加core](WEB_AMBIGUOUS_FINAL_CORE.json)、[sharp constraint](WEB_FMPLUG_SHARP_CORE.json)、[COPYCHECK精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/copycheck_v1.html)均实际读。这五项潜力保留，不因local、旧组件或无全实验关闭；新增后本包24潜力，连首包8共32，不是32确定当窗候选。
 
 - **2511.16520v1 FMPlug**，SubmittedNov20 16:35:57 UTC：simple-distortion图像生成prior的问题不是仅换领域。§3.1实际把接近观测插入可学习time，避免t0 shifted-Gaussian偏离训练薄壳；§3.2将过软negative-log regularizer改为有slack的norm-shell投影约束。明确潜在选择变化：foundation FM作为图像prior时，warm-start位置和源分布约束要共同匹配。径向shell约束本身不证明全Gaussian分布，保留scalar calibration额外4000采样预算与surjectivity未证；只取一般图像生成prior，不扩few-shot科学IP实验。MULTIMODAL-GENERATIVE-PARADIGMS潜力。
 - **2511.16654v1 text-vs-image RAG**，SubmittedNov20 18:56:49 UTC：将图像先摘要成文本可能丢失检索所需视觉信息，40 QA财报局部比较给直接embedding保留视觉的负侧；可能改变原始模态索引与summary派生物取舍。金融任务动机不自动范围外。需两embedding模型、六LLM/summary/evaluator预算、40问题依赖和2-vs-3 approaches原表述差异，不能采用数字/一般所有summary劣于image。AGENT-RAG潜力。

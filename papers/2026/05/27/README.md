@@ -1132,7 +1132,7 @@
 
 ### [2605.24173 Extracting Training Data from Diffusion Language Models via Infilling](https://arxiv.org/html/2605.24173v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24173`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:08:38.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24173.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24173`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:08:38.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24173.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3、§4.1–4.4/T1–4、§4.7/§5/AppA；诱导微调记忆与scale+tuning-matched并非架构因果，TER非exact ASR，targeted额外context非等信息预算；SFT结果只该LLaDA流程。
 
@@ -1140,7 +1140,7 @@
 
 ### [2605.24218 Quest : Training Frontier Deep Research Agents with Fully Synthetic Tasks](https://arxiv.org/html/2605.24218v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24218`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:42.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24218.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24218`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:42.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24218.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§2、§4.3–4.4、§6.1–6.3/§7；8K不含MT百万样本及teacher/tool开销，citation分母排unknown，MT+SFT+RL不单独识别rubric因果，SFT工具过拟合与RL reasoning反退。
 
@@ -1148,7 +1148,7 @@
 
 ### [2605.24110 EvoCode-Bench : Evaluating Coding Agents in Multi-Turn Iterative Interactions](https://arxiv.org/html/2605.24110v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24110`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:07:09.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24110.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24110`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:07:09.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24110.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3.2–3.4/4.1–4.2/AppA；MT@4按task/4attempt，SR按round/1attempt，差额非纯因果，failstop未测恢复。
 
@@ -1156,7 +1156,7 @@
 
 ### [2605.24117 SkillEvolBench: Benchmarking the Evolution from Episodic Experience to Procedural Skills](https://arxiv.org/html/2605.24117v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24117`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:07:19.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24117.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24117`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:07:19.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24117.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§4–5/T1–2；frozen/raw/curated人口分开，较大skill非总更好，频繁写库不等泛化，capacity/cost保留。
 
@@ -1164,7 +1164,7 @@
 
 ### [2605.24140 HyperGuide: Hyperbolic Guidance for Efficient Multi-Step Reasoning in Large Language Models](https://arxiv.org/html/2605.24140v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24140`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:07:50.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24140.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24140`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:07:50.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24140.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3/4.1–4.4/T1–4/AppE；v1自身额外position/virtual-token保留，不采用v5 direction predictor；teacher/runtime费用与有限导航人口分开。
 
@@ -1172,7 +1172,7 @@
 
 ### [2605.24144 EVA: Accelerating LLM Decoding via an Efficient Vector Quantization Architecture](https://arxiv.org/html/2605.24144v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24144`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:07:56.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24144.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24144`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:07:56.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24144.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§III/V/VI/T3–9；simulator+Verilog综合28nm500MHz非硅片/GPU实测，作者E2E仅首Transformerblock，>32batch VQ精度/能耗优势反转，量化质量损失保留。
 
@@ -1180,7 +1180,7 @@
 
 ### [2605.24154 Palette: A Modular, Controllable, and Efficient Framework for On-demand Authorized Safety Alignment Relaxation in LLMs](https://arxiv.org/html/2605.24154v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24154`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:08:10.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24154.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24154`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:08:10.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24154.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3–5/AppC；固定线性输入/近似neutral不授全网络无干扰，预先授权假定非实际ACL，相关负域缺失泄漏风险保留。
 
@@ -1188,7 +1188,7 @@
 
 ### [2605.24168 Inference Time Context Sparsity: Illusion or Opportunity?](https://arxiv.org/html/2605.24168v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24168`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:08:31.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24168.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24168`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:08:31.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24168.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§2/AppA、§3/AppB、§4/T1–2；rank非单射不推出dense无用，oracleTopK质量/含模拟indexer、SWE条件子集与完整114及sparse-specific崩溃分开，projection非rerun。
 
@@ -1196,7 +1196,7 @@
 
 ### [2605.24171 PromptAudit: Auditing Prompt Sensitivity in LLM-Based Vulnerability Detection](https://arxiv.org/html/2605.24171v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24171`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:08:36.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24171.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24171`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:08:36.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24171.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3–5与直接指标；accuracy排非漏洞invalid，recall含UnFN，effectiveF1再乘coverage非部署cost，CVE标签非exploit真值。
 
@@ -1204,7 +1204,7 @@
 
 ### [2605.24183 AvalancheBench: Evaluating Enterprise Data Agents Through Latent World Recovery](https://arxiv.org/html/2605.24183v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24183`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:08:53.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24183.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24183`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:08:53.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24183.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3–5及表；单synthetic world/同judge/预算不齐，已知latent恢复不等因果发现，不引入电商应用。
 
@@ -1212,7 +1212,7 @@
 
 ### [2605.24197 A Sober Look at Agentic Misalignment in Automated Workflows](https://arxiv.org/html/2605.24197v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24197`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:12.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24197.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24197`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:12.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24197.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3–5有限实证；TV接近不保证argmax action接近（缺margin/coupling），uniform prior存在但不修复C1；AEA reward未实测MI，终答改善不证posterior collapse或唯一原因。
 
@@ -1220,7 +1220,7 @@
 
 ### [2605.24202 When Does Multi-Agent RL Improve LLM Workflows? Workflow, Scale, and Policy-Sharing Tradeoffs](https://arxiv.org/html/2605.24202v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24202`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:19.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24202.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24202`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:19.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24202.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3–5/T1–2/AppA必要；IP每role type一个adapter非实例，单seed/cell、Qwen3 .6/1.7/4B LoRA、outcome reward固定step非等总token/GPU费；peak validation非部署稳定，gradnorm/PPL非唯一原因。
 
@@ -1228,7 +1228,7 @@
 
 ### [2605.24203 Afford-VLA: Action-Aligned Visual Planning via Internalized Affordance](https://arxiv.org/html/2605.24203v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24203`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:21.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24203.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24203`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:21.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24203.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3/4/T1–3/B/C；伪mask/straight-through/GT仅warmup、2D反退/stack反退/有限试验与全费，不授真实3D或通用动作成功。
 
@@ -1236,7 +1236,7 @@
 
 ### [2605.24213 Towards Evaluation Engineering: An Empirical Study of ML Evaluation Harnesses in the Wild](https://arxiv.org/html/2605.24213v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24213`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:35.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24213.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24213`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:35.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24213.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3–5/7/9/T2–5/13–14；issues不是severity或普遍故障率，Jan6等snapshot口径保留。
 
@@ -1244,7 +1244,7 @@
 
 ### [2605.24216 Agent-ToM: Learning to Monitor Autonomous LLM Agents via Theory-of-Mind Reasoning](https://arxiv.org/html/2605.24216v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24216`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:39.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24216.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24216`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:39.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24216.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要§3–5及安全限制；full trace/visible CoT与两次调用不等独立真值，append-only陈旧/冲突及外部enforcement保留。
 
@@ -1252,7 +1252,7 @@
 
 ### [2605.24217 Identifying and Mitigating Systemic Measurement Bias in Production LLM Inference Benchmarks](https://arxiv.org/html/2605.24217v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24217`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:41.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24217.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24217`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:41.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24217.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3–7；M/G/1假设非GIL唯一因果，simulator无模型计算≠无网络，multi-process不授pure engine/unbiased；NTPOT非工作量等价，5k不扩>10k验证。
 
@@ -1260,7 +1260,7 @@
 
 ### [2605.24219 Beyond Final Answers: Auditing Trajectory-Level Hallucinations in Multi-Agent Industrial Workflows](https://arxiv.org/html/2605.24219v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24219`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:43.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24219.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24219`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:43.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24219.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要方法/metric population；213 flags是终态posthoc非在线kill-switch，人/LLM agreement非人际agreement。
 
@@ -1268,7 +1268,7 @@
 
 ### [2605.24220 Polar: Agentic RL on Any Harness at Scale](https://arxiv.org/html/2605.24220v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24220`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:45.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24220.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24220`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:45.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24220.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3/4.1/A2；复制token只保身份，短三step5.39倍非通用吞吐，拓扑未披露，per-request reward hacking保留。
 
@@ -1276,7 +1276,7 @@
 
 ### [2605.24229 How Well Do Models Follow Their Constitutions?](https://arxiv.org/html/2605.24229v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24229`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:58.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24229.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24229`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:58.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24229.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要§3–5/App；抽取可能不全、同judge盲点与human费用保留，policy版本/source positions/adversarial样本与独立validator分账。
 
@@ -1284,7 +1284,7 @@
 
 ### [2605.24239 Unlocking Apple’s Private Cloud Compute: An Analysis of Privacy-Preserving Artificial Intelligence](https://arxiv.org/html/2605.24239v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24239`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:12.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24239.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24239`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:12.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24239.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要安全§3–5及root R15；只限所观察capability/版本，不授全PCC漏洞、隐私或删除保证。
 
@@ -1292,7 +1292,7 @@
 
 ### [2605.24248 Attested Tool-Server Admission: A Security Extension to the Model Context Protocol](https://arxiv.org/pdf/2605.24248v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24248`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:25.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24248.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24248`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:25.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24248.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1官方PDF20页首页May26，HTML masthead August24冲突故不用HTML；§3–7/10，warn-only非deny、bridge本地另信任输入；48hermetic/live fuzz/Gmail不同人口，签名链不自证完整/防截尾/FIPS，MCP上游未接受。
 
@@ -1300,7 +1300,7 @@
 
 ### [2605.24259 Resident KV Claims: A Conformance Contract for Future Reuse under Active KV Pressure](https://arxiv.org/html/2605.24259v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24259`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:41.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24259.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24259`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:41.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24259.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§2–5/7/9/T2–5/13–14；硬保护可拒active，patch-level vLLM PoC非production加速/跨runtime保证。
 
@@ -1308,7 +1308,7 @@
 
 ### [2605.24266 An Interactive Paradigm for Deep Research](https://arxiv.org/html/2605.24266v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24266`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:51.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24266.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24266`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:51.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24266.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要方法/评价；合成人设、恒应答模拟user，不授最优打断或真实用户负担。
 
@@ -1316,7 +1316,7 @@
 
 ### [2605.24267 DRInQ: Evaluating Conversational Implicature with Controlled Context Variation](https://arxiv.org/html/2605.24267v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24267`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:53.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24267.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24267`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:53.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24267.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要方法/评价；819→400困难筛选，人工共识非绝对真值；生成—推断差额非纯因果。
 
@@ -1324,7 +1324,7 @@
 
 ### [2605.24270 Safety-Oriented Routing Analysis of Mixtral MoE Under Benign and Harmful Prompts](https://arxiv.org/html/2605.24270v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24270`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:57.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24270.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24270`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:57.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24270.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要安全方法域；20prompt/100干预，不同run baseline24/34，remaining73与6+68=74原文笔误保留；不授gradient普遍安全/单机制因果。
 
@@ -1332,7 +1332,7 @@
 
 ### [2605.24279 ContextEcho: A Benchmark for Persona Drift in Long Agentic-Coding Sessions](https://arxiv.org/html/2605.24279v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24279`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:11:10.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24279.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24279`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:11:10.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24279.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要方法/评价；register非latent人格，anchor为generic compliance，fork/scorer/泄漏和额外调用全费。
 
@@ -1340,7 +1340,7 @@
 
 ### [2605.24286 Faithfulness as Information Flow: Evaluating and Training Faithful Chain-of-Thought Reasoning](https://arxiv.org/html/2605.24286v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24286`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:11:19.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24286.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24286`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:11:19.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24286.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§2–5/A1有限诊断；梯度mask不是完整因果阻断，间接信息仍在；透明≠消除hack，不授唯一gradient原因。
 
@@ -1348,7 +1348,7 @@
 
 ### [2605.24292 TUBE: Tangent Upper Bound on Evidence for Discrete Diffusion Language Models](https://arxiv.org/html/2605.24292v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24292`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:11:28.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24292.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24292`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:11:28.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24292.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3–5必要；正ψ/目标抽样独立，logψ+p/ψ−1的无偏估计不是每次上界或CI，方差/松弛及全部采样费用保留。
 
@@ -1356,7 +1356,7 @@
 
 ### [2605.24299 LLMs Show No Signs Of Individuated Metacognition](https://arxiv.org/html/2605.24299v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24299`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:11:38.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24299.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24299`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:11:38.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24299.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3.4必要；verbal confidence有限相对优势不授无内省本体/训练因果，Q/P/posterior trace信息不同。
 
@@ -1364,7 +1364,7 @@
 
 ### [2605.24354 SparseWorld: Enhancing End-to-End Autonomous Driving via World Models with Sparse Scene Representation](https://arxiv.org/html/2605.24354v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24354`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:12:55.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24354.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24354`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:12:55.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24354.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§III-C/IV/T V–IX；SparseWorld-S L2反退，不同GPU/表示/planner同时变化；70ms非全E2E，不能归因稀疏或认证物理安全。
 
@@ -1372,7 +1372,7 @@
 
 ### [2605.24364 Multicalibration Boosting: Theory, Convergence, and Transferability](https://arxiv.org/html/2605.24364v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24364`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:13:09.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24364.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24364`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:13:09.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24364.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3.1–3.2、Lemma1/Def2/B1/E1；pointwise pinball在kink跳跃非所定义Lipschitz score，主文smooth适用断言有具体反例；另nonsmooth结果不修复。edge/Cauchy/inactive/interior/VC/variancefloor与shift density ratio前提保留。
 
@@ -1380,7 +1380,7 @@
 
 ### [2605.24530 Unveil: Unified Visual-Textual Integration and Distillation for Multi-modal Document Retrieval](https://arxiv.org/html/2605.24530v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24530`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:17:06.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24530.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24530`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:17:06.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24530.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3.2–3.3/4.2–4.3/AppC；teacher/student双预训，逐项累积移除非独立消融，112888截图子样本/string hit非生成正确，OCR仍训练依赖。
 
@@ -1388,7 +1388,7 @@
 
 ### [2605.24584 LAPLEX: The FFT of Learnable Laplace Kernels](https://arxiv.org/html/2605.24584v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24584`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:18:24.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24584.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24584`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:18:24.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24584.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3 Th1/AppB Th4/B2；Pi有n+1桶但u/v仅n，n=k=1,a=0,b=1,x=1真实e^-1却公式0，证明又用n+1列。此反例不自动否定对称prefix递推/有限H100实验。
 
@@ -1396,7 +1396,7 @@
 
 ### [2605.24603 CSP-Atlas: Concept-Specific Neural Circuits in a Sparse Python Transformer](https://arxiv.org/html/2605.24603v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24603`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:18:51.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24603.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24603`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:18:51.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24603.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要checker/评价；8层稀疏Python/lasttoken MLP、106概念/58keyword checker/9阈值，有限诊断非完整因果/全语言。
 
@@ -1404,7 +1404,7 @@
 
 ### [2605.24611 Beyond Fixed Points: Superpolynomial Capacity of Asymmetric Hopfield Networks](https://arxiv.org/html/2605.24611v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24611`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:19:03.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24611.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24611`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:19:03.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24611.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3/5/Th3+D1/7–8；初始一次独立flip非持续noise，synthetic全正50denoise非语义序列学习，缺自组织学习规则，不外推LLM/生物。
 
@@ -1412,7 +1412,7 @@
 
 ### [2605.24622 PoseRefer: Pathway-Local Parameters for Semantically Grounded Reference Resolution](https://arxiv.org/html/2605.24622v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24622`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:19:18.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24622.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24622`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:19:18.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24622.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要方法/表/限制；GTpose、scenegraph、小5rooms/3seed，表I同时改path/category，不授text单因果/Openworld/估计pose保证。
 
@@ -1420,7 +1420,7 @@
 
 ### [2605.24631 Beyond Generative Priors: Minority Sampling with JEPA-Guided Diffusion](https://arxiv.org/html/2605.24631v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24631`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:19:31.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24631.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24631`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:19:31.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24631.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要机制/开销；RSVD截断/stopgrad需inner optimum，不授Prop4.1普遍成立；同score reference可能循环，晚层/域变化可反退，10.44s慢于所列DDIM/SGMS，全Jacobian/SVD费保留。
 
@@ -1428,7 +1428,7 @@
 
 ### [2605.24681 Mix-MoE: Improving Multilingual Machine Translation of Large Language Models through Mixed MoEs](https://arxiv.org/html/2605.24681v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24681`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:20:44.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24681.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24681`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:20:44.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24681.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要双router/阶段；FFT+hidden各top1，先LM冻结再MT适配；非全部等mono+parallel预算，4.1/4.2M与过滤口径差保留，BLEU非保留性或频率因果。
 
@@ -1436,7 +1436,7 @@
 
 ### [2605.24686 Emotional intelligence in large language models is fragmented across perception, cognition, and interaction](https://arxiv.org/html/2605.24686v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24686`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:20:51.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24686.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24686`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:20:51.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24686.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§4.3–4.4必要；480双语/300objective/exactmulti与Elo分开，Gemini2.5Pro/lengthpenalty/defaulttemp非真实用户或临床/culture因果。
 
@@ -1444,7 +1444,7 @@
 
 ### [2605.24710 Feature Learning in Wide Neural Networks under $μ$P: Identifiability and Sparse-Dictionary Decomposition of the Mean-Field Limit](https://arxiv.org/html/2605.24710v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24710`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:21:24.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24710.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24710`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:21:24.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24710.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§2.2/2.5/4/5/I7；Fλ=R+λKL后PDE再加λΔμ重复扩散。取R=0/π标准Gaussian，SDE稳态π但式9稳态N(0,2I)；feature-preserving quotient也不自动把smooth密度推成原子。
 
@@ -1452,7 +1452,7 @@
 
 ### [2605.24797 HCL-FF: Hierarchical and Contrastive Learning for Forward-Forward Algorithm](https://arxiv.org/html/2605.24797v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24797`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:23:31.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24797.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24797`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:23:31.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24797.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：必要层次/goodness/T3；pretrain prototype tree/validation与推理interval全费，local gradient非gradient-free/生物；CIFAR10层次反退/augmentation混杂/slower BP/channel随class扩张保留。
 
@@ -1460,7 +1460,7 @@
 
 ### [2605.24846 Tiny Brains, Giant Impact: Uncovering the Keystone Neurons of LLM with Just a Few Prompts](https://arxiv.org/html/2605.24846v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24846`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:24:45.000Z`（[本日原件](../_sources/daily-20260527/sup_probe_datacite_2605.24846.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24846`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:24:45.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_probe_datacite_2605.24846.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§2.2/3.2–3.5/4.1–4.4/Limitations，root R37有限源；集体损坏不证明每unit唯一概念；窄域sparse-SFT对比不授所有FullFT/LoRA劣或能力全保，检测/训练全费。
 
@@ -1468,7 +1468,7 @@
 
 ### [2605.24312 Five Queries Are Enough: Query-Efficient and Surrogate-Free Membership Inference Attacks on RAG via Entailment](https://arxiv.org/html/2605.24312v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24312`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:11:56.000Z`（[本日原件](../_sources/daily-20260527/sup_probe_datacite_2605.24312.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24312`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:11:56.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_probe_datacite_2605.24312.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§3威胁模型/§5方法/§6.1/6.3/6.7/A1；summary-prepended query与原子entailment-hit减IDK不是成员后验；五次仅目标API预算，另有NLI/GPT4.1nano费用；3 BEIR各1000/1000、TopK3/4generator/2retriever限制；相似非成员/通用/长文本及FPR保留。
 
@@ -1476,7 +1476,7 @@
 
 ### [2605.24869 Lngram: N-gram Conditional Memory in Latent Space](https://arxiv.org/html/2605.24869v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24869`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:25:18.000Z`（[本日原件](../_sources/daily-20260527/sup_probe_datacite_2605.24869.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24869`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:25:18.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_probe_datacite_2605.24869.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§2/3.1/4.2–4.3；exact discrete address不等语义无损，hard threshold真梯度几乎处处0，one-bit CSG近似非无偏；多表/R*K^n地址容量与value宽不同，单H200 prefill快decode慢，静态参数表非在线历史KV/Agent Memory。
 
@@ -1484,7 +1484,7 @@
 
 ### [2605.24856 The Concept Allocation Zone: Tracking How Concepts Form Across Transformer Depth](https://arxiv.org/html/2605.24856v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24856`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:24:59.000Z`（[本日原件](../_sources/daily-20260527/sup_probe_datacite_2605.24856.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24856`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:24:59.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_probe_datacite_2605.24856.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §4.2–4.4/6.1–6.3/7；阈值/平滑/lasttoken/单生成者七概念，16/34本稿ablation与companion人口分开；93–100%不代表全部34，PCA对齐膨胀、未测token位置/SAE residual假说保留。
 
@@ -1492,7 +1492,7 @@
 
 ### [2605.25203 Influence-Inspired Spectral Rotations for Extreme Low-Bit LLM Quantization](https://arxiv.org/html/2605.25203v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.25203`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:33:12.000Z`（[本日原件](../_sources/daily-20260527/sup_probe_datacite_2605.25203.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.25203`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:33:12.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_probe_datacite_2605.25203.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§2/3.4–3.5/4/5；paired fullprecision恒等式不授量化质量，q/k norm、RoPE与g_proj非线性不能随意穿越；Laguna合成测试非完整33B量化PPL，W2与W4反侧、8192token subset/单seed/无FP16基准保留；Boolean influence不迁移。
 
@@ -1500,7 +1500,7 @@
 
 ### [2605.25344 A general tensor-structured compression scheme for efficient large language models](https://arxiv.org/html/2605.25344v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.25344`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:36:32.000Z`（[本日原件](../_sources/daily-20260527/sup_probe_datacite_2605.25344.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.25344`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:36:32.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_probe_datacite_2605.25344.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 Methods/Results；直接tensorized多分支不是还原dense，3000step固定恢复/压缩顺序与Qwen/Llama转折不同；MMLU保持非全部能力，直接压缩反退，FLOPs不代吞吐，H200峰值<24GB非24GB设备实跑。
 
@@ -1508,7 +1508,7 @@
 
 ### [2605.25225 Continuous-Depth Field Theory for Transformer Patching and Mechanistic Interpretability](https://arxiv.org/html/2605.25225v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.25225`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:33:43.000Z`（[本日原件](../_sources/daily-20260527/sup_probe_datacite_2605.25225.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.25225`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:33:43.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_probe_datacite_2605.25225.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：§VII–IX/XIV；只实测幅度带，小分母/合成向量范数变化/有限capital prompts，不授连续物理场或跨scale共享inverse operator保证。
 
@@ -1516,7 +1516,7 @@
 
 ### [2605.25328 DIVA: Harnessing the Representation Divergence in Unified Multimodal Models for Mutual Reinforcement](https://arxiv.org/html/2605.25328v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.25328`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:36:10.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.25328.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.25328`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:36:10.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.25328.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3.2–3.3/4.1/4.4/5（root R43）。shared/unique为估计目标/gated分解，不证真正独立因子；先冻结backbone训encoder，再冻结encoder优化backbone，双向项各stopgrad。200k配对/单backbone三模型、主要Show-o消融与mask反退/全部训练费用保留，不授规模/视频保证。
 
@@ -1524,7 +1524,7 @@
 
 ### [2605.25326 Perceive-then-Plan: Layout-as-Policy for Monocular 3D Scene Layout Estimation](https://arxiv.org/html/2605.25326v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.25326`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:36:07.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.25326.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.25326`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:36:07.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.25326.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3.2–3.3/4.1/T2/4.3/AppC（R43）。逆扰动合成轨迹→SFT/DPO→离散动作仅修布局假设，不是物理执行；before-after非全部policy因果，rule-based碰撞更少却损观察对齐。42160训练/1000室内测试、单图歧义/gravity-contact后处理费与误差分账。
 
@@ -1532,7 +1532,7 @@
 
 ### [2605.25156 Abduction-Deduction Entanglement: Domain Generalization via Representation Transplants](https://arxiv.org/html/2605.25156v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.25156`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:32:05.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.25156.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.25156`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:32:05.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.25156.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §2.2/3.2–3.3（R43）。binary/finite support/frozen linear readouts/sufficient shared deduction、target-side closure与全局oracle/无限source均为前提，source penalty不能验证未观察target closure。只采source预测相容≠识别真实target，不授任意DG最优/非凸训练收敛，未采用强保证不冒称完整证明通过。
 
@@ -1540,7 +1540,7 @@
 
 ### [2605.24962 Tempered Self-Similarity Alignment for Physically Plausible Video Generation](https://arxiv.org/html/2605.24962v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24962`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:27:29.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24962.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24962`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:27:29.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24962.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §4.1–4.2/5.1–5.4（R43）。VideoMAE教师STSS经temperature转分布，motion-topk仅选监督支持，非物理规律。CogVideoX-2B/64k/4000步/8×RTX6000Ada限定；自动评价阈值/VBench分项、过尖温度/过多背景反退及全部teacher费保留，NOVA局部迁移非普遍model-agnostic收益。
 
@@ -1548,7 +1548,7 @@
 
 ### [2605.24942 Riemannian-Manifold Steering: Geometry-Aware Generative Autoencoders for Label-Free Steering](https://arxiv.org/html/2605.24942v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24942`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:27:01.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24942.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24942`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:27:01.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24942.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §4.3–4.4/5/6.1/6.3/6.5/7/8.3/8.5/10（R43）。schema-supervised output-Hellinger surrogate非无监督；headline L-BFGS非amortized bridge，raw4096全替换/PCA64子空间替换非等访问。small-output自然性胜而larger-task反退、49distinct weekday facts/单seed与理论采样失配保留，不授路径普遍正确。
 
@@ -1556,7 +1556,7 @@
 
 ### [2605.24867 Clustering as Reasoning: A k k -Means Interpretation of Chain-of-Thought Graph Learning](https://arxiv.org/html/2605.24867v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24867`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:25:15.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24867.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24867`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:25:15.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24867.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §4.2–4.4/4.7/5.3/A1–A2必要构造（R43）。显式center tokens、Q=2I/K=I/bias=-norm²时softmax为soft-kmeans assignment，不推出任意Transformer学到kmeans或文字摘要等数学均值。KNN稳定/convex-hull收缩假设不能由tSNE建立，强CoT普遍收敛保证隔离；有限semantic/structural候选分责与消融保留。
 
@@ -1564,7 +1564,7 @@
 
 ### [2605.24816 AOEPT: Breaking the Implicit Modality-Reduction Bottleneck in Modality-Missing Prompt Tuning](https://arxiv.org/html/2605.24816v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24816`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:24:01.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24816.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24816`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:24:01.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24816.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3.2–3.4/4.4/4.9/Limitations（R43）。离线训练集layer-wise collection/聚类后学prompt，再用remaining模态条件化；global prior非实例真实缺失。NM²I与performance非单调、semantic shift假设/30%完整训练子集与重建对照限制、收集/聚类/在线prompt全费保留。
 
@@ -1572,7 +1572,7 @@
 
 ### [2605.24684 Beyond the Aggregation Dilemma: Prior-Retaining Decoupled Learning for Multimodal Graphs](https://arxiv.org/html/2605.24684v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24684`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:20:48.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24684.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24684`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:20:48.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24684.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 III-A/B/IV/V-B,C,H及限制（R43）。强frozen prior下private MLP/head保topology-agnostic路径，另projected concat→shared GNN/head并aux监督。抽象噪声/自环假设下SNR与gradient结论不授任意GNN或bypass无损；Gaussian注噪/四数据集限制、GCN/MMGCN总时仍更快、nvidia-smi非reserved allocator/full lifecycle成本保留。
 
@@ -1580,7 +1580,7 @@
 
 ### [2605.24210 Characterizing the Representational Capacity of Neural Processes](https://arxiv.org/html/2605.24210v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24210`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:31.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24210.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24210`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:09:31.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24210.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3/8/9/C1必要结构（R43）。固定encoder不可区分context仍不能由latent恢复；特定Gaussian latent+linear decoder rank、position-based/normalized-kernel/residual polynomial结构约束保留。不由层级图授任意TNP、非线性latent或真实LLM的L-hop/容量定理，整套未采用GP上下界不冒称已证明。
 
@@ -1588,7 +1588,7 @@
 
 ### [2605.25371 FOUND-IT: Foundation-model-first Task-driven 3D Scene Graphs with Granularity on Demand](https://arxiv.org/html/2605.25371v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.25371`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:37:12.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.25371.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.25371`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:37:12.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.25371.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 III-A/B/D/E、IV-A/B/F/G、V（R43）。keyframe视觉memory→query-time对象形成/cache与任务相关region；GTdepth/pose定量不拼真实GFM/Thor演示为同一可靠性保证，未检测≠不存在、不处理dynamic、floor可见/geometry失败均保留，3090的100ms查询不等完整机器人控制。
 
@@ -1596,7 +1596,7 @@
 
 ### [2605.25404 Proactive for Uncertainty: Cause-Aware Error Diagnosis and Interactive Clarification for Spoken Dialogue Systems](https://arxiv.org/html/2605.25404v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.25404`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:38:01.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.25404.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.25404`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:38:01.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.25404.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3.2–3.5/4/5.4–5.5/Limitations/A8（R43）。token/error、frame/deletion与distortion原因分测，detector优先级仅设计；clean pseudo-oracle/合成noise标签非认知因果。English/frozen Parakeet、单run/LLM用户/TTS/同model judge、只修flagged token与漏检误归因保留，WER/downstream proxy不授真实人类恢复或production效能；不倒灌后版摘要数字。
 
@@ -1604,7 +1604,7 @@
 
 ### [2605.24900 ProActor: Timing-Aware Reinforcement Learning for Proactive Task Scheduling Agents](https://arxiv.org/html/2605.24900v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24900`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:26:01.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24900.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24900`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:26:01.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24900.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3.1–3.3/4.1–4.4/6（R44）。reference机会窗来自能看后续对话的oracle annotator，非最早可执行真值；动作一致性/PT/FTR/RAR分开，PRI比较组内min-max不能跨组当绝对分。ABCD/两专有英语集、4bit Qwen2.5-14B LoRA、4H200/8H100/9216context限定；三次baseline vs最后四checkpoints非同类独立重复，综合升仍可FTR升、人类协议未完成，不授4–8倍通用系统加速。
 
@@ -1612,7 +1612,7 @@
 
 ### [2605.24830 Macaron-A2UI: A Model for Generative UI in Personal Agents](https://arxiv.org/html/2605.24830v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24830`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:24:22.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24830.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24830`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:24:22.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24830.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3/4.3/5.2/6.1–6.2/A1–A2（R44）。v0.8 trusted component catalog/声明消息非任意JS，JSON/schema/引用绑定/render/交互/UX分开。视觉分仅可解析/非空/可渲染子集，失败零分/floor另分母；schema-light训练模型与full-schema提示baseline训练/输入不同，SFT/GRPO非新算法，23组件renderer不认证通用安全/真实后台完成。
 
@@ -1620,7 +1620,7 @@
 
 ### [2605.24828 Test-Time Deep Thinking to Explore Implicit Rules](https://arxiv.org/html/2605.24828v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24828`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:24:19.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24828.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24828`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:24:19.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24828.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3.1–3.2/4.1–4.2/4.6–4.8（R44）。每六步固定thinker非learned stuck detector；强模型成功prefix/里程碑与弱actor一次rollout供single thinking-node间接credit，2/4node同时改调用条件不授node数单因果。五文字环境/两train三OOD/50步/temperature0限定，个别任务/频繁调用反退及全部teacher/rollout/评分费保留，不授真实控制或环境规则真值。
 
@@ -1628,7 +1628,7 @@
 
 ### [2605.24245 Deep-Research Agents Can Be Poisoned via User-Generated Content](https://arxiv.org/html/2605.24245v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24245`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:21.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24245.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24245`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:10:21.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24245.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3/5.2–5.3/6.3–6.4/7.1/8.1–8.3/9（R44）。公开UGC权限，真实检索命中后内容替换的模拟非真实线上投放；三开源攻击实验与闭源仅citation侦察分开。snippet/full截断/跨query重复URL/exposed-cited-mentioned/条件成功率分账，引用≠背书；屏蔽UGC损社区材料，有限rubric非无效用损失，成功pair embedding重叠非所有verifier失效。时效/审核/重索引未知，不提供攻击操作或倒灌v2数字。
 
@@ -1636,7 +1636,7 @@
 
 ### [2605.24812 CoRe-Code: Collaborative Reinforcement Learning for Code Generation](https://arxiv.org/html/2605.24812v1)
 
-日期/身份：精确DOI `10.48550/arxiv.2605.24812`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:23:54.000Z`（[本日原件](../_sources/daily-20260527/sup_datacite_2605.24812.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
+日期/身份：精确DOI `10.48550/arxiv.2605.24812`，登记方 `arxiv.content`、状态 `findable`、registered=`2026-05-26T03:23:54.000Z`（[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260527/sup_datacite_2605.24812.json)）。精确v1提交史与公告日程限定的最早界为May26 08:00 BJT，至该登记最晚界的完整区间同落May26；这是联合日期约束，不是登记时刻等于实际公开。
 
 采用范围与证据位置：精确v1 §3.2.1–3.2.2/4.1/T1/4.4/E1/Limitations（R44）。冻结coder给planner每thought M代码testcredit，再固定planner给全test通过coder子集memory reward；psutil memory非渐近空间复杂度，复杂度预测非实测时间。三Qwen/四代码任务/Pass1与5分开，单元反退/同15k≠全预算匹配/固定格式与测试覆盖/多采样/consumer漂移保留，CG不授普遍协作因果。
 

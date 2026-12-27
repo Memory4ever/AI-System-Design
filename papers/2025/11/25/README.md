@@ -32,7 +32,7 @@
 | SRC-QWEN | qwenlm旧页最新September；qwen.ai动态内容及本窗官方日期主题检索第一页均未恢复目标段 | 受阻 | 历史新入口缺段终态隔离，不由旧页或空结果授零研究 |
 | SRC-DEEPSEEK | 官方首页、具名本窗query第一页；独立GET官方updates48079bytes，实际标题日期Dec1→Sep29且无Next | 已检查 | 只覆盖公开更新段，不保证删除库存或所有org项目release；普通issue不是研究事件 |
 | SRC-MOONSHOT | 本日raw-native-1.json官方Blog实际26个带日期文章标题（链接0～25），最新Nov7/6、无Next；本窗官方/原作者项目有限发现query第一页未得具名机制release触发 | 已检查 | 另两链接26/27是用户中心/文档，不算文章；不宣称所有仓库/PR检查，只覆盖这些入口，不读窗外26篇正文 |
-| SRC-TENCENT-HUNYUAN | Research真实前端恢复后，实际中文accept-language:zh POST api.hunyuan.tencent.com/api/blog/publicList，pageNum1/pageSize100/renderType0，13条=total13全读完，见[原响应](../_sources/daily-20251125/repair-hunyuan-zh-all.json)；旧英文9层保历史 | 受阻 | 全部2026博客，不能代2025Nov24 Research历史论文目录或证明零事件；不重试旧空浏览器，不把英文9当中文全部 |
+| SRC-TENCENT-HUNYUAN | Research真实前端恢复后，实际中文accept-language:zh POST api.hunyuan.tencent.com/api/blog/publicList，pageNum1/pageSize100/renderType0，13条=total13全读完，见[原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251125/repair-hunyuan-zh-all.json)；旧英文9层保历史 | 受阻 | 全部2026博客，不能代2025Nov24 Research历史论文目录或证明零事件；不重试旧空浏览器，不把英文9当中文全部 |
 | SRC-ZAI | Research首页/真实前端chunk恢复分页；本日GET ?page=2并按RSC文本字节长度跳过后JSON解码，共18个当前元记录，nextPage3/hasMorefalse；发布说明Dec8→Sep30 | 受阻 | 当前Research最早仍December，无11月旧目标段；已到实际末页，不再猜分页，不授历史0事件 |
 | SRC-BYTEDANCE-SEED | 实查get_article_list_v2 type1/2、year2025/count20/page0/desc、US；各18条、total94/45、has_moretrue/next20；December pinned后非pinnedOct22/23，实际边界跨窗，停止p0。见[论文raw](../_sources/daily-20251125/seed-research-page0.json)、[博客raw](../_sources/daily-20251125/seed-papers-page0.json) | 已检查 | 当前回填/删除与早期pinned穿插限制保留；不由非置顶下界证明全年全量，不开其余年度正文队列 |
 | SRC-BAIDU-ERNIE | 官方Blog第一页10日期标题Dec9→Nov21；实际page2六条Nov11→June30无Next，本窗官方query第一页 | 已检查 | 当前博客快照非全org release证明；未发生具名仓库触发，不扩窗外机制 |
@@ -122,7 +122,7 @@
 
 ### [Introducing Claude Opus 4.5](https://www.anthropic.com/news/claude-opus-4-5)
 
-已读原页完整核心说明，保存 [原页 HTML](../_sources/daily-20251125/native-opus.html) 与 [官方正文响应](../_sources/daily-20251125/raw-event-0.json)。`article:published_time`、JSON-LD `datePublished`、正文 `time` 三处均为 `2025-11-24T19:00:00.000Z`，不是 submitted 或后续索引日期。
+已读原页完整核心说明，保存 [原页 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251125/native-opus.html) 与 [官方正文响应](../_sources/daily-20251125/raw-event-0.json)。`article:published_time`、JSON-LD `datePublished`、正文 `time` 三处均为 `2025-11-24T19:00:00.000Z`，不是 submitted 或后续索引日期。
 
 必要证据已定点审阅，具体位置、反证和owner比较在[单项送审](../_sources/daily-20251125/OPUS_EVIDENCE_OWNER_REVIEW.md)。系统卡p9/p10的effort控制作用于多类token，图明确n=500、extended thinking off；实际token用量依任务而变，不是hard cap。release中medium少76%与high高4.3个百分点/少48%仅为此厂商工作负载结果；硬件、precision、并发、工具成本和端到端SLO未披露，不作通用费用或延迟保证。
 

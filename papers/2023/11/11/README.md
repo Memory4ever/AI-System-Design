@@ -91,7 +91,7 @@ v1 §§2–4 的方向性格式会让正反传所需的行向和列向副本同�
 
 ### [Chameleon v2](https://arxiv.org/html/2310.09949v2)
 
-[v1 表 3](https://arxiv.org/html/2310.09949v1#S6.T3)与 [v2 表 3](https://arxiv.org/html/2310.09949v2#S6.T3)的十亿条 SYN-512/1024 原始容量由 4096/8192 更正为 2048/4096 GB，等于向量数乘维数乘 4 bytes 的十进制值；PQ+ID 的 40/72 GB 不变。v2 图 10 新加由单 FPGA 样本最大值加 LogGP 网络构成的规模估算，SYN-512 无 batching 的 median +54.5%，batch 64 +7.9% 是作者模型内对照，并非真实多节点尾延迟；不能与 §6.3 的旧曲线合成新服务倍率。Ch76 已区分原向量、压缩码与检索质量/费用的验收，本次仅报告该勘误与受限估算；[实稿独立复核](../_sources/daily-20231111/CALIBRATION.md#实稿独立复核)已核。
+[v1 表 3](https://arxiv.org/html/2310.09949v1#S6.T3)与 [v2 表 3](https://arxiv.org/html/2310.09949v2#S6.T3)的十亿条 SYN-512/1024 原始容量由 4096/8192 更正为 2048/4096 GB，等于向量数乘维数乘 4 bytes 的十进制值；PQ+ID 的 40/72 GB 不变。v2 图 10 新加由单 FPGA 样本最大值加 LogGP 网络构成的规模估算，SYN-512 无 batching 的 median +54.5%，batch 64 +7.9% 是作者模型内对照，并非真实多节点尾延迟；不能与 §6.3 的旧曲线合成新服务倍率。Ch76 已区分原向量、压缩码与检索质量/费用的验收，本次仅报告该勘误与受限估算；[实稿独立复核](../_sources/daily-20231111/CALIBRATION.md#四条实稿旧候选与来源窄核)已核。
 
 ### [C3M v1](https://arxiv.org/html/2311.05014v1#S5.T1)
 

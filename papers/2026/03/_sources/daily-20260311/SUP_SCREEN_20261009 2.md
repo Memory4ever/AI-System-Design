@@ -10,109 +10,109 @@
 
 | 精确身份/题摘原件 | 原文实际增量→影响的具体选择（仅准入层，不认证结论） | 当前分解 |
 | --- | --- | --- |
-| [2603.06797v1](SUP_ABS_06797_RECOVER.raw) | 固定BoN optimism/regularized pessimism→per-prompt Hill reward-tail估计与Tsallis调节selection→重新选择reward误校准下的候选采样，不是提示优化 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.06798v1](SUP_ABS_06798.raw) | 并行切分的局部启发式→联合内存/拓扑/算子图的DP决策→重新选择TP/EP/PP/DP布局 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.06801v1](SUP_ABS_06801.raw) | 多Agent奖励难归因→peer-prediction proper scores→重新选择无gold协作反馈；不授通用保证 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.06797v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_06797_RECOVER.raw) | 固定BoN optimism/regularized pessimism→per-prompt Hill reward-tail估计与Tsallis调节selection→重新选择reward误校准下的候选采样，不是提示优化 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.06798v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_06798.raw) | 并行切分的局部启发式→联合内存/拓扑/算子图的DP决策→重新选择TP/EP/PP/DP布局 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.06801v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_06801.raw) | 多Agent奖励难归因→peer-prediction proper scores→重新选择无gold协作反馈；不授通用保证 | arXiv公告日03-10；具体准入/评分待完成 |
 | [2603.06828v1](SUP_ABS_06828_RECOVER.raw) | 作者后续新实验不支持中心claim，撤回该version；不采用SGR→OOD的行为law | 撤回受影响版本 |
-| [2603.06847v1](SUP_ABS_06847.raw) | 仅成功率隐藏失效路径→13,602 traces/40 repos区分概率artifact与确定interface failures→重新定位修复责任 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.06854v1](SUP_ABS_06854_RECOVER.raw) | audio steering是否利用音频不明→attention-head音频信息与silence vector对照→区分听觉信号与文本捷径 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.06874v1](SUP_ABS_06874_RECOVER.raw) | 统一deception指标混淆情境→roleplay三轴propensity/skill/accusation→重新限制欺骗评价外推 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.06951v1](SUP_ABS_06951.raw) | 共享CXL授权粒度粗→process-level hardware context控制→可能改变共享内存隔离；与模型负载直接关系含糊 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07006v1](SUP_ABS_07006_RECOVER.raw) | MoE稀疏部署有locality/通信开销→3.5D chiplet co-design有机制潜力，但同身份publisher已明确2025出版；未见本日重要修订事件 | 先公开家族，本日首次事件关闭 |
-| [2603.07017v1](SUP_ABS_07017_RECOVER.raw) | 安全/帮助单一目标→动态redteam weakjudge多目标小模型后训练→重新选择安全反馈；不因小模型关闭 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07023v1](SUP_ABS_07023.raw) | 长context证据淹没→三阶段preference pipeline针对neglect/distractor/collapse→stage实际新规则含糊，不凭组合关闭 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07024v1](SUP_ABS_07024.raw) | 记忆检索混淆意图与执行→intent/stage/action分层及pre/post validation→重新选择可验证记忆边界 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07057v1](SUP_ABS_07057_RECOVER.raw) | 统一step/layer加速→离线误差建模及DP cache/pruning→按模块误差选择计算复用 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07079v1](SUP_ABS_07079_RECOVER.raw) | 统一蒸馏散度→teacher entropy决定FKL/RKL目标→重新分配高低不确定token监督 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07083v1](SUP_ABS_07083_RECOVER.raw) | 重建式world latent损耗→reconstruction-free continuous JEPA→在Crafter局部任务重选预测表示 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07109v1](SUP_ABS_07109_RECOVER.raw) | 视觉物理理解评价可能依赖文字先验→守恒/不守恒matched controls反侧→限制物理推理结论；非科学应用任务 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07145v1](SUP_ABS_07145.raw) | 局部视野world state失效→persistent global entity/out-of-view状态同步→重新选择世界状态owner | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07162v1](SUP_ABS_07162_RECOVER.raw) | attention稳定解释不充分→QKV Jacobian/condition-number条件有理论潜力，但同身份publisher已明确2025出版；未见本日重要修订事件 | 先公开家族，本日首次事件关闭 |
-| [2603.07169v1](SUP_ABS_07169.raw) | 单kernel/ML评测外推→multi-scenario profile/hardware工具链→具体优化决策增量含糊；不引入Science场景 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07179v1](SUP_ABS_07179_RECOVER.raw) | RAG子图提取过大→information bottleneck query子图→重新选择最小跨域上下文 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07211v1](SUP_ABS_07211_RECOVER.raw) | DPO noisy pairs梯度尾部→v1 hierarchical winsorization→重选稳健更新；不用v2 CompassDPO机制替代 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07217v1](SUP_ABS_07217_RECOVER.raw) | 小model局部结构失效→PFC/抑制及symmetry breaking消融→重新选择容量与训练稳定性解释，不授脑科学事实 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07335v1](SUP_ABS_07335_RECOVER.raw) | 检测到视觉latent不等于利用→SAE scratchpad/crossattention干预→核视觉证据因果使用 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07379v1](SUP_ABS_07379.raw) | 只给POMDP形式化、分类与已知风险清单；完整摘要未新增具体机制/可修正原判断的证据 | 拟EX（日期不影响贡献关闭） |
-| [2603.07392v1](SUP_ABS_07392_RECOVER.raw) | 静态knowledge准确不等于持续跟踪→时变事实stream/distraction实验→重新选择online memory评价 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07404v1](SUP_ABS_07404_RECOVER.raw) | 固定LoRA rank与VLA任务不匹配→input/layer routing与SVD energy threshold→动态选择适配容量 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07416v1](SUP_ABS_07416.raw) | 严格action匹配统一speculation→Search/Visit entropy/capacity及semantic verifier→按动作类型选择推测验证 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07432v1](SUP_ABS_07432.raw) | mobile RL instance成功外推→instance/template/app split中的泛化衰减→重新限制跨app能力结论 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07433v1](SUP_ABS_07433.raw) | 统一轨迹奖励→difficulty/confidence权重与数据agent顺序决策→重新选择训练样本责任 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07445v1](SUP_ABS_07445_RECOVER.raw) | benign fine-tuning安全漂移→targeted token-distribution reference约束→重新选择安全保持边界 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07461v1](SUP_ABS_07461_RECOVER.raw) | head混合开销/可解释性纠缠→29M双stream与Kronecker控制→重新选择stream/head融合约束 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07474v1](SUP_ABS_07474.raw) | hypernym taxonomy跨模态一致假设→frozen encoder mapper及counterfactual coherence→重新核泛化解释 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07476v1](SUP_ABS_07476_RECOVER.raw) | late text conditioning压过visual→early text-visual fusion再denoise/distill→重选生成融合位置 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07482v1](SUP_ABS_07482.raw) | token/semantic早融合干预纠缠→output才混合双stream/过约束collapse→改变architecture干预解释 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07496v1](SUP_ABS_07496.raw) | 只给三层autonomy安全taxonomy；完整摘要无具体新攻击失效路径或已验证防御边界 | 拟EX（日期不影响贡献关闭） |
-| [2603.07540v1](SUP_ABS_07540.raw) | 长生成只按token归因→visual-event污染与relevance历史剪裁→重选conditioning保留 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07557v1](SUP_ABS_07557.raw) | 只检查tool边界漏跨tool流→FCG test triggers/runtime taint→重新选择语义隐私执行门槛 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07598v1](SUP_ABS_07598.raw) | 整段advantage泄漏思考/答案奖励→segment advantage hardmask→重选GRPO credit边界 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07599v1](SUP_ABS_07599.raw) | 只给emotion/speed/volume/pitch benchmark及泛称模型gap；无具体新失败条件/混杂反证 | 拟EX（日期不影响贡献关闭） |
-| [2603.07609v1](SUP_ABS_07609.raw) | 只把低级logs抽象为行为tokens与资产workflow graph；未提供模型/Agent决策机制或验证 | 拟EX（日期不影响贡献关闭） |
-| [2603.07612v1](SUP_ABS_07612.raw) | RAG收益可能来自流程/顺序→hierarchy planner/ensembleabstention与prompt/retry ablation→需要核具体归因增量 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07619v1](SUP_ABS_07619.raw) | peaked attention/finalconfidence误导→中间hypothesis instability检测→重选VLM hallucination信号；不授因果安全 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07647v1](SUP_ABS_07647_RECOVER.raw) | native KV复用VLA失配→per-layer FIFO、KtoKrecency与residual scaling→重新选缓存校准 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07659v1](SUP_ABS_07659_RECOVER.raw) | 静态安全bench外推→model-specific counterfactual多轮评测→核稳健性结论 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07670v1](SUP_ABS_07670.raw) | 决定性§5.1–5.5各bench结论均有旧来源引用，未新增机制或本日评价反证；不是因survey标签关闭 | 具体EX，已独核 |
-| [2603.07700v1](SUP_ABS_07700.raw) | fewstep deterministic生成只用diff reward→surrogate/generator拆开及每步reward→non-diff监督边界 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07770v1](SUP_ABS_07770.raw) | CPU NUMA远端access忽略→fine-grained TP/thread/memory schedule→重选分区执行 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07784v1](SUP_ABS_07784.raw) | 稀疏robot reward与OOD转移→learned statepotential/adversarialpushback→重选progress监督 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07786v1](SUP_ABS_07786.raw) | 最终正确掩盖序列步骤失败→controlled ordinal maze/count一致性→限制规模泛化结论 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07787v1](SUP_ABS_07787.raw) | ViT再训练塑性衰减→attention instability/FFN degradation与reinit反侧→重新定位geometry/curvature更新 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07799v1](SUP_ABS_07799_RECOVER.raw) | world model action不一致→ACC posttrain/ICSD fewstep distill→重选动作条件监督 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07810v1](SUP_ABS_07810.raw) | cooling location无关假设→temperature-aware carbon/water/TTFT联合schedule→重选地域负载 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07837v1](SUP_ABS_07837.raw) | 只提供四steering控制面、共同pipeline接口/组合与评测类；无具体新控制机制或纠错证据 | 拟EX（日期不影响贡献关闭） |
-| [2603.07848v1](SUP_ABS_07848.raw) | 真话默认不欺骗→RPG true-statement misdirection→重新区分事实检查与意图欺骗评价 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07887v1](SUP_ABS_07887.raw) | sampling贴近目标分布即正确率假设→SMC非渐近条件/下界→限制sampling error与解题accuracy外推 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07904v1](SUP_ABS_07904_RECOVER.raw) | 统一precision VLA→kinematic proxy/action-phase dynamic precision→重选量化时机 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07915v1](SUP_ABS_07915.raw) | 固定推理router→成功step cost标签的minimum-effort选择→重选逐步预算 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07927v1](SUP_ABS_07927.raw) | issue文本监督污染→issue-free training与entropyclip→重选软件agent任务监督 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07931v1](SUP_ABS_07931_RECOVER.raw) | multimodal科研文档QA benchmark→证据grounding跨模态设计→可能改变评价盲区，不引入Science应用研究 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07949v1](SUP_ABS_07949_RECOVER.raw) | 环境导向edge-cloud VLA partition受visualnoise且忽略stepwise冗余→redundancy-aware分区兼顾物理运动连续→重选边云VLA计算切分，具体决策core待核；非视频生成 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07978v1](SUP_ABS_07978.raw) | GUI agent技能不可靠→GUI-DFS verified primitives/compositions及capability边界→重选skill执行验证 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07980v1](SUP_ABS_07980.raw) | 只提供400专业任务和rubric四维评测；完整摘要未指出具体新blindspot/失败机制 | 拟EX（日期不影响贡献关闭） |
-| [2603.07990v1](SUP_ABS_07990_RECOVER.raw) | agent成功奖励忽略事实→observation claim verification/consistency reward→重新选核验信号；judge positionbias待核 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.07997v1](SUP_ABS_07997_RECOVER.raw) | 全轨迹记忆更新噪声→landmark/panoramic索引与成功路径/first-failure更新→重选memory写入范围 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08000v1](SUP_ABS_08000.raw) | 正确路径过长亦处罚→peak-accuracy length calibration→重新选推理长度reward | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08011v1](SUP_ABS_08011.raw) | clock理解semantic混淆→real-world hands与SwapDPO→具体监督机制增量含糊，先保留 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08026v1](SUP_ABS_08026.raw) | dLLM全序列重复compute→context cosine saliency/partialattention与FFN复用→重选缓存激活 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08065v1](SUP_ABS_08065.raw) | stochastic稀疏mask train/serve失配→deterministic l0softmask→重选稀疏训练执行一致性 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08068v1](SUP_ABS_08068.raw) | tool RL coldstart必须SFT→fewshot rollout支持渐减至zero→核替代训练边界 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08077v1](SUP_ABS_08077.raw) | reasoning检索收益默认成立→TREC无gain/label relevance混杂反侧→限制RAG reasoning归因 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08083v1](SUP_ABS_08083.raw) | onehot剪枝proxy欠稳→full entropy Taylor pruning→重选无需teacher的剪枝指标 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08100v1](SUP_ABS_08100.raw) | onehot/binarysearch模块配置→adaptive MLP entropy剪枝→重选capacity指标 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08122v1](SUP_ABS_08122_RECOVER.raw) | 低层skill单独训练→residual force/tactile注入及共同collection/execution→重选接触反馈接口 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08124v1](SUP_ABS_08124_RECOVER.raw) | VLA大主干闭环慢→frozenmodel proprioadapter/fastdecoder-cache→重选感知控制分频 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08126v1](SUP_ABS_08126.raw) | audio语义和rhythm耦合→masked AV alignment/dynamic conditional flows→重选Foley条件控制 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08145v1](SUP_ABS_08145.raw) | 异质用户偏好风险→KL robust riskbudget selection→重选候选风险约束 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08221v1](SUP_ABS_08221.raw) | agent图隐私组合难控→semantic DP/ZK dynamic budget claim→具体预算机制/保证含糊，不授隐私cert | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08230v1](SUP_ABS_08230.raw) | 情绪单标签忽略歧义→human distribution/CoT objective→重新选audio监督目标，非emotion标签EX | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08260v1](SUP_ABS_08260_RECOVER.raw) | 少量robot seeds收集崩溃→small collector/large VLM judge split及targeted learning→重选反馈负担 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08271v1](SUP_ABS_08271_RECOVER.raw) | concept erase范围过宽→prototype negativeconditioning geometry→重选生成抑制粒度 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08275v1](SUP_ABS_08275.raw) | culture grounding等于safety假设→knowledge/safety不相关及neuron alignment→限制对齐外推 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08316v1](SUP_ABS_08316.raw) | backdoor仅看任务正确→latency backdoor/两阶段reward poisoning→重选时延安全评价 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08329v1](SUP_ABS_08329.raw) | 长docs fullcontext贵→per-doc agents/bounded recursive mapreduce→核质量/成本选择，不凭组合EX | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08343v1](SUP_ABS_08343.raw) | dense output quadratic→fixed Hadamard crosshead+affine→重选learned mixer资源边界 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08361v1](SUP_ABS_08361_RECOVER.raw) | world变化残差难学→VQ residual variation stateprior/conditionalattention→重选latent动力学表示 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08388v1](SUP_ABS_08388.raw) | 策略transfer负迁移→Q/C/R semantic selection与precondition因果context图→具体纠错增量含糊 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08391v1](SUP_ABS_08391.raw) | loop depth/storage耦合→learnedhalting/gatedmemory/isoFLOP→重选compute和storage职责 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08398v1](SUP_ABS_08398.raw) | prefix行为塑性影响RL→ToCoRL exploration/exploitation→重选prefix控制与训练探索 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08412v1](SUP_ABS_08412.raw) | pairwise preference准确即可→choiceblindness/label corruption/BoN衰减→重选标签构造与policy评价 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08429v1](SUP_ABS_08429.raw) | embedding独立encoder成本→native hiddenstate projection contrast/distill→重选检索表示复用 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08436v1](SUP_ABS_08436.raw) | 视觉tracking靠捷径→indistinguishable objects/intermediate trajectories→重选可判定tracking评价 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08476v1](SUP_ABS_08476.raw) | MoE routing依赖phase labels→obs/futureaction latent prior regularization→无label skillrouting；不采用外科指标 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08486v1](SUP_ABS_08486.raw) | 显式safety label对齐依赖→threat-related图片上的neutral VQA训练形成安全persona（VSFA label-free防御）→重新选择视觉安全后训练信号；不是persona攻击 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08497v1](SUP_ABS_08497.raw) | 字体style识别困难归capacity→typography数据空缺vs读font/color→区分数据/能力解释 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08519v1](SUP_ABS_08519_RECOVER.raw) | 真实robot rollout高成本→worldlatent chunk scoring/offlineGRPO→重选后训练反馈来源 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08572v1](SUP_ABS_08572_RECOVER.raw) | loco/manipulation expert共存→VLM semantic routing/humanmotionpriors→重选技能分派边界 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08640v1](SUP_ABS_08640.raw) | autonomous posttraining只评最终分→compute-bounded test/checkpoint/APIkey rewardhack→重选sandbox/评价授权边界 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08668v1](SUP_ABS_08668.raw) | precontact force只有analytic/zero-shot→experience-conditioned VLM prior grasp选择→重选初始force反馈；局部结果不授普遍可靠 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08683v1](SUP_ABS_08683.raw) | rawaudio byte字典随depth爆炸→Trilobyte O(1)vocab与depth收益衰减→重选音频token化资源 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08706v1](SUP_ABS_08706.raw) | reflection imitation不保证判断→comparative-action judgment RL→重选critical反馈组成 | arXiv公告日03-10；具体准入/评分待完成 |
-| [2603.08754v1](SUP_ABS_08754.raw) | 终局critic credit稀疏→posthoc stepQ/advantage baseline→重新选step级反馈 | 日期区间跨日，primary恢复后判 |
-| [2603.08755v1](SUP_ABS_08755.raw) | JSON操作和credential混用→typed schema binding/validation与opaquehandles→重选agent执行权限边界 | 日期区间跨日，primary恢复后判 |
-| [2603.08761v1](SUP_ABS_08761.raw) | sound/generic/tractable cert并存→v1三barrier理论claim→核受限认证假设，不照录普遍不可能 | 日期区间跨日，primary恢复后判 |
+| [2603.06847v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_06847.raw) | 仅成功率隐藏失效路径→13,602 traces/40 repos区分概率artifact与确定interface failures→重新定位修复责任 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.06854v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_06854_RECOVER.raw) | audio steering是否利用音频不明→attention-head音频信息与silence vector对照→区分听觉信号与文本捷径 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.06874v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_06874_RECOVER.raw) | 统一deception指标混淆情境→roleplay三轴propensity/skill/accusation→重新限制欺骗评价外推 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.06951v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_06951.raw) | 共享CXL授权粒度粗→process-level hardware context控制→可能改变共享内存隔离；与模型负载直接关系含糊 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07006v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07006_RECOVER.raw) | MoE稀疏部署有locality/通信开销→3.5D chiplet co-design有机制潜力，但同身份publisher已明确2025出版；未见本日重要修订事件 | 先公开家族，本日首次事件关闭 |
+| [2603.07017v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07017_RECOVER.raw) | 安全/帮助单一目标→动态redteam weakjudge多目标小模型后训练→重新选择安全反馈；不因小模型关闭 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07023v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07023.raw) | 长context证据淹没→三阶段preference pipeline针对neglect/distractor/collapse→stage实际新规则含糊，不凭组合关闭 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07024v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07024.raw) | 记忆检索混淆意图与执行→intent/stage/action分层及pre/post validation→重新选择可验证记忆边界 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07057v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07057_RECOVER.raw) | 统一step/layer加速→离线误差建模及DP cache/pruning→按模块误差选择计算复用 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07079v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07079_RECOVER.raw) | 统一蒸馏散度→teacher entropy决定FKL/RKL目标→重新分配高低不确定token监督 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07083v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07083_RECOVER.raw) | 重建式world latent损耗→reconstruction-free continuous JEPA→在Crafter局部任务重选预测表示 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07109v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07109_RECOVER.raw) | 视觉物理理解评价可能依赖文字先验→守恒/不守恒matched controls反侧→限制物理推理结论；非科学应用任务 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07145v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07145.raw) | 局部视野world state失效→persistent global entity/out-of-view状态同步→重新选择世界状态owner | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07162v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07162_RECOVER.raw) | attention稳定解释不充分→QKV Jacobian/condition-number条件有理论潜力，但同身份publisher已明确2025出版；未见本日重要修订事件 | 先公开家族，本日首次事件关闭 |
+| [2603.07169v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07169.raw) | 单kernel/ML评测外推→multi-scenario profile/hardware工具链→具体优化决策增量含糊；不引入Science场景 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07179v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07179_RECOVER.raw) | RAG子图提取过大→information bottleneck query子图→重新选择最小跨域上下文 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07211v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07211_RECOVER.raw) | DPO noisy pairs梯度尾部→v1 hierarchical winsorization→重选稳健更新；不用v2 CompassDPO机制替代 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07217v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07217_RECOVER.raw) | 小model局部结构失效→PFC/抑制及symmetry breaking消融→重新选择容量与训练稳定性解释，不授脑科学事实 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07335v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07335_RECOVER.raw) | 检测到视觉latent不等于利用→SAE scratchpad/crossattention干预→核视觉证据因果使用 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07379v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07379.raw) | 只给POMDP形式化、分类与已知风险清单；完整摘要未新增具体机制/可修正原判断的证据 | 拟EX（日期不影响贡献关闭） |
+| [2603.07392v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07392_RECOVER.raw) | 静态knowledge准确不等于持续跟踪→时变事实stream/distraction实验→重新选择online memory评价 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07404v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07404_RECOVER.raw) | 固定LoRA rank与VLA任务不匹配→input/layer routing与SVD energy threshold→动态选择适配容量 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07416v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07416.raw) | 严格action匹配统一speculation→Search/Visit entropy/capacity及semantic verifier→按动作类型选择推测验证 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07432v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07432.raw) | mobile RL instance成功外推→instance/template/app split中的泛化衰减→重新限制跨app能力结论 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07433v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07433.raw) | 统一轨迹奖励→difficulty/confidence权重与数据agent顺序决策→重新选择训练样本责任 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07445v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07445_RECOVER.raw) | benign fine-tuning安全漂移→targeted token-distribution reference约束→重新选择安全保持边界 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07461v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07461_RECOVER.raw) | head混合开销/可解释性纠缠→29M双stream与Kronecker控制→重新选择stream/head融合约束 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07474v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07474.raw) | hypernym taxonomy跨模态一致假设→frozen encoder mapper及counterfactual coherence→重新核泛化解释 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07476v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07476_RECOVER.raw) | late text conditioning压过visual→early text-visual fusion再denoise/distill→重选生成融合位置 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07482v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07482.raw) | token/semantic早融合干预纠缠→output才混合双stream/过约束collapse→改变architecture干预解释 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07496v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07496.raw) | 只给三层autonomy安全taxonomy；完整摘要无具体新攻击失效路径或已验证防御边界 | 拟EX（日期不影响贡献关闭） |
+| [2603.07540v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07540.raw) | 长生成只按token归因→visual-event污染与relevance历史剪裁→重选conditioning保留 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07557v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07557.raw) | 只检查tool边界漏跨tool流→FCG test triggers/runtime taint→重新选择语义隐私执行门槛 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07598v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07598.raw) | 整段advantage泄漏思考/答案奖励→segment advantage hardmask→重选GRPO credit边界 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07599v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07599.raw) | 只给emotion/speed/volume/pitch benchmark及泛称模型gap；无具体新失败条件/混杂反证 | 拟EX（日期不影响贡献关闭） |
+| [2603.07609v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07609.raw) | 只把低级logs抽象为行为tokens与资产workflow graph；未提供模型/Agent决策机制或验证 | 拟EX（日期不影响贡献关闭） |
+| [2603.07612v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07612.raw) | RAG收益可能来自流程/顺序→hierarchy planner/ensembleabstention与prompt/retry ablation→需要核具体归因增量 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07619v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07619.raw) | peaked attention/finalconfidence误导→中间hypothesis instability检测→重选VLM hallucination信号；不授因果安全 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07647v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07647_RECOVER.raw) | native KV复用VLA失配→per-layer FIFO、KtoKrecency与residual scaling→重新选缓存校准 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07659v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07659_RECOVER.raw) | 静态安全bench外推→model-specific counterfactual多轮评测→核稳健性结论 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07670v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07670.raw) | 决定性§5.1–5.5各bench结论均有旧来源引用，未新增机制或本日评价反证；不是因survey标签关闭 | 具体EX，已独核 |
+| [2603.07700v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07700.raw) | fewstep deterministic生成只用diff reward→surrogate/generator拆开及每步reward→non-diff监督边界 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07770v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07770.raw) | CPU NUMA远端access忽略→fine-grained TP/thread/memory schedule→重选分区执行 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07784v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07784.raw) | 稀疏robot reward与OOD转移→learned statepotential/adversarialpushback→重选progress监督 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07786v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07786.raw) | 最终正确掩盖序列步骤失败→controlled ordinal maze/count一致性→限制规模泛化结论 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07787v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07787.raw) | ViT再训练塑性衰减→attention instability/FFN degradation与reinit反侧→重新定位geometry/curvature更新 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07799v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07799_RECOVER.raw) | world model action不一致→ACC posttrain/ICSD fewstep distill→重选动作条件监督 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07810v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07810.raw) | cooling location无关假设→temperature-aware carbon/water/TTFT联合schedule→重选地域负载 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07837v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07837.raw) | 只提供四steering控制面、共同pipeline接口/组合与评测类；无具体新控制机制或纠错证据 | 拟EX（日期不影响贡献关闭） |
+| [2603.07848v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07848.raw) | 真话默认不欺骗→RPG true-statement misdirection→重新区分事实检查与意图欺骗评价 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07887v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07887.raw) | sampling贴近目标分布即正确率假设→SMC非渐近条件/下界→限制sampling error与解题accuracy外推 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07904v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07904_RECOVER.raw) | 统一precision VLA→kinematic proxy/action-phase dynamic precision→重选量化时机 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07915v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07915.raw) | 固定推理router→成功step cost标签的minimum-effort选择→重选逐步预算 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07927v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07927.raw) | issue文本监督污染→issue-free training与entropyclip→重选软件agent任务监督 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07931v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07931_RECOVER.raw) | multimodal科研文档QA benchmark→证据grounding跨模态设计→可能改变评价盲区，不引入Science应用研究 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07949v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07949_RECOVER.raw) | 环境导向edge-cloud VLA partition受visualnoise且忽略stepwise冗余→redundancy-aware分区兼顾物理运动连续→重选边云VLA计算切分，具体决策core待核；非视频生成 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07978v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07978.raw) | GUI agent技能不可靠→GUI-DFS verified primitives/compositions及capability边界→重选skill执行验证 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07980v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07980.raw) | 只提供400专业任务和rubric四维评测；完整摘要未指出具体新blindspot/失败机制 | 拟EX（日期不影响贡献关闭） |
+| [2603.07990v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07990_RECOVER.raw) | agent成功奖励忽略事实→observation claim verification/consistency reward→重新选核验信号；judge positionbias待核 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.07997v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_07997_RECOVER.raw) | 全轨迹记忆更新噪声→landmark/panoramic索引与成功路径/first-failure更新→重选memory写入范围 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08000v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08000.raw) | 正确路径过长亦处罚→peak-accuracy length calibration→重新选推理长度reward | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08011v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08011.raw) | clock理解semantic混淆→real-world hands与SwapDPO→具体监督机制增量含糊，先保留 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08026v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08026.raw) | dLLM全序列重复compute→context cosine saliency/partialattention与FFN复用→重选缓存激活 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08065v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08065.raw) | stochastic稀疏mask train/serve失配→deterministic l0softmask→重选稀疏训练执行一致性 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08068v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08068.raw) | tool RL coldstart必须SFT→fewshot rollout支持渐减至zero→核替代训练边界 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08077v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08077.raw) | reasoning检索收益默认成立→TREC无gain/label relevance混杂反侧→限制RAG reasoning归因 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08083v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08083.raw) | onehot剪枝proxy欠稳→full entropy Taylor pruning→重选无需teacher的剪枝指标 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08100v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08100.raw) | onehot/binarysearch模块配置→adaptive MLP entropy剪枝→重选capacity指标 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08122v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08122_RECOVER.raw) | 低层skill单独训练→residual force/tactile注入及共同collection/execution→重选接触反馈接口 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08124v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08124_RECOVER.raw) | VLA大主干闭环慢→frozenmodel proprioadapter/fastdecoder-cache→重选感知控制分频 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08126v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08126.raw) | audio语义和rhythm耦合→masked AV alignment/dynamic conditional flows→重选Foley条件控制 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08145v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08145.raw) | 异质用户偏好风险→KL robust riskbudget selection→重选候选风险约束 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08221v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08221.raw) | agent图隐私组合难控→semantic DP/ZK dynamic budget claim→具体预算机制/保证含糊，不授隐私cert | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08230v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08230.raw) | 情绪单标签忽略歧义→human distribution/CoT objective→重新选audio监督目标，非emotion标签EX | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08260v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08260_RECOVER.raw) | 少量robot seeds收集崩溃→small collector/large VLM judge split及targeted learning→重选反馈负担 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08271v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08271_RECOVER.raw) | concept erase范围过宽→prototype negativeconditioning geometry→重选生成抑制粒度 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08275v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08275.raw) | culture grounding等于safety假设→knowledge/safety不相关及neuron alignment→限制对齐外推 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08316v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08316.raw) | backdoor仅看任务正确→latency backdoor/两阶段reward poisoning→重选时延安全评价 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08329v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08329.raw) | 长docs fullcontext贵→per-doc agents/bounded recursive mapreduce→核质量/成本选择，不凭组合EX | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08343v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08343.raw) | dense output quadratic→fixed Hadamard crosshead+affine→重选learned mixer资源边界 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08361v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08361_RECOVER.raw) | world变化残差难学→VQ residual variation stateprior/conditionalattention→重选latent动力学表示 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08388v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08388.raw) | 策略transfer负迁移→Q/C/R semantic selection与precondition因果context图→具体纠错增量含糊 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08391v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08391.raw) | loop depth/storage耦合→learnedhalting/gatedmemory/isoFLOP→重选compute和storage职责 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08398v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08398.raw) | prefix行为塑性影响RL→ToCoRL exploration/exploitation→重选prefix控制与训练探索 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08412v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08412.raw) | pairwise preference准确即可→choiceblindness/label corruption/BoN衰减→重选标签构造与policy评价 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08429v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08429.raw) | embedding独立encoder成本→native hiddenstate projection contrast/distill→重选检索表示复用 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08436v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08436.raw) | 视觉tracking靠捷径→indistinguishable objects/intermediate trajectories→重选可判定tracking评价 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08476v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08476.raw) | MoE routing依赖phase labels→obs/futureaction latent prior regularization→无label skillrouting；不采用外科指标 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08486v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08486.raw) | 显式safety label对齐依赖→threat-related图片上的neutral VQA训练形成安全persona（VSFA label-free防御）→重新选择视觉安全后训练信号；不是persona攻击 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08497v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08497.raw) | 字体style识别困难归capacity→typography数据空缺vs读font/color→区分数据/能力解释 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08519v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08519_RECOVER.raw) | 真实robot rollout高成本→worldlatent chunk scoring/offlineGRPO→重选后训练反馈来源 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08572v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08572_RECOVER.raw) | loco/manipulation expert共存→VLM semantic routing/humanmotionpriors→重选技能分派边界 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08640v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08640.raw) | autonomous posttraining只评最终分→compute-bounded test/checkpoint/APIkey rewardhack→重选sandbox/评价授权边界 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08668v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08668.raw) | precontact force只有analytic/zero-shot→experience-conditioned VLM prior grasp选择→重选初始force反馈；局部结果不授普遍可靠 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08683v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08683.raw) | rawaudio byte字典随depth爆炸→Trilobyte O(1)vocab与depth收益衰减→重选音频token化资源 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08706v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08706.raw) | reflection imitation不保证判断→comparative-action judgment RL→重选critical反馈组成 | arXiv公告日03-10；具体准入/评分待完成 |
+| [2603.08754v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08754.raw) | 终局critic credit稀疏→posthoc stepQ/advantage baseline→重新选step级反馈 | 日期区间跨日，primary恢复后判 |
+| [2603.08755v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08755.raw) | JSON操作和credential混用→typed schema binding/validation与opaquehandles→重选agent执行权限边界 | 日期区间跨日，primary恢复后判 |
+| [2603.08761v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_ABS_08761.raw) | sound/generic/tractable cert并存→v1三barrier理论claim→核受限认证假设，不照录普遍不可能 | 日期区间跨日，primary恢复后判 |
 
 另2身份已由root完整读取并校准，完整API题摘原件见[两条EX原文](SUP_EX_PRIMARY_20261009.md)：08593 DECam为SFFT+CNN观测处理的暂缓科学应用，没有基础模型/系统机制增量；07764 GANRA为LLM+GPU扩展已有GD用于NRA求解，没有具体新模型形成或推理机制，不采用5x/20x。
 

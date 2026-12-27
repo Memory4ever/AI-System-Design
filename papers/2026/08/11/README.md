@@ -22,11 +22,11 @@
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | 原窗 Research 归档；补查官方 [RSS](../_sources/daily-20260811/openai-rss.xml) 1,421 条按公开日期在 08-10 有 7 条，2 篇同期 Daybreak 公告合为一家族 | 已检查 | 仅采用发布的权限与监督约束 |
+| SRC-OPENAI | 原窗 Research 归档；补查官方 [RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/08/_sources/daily-20260811/openai-rss.xml) 1,421 条按公开日期在 08-10 有 7 条，2 篇同期 Daybreak 公告合为一家族 | 已检查 | 仅采用发布的权限与监督约束 |
 | SRC-ANTHROPIC | 原窗 Research 日期列表；补查[日期表](https://www.anthropic.com/research?hsLang=en) 08-12 至 07-28，08-10 的数学成果原文确认超出范围 | 已检查 | 无 |
 | SRC-GOOGLE-AI | 原窗 DeepMind / Google Research 目录；补查 DeepMind Publications 首屏跨 08-26 至 08-05，Blog 近邻 08-12/08-06；Google Research 出版目录和主线主题定点日期检索未见具名当日研究 | 已检查 | 非完整历史档案 |
 | SRC-META-AI | 原窗 FAIR 日期目录；补查 Meta Research 与官方日期定点查询，找到 08-10 Muse Glimmer 与同日合作发布 | 已检查 | 10 月论文另事件 |
-| SRC-QWEN | 原窗官方文章目录；补查[官方日期源](../_sources/daily-20260811/qwen-english-archive.json) 41 条，跨 08-03 与 08-26，无 08-10 | 已检查 | 无 |
+| SRC-QWEN | 原窗官方文章目录；补查[官方日期源](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/08/_sources/daily-20260811/qwen-english-archive.json) 41 条，跨 08-03 与 08-26，无 08-10 | 已检查 | 无 |
 | SRC-DEEPSEEK | 原窗官网研究更新；补查 Research & News 夹 06-24 与 09-10，API 的 08-16 为价格生效 | 已检查 | 无 |
 | SRC-MOONSHOT | 原窗官方 Blog 与公开仓库；补查平台 Blog/changelog 与官方具名仓库日期线索，未见 08-10 范围内新发布 | 已检查 | 限公开可见切片，不是历史变更全表 |
 | SRC-TENCENT-HUNYUAN | 原窗 Research“全部”目录出现 ELR 项且日期字段冲突；补窗新增时段没有已允许复用的历史快照，不重访原动态目录 | 受阻 | 见 §5，保留明确外部停止 |

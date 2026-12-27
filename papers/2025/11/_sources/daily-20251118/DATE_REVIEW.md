@@ -4,7 +4,7 @@
 
 ## 已核日期与权限
 
-- [OpenAI原RSS](openai-rss.xml)1245items、missing pubDate0。本窗UTC `[2025-11-17T01:00:00Z,2025-11-18T01:00:00Z)`只有Gartner公告1事件，`Mon, 17 Nov 2025 10:00:00 GMT`完全落窗。厂商公告证其publication，不证Gartner评价为独立实验事实。核心拟关闭见[FIRST](FIRST_CALIBRATION_READY.md)。
+- [OpenAI原RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251118/openai-rss.xml)1245items、missing pubDate0。本窗UTC `[2025-11-17T01:00:00Z,2025-11-18T01:00:00Z)`只有Gartner公告1事件，`Mon, 17 Nov 2025 10:00:00 GMT`完全落窗。厂商公告证其publication，不证Gartner评价为独立实验事实。核心拟关闭见[FIRST](FIRST_CALIBRATION_READY.md)。
 - [Gemini3本日官方页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251118/google-gemini3.html)JSON-LD `datePublished=2025-11-18T16:00:00+00:00`，BJT19日00:00，窗外；`dateModified=2026-03-19T17:52:32.737752+00:00`非本窗新事件。
 - [DeepMind原日期恢复](web-deepmind-dates.json)、[补定位](web-date-recovery.json)：SIMA2 Nov13，TeachingAI Nov11，NorthernIreland teachers Nov10，nature Nov5。日期虽未逐一给时区，但与目标Nov17/18边界相距足够，非本窗首次公告；不将现行Research置顶当新发布，不展开旧report附件。
 - [Antigravity原核心](web-date-recovery-last.json)只有`Nov 18, 2025`、没有timezone或clock。不能用Gemini3的16Z时间赋给它；若非作者能核原publication时刻/完全落窗上下界则解hold。当前为第27个potential（26论文+1公告），不正面采用。

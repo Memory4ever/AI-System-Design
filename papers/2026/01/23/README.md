@@ -207,7 +207,7 @@ Ch66 已分成功/失败recall和ensemble，新增的是固定行为证据时单
 
 ### [HERMES: KV Cache as Hierarchical Memory for Efficient Streaming Video Understanding](https://arxiv.org/abs/2601.14724v1)
 
-原生HTML404，精确v1 PDF pp3～11及p30 AppendixF；深层summary将pruned K先旋转到同phase后mean、V空间mean，是近似聚合非attention exact。浅层recency、深层query-agnostic anchor与跨层smoothing；A800效率/H200准确不同设备，TTFT从query receipt不含background prefill。lazy streaming与eager offline不同成本，低cache预算long offline反而退步，不能claim所有streaming无损。仅报告：特定LLaVA/video分层KV recipe，未运行代码/复现真实流成本。 [必要原文](../_sources/daily-20260123/2601.14724v1.pdf) 
+原生HTML404，精确v1 PDF pp3～11及p30 AppendixF；深层summary将pruned K先旋转到同phase后mean、V空间mean，是近似聚合非attention exact。浅层recency、深层query-agnostic anchor与跨层smoothing；A800效率/H200准确不同设备，TTFT从query receipt不含background prefill。lazy streaming与eager offline不同成本，低cache预算long offline反而退步，不能claim所有streaming无损。仅报告：特定LLaVA/video分层KV recipe，未运行代码/复现真实流成本。 [必要原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260123/2601.14724v1.pdf)
 
 ### [AQAScore: Evaluating Semantic Alignment in Text-to-Audio Generation via Audio Question Answering](https://arxiv.org/abs/2601.14728v1)
 

@@ -669,7 +669,7 @@ T1可作为作者报告的有限描述，不足认证Th1实际因果、Th2与N�
 
 先定点查Books精确`2606.00651`/family marker及MESA，未命中现有正文；本日旧必要记录也没有其已完成Source。随后文件名定点恢复发现`papers/2026/05/_sources/daily-20260531/exact-v1-html/2606.00651.html`旧raw，本次HTML与之`cmp`逐字相同；该旧目录Markdown定点查00651/MESA无审读判断命中。旧raw可作原件复用，不等有效审读链、同事件已审或旧日期有效，不扩读May31其他研究。因初次文件名查只限本日未命中，本轮已另保存同字节HTML；不再次GET有效正文。
 
-[exact-v1](https://arxiv.org/html/2606.00651v1) / [本日保存HTML](https://arxiv.org/html/2606.00651v1)。当前官方abs的浏览接口失败一次，改用官方同URL直接读取成功，见[保存abs](SUP_MODEL_B6_2606.00651_ABS_20261025.html)：唯一v1，所见无withdrawn/removed/erratum，不拿HTML可读替代notice核验。必要实际读§2.2、§3.1–3.2、§4.1–4.2/T1–4、§5及直属B限制；为比较预算只追加E/T5。未采用两理论bound或最大熵推导，因此不扩C/D/F证明、全部超参/图像像素/代码或复现。
+[exact-v1](https://arxiv.org/html/2606.00651v1) / [本日保存HTML](https://arxiv.org/html/2606.00651v1)。当前官方abs的浏览接口失败一次，改用官方同URL直接读取成功，见[保存abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260603/SUP_MODEL_B6_2606.00651_ABS_20261025.html)：唯一v1，所见无withdrawn/removed/erratum，不拿HTML可读替代notice核验。必要实际读§2.2、§3.1–3.2、§4.1–4.2/T1–4、§5及直属B限制；为比较预算只追加E/T5。未采用两理论bound或最大熵推导，因此不扩C/D/F证明、全部超参/图像像素/代码或复现。
 
 评分D2（把专家更新域选择与双流router目标配对，改变只加强原safety head或全专家统一更新的选择），Reach2（expert适配与router消费路径/安全-效用回归共同接口），Durability2（频率代理、选择与实际路由/回归分责可复用），总6。不借通用OT/低秩/曲率理论加分，不因小模型、已有MoE主题或Books决定改分。采用是受限训练分支，不采“安全能力已被严格去中心化”“tail必脆弱”或生产防护保证。
 

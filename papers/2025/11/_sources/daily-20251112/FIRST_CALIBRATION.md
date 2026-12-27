@@ -9,7 +9,7 @@
 - 家族：[GPT-5.1 发布](https://openai.com/index/gpt-5-1/) 与 [System Card Addendum](https://openai.com/index/gpt-5-system-card-addendum-gpt-5-1/)。实际原 [RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251112/openai.xml) 两条均为 `Wed, 12 Nov 2025 00:00:00 GMT`，换算 BJT 11/12 08:00，字段时刻落窗。不能删掉该字段或写成没有日期原证据。
 - 官网发布页、Addendum、[Safety Hub](https://deploymentsafety.openai.com/gpt-5-1) 均只显示 November 12, 2025，未给正文发布时区/时刻；它们本身不能证明这个相交自然日完全落窗。
 - 当前需要独立确认：官方 RSS 的午夜 pubDate 能否支撑本次首次公开归属，而不是站点日期规范化字段。目前没有已取得的原材料证明 RSS 错误，也没有更精确的官方发布时刻；不声明已证日期冲突，也不凭记忆把事件移到后一天。
-- 有限恢复：原博客 native 请求 403（[响应](./gpt51.html)）；两批精确 official X/官网日期查询未恢复 OpenAI 账号可用时刻；研究者 Adi Ganesh 的原搜索结果显示 `1:23 PM Nov 12` 但时区未知，直接打开 [原帖](https://x.com/_adiganesh/status/1988689155057148376) 403。停止重复搜索，不推算平台 ID。原 query/失败见 [第一次](./12-gpt-date-source.txt)、[第二次/PDF](./12-gpt51-pdf-date.txt)、[最后一次](./12-date-final.txt)。最小重开材料是官方具有时区的首次公告、未规范化 published 时间，或能够将首次公开上下界完全夹在窗口内的原始证据；不是全部实验附件。
+- 有限恢复：原博客 native 请求 403（[响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251112/gpt51.html)）；两批精确 official X/官网日期查询未恢复 OpenAI 账号可用时刻；研究者 Adi Ganesh 的原搜索结果显示 `1:23 PM Nov 12` 但时区未知，直接打开 [原帖](https://x.com/_adiganesh/status/1988689155057148376) 403。停止重复搜索，不推算平台 ID。原 query/失败见 [第一次](./12-gpt-date-source.txt)、[第二次/PDF](./12-gpt51-pdf-date.txt)、[最后一次](./12-date-final.txt)。最小重开材料是官方具有时区的首次公告、未规范化 published 时间，或能够将首次公开上下界完全夹在窗口内的原始证据；不是全部实验附件。
 
 ## 2. 拟准入方向：自适应推理的实际质量/成本分配
 

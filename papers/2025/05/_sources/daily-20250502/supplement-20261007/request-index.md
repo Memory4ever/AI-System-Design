@@ -4,10 +4,10 @@
 
 | 请求收据 | 执行时刻（UTC） | HTTP结果 | 实际URL |
 | --- | --- | --- | --- |
-| [anthropic-integrations-current.request.json](anthropic-integrations-current.request.json) | 2026-10-07T10:02:45.214822+00:00 | GET 200 | https://claude.com/resources/articles/integrations |
+| [anthropic-integrations-current.request.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/anthropic-integrations-current.request.json) | 2026-10-07T10:02:45.214822+00:00 | GET 200 | https://claude.com/resources/articles/integrations |
 | [anthropic-integrations.request.json](anthropic-integrations.request.json) | 2026-10-07T09:58:17.479741+00:00 | GET 308 | https://www.anthropic.com/news/integrations |
-| [anthropic-news.request.json](anthropic-news.request.json) | 2026-10-07T09:58:30.429710+00:00 | GET 200 | https://www.anthropic.com/news |
-| [anthropic.request.json](anthropic.request.json) | 2026-10-07T09:56:57.153849+00:00 | GET 200 | https://www.anthropic.com/research |
+| [anthropic-news.request.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/anthropic-news.request.json) | 2026-10-07T09:58:30.429710+00:00 | GET 200 | https://www.anthropic.com/news |
+| [anthropic.request.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/anthropic.request.json) | 2026-10-07T09:56:57.153849+00:00 | GET 200 | https://www.anthropic.com/research |
 | [arxiv-agent-bounded.request.json](arxiv-agent-bounded.request.json) | 2026-10-07T10:03:54.738391+00:00 | GET 200 | https://arxiv.org/search/advanced?advanced=1&terms-0-operator=AND&terms-0-term=agent&terms-0-field=all&terms-1-operator=AND&terms-1-term=LLM&terms-1-field=all&classification-computer_science=y&classification-include_cross_list=include&date-filter_by=date_range&date-from_date=2025-04-29&date-to_date=2025-04-30&date-date_type=submitted_date_first&abstracts=show&size=100&order=announced_date_first |
 | [arxiv-agent-valid.request.json](arxiv-agent-valid.request.json) | 2026-10-07T10:02:39.524855+00:00 | GET 200 | https://arxiv.org/search/advanced?advanced=1&terms-0-operator=AND&terms-0-term=agent&terms-0-field=all&terms-1-operator=AND&terms-1-term=LLM&terms-1-field=all&classification-computer_science=y&classification-include_cross_list=include&date-filter_by=date_range&date-from_date=2025-04-29&date-to_date=2025-05-02&date-date_type=submitted_date_first&abstracts=show&size=50&order=-announced_date_first |
 | [arxiv-agent.request.json](arxiv-agent.request.json) | 2026-10-07T09:59:40.716406+00:00 | GET 400 | https://arxiv.org/search/advanced?advanced=1&terms-0-operator=AND&terms-0-term=agent&terms-0-field=all&terms-1-operator=AND&terms-1-term=LLM&terms-1-field=all&classification-computer_science=y&classification-include_cross_list=include&date-filter_by=date_range&date-from_date=2025-04-29&date-to_date=2025-05-02&date-date_type=submitted_date_first&abstracts=show&size=50&order=-submitted_date_first |
@@ -35,14 +35,14 @@
 | [deepseek.request.json](deepseek.request.json) | 2026-10-07T09:57:07.820579+00:00 | GET 200 | https://www.deepseek.com/ |
 | [ernie-page2.request.json](ernie-page2.request.json) | 2026-10-07T09:58:25.373408+00:00 | GET 200 | https://ernie.baidu.com/blog/zh/page/2/ |
 | [ernie.request.json](ernie.request.json) | 2026-10-07T09:57:09.545663+00:00 | GET 200 | https://ernie.baidu.com/blog/zh/ |
-| [google-amie.request.json](google-amie.request.json) | 2026-10-07T09:58:18.668637+00:00 | GET 200 | https://research.google/blog/amie-gains-vision-a-research-ai-agent-for-multi-modal-diagnostic-dialogue/ |
+| [google-amie.request.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/google-amie.request.json) | 2026-10-07T09:58:18.668637+00:00 | GET 200 | https://research.google/blog/amie-gains-vision-a-research-ai-agent-for-multi-modal-diagnostic-dialogue/ |
 | [google-april.request.json](google-april.request.json) | 2026-10-07T09:58:27.343258+00:00 | GET 404 | https://research.google/blog/archive/2025/04/ |
 | [google-archive.request.json](google-archive.request.json) | 2026-10-07T10:03:48.328397+00:00 | GET 404 | https://research.google/blog/archive/ |
-| [google-blog-may.request.json](google-blog-may.request.json) | 2026-10-07T10:09:08.938592+00:00 | GET 200 | https://research.google/blog/?year=2025&month=5 |
-| [google-may-correct.request.json](google-may-correct.request.json) | 2026-10-07T10:19:20.698360+00:00 | GET 200 | https://research.google/blog/2025/05 |
+| [google-blog-may.request.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/google-blog-may.request.json) | 2026-10-07T10:09:08.938592+00:00 | GET 200 | https://research.google/blog/?year=2025&month=5 |
+| [google-may-correct.request.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/google-may-correct.request.json) | 2026-10-07T10:19:20.698360+00:00 | GET 200 | https://research.google/blog/2025/05 |
 | [google-may.request.json](google-may.request.json) | 2026-10-07T09:58:25.644580+00:00 | GET 404 | https://research.google/blog/archive/2025/05/ |
-| [google-pubs.request.json](google-pubs.request.json) | 2026-10-07T09:57:00.887199+00:00 | GET 200 | https://research.google/pubs/?year=2025 |
-| [google-year.request.json](google-year.request.json) | 2026-10-07T10:18:21.313102+00:00 | GET 200 | https://research.google/blog/2025 |
+| [google-pubs.request.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/google-pubs.request.json) | 2026-10-07T09:57:00.887199+00:00 | GET 200 | https://research.google/pubs/?year=2025 |
+| [google-year.request.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/google-year.request.json) | 2026-10-07T10:18:21.313102+00:00 | GET 200 | https://research.google/blog/2025 |
 | [hunyuan-api-js.request.json](hunyuan-api-js.request.json) | 2026-10-07T10:09:06.597571+00:00 | GET 200 | https://hunyuan-blog-web-prod-1258344703.cos.ap-guangzhou.myqcloud.com/assets/js/index-cEoitnb7.js |
 | [hunyuan-js.request.json](hunyuan-js.request.json) | 2026-10-07T10:03:47.492823+00:00 | GET 200 | https://hunyuan-blog-web-prod-1258344703.cos.ap-guangzhou.myqcloud.com/assets/js/index-I3I3bCf9.js |
 | [hunyuan-list-js.request.json](hunyuan-list-js.request.json) | 2026-10-07T10:05:48.683055+00:00 | GET 200 | https://hunyuan-blog-web-prod-1258344703.cos.ap-guangzhou.myqcloud.com/assets/js/index-CUQAWQeM.js |
@@ -50,8 +50,8 @@
 | [hunyuan-public-p1.request.json](hunyuan-public-p1.request.json) | 2026-10-07T10:10:23.823632+00:00 | POST 404 | https://hunyuan.tencent.com/api/blog/publicList |
 | [hunyuan.request.json](hunyuan.request.json) | 2026-10-07T09:57:08.153882+00:00 | GET 200 | https://hunyuan.tencent.com/research |
 | [kimi.request.json](kimi.request.json) | 2026-10-07T09:57:07.916208+00:00 | GET 200 | https://platform.kimi.com/blog |
-| [meta-cutouts.request.json](meta-cutouts.request.json) | 2026-10-07T09:58:20.473439+00:00 | GET 200 | https://ai.meta.com/blog/instagram-edits-cutouts-segment-anything/ |
-| [meta.request.json](meta.request.json) | 2026-10-07T09:57:04.514432+00:00 | GET 200 | https://ai.meta.com/research/ |
+| [meta-cutouts.request.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/meta-cutouts.request.json) | 2026-10-07T09:58:20.473439+00:00 | GET 200 | https://ai.meta.com/blog/instagram-edits-cutouts-segment-anything/ |
+| [meta.request.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/meta.request.json) | 2026-10-07T09:57:04.514432+00:00 | GET 200 | https://ai.meta.com/research/ |
 | [mimo-readme.request.json](mimo-readme.request.json) | 2026-10-07T10:03:50.097831+00:00 | GET 200 | https://raw.githubusercontent.com/XiaomiMiMo/MiMo/HEAD/README.md |
 | [mimo.request.json](mimo.request.json) | 2026-10-07T09:57:09.828416+00:00 | GET 200 | https://mimo.xiaomi.com/ |
 | [minimax-agent.request.json](minimax-agent.request.json) | 2026-10-07T10:18:26.297829+00:00 | GET 200 | https://agent.minimax.io/docs/techblog |

@@ -53,7 +53,7 @@ arXiv适用2025官方日程及节假日通知支持本窗没有常规公告批�
 
 本日没有入选材料，因而没有可声称“标准完成/深入完成”的候选证据，也没有需要融入Books的新增命题。没有用“主题相似”制造已有覆盖处置，没有改书或虚构PRE/POST。以下是解释本日边界的原始证据，不是候选技术结论。
 
-**日期正控。** [Meta-SecAlign 2507.02735](https://arxiv.org/abs/2507.02735)唯一v1提交Jul03 15:47:13Z，适用2025日程最早公告Jul04 00Z；同DOI、`arxiv.content`、`findable`的DataCite `registered=2025-07-04T01:37:40.000Z`给最晚界，整个区间为BJT Jul04。没有用created或Submitted替代公开，亦未把当前v4摘要回投v1。两原件见[DataCite](../_sources/daily-20250706/DATACITE_POS.raw)、[官方abs](../_sources/daily-20250706/ARXIV_POS.raw)；July05简报不新增事件。
+**日期正控。** [Meta-SecAlign 2507.02735](https://arxiv.org/abs/2507.02735)唯一v1提交Jul03 15:47:13Z，适用2025日程最早公告Jul04 00Z；同DOI、`arxiv.content`、`findable`的DataCite `registered=2025-07-04T01:37:40.000Z`给最晚界，整个区间为BJT Jul04。没有用created或Submitted替代公开，亦未把当前v4摘要回投v1。两原件见[DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250706/DATACITE_POS.raw)、[官方abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250706/ARXIV_POS.raw)；July05简报不新增事件。
 
 **实际撤回信号。** [Intrinsic Fingerprint 2507.03014](https://arxiv.org/abs/2507.03014)当前由arXiv Admin因作者/affiliation无法核实撤回；[Pitfalls of Evaluating Language Models with Open Benchmarks 2507.00460](https://arxiv.org/abs/2507.00460)当前由作者因核心贡献/方法与既有工作实质重叠撤回。均不准入、不评分、不进Books。前者撤回不证明模型归属指控成立或不成立，后者不作为评价机制依据；未展开全版本/全附件。
 

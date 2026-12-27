@@ -1813,7 +1813,7 @@ root授权writer真实SAVE后，本非writer实际完整读Ch30两新段、07494
 
 仅root明确追加的一个既有ID，不扫描新pool或其他导航。本人完整读[exact-v1题摘与当前submission history](https://arxiv.org/abs/2606.00567v1)及保存[exact-v1 HTML](https://arxiv.org/html/2606.00567v1)完整abstract；题为Regular-Activation Concentration，DataCite当前v2题名去Regular不倒填v1。当前原页只见v1/v2及IISWC submitted comment，无所见withdrawn/removed/erratum，不将submission当已接受或全网无更正保证。
 
-本人直接核[DataCite原件](SUP_CLOSE_00567_DATACITE_20261025.json)：精确doi/identifier 2606.00567、client=`arxiv.content`、state=`findable`、registered=`2026-06-02T03:54:35.000Z`；与唯一v1 submitted=`2026-05-30T06:38:54Z`及本日已校官方公告/发号规则组合，最早可能公告Jun02 00:00Z、最晚注册03:54:35Z，整个可能区间均在Jun02 BJT。同口径不把created/Updated字段或registered改名为实际公开时刻。v2 Jun02 04:39:39Z是提交记录，不证明同日公开/重要修订，不倒填v2证据。
+本人直接核[DataCite原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260603/SUP_CLOSE_00567_DATACITE_20261025.json)：精确doi/identifier 2606.00567、client=`arxiv.content`、state=`findable`、registered=`2026-06-02T03:54:35.000Z`；与唯一v1 submitted=`2026-05-30T06:38:54Z`及本日已校官方公告/发号规则组合，最早可能公告Jun02 00:00Z、最晚注册03:54:35Z，整个可能区间均在Jun02 BJT。同口径不把created/Updated字段或registered改名为实际公开时刻。v2 Jun02 04:39:39Z是提交记录，不证明同日公开/重要修订，不倒填v2证据。
 
 准入通过：新观察不是泛“稀疏不等快”，而是七diffusion workloads中同element稀疏不能预测column-only consumer可跳列，layout concentration/dispersion与形状、quality threshold cliff共同改变是否采用重排/跳列的可行选择；这可对应Ch49执行/稀疏布局主线。摘要的cycle/memory-stall数字是作者模拟主张，未验证为硬件实测或通用范式结论，暂不采用任何headline。初评分**2+1+2=5**：具体执行布局/质量边界的重要替代、单kernel/accelerator consumer范围、稳定可复用约束；不以“修正”字样借成熟原则给D3。
 

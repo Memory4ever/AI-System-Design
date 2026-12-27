@@ -1696,15 +1696,15 @@ TaskMem 把 streaming episodic-memory generation 分成两阶段：Phase One 用
 
 ### [UNIQUE: Universal Top-k Sparse Attention for Training-free Inference and Sparsity-aware Training](https://arxiv.org/html/2605.27740v1)
 
-均值页摘要遗漏尖峰→query-scaled dispersion提议稀疏读；softmask另需训练。全KV驻留与全页评分仍付费；当前k/k+1中点stop-gradient不是跨step固定；page/token预算冲突不合成速度质量保证。 精确v1必要方法、关键对照/反侧及采用域见[原件](../_sources/daily-20260529/supp-text-2605.27740v1.txt)与[本日作者A4](../_sources/daily-20260529/SUP_SOURCES_20261021.md)。已整合到[INFER-KV-CACHE/Ch45](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md)相应机制段（非章末摘要），必要源/具体差额及实际POST均由root通过。
+均值页摘要遗漏尖峰→query-scaled dispersion提议稀疏读；softmask另需训练。全KV驻留与全页评分仍付费；当前k/k+1中点stop-gradient不是跨step固定；page/token预算冲突不合成速度质量保证。 精确v1必要方法、关键对照/反侧及采用域见[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260529/supp-text-2605.27740v1.txt)与[本日作者A4](../_sources/daily-20260529/SUP_SOURCES_20261021.md)。已整合到[INFER-KV-CACHE/Ch45](../../../../books/part-05-inference-system/45-why-kv-cache-speeds-up.md)相应机制段（非章末摘要），必要源/具体差额及实际POST均由root通过。
 
 ### [ConvMemory: A Lightweight Learned Memory Reranker, a Negative Attribution Result, and a Research-Preview Conflict Editor](https://arxiv.org/html/2605.28062v1)
 
-dense排名邻域不等时间轴；重训对照修正temporal收益归因。五seed temporal-hop区间跨零，非时间对照收益更大；只支持LoCoMo受限负归因，不否定所有时间学习，也不授最终QA省费。 精确v1必要方法、关键对照/反侧及采用域见[原件](../_sources/daily-20260529/supp-text-2605.28062v1.txt)与[本日作者A4](../_sources/daily-20260529/SUP_SOURCES_20261021.md)。已整合到[AGENT-RAG/Ch76](../../../../books/part-07-agent/76-rag.md)相应机制段（非章末摘要），必要源/具体差额及实际POST均由root通过。
+dense排名邻域不等时间轴；重训对照修正temporal收益归因。五seed temporal-hop区间跨零，非时间对照收益更大；只支持LoCoMo受限负归因，不否定所有时间学习，也不授最终QA省费。 精确v1必要方法、关键对照/反侧及采用域见[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260529/supp-text-2605.28062v1.txt)与[本日作者A4](../_sources/daily-20260529/SUP_SOURCES_20261021.md)。已整合到[AGENT-RAG/Ch76](../../../../books/part-07-agent/76-rag.md)相应机制段（非章末摘要），必要源/具体差额及实际POST均由root通过。
 
 ### [From Pixels to Words -- Towards Native One-Vision Models at Scale](https://arxiv.org/html/2605.28820v1)
 
-原生多模态显式visual-unit因果接口与THW时间身份。继承Qwen3/prebuffer不等从零；unit内双向、跨unit/文字因果，更多交互交换训练/序列成本，有限预算非native普胜。 精确v1必要方法、关键对照/反侧及采用域见[原件](../_sources/daily-20260529/supp-text-2605.28820v1.txt)与[本日作者A4](../_sources/daily-20260529/SUP_SOURCES_20261021.md)。已整合到[MULTIMODAL-REPRESENTATION/Ch23](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md)相应机制段（非章末摘要），必要源/具体差额及实际POST均由root通过。
+原生多模态显式visual-unit因果接口与THW时间身份。继承Qwen3/prebuffer不等从零；unit内双向、跨unit/文字因果，更多交互交换训练/序列成本，有限预算非native普胜。 精确v1必要方法、关键对照/反侧及采用域见[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260529/supp-text-2605.28820v1.txt)与[本日作者A4](../_sources/daily-20260529/SUP_SOURCES_20261021.md)。已整合到[MULTIMODAL-REPRESENTATION/Ch23](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md)相应机制段（非章末摘要），必要源/具体差额及实际POST均由root通过。
 
 ### [PrunePath: Towards Highly Structured Sparse Language Models](https://arxiv.org/html/2605.28283v1)
 

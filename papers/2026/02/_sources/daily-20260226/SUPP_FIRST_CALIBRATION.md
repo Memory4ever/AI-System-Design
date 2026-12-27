@@ -4,7 +4,7 @@
 
 ## OpenAI Feb25 aggregate事件
 
-官方RSS同事件Feb25 00:00GMT即BJT08:00，官方网页日2026-02-25，两者确认为补充窗。新PDF必要核心只pp3–4，见[原件](SUPP_OPENAI_REPORT.pdf)、[摘录与实际恢复](SUPP_OPENAI_CORE.md)。不是仅凭八case名字去重：实际对比`papers/2026/02/02/README.md`§4 L90–94：旧CyberSpecial已采用单次拒绝后续状态文本/部分OSINT匹配，不证明替代模型执行或总体阻断率；旧FishFood同批传播差异已明示分发混杂、无因果。Feb25新aggregate Summary pp3–4均为这些相同窄观察，未披露新防护机制、不同失败条件或纠错。拟同家族新aggregate事件贡献EX，不新增8候选，不重审37页无关附件，不迁原Feb1归属。不能沿用厂商句子推断已确认他模具体执行。
+官方RSS同事件Feb25 00:00GMT即BJT08:00，官方网页日2026-02-25，两者确认为补充窗。新PDF必要核心只pp3–4，见[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260226/SUPP_OPENAI_REPORT.pdf)、[摘录与实际恢复](SUPP_OPENAI_CORE.md)。不是仅凭八case名字去重：实际对比`papers/2026/02/02/README.md`§4 L90–94：旧CyberSpecial已采用单次拒绝后续状态文本/部分OSINT匹配，不证明替代模型执行或总体阻断率；旧FishFood同批传播差异已明示分发混杂、无因果。Feb25新aggregate Summary pp3–4均为这些相同窄观察，未披露新防护机制、不同失败条件或纠错。拟同家族新aggregate事件贡献EX，不新增8候选，不重审37页无关附件，不迁原Feb1归属。不能沿用厂商句子推断已确认他模具体执行。
 
 ## 明确潜在增量（拟日期保留，不先当本日候选）
 

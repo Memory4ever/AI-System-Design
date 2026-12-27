@@ -2,11 +2,11 @@
 
 只03-13补查03-12 BJT自然日，准备者mar13_supplement；待非准备者日期/本次事件裁决。本包不授确认当窗候选、评分、Source完成或DAY。
 
-既有完整题摘[原件](./SUP_ABS3_10963.raw)已经具体准入：统一训练对照和tokenizer-free point backbone有潜力；不因3D或39k标题排除。DATE3 Mar12本arxiv公告事件夹证有效，但Comments明确早SCI-FM@ICLR2025及ACIVS2025版本，相关DOI `10.1007/978-3-032-07343-3_27`不能由arxiv注册清掉。
+既有完整题摘[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10963.raw)已经具体准入：统一训练对照和tokenizer-free point backbone有潜力；不因3D或39k标题排除。DATE3 Mar12本arxiv公告事件夹证有效，但Comments明确早SCI-FM@ICLR2025及ACIVS2025版本，相关DOI `10.1007/978-3-032-07343-3_27`不能由arxiv注册清掉。
 
 实际有限恢复[manifest/result](./SUP_VENUE_10963_MANIFEST_RESULT.json)两具名原入口，不扫会议全库/所有repo历史：
 
-- 公开出版方[DOI原响应](./SUP_VENUE_10963_DOI.raw)（GET200/314415 bytes/2026-10-10T04:17:39.346208Z；redirect到Springer该精确chapter，query cookies参数不改变内容身份）。实际HTML正文完整题名Pointy – A Lightweight Transformer for Point Cloud Foundation Models、同三作者Konrad Szafer/Marek Kraft/Dominik Belter、pp341–352、ACIVS2025/vol15656；首部明确 **First Online: 02 January 2026**，About this paper再次 **Published: 02 January 2026**。不是搜索索引摘录、书整体year或后来Registered语义。
+- 公开出版方[DOI原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_VENUE_10963_DOI.raw)（GET200/314415 bytes/2026-10-10T04:17:39.346208Z；redirect到Springer该精确chapter，query cookies参数不改变内容身份）。实际HTML正文完整题名Pointy – A Lightweight Transformer for Point Cloud Foundation Models、同三作者Konrad Szafer/Marek Kraft/Dominik Belter、pp341–352、ACIVS2025/vol15656；首部明确 **First Online: 02 January 2026**，About this paper再次 **Published: 02 January 2026**。不是搜索索引摘录、书整体year或后来Registered语义。
 - [Crossref此DOI原响应](./SUP_VENUE_10963_CROSSREF.raw)（GET200/13519 bytes/下一毫秒）同题三作者，出版方登记`published-online date-parts [[2026,1,2]]`。created/deposited同Jan2只保原字段，不拿注册独立推首次公开。
 
 出版方公开摘要与当前arxiv完整abstract描述39k/200k预算、轻量Transformer及统一replication框架相同；current arxiv的Journal reference与Related DOI直接指该单篇、DataCite IsVersionOf同DOI。本次可确认该家族正文**最迟Jan2已经online发表、早于Mar12窗口**；不把Jan2当已确认全网首次日（SCI-FM或作者稿可更早），不倒推时分秒。

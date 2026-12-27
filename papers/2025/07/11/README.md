@@ -25,17 +25,17 @@
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research网页入口与[本日RSS](../_sources/daily-20250711/SUP_I11_openai-rss.raw)1287 items，仅Jul10、邻接Jul8→Jul11，无该日条后停止feed | 已检查 | 仅当前Research/RSS切片，不授全部研究历史/修订无遗漏。 |
-| SRC-ANTHROPIC | [Research SSR](../_sources/daily-20250711/SUP_I11_anthropic.raw)177次publishedOn/168唯一时间戳，July仅15，无Jul10后停止；不是177论文 | 已检查 | 原174records/172slug分母不同，仅保留目录此段，不推全站修订。 |
+| SRC-OPENAI | Research网页入口与[本日RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_I11_openai-rss.raw)1287 items，仅Jul10、邻接Jul8→Jul11，无该日条后停止feed | 已检查 | 仅当前Research/RSS切片，不授全部研究历史/修订无遗漏。 |
+| SRC-ANTHROPIC | [Research SSR](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_I11_anthropic.raw)177次publishedOn/168唯一时间戳，July仅15，无Jul10后停止；不是177论文 | 已检查 | 原174records/172slug分母不同，仅保留目录此段，不推全站修订。 |
 | SRC-GOOGLE-AI | July Blog9条与GFM官方Jul10原文、DeepMind真实page/2从Jul13跨Jul1/Jun26、Blogpage6五项有效日期复用；Google pubs仅1–15/11612后停止 | 受阻 | GFM date-only已有效采用，T5GemmaJul9窗外不追clock；Google pubs目标历史切片未恢复，月Blog不替全部论文。 |
 | SRC-META-AI | Research本地12秒timeout、网页0行、一次Jul10官方域补检后停止；[headers](../_sources/daily-20250711/SUP_I11_meta.headers) | 受阻 | 未得历史正文，不把timeout/搜索无结果当零事件；只重开目标日官方目录/原文。 |
-| SRC-QWEN | [Blog真实page/2](../_sources/daily-20250711/SUP_I11_qwen-page2.raw)Jul22→Jun27→26；[research-list](../_sources/daily-20250711/SUP_I11_qwen-research.raw)当前60数组无Jul10，停两页/数组 | 已检查 | 当前迁移目录有限层，不证明未列历史/修订全部覆盖。 |
-| SRC-DEEPSEEK | [主页/官方updates](../_sources/daily-20250711/SUP_I11_deepseek-updates.raw)目标邻接Aug21→May28，无Jul10后停此段 | 已检查 | 仅changelog，不等全部Research历史；不采窗外benchmark。 |
-| SRC-MOONSHOT | [Kimi Blog](../_sources/daily-20250711/SUP_I11_kimi.raw)26个time、Jul17→K2 Jul11→May6后停 | 已检查 | K2对新增Jul10是窗外，不追小时/全文；不推及目录未列论文。 |
-| SRC-TENCENT-HUNYUAN | Research JS壳；浏览器71.0844秒timeout无DOM；[All API](../_sources/daily-20250711/SUP_I11_hunyuan-all.raw)page1/size20/renderType0、total9/list9均2026后停 | 受阻 | 当前All不等2025全部，必要历史目录未恢复，不授目标日零事件。 |
-| SRC-ZAI | [首页/真实?page=2](../_sources/daily-20250711/SUP_I11_zai-page2.raw)15/18卡含重复，仅到Dec7并称没有更多后停；目标域补检无原事件 | 受阻 | 未到Jul10，不把没有更多当历史完整。 |
+| SRC-QWEN | [Blog真实page/2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_I11_qwen-page2.raw)Jul22→Jun27→26；[research-list](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_I11_qwen-research.raw)当前60数组无Jul10，停两页/数组 | 已检查 | 当前迁移目录有限层，不证明未列历史/修订全部覆盖。 |
+| SRC-DEEPSEEK | [主页/官方updates](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_I11_deepseek-updates.raw)目标邻接Aug21→May28，无Jul10后停此段 | 已检查 | 仅changelog，不等全部Research历史；不采窗外benchmark。 |
+| SRC-MOONSHOT | [Kimi Blog](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_I11_kimi.raw)26个time、Jul17→K2 Jul11→May6后停 | 已检查 | K2对新增Jul10是窗外，不追小时/全文；不推及目录未列论文。 |
+| SRC-TENCENT-HUNYUAN | Research JS壳；浏览器71.0844秒timeout无DOM；[All API](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_I11_hunyuan-all.raw)page1/size20/renderType0、total9/list9均2026后停 | 受阻 | 当前All不等2025全部，必要历史目录未恢复，不授目标日零事件。 |
+| SRC-ZAI | [首页/真实?page=2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_I11_zai-page2.raw)15/18卡含重复，仅到Dec7并称没有更多后停；目标域补检无原事件 | 受阻 | 未到Jul10，不把没有更多当历史完整。 |
 | SRC-BYTEDANCE-SEED | 正确US locale、2025 type1/2 token0/20；papers18+20/94、blogs18+18/45，去重38/36且has_more=true；日期跨目标日后停止token20 | 已检查 | 只此有限段，不授全年/未列修订。唯一CoT Jul10目录为2411.11984旧家族，无具体重要修订信号，不重复首事件评分。 |
-| SRC-BAIDU-ERNIE | [真实第二/末页](../_sources/daily-20250711/SUP_I11_ernie-page2.raw)6条、Aug14→Jun30邻接，无Jul10后停两页 | 已检查 | 仅当前保留Blog段，不证明历史未删除或所有论文/修订。 |
+| SRC-BAIDU-ERNIE | [真实第二/末页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_I11_ernie-page2.raw)6条、Aug14→Jun30邻接，无Jul10后停两页 | 已检查 | 仅当前保留Blog段，不证明历史未删除或所有论文/修订。 |
 | SRC-XIAOMI-MIMO | 本地Paper8项、4条2025/4条2026，Sep19→Jun4；Blog15项/initial8且More只是slice显隐，停止当前数组 | 受阻 | Paper段无命中；Blog没有统一日期，目标历史切片未恢复，不认15全2026或More历史分页。 |
 | SRC-MINIMAX | EN12/CN13及Jul10官方教育News核心C有效复用；[Newton14](../_sources/daily-20250711/REPAIR_REVIEW_20261018.md)本次AgentTech与显式llms.txt各一次200，仅三2026 title/date/path后停，不读未来正文 | 受阻 | Model Blog/独立AgentTech Jul10历史技术片段未恢复，不以当前三条/空历史证明2025不存在或零事件。 |
 | SRC-ARXIV | 旧223/65与新154的有效分层复用。新五主题submitted UTCJul8 18→Jul9 18，start0/max200，107/4/37/60/3均页内止；初始model226仅回200不授完整，已收窄。原announcement日表单报错/仅年月，不当零结果。本轮精确DOI6+91及重开2，99P中79联合限定Jul10、20跨日；旧65全部下界Jul11 | 受阻 | 134AB/20题名是发现/准入层非154Source；79必要Source均已Newton逐项核，20跨日已128实际有限终态校准，不列确定候选/Books。延迟公告/重要修订切片未全覆盖，不重legacy/catchup或失败日表单。 |
@@ -43,7 +43,7 @@
 | SRC-OPENREVIEW | DeMul NDLmZZWATc、ModalityConflict SP43jVv7fJ、InductiveBias i9npQatSev三具名与新增07129 gSdftmJelp/07137 oQyjiBpqxx触发，各具名论坛验证/challenge/API403后停，不重失败路径或绕过 | 受阻 | 同核心已由下两来源核，首正文日仍未证，不由会议名猜公开日。 |
 | 表外：[ICLR Proceedings](https://proceedings.iclr.cc/paper_files/paper/2025/hash/284e7ef68bf3d8fa42abf45a39f29f5e-Abstract-Conference.html) | 仅DeMul完整题摘/三作者与PDF pp1–6、精确v1核心匹配；旧独核12有效，不扫会议 | 已检查 | 页面未给首正文日期，不授全球first或Jul10确定归属。 |
 | 表外：[PMLR](https://proceedings.mlr.press/v267/) | 仅zhang25dq/vafa25a完整AB/必要method pp1/3/4，与07151/06952精确核心匹配；原件内存读取角色保留 | 已检查 | 不冒不存在本地PDF，volume/accept日不自动授首正文日；停止三身份，不扫会议。 |
-| 表外：[ACL Anthology](https://aclanthology.org/2025.acl-long.1380/) | SpindleKV官方同题/七作者/完整AB/DOI匹配，Newton31另实际核[UniConv精确页](https://aclanthology.org/2025.acl-long.344/)同题/12作者/完整AB/DOI；[本次原页](../_sources/daily-20250711/REPAIR_SPINDLE_ACL_20261018.raw)只July2025书目后止 | 已检查 | 未给已知窗前具体日，不机械否定已核Jul10 arXiv事件，亦不授全family绝对first。 |
+| 表外：[ACL Anthology](https://aclanthology.org/2025.acl-long.1380/) | SpindleKV官方同题/七作者/完整AB/DOI匹配，Newton31另实际核[UniConv精确页](https://aclanthology.org/2025.acl-long.344/)同题/12作者/完整AB/DOI；[本次原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/REPAIR_SPINDLE_ACL_20261018.raw)只July2025书目后止 | 已检查 | 未给已知窗前具体日，不机械否定已核Jul10 arXiv事件，亦不授全family绝对first。 |
 | 表外：[ECVA / Springer](https://link.springer.com/chapter/10.1007/978-3-031-73033-7_24) | CoPT同题/作者/AB/DOI与FirstOnline2024-10-31有效原层复用 | 已检查 | 仅对应同核心窗前公开上界，不授所有修订窗外/全网最早。 |
 | 表外：[CVF / CVPR](https://cvpr.thecvf.com/Conferences/2025) | FreeTTA具名条目/同核心与Jun12 proceedingsavailable公告有效层复用 | 已检查 | 窗前同事件关闭，不把全部family/未来修订排除；不扫全会议。 |
 | 表外：[作者GitHub原件](https://github.com/MikeWangWZHL/PAPO) | 仅PAPO project/HEAD树导航、README与两个精确blob/issue20两OWNER回复，MCCT根contents/Mono_cali精确sha；跨日RECALL/GUIDE/PGT/OTAS/AblationBench的具名metadata/readme/releases/citation有限层，见作者19/35/45–46与Newton33/48/56/61/66 | 已检查 | 当前artifact/后披露说明不认证2025实验；日期空字段/空release非未公开，各具名有限停止不授20整体穷尽。 |
@@ -145,7 +145,7 @@
 
 ### [KVFlow: Efficient Prefix Caching for Accelerating LLM-Based Multi-Agent Workflows](https://arxiv.org/html/2507.07400v1)
 
-精确v1 HTML §3实现/策略、§4实验已读，原件[core-07400.raw](../_sources/daily-20250711/core-07400.raw)。AgentStepGraph把未来最早使用顺序映到共享prefix tree优先级；AND/OR步骤依赖不同，淘汰不是仅按最近访问；prefetch尝试在GPU/CPU缓存间提前传输。其成立前提是已知工作流图、Agent固定共享prefix与重复执行，不能推成任意临时Agent调用的未来预测。
+精确v1 HTML §3实现/策略、§4实验已读，原件[core-07400.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/core-07400.raw)。AgentStepGraph把未来最早使用顺序映到共享prefix tree优先级；AND/OR步骤依赖不同，淘汰不是仅按最近访问；prefetch尝试在GPU/CPU缓存间提前传输。其成立前提是已知工作流图、Agent固定共享prefix与重复执行，不能推成任意临时Agent调用的未来预测。
 
 局部实验范围：顺序10-Agent、batch1、warmup/10次均值，Llama3.1-8B/A10G24GB/PCIeGen1与Qwen2.5-32B/H10080GB/Gen5；长prefix且短输出时收益明显，输出变长时收益下降。PEER模拟仅约1.08×HiCache；64-workflow例中HiCache甚至慢于GPU-only，须同时看基线/缓存容量/传输竞争，不能引用最大倍数作普适加速。未据作者实验认领生产SLO、公平性或独立输出等价验证。
 
@@ -153,13 +153,13 @@
 
 ### [The Synergy Dilemma of Long-CoT SFT and RL: Investigating Post-Training Techniques for Reasoning VLMs](https://arxiv.org/html/2507.07562v1)
 
-精确v1 HTML方法、数据与评测核心已读，原件[core-07562.raw](../_sources/daily-20250711/core-07562.raw)。采用Qwen2.5-VL-7B并冻结vision encoder/connector；1K Gemini s1、1K R1 s1.1、34K Eureka数据（保留最短正确response）并非等量、等质量的干预。SFT训练轮次/最佳checkpoint选择不同，生成max24K、temp0.6、四次平均，不能将组合不叠加解释为对所有VLM/预算普遍成立的因果定律。
+精确v1 HTML方法、数据与评测核心已读，原件[core-07562.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/core-07562.raw)。采用Qwen2.5-VL-7B并冻结vision encoder/connector；1K Gemini s1、1K R1 s1.1、34K Eureka数据（保留最短正确response）并非等量、等质量的干预。SFT训练轮次/最佳checkpoint选择不同，生成max24K、temp0.6、四次平均，不能将组合不叠加解释为对所有VLM/预算普遍成立的因果定律。
 
 潜在贡献是“Long-CoT SFT后接RL未必同时获得两者收益”，需要按perception/难度层、response length、样本质量与训练预算解释，不能仅比较总榜均值。拟议唯一owner为`TRAIN-RLHF`（[Ch31](../../../../books/part-04-training-system/31-rlhf.md)），SFT入口引用`TRAIN-SFT`而不复制论点。差额提案是给后训练阶段顺序加上混杂控制/非叠加边界；尚未对照现有具体章节论点，日期未定，Books暂缓。
 
 ### [SAGE: A Visual Language Model for Anomaly Detection via Fact Enhancement and Entropy-aware Alignment](https://arxiv.org/html/2507.07939v1)
 
-按root准入纠错定点读v1 §3.3 Eq3–7与Table3，原件[sage-v1.raw](../_sources/daily-20250711/sage-v1.raw)。实际提出的不是抽象“熵权重”：GPT-4o对type/location/logic评分，候选MLE score softmax后定义entropy，取相邻rank最小及首尾最大gap，并在BT log-policy margin减去ηΔH。
+按root准入纠错定点读v1 §3.3 Eq3–7与Table3，原件[sage-v1.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/sage-v1.raw)。实际提出的不是抽象“熵权重”：GPT-4o对type/location/logic评分，候选MLE score softmax后定义entropy，取相邻rank最小及首尾最大gap，并在BT log-policy margin减去ηΔH。
 
 中心定义未闭合：Eq4对全候选求和得到同一distribution entropy，却称每答案H_i；按书面公式所有H_i相同，不能得到所述pair gap。Eq6/7未展示ref ratio/KL项，正文又称π_ref用于KL稳定；不擅自补公式。Table3领域消融不能消除该复现歧义，也不作通用DPO性能保证。root独立读同一原始核心确认争议；安全终态保留，完全不进入Books。若以后恢复，须先确认逐答案entropy定义及reference/KL实现，再判具体对齐增量。
 
@@ -183,27 +183,27 @@ Books纳入判断，结果仅报告：没有公开到足以改变长期章节设
 
 ### [ETT: Expanding the Long Context Understanding Capability of LLMs at Test-Time](https://arxiv.org/abs/2507.06313v1)
 
-[原始必要正文](../_sources/daily-20250711/REPAIR_ETT_V1_20261018.raw)§3/Algorithm1、4.1–4.3/Tables1–2/5，作者与Newton7实际必要Source通过。512token/32overlap、每输入10epoch后reset，GPT-Large/Phi2/单V10032GB；没有核代码/图像曲线/复现。摘要称第二矩阵，但方法总述/4.2/5与Table1指向Up，4.2又误标第二层；Phi2 full17.33被文字误作Down16.75，80%/60%/15%层比例口径不一。只采用有损参数写入/读取/reset，不采最佳模块/比例、全能力保持或免费无限context；Table2亦有明确任务反退。5分/标准完成/具体已有覆盖：当前Ch22 TesttimeMemory已承载显式优化预算、多次读取摊销、LoRA行为压缩、provenance缺失与reset/回退，没有稳定新配方差额。详见[作者5](../_sources/daily-20250711/REPAIR_20261018.md)与[Newton7](../_sources/daily-20250711/REPAIR_REVIEW_20261018.md)，不加Books注或认领实际整合。
+[原始必要正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/REPAIR_ETT_V1_20261018.raw)§3/Algorithm1、4.1–4.3/Tables1–2/5，作者与Newton7实际必要Source通过。512token/32overlap、每输入10epoch后reset，GPT-Large/Phi2/单V10032GB；没有核代码/图像曲线/复现。摘要称第二矩阵，但方法总述/4.2/5与Table1指向Up，4.2又误标第二层；Phi2 full17.33被文字误作Down16.75，80%/60%/15%层比例口径不一。只采用有损参数写入/读取/reset，不采最佳模块/比例、全能力保持或免费无限context；Table2亦有明确任务反退。5分/标准完成/具体已有覆盖：当前Ch22 TesttimeMemory已承载显式优化预算、多次读取摊销、LoRA行为压缩、provenance缺失与reset/回退，没有稳定新配方差额。详见[作者5](../_sources/daily-20250711/REPAIR_20261018.md)与[Newton7](../_sources/daily-20250711/REPAIR_REVIEW_20261018.md)，不加Books注或认领实际整合。
 
 ### [PERK: Long-Context Reasoning as Parameter-Efficient Test-Time Learning](https://arxiv.org/abs/2507.06415v1)
 
-[必要原文](../_sources/daily-20250711/REPAIR_PERK_V1_20261018.raw)§2–3/Eq3–5、4.1–2/5.3/B/C实际读，Newton8/10独核/5分/PRE已通过。冻结base不等免训练，TGU执行全部内环步而仅保最后窗口的meta-gradient，不是删除已写state或保证任意未来query；rank256/allmodules、四steps/高阶AdamW与H10093GB、accumulation的内存/时间反向取舍均保。PERK先supportingfacts、baseline直答，合成studentrecords与有限小模型消融不隔离全部收益；64token性能与一般512token评估协议另责。只采用N/T/读取生命周期分账，不采32倍或速度保证；当前Ch22尚缺这一截断权责区别，最新有限稿见[作者6](../_sources/daily-20250711/REPAIR_20261018.md)。指定单段/独立marker/本人注已按root窄位保存，Newton19实际完整新段/两侧/本人注POST通过，生效释放。
+[必要原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/REPAIR_PERK_V1_20261018.raw)§2–3/Eq3–5、4.1–2/5.3/B/C实际读，Newton8/10独核/5分/PRE已通过。冻结base不等免训练，TGU执行全部内环步而仅保最后窗口的meta-gradient，不是删除已写state或保证任意未来query；rank256/allmodules、四steps/高阶AdamW与H10093GB、accumulation的内存/时间反向取舍均保。PERK先supportingfacts、baseline直答，合成studentrecords与有限小模型消融不隔离全部收益；64token性能与一般512token评估协议另责。只采用N/T/读取生命周期分账，不采32倍或速度保证；当前Ch22尚缺这一截断权责区别，最新有限稿见[作者6](../_sources/daily-20250711/REPAIR_20261018.md)。指定单段/独立marker/本人注已按root窄位保存，Newton19实际完整新段/两侧/本人注POST通过，生效释放。
 
 ### [Nexus: Taming Throughput-Latency Tradeoff in LLM Serving via Efficient GPU Sharing](https://arxiv.org/abs/2507.06608v1)
 
-[必要原文](../_sources/daily-20250711/REPAIR_NEXUS_V1_20261018.raw)完整3–6/Alg1–2/8实际读，Newton9必要Source/6分/Ch55差额通过。MPS是动机测量，GreenContext预建layout才是实现；SM隔离不隔离HBM，成本模型拟合、可行出口、SPF长尾与metadata保护不能升格硬SLO/安全保证。单/双L20/三Poissonworkload、框架版本/重实现及单卡对两卡预算不同；Mixed tailTTFT、Arxiv tailTBT和离线makespan存在反退，不采headline或全成本优越。[current原件](../_sources/daily-20250711/REPAIR_NEXUS_CURRENT_20261018.raw)只核完整AB/history，v5承认先前intraGPU分支，不回填v1内容或授全部共享首创。Ch55现E/P共驻但Decode专池，拟补同GPU PD分支，见[作者7](../_sources/daily-20250711/REPAIR_20261018.md)；root指定单段/独立marker/本人注已真实保存，Newton19实际完整上下文POST通过、生效释放。
+[必要原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/REPAIR_NEXUS_V1_20261018.raw)完整3–6/Alg1–2/8实际读，Newton9必要Source/6分/Ch55差额通过。MPS是动机测量，GreenContext预建layout才是实现；SM隔离不隔离HBM，成本模型拟合、可行出口、SPF长尾与metadata保护不能升格硬SLO/安全保证。单/双L20/三Poissonworkload、框架版本/重实现及单卡对两卡预算不同；Mixed tailTTFT、Arxiv tailTBT和离线makespan存在反退，不采headline或全成本优越。[current原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/REPAIR_NEXUS_CURRENT_20261018.raw)只核完整AB/history，v5承认先前intraGPU分支，不回填v1内容或授全部共享首创。Ch55现E/P共驻但Decode专池，拟补同GPU PD分支，见[作者7](../_sources/daily-20250711/REPAIR_20261018.md)；root指定单段/独立marker/本人注已真实保存，Newton19实际完整上下文POST通过、生效释放。
 
 ### [A Systematic Analysis of Hybrid Linear Attention](https://arxiv.org/abs/2507.06457v1)
 
-[精确v1](../_sources/daily-20250711/REPAIR_HYBRID_V1_20261018.raw)3–5/Tables2–6实际读，Newton12/13必要Source/5分/窄PRE通过。340M20B与1.3B100B、FineWebEdu/2K训练context、固定block比例；纯模型到hybrid排序不能直搬，表内所谓LM分数是六项下游零样本均值，非精确perplexity。gating/hierarchy/forgetting仅观察关联，Table5亦非每family随Full比例单调；不采3–6普适配方。4K/32K的tokenmixer FLOP投影排除诸多全模型费用，不等真实吞吐/SLO，未看图像/核代码/复现。Ch22已有hybrid职责/ratio预算但缺standalone筛选与组合资格分开这一反侧，最新有限稿见[作者8](../_sources/daily-20250711/REPAIR_20261018.md)，root指定单段/独立marker/本人注已真实保存，Newton19实际完整上下文POST通过、生效释放。
+[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/REPAIR_HYBRID_V1_20261018.raw)3–5/Tables2–6实际读，Newton12/13必要Source/5分/窄PRE通过。340M20B与1.3B100B、FineWebEdu/2K训练context、固定block比例；纯模型到hybrid排序不能直搬，表内所谓LM分数是六项下游零样本均值，非精确perplexity。gating/hierarchy/forgetting仅观察关联，Table5亦非每family随Full比例单调；不采3–6普适配方。4K/32K的tokenmixer FLOP投影排除诸多全模型费用，不等真实吞吐/SLO，未看图像/核代码/复现。Ch22已有hybrid职责/ratio预算但缺standalone筛选与组合资格分开这一反侧，最新有限稿见[作者8](../_sources/daily-20250711/REPAIR_20261018.md)，root指定单段/独立marker/本人注已真实保存，Newton19实际完整上下文POST通过、生效释放。
 
 ### [SlimCaching: Edge Caching of Mixture-of-Experts for Distributed Inference](https://arxiv.org/abs/2507.06567v1)
 
-[精确v1](../_sources/daily-20250711/REPAIR_SLIMCACHE_V1_20261018.raw)III/IV完整构造、V-C/VI必要实际读，Newton15独核Source/5分/Ch21具体差额/PRE通过。router固定调用组、placement只改本地/edge/cloud activation路径；共同固定费用使边际价值依其他组成员位置改变，不证明所有K>1都非次模/greedy必失败。低负载忽略争用、顺序edge转发/固定cap/历史group概率；4edge20user及无线/云代价是模拟，VI争用解释与III假设不齐，不作真实排队或隐私证据。未核V-A/B全部DP/近似证明/图像/代码/复现，不采用近似率或生产速度；冷装载/迁移/同步/queue/质量/precision均非零。Ch21现跨层affinity不替同层group边际收益条件，最新窄稿见[作者11](../_sources/daily-20250711/REPAIR_20261018.md)，已按root精确位保存，Newton28实际完整新增/完整两侧/本人注POST通过、生效释放。
+[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/REPAIR_SLIMCACHE_V1_20261018.raw)III/IV完整构造、V-C/VI必要实际读，Newton15独核Source/5分/Ch21具体差额/PRE通过。router固定调用组、placement只改本地/edge/cloud activation路径；共同固定费用使边际价值依其他组成员位置改变，不证明所有K>1都非次模/greedy必失败。低负载忽略争用、顺序edge转发/固定cap/历史group概率；4edge20user及无线/云代价是模拟，VI争用解释与III假设不齐，不作真实排队或隐私证据。未核V-A/B全部DP/近似证明/图像/代码/复现，不采用近似率或生产速度；冷装载/迁移/同步/queue/质量/precision均非零。Ch21现跨层affinity不替同层group边际收益条件，最新窄稿见[作者11](../_sources/daily-20250711/REPAIR_20261018.md)，已按root精确位保存，Newton28实际完整新增/完整两侧/本人注POST通过、生效释放。
 
 ### [SpindleKV: A Novel KV Cache Reduction Method Balancing Both Shallow and Deep Layers](https://arxiv.org/abs/2507.06517v1)
 
-[exactv1](../_sources/daily-20250711/REPAIR_SPINDLE_V1_20261018.raw)3/Eq1–14/Alg1、4.1/4.3/Tables1–6/Limitations/D.3必要实际读；Newton17另actual读Table9，18具体NoChange通过。方向/index/magnitude与重施原position RoPE、逻辑GQAhead选择和物理共享分责可采用；Eq5高retain分支给负quota、Alg1用S选节点但只清G可能不进展、归一化/index与在线更新未闭，不补成可执行recipe。Table5更激进codebook均值反退，质量/bytes/临时buffer/查找与重建全费另责。Newton实际Table9单3090/4K输入1K输出，FullKV22.16/22.48对Spindle18.39/18.47token/s，约17–18%退步，不能称无明显开销或并发SLO通过；未核代码/复现。[ACL具名同核心原页](../_sources/daily-20250711/REPAIR_SPINDLE_ACL_20261018.raw)只July书目，无已知窗前日，不阻已核Jul10 arXiv事件，仍不宣称全球first。5分/Ch45具体已有覆盖，保误差/位置/codec/head/容量生命周期与FullKV退路，不写Books。见[作者13](../_sources/daily-20250711/REPAIR_20261018.md)、[Newton17–18](../_sources/daily-20250711/REPAIR_REVIEW_20261018.md)。
+[exactv1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/REPAIR_SPINDLE_V1_20261018.raw)3/Eq1–14/Alg1、4.1/4.3/Tables1–6/Limitations/D.3必要实际读；Newton17另actual读Table9，18具体NoChange通过。方向/index/magnitude与重施原position RoPE、逻辑GQAhead选择和物理共享分责可采用；Eq5高retain分支给负quota、Alg1用S选节点但只清G可能不进展、归一化/index与在线更新未闭，不补成可执行recipe。Table5更激进codebook均值反退，质量/bytes/临时buffer/查找与重建全费另责。Newton实际Table9单3090/4K输入1K输出，FullKV22.16/22.48对Spindle18.39/18.47token/s，约17–18%退步，不能称无明显开销或并发SLO通过；未核代码/复现。[ACL具名同核心原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/REPAIR_SPINDLE_ACL_20261018.raw)只July书目，无已知窗前日，不阻已核Jul10 arXiv事件，仍不宣称全球first。5分/Ch45具体已有覆盖，保误差/位置/codec/head/容量生命周期与FullKV退路，不写Books。见[作者13](../_sources/daily-20250711/REPAIR_20261018.md)、[Newton17–18](../_sources/daily-20250711/REPAIR_REVIEW_20261018.md)。
 
 ### [Representing Prompting Patterns with PDL: Compliance Agent Case Study](https://arxiv.org/abs/2507.06396v1)
 

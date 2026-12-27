@@ -109,19 +109,19 @@ Vortex精确v1必要/原8/actual Ch47小gap见[必要包](../_sources/daily-2026
 
 ### [VSRAQ](https://arxiv.org/abs/2606.05688v1)
 
-[必要包](../_sources/daily-20260606/SUP_VSRAQ_SOURCE_OWNER_20261025.md)限定exact-v1 §3–6/式1–18/表1–5与caption；正式5分，R23必要/actual Ch49 gap和原两段PRE→A29真存/完整自读→[R24唯一actualPOST](../_sources/daily-20260606/SUP_REVIEW_20261025.md#r24--vsraq-05688唯一actual-post)已闭，I9生效/窄位释放。只离线value/原选次序/有限boundary目标，不是新runtime算法；保组件反退、Jaccard非输出/安全、2/3bit future、未披露运行条件与全费，不授无损或生产SLO。未核图像素/代码/复现，不第三已核层。
+[必要包](../_sources/daily-20260606/SUP_VSRAQ_SOURCE_OWNER_20261025.md)限定exact-v1 §3–6/式1–18/表1–5与caption；正式5分，R23必要/actual Ch49 gap和原两段PRE→A29真存/完整自读→[R24唯一actualPOST](../_sources/daily-20260606/SUP_REVIEW_20261025.md#r24--vsraq-05688唯一actual-post2026-10-25)已闭，I9生效/窄位释放。只离线value/原选次序/有限boundary目标，不是新runtime算法；保组件反退、Jaccard非输出/安全、2/3bit future、未披露运行条件与全费，不授无损或生产SLO。未核图像素/代码/复现，不第三已核层。
 
 ### [SlidingServe](https://arxiv.org/abs/2606.05933v1)
 
-[必要包](../_sources/daily-20260606/SUP_SLIDINGSERVE_SOURCE_OWNER_20261025.md)限定exact-v1两轮预算/Alg1–2与关键表/直接反侧，正式6分；R25必要/actualCh56最小gap/原两PRE→A31窄授真存/完整自读→[R26唯一actualPOST](../_sources/daily-20260606/SUP_REVIEW_20261025.md#r26--slidingserve-05933唯一actual-post)已闭，I10生效/窄位释放。有限两轮搜索不等全局最优，入batch不等TTFT保护，保tail反退/过期降级、预测均值非尾界与全请求/运行资源资格、数字口径差额及全费；未核图像素/代码/复现，不授硬SLO或公平保证。
+[必要包](../_sources/daily-20260606/SUP_SLIDINGSERVE_SOURCE_OWNER_20261025.md)限定exact-v1两轮预算/Alg1–2与关键表/直接反侧，正式6分；R25必要/actualCh56最小gap/原两PRE→A31窄授真存/完整自读→[R26唯一actualPOST](../_sources/daily-20260606/SUP_REVIEW_20261025.md#r26--slidingserve-05933唯一actual-post2026-10-25)已闭，I10生效/窄位释放。有限两轮搜索不等全局最优，入batch不等TTFT保护，保tail反退/过期降级、预测均值非尾界与全请求/运行资源资格、数字口径差额及全费；未核图像素/代码/复现，不授硬SLO或公平保证。
 
 ### [Steering Vectors are an Adversarial Attack Surface](https://arxiv.org/abs/2606.05958v1)
 
-[必要包](../_sources/daily-20260606/SUP_STEERING_SOURCE_OWNER_20261025.md)限定exact-v1核心与关键反侧，正式6分；R27必要/actualCh72小gap/原单PRE→A33真存/完整自读→[R28唯一actualPOST](../_sources/daily-20260606/SUP_REVIEW_20261025.md#r28--05958唯一actual-post)已闭，I11生效/窄位释放。派生一致与良性属性不足以授安全；绑定文本/向量与模型、层/强度/应用协议，保弱stealth combo、norm反侧、有限judge/投影残余、符号/费用口径差额和全费。未核图像素/代码/证书实现，不授普遍防御或生产SLO。
+[必要包](../_sources/daily-20260606/SUP_STEERING_SOURCE_OWNER_20261025.md)限定exact-v1核心与关键反侧，正式6分；R27必要/actualCh72小gap/原单PRE→A33真存/完整自读→[R28唯一actualPOST](../_sources/daily-20260606/SUP_REVIEW_20261025.md#r28--05958唯一actual-post2026-10-25)已闭，I11生效/窄位释放。派生一致与良性属性不足以授安全；绑定文本/向量与模型、层/强度/应用协议，保弱stealth combo、norm反侧、有限judge/投影残余、符号/费用口径差额和全费。未核图像素/代码/证书实现，不授普遍防御或生产SLO。
 
 ### [ToolChoiceConfusion](https://arxiv.org/abs/2606.06284v1)
 
-[必要包](../_sources/daily-20260606/SUP_CMTF_SOURCE_OWNER_20261025.md)限定exact-v1 §3–9/Alg1/T1–4，正式5分；R30必要/actualCh78单PRE→**writer root** fresh窄存→[R32唯一actualPOST](../_sources/daily-20260606/SUP_REVIEW_20261025.md#r32--cmtf-06284唯一actual-post)已闭，I12生效。nominal变量/goal路径不认证真实因果、删除effect或权限；保单gold/单tool/mock六步/四API人口、fullpath成功持平及未验recovery/全费，未核图像素/代码/复现。jun06_continue仅行政同步，不虚记本人SAVE。
+[必要包](../_sources/daily-20260606/SUP_CMTF_SOURCE_OWNER_20261025.md)限定exact-v1 §3–9/Alg1/T1–4，正式5分；R30必要/actualCh78单PRE→**writer root** fresh窄存→[R32唯一actualPOST](../_sources/daily-20260606/SUP_REVIEW_20261025.md#r32--cmtf-06284唯一actual-post2026-10-25)已闭，I12生效。nominal变量/goal路径不认证真实因果、删除effect或权限；保单gold/单tool/mock六步/四API人口、fullpath成功持平及未验recovery/全费，未核图像素/代码/复现。jun06_continue仅行政同步，不虚记本人SAVE。
 
 ### [WebMCP](https://arxiv.org/abs/2606.06387v1)
 

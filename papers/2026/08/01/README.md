@@ -295,7 +295,7 @@ v1 Method/RQ2 与附录 G：字符串不同可指向相同证据；把候选展�
 
 ### [LSPO](https://arxiv.org/html/2607.27787v1)
 
-v1 §3–5：全错组无组内优势信号，先临时训练 LoRA 再采样，经校验的成功轨迹部分换入原组；基座接 RL，adapter 接 SFT，最终只交付基座。剪裁后的逐 token 比率和成功行过滤不保证无偏。五种子同更新步但每格各取峰值，额外 SFT/rollout 和完整解题轨迹使其并非同预算、只凭答案的 DAPO 对照。仅报告这一受限训练策略。[本轮必要证据](../_sources/daily-20260801/RESUME_20261121.md#lora-scaffolded-policy-optimization-lspo-a-sampling-time-low-rank-scaffold-for-recovering-reinforcement-learning-gradient-on-zero-reward-cliff-prompts)。
+v1 §3–5：全错组无组内优势信号，先临时训练 LoRA 再采样，经校验的成功轨迹部分换入原组；基座接 RL，adapter 接 SFT，最终只交付基座。剪裁后的逐 token 比率和成功行过滤不保证无偏。五种子同更新步但每格各取峰值，额外 SFT/rollout 和完整解题轨迹使其并非同预算、只凭答案的 DAPO 对照。仅报告这一受限训练策略。[本轮必要证据](../_sources/daily-20260801/RESUME_20261121.md#lora-scaffolded-policy-optimization-lspo)。
 
 ### [Looped Transformers with Source-Centered State Evolution](https://arxiv.org/html/2607.27656v1)
 

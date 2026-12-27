@@ -6,7 +6,7 @@
 
 四主题API receipt完整保留实际query/start=0/max_results/UTC执行/响应：learning(35)、system(25)、agent(25)、multimodal(25)，submittedDate Nov19–20仅发现范围，不作public。learning40秒超时，其余429，无有效条目，不写零命中/读尽。learning换arxiv.org原API别名重定向export后40秒超时；缩为ti:LLM(15)仍429，停止同API空追。本日四条原站日期主题搜索在[查询原始记录](WEB_ARXIV_SEARCH_FIRST.json)，首页只返无关physics/晚日期，停止，不扩其他月份/领域。
 
-有界补检实际新取CL月表：旧2511路由404，改官方2025-11路由200。skip350/show25只核定位身份（07457–08017），不将这些题摘入队；确认月表升序后定点skip750/show25，实际读25标题/已有comments（15304–16345），只打开下面相关项与撤回信号，不扫1527全类题摘。原HTML和receipt分别为[定位](arxiv_cl_title_corrected.html)、[目标切片](arxiv_cl_target_titles.html)。已知science标题按ROADMAP暂缓；其余更早边界/应用标题不扩全文。其他窄主题来源恢复仍有普通工作，不授全部arXiv覆盖。
+有界补检实际新取CL月表：旧2511路由404，改官方2025-11路由200。skip350/show25只核定位身份（07457–08017），不将这些题摘入队；确认月表升序后定点skip750/show25，实际读25标题/已有comments（15304–16345），只打开下面相关项与撤回信号，不扫1527全类题摘。原HTML和receipt分别为[定位](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/arxiv_cl_title_corrected.html)、[目标切片](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/arxiv_cl_target_titles.html)。已知science标题按ROADMAP暂缓；其余更早边界/应用标题不扩全文。其他窄主题来源恢复仍有普通工作，不授全部arXiv覆盖。
 
 ## 八份完整题摘后的判断
 

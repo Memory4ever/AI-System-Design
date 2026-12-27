@@ -18,7 +18,7 @@
 
 该月范围仅可作有界主题发现，不授Sep1 Coverage。178库存没有本次逐项语义裁决，未选条目不写成关闭；本包只审22个查询身份加Seed Robix1。作者已有的172新月份身份、旧6重合是发现层分账，不合并为正式候选或强制全文队列。只要求完成具名的本日入口差额，不要求把三个Next或全年机构库存遍历完。
 
-独核本日保存的[撤回页](supplement-20261007/withdrawal-20377.html)正文/comments/history、[重合页](supplement-20261007/overlap-05207.html)comments/history、[Seed Paper数组](supplement-20261007/seed-paper.json)中ID311的完整元数据/摘要，以及[LongCat原件](supplement-20261007/longcat.html)发布、技术、评价与部署正文。未重新抓十四源/178库存；机构数量和失败停止范围其余目前按作者记录路由，未授全源独立完成。
+独核本日保存的[撤回页](supplement-20261007/withdrawal-20377.html)正文/comments/history、[重合页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/overlap-05207.html)comments/history、[Seed Paper数组](supplement-20261007/seed-paper.json)中ID311的完整元数据/摘要，以及[LongCat原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/longcat.html)发布、技术、评价与部署正文。未重新抓十四源/178库存；机构数量和失败停止范围其余目前按作者记录路由，未授全源独立完成。
 
 原件核实的窗口边界：LSAM v1提交Sep3，checkpoint与TK-SLT v1提交Sep4，RapidGNN v1提交Sep5，SKILL-RAG v1提交Sep20。这些arXiv版本不能回投Sep1；亦不把提交当具体公告日。前四项保留贡献/date导航权限，本包未提供更早Sep1事件证据，不为了给本日凑候选追查整月历史；只有具名更早原始事件或家族增量线索才重开对应日期。撤回处置独立于此日期判断。
 
@@ -112,7 +112,7 @@ README最新普通来源停点仍有效：Google Research尾页/DeepMind日期/P
 
 **R7：KVComp准入事实已解决，作者无需为U重复整篇补读。** 独立打开[v1](https://arxiv.org/html/2509.00579v1)，实际读§3.1、§3.2.1-3.2.3、§3.3.1/3.3.2（网页L126-193、217-222）：K按context block/channel量化、V按token量化，prefill构造Huffman codebook，decode缓冲成块后独立append；索引/原子offset组织压缩数据，分支消除的树遍历在shared memory/register中解压并直接参与dot-product，避免写回全量解压KV。该执行路径是原文所述，不是复核者自造fused kernel。已经足以窄准入，未核代码、实验预算与端到端系统收益；bookkeeping、残余缓冲、分布变化和完整attention路径仍为Evidence边界。
 
-**R8：00072分版本处置通过，旧稿采用链隔离必须写清。** 实际读[本轮v2原页](supplement-20261007/resume2-2509.00072v2.html)withdrawn/comments与[本轮v4原页](supplement-20261007/resume2-2509.00072v4.html)完整摘要/history。v2是2025-10-06撤回旧不完整稿；v3/v4为2026-04-26/05-13恢复提交记录，不能说当前整个家族撤回。v1历史身份与v2撤回版本不混同，但旧mitigation中心解释在本包不能正面采用/评分/Books；absence of temporal decay不证明没有污染。v4的same-source question-construction反侧有贡献潜力，只读题摘不算其influence-function/实验Evidence，更不能用恢复后的新证据替旧Sep1命题授通过。明确恢复版本、对应事件与可支持命题后只重开受影响链路，不为了安全处置跑全版本/2026日报。
+**R8：00072分版本处置通过，旧稿采用链隔离必须写清。** 实际读[本轮v2原页](supplement-20261007/resume2-2509.00072v2.html)withdrawn/comments与[本轮v4原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/resume2-2509.00072v4.html)完整摘要/history。v2是2025-10-06撤回旧不完整稿；v3/v4为2026-04-26/05-13恢复提交记录，不能说当前整个家族撤回。v1历史身份与v2撤回版本不混同，但旧mitigation中心解释在本包不能正面采用/评分/Books；absence of temporal decay不证明没有污染。v4的same-source question-construction反侧有贡献潜力，只读题摘不算其influence-function/实验Evidence，更不能用恢复后的新证据替旧Sep1命题授通过。明确恢复版本、对应事件与可支持命题后只重开受影响链路，不为了安全处置跑全版本/2026日报。
 
 第二批FIRST已完成，未变化材料可复用。当前作者写回R1-R8、单篇受限Evidence/真实Books owner差额及来源最终停止范围仍待实际交付；全日未通过，不提前签DAY。
 

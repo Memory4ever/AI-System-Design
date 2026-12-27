@@ -10,7 +10,7 @@
 
 首页实际 `/news/` 链接恢复为 [原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/deepseek-news.raw)，200；可读文字见 [提取](deepseek-news.text.txt)。动态可见边界为2025-09-29 V3.2-Exp与2025-12-01 V3.2。独立Research首屏10项，10/21 DeepSeek-OCR与5/14 Insights跨过本窗。
 
-“查看全部”不是历史翻页：[本页部署JS](deepseek-news-js.raw)的 `g` 是31项研究数组，`s ? g : g.slice(0,10)`，点击只改变本地布尔值。已核本窗边界，新增展开部分均早于5/14；停止，不逐篇读31研究。当前有限索引未显示本窗项；不宣称删除/未收录事件不存在，不再记为仅主页导航不可恢复。
+“查看全部”不是历史翻页：[本页部署JS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/deepseek-news-js.raw)的 `g` 是31项研究数组，`s ? g : g.slice(0,10)`，点击只改变本地布尔值。已核本窗边界，新增展开部分均早于5/14；停止，不逐篇读31研究。当前有限索引未显示本窗项；不宣称删除/未收录事件不存在，不再记为仅主页导航不可恢复。
 
 ## Seed type1
 
@@ -22,7 +22,7 @@
 
 ## Z.ai
 
-原Research部署 [JS](zai-page-js.raw)的LoadMore把URLSearchParams的page设为nextPage，不是无分页首屏。02实际请求 [page2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/zai-page2.raw)，200，文字 [提取](zai-page2.text.txt)。此页累计18项（首屏15加3），末端显示“没有更多...”；停止实际第2页，不继续虚构page3。
+原Research部署 [JS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/zai-page-js.raw)的LoadMore把URLSearchParams的page设为nextPage，不是无分页首屏。02实际请求 [page2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/zai-page2.raw)，200，文字 [提取](zai-page2.text.txt)。此页累计18项（首屏15加3），末端显示“没有更多...”；停止实际第2页，不继续虚构page3。
 
 page2最早2025-12-07 GLM-4.6V；因此普通分页待办已处理，2025/10历史缺段仍是真实受限，不支持本窗无事件。
 

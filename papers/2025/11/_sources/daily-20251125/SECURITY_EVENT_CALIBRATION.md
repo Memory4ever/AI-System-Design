@@ -2,7 +2,7 @@
 
 作者Aristotle，恢复阶段定点原源发现。不是全池重新校准，不授日级通过。
 
-[Mitigating the risk of prompt injections in browser use](https://www.anthropic.com/research/prompt-injection-defenses)，实际完整核心L11～45在[raw-resume-official-slice12.json](raw-resume-official-slice12.json)，原HTML在[native-prompt-injection.html](native-prompt-injection.html)。独立本日GET后的article:published_time、JSON-LD datePublished、time datetime一致为`2025-11-24T15:10:00.000Z`，即BJT11/24 23:10，完全落窗；dateModified为2026/09/10，保留当前正文版本限制，不冒称逐字历史快照。当前页无已列具体撤回/纠错标记，未遍历全历史。
+[Mitigating the risk of prompt injections in browser use](https://www.anthropic.com/research/prompt-injection-defenses)，实际完整核心L11～45在[raw-resume-official-slice12.json](raw-resume-official-slice12.json)，原HTML在[native-prompt-injection.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251125/native-prompt-injection.html)。独立本日GET后的article:published_time、JSON-LD datePublished、time datetime一致为`2025-11-24T15:10:00.000Z`，即BJT11/24 23:10，完全落窗；dateModified为2026/09/10，保留当前正文版本限制，不冒称逐字历史快照。当前页无已列具体撤回/纠错标记，未遍历全历史。
 
 拟准入命题：浏览器行动扩大不可信内容入口和可执行动作；作者用每环境100次尝试的自适应Best-of-N攻击对比原preview与此次beta配置，报告当前约1% ASR仍有实质风险。这个局部负证据可改变“低平均ASR足以授权高价值行动”的判断，不采用通用领先/已解决/生产安全承诺。作者同时改变模型RL防护与外围classifier/intervention，图对比不能单独证明某一层收益。试验环境/样本规模、模型与防护独立消融、置信区间及生产基率尚未披露，必要时只读对应系统卡安全评价的条件，不遍历附件。
 

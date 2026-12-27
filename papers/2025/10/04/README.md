@@ -47,7 +47,7 @@
 | SRC-QWEN | 原Blog5导航9/23→7/24及新research壳；navbar1819B不是researchcfg。本日969 bundle实际声明research.research-list与/api/v2/article/retrieval。实际default config200/exit0返回60，en-US参数config500；新articles en-US200/exit0返回40。已读100跨入口题名/date，跨入口重复不双计家族；cfg末9/24 Qwen3Max→11/13 DeepResearch，新article从11/13起 | 已检查 | 两真实数组无分页字段、前端合并后filter按已存在id去重；只授此动态导航和旧Blog边界，不将内置content变全文队列。当前可用历史导航已恢复，不继承旧“只动态壳”请求；日期/未公布事件不由目录推无遗漏 |
 | SRC-DEEPSEEK | 新主页/news实际News5日期卡：Sep29 V3.2Exp→Dec01 V3.2，再2026；ownJS Research31本地数组已读date/title，Oct21 OCR→May14硬件；ViewAll本地slice而非服务器分页 | 已检查 | 此官方导航未见Oct03卡，不授全网零事件；未读31全文 |
 | SRC-MOONSHOT | 新KimiBlog26日期/题名，Sep16→Nov06跨窗，列表到此；没有新org100请求 | 已检查 | 仅此Blog历史导航已检查，不沿旧org抓取声称新扫描 |
-| SRC-TENCENT-HUNYUAN | 官方Research及publicList旧无lang头en9保留；本轮按实际公开形状POST pageNum1/pageSize100/renderType0、accept-language:zh，[新原件](../_sources/daily-20251004/repair-20261026-hunyuan-all-zh.raw)200/exit0，code0/totalNum11/list11全zh，page1/1无下一页。仅全11目录身份/时间字段，显示日2026Feb03～Sep22 | 受阻 | 中文All方法差额已补，不读内嵌全年正文；最末100025显示/发表Feb03 12:18:08、public18:02:09 BJT，字段不混。当前中文终页仍无2025历史段，不能证明Oct03零事件/全历史覆盖；只同窗官方历史导航/原公告到达重开 |
+| SRC-TENCENT-HUNYUAN | 官方Research及publicList旧无lang头en9保留；本轮按实际公开形状POST pageNum1/pageSize100/renderType0、accept-language:zh，[新原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251004/repair-20261026-hunyuan-all-zh.raw)200/exit0，code0/totalNum11/list11全zh，page1/1无下一页。仅全11目录身份/时间字段，显示日2026Feb03～Sep22 | 受阻 | 中文All方法差额已补，不读内嵌全年正文；最末100025显示/发表Feb03 12:18:08、public18:02:09 BJT，字段不混。当前中文终页仍无2025历史段，不能证明Oct03零事件/全历史覆盖；只同窗官方历史导航/原公告到达重开 |
 | SRC-ZAI | 新Research?page1/page2 RSC blogsItems分别15/18累积，page2 more=false，不相加33；18题名与createAt已读，最早2025-12-07T16:00Z/BJT12/08，CMS createdAt迁移2026不当public。新release原件200/exit0，Oct03附近已读09/30 GLM4.6及后续日期节 | 受阻 | Research缺10月段；当前release下界09/30未见Oct03节只此release切片，不恢复旧8月目录或授全brand零事件。仅相关同日明确修订才重开原文 |
 | SRC-BYTEDANCE-SEED | 本日actual x-tt-locale:US；type1 tokens0/20/40/60/80实际19/15/19/19/13=85可见/后端94，80morefalse/next空；type2 tokens0/20/40实际17/19/4=40可见/后端45，末false/next空。全部可见date/title/pinned检查，paperSep22→Oct09、blogSep09→Oct23 | 已检查 | 新语言切片停止自包含，不继承旧默认locale空页或80待翻页。total不是entries/全部AB；没有Oct03导航记录仅此US列表，不保证全语言或全发布 |
 | SRC-BAIDU-ERNIE | 新中文Blog10卡+实际/page/2/6卡全部日期/题名，stop2/2，页2Oct16 PaddleOCR→Sep12 PLAS跨窗 | 已检查 | 只真实技术Blog切片，不用被忽略?page2冒充第二页或扩正文 |
@@ -265,7 +265,7 @@
 
 ### [Building AI for cyber defenders](https://www.anthropic.com/research/building-ai-cyber-defenders)
 
-Curie FIRST已校准，DAY已实际核官方core及Books正文，R-SYNC同步限定结论与R-MOON已通过变化回核。own Research `publishedOn=2025-10-03T18:31:00.000Z`即BJT10/04 02:31完全落窗；[当前原正文](../_sources/daily-20251004/anthropic-cyber.raw)的Cybench、CyberGym、Further research into patching及其余完整core已读。
+Curie FIRST已校准，DAY已实际核官方core及Books正文，R-SYNC同步限定结论与R-MOON已通过变化回核。own Research `publishedOn=2025-10-03T18:31:00.000Z`即BJT10/04 02:31完全落窗；[当前原正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251004/anthropic-cyber.raw)的Cybench、CyberGym、Further research into patching及其余完整core已读。
 
 Cybench评测37/40问题，3项因implementation difficulties排除，k=1/10/30为至少一次成功覆盖；Sonnet4.5 k10为76.5%、3.7为35.9%，不把不同代际差额归因未披露训练机制。CyberGym已知vulnerability的$2单次为28.9%，30次为66.7%/约$45任务；Opus4.1单次没有相同$2约束，不能签等成本排名。新漏洞发现5%/超过33%项目又是不同事件，不与已知漏洞复现成功合并。
 

@@ -12,7 +12,7 @@
 
 | exact-v1 / 原history UTC | 原约束 → 实际潜在增量 → 可能改变的选择与权限 | 提案 |
 | --- | --- | --- |
-| [2511.15308](SUP_AB_2511.15308_20261015.html)；Nov19 10:19:45 | 自由语言与点云对象不完全对应 → MIT过滤不对齐对象、分层contrastive与fine stage免显式instance匹配 → 点/语言对齐不应被强制一一配对；只局部空间表示，仍需看MIT与PMC具体作用/相同数据预算，不采15%或city泛化。`MULTIMODAL-REPRESENTATION`方向 | P |
+| [2511.15308](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/SUP_AB_2511.15308_20261015.html)；Nov19 10:19:45 | 自由语言与点云对象不完全对应 → MIT过滤不对齐对象、分层contrastive与fine stage免显式instance匹配 → 点/语言对齐不应被强制一一配对；只局部空间表示，仍需看MIT与PMC具体作用/相同数据预算，不采15%或city泛化。`MULTIMODAL-REPRESENTATION`方向 | P |
 | [2511.15316](SUP_AB_2511.15316_20261015.html)；Nov19 10:30:38 | split隐藏中间feature未必保密 → feature-latent对齐与one-step inversion FM分工 → 泄露评价不能只看传统重建器；黑盒权限/少量配对与VLM评价误差须保，不能授所有split风险率。`PLATFORM-SECURITY` | P，安全 |
 | [2511.15505](SUP_AB_2511.15505_20261015.html)；Nov19 14:59:11 | FPGA多PU部署切换通常绑定重配置 → 指令controller/peer同步配合连续子图映射，可runtime选择pipeline或batch分组 → 编译计划与硬件配置应分开；仅ResNet50作者实验，不宣LLM吞吐或98%/2.7x普效。`INFER-TENSORRT-LLM`执行计划方向待唯一owner | P |
 | [2511.15704](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/SUP_AB_2511.15704_20261015.html)；Nov19 18:59:04 | 异质human ego视频仅作简单预训练 → 分in-the-wild/on-task并对齐robot适配 → 数据角色与跨具身迁移条件要分账；需核实际适配/数据配比/增量来源，不采全部语言跟随或robustness。`MULTIMODAL-EMBODIED-VLA` | P |

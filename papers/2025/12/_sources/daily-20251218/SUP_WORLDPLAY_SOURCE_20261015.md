@@ -6,7 +6,7 @@
 
 采用域是[WorldPlay exact-v1](https://arxiv.org/html/2512.14614v1)，[本日原HTML](https://arxiv.org/html/2512.14614v1)。abstract原三项与§3.1–3.5、§4/4.2、A算法1–2、C.3–4/F已实际读；current abs提示v2=2026-06-09，只作后续版本信号，不双版全文比较。当前仓库新增的2026训练代码/quantization/WAN5B发布不倒填；注意Dec17固定README本身已提WorldCompass，不能把“当时无RL披露”作为排除理由。
 
-Dec17 README所链[官方系统报告](https://3d-models.hunyuan.tencent.com/world/world1_5/HYWorld_1.5_Tech_Report.pdf)当前20页另存[PDF](./RAW_WORLDPLAY_TECH_REPORT_20261015.pdf)，实际读p1–3、p9–16必要角色/方法/评价。网页工具因38,606,835字节超限未读，普通下载实际成功，非外部材料缺失。当前PDF非不可变上线快照：§5写WorldCompass clip-level rollout、action/visual双reward与DiffusionNFT，正文回指另一论文提供完整细节；这只是系统披露角色，不授Dec17完整RL recipe或无reward-hacking保证。当前报告与v1同有Context Forcing算法19行real/fake记号重复，采用概念分工，不照录为执行实现。
+Dec17 README所链[官方系统报告](https://3d-models.hunyuan.tencent.com/world/world1_5/HYWorld_1.5_Tech_Report.pdf)当前20页另存[PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251218/RAW_WORLDPLAY_TECH_REPORT_20261015.pdf)，实际读p1–3、p9–16必要角色/方法/评价。网页工具因38,606,835字节超限未读，普通下载实际成功，非外部材料缺失。当前PDF非不可变上线快照：§5写WorldCompass clip-level rollout、action/visual双reward与DiffusionNFT，正文回指另一论文提供完整细节；这只是系统披露角色，不授Dec17完整RL recipe或无reward-hacking保证。当前报告与v1同有Context Forcing算法19行real/fake记号重复，采用概念分工，不照录为执行实现。
 
 ## 2. 必要机制、比较与反侧
 

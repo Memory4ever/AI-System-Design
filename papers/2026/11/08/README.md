@@ -22,13 +22,13 @@
 | --- | --- | --- | --- |
 | SRC-OPENAI | Research→Index前9卡Nov06→Oct26，Load more前停止；[本次原件B](../_sources/daily-20261108/WEB_DISCOVERY_B.json) | 已检查 | 所见无Nov07相关卡；不重列窗外发布 |
 | SRC-ANTHROPIC | Research Most recent首Nov06两条→Nov05→Nov04→Nov02→Oct27；[D](../_sources/daily-20261108/WEB_DISCOVERY_D.json) | 已检查 | 所见无当窗卡；Science按范围排除，旧memory不重审 |
-| SRC-GOOGLE-AI | DeepMind Publications最新Oct27、News当前卡；Omni1.2原页Nov05；Research Blog第一页Nov05→Oct05，页1/136停止。Pubs仅默认页1–15/11657，年序2027/2026；[D](../_sources/daily-20261108/WEB_DISCOVERY_D.json)、[F](../_sources/daily-20261108/WEB_DISCOVERY_F.json)、[Pubs](../_sources/daily-20261108/googlepubs.raw) | 受阻 | 已读Blog/DM切片无确认当窗项；Pubs无法由年序首页与精确日期补检恢复Nov07相关公开事件片，保留而非记零 |
-| SRC-META-AI | Research页空壳后，本次CLI实读官方Publication results24卡，首Nov04/Oct20/Oct19→Oct14后历史混排、有Next；Blog第一页Jul27及以前；[列表原件](../_sources/daily-20261108/meta-pubs.raw)、[E](../_sources/daily-20261108/WEB_DISCOVERY_E.json) | 受阻 | 当前默认页不是可靠日序；Nov07相关发布片未闭，不用空网页或旧限制假称本日已查全 |
-| SRC-QWEN | 新官网公开JS定位官方article retrieval，本次success返回40条，逐条extra.date最大Sep20、无分页字段；[响应](../_sources/daily-20261108/qwen-retrieval.raw) | 已检查 | 返回集合内无Nov07；不以空壳首页推零或外推全渠道 |
+| SRC-GOOGLE-AI | DeepMind Publications最新Oct27、News当前卡；Omni1.2原页Nov05；Research Blog第一页Nov05→Oct05，页1/136停止。Pubs仅默认页1–15/11657，年序2027/2026；[D](../_sources/daily-20261108/WEB_DISCOVERY_D.json)、[F](../_sources/daily-20261108/WEB_DISCOVERY_F.json)、[Pubs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261108/googlepubs.raw) | 受阻 | 已读Blog/DM切片无确认当窗项；Pubs无法由年序首页与精确日期补检恢复Nov07相关公开事件片，保留而非记零 |
+| SRC-META-AI | Research页空壳后，本次CLI实读官方Publication results24卡，首Nov04/Oct20/Oct19→Oct14后历史混排、有Next；Blog第一页Jul27及以前；[列表原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261108/meta-pubs.raw)、[E](../_sources/daily-20261108/WEB_DISCOVERY_E.json) | 受阻 | 当前默认页不是可靠日序；Nov07相关发布片未闭，不用空网页或旧限制假称本日已查全 |
+| SRC-QWEN | 新官网公开JS定位官方article retrieval，本次success返回40条，逐条extra.date最大Sep20、无分页字段；[响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261108/qwen-retrieval.raw) | 已检查 | 返回集合内无Nov07；不以空壳首页推零或外推全渠道 |
 | SRC-DEEPSEEK | 主页→News动态首Sep10、研究索引首Jun24，各向旧段停止；[F](../_sources/daily-20261108/WEB_DISCOVERY_F.json) | 已检查 | 可见入口无当窗；误回API首页的路由未计新闻覆盖 |
-| SRC-MOONSHOT | Blog26条最新2025Nov07；官方org per_page100实际43库，只追Nov07 push的TCSExam/Vendor两家族，精确窗内commits与core；[repo原件](../_sources/daily-20261108/moonshot-gh.raw) | 已检查 | TCSExam修订入选；Vendor分数表排除；不以仓库更新日当论文首次公开 |
+| SRC-MOONSHOT | Blog26条最新2025Nov07；官方org per_page100实际43库，只追Nov07 push的TCSExam/Vendor两家族，精确窗内commits与core；[repo原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261108/moonshot-gh.raw) | 已检查 | TCSExam修订入选；Vendor分数表排除；不以仓库更新日当论文首次公开 |
 | SRC-TENCENT-HUNYUAN | 既有CUA平台明确停止限制；本次未请求、未换浏览器/API | 受阻 | Research“全部”目录本窗片未检，不视为零；只有原平台解除限制或授权公开导出到达才定点恢复 |
-| SRC-ZAI | 本次Research全部/时间排序首15卡Aug26→2025Dec09；网页超时已用[官方原始HTML](../_sources/daily-20261108/zai.raw)恢复；发布说明首Aug26 | 已检查 | 可见当前切片无Nov07；查看更多前停止，不扫旧档 |
+| SRC-ZAI | 本次Research全部/时间排序首15卡Aug26→2025Dec09；网页超时已用[官方原始HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261108/zai.raw)恢复；发布说明首Aug26 | 已检查 | 可见当前切片无Nov07；查看更多前停止，不扫旧档 |
 | SRC-BYTEDANCE-SEED | Publications Newest→oldest页1/13、1–20/247，首Oct25即窗外；首页featured另核Aug05；[B](../_sources/daily-20261108/WEB_DISCOVERY_B.json)、[日期恢复](../_sources/daily-20261108/WEB_UNDATED_ENTRY_RECOVERY.json) | 已检查 | 无当窗条目；未逐页扫旧论文或引入Science |
 | SRC-BAIDU-ERNIE | Blog→Research All，featured Nov05→May09及以下16可见卡，View more前停止；[F](../_sources/daily-20261108/WEB_DISCOVERY_F.json) | 已检查 | 当前所见无Nov07，不把页面空态模板作零结果 |
 | SRC-XIAOMI-MIMO | 首页8 Paper/15 Blog；最新工具重复Sep27、V2.6内页Sep22，Code Jun10、Inference May30、UltraSpeed Jun09均定点恢复；[G](../_sources/daily-20261108/WEB_DISCOVERY_G.json)、[内页日期](../_sources/daily-20261108/WEB_UNDATED_ENTRY_RECOVERY.json) | 已检查 | 已读相关入口无Nov07；新材料研发卡范围外，不为日期深读 |
@@ -46,13 +46,13 @@
 
 ### [TCSExam：Refine task definitions and descriptions](https://github.com/MoonshotAI/TCSExam/commit/29e5ae6c70cf7268cd38de5cf59f4e08507b1ff6)
 
-采用精确commit `29e5ae6c70cf7268cd38de5cf59f4e08507b1ff6`，是既有公开项目的分支修订事件，不是新suite或论文首次公开。[本次diff](../_sources/daily-20261108/tcs-change.raw)将cage任务的`wellFormed`从只检查范围内邻接改为同时要求`0 < G.n`；claim中的`WellFormed G`消费该定义。旧空range上的全称检查可vacuously满足，是静态语义反例；未运行利用或统计旧结果受影响比例。
+采用精确commit `29e5ae6c70cf7268cd38de5cf59f4e08507b1ff6`，是既有公开项目的分支修订事件，不是新suite或论文首次公开。[本次diff](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261108/tcs-change.raw)将cage任务的`wellFormed`从只检查范围内邻接改为同时要求`0 < G.n`；claim中的`WellFormed G`消费该定义。旧空range上的全称检查可vacuously满足，是静态语义反例；未运行利用或统计旧结果受影响比例。
 
 实际下游链也已定点核对：[Basic](../_sources/daily-20261108/TCS_BASIC.json)的claim、[judge](../_sources/daily-20261108/TCS_judge_json.json)的header匹配及[score.py](../_sources/daily-20261108/TCS_score_py.json)196–199/226–278共同约束同一固定reference。现存`min_n=1`检查的是所声称上界N，不是对象`G.n`；因此不能替代新非空条件。只承认这一精确correctness修正，不声称全部验证器或任务已被审计、复现或认证安全。
 
 同diff还明确固定scoring reference、修订条件性证明任务描述，并补`q'=q`/`qQ=n`约束。本次只把这些作为目标/spec身份的局部修订，不审领域定理或科学产出。反侧是score.py285–290等仍有“literature-level”旧叙述，不能宣称全pipeline叙事已修正；没有新模型实验、收益/速度数字或生产保证。
 
-日期是有限联合判断：[本次repo对象](../_sources/daily-20261108/moonshot-gh.raw)为既有public项目、默认分支master，`pushed_at=2026-11-07T12:13:21Z`；[当窗唯一commit](../_sources/daily-20261108/tcs-commits.raw)记录同SHA `2026-11-07T11:08:09Z`；[实际default branch核对](../_sources/daily-20261108/TCS_CURRENT_MASTER.json)确认当前仍指向该SHA，无后续或日期冲突。连同前日已访问的同项目公开身份，将本次分支修订限定Nov07；没有将commit time或pushed_at改名官方实际发布时间，也不追造精确公开时刻。Events额度与错误main假定的恢复原件均保留在来源记录。
+日期是有限联合判断：[本次repo对象](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261108/moonshot-gh.raw)为既有public项目、默认分支master，`pushed_at=2026-11-07T12:13:21Z`；[当窗唯一commit](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261108/tcs-commits.raw)记录同SHA `2026-11-07T11:08:09Z`；[实际default branch核对](../_sources/daily-20261108/TCS_CURRENT_MASTER.json)确认当前仍指向该SHA，无后续或日期冲突。连同前日已访问的同项目公开身份，将本次分支修订限定Nov07；没有将commit time或pushed_at改名官方实际发布时间，也不追造精确公开时刻。Events额度与错误main假定的恢复原件均保留在来源记录。
 
 Books比较读到实际原论点而非主题相似：[Ch66](../../../../books/part-06-ai-infrastructure/66-evaluation-system.md)现有形式验证段明确保存原intent、spec/前置条件、proof和独立执行，随后四类反例段要求有效/无效输入、正确/错误输出分验，且指出kernel只保护提交形式命题；错误修复段另区分修复旧错误和选择新合法合同、约束新输入再生成。本次空对象和条件性修正均在这些论点内，是新局部例证而非长期gap，故已有覆盖、实际Books写入0。root独立校准并实际核对精确日期联合、必要证据与Ch66原论点，[本日R1](../_sources/daily-20261108/REVIEW.md)通过；无待写Books或待POST。
 

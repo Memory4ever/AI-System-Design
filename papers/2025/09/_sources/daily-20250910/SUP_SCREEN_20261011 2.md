@@ -2,7 +2,7 @@
 
 作者Meitner；新窗口2025-09-09完整BJT自然日。四主题model/systems/multimodal/agents，限定分类与同义表达，start0/max200，总数等返回54/27/12/36=129，去重99；27只核旧身份重合，新增72。原73题摘/日期/评分/必要有效层不重算。查询及SHA原件为`SUP_ARXIV_<theme>_20261011.raw/request.json`；提交区间只是发现代理，不证明公开。没有catchup、全分类逐项、月库存或Weekly扫描。
 
-72完整exact-v1题摘实际读自[batch0](SUP_EXACT_0_20261011.raw)、[batch25](SUP_EXACT_25_20261011.raw)、[batch50](SUP_EXACT_50_20261011.raw)，25+25+22；每项当前官方title/comments/history实际轻核，原件`SUP_CURRENT_<ID>_20261011.raw/request.json`。没有明确官方撤回/勘误banner；改名、后续版本、会议状态本身不证明重要修订。07274 current新增DSL/GPT5/gptoss统计修正，不能回填v1或原低可靠趋势；本文未采用趋势结论，不扩2026全文任务。
+72完整exact-v1题摘实际读自[batch0](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250910/SUP_EXACT_0_20261011.raw)、[batch25](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250910/SUP_EXACT_25_20261011.raw)、[batch50](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250910/SUP_EXACT_50_20261011.raw)，25+25+22；每项当前官方title/comments/history实际轻核，原件`SUP_CURRENT_<ID>_20261011.raw/request.json`。没有明确官方撤回/勘误banner；改名、后续版本、会议状态本身不证明重要修订。07274 current新增DSL/GPT5/gptoss统计修正，不能回填v1或原低可靠趋势；本文未采用趋势结论，不扩2026全文任务。
 
 必要增量/负侧/含糊决定点33项实际精确HTML见[唯一必要core表](SUP_NCORE_SCREEN_20261011.md)，不是全面Evidence。P仅为准入潜力：除具名既有公开D外，新41P均缺first-public日期支持，不评分、不采用、不进Books。30C是实际贡献关闭，不为不影响处置的日期继续索取。首批与三N独核校准已通过，不按关键词、dataset名字、survey、小模型或领域载体关闭。
 
@@ -87,6 +87,6 @@
 
 新41P仅date未知。有限官方日入口cs.CL/cs.LG均400；[advanced](SUP_DATE_ADVANCED_20261011.raw)返回表单错误`End date must be later than start date`，不是空/零；说明announcement仅年月精度，不能恢复Sep09日。[availability](SUP_DATE_HELP_20261011.raw)也明确ID月随announcement但submitted可能不同，普通日程不授个别日期。不扩大整月清单/追时分秒。需要该ID原公告、作者同稿首次公开记录或可核归档日期区间，落Sep09后只重开该ID准入/Evidence/Books；目前不采用、不评分、不支持Coverage/Evidence或零发布。
 
-光学D：本人实际slides第一页及2/7/12/19/20/22/24/26/27必要文字，[slides](SUP_HOTI_OPTICS_SLIDES_20261011.raw)与[作者官方Aug20 event](https://lightmatter.co/event/hot-interconnects-2025/)同题六作者、Technical Paper Session B。Cicero独立补核12/13/19/20/22/23/25/27，同一3D CPO主张此前公开。原event/OCP直接抓403而官方web可读，hoti program有限恢复失败不授覆盖。slides日期不是paper全文first-public精确证明；Sep09 Submitted/OCP重复workshop也不证明新重要事件。仅保留Aug20家族恢复线索，未读完整paper/图像性能曲线不采用；如到达具体Sep09新正文/修订命题仅重开该差额，不扩全会议。
+光学D：本人实际slides第一页及2/7/12/19/20/22/24/26/27必要文字，[slides](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250910/SUP_HOTI_OPTICS_SLIDES_20261011.raw)与[作者官方Aug20 event](https://lightmatter.co/event/hot-interconnects-2025/)同题六作者、Technical Paper Session B。Cicero独立补核12/13/19/20/22/23/25/27，同一3D CPO主张此前公开。原event/OCP直接抓403而官方web可读，hoti program有限恢复失败不授覆盖。slides日期不是paper全文first-public精确证明；Sep09 Submitted/OCP重复workshop也不证明新重要事件。仅保留Aug20家族恢复线索，未读完整paper/图像性能曲线不采用；如到达具体Sep09新正文/修订命题仅重开该差额，不扩全会议。
 
 旧61日期/08022后续撤回影响仍独立冻结。新current撤回/纠错轻核和33必要core已实际执行，未读无关附件不当外部hold；新普通准入工作0，来源/六部分行政与独核另由README维护。

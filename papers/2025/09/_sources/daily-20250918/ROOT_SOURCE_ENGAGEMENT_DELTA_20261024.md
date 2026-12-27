@@ -4,7 +4,7 @@
 
 ## 原件与本次实际读域
 
-复用唯一现成[exact-v1](https://arxiv.org/html/2509.12890v1)的[raw](REPAIR_NCORE_12890_20261024.raw)/[request](REPAIR_NCORE_12890_20261024.request.json)，原GET 2026-10-24T05:48:15.778758Z/200/exit0；159554B，SHA256 `e4933a9497d405241f6bc77f480e2b54eab7abf9642e3a27fa677d1855bc3ba8`。本次0新GET/副本，首次实际读完整IV-A–F/五种实验的所有必要prose与F3–9文字caption、V-A/B及VI；不读III原N、不冒曲线像素、代码/机器人执行或复现。
+复用唯一现成[exact-v1](https://arxiv.org/html/2509.12890v1)的[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12890_20261024.raw)/[request](REPAIR_NCORE_12890_20261024.request.json)，原GET 2026-10-24T05:48:15.778758Z/200/exit0；159554B，SHA256 `e4933a9497d405241f6bc77f480e2b54eab7abf9642e3a27fa677d1855bc3ba8`。本次0新GET/副本，首次实际读完整IV-A–F/五种实验的所有必要prose与F3–9文字caption、V-A/B及VI；不读III原N、不冒曲线像素、代码/机器人执行或复现。
 
 ## 实验支持的范围
 

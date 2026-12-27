@@ -169,7 +169,7 @@ Sora初始7页PDF SHA256 `1a74678aacf0499a3b4d2ae71da9bdbb1221a8211a9c3890fe8774
 
 ### R2：Qwen实际配置边界
 
-本轮作者再次实际解析[qwen-api.raw](supplement-20261007/qwen-api.raw)的60个`date`并转Asia/Shanghai，不依赖配置顺序：最新是Qwen-Image-Edit-2511，raw `2025-12-23T05:08:30.000Z`、BJT12/23；Sep30对象0。前侧Qwen3-Max raw `2025-09-24T04:00:00.000Z`、BJT09/24；后侧DeepResearch raw `2025-11-12T20:59:26.000Z`、BJT11/13。这里只核日期，不用小时门限筛新增。Report及当前来源表已同步；“最新止09/24、没有后侧”撤销。真正缺口是该配置是否完整保存历史事件，不是请求/解析失败，不重读60篇正文、不授全站零事件。
+本轮作者再次实际解析[qwen-api.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251001/supplement-20261007/qwen-api.raw)的60个`date`并转Asia/Shanghai，不依赖配置顺序：最新是Qwen-Image-Edit-2511，raw `2025-12-23T05:08:30.000Z`、BJT12/23；Sep30对象0。前侧Qwen3-Max raw `2025-09-24T04:00:00.000Z`、BJT09/24；后侧DeepResearch raw `2025-11-12T20:59:26.000Z`、BJT11/13。这里只核日期，不用小时门限筛新增。Report及当前来源表已同步；“最新止09/24、没有后侧”撤销。真正缺口是该配置是否完整保存历史事件，不是请求/解析失败，不重读60篇正文、不授全站零事件。
 
 ### R3/R4：EQUISeg重开，EOE混合优化
 

@@ -42,7 +42,7 @@
 
 新增发现的有限查询、显式单复数/同义词、URL/原始字段、98/98实际集合及停止在 [发现原件索引](../_sources/daily-20251018/REPAIR_DISCOVERY_20261029.json)；原始created与registered响应均保留。首错client.client-id的0响应标INVALID_CLIENT，精确14826正控证明错误后改用API client-id；不是合法零命中。registered一次读取超时后同请求重试成功，不归论文H。旧五主题原submitted列表仅导航，未转换整类逐项Methods队列；月列表skip1000/show100仅标题补检，不含日公告，不冒日证。
 
-日期恢复采用[官方2025规则原件](../_sources/daily-20251018/REPAIR_RULE_2025_CONTENT_20261029.raw.json)（GitHub内容base64）及[目标日前官方提交记录](../_sources/daily-20251018/REPAIR_RULE_HISTORY_20261029.raw.json)。2025规则的14ET cutoff/20ET Sun–Thu公告、公告才发最终ID/DOI适用于目标时段；Oct16处EDT，20ET为BJT Oct17 08:00。各候选的完整earliest≤registered区间均在Oct17，原字段不改名成“实际公开时刻”。不将单字段、IDmonth、created或current Submitted单独授日，也不证明全球首次正文。
+日期恢复采用[官方2025规则原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251018/REPAIR_RULE_2025_CONTENT_20261029.raw.json)（GitHub内容base64）及[目标日前官方提交记录](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251018/REPAIR_RULE_HISTORY_20261029.raw.json)。2025规则的14ET cutoff/20ET Sun–Thu公告、公告才发最终ID/DOI适用于目标时段；Oct16处EDT，20ET为BJT Oct17 08:00。各候选的完整earliest≤registered区间均在Oct17，原字段不改名成“实际公开时刻”。不将单字段、IDmonth、created或current Submitted单独授日，也不证明全球首次正文。
 
 旧95具名潜力精确DOI查询无missing/无next；解析为Oct17七项、Oct20五十二、Oct21二十、Oct16四、跨日十二。跨日十项最早已Oct20/21，只排对应arXiv公告；另两项仍跨目标日。[旧日期恢复](../_sources/daily-20251018/REPAIR_OLD_DATES_20261029.json)与reader R14分层抽核保原字段，未逐人审的68个窗外不冒全量独核。Synera2511.07423唯一v1最早Oct20至registered Nov12亦不能归Oct17，不据ID月份推断；旧三贡献关闭项沿有效完整题摘理由复用。
 
@@ -52,7 +52,7 @@
 - DataCite / arXiv官方文档 / ACM-Crossref：同主题created/registered发现、精确DOI联合界；MX+精确ACM online日期与本family去重；已检查，元数据只授身份/日期与有限推断，不授贡献、全球first或实现证明
 - 旧必要安全/纠错材料：LoD同family撤回禁界、TokenTiming/DSSmoothing/Spark/HypoSpace等旧有效必要反侧；旧LAVA原Blog采用层；已检查，版本/日期缺口不删除反证；不重全版史、全附件或无差别Methods
 
-PaddleOCR-VL的[官方中文完整正文](../_sources/daily-20251018/REPAIR_PADDLE_OFFICIAL_20261029.raw.html)已读日期Oct16及核心机制/报告链接，故其Oct17 arXiv公告不是新研究事件。Hunyuan中文All则由本日真实官网脚本/API形状核验，不借default/en9或别日集合，不用当前2026目录补2025零。
+PaddleOCR-VL的[官方中文完整正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251018/REPAIR_PADDLE_OFFICIAL_20261029.raw.html)已读日期Oct16及核心机制/报告链接，故其Oct17 arXiv公告不是新研究事件。Hunyuan中文All则由本日真实官网脚本/API形状核验，不借default/en9或别日集合，不用当前2026目录补2025零。
 
 ## 3. 候选与判断
 

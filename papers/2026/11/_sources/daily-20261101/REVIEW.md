@@ -9,7 +9,7 @@
 - 已完整重读本轮 `AGENTS.md`、当前研究合同、来源使用说明与每日/arXiv主题说明、Report V3、统一 Prompt、ROADMAP，并仅取 Learning State 的本轮路由；其他日期不作为本日候选池或验收依据。
 - 先检查作者实际查询、主题和停止范围，再校准实际题摘的 K/N；宽分类和 metadata 仅作导航，不变成题摘或 Methods 数量配额。
 - 独立打开 [arXiv availability](https://info.arxiv.org/help/availability.html)，并对保存的 [原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261101/availability.html)核对：常规公告含首次公开、替换、撤回与 cross-list，Eastern 周五/周六无公告。BJT Oct31 为周六，本窗不含常规公告；这不证明无例外，也不替代机构来源检查。
-- 已看 [CL](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261101/cl.html) 与 [AI](./ai.html) 原件：它们是 October 月页前 50 条，分别从 `2610.00007` / `2610.00010` 起，不能支持月末/本窗检查完成。已告作者保留实际月末官方日组或例外轻检、有界标题补检依据；不要求把整月列表逐条初筛。
+- 已看 [CL](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261101/cl.html) 与 [AI](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261101/ai.html) 原件：它们是 October 月页前 50 条，分别从 `2610.00007` / `2610.00010` 起，不能支持月末/本窗检查完成。已告作者保留实际月末官方日组或例外轻检、有界标题补检依据；不要求把整月列表逐条初筛。
 - 当前尚无送审 K/N、必要证据或 Books 写入，未授日级通过或最终验收。
 
 ## R2 — 首批实际准入校准与公告例外

@@ -29,7 +29,7 @@ Whisper Leak `.03675v1` §3.1/训练split/§6：topic detector不是内容解密
 
 ## 两项选择表外的完整题摘已收口
 
-UserAlign `.02966v1` 的完整原题摘在[arxiv-topic1.xml](arxiv-topic1.xml)，本轮按ID结构化提取读完。原submitted `2025-11-04T20:07:03Z`，不是public。固定generated response pool上的noise-free/consistent pairwise feedback与logistic-bandit best-arm识别构成潜在个人偏好查询差额；不声称改变生成policy或处理偏好漂移。公开身份OpenReview已受阻，日期隔离，不为无日期继续理论附件。
+UserAlign `.02966v1` 的完整原题摘在[arxiv-topic1.xml](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251107/arxiv-topic1.xml)，本轮按ID结构化提取读完。原submitted `2025-11-04T20:07:03Z`，不是public。固定generated response pool上的noise-free/consistent pairwise feedback与logistic-bandit best-arm识别构成潜在个人偏好查询差额；不声称改变生成policy或处理偏好漂移。公开身份OpenReview已受阻，日期隔离，不为无日期继续理论附件。
 
 3TF `.03408v1` 完整原题摘/版本字段现恢复于[raw](nov07-tail-admission-one.txt)。原submitted `2025-11-05T12:20:45Z`；v2为11/14、v3为11/28，当前Atom v3不能回填。v1明确hybrid reasoning/non-reasoning再用CoT训练、inference用no-reasoning mode，潜在差额是训练/生成长度取舍，不以“内部隐式推理”当已证明机制。保留方向并日期隔离，不展开未来版本或全实验。
 
@@ -90,7 +90,7 @@ Common-O `.03768v1`潜在局部评价反证通过：补读§3.1/3.2与§4.1，�
 
 ### 窄查询已发现但原选择表未覆盖的有限集合
 
-下面完整题摘均已实际读。原v1项在[topic1](arxiv-topic1.xml)/[topic2](arxiv-topic2.xml)，当前非v1的seven恢复于[exact-v1](nov07-selective-reopen-v1.txt)与[补读](nov07-minimum-safety-boundaries.txt)；四项新命名机制的完整exact-v1题摘在[reopen-a](nov07-selective-reopen-a.txt)。只恢复具体相关/含糊项，不把61条或月表变全摘要/全文队列。
+下面完整题摘均已实际读。原v1项在[topic1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251107/arxiv-topic1.xml)/[topic2](arxiv-topic2.xml)，当前非v1的seven恢复于[exact-v1](nov07-selective-reopen-v1.txt)与[补读](nov07-minimum-safety-boundaries.txt)；四项新命名机制的完整exact-v1题摘在[reopen-a](nov07-selective-reopen-a.txt)。只恢复具体相关/含糊项，不把61条或月表变全摘要/全文队列。
 
 | ID / v1标题 | 作者有限准入裁决 |
 | --- | --- |

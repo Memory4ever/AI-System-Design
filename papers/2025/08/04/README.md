@@ -18,7 +18,7 @@
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research 首查、目标日检索；[完整官方 RSS 原件](../_sources/daily-20250804/OPENAI_NEWS.xml)按日期核到 Aug1 Figma / Aug4 optimizing ChatGPT，未见 Aug3 项；1387 是 RSS 总项数，不是本窗论文数。 | 已检查 | 不把社区评论或搜索日期当官方发布。 |
+| SRC-OPENAI | Research 首查、目标日检索；[完整官方 RSS 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250804/OPENAI_NEWS.xml)按日期核到 Aug1 Figma / Aug4 optimizing ChatGPT，未见 Aug3 项；1387 是 RSS 总项数，不是本窗论文数。 | 已检查 | 不把社区评论或搜索日期当官方发布。 |
 | SRC-ANTHROPIC | Research 当前列表止2026-09-17；目标日搜索、page5、oldest/search恢复均未取得目标历史片；209总目录数和82个related身份不是已读本窗条目。 | 受阻 | Aug3 历史 Research 切片，有限恢复及浏览器限制见研究记录§4.3。 |
 | SRC-GOOGLE-AI | [Research 2025年8月官方单页](https://research.google/blog/2025/08/)10篇核到 Aug1 / Aug6之间无Aug3；Pubs只有年目录，DeepMind当前页及RSS100项最早2025-12-11。 | 受阻 | Research Blog片已检查；Pubs/DeepMind目标日历史片未恢复。 |
 | SRC-META-AI | 官方 publications 第7/8页，实际跨 Sep22/Aug4/Jul1 至 Jun27，目标日无条目；Blog目标日限定搜索无新增线索。 | 已检查 | 权限仅及这两页及限定搜索，不是全站召回。 |

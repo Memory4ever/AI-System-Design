@@ -10,7 +10,7 @@
 
 首页论文8条日期到Oct21边界；Blog 15条标题缺日期，More无href。实际页面引用的 [index script](../../../10/_sources/daily-20251015/SUP_MIMO_MAIN.raw) 不含More实现，进一步仅检查其引用的 [entry script](../daily-20251112/mimo4752.js) 路由/frontmatter，辨认真实 `/blog/` route，未遍历所有文章。
 
-实际 [GET /blog/](raw-mimo-blog.html.request.json) 返回200、response URL仍为该路径，但 [HTML](../daily-20251112/mimo-more.html) 的身份是 **MiMo-V2-Flash** 单篇，显示 **December16,2025**，不是Blog目录。路由成功不等于取得历史目录。该窗外正文不使用、不生成12月队列；停止猜其他路径，浏览器不可用的既有事实不反复重试。精确重开条件：可核的官方历史Blog日期列表，或带本窗日期的具体原文。当前受阻是历史Blog段，不是已检查得出0研究。
+实际 [GET /blog/](raw-mimo-blog.html.request.json) 返回200、response URL仍为该路径，但 [HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251112/mimo-more.html) 的身份是 **MiMo-V2-Flash** 单篇，显示 **December16,2025**，不是Blog目录。路由成功不等于取得历史目录。该窗外正文不使用、不生成12月队列；停止猜其他路径，浏览器不可用的既有事实不反复重试。精确重开条件：可核的官方历史Blog日期列表，或带本窗日期的具体原文。当前受阻是历史Blog段，不是已检查得出0研究。
 
 ## MiniMax 双语目录
 

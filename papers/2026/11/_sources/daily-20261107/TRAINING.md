@@ -759,7 +759,7 @@ Books停点：只做过Ch45/49定点关键词导航，**尚未实际顺读07593�
 
 ### [TACT-KV: Tri-Axis Cosine Transform for Compressing Volumetric KV Caches in Medical VLMs](https://arxiv.org/html/2611.07593v1) — 5=2+1+2，标准完成
 
-身份/日期沿用已核唯一v1、无撤回标记、[Nov06官方CV identity clip](TRAIN_LIST_LAST2_CV_DISCOVERY.jsonl)及[exact-v1 abs](TRAIN_ABS_2611.07593v1.html)，不以Nov5提交日替公开日。原件[TRAIN_BODY](TRAIN_BODY_2611.07593v1.txt)已在暂停前保存，实际必要§2.1–2.4及Theorem1显式脚注、§3.1/3.2–3.5关键结果/消融文字、§3.6 Tables6–7、§4 limits已读；恢复只回对决定事实及收口，不补无关附录/代码或复现。
+身份/日期沿用已核唯一v1、无撤回标记、[Nov06官方CV identity clip](TRAIN_LIST_LAST2_CV_DISCOVERY.jsonl)及[exact-v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/TRAIN_ABS_2611.07593v1.html)，不以Nov5提交日替公开日。原件[TRAIN_BODY](TRAIN_BODY_2611.07593v1.txt)已在暂停前保存，实际必要§2.1–2.4及Theorem1显式脚注、§3.1/3.2–3.5关键结果/消融文字、§3.6 Tables6–7、§4 limits已读；恢复只回对决定事实及收口，不补无关附录/代码或复现。
 
 **机制/可支持增量。** 编码器给定S×H×W的visual KV可利用token网格而非仅feature相关性：K/V分别作三轴separable DCT，按频bin能量reverse water-filling，整数rate上限8bit，再用gain-shape/固定旋转与scalar codebook。已知网格是输入条件，不推任意文本/非网格KV；DCT本身可逆而bit allocation/quantization有损。text/boundary仍bf16，Gemma sliding-window层也不纳低bit；calibration-free不等无逐输入统计、分配、codec费用。高率Gaussian、continuous/all-bins-positive下的均匀分配/水位分配失真比1/γ，不是实际1bit/截零/整数cap的精确保证；§3.3用logit-margin variance作一阶proxy，12对中4对明显失配，不能拿proxy闭合证明原KV MSE或端任务质量。
 

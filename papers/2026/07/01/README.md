@@ -26,7 +26,7 @@
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
 | SRC-OPENAI | [官方RSS原件](../../06/_sources/daily-20260627/RAW_ORG_OPENAI_RSS_20261105.xml)仅解析Jun30 BJT及两侧日期：当日adoption、GeneBench-Pro/cases、core-dump四条；完整核心/范围判断见补查依据，未把全feed转队列 | 已检查 | 无；只授约定RSS/Research入口覆盖 |
-| SRC-ANTHROPIC | Research七team原目录在Jun30前后已跨界；[Models目录](../_sources/daily-20260701/SUP_ANTHROPIC_MODELS_20261106.html)Jun30 Sonnet5/Fable5两项。原前N因具名评价纠错/classifier与严重性提案窄重开；不扩Jul2后续详情 | 已检查 | 具名纠错已有覆盖、severity提案仅报告；当前Jul1 update与Jun30主张分开，不倒填Jul2 |
+| SRC-ANTHROPIC | Research七team原目录在Jun30前后已跨界；[Models目录](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ANTHROPIC_MODELS_20261106.html)Jun30 Sonnet5/Fable5两项。原前N因具名评价纠错/classifier与严重性提案窄重开；不扩Jul2后续详情 | 已检查 | 具名纠错已有覆盖、severity提案仅报告；当前Jul1 update与Jun30主张分开，不倒填Jul2 |
 | SRC-GOOGLE-AI | [Research六月目录](../../06/_sources/daily-20260627/RAW_ORG_GOOGLE_JUNE_INDEX_20261105.html)12项无分页，Jun30 TabFM/heat；DeepMind page2十一June卡日字段已核，最邻近Jun30 16:00UTC实为Jul1 BJT，不移日 | 受阻 | Blog目标片已检查；Pubs当前只有year-level filter，Jun30日级历史段未恢复，不授零论文 |
 | SRC-META-AI | [Blog1/2原件](../../06/_sources/daily-20260627/RAW_ORG_META_BLOG1_20261105.html)及[实际2026 year/page2目录字段](../../06/_sources/daily-20260627/ORG_IAB_ROOT_20261105.md#meta-publications--year-filter与实际第三页目标切片)：Jul3→Jun29→Jun5跨Jun30，12卡已到footer | 已检查 | 只授实际官网目标切片，不授全渠道首次公开保证 |
 | SRC-QWEN | [真实Research目录字段](../../06/_sources/daily-20260627/ORG_IAB_ROOT_20261105.md#qwen--目标切片已读取)，实际load-more一次10卡，Jul21→Jun23→Jun16跨Jun30后停止；未展开更旧项不作全站断言 | 已检查 | 无约定切片缺口 |

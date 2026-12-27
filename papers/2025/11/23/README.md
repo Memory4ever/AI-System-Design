@@ -54,9 +54,9 @@ arXiv四主题有界查询、同过滤正控及相关标题补检已执行；一
 
 ### 本轮补充：日期与采用边界
 
-[LPLB原Activity](../_sources/daily-20251123/REPAIR_LPLB_ACTIVITY_20261113.html) 显示Nov19初始分支，hasNextPage=false；与当前repo不变push、原月份定位一起支持没有具名本窗新事件。原README为LP重分配MoE负载的研究项目，未因评价不足或Books主题覆盖排除；本轮只关闭日期责任，不作性能采用。issue3的当前body有Nov28更新，不宣称其精确文字在Nov20即相同。
+[LPLB原Activity](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251123/REPAIR_LPLB_ACTIVITY_20261113.html) 显示Nov19初始分支，hasNextPage=false；与当前repo不变push、原月份定位一起支持没有具名本窗新事件。原README为LP重分配MoE负载的研究项目，未因评价不足或Books主题覆盖排除；本轮只关闭日期责任，不作性能采用。issue3的当前body有Nov28更新，不宣称其精确文字在Nov20即相同。
 
-[FastMMoE精确DOI](../_sources/daily-20251123/REPAIR_DC_CONTROL_2511.17885_20261113.json) 与[官方abs](../_sources/daily-20251123/REPAIR_AB_2511.17885_20261113.html)：唯一v1提交Nov22 02:25Z，对应纽约Fri21 21:25EST；适用2025日程最早Mon24 20EST＝Nov25 09BJT，arxiv.content/findable同DOI registered Nov25 03:58:56Z给最晚界Nov25 11:58:56BJT。整个区间同落Nov25，不能拿submitted/二级日索引标Nov22准入。当前v2修订属2026，未见撤回/勘误标记；不证全球first，也未审窗外Methods。
+[FastMMoE精确DOI](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251123/REPAIR_DC_CONTROL_2511.17885_20261113.json) 与[官方abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251123/REPAIR_AB_2511.17885_20261113.html)：唯一v1提交Nov22 02:25Z，对应纽约Fri21 21:25EST；适用2025日程最早Mon24 20EST＝Nov25 09BJT，arxiv.content/findable同DOI registered Nov25 03:58:56Z给最晚界Nov25 11:58:56BJT。整个区间同落Nov25，不能拿submitted/二级日索引标Nov22准入。当前v2修订属2026，未见撤回/勘误标记；不证全球first，也未审窗外Methods。
 
 本轮Books写入0，没有已核本窗长期知识差额；不是对106提交线索或Google年导航逐项作“已有覆盖”。两旧C是具体贡献排除，不是用Evaluation/Cost旁支NC关闭中心依赖；来源/日期保留项不进入Books，不提供正面采用。当前无SAVE/POST对象，无额外批准或整章锁。
 

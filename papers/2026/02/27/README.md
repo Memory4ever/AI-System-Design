@@ -598,7 +598,7 @@ off-the-shelfimg2img可移除多种保护扰动，而非只需专门adaptiveatta
 
 ### [Updates on Claude Opus 3](https://www.anthropic.com/research/deprecation-updates-opus-3)
 
-精确材料为本轮取得的当前官方正文：[响应](../_sources/daily-20260227/supplement-opus_deprecation-20261008.raw)、[可读核心](../_sources/daily-20260227/supplement-opus_deprecation-20261008.txt)。Research publishedOn及JSON-LD datePublished同为2026-02-25T20:02:00.000Z，归BJT Feb26；dateModified=2026-09-09T21:14:42.000Z，不冒称Feb26原payload。实际读Continued access/Respecting model preferences/Where we go next完整核心：Jan5退休后付费claude.ai继续可用、API可申请；厂商称维护成本约随模型数线性增，不承诺未来每模型均如此。至少三个月每周essay由人工审核/代发，不编辑且高veto门槛，不等模型自主发布权限；retirement interview可受context偏置，moral status不确定，不证明意识或福利。当前轻量官方撤回/纠错/安全信号未见；没有性能/代码复现主张。作为厂商历史政策说明低分关闭，仅报告：未披露可迁移的权重保全或风险治理协议，Books新写0。root已独核身份/元数据/完整核心与采用边界，日级验收通过见§6。
+精确材料为本轮取得的当前官方正文：[响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260227/supplement-opus_deprecation-20261008.raw)、[可读核心](../_sources/daily-20260227/supplement-opus_deprecation-20261008.txt)。Research publishedOn及JSON-LD datePublished同为2026-02-25T20:02:00.000Z，归BJT Feb26；dateModified=2026-09-09T21:14:42.000Z，不冒称Feb26原payload。实际读Continued access/Respecting model preferences/Where we go next完整核心：Jan5退休后付费claude.ai继续可用、API可申请；厂商称维护成本约随模型数线性增，不承诺未来每模型均如此。至少三个月每周essay由人工审核/代发，不编辑且高veto门槛，不等模型自主发布权限；retirement interview可受context偏置，moral status不确定，不证明意识或福利。当前轻量官方撤回/纠错/安全信号未见；没有性能/代码复现主张。作为厂商历史政策说明低分关闭，仅报告：未披露可迁移的权重保全或风险治理协议，Books新写0。root已独核身份/元数据/完整核心与采用边界，日级验收通过见§6。
 
 ## 5. 缺口与下一步
 

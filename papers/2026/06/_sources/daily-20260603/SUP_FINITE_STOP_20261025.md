@@ -17,7 +17,7 @@
 
 准入理由：逐元素近零比例预测不了column粒度systolic跳算→七diffusion workload的column concentration/layout差异、受限memory-stall模拟与threshold-quality cliff→改变按逐元素sparsity选择稀疏布局/阈值的判断，不仅借“稀疏不等快”成熟原则。实际只采用跨M token OR粒度、denoise hotset身份与τ/r两校准量的布局资格，已隔离Jaccard恰1却集合增长、复用旧输出/质量置零的operator不齐及未匹配架构因果，不采联合quality-cycle点/固定安全阈值。完整必要与具体差额见[本项包](SUP_CLOSE_00567_SOURCE_OWNER_20261025.md)。
 
-联合日期：[精确DC原件](SUP_CLOSE_00567_DATACITE_20261025.json)实际client=`arxiv.content`、state=`findable`、registered=`2026-06-02T03:54:35.000Z`；精确v1 history为May30 06:38:54UTC，在已核周一18Z截点前，最早Jun02 00Z与最晚上述登记同在Jun02 BJT。旧官方35导航也含该ID/current-v2题名，但其published字段仍是submission，不作公告。v2 Jun02 04:39:39UTC是提交，不能假设同日公开或重要修订；无具名变更提示不全文diff，不倒填。所见未有撤回/删除/纠错提示，非全网保证。没有具体更早公开渠道信号则不扫所有假想渠道。
+联合日期：[精确DC原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260603/SUP_CLOSE_00567_DATACITE_20261025.json)实际client=`arxiv.content`、state=`findable`、registered=`2026-06-02T03:54:35.000Z`；精确v1 history为May30 06:38:54UTC，在已核周一18Z截点前，最早Jun02 00Z与最晚上述登记同在Jun02 BJT。旧官方35导航也含该ID/current-v2题名，但其published字段仍是submission，不作公告。v2 Jun02 04:39:39UTC是提交，不能假设同日公开或重要修订；无具名变更提示不全文diff，不倒填。所见未有撤回/删除/纠错提示，非全网保证。没有具体更早公开渠道信号则不扫所有假想渠道。
 
 ## 隔离与停止
 

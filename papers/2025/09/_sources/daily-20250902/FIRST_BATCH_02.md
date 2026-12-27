@@ -4,7 +4,7 @@
 
 ## DARLING：潜力datehold，请局部准入
 
-身份：[Meta官方原始页面](https://ai.meta.com/research/publications/jointly-reinforcing-diversity-and-quality-in-language-model-generations/)，[本日原响应](meta-diversity-original.raw)/[请求](meta-diversity-original.request.json)，标题 *Jointly Reinforcing Diversity and Quality in Language Model Generations*。实际完整读官方题名/摘要，作者为Tianjian Li等。身份线索[arXiv2509.02534](https://arxiv.org/abs/2509.02534)，未称exact-v1方法已读。
+身份：[Meta官方原始页面](https://ai.meta.com/research/publications/jointly-reinforcing-diversity-and-quality-in-language-model-generations/)，[本日原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/meta-diversity-original.raw)/[请求](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/meta-diversity-original.request.json)，标题 *Jointly Reinforcing Diversity and Quality in Language Model Generations*。实际完整读官方题名/摘要，作者为Tianjian Li等。身份线索[arXiv2509.02534](https://arxiv.org/abs/2509.02534)，未称exact-v1方法已读。
 
 贡献链：quality-only post-training使分布变尖、lexical不同未必semantic不同 → learned partition function测语义多样性，并与quality reward共同在线RL → 质量/探索/语义多样性是否必须作为不同优化目标核算。比既有RL名称组合多一个具体多样性信号/分区机制，有最低潜力；五benchmark、多family、pass@1/k提升仍是摘要作者声明，不证明探索是唯一原因、reward模型稳健或等预算收益。条件owner TRAIN-RLHF / PLATFORM-EVALUATION-SYSTEM，不是Books已覆盖决定。
 

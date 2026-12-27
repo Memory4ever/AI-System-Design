@@ -16,7 +16,7 @@
 
 ### R1：00319的Q应按具体增量关闭，而非仅因应用名称
 
-[2507.00319v1题摘](supplement-20261007/abs-2507.00319v1.txt)与[core](supplement-20261007/core-2507.00319v1.txt)§III-B/IV-B、Table III/IV实际可读。层级LLM把自然语言拆为需求和子任务，规则worker执行搜索/增删/定位/安排/属性编辑；在线模拟与多阶段提示是所述组合能力，不是LLM学习动力学转移的新机制。七任务、100次、四级prompt的局部满意度/重复性评价显示含糊和错误提示更易失败，但没有提供区别于成熟结构化提示/层级工具执行的新增有效性条件、保证或足以修正主线判断的设计反证。摄影/几何重建收益也不替代Agent贡献。
+[2507.00319v1题摘](supplement-20261007/abs-2507.00319v1.txt)与[core](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250702/supplement-20261007/core-2507.00319v1.txt)§III-B/IV-B、Table III/IV实际可读。层级LLM把自然语言拆为需求和子任务，规则worker执行搜索/增删/定位/安排/属性编辑；在线模拟与多阶段提示是所述组合能力，不是LLM学习动力学转移的新机制。七任务、100次、四级prompt的局部满意度/重复性评价显示含糊和错误提示更易失败，但没有提供区别于成熟结构化提示/层级工具执行的新增有效性条件、保证或足以修正主线判断的设计反证。摄影/几何重建收益也不替代Agent贡献。
 
 **校准Q→C。** 理由是已读具体增量不足，不是日期未知、名字含digital twin、汽车应用或场景不热门。保留该局部应用事实，不照录99%为可靠性保证，不记World Model动力学证据；无需为不影响关闭的日期新建追查。若后来出现明确的新执行/错误恢复机制或改变主线设计选择的受控反证，才重开该命题，不要求现在重读整篇/代码。
 
@@ -46,14 +46,14 @@
 
 | exact-v1 | 本次实际段落与可支持/不可支持内容 |
 | --- | --- |
-| [00258](supplement-20261007/core-2507.00258v1.txt) | §4～4.4、§5.1～5.3文字/公式：MIA成员/非成员分账、validation PPL、15epochs、LoRA rank16与不同virtual-token配置可核。类似PPL下适配路径与MIA区分度差异可保留P；同轮数非参数容量/总预算匹配，MIA失败非隐私证明，prefix单块受限公式不授权所有prompt方法的一般隐私保证。未核图像曲线或复现。 |
-| [00432](supplement-20261007/core-2507.00432v1.txt) | §2.2～3.2：同Qwen3-14B base/数学题，SFT用teacher reject-sampled traces，RL用原答案奖励；同题非生成/训练总预算匹配。PCA按各model-state投影，跨模型坐标对齐/中心差的可比条件未成立为知识擦除证明。受限迁移反侧P通过，不采用RL普遍保留知识/SFT普遍遗忘或PCA因果解释。 |
-| [00711](supplement-20261007/core-2507.00711v1.txt) | §3～Limitations：三个模型、AIME2024、Alternatively/Wait启发式、正确解拼入assistant trace可核。正解注入仍可被拒绝的行为反侧P通过；有限采样不证明答案支持集为零、认知不存在或任何继续思考都无效；注入/分段/任务限制须保留。 |
-| [00726](supplement-20261007/core-2507.00726v1.txt) | §2.2～3.3：270M action-value teacher、dense/sparse/format/language奖励，三底模与SFT、1k o3 reasoning traces，FEN状态/MATE诊断可核。该配方的平台期与状态诊断是训练边界P；相关不隔离格式/预算/训练因素，不证明预训练缺知识为唯一因果或RL不能学战略。未重读Appendix B/D。 |
-| [00665](supplement-20261007/core-2507.00665v1.txt) | §2.2～2.2.3及§4：final-token文字与Eq7/8全token聚合不一致；chosen/rejected差异筛特征、GPT-4o最高5分判为安全索引、再翻转/去噪的oracle链可核。差异/标签不等单语义或因果安全保证；规模/steering限制明确。只保存安全/版本争议，不授v1采用。 |
-| [00319](supplement-20261007/core-2507.00319v1.txt) | §III-B及§IV-A/B，Table III/IV与邻接：LLM层级/规则worker、单laptop、七任务/四prompt等级、局部评价均核；按R1具体增量Q→C，不把高数字或语言控制接口作为新主线机制。 |
-| [00339](supplement-20261007/core-2507.00339v1.txt) | §1.1、§3、§4～4.3及§5邻接：六camera共享对象身份、disjoint-object train/test、模拟遮挡/无遮挡真值与occ区域度量可核。可見区域好不说明遮挡推断好，跨视角一致身份及真值评价资格构成具体P，不是“数据量大”。指标来自已有重建/分割度量，未证新模型能力；masked occ/背景的归一化与真实domain gap未进一步审定，不授persistent dynamics、因果或真实传感器鲁棒。主线仅多模态对象表示/遮挡评价边界，非通用CV全池。 |
-| [00416](supplement-20261007/core-2507.00416v1.txt) | §3.2～4.2及必要pretrained geometry上下文：2D token作Q、VGGT几何token作KV逐view融合，冻结VLM、调fuser/LoRA/flow action expert；100演示/任务、A80080GB/bf16/batch32/五任务可核。RGB条件使用预训练几何资产替代显式depth输入是具体VLA设计P；无额外depth sensor不等无额外计算、预训练监督或camera限制。没有把论文geometry表征描述升格为已证精确3D/因果动力学，也未授质量预算公平或生产安全。 |
+| [00258](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250702/supplement-20261007/core-2507.00258v1.txt) | §4～4.4、§5.1～5.3文字/公式：MIA成员/非成员分账、validation PPL、15epochs、LoRA rank16与不同virtual-token配置可核。类似PPL下适配路径与MIA区分度差异可保留P；同轮数非参数容量/总预算匹配，MIA失败非隐私证明，prefix单块受限公式不授权所有prompt方法的一般隐私保证。未核图像曲线或复现。 |
+| [00432](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250702/supplement-20261007/core-2507.00432v1.txt) | §2.2～3.2：同Qwen3-14B base/数学题，SFT用teacher reject-sampled traces，RL用原答案奖励；同题非生成/训练总预算匹配。PCA按各model-state投影，跨模型坐标对齐/中心差的可比条件未成立为知识擦除证明。受限迁移反侧P通过，不采用RL普遍保留知识/SFT普遍遗忘或PCA因果解释。 |
+| [00711](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250702/supplement-20261007/core-2507.00711v1.txt) | §3～Limitations：三个模型、AIME2024、Alternatively/Wait启发式、正确解拼入assistant trace可核。正解注入仍可被拒绝的行为反侧P通过；有限采样不证明答案支持集为零、认知不存在或任何继续思考都无效；注入/分段/任务限制须保留。 |
+| [00726](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250702/supplement-20261007/core-2507.00726v1.txt) | §2.2～3.3：270M action-value teacher、dense/sparse/format/language奖励，三底模与SFT、1k o3 reasoning traces，FEN状态/MATE诊断可核。该配方的平台期与状态诊断是训练边界P；相关不隔离格式/预算/训练因素，不证明预训练缺知识为唯一因果或RL不能学战略。未重读Appendix B/D。 |
+| [00665](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250702/supplement-20261007/core-2507.00665v1.txt) | §2.2～2.2.3及§4：final-token文字与Eq7/8全token聚合不一致；chosen/rejected差异筛特征、GPT-4o最高5分判为安全索引、再翻转/去噪的oracle链可核。差异/标签不等单语义或因果安全保证；规模/steering限制明确。只保存安全/版本争议，不授v1采用。 |
+| [00319](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250702/supplement-20261007/core-2507.00319v1.txt) | §III-B及§IV-A/B，Table III/IV与邻接：LLM层级/规则worker、单laptop、七任务/四prompt等级、局部评价均核；按R1具体增量Q→C，不把高数字或语言控制接口作为新主线机制。 |
+| [00339](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250702/supplement-20261007/core-2507.00339v1.txt) | §1.1、§3、§4～4.3及§5邻接：六camera共享对象身份、disjoint-object train/test、模拟遮挡/无遮挡真值与occ区域度量可核。可見区域好不说明遮挡推断好，跨视角一致身份及真值评价资格构成具体P，不是“数据量大”。指标来自已有重建/分割度量，未证新模型能力；masked occ/背景的归一化与真实domain gap未进一步审定，不授persistent dynamics、因果或真实传感器鲁棒。主线仅多模态对象表示/遮挡评价边界，非通用CV全池。 |
+| [00416](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250702/supplement-20261007/core-2507.00416v1.txt) | §3.2～4.2及必要pretrained geometry上下文：2D token作Q、VGGT几何token作KV逐view融合，冻结VLM、调fuser/LoRA/flow action expert；100演示/任务、A80080GB/bf16/batch32/五任务可核。RGB条件使用预训练几何资产替代显式depth输入是具体VLA设计P；无额外depth sensor不等无额外计算、预训练监督或camera限制。没有把论文geometry表征描述升格为已证精确3D/因果动力学，也未授质量预算公平或生产安全。 |
 
 八份都不是全文/代码/图像/实验复现或标准Evidence完成；段落充分支持当前准入/争议边界即停，不补读无关附件。以上反侧保留，不用降分/改C代替潜在贡献的争议审阅。
 

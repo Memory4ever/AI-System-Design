@@ -16,7 +16,7 @@
 
 ## R2 — 四条日期线索的题摘校准与窗外边界
 
-实际读完四份官方 abs 原件的标题、完整摘要、Submission history 与可见 Comments：[OpenIIR 09321](./SUP_ARXIV_09321_20261018.raw)、[DeformMaster 09586](./SUP_ARXIV_09586_20261018.raw)、[Absurd World 09678](./SUP_ARXIV_09678_20261018.raw)、[Electric sheep 09693](./SUP_ARXIV_09693_20261018.raw)。同时实际读 [官方公告规则原件](./SUP_ARXIV_RULES_20261018.raw) 的发号约束、完整周安排及假日段。
+实际读完四份官方 abs 原件的标题、完整摘要、Submission history 与可见 Comments：[OpenIIR 09321](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260511/SUP_ARXIV_09321_20261018.raw)、[DeformMaster 09586](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260511/SUP_ARXIV_09586_20261018.raw)、[Absurd World 09678](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260511/SUP_ARXIV_09678_20261018.raw)、[Electric sheep 09693](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260511/SUP_ARXIV_09693_20261018.raw)。同时实际读 [官方公告规则原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260511/SUP_ARXIV_RULES_20261018.raw) 的发号约束、完整周安排及假日段。
 
 这些不是四个“领域无关”排除：DeformMaster 的 structured physics rollout/neural residual 与 material experts、Absurd World 的逻辑不变而现实先验改变的评价设计、Electric sheep 的 action-only supervision/中间视觉状态与少量 visual tokens，均有潜在机制或证据边界贡献。OpenIIR 的共享运行时/typed scenario contract 是潜在窄贡献线索，但是否超出领域仿真模块组合须由真实归属日核定。这里仅校准潜力，不把当前摘要或作者收益称为证据审阅完成。
 
@@ -34,13 +34,13 @@
 
 本页实际 `has_more=true / next_page_token=40 / total=86`，不是“列表已读完”。作者须以实际日期顺序与页内停止位置限定覆盖，或处理必要后页。尚待官方正文/具体日期资格及必要证据，本节不授候选归属、Source、Books 或 DAY。
 
-R2 补记：之后实际读完 [09321 精确 v1 题摘](./SUP_ARXIV_09321_V1_20261018.raw) 与 [09586 精确 v1 题摘](./SUP_ARXIV_09586_V1_20261018.raw)，其潜力判断保持；没有将当前 v2 原件冒称 v1。
+R2 补记：之后实际读完 [09321 精确 v1 题摘](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260511/SUP_ARXIV_09321_V1_20261018.raw) 与 [09586 精确 v1 题摘](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260511/SUP_ARXIV_09586_V1_20261018.raw)，其潜力判断保持；没有将当前 v2 原件冒称 v1。
 
 ## R4 — 09233 资格有限恢复后安全隔离
 
-实际读回 [Seed1667 官方详情](./SUP_SEED1667_20261018.raw)：页面显示 `2026-05-10`，正文只有 ABSTRACT，Download PDF 唯一外链指向 `arxiv.org/abs/2605.09233`。其日期支持官方目录/摘要条目的日期角色，不能把摘要页改称已公开研究正文。
+实际读回 [Seed1667 官方详情](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260511/SUP_SEED1667_20261018.raw)：页面显示 `2026-05-10`，正文只有 ABSTRACT，Download PDF 唯一外链指向 `arxiv.org/abs/2605.09233`。其日期支持官方目录/摘要条目的日期角色，不能把摘要页改称已公开研究正文。
 
-实际读完 [09233 精确 v1 abs](./SUP_ARXIV_09233_V1_20261018.raw) 的完整题摘/history：v1 `Sun, 10 May 2026 00:23:05 UTC`，按 R2 同一官方规则最早 May12 BJT；current v2 为 Jun1，版本号不证明本窗重要修订。另核 [当前已恢复正文的外链](https://arxiv.org/html/2605.09233v1)，没有具名项目/代码早正文入口；[CVF 官方页](./SUP_09233_CVF_20261018.raw) 只有2026 proceedings及 BibTeX June，不证明 May10 公开。
+实际读完 [09233 精确 v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260511/SUP_ARXIV_09233_V1_20261018.raw) 的完整题摘/history：v1 `Sun, 10 May 2026 00:23:05 UTC`，按 R2 同一官方规则最早 May12 BJT；current v2 为 Jun1，版本号不证明本窗重要修订。另核 [当前已恢复正文的外链](https://arxiv.org/html/2605.09233v1)，没有具名项目/代码早正文入口；[CVF 官方页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260511/SUP_09233_CVF_20261018.raw) 只有2026 proceedings及 BibTeX June，不证明 May10 公开。
 
 接纳一次精确资格外部保留，不以日期问题降贡献、无意义打分或假称完整 Source。可接受替代证据为 May10 的作者/机构完整正文及可复查发布日期原件，或能够明确约束该正文公开日期的原始记录；届时只重开本项。现在不进确定候选、不进 Books、不作为正面 Coverage/Evidence 或无遗漏依据。没有新的具名渠道信号，不为排除所有想象中的早稿继续无限检索；其余本日来源与报告工作正常继续。
 

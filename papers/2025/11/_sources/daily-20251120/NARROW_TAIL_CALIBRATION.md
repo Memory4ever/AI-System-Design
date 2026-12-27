@@ -1,12 +1,12 @@
 # 2025-11-20 有界标题补检增量
 
-作者Dalton；16份exact-v1完整题摘实际读完，原始 [arxiv_tail_v1.xml](arxiv_tail_v1.xml) 与receipt保留。14潜在方向、2代表性关闭请求，均待root校准，不是确定落窗候选。
+作者Dalton；16份exact-v1完整题摘实际读完，原始 [arxiv_tail_v1.xml](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_tail_v1.xml) 与receipt保留。14潜在方向、2代表性关闭请求，均待root校准，不是确定落窗候选。
 
 ## 查询与停止
 
-[learning focus](arxiv_learning_focus.xml)实际7条全部标题，来自LLM与pre-training/optimization stability/generalization bound/RL theory限定；query/start0/max25在receipt原值中。不是翻完先前107或44条。
+[learning focus](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_learning_focus.xml)实际7条全部标题，来自LLM与pre-training/optimization stability/generalization bound/RL theory限定；query/start0/max25在receipt原值中。不是翻完先前107或44条。
 
-官方cs.CL月表总1527只为定位有界片段：[初始web](WEB_NARROW_DECISION_AND_LIST.json)确认分页/升序；[skip800/show50](arxiv_cl_anchor.html)定位锚点只读标题，未转其他日期候选；[skip650/show50](arxiv_cl_slice.html)和[skip700/show50](arxiv_cl_target.html)浏览主线相关标题。目标段停止750，没有打开all或把三页150标题转全题摘/全文队列，不用编号当日期。新补选来自学习表示/量化、弱监督、reasoning压缩、置信度/评价冲突、安全训练与embedding信息流；科学推理、医学应用、普通情感分类等标题不送逐项队列。标题含糊的理论15005已只补决定性公式/限制，不用机构或领域名判定。
+官方cs.CL月表总1527只为定位有界片段：[初始web](WEB_NARROW_DECISION_AND_LIST.json)确认分页/升序；[skip800/show50](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_cl_anchor.html)定位锚点只读标题，未转其他日期候选；[skip650/show50](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_cl_slice.html)和[skip700/show50](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_cl_target.html)浏览主线相关标题。目标段停止750，没有打开all或把三页150标题转全题摘/全文队列，不用编号当日期。新补选来自学习表示/量化、弱监督、reasoning压缩、置信度/评价冲突、安全训练与embedding信息流；科学推理、医学应用、普通情感分类等标题不送逐项队列。标题含糊的理论15005已只补决定性公式/限制，不用机构或领域名判定。
 
 ## 14潜在命题
 
@@ -27,7 +27,7 @@
 | [2511.14776 COMPASS](https://arxiv.org/abs/2511.14776v1) | context reliance probe驱动PID attention steering；核CRS资格、闭环代价与失稳，不把PID类比或注意力=事实直接准入 |
 | [2511.14868 HTP](https://arxiv.org/abs/2511.14868v1) | 单summary与末token readout两种压缩→block-level prepending与mean pooling；核信息流/over-squashing理论假设与分离消融，不因组件成熟关闭真正局部证据 |
 
-日期全保留：[v1原字段](arxiv_tail_v1.xml)中14773为`2025-11-03T08:57:18Z`、14776为`2025-11-05T05:30:28Z`；这不是已证明公开上界，不自动称窗外。2602.00003 v1字段是`2025-11-18T07:13:37Z`，不能仅由2602编号判定2026首次公开，也不能把当前v2 anisotropy新标题/机制回填v1。其余Nov18/19字段同样不是公开时间。任何采用都仍需真实首公开证明，未定项不展开全实验/owner。
+日期全保留：[v1原字段](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_tail_v1.xml)中14773为`2025-11-03T08:57:18Z`、14776为`2025-11-05T05:30:28Z`；这不是已证明公开上界，不自动称窗外。2602.00003 v1字段是`2025-11-18T07:13:37Z`，不能仅由2602编号判定2026首次公开，也不能把当前v2 anisotropy新标题/机制回填v1。其余Nov18/19字段同样不是公开时间。任何采用都仍需真实首公开证明，未定项不展开全实验/owner。
 
 ## 两项代表性关闭
 
@@ -36,7 +36,7 @@
 
 ## current纠错与版本轻量检查
 
-[arxiv_selected_current.xml](arxiv_selected_current.xml)仅对已选30身份实际读current标题/updated/comments，不重读全部current摘要或版本史。没有明示撤回；Chronology明确`Version 2: corrected footnote and added code repository link`，须处理。
+[arxiv_selected_current.xml](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/arxiv_selected_current.xml)仅对已选30身份实际读current标题/updated/comments，不重读全部current摘要或版本史。没有明示撤回；Chronology明确`Version 2: corrected footnote and added code repository link`，须处理。
 
 [原页身份](WEB_CHRONOLOGY_CORRECTION_IDENTITY.json)、[v2脚注](WEB_CHRONOLOGY_FOOTNOTE_POINT.json)、[v1精确绑定](WEB_CHRONOLOGY_V1_BINDING.json)实际定点核：v1 L103标v1，L112仓库`chronollms`；v2 L103标v2，L112为`chronollm`并增加workshop说明。只证明这个脚注/链接差额，不声明全稿实验无变化；未采用数值也不核全部附件。v2提交17:19Z不是公开时刻，不能自动作为本窗修订。
 

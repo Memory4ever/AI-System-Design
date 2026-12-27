@@ -6,7 +6,7 @@
 
 记录日期：2026-10-26。**五项贡献准入通过，代表性排除通过；联合日期计算支持，但 ABS 身份/历史及当前事件信号层待闭合。不是整体 PRE、SAVE、POST 或 DAY。**
 
-已实际读取 [作者 A1/A2](REPAIR_20261026.md)、[六份精确 v1 完整题摘](repair-20261026-abstracts-2510-01161.txt)及对应 [官方 Atom 原件](repair-20261026-abstracts-2510-01161.raw)。M2PO 原独立贡献校准按未变范围复用，不重做旧 94/23 或补充 18/9 的库存审阅；本轮没有读取尚未交付的 Methods。当前合同、来源主题边界、ROADMAP、State 本2025路由和本日实际基线已读，后续复用。
+已实际读取 [作者 A1/A2](REPAIR_20261026.md)、[六份精确 v1 完整题摘](repair-20261026-abstracts-2510-01161.txt)及对应 [官方 Atom 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251003/repair-20261026-abstracts-2510-01161.raw)。M2PO 原独立贡献校准按未变范围复用，不重做旧 94/23 或补充 18/9 的库存审阅；本轮没有读取尚未交付的 Methods。当前合同、来源主题边界、ROADMAP、State 本2025路由和本日实际基线已读，后续复用。
 
 ### 贡献校准
 
@@ -23,7 +23,7 @@
 
 ### 日期联合约束实际核验
 
-已读 [2025-01-06 arXiv 公告/发号规则原件](repair-20261026-arxiv-rules-20250106.raw)，独立解析六份 discovery JSON 的精确 DOI、`client=arxiv.content`、`state=findable`、publisher、Submitted/v1、registered 和分页字段；另核 [TetriServe DOI 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251003/repair-20261026-doi-2510-01565.raw)及 [M2PO DOI 原件](repair-20261026-doi-2510-01161.raw)。未新发外部请求。Atom 中六项精确 v1 身份与 submitted 时间匹配；不是把 Atom published 字段改称公告时间。
+已读 [2025-01-06 arXiv 公告/发号规则原件](repair-20261026-arxiv-rules-20250106.raw)，独立解析六份 discovery JSON 的精确 DOI、`client=arxiv.content`、`state=findable`、publisher、Submitted/v1、registered 和分页字段；另核 [TetriServe DOI 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251003/repair-20261026-doi-2510-01565.raw)及 [M2PO DOI 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251003/repair-20261026-doi-2510-01161.raw)。未新发外部请求。Atom 中六项精确 v1 身份与 submitted 时间匹配；不是把 Atom published 字段改称公告时间。
 
 在**唯一 v1 历史及身份无冲突**这一待闭前提下，五P和代表C的最早公告界均为 UTC2025-10-02T00:00:00Z；registered 最晚界依次为 M2PO02:18:07、Pitfalls01:54:42、Expected Attention02:04:43、FlowMoE01:54:06、ReFlux02:04:42、Materials02:14:16，均完整落于 BJT Oct02。TetriServe 最早 UTC10-03T00:00:00Z、registered01:52:20，完整落于 BJT Oct03。正确采用 EDT，不假定无审核延迟，不用 created/Updated/月字段替代公开，不声称 global first-public。组合方法本身合法，不能因单字段各自不足而整体否定。
 
@@ -47,7 +47,7 @@ R1 写后实际核：已从磁盘完整读回本文；6个本地引用均存在�
 
 **本项整体 PRE 通过，现直接窄授 Locke 保存本项两段正文/唯一family标记/本人注；不是整章锁、actualPOST或DAY。** 仅采用下述范围，其他材料不等待本项。
 
-实际读 [必要原件](repair-20261026-core-2510-01161.txt) §3.2 stale-k定义、§5.1 Eq3/4与Theorem5.1、§5.2 Algorithm1/归一化脚注、§6.1、Appendix B/C，并核作者A3完整拟稿。Eq4是`E[(log rho)^2]`，不是`E[rho^2]`；R1沿摘要的second-moment概括在证据层据此精确化，不改变7分。逐次移除 trust set 最大平方偏移、只作用于向外 token、全response-token分母均有原文；全支持有界比值条件独立于batch mask，不能签发完整policy trust region。附录证明的点态界可推出所写有条件期望界；不是任意lag收敛定理。受控stale256=256–259、六模型/数学数据、best-on-same-eight选点与batch256/mini512单位未闭均保留；不采用净速度、普适稳定或生产异步调度保证。未核代码/复现，无需无关附件。
+实际读 [必要原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251003/repair-20261026-core-2510-01161.txt) §3.2 stale-k定义、§5.1 Eq3/4与Theorem5.1、§5.2 Algorithm1/归一化脚注、§6.1、Appendix B/C，并核作者A3完整拟稿。Eq4是`E[(log rho)^2]`，不是`E[rho^2]`；R1沿摘要的second-moment概括在证据层据此精确化，不改变7分。逐次移除 trust set 最大平方偏移、只作用于向外 token、全response-token分母均有原文；全支持有界比值条件独立于batch mask，不能签发完整policy trust region。附录证明的点态界可推出所写有条件期望界；不是任意lag收敛定理。受控stale256=256–259、六模型/数学数据、best-on-same-eight选点与batch256/mini512单位未闭均保留；不采用净速度、普适稳定或生产异步调度保证。未核代码/复现，无需无关附件。
 
 Books规范已读；实际顺读Ch32 `为什么需要旧策略概率`完整局部，包括exact density、数值路径、prefix/N-step、VRER、早期重用与ReVal直至下一H2；读Ch31/33开篇和Ch32小结/trueH2首注。VRER解释历史policy集合admission，现有前缀项解释state mismatch，均不承载本项batch内outward-token squared-log-ratio masking，具体gap成立。ROADMAP唯一owner `TRAIN-PPO`，不向Ch33复制机制。Books定点检索无现存2510.01161/M2PO family。
 
@@ -314,7 +314,7 @@ A19明确复用五份官方月列表首25标题及八Advanced原有效范围，�
 
 原唯一复核者Kuhn遇原模型容量错误，同模型恢复仍失败，已关闭；从本节起root接任本日唯一非writer。作者仍Locke，root未撰写本日README或相应Books正文，作者/复核分离；Kuhn R1–26的实际有效层保留，不换模型、不重做九项既成POST。实际重读本日适用AGENTS、三合同/来源每日与按需说明、Prompt、ROADMAP与Books规范，未扩其他日材料池。
 
-实际消费作者已保存的[2510.00915v1原件](repair-20261026-core-2510-00915.raw)及200请求记录，读§3全机制/Algorithm1–2、AppendixB outcome两种接入、C.4完整证明、§4.1/4.3全部三表、§4.5、D.3和§5；未另GET、未核作者代码或复现实验。A27身份/合法日与原7分复用R8。噪声通道的共同固定rho0/rho1及给定真实reward后score独立，是原REINFORCE等式的条件；它不直接授权组归一、clipping或KL后的无偏/同方向保证。
+实际消费作者已保存的[2510.00915v1原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251003/repair-20261026-core-2510-00915.raw)及200请求记录，读§3全机制/Algorithm1–2、AppendixB outcome两种接入、C.4完整证明、§4.1/4.3全部三表、§4.5、D.3和§5；未另GET、未核作者代码或复现实验。A27身份/合法日与原7分复用R8。噪声通道的共同固定rho0/rho1及给定真实reward后score独立，是原REINFORCE等式的条件；它不直接授权组归一、clipping或KL后的无偏/同方向保证。
 
 对AppendixB的两处中心差额作了独立核验：共同c=1-rho0-rho1>0时，校正reward再以其mean/std归一，只把原advantage分母变成原std+c*epsilon；epsilon为零时完全抵消。Forward接入确实在原有正负advantage外再乘w，并非C.4证明的w*score。root独立枚举Bernoulli p=.5、真实reward等动作、完美verifier、G2、epsilon1e-8的四个等概率组，普通GRPO对logit的期望为+0.249999995，AppendixB forward为-0.1249999975。此是该受限公式的反例，不是作者代码运行或一般GRPO不可能性结论。
 
@@ -418,7 +418,7 @@ actual核Ch33完整corrective段/28770→Selective Eligibility两段与05965独�
 
 ## R38. SSM memory 00563必要与具体已有覆盖通过
 
-实际读A40及[00563v1原件](repair-20261026-core-2510-00563.raw)§2.2/3.1–3.3、§4、E.2全部配置及F适用性，表1全部max/min和图1–4正文/caption；未核图曲线像素、D全代数、代码或复现。原贡献/2+1+3=6及R21日门复用。MF是独立uniform延迟输入最优线性读出的归一MSE，rank容量与固定A/readout投影通道只能支持相应线性条件；缺失状态方向不能仅靠readout恢复，不证明开放learnable/selective多层模型学不出记忆。
+实际读A40及[00563v1原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251003/repair-20261026-core-2510-00563.raw)§2.2/3.1–3.3、§4、E.2全部配置及F适用性，表1全部max/min和图1–4正文/caption；未核图曲线像素、D全代数、代码或复现。原贡献/2+1+3=6及R21日门复用。MF是独立uniform延迟输入最优线性读出的归一MSE，rank容量与固定A/readout投影通道只能支持相应线性条件；缺失状态方向不能仅靠readout恢复，不证明开放learnable/selective多层模型学不出记忆。
 
 原“S4=S4D、B和eigenvectors任意”需要可控性、非零输入耦合、rank/相似变换及读出条件，B=0已反驳无条件形式，不正面采用；F把一般Transformer/softmax动态KV视N1固定线性RNN的容量比较不采。原文也明确训练可以延长MF、selective Mamba不直接继承，不能只摘“固定更好”。六LRA/五初始化/六seed、两A10040GB、CPU4threads、N32/dstate64、双向/GLU与最终CE绑定，表1min/max不是CI或因果普遍最优，S4 repo参考不是本次同run。结构RC局部正侧及ListOps等反侧同时保留，不从曲线快或约少10%可训参数授全walltime/Serving SLO；全部初始化、训练/统计与质量回归费保留。
 

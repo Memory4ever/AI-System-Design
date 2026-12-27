@@ -6,7 +6,7 @@
 
 | 原件身份 | 约束→增量→设计选择/具体关闭 | 提案 |
 | --- | --- | --- |
-| [15996 KSdistance](SUP_ABS_15996_V1.raw) | 成熟KS距离衡量shift在单intersection RL旅游时间案例的应用/相关，无新增模型学习条件或可归因新机制；KS.02→50%只场景输出 | C，非理论自动排除/负面关闭 |
+| [15996 KSdistance](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_15996_V1.raw) | 成熟KS距离衡量shift在单intersection RL旅游时间案例的应用/相关，无新增模型学习条件或可归因新机制；KS.02→50%只场景输出 | C，非理论自动排除/负面关闭 |
 | [13621资源与出版](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_13621_V1.raw) | 6517papers/229firstauthors，算力与funding/citation相关的科研组织建议，不是模型capacity/训练系统的新机制或效率评价反例 | C，非社会主题名称单独排除 |
 | [13786 ScaleRL](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_13786_V1.raw) | RL recipe缺可比scaling→sigmoidcompute-performance区分asymptote与efficiency/小run外推→训练预算和算法收益口径 | P，TRAIN-GRPO；400kGPUh/100k单run不授普遍可预测/完整全费或最佳recipe |
 | [14024 PervasiveContext](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_14024_V1.raw) | opportunisticGPU抢占重复startup→initializationcontext与实际inference解耦/保GPUcontext→worker/engine生命周期与恢复成本 | P，INFER-REQUEST-LIFECYCLE；factverification不是Science硬排，72%等结果非已核证据 |

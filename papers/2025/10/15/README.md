@@ -37,7 +37,7 @@
 | SRC-MINIMAX | 本日EN12/CN13 date/title/link完整卡，EN尾Oct27/CN另Jan15；独立Agent三2026 Oct8/Sep22/Sep19，止各列表 | 受阻 | 三locale/人口不同，2025Oct14段缺，未读未来全文/沿旧Agent版本授成功 |
 | SRC-ARXIV | 复用本日五有限Advanced首片Model50/124、Agent25/33、Multi25/93、GPU10/10、Runtime25/30共135出现/117身份及CL/AR共75月标题查漏；宽50/783已收窄，不追tail或全库存Methods。legacy一次timeout0B即停，非空Atom。仅对原82精确DOI逐身份核唯一v1/arxiv.content/findable/registered及2025规则，返回82/单页，28完整联合区间落BJT Oct14 | 受阻 | 有限主题发现/28日期层通过，不称全分类召回；50单日窗后、15994跨日但全区间窗后，另3跨界仍缺单日原证。Submitted/月号/created不独断，组合只授arXiv v1事件而非全球first/同bytes |
 
-本轮混元原件为[中文All响应](../_sources/daily-20251015/REPAIR_HUNYUAN_ZH_20261028.json)与[响应头](../_sources/daily-20251015/REPAIR_HUNYUAN_ZH_20261028.headers)。每日外只为具名候选读取精确abs/HTML/PDF、作者出口与出版页，不扩会议/框架整站；ELMO卷2025-10-06 published窗前，Coral官方Oct15发布事件窗后，均不迁日。具体出口与有限停止见[原DATE](../_sources/daily-20251015/SUP_DATE_20261014.md)；旧未知日结论由本轮下述组合取代，不沿旧created/Submitted单字段门槛。
+本轮混元原件为[中文All响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251015/REPAIR_HUNYUAN_ZH_20261028.json)与[响应头](../_sources/daily-20251015/REPAIR_HUNYUAN_ZH_20261028.headers)。每日外只为具名候选读取精确abs/HTML/PDF、作者出口与出版页，不扩会议/框架整站；ELMO卷2025-10-06 published窗前，Coral官方Oct15发布事件窗后，均不迁日。具体出口与有限停止见[原DATE](../_sources/daily-20251015/SUP_DATE_20261014.md)；旧未知日结论由本轮下述组合取代，不沿旧created/Submitted单字段门槛。
 
 ## 3. 候选与判断
 

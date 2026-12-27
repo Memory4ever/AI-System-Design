@@ -15,7 +15,7 @@ LongQLoRA 的局部训练与全局推理不可混作一个长文能力结论；C
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
 | SRC-OPENAI | [官方 RSS](https://openai.com/news/rss.xml)实解析 1,481 项，本窗唯一 [Data Partnerships](https://openai.com/index/data-partnerships/)仅征集和计划；[同期 Research 首屏与实际接口](../_sources/daily-20231110/ADDITIONAL-REVIEW.md#改后与整日复核)独立取回两个有效首屏载荷、三个 API JSON，默认目录首项为 10-03。 | 受阻 | 只关闭已读 RSS、目录和专题切片；未恢复后段或分页，不以已查零项证明全天发布完整。 |
-| SRC-ANTHROPIC | [同窗 08 日 16:40:30Z 研究原件](https://web.archive.org/web/20231108164030id_/https://www.anthropic.com/research)，[gzip](../_sources/daily-20231110/raw/anthropic-research-20231108164030.html.gz) 解压 82,784 bytes；当时可见研究索引含 10-24 Constitutional AI、10-23 sycophancy 及较早条目。 | 已检查 | 最新可见日期只是该索引切片，不证明没有其它通道或稍晚 11-09 才出现的发布。 |
+| SRC-ANTHROPIC | [同窗 08 日 16:40:30Z 研究原件](https://web.archive.org/web/20231108164030id_/https://www.anthropic.com/research)，[gzip](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2023/11/_sources/daily-20231110/raw/anthropic-research-20231108164030.html.gz) 解压 82,784 bytes；当时可见研究索引含 10-24 Constitutional AI、10-23 sycophancy 及较早条目。 | 已检查 | 最新可见日期只是该索引切片，不证明没有其它通道或稍晚 11-09 才出现的发布。 |
 | SRC-GOOGLE-AI | [Google Research 当月索引](https://research.google/blog/2023/11/)本日两条为 CAIR 回顾与范围外量子材料；[DeepMind Publications 第 8 页](https://deepmind.google/research/publications/page/8/)的当窗邻项标 11-08／11-10，历史回放也不能补 11-09 出版目录。 | 受阻 | 只重开 11-09 同期有日期的 Research／DeepMind 出版切片，或具名且首发日可核的技术正文；不把现行精选当全集。 |
 | SRC-META-AI | [旧域 FAIR 窗内首页](https://web.archive.org/web/20231109061141id_/https://research.facebook.com/)实读六条精选及三条旧新闻；[现行 AI 博客第 7–8 页](https://ai.meta.com/blog/?page=7)只见邻项，旧域 publications/feed 的当窗确址 CDX 为空。 | 受阻 | 只重开 11-09 有日期的 FAIR 出版目录，或可定窗且当时公开的 FAIR 作者稿／公告；不由精选、博客跨度或空索引推零。 |
 | SRC-QWEN | [Qwen main](https://github.com/QwenLM/Qwen/commits/main/?since=2023-11-08&until=2023-11-10)一条鉴权 Git 时间，公开 PR 是 12-26；Qwen-VL master 同切片无提交。 | 受阻 | 不把 Git 时间作公开时间，旧版同窗官方载荷或公开事件未恢复；mPLUG-Owl2 非 Qwen。 |
@@ -209,7 +209,7 @@ LongQLoRA 的局部训练与全局推理不可混作一个长文能力结论；C
 - **本窗终态保留项：** [Noether 独审](../_sources/daily-20231110/INDEPENDENT_REVIEW.md)和[主线程改后复核](../_sources/daily-20231110/ADDITIONAL-REVIEW.md#改后与整日复核)已核剩余实稿、两处隔离及来源停止位置；当前没有待执行的审阅、书稿写入或复核。以下外部项不用于本窗正面证据、Books 采用或无遗漏断言。只在满足列明条件后定点重开。
 - **外部保留：[#391 MultiFusion](#multifusion-v2)。** 已核 #391 arXiv 11-09 公告和该确版差额；缺 [OpenReview `9ych3krqP0`](https://openreview.net/forum?id=9ych3krqP0) 北京 11-03 公开时绑定的附件，现行正式稿同表不能回填早稿。保留 §3 原日期和受阻状态；不计当窗正面证据、不进入 Books、不支持无漏项结论。仅取得能绑定窗前公开时点的原附件／固定快照，或者直接证明该行在本窗独有的公开版本差分时，重比 Table 2 纯文本臂并判归属；不重审已核数值。
 - **确版隔离：** [#55 Circuit Probing、#181 MALMEN、#260 DAMEX](../_sources/daily-20231110/DISCOVERY.md#12-19-具名公开日期与早期模型卡)和 [#266 GENOME、#267 GBLM-Pruner](../_sources/daily-20231110/DISCOVERY.md#先行记录的具名隔离)有窗前的具名同家族公开记录，但历史附件无法绑定到对应公开时点。只接受带可见时钟的同期公开确版、出版方固定附件或足够定位具体 v1 独有实验的差分重开；不证明各表相同、不作正面证据、不给 Books。#267 不改变已有 arXiv 日。
-- **来源保留：** [各机构具体重开条件](../_sources/daily-20231110/DISCOVERY.md#日级机构续查与可接受的恢复范围)及[终核前的定点补查](../_sources/daily-20231110/DISCOVERY.md#终核前的定点补查)。Google／DeepMind、Meta、Moonshot、MiniMax 的替代入口只支持上述切片或时间边界，没有可在本窗继续审阅的定日技术正文；不记为零。Qwen／智谱 Git 时钟不代公开发布，DeepSeek 的 Coder 交付不代官网，Seed 当前 11 项不代历史全集。单分类回放只在取得本窗有效历史页后用于补查实际增量，不重跑已核总榜。腾讯仍暂停。
+- **来源保留：** [各机构具体重开条件](../_sources/daily-20231110/DISCOVERY.md#日级机构续查与可接受的恢复范围)及[终核前的定点补查](../_sources/daily-20231110/ADDITIONAL-REVIEW.md#改后与整日复核)。Google／DeepMind、Meta、Moonshot、MiniMax 的替代入口只支持上述切片或时间边界，没有可在本窗继续审阅的定日技术正文；不记为零。Qwen／智谱 Git 时钟不代公开发布，DeepSeek 的 Coder 交付不代官网，Seed 当前 11 项不代历史全集。单分类回放只在取得本窗有效历史页后用于补查实际增量，不重跑已核总榜。腾讯仍暂停。
 
 ## 6. 复核
 

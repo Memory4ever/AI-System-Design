@@ -166,7 +166,7 @@ R7七个具名项完整当前题摘/Comments已读（其中Intervene为v2，未�
 
 新增3关闭亦实际核完整题摘：MALDI为三类现成生成器的光谱合成/微生物诊断验证；区块链PSAP的预测分片/validator控制不是大模型训练推理系统。EAG `2511.17606v1`较含糊，本reader定点读[原HTML](https://arxiv.org/html/2511.17606v1)完整题摘及Introduction/Related-work的必要定位（L78–107），原文把增量具体定位为将EBM用于神经计算建模，其验证目标为spike统计/神经数据与BCI；不只是凭AR/energy名字判断。此处应用边界足够维持当前范围关闭，不读其Methods/全部实验，也不把所有通用生成理论都排为AI for Science。
 
-MamTiff [CVF出版方原页](REPAIR_MAMTIFF_CVF_20261113.html)实际核确切题名、作者、正文可读角色、ICCV proceedings页10517–10526及October2025月字段，早于本窗，足够排除“首次正文家族在Nov23新公开”；不赋某一十月日、不替arXiv版本公告日、也不证明旧日报已审。原40资格保留的12关闭/1旧家族分流可维持，另待下述一项新增抽检线索。
+MamTiff [CVF出版方原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251124/REPAIR_MAMTIFF_CVF_20261113.html)实际核确切题名、作者、正文可读角色、ICCV proceedings页10517–10526及October2025月字段，早于本窗，足够排除“首次正文家族在Nov23新公开”；不赋某一十月日、不替arXiv版本公告日、也不证明旧日报已审。原40资格保留的12关闭/1旧家族分流可维持，另待下述一项新增抽检线索。
 
 ### 同一邻域剩余标题16样本
 

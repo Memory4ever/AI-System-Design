@@ -1,6 +1,6 @@
 # 2026-04-01：第二有限题摘筛选
 
-检查时间2026-10-13 BJT；作者supp_apr01_20261013。仅从已有四query的相关/含糊题名选36，逐个API指定v1读完整AB；原件[1](./SUP_SECOND_AB_1_20261013.xml)、[2](./SUP_SECOND_AB_2_20261013.xml)、[3](./SUP_SECOND_AB_3_20261013.xml)、[4](./SUP_SECOND_AB_4_20261013.xml)。不把取到原件当审阅完成。没有因为可映owner就准入，Books未比较不作“已有覆盖”初筛理由。
+检查时间2026-10-13 BJT；作者supp_apr01_20261013。仅从已有四query的相关/含糊题名选36，逐个API指定v1读完整AB；原件[1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260401/SUP_SECOND_AB_1_20261013.xml)、[2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260401/SUP_SECOND_AB_2_20261013.xml)、[3](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260401/SUP_SECOND_AB_3_20261013.xml)、[4](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260401/SUP_SECOND_AB_4_20261013.xml)。不把取到原件当审阅完成。没有因为可映owner就准入，Books未比较不作“已有覆盖”初筛理由。
 
 ## 拟贡献前关闭（请root分层独核；安全/纠错项全核）
 

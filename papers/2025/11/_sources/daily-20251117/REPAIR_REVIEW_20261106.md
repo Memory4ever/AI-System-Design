@@ -23,7 +23,7 @@
 
 实际打开 DataCite [日期定义](https://support.datacite.org/docs/what-is-the-difference-between-the-created-and-registered-date-in-the-datacite-rest-api)，确认 registered 是 DOI 在 global handle server 以 findable 状态注册的日期，created 可以先是 draft，published 可能只来自 publicationYear。GitHub web 与 raw web 打开均 cache miss 后，以 curl 成功读取完整 [2025-01-06 固定版本官方规则](https://raw.githubusercontent.com/arXiv/arxiv-docs/46793211923f3e84140efe04524a250a93b2577b/source/help/availability.md) 2428B：最终 ID 公告时分配；周五 14:00 至周一 14:00 Eastern 提交最早周一 20:00 公告；审核/节日只可能推迟。该版 2025 假日列中无 Nov17。没有把 schedule 单独用作某论文已公开证据。
 
-具名正例 `2511.12638`：亲读本日 [DataCite 原件](datacite-2511.12638.json) 与 [精确 v1 页面 history](abs-2511.12638v1.html)，DOI `10.48550/arxiv.2511.12638`、client `arxiv.content`、state `findable`；唯一 v1 Submitted `2025-11-16T15:09:14Z` 与原 history 完全一致；registered `2025-11-18T04:29:25.000Z`。本机 `TZ=America/New_York date` 实际核 Nov17 20:00 为 EST `-0500`。联合得 arXiv 公告区间 **BJT 2025-11-18 09:00:00 至 12:29:25.000**，区间有序且整个落在 Nov18，自然日不在本日 Nov16。字段保留原角色，此日期是组合推断，不冒官方精确实际发布时间或全球首次公开。
+具名正例 `2511.12638`：亲读本日 [DataCite 原件](datacite-2511.12638.json) 与 [精确 v1 页面 history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251117/abs-2511.12638v1.html)，DOI `10.48550/arxiv.2511.12638`、client `arxiv.content`、state `findable`；唯一 v1 Submitted `2025-11-16T15:09:14Z` 与原 history 完全一致；registered `2025-11-18T04:29:25.000Z`。本机 `TZ=America/New_York date` 实际核 Nov17 20:00 为 EST `-0500`。联合得 arXiv 公告区间 **BJT 2025-11-18 09:00:00 至 12:29:25.000**，区间有序且整个落在 Nov18，自然日不在本日 Nov16。字段保留原角色，此日期是组合推断，不冒官方精确实际发布时间或全球首次公开。
 
 writer 可按该合法组合继续逐项恢复；不得将 12638 或其他已解出整日的 arXiv 事件继续写为“arXiv 公告日不可恢复”。已有具名更早作者正文仍另处理；不能从 arXiv 窗外反推从未他处公开。本项旧准入潜力和必要证据没有因此失效，也不在本日评分/Methods/Books 队列重复展开。
 
@@ -37,7 +37,7 @@ writer 可按该合法组合继续逐项恢复；不得将 12638 或其他已解
 
 仍跨窗的 11 个精确身份：2511.11601/11608/11612/11617/11621/11624/11664/11672/11678/11729/11733；仅现有联合界未能定整日，writer 尚有具名官方相关标题/公告恢复，不把它们提前终态化。其余 8 最早窗后为 2601.08833、2511.21702/16691/13780/17575/16688、2512.00042、2511.13782；不为取得一个无处置影响的精确晚日增加无限恢复。69 项 arXiv 事件窗后不证明没有其他更早正文，不反授全网 first 或性能/安全主张。
 
-另亲读 [2412.11050 DataCite](repair-datacite-2412.11050.json)：v4 Submitted `2025-11-15T07:49:29Z` 最早公告 BJT Nov18 09:00，支持只排除本日 arXiv replacement；registered `2024-12-17T04:13:15.000Z` 属 v1，绝不能用作 v4 最晚界。旧 FFT/FSF/W-MSA/Eq17 与 BLIP 的受影响差异层继续有效，不据版本号或同题名合并。
+另亲读 [2412.11050 DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251117/repair-datacite-2412.11050.json)：v4 Submitted `2025-11-15T07:49:29Z` 最早公告 BJT Nov18 09:00，支持只排除本日 arXiv replacement；registered `2024-12-17T04:13:15.000Z` 属 v1，绝不能用作 v4 最晚界。旧 FFT/FSF/W-MSA/Eq17 与 BLIP 的受影响差异层继续有效，不据版本号或同题名合并。
 
 日期表首行现有多余前导 `+|`，请 writer 仅去掉这个 Markdown 字符；不影响以上原件日期结论。writer 新发现请求与机构恢复尚在执行，本 R3 不是来源覆盖、Books 或 DAY/FINAL 结论。启动 baseline 新文件已实际核 SHA 与 R1 完全相同，整个 §4 1260B 保护范围一致。
 

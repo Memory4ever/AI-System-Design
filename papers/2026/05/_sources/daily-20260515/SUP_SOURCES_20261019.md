@@ -6,7 +6,7 @@
 
 已本日完整加载 AGENTS、RESEARCH_CONTRACT、REPORT_CONTRACTS V3、统一 Prompt、Sources 使用/每日/主题/恢复、ROADMAP 与 Learning State 当前路由。原报告本地检查时为完成态，但这只描述此前工作，不代替补查验收。运行前完整 README 已保存为 [基线](SUP_BASELINE_20261019.md)（203513 字符）；旧有效层身份、精确版本与采用命题不变时复用，不重研原池。
 
-2026-10-19 04:20～04:25 BJT：官方 arXiv 两个日期列表 `https://arxiv.org/list/cs.AI/2026-05-14?show=2000`、`cs.CL` 对应入口均返回 Cache miss；这是两个入口受阻，尚不等价于历史来源不可恢复。DataCite registered 日期切片及标题主题查询成功，170 项只作有界发现线索，未逐项进入题摘或全文队列。精确查询、日期原字段和实际停止点保存在 [标题切片](SUP_DISCOVERY_TITLES_20261019.json)，`meta.total=170,totalPages=1,page=1`；无 next。
+2026-10-19 04:20～04:25 BJT：官方 arXiv 两个日期列表 `https://arxiv.org/list/cs.AI/2026-05-14?show=2000`、`cs.CL` 对应入口均返回 Cache miss；这是两个入口受阻，尚不等价于历史来源不可恢复。DataCite registered 日期切片及标题主题查询成功，170 项只作有界发现线索，未逐项进入题摘或全文队列。精确查询、日期原字段和实际停止点保存在 [标题切片](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260515/SUP_DISCOVERY_TITLES_20261019.json)，`meta.total=170,totalPages=1,page=1`；无 next。
 
 主题：language/foundation model、Transformer/attention、token、Agent、diffusion/world model、VLA/vision-language、RL、GPU/inference、pre/post-training、multimodal、quantization/long-context/MoE。标题检索不等于语义准入；检索可能遗漏未使用这些词的新机制，后续仍需主题补检。宽元数据响应一次触发工具400k字符截断，未保存/采用为完整原件；已改为只取发现必要字段，未将截断当完整证据。
 
@@ -18,7 +18,7 @@
 
 ### 入口增量
 
-补LLM/VLA/reasoning、kernel/compiler/communication/scheduling、retrieval/RAG/memory/embedding/tokenizer、optimization/alignment/distillation/sparsity/MoE/serving等同义主题：[第二标题切片](SUP_DISCOVERY_EXTRA_TITLES_20261019.json) `total186/page1/totalPages1`，与首切片合并318身份线索；具名ID在05-14既有报告精确去重94，不迁移其既有日期/评分，不借候选池反推本日。主题误命中的pure math/医疗/5G/一般网络与AIforScience不进入题摘全文队列；这些318不是当日确定论文或待逐项关闭队列。第一批完整精确v1题摘实际取得8项（下列A6），其余12次curl在10秒时返回running会话、随后具体12957单次重试30秒timeout；未取回不能写已读/零命中，将按必要域继续替代入口恢复。批量响应仅有身份/error边界见[题摘批1](SUP_ABSTRACT_BATCH1_20261019.json)，error空值代表未收回会话而非官方无摘要。
+补LLM/VLA/reasoning、kernel/compiler/communication/scheduling、retrieval/RAG/memory/embedding/tokenizer、optimization/alignment/distillation/sparsity/MoE/serving等同义主题：[第二标题切片](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260515/SUP_DISCOVERY_EXTRA_TITLES_20261019.json) `total186/page1/totalPages1`，与首切片合并318身份线索；具名ID在05-14既有报告精确去重94，不迁移其既有日期/评分，不借候选池反推本日。主题误命中的pure math/医疗/5G/一般网络与AIforScience不进入题摘全文队列；这些318不是当日确定论文或待逐项关闭队列。第一批完整精确v1题摘实际取得8项（下列A6），其余12次curl在10秒时返回running会话、随后具体12957单次重试30秒timeout；未取回不能写已读/零命中，将按必要域继续替代入口恢复。批量响应仅有身份/error边界见[题摘批1](SUP_ABSTRACT_BATCH1_20261019.json)，error空值代表未收回会话而非官方无摘要。
 
 ## A3 — 首批准入提案（待独核）
 

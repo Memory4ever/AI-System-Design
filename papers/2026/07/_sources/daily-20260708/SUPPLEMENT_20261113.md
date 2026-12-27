@@ -688,7 +688,7 @@ root要求暂停新增AB扩批，当前AB1/AB2共40等待共同准入校准；�
 
 ### [Flash-BoN — 2607.04461v1](https://arxiv.org/html/2607.04461v1)
 
-完整公开原件已存 [04461 RAW](./SUPPLEMENT_20261113_04461_RAW.json)，实际必要§4–6、A.2评价/预算，不称全部附录读完。三个knob是early-stop timestep、late/contiguous layer skip及cached activation二阶proxy；120校准prompt、200次discrete dual-annealing离线选每模型phi，再跨prompt复用。先生成多seed drafts，pointwise筛后做稀疏/最终pairwise Elo，选择后从cached latent恢复full compute，CPU offload并只传回选中候选；近似草稿后续可续算不证明恢复原完整generator分布。Pointwise/Elo仍代理，不是答案真值，最终dense tournament有候选平方费用，不采用原文“roughly1.5M calls”为普遍线性复杂度。
+完整公开原件已存 [04461 RAW](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260708/SUPPLEMENT_20261113_04461_RAW.json)，实际必要§4–6、A.2评价/预算，不称全部附录读完。三个knob是early-stop timestep、late/contiguous layer skip及cached activation二阶proxy；120校准prompt、200次discrete dual-annealing离线选每模型phi，再跨prompt复用。先生成多seed drafts，pointwise筛后做稀疏/最终pairwise Elo，选择后从cached latent恢复full compute，CPU offload并只传回选中候选；近似草稿后续可续算不证明恢复原完整generator分布。Pointwise/Elo仍代理，不是答案真值，最终dense tournament有候选平方费用，不采用原文“roughly1.5M calls”为普遍线性复杂度。
 
 Wan2.1 1.3B/14B与FLUX1dev，H200每node两卡分别generator/verifier，batch/particle group8，warmup后end-to-end wallclock含生成、核验、refine、transfer；GenAI/UniGen各固定300子样本、全GenEval553，评价各预算top4按官方VQAScore/GenEval/UniGen指标，不是所有原prompt均测。Precision、concurrency/SLO、训练seed/CI及离线校准摊销未披露，不补成普适部署SLO。guided-search flow baseline需ODE→SDE改变，而Flash/BoN不需要；局部配置曲线不证明全部架构都应弃guidedsearch。Attribute/counting草稿较难辨，verifier=evaluator同源会过优化；独立metrics与全费用必须保留。RL扩展另改KL(0.05→0.1)、16draft取6高2低且只有Wan1.3B，不把10x更少updates写成完整训练加速或单组件因果，本次不采用RL分支。评分2+2+2=6，标准必要完成。
 
@@ -696,7 +696,7 @@ Books当前实际比较：Ch24第189行明确NFE与verifier/decoder墙钟不等�
 
 ### [CoCommit — 2607.04469v1](https://arxiv.org/html/2607.04469v1)
 
-原件 [04469 RAW](./SUPPLEMENT_20261113_04469_RAW.json)；实际必要§3–6/Limitations。shared prefix L−n层后，training两支：unmarked selection继续末n层，marked branch在随机1～16个masked位置加learned marker、再走同一末n层，用所选位置CE（plus既有visible edit/clean loss）学习；inference先无标记选commit bundle，再仅对该集合加marker、重走末3层K1再greedy写入。不是额外独立joint模型，也不因marker/CE即得到精确joint-mode sampling。训练prefix/self-generated corruption、LoRA和marker均改变，原released baseline未加同预算continued-training对照，故性能不能唯一归coordination。
+原件 [04469 RAW](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260708/SUPPLEMENT_20261113_04469_RAW.json)；实际必要§3–6/Limitations。shared prefix L−n层后，training两支：unmarked selection继续末n层，marked branch在随机1～16个masked位置加learned marker、再走同一末n层，用所选位置CE（plus既有visible edit/clean loss）学习；inference先无标记选commit bundle，再仅对该集合加marker、重走末3层K1再greedy写入。不是额外独立joint模型，也不因marker/CE即得到精确joint-mode sampling。训练prefix/self-generated corruption、LoRA和marker均改变，原released baseline未加同预算continued-training对照，故性能不能唯一归coordination。
 
 LLaDA2.1-mini16B MoE/20层，FineWebEdu50k docs、一epoch/step6250、LoRA r16/alpha32、attention QKV/O all layers、seq2048/globalbatch8/FSDP2 BF16/checkpointing，AdamW5e−6。评价官方generate/Qmode、length16384、block32/32steps、m2t.7/t2t0/post16、greedy0/batch1，六知识/数学QA指标；AIME25 +3.33就是30题多对1题。Hardware、完整wallclock/seedCI未披露，末3层额外forward非免费；只单family、temperature sampling可能仍分裂mode、K>1未训练/无单调、visible-token jointrevision未测。评分2+2+2=6，标准必要完成，只保具体learned条件化/partial-replay机制而不授joint正确或净速度。
 
@@ -704,7 +704,7 @@ Books实际比较：Ch24第1936行分learning-v-factorization误差，第3476–
 
 ### [A Few Teacher Steps Go a Long Way — 2607.04574v1](https://arxiv.org/html/2607.04574v1)
 
-原件 [04574 RAW](./SUPPLEMENT_20261113_04574_RAW.json)；实际必要§2–4/Algorithm1/Table1与C资源、直接评价设置。固定一轮student rollout提出prefix，teacher从同一环境/可见history续写K轮；重新从base训BC+OP，只对teacher assistant tokens作CE、不把student错prefix或environment观察当target。没有compaction的线性history假设；blackbox teacher可重tokenize但不假定同词表。
+原件 [04574 RAW](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260708/SUPPLEMENT_20261113_04574_RAW.json)；实际必要§2–4/Algorithm1/Table1与C资源、直接评价设置。固定一轮student rollout提出prefix，teacher从同一环境/可见history续写K轮；重新从base训BC+OP，只对teacher assistant tokens作CE、不把student错prefix或environment观察当target。没有compaction的线性history假设；blackbox teacher可重tokenize但不假定同词表。
 
 §2.2/2.4明确两种不同population：先完整rollout再均匀挑turn使每trajectory等概率；先在固定Tmax挑switch、短rollout到不了便拒绝，会使accepted contexts按pooled-turn分布加权、长trajectory有更大质量。二者不能只用“uniform/on-policy”同称。§2.3双费用轴是所有生成teacher token（含丢弃）与最终保留teacher token/epoch训练代理，teacher输入/缓存/API固定开销、student采样/训练/环境费仍须另计，不把token比值冒完整wallclock。
 

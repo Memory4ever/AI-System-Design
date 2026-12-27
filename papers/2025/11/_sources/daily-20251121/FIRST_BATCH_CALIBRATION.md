@@ -8,7 +8,7 @@
 
 原源：[launch](https://blog.google/innovation-and-ai/products/nano-banana-pro/)、[developer](https://blog.google/innovation-and-ai/technology/developers-tools/gemini-3-pro-image-developers/)。同一材料家族。
 
-日期实际恢复：新取HTTP200 [launch HTML](nano_pro_launch.html) 和 [developer HTML](nano_pro_developer.html) 的NewsArticle JSONLD均为 `datePublished=2025-11-20T15:00:00+00:00`，name=published_time同值；BJT20日23:00，落窗。article:published_time仅 `2025-11-20`，不冒充时刻。canonical/mainEntityOfPage对应各原页。dateModified分别 `2026-03-19T17:48:07.338034+00:00`、`2026-01-07T18:57:17.794706+00:00`，当前正文不能冒充逐字2025快照；修改字段本身不证明中心重要修订。receipt分别保留实际请求/响应/获取时间。
+日期实际恢复：新取HTTP200 [launch HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/nano_pro_launch.html) 和 [developer HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/nano_pro_developer.html) 的NewsArticle JSONLD均为 `datePublished=2025-11-20T15:00:00+00:00`，name=published_time同值；BJT20日23:00，落窗。article:published_time仅 `2025-11-20`，不冒充时刻。canonical/mainEntityOfPage对应各原页。dateModified分别 `2026-03-19T17:48:07.338034+00:00`、`2026-01-07T18:57:17.794706+00:00`，当前正文不能冒充逐字2025快照；修改字段本身不证明中心重要修订。receipt分别保留实际请求/响应/获取时间。
 
 实际核心：[首批原文](WEB_FIRST_POTENTIAL.json) launch的完整搜索提取及L245起核心，[developer后半](WEB_NANO_DEVELOPER_CORE.json) L230–278；前半亦在[定点原文](WEB_FIRST_TARGET_CORE.json)。launch尾部网页重开两次timeout，已转新取HTML200，不重复空路径。
 
@@ -20,7 +20,7 @@ Owner路由待核：PLATFORM-SECURITY（来源验证的信任/安全边界）；
 
 ### OpenAI CVE assignment policy：潜在边界，日期未定
 
-原源：[policy](https://openai.com/policies/openai-cve-assignment-policy/)。[实际全文核心](WEB_FIRST_TARGET_CORE.json) L27–58已读，原字段 `November 20, 2025` 无时区/时刻。新取 [HTML](cve_policy.html) HTTP403 anti-bot，不当正文；[receipt](cve_policy.html.receipt.json)。两条定点日期查询在[日期恢复](WEB_CVE_DATE_RECOVERY.json)，首页只恢复同一原页自然日期，其他命中不扩池；当前不能确认落窗。
+原源：[policy](https://openai.com/policies/openai-cve-assignment-policy/)。[实际全文核心](WEB_FIRST_TARGET_CORE.json) L27–58已读，原字段 `November 20, 2025` 无时区/时刻。新取 [HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/cve_policy.html) HTTP403 anti-bot，不当正文；[receipt](cve_policy.html.receipt.json)。两条定点日期查询在[日期恢复](WEB_CVE_DATE_RECOVERY.json)，首页只恢复同一原页自然日期，其他命中不扩池；当前不能确认落窗。
 
 准入问题：CVE记录可能被误用为完整安全问题清单；实际政策把model safety行为/内容排除，通常不为server-side分配，reserved还未公开；因此没有public CVE不能证明这些问题不存在。只是该厂商登记对象和公开状态边界，不以一般治理原则冒充新机制，不声称漏洞发生率/法律保障。若日期确认，拟2+2+1=5并深入受影响安全内容；此时不列确定当窗候选、不正面采用、不开展全CVE清单/Trust Portal扫描。有限尝试已做原网页、curl、两精确查询；重开只需同身份官方首公开时刻或完全落窗上下界。保留必要安全反侧，不因日期未定把方向删除。
 

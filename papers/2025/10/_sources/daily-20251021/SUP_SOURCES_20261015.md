@@ -4,9 +4,9 @@
 
 ## 1. Qwen：本日 own 引用恢复，不再停壳
 
-原 qwen_research_recovery.raw 明确引用 `/0.0.85/js/969.js`，Research route 依赖亦有969；本轮实际取 [SUP_qwen969.js](./SUP_qwen969.js) HTTP200/10114 bytes。模块44467给 `/api/v2/article/retrieval` 和 `research.research-list`，39759给 page_config，25868给真实参数 `language`。不是重试旧猜测4467.js的404，也不靠他日成功签本日。
+原 qwen_research_recovery.raw 明确引用 `/0.0.85/js/969.js`，Research route 依赖亦有969；本轮实际取 [SUP_qwen969.js](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251021/SUP_qwen969.js) HTTP200/10114 bytes。模块44467给 `/api/v2/article/retrieval` 和 `research.research-list`，39759给 page_config，25868给真实参数 `language`。不是重试旧猜测4467.js的404，也不靠他日成功签本日。
 
-实际两 GET 15秒/retry0：`https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US` HTTP200/4781799 bytes，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251021/SUP_qwen_articles.json)40 article；`https://qwen.ai/api/page_config?code=research.research-list&language=zh-cn` HTTP200/72628 bytes，[原件](./SUP_qwen_config.json)60 config。原 API 返回嵌正文但本人只提取 path/title/extra.date，未读未来 body；config只读 id/title/date，未读 introduction。
+实际两 GET 15秒/retry0：`https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US` HTTP200/4781799 bytes，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251021/SUP_qwen_articles.json)40 article；`https://qwen.ai/api/page_config?code=research.research-list&language=zh-cn` HTTP200/72628 bytes，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251021/SUP_qwen_config.json)60 config。原 API 返回嵌正文但本人只提取 path/title/extra.date，未读未来 body；config只读 id/title/date，未读 introduction。
 
 100 records/93目录身份/7同path overlap。60 config 最晚旧邻接 Sep24 Qwen3-Max，下一现可见 Nov13 DeepResearch；40 article extra.date 最早亦 Nov13。各日期保原 ISO 字段，不补 first-public，不把目录断层当全历史无 Oct20。未使用误 `lang` 参数。本轮不再取未来文章、全 bundle 或用壳200当历史目录。
 
@@ -14,7 +14,7 @@
 
 本日旧 hunyuan.raw 指向 index-I3I3bCf9.js；本轮取该 own index HTTP200/542746 bytes，实际核 API host `https://api.hunyuan.tencent.com` 与语言 `en`/`zh`；Blog own `index-CUQAWQeM.js` 200/10220 引用 `index-cEoitnb7.js`，后者200/429明确 `/api/blog/publicList` POST。均本日保存 SUP_hunyuan_*，不是猜 host 或复用前日响应。
 
-实际 `POST https://api.hunyuan.tencent.com/api/blog/publicList`，JSON pageNum1/pageSize20/renderType0，header accept-language:zh，HTTP200/442610 bytes，[SUP_hunyuan_zh.json](./SUP_hunyuan_zh.json) totalNum11/list11。只读全部 id/title/publicAt/publishedAt/displayPublishTime，未读未来 content。最旧100025：publicAt1770112929、publishedAt1770092288、displayPublishTime1770092288；100061三个分别1783244694/1782308557/1776873600，不把三时间混成同一发布字段。它们均2026，目标2025历史缺段；本日旧英文9响应角色保持，不冒新抓英文9。止中文p1/总11，不扩未来正文或浏览器。
+实际 `POST https://api.hunyuan.tencent.com/api/blog/publicList`，JSON pageNum1/pageSize20/renderType0，header accept-language:zh，HTTP200/442610 bytes，[SUP_hunyuan_zh.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251021/SUP_hunyuan_zh.json) totalNum11/list11。只读全部 id/title/publicAt/publishedAt/displayPublishTime，未读未来 content。最旧100025：publicAt1770112929、publishedAt1770092288、displayPublishTime1770092288；100061三个分别1783244694/1782308557/1776873600，不把三时间混成同一发布字段。它们均2026，目标2025历史缺段；本日旧英文9响应角色保持，不冒新抓英文9。止中文p1/总11，不扩未来正文或浏览器。
 
 ## 3. Kimi changelog 差额
 

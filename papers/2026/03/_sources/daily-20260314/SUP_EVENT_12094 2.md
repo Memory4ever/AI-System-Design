@@ -6,7 +6,7 @@ mar14_supplement，03-14仅补Mar13 BJT。current exact-v1 [ABS](./SUP_ABS_12094
 
 ## 旧公开上界，不伪造最早日
 
-唯一新精确恢复 [DataCite DOI原件](./SUP_EARLY_12094_17483.raw) 与 [响应记录](./SUP_EARLY_12094_MANIFEST_RESULT.json)：2026-10-10T02:52:12.766225+00:00 GET200/8691bytes。官方DOI10.48550/arxiv.2602.17483、URL=https://arxiv.org/abs/2602.17483、client arxiv.content/provider arxiv、state findable；完整dates是Submitted2026-02-19T15:53:29Z / Updated2026-02-20T01:50:14Z / Available2026-02 / Issued2026，Registered2026-02-20T02:52:15Z。在本日已独核官方arXiv ID/DOI不可预分配的有效规则下，owning/findable注册公开上界与Available February同指当前论文已在Mar13前公开；并不单把Registered/Created/Updated当首次公开日期，不求具体最早day/time。一次执行前manifest错误为list而helper要求map，未发请求；修map/类型guard后唯一GET成功，不冒称服务故障或多次网络恢复。
+唯一新精确恢复 [DataCite DOI原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260314/SUP_EARLY_12094_17483.raw) 与 [响应记录](./SUP_EARLY_12094_MANIFEST_RESULT.json)：2026-10-10T02:52:12.766225+00:00 GET200/8691bytes。官方DOI10.48550/arxiv.2602.17483、URL=https://arxiv.org/abs/2602.17483、client arxiv.content/provider arxiv、state findable；完整dates是Submitted2026-02-19T15:53:29Z / Updated2026-02-20T01:50:14Z / Available2026-02 / Issued2026，Registered2026-02-20T02:52:15Z。在本日已独核官方arXiv ID/DOI不可预分配的有效规则下，owning/findable注册公开上界与Available February同指当前论文已在Mar13前公开；并不单把Registered/Created/Updated当首次公开日期，不求具体最早day/time。一次执行前manifest错误为list而helper要求map，未发请求；修map/类型guard后唯一GET成功，不冒称服务故障或多次网络恢复。
 
 ## 决定性同家族与当前增量
 

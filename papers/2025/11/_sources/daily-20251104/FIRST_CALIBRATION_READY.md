@@ -45,7 +45,7 @@ DeepMind/Google pubs已有本日网络失败，需要原源web有限回退；动
 
 三篇DataCite created/registered上界均在04窗内，但缺首公开下界；v1 Updated和Available=2025-10不提供日级公开。Interact-RAG当前OpenReview API403/verification，2026 ICLR稿只能恢复身份；EBT作者项目无历史发布字段，链接X两条未读到正文/时间；TetraJet当前作者README明确2025/10 released first version on arXiv，需保留这个潜在早公开声明，不用Nov3登记强行覆盖。当前不能准入04，也不改为无贡献；各篇原字段和精确重开条件已并入日报§5。root可核October作者release声明是否足以窗外归属，不能将submitted直接等同public。
 
-新增定点Google Research月标题只查漏，仅读10个日期标题，相关Suncatcher核心有系统通信/硬件可行性潜在增量，非自动science关闭。实际官方[公告HTML](google-suncatcher-announcement.html) JSON-LD datePublished=`2025-11-04T17:00:00+00:00`，meta published_time相同，BJT11/05 01:00明确窗外；Research原页只有11/04日精度，公告与论文正文首次public分别处理。本日不列候选/评分，不扩论文附件。
+新增定点Google Research月标题只查漏，仅读10个日期标题，相关Suncatcher核心有系统通信/硬件可行性潜在增量，非自动science关闭。实际官方[公告HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251104/google-suncatcher-announcement.html) JSON-LD datePublished=`2025-11-04T17:00:00+00:00`，meta published_time相同，BJT11/05 01:00明确窗外；Research原页只有11/04日精度，公告与论文正文首次public分别处理。本日不列候选/评分，不扩论文附件。
 
 具名Google Cloud原文当前2026/04/22更新GA；[原HTML](google-cloud-dea.html) JSON-LD datePublished=`2025-11-04`，published_time=`2025-11-03T18:53:01-0800`明确窗外；内部first_published=`2025-11-03 18:11:00`缺时区，不能强行归一或证明旧稿首公开。现正文A2A/IDE不回填2025。必要旧正文/字段在P04-DEA-Version隔离，未扫整个Cloud或全月全文。
 

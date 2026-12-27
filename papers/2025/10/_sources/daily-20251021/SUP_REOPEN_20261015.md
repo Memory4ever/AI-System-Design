@@ -16,7 +16,7 @@
 
 ## 2. A-DATSC 2510.18004v1：C → 窄 P，实际校准通过
 
-web 打开 abs v1 为 cache miss，不重该 web 失败；独立 curl 一次恢复 [原 abs](./SUP_18004v1_abs.html)，HTTP200/43659 bytes。只有 v1 Submitted 2025-10-20 18:38:26 UTC；comments 为 under review submitted to ICLR 2025，不将其当会议接纳或公开日。HTML 自身标题是 Deep Generative Temporal Subspace Clustering，abs 标题是 A-DATSC；两响应差异保留，不虚构更版记录。
+web 打开 abs v1 为 cache miss，不重该 web 失败；独立 curl 一次恢复 [原 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251021/SUP_18004v1_abs.html)，HTTP200/43659 bytes。只有 v1 Submitted 2025-10-20 18:38:26 UTC；comments 为 under review submitted to ICLR 2025，不将其当会议接纳或公开日。HTML 自身标题是 Deep Generative Temporal Subspace Clustering，abs 标题是 A-DATSC；两响应差异保留，不虚构更版记录。
 
 实际读 [请求 exact-v1 HTML](https://arxiv.org/html/2510.18004v1) §4、§5.1.2–5.1.4/5.2–5.4，HTTP200/209764 bytes，20秒/retry0。root 实际独立读同一必要域并校准窄 P：soft-assignment-conditioned self-expression 与 subspace residual discriminator 联训，具体约束改变 latent 表示如何形成，暂定位 `WORLDVIEW-REPRESENTATION`，不是因为天气/遥感测试题材关闭。
 

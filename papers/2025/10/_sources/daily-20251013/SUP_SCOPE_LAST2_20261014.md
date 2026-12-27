@@ -2,7 +2,7 @@
 
 root本日§11已actual两完整AB与LAMI最低原域通过，最终1P1C限定准入有效；下方待root只准备历史，不重原件/全部伦理病例，不授日期/正式Evidence/Books。
 
-作者Kierkegaard。[exact-v1 Atom](SUP_ARXIV_SCOPE2_20261014.raw)200/exit0/5305bytes，两完整title/AB/comment/journal已实际读取；只因Structured extraction评价与graph-language算子可能主线，不按医学/药物标题自动关。不授公开日/score/Books。
+作者Kierkegaard。[exact-v1 Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_ARXIV_SCOPE2_20261014.raw)200/exit0/5305bytes，两完整title/AB/comment/journal已实际读取；只因Structured extraction评价与graph-language算子可能主线，不按医学/药物标题自动关。不授公开日/score/Books。
 
 ## 2510.10475v1 Medical order extraction：C
 

@@ -6,9 +6,9 @@
 
 原两请求缺advanced=1，仅返回表单；这次补上参数，每条size50/start0、hide abstracts。original-submitted范围2025-11-14至18只作发现容差，不改变本日public窗口。完整URL/执行时刻/状态在HTML.receipt.json。
 
-- LLM OR GPU：349结果，仅首页50标题/字段，发现一般应用混入后停止，不将349变题摘队列。raw [宽请求](./arxiv_system_original_corrected.html)。收窄LLM AND GPU，实际18结果，第一页全部标题，raw [窄请求](./arxiv_system_narrow_tail.html)及extracted.json；仅支持该主题发现，不代表所有训练/推理系统。
-- vision-language OR world model OR VLA OR diffusion：440结果，首页含纯物理/一般diffusion，停止宽入口。raw [宽请求](./arxiv_multimodal_original_corrected.html)。收窄精确词组vision-language AND foundation model，实际6结果，第一页全部标题，raw [窄请求](./arxiv_multimodal_narrow_tail.html)；未将通用diffusion/医学标题变全文队列，不授所有多模态分类召回。
-- 在原有有界查漏ID段2511.12500至2511.13800（不含上界）内，8个新可能主线/标题含糊项恢复exact-v1完整题摘，单次id_list/max8，实际8，[原XML](./narrow_tail_abstracts_v1.xml)。NAND12860复用原校准，不重复。ID段是发现停止边界，不是public日期证明；段外标题不声称贡献已关闭/窗外。
+- LLM OR GPU：349结果，仅首页50标题/字段，发现一般应用混入后停止，不将349变题摘队列。raw [宽请求](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/arxiv_system_original_corrected.html)。收窄LLM AND GPU，实际18结果，第一页全部标题，raw [窄请求](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/arxiv_system_narrow_tail.html)及extracted.json；仅支持该主题发现，不代表所有训练/推理系统。
+- vision-language OR world model OR VLA OR diffusion：440结果，首页含纯物理/一般diffusion，停止宽入口。raw [宽请求](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/arxiv_multimodal_original_corrected.html)。收窄精确词组vision-language AND foundation model，实际6结果，第一页全部标题，raw [窄请求](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/arxiv_multimodal_narrow_tail.html)；未将通用diffusion/医学标题变全文队列，不授所有多模态分类召回。
+- 在原有有界查漏ID段2511.12500至2511.13800（不含上界）内，8个新可能主线/标题含糊项恢复exact-v1完整题摘，单次id_list/max8，实际8，[原XML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/narrow_tail_abstracts_v1.xml)。NAND12860复用原校准，不重复。ID段是发现停止边界，不是public日期证明；段外标题不声称贡献已关闭/窗外。
 - 当前官方abs轻检8项，raw [ABS01](./WEB_NARROW_TAIL_ABS_01.txt)、[ABS02](./WEB_NARROW_TAIL_ABS_02.txt)。未见显式withdrawn/correction声明；VOLTA有v2/v3，PIGEON和Fuse有v2，版本与核心措辞差异隔离，无标记不证明没有错误。
 
 ## 六项潜在贡献

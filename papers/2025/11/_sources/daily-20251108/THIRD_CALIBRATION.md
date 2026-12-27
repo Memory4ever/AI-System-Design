@@ -36,10 +36,10 @@ owner仅定位INFER-TENSORRT-LLM通用量化校准段，未读现有论点并认
 
 ## 本次完成的来源尾项
 
-- [Anthropic native](./anthropic-native.html)真实Next flight解析172个去重post身份；`publishedOn`邻接Nov4 16:00:49.850Z/Nov12 18:19Z跨过本窗，无内嵌本窗post。不授官网外绝无漏项。
-- [MiMo原HTML](./mimo-current.html) `blog-more`已内嵌第9–15项，data-expanded=false/aria-hidden=true；More不是新分页。日期未披露的Blog仍历史保留，不授2025零研究。
+- [Anthropic native](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251108/anthropic-native.html)真实Next flight解析172个去重post身份；`publishedOn`邻接Nov4 16:00:49.850Z/Nov12 18:19Z跨过本窗，无内嵌本窗post。不授官网外绝无漏项。
+- [MiMo原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251108/mimo-current.html) `blog-more`已内嵌第9–15项，data-expanded=false/aria-hidden=true；More不是新分页。日期未披露的Blog仍历史保留，不授2025零研究。
 - [MiniMax原技术页](./minimax-techblog-current.txt)仅2026-05-13 Agent Team；旧历史缺段隔离，不读2026正文冒充08。
 - 六篇当前abs原HTML已实际取得并检查comments/history/摘要旁轻量信号，均仅v1且未见withdraw/erratum/correction标记；不遍历版本史。
-- 旧arXiv `/list/cs.CL/2511` native404明确Invalid Year2511，本日dated-route native400；据实际错误修正为`/list/cs.CL/2025-11?skip=175&show=50`成功200。只浏览50标题，停止，不取all1527；月标题不能证明首次公開时刻。[原50标题](./arxiv-month-corrected-native.html)含ThaiOCRBench corrected Table2信号，仍须定点核影响范围，不能无视。
+- 旧arXiv `/list/cs.CL/2511` native404明确Invalid Year2511，本日dated-route native400；据实际错误修正为`/list/cs.CL/2025-11?skip=175&show=50`成功200。只浏览50标题，停止，不取all1527；月标题不能证明首次公開时刻。[原50标题](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251108/arxiv-month-corrected-native.html)含ThaiOCRBench corrected Table2信号，仍须定点核影响范围，不能无视。
 
 本包只请求局部校准。其余未读/必要日期与有界补检新标题仍按CURRENT_STOP推进；没有Books修改。

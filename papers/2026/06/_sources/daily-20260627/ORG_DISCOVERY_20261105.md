@@ -26,11 +26,11 @@
 | Societal Impacts | Jul13 values → Jun12 Public Record；无Jun26 | [societal](RAW_ORG_ANTHROPIC_SOCIETAL_20261105.html) |
 | Science（入口redirect `/science`） | Aug10 math capability → Jun8 biology；无Jun26 | [science](RAW_ORG_ANTHROPIC_SCIENCE_20261105.html) |
 
-这些分区相互有交叉，不将card总数相加作家族分母。最初只用全站搜索恢复Cadences不够授Coverage，现新增七个官方team目标切片才补齐这个缺层；不是沿旧B1标签复用。[Cadences原件](RAW_ORG_ANTHROPIC_CADENCES_20261105.html)HTTP200/338207bytes。Footnote11实际链接到[claude-code-expertise](https://www.anthropic.com/research/claude-code-expertise)，原页标题Agentic coding and persistent returns to expertise、**Published Jun16 2026**，见[原件](RAW_ORG_ANTHROPIC_COMPANION_20261105.html)200/249957bytes；只核身份/日期即按窗外停止，不将Cadences Jun26日期传给链接对象，也不在本日重做其Methods。
+这些分区相互有交叉，不将card总数相加作家族分母。最初只用全站搜索恢复Cadences不够授Coverage，现新增七个官方team目标切片才补齐这个缺层；不是沿旧B1标签复用。[Cadences原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/RAW_ORG_ANTHROPIC_CADENCES_20261105.html)HTTP200/338207bytes。Footnote11实际链接到[claude-code-expertise](https://www.anthropic.com/research/claude-code-expertise)，原页标题Agentic coding and persistent returns to expertise、**Published Jun16 2026**，见[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/RAW_ORG_ANTHROPIC_COMPANION_20261105.html)200/249957bytes；只核身份/日期即按窗外停止，不将Cadences Jun26日期传给链接对象，也不在本日重做其Methods。
 
 ## 3. SRC-GOOGLE-AI
 
-[Google Research June目录](https://research.google/blog/2026/06/)及[实际原件](RAW_ORG_GOOGLE_JUNE_INDEX_20261105.html)（200，181966bytes）：月份切片完整12项、无分页，下肩Jun25 cloud economics、上肩Jun30两项；**Jun26唯一条目 frozen MTP**。[文章](https://research.google/blog/accelerating-gemini-nano-models-on-pixel-with-frozen-multi-token-prediction/)及[原HTML](RAW_ORG_GOOGLE_JUN26_MTP_20261105.html)（200，177331bytes）完整核心已读：部署后冻结Nano v3骨干，仅训late-exit MTP head，复用主模型hidden/KV、避免独立drafter history；交回writer/reader准入，不自行Methods/评分。非手机应用包装；Quicklinks指向此前Gemma4 MTP不当新事件。
+[Google Research June目录](https://research.google/blog/2026/06/)及[实际原件](RAW_ORG_GOOGLE_JUNE_INDEX_20261105.html)（200，181966bytes）：月份切片完整12项、无分页，下肩Jun25 cloud economics、上肩Jun30两项；**Jun26唯一条目 frozen MTP**。[文章](https://research.google/blog/accelerating-gemini-nano-models-on-pixel-with-frozen-multi-token-prediction/)及[原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/RAW_ORG_GOOGLE_JUN26_MTP_20261105.html)（200，177331bytes）完整核心已读：部署后冻结Nano v3骨干，仅训late-exit MTP head，复用主模型hidden/KV、避免独立drafter history；交回writer/reader准入，不自行Methods/评分。非手机应用包装；Quicklinks指向此前Gemma4 MTP不当新事件。
 
 DeepMind实际从Research→News进入[page1](https://deepmind.google/blog/)、[page3](https://deepmind.google/blog/page/3/)确定目标在page2，随后读[page2](https://deepmind.google/blog/page/2/)与[原HTML](RAW_ORG_GOOGLE_DEEPMIND_PAGE2_20261105.html)（200，192133bytes）。月份不足以关日门，最初只取头两项日字段；sole-reader指出未见明确descending声明，故**不再依赖first2默认有序的假设**，只补该页余下九张已具名June卡的官方日字段，不读窗外Methods或扩站。全部11卡结果如下，原件均HTTP200；除注明字段外，取JSON-LD `datePublished`并对照`article:published_time`。没有一项落Jun26 BJT；不是只凭列表月份或搜索零项。
 
@@ -50,17 +50,17 @@ DeepMind实际从Research→News进入[page1](https://deepmind.google/blog/)、[
 
 `RAW_ORG_GOOGLE_DM_SECURING_20261105.html`响应原始bytes是gzip压缩，读取时先按magic bytes解压；未覆盖/改写原件，也未把UTF-8 decode失败当来源不可读。其余原件为直接HTML。
 
-**隔离限制：** Google Research [pubs](https://research.google/pubs/)及[原件](RAW_ORG_GOOGLE_PUBS_INDEX_20261105.html)200/341029bytes只取得year-level动态filter（2026有441）而非自然日切片；不把year列表或空结果当June26零论文，也不逐项遍历441篇。可用Blog目标片已完成，publication day-level历史段本次不授覆盖；重开需要可按首次正文日定位的官方publication切片/可核原件，不因机构Blog无其他项推导publication零项。
+**隔离限制：** Google Research [pubs](https://research.google/pubs/)及[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/RAW_ORG_GOOGLE_PUBS_INDEX_20261105.html)200/341029bytes只取得year-level动态filter（2026有441）而非自然日切片；不把year列表或空结果当June26零论文，也不逐项遍历441篇。可用Blog目标片已完成，publication day-level历史段本次不授覆盖；重开需要可按首次正文日定位的官方publication切片/可核原件，不因机构Blog无其他项推导publication零项。
 
 ## 4. SRC-META-AI
 
 初开[Research](https://ai.meta.com/research/)返回title但0可读行；随后以实际官网资源链接恢复[Blog page1](https://ai.meta.com/blog/)与[page2](https://ai.meta.com/blog/?page=2)，HTTP原件分别为[page1](RAW_ORG_META_BLOG1_20261105.html)200/212640bytes、[page2](RAW_ORG_META_BLOG2_20261105.html)200/219052bytes。两页完整card切片实读：page1有Jun29 Brain2Qwerty及Apr8/Apr6等，page2是Mar27/Mar11/Feb9与2025条目；可见无Jun26，但置顶/类型顺序混杂，不能假装全目录严格按日期倒排。
 
-从该页Publications实际进入[publication结果页](https://ai.meta.com/results/?content_types%5B0%5D=publication)，[原件](RAW_ORG_META_PUBLICATIONS_20261105.html)200/290946bytes；初始混有2026Oct/Nov与2019/2018条目，存在Next却无已取得的自然日顺序界。有限官方域名目标日期检索命中Jun26 recipes/test/HR beginner usage指南，标题与核心都是普通使用案例，不改变模型/大模型系统设计，范围关闭，不逐项展开或评分。**未授publication历史段零项；**主IAB若有直接日期filter可仅补目标切片，否则保精确检索限制，不扩大为全机构历年遍历。
+从该页Publications实际进入[publication结果页](https://ai.meta.com/results/?content_types%5B0%5D=publication)，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/RAW_ORG_META_PUBLICATIONS_20261105.html)200/290946bytes；初始混有2026Oct/Nov与2019/2018条目，存在Next却无已取得的自然日顺序界。有限官方域名目标日期检索命中Jun26 recipes/test/HR beginner usage指南，标题与核心都是普通使用案例，不改变模型/大模型系统设计，范围关闭，不逐项展开或评分。**未授publication历史段零项；**主IAB若有直接日期filter可仅补目标切片，否则保精确检索限制，不扩大为全机构历年遍历。
 
 ## 5. SRC-QWEN
 
-[旧入口](https://qwenlm.github.io/)实际提示迁移；旧2025博客不授2026覆盖。[qwen.ai/research](https://qwen.ai/research)实际HTTP200原件见[CSR原HTML](RAW_ORG_QWEN_RESEARCH_20261105.html)，但其中 `__ICE_APP_CONTEXT__.routePath=/home`、只有home CSR，无日期目录。为定位合法入口只读该页引用的[p_home-index.js](RAW_ORG_QWEN_HOMEJS_20261105.js)，它是产品首页而非研究列表，未由此猜API或判零。待独立browser读取真实research日期切片；不把网站迁移日期当新研究事件，不借旧B1 July21→June23→June16验本轮。
+[旧入口](https://qwenlm.github.io/)实际提示迁移；旧2025博客不授2026覆盖。[qwen.ai/research](https://qwen.ai/research)实际HTTP200原件见[CSR原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/RAW_ORG_QWEN_RESEARCH_20261105.html)，但其中 `__ICE_APP_CONTEXT__.routePath=/home`、只有home CSR，无日期目录。为定位合法入口只读该页引用的[p_home-index.js](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/RAW_ORG_QWEN_HOMEJS_20261105.js)，它是产品首页而非研究列表，未由此猜API或判零。待独立browser读取真实research日期切片；不把网站迁移日期当新研究事件，不借旧B1 July21→June23→June16验本轮。
 
 ## 6. SRC-DEEPSEEK
 
@@ -68,7 +68,7 @@ DeepMind实际从Research→News进入[page1](https://deepmind.google/blog/)、[
 
 ## 7. SRC-MOONSHOT
 
-[平台Blog](https://platform.kimi.com/blog)及[原件](RAW_ORG_MOONSHOT_BLOG_20261105.html)HTTP200/13388bytes，列表真实停在Nov7/Nov6 **2025**，共26链接直至2024，不能据此判2026零命中。定点官方域名检索恢复[当前Kimi Research](https://www.kimi.com/en/blog/)与[原件](RAW_ORG_KIMI_CURRENT_RESEARCH_20261105.html)200/144136bytes：19项至2024，目标相邻 **Jul16 K3/PerceptionBench → Apr20 K2.6**，无Jun26，底部footer无paging。Mooncake的June26是**2024**而非本窗，不搬日期。
+[平台Blog](https://platform.kimi.com/blog)及[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/RAW_ORG_MOONSHOT_BLOG_20261105.html)HTTP200/13388bytes，列表真实停在Nov7/Nov6 **2025**，共26链接直至2024，不能据此判2026零命中。定点官方域名检索恢复[当前Kimi Research](https://www.kimi.com/en/blog/)与[原件](RAW_ORG_KIMI_CURRENT_RESEARCH_20261105.html)200/144136bytes：19项至2024，目标相邻 **Jul16 K3/PerceptionBench → Apr20 K2.6**，无Jun26，底部footer无paging。Mooncake的June26是**2024**而非本窗，不搬日期。
 
 同一官方检索还命中Code docs真实Jun26 release标签：[changelog](https://www.kimi.com/code/docs/en/kimi-code-cli/changelog.html)与[原件](RAW_ORG_KIMI_CODE_CHANGELOG_20261105.html)200/249313bytes。只读0.20.0与0.20.1完整entry和相邻June29/June24停止：首次`kimi web --host`允许internet暴露并称token auth/rate limit hardened；.1新增`--allowed-host`/`KIMI_CODE_ALLOWED_HOSTS`显式DNS-rebinding allowlist、403提示。潜贡献是local→remote agent runtime的访问/Host边界变化，不是UI小修或仅版本号。两entry作为同家族两个release事件线索已发writer/reader；**官方changelog日标签尚不替代actual release公开日**，主写接有限日期/准入/必要证据，不由helper评分或安全保证。其余UI/排版fix不构成另家族。
 
@@ -78,7 +78,7 @@ DeepMind实际从Research→News进入[page1](https://deepmind.google/blog/)、[
 
 目标日相邻两项为 **2026-07-06 Hy3正式发布 → 2026-05-21 Hy-MT2：面向实际应用场景的高性能多语言翻译模型**；其后是Apr30、Apr23、Feb13、Feb3，最上为Nov4/Nov2/Sep22等。June26落在上述相邻日期缺口，本官方完整可见目录没有当日条目。只在该研究目录/页面日序列内记无窗内命中；不为窗外Hy3/Hy-MT2开展Methods，不声称所有独立GitHub活动或全球渠道无遗漏。与历史B1的11条数字不同，本次真实看到13条，不能沿旧条数验收。
 
-[当前HTTP原件](RAW_ORG_HUNYUAN_RESEARCH_20261105.html)200/6893bytes仅是动态shell，不能代替浏览器证据。以下是本次实际工具返回的**页面相关AX字段转录**，不是完整DOM导出；省略导航与featured的长摘要，不复制用户私人tabs/地址栏历史。完整的all-list单text、目标上下肩、控件及footer停止位置保留，前面的featured只是重复其中四项，不是另一个日期队列。
+[当前HTTP原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/RAW_ORG_HUNYUAN_RESEARCH_20261105.html)200/6893bytes仅是动态shell，不能代替浏览器证据。以下是本次实际工具返回的**页面相关AX字段转录**，不是完整DOM导出；省略导航与featured的长摘要，不复制用户私人tabs/地址栏历史。完整的all-list单text、目标上下肩、控件及footer停止位置保留，前面的featured只是重复其中四项，不是另一个日期队列。
 
 ```text
 341 HTML内容 Description: 腾讯混元, URL: hunyuan.tencent.com/research?page=1
@@ -149,7 +149,7 @@ DeepMind实际从Research→News进入[page1](https://deepmind.google/blog/)、[
 
 [MiMo主页](https://mimo.xiaomi.com/)/[原件](../../../../2025/08/02/_sources/mimo.html)200/58220bytes：Paper八项完整可见、无paging，目标相邻 **June29 2026 MOPD → March13 2026 ARL-Tangram**，论文目录无Jun26。Blog列表有`More`（aria-controls=`blog-more`）且卡片不提供日期；不能从无日期标题断言June26没有Blog。
 
-只为恢复公开目录日期读取该主页实际引用的[入口JS](../../../11/_sources/daily-20261102/mimo_blogjs.raw)和[route/frontmatter JS](RAW_ORG_MIMO_ROUTES_JS_20261105.js)，均HTTP200。后者确有en/zh route与公开frontmatter：tool-call repetition Sept27、long-horizon Code June10、TileRT June8、full-pipeline inference May30；没有June26字段，但若干custom页没有date，**所以不以检索无Jun26当全Blog零项**。已请主IAB仅展开More查看剩余目录/日期，无新browser方式；若仍无日期，则仅保这些无日期卡的历史发现缺口。未读文章Methods或遍历site所有routes。
+只为恢复公开目录日期读取该主页实际引用的[入口JS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261102/mimo_blogjs.raw)和[route/frontmatter JS](RAW_ORG_MIMO_ROUTES_JS_20261105.js)，均HTTP200。后者确有en/zh route与公开frontmatter：tool-call repetition Sept27、long-horizon Code June10、TileRT June8、full-pipeline inference May30；没有June26字段，但若干custom页没有date，**所以不以检索无Jun26当全Blog零项**。已请主IAB仅展开More查看剩余目录/日期，无新browser方式；若仍无日期，则仅保这些无日期卡的历史发现缺口。未读文章Methods或遍历site所有routes。
 
 ## 13. SRC-MINIMAX
 

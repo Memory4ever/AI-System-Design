@@ -197,7 +197,7 @@ Owner实际读Ch28开篇/训练数值risk与“训练仍在运行”完整六层
 
 ## A15 — Cross-model entropy必要Source：中心协议冲突待独核
 
-实际读[29009v1](https://arxiv.org/html/2605.29009v1)§2–5/T1–2/F3/Limit、AppA/B/C/E的目标、字符对齐、reverseKL解释与实际配置，原件[core](./SUP_CORE_29009v1_20261021.txt)。2+2+2=6，不因反证改分。原机制：冻结verifier对student完整response做teacher-forced logp，按字符重叠分摊到generator token，再同一token位置跨rollout归一advantages，或用sequence平均logp scalar。字符fraction和为1只保存完整verifier loglikelihood，不使分数成为真实generator-prefix条件概率；粗verifier token跨未来generator token时尤其不能充因果credit。
+实际读[29009v1](https://arxiv.org/html/2605.29009v1)§2–5/T1–2/F3/Limit、AppA/B/C/E的目标、字符对齐、reverseKL解释与实际配置，原件[core](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260530/SUP_CORE_29009v1_20261021.txt)。2+2+2=6，不因反证改分。原机制：冻结verifier对student完整response做teacher-forced logp，按字符重叠分摊到generator token，再同一token位置跨rollout归一advantages，或用sequence平均logp scalar。字符fraction和为1只保存完整verifier loglikelihood，不使分数成为真实generator-prefix条件概率；粗verifier token跨未来generator token时尤其不能充因果credit。
 
 AppC只对未长度归一的sequence loglikelihood有`E log q=−H(p)−KL(p||q)`，因此非纯reverseKL；AppA scalar却用长度均值，tokenvariant又位置归一/clip，原文也承认无相同closedform。异模型分数不是事实/质量oracle，“独立verifier所以不能gaming”不成立；Limit承认style/prior collapse风险未测长期。作者表52.5–71.4胜率仅805 AlpacaEval prompts、两LLMjudge及改小reference，无人类truth；DPO直接44.0不证等效/匹配，随机verifier55.8已有提升不支持“只来自真实评价”。
 
@@ -321,7 +321,7 @@ Skill的选择与呈现也可以分成两个读时producer：先用同task单ski
 
 ## A26 — SynLearner必要Source出现中心目标身份矛盾
 
-实际读[29940v1](https://arxiv.org/html/2605.29940v1)§3–5/定义/Eq1–8/T2–5、B全部reward说明、C.1–6评价/预算、H完整Alg1–2，原件[core](./SUP_CORE_29940v1_20261021.txt)。保2+1+3=6，未因矛盾降分或删候选。taskstream参数继承+质量/批密度反馈潜在贡献仍R33通过，日期R28有效。
+实际读[29940v1](https://arxiv.org/html/2605.29940v1)§3–5/定义/Eq1–8/T2–5、B全部reward说明、C.1–6评价/预算、H完整Alg1–2，原件[core](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260530/SUP_CORE_29940v1_20261021.txt)。保2+1+3=6，未因矛盾降分或删候选。taskstream参数继承+质量/批密度反馈潜在贡献仍R33通过，日期R28有效。
 
 关键中心反证：main§4.2明写proximity为softmax similarity权重；H2 Alg2第11行却为rawcos/sumcos，后者可负权/分母0。例如两similarity 1和−1分母0，而softmax存在；两种优化目标不是格式换写。main可负cos density使DS>1，不授[0,1]；H1又称optimized params和synthesizeddata都携到下task，却说without explicitreplay，Alg1只保存model且§3不看旧task数据，数据继承权限未唯一闭合。自己不能挑一种作为实际实验recipe。
 
@@ -459,7 +459,7 @@ OLMo3-7B-InstructSFT单base，4种puzzle/DSReasoner teacher筛选SFT、两GSPO�
 
 ## A37 — SC-MoA必要Source中心保证冲突保留
 
-实际读[29116v1](https://arxiv.org/html/2605.29116v1)§3–6/Prop1/3/Cor2/4/Alg1/T1、Proofs .4/.5/.7与J1/3–6必要域，[原件](./SUP_CORE_29116v1_20261021.txt)。保首次2+2+2=6。perturb→innerbest→冻结majority改minority→始终synthesis；Prop1净收益PwRs−Pc(1−Fs)是全概率有效恒等式，不能单凭多agent保证净胜。Prop3声称strictmajority anchor锁输出，但Alg1始终无限制aggregate，prompt允许凭defendedminority改变；N5冻结3份正确A、2份保持错误B，aggregator引用其中一个错证输出B即可不需minority全收敛，QA主文score恒1 override不触发。Proofs .4从likely最高score跳到必锁不成立；J6又称QA agreementfraction而不是恒1，protocol不闭。只保证冻结输入票数，非最终正确性/submartingale。Cor4公式Pc/(Pc+PwRs)比真实必要充分1−PwRs/Pc更强可充分但其iff代数错误，保有效净差公式，不称全阈值定理正确。
+实际读[29116v1](https://arxiv.org/html/2605.29116v1)§3–6/Prop1/3/Cor2/4/Alg1/T1、Proofs .4/.5/.7与J1/3–6必要域，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260530/SUP_CORE_29116v1_20261021.txt)。保首次2+2+2=6。perturb→innerbest→冻结majority改minority→始终synthesis；Prop1净收益PwRs−Pc(1−Fs)是全概率有效恒等式，不能单凭多agent保证净胜。Prop3声称strictmajority anchor锁输出，但Alg1始终无限制aggregate，prompt允许凭defendedminority改变；N5冻结3份正确A、2份保持错误B，aggregator引用其中一个错证输出B即可不需minority全收敛，QA主文score恒1 override不触发。Proofs .4从likely最高score跳到必锁不成立；J6又称QA agreementfraction而不是恒1，protocol不闭。只保证冻结输入票数，非最终正确性/submartingale。Cor4公式Pc/(Pc+PwRs)比真实必要充分1−PwRs/Pc更强可充分但其iff代数错误，保有效净差公式，不称全阈值定理正确。
 
 gptoss120B/T0+neutral tag，N5/k2 11+refinementcalls并非恒11；main5bench有限切片、7/12McNemarp<.05而非全显著，GPQA初12/5flip p.09。LCB T.7 SC67.3>SCMoA62.6，未把greedytag优势外推一般sampling；k1/k2同时N变，代码publictestsignature不等privatecorrect。samepooltrace ablation支持局部trace信息消费，permuted步骤仍保分不证明内部算法或真值；minorityrefine移除≤1.8差异在noise内，不以consensus单调指控能力保证。全部perturb/inner/refine/synth/tests/tokens与promptcache费用，硬件precision/端到端总费未全披露，未核实现/复现。不采用化学/医学等领域应用例。
 

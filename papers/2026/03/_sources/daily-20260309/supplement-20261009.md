@@ -14,7 +14,7 @@
 
 | 来源 | 实际本轮范围与停止 | 结果/局限 |
 | --- | --- | --- |
-| SRC-OPENAI | 新抓官方RSS [原响应](../daily-20260311/SUP_OPENAI.raw)，按pubDate核03/08自然日无行；原精选和相邻03/09Promptfoo保持窗外 | 已检查有限feed；不证明删去历史 |
+| SRC-OPENAI | 新抓官方RSS [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260311/SUP_OPENAI.raw)，按pubDate核03/08自然日无行；原精选和相邻03/09Promptfoo保持窗外 | 已检查有限feed；不证明删去历史 |
 | SRC-ANTHROPIC | 复用Research内PublicResearch原日期邻接03/06→03/13；03/08不在条目中，目标段停止 | 已检查有限公开目录 |
 | SRC-GOOGLE-AI | 复用DeepMind page3跨Feb～May、GoogleResearch March archive两页2/2；邻接03/06→03/10，03/08无Blog行；pubs日级目录原缺口仍在；补搜限定官方2026/Mar8仅噪声，未采用其他年份 | Blog有限段已检查；pubs历史目录受阻 |
 | SRC-META-AI | 原Research空响应/日期入口缺口；本轮curl连接重置，官方域名Mar8/2026有界补检无可用当日原始目录 | 受阻，不由搜索无结果证明零发布 |
@@ -31,7 +31,7 @@
 
 ## 3. 查询、日期语义与停止
 
-发现提交跨度UTC `202603071600～202603081559` 对应03/08北京时间自然日，使用`encodeURIComponent`编码完整查询。MAIN：CL/LG/AI + language/transformer/agent/optimization/foundation/MoE；MULTI：CV/RO + multimodal/diffusion/world/vision-language/VLA；SYSTEM：DC/AR/PL/OS/PF/IR/MA + language/GPU/transformer/agent/memory/retrieval/expert。原始XML：[MAIN](./SUP_API_MAIN_CORRECT.raw)、[MULTI](./SUP_API_MULTI_CORRECT.raw)、[SYSTEM](./SUP_API_SYSTEM_CORRECT.raw)。三组均已读完整返回题名，实际total分别35/21/9，少于100，无next页可执行工作；跨组去重59。只选择可能主线相关项读42完整当前摘要，其余17题名明确领域/应用或通用空间索引，不声称读了其摘要。没有按比例/配额留存。
+发现提交跨度UTC `202603071600～202603081559` 对应03/08北京时间自然日，使用`encodeURIComponent`编码完整查询。MAIN：CL/LG/AI + language/transformer/agent/optimization/foundation/MoE；MULTI：CV/RO + multimodal/diffusion/world/vision-language/VLA；SYSTEM：DC/AR/PL/OS/PF/IR/MA + language/GPU/transformer/agent/memory/retrieval/expert。原始XML：[MAIN](./SUP_API_MAIN_CORRECT.raw)、[MULTI](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260309/SUP_API_MULTI_CORRECT.raw)、[SYSTEM](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260309/SUP_API_SYSTEM_CORRECT.raw)。三组均已读完整返回题名，实际total分别35/21/9，少于100，无next页可执行工作；跨组去重59。只选择可能主线相关项读42完整当前摘要，其余17题名明确领域/应用或通用空间索引，不声称读了其摘要。没有按比例/配额留存。
 
 首轮手动URL编码漏掉upper bound中的“20”，响应实际echo `202603071600 TO 2603081559`，total16543及Mar9越界项；该响应无Coverage/零命中权限。[首轮失效响应](./SUP_API_MAIN.raw)、[诊断](./SUP_API_DIAG.raw)与单日/advanced失败仍留存，但不是服务器改写证据，也没有按16543继续分页。正确三组只授提交发现；API `published`、Submitted、Updated、注册日期均不等于first-public。
 
@@ -103,21 +103,21 @@
 
 本次增量仅“作者宣告实现入口公开、可尝试复现”的版本事实；Design Delta1（局部实现可用）+System Reach1（一个world-model后训练组件）+Durability1（版本事实）=3，已关闭/仅报告。不授代码机制已核验、性能重现或生产/硬件普适保证，Books新写0。root准入校准接受这种受限VersionFact。定点在本日baseline、原来源记录和02/10、02/11正式Report查WorldCompass/ID/HY-WorldPlay均无命中，只说明这些已处理记录没有相同artifact事件；没有以全库无命中冒充绝无旧家族。当前Repo/README web证据留[原响应](./SUP_WEB_SEVENTH.json)与[恢复](./SUP_WEB_NINTH.json)。
 
-精确快照有界尝试：commits path=worldcompass至03/09T00Z空，README path最近2commit分别93e866…03/09T08:58Z及4d527b…03/09T12:12Z（[原响应](./SUP_WORLDCOMPASS_LATEST_COMMITS.raw)）；旧快照cache miss。后提交不推翻官方Mar8日期，但无法证明当时具体实现。日期无需追时刻，无无限clone/遍历，缺当时代码不阻塞仅报告版本事实。
+精确快照有界尝试：commits path=worldcompass至03/09T00Z空，README path最近2commit分别93e866…03/09T08:58Z及4d527b…03/09T12:12Z（[原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260309/SUP_WORLDCOMPASS_LATEST_COMMITS.raw)）；旧快照cache miss。后提交不推翻官方Mar8日期，但无法证明当时具体实现。日期无需追时刻，无无限clone/遍历，缺当时代码不阻塞仅报告版本事实。
 
 ### CSA安全说明（贡献EX，非因机构身份排除）
 
-[官方HTML](https://labs.cloudsecurityalliance.org/research/csa-research-note-image-prompt-injection-multimodal-llm-2026/)明示Published March8；[原响应](./SUP_CSA.raw)。完整核心和直接引用IPI题摘已读；Security Analysis/Defense/Recommendations是文献转述与成熟多层防御建议，无新实验或经验证的新有效性条件，具体EX。root实际全149行独立核此判断；不采用说明中的作者benchmark或全VLM架构/安全保证，不为补量扩读14references。PDF“unofficial AI-assisted”仅限制官方权威角色，不单独构成贡献排除。被引用[IPI2603.03637v1](https://arxiv.org/abs/2603.03637v1)题摘的GPT4-turbo/COCO/12策略范围不能被转述成跨GPT4V/Claude/Gemini/LLaVA成立，原FLLM2025论文身份也不搬到本窗。
+[官方HTML](https://labs.cloudsecurityalliance.org/research/csa-research-note-image-prompt-injection-multimodal-llm-2026/)明示Published March8；[原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260309/SUP_CSA.raw)。完整核心和直接引用IPI题摘已读；Security Analysis/Defense/Recommendations是文献转述与成熟多层防御建议，无新实验或经验证的新有效性条件，具体EX。root实际全149行独立核此判断；不采用说明中的作者benchmark或全VLM架构/安全保证，不为补量扩读14references。PDF“unofficial AI-assisted”仅限制官方权威角色，不单独构成贡献排除。被引用[IPI2603.03637v1](https://arxiv.org/abs/2603.03637v1)题摘的GPT4-turbo/COCO/12策略范围不能被转述成跨GPT4V/Claude/Gemini/LLaVA成立，原FLLM2025论文身份也不搬到本窗。
 
 ### Autoresearch（首次事件窗前；本窗普通维护无新机制）
 
-[官方repo](https://github.com/karpathy/autoresearch)核心是改train.py、固定5分钟、保留/丢弃val_bpb结果的实验loop；官方[36 commits](./SUP_AUTORESEARCH_COMMITS.raw)earliest b11d6f…2026-03-06T21:58Z为03/07BJT，secondary“Mar8launch”不改首公开。03/08BJT的docs/固定val shard/traceback instruction/download workers普通维护不证明新验证条件；不采用以后NaN修复。只核本窗相关dates和必要program，不展开每条历史PR。
+[官方repo](https://github.com/karpathy/autoresearch)核心是改train.py、固定5分钟、保留/丢弃val_bpb结果的实验loop；官方[36 commits](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260309/SUP_AUTORESEARCH_COMMITS.raw)earliest b11d6f…2026-03-06T21:58Z为03/07BJT，secondary“Mar8launch”不改首公开。03/08BJT的docs/固定val shard/traceback instruction/download workers普通维护不证明新验证条件；不采用以后NaN修复。只核本窗相关dates和必要program，不展开每条历史PR。
 
 ### MSR两文：目录不等当日精确全文
 
-[MicroCoder-GRPO / Breaking Training Bottlenecks官网](https://www.microsoft.com/en-us/research/publication/breaking-training-bottlenecks-effective-and-stable-reinforcement-learning-for-coding-models/)只作有界表外恢复，实际官方[HTML](./SUP_MSR_MICROCODER.raw)datePublished=03/16，搜索目录“Mar8”不优先；无当日first-public正文，作为日期/版本线索，不由03/16目录断言论文从未更早公开，不冒称已审重复。需要2603.07777首次公开作者正文及当时版本；此次仅恢复官网目录身份，未将其加入提交跨度34项或本日确定候选。
+[MicroCoder-GRPO / Breaking Training Bottlenecks官网](https://www.microsoft.com/en-us/research/publication/breaking-training-bottlenecks-effective-and-stable-reinforcement-learning-for-coding-models/)只作有界表外恢复，实际官方[HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260309/SUP_MSR_MICROCODER.raw)datePublished=03/16，搜索目录“Mar8”不优先；无当日first-public正文，作为日期/版本线索，不由03/16目录断言论文从未更早公开，不冒称已审重复。需要2603.07777首次公开作者正文及当时版本；此次仅恢复官网目录身份，未将其加入提交跨度34项或本日确定候选。
 
-[Compression官网](https://www.microsoft.com/en-us/research/publication/compression-as-adaptation-implicit-visual-representation-with-diffusion-foundation-models/)[HTML](./SUP_MSR_COMPRESSION.raw)datePublished=03/08但dateModified=06/23，当前指向无版本arxiv，不能证明03/08精确全文可用；作者当前[project page](https://compressionasadaptation.github.io/)Paper实际跳v3。官方project [commit响应](./SUP_COMPRESSION_PROJECT_COMMITS.raw)100条已越过目标段进入2020模板，停止不按100全读、不过度分页；恢复[Mar7 index的API原文](./SUP_COMPRESSION_PROJECT_MAR7_API.raw)，完整6508字节只有题名/作者、Paper/arXiv/Code空href，无机制正文。不能以当前v3或提交Mar8冒充当日v1全文，root日期/版本隔离校准通过。
+[Compression官网](https://www.microsoft.com/en-us/research/publication/compression-as-adaptation-implicit-visual-representation-with-diffusion-foundation-models/)[HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260309/SUP_MSR_COMPRESSION.raw)datePublished=03/08但dateModified=06/23，当前指向无版本arxiv，不能证明03/08精确全文可用；作者当前[project page](https://compressionasadaptation.github.io/)Paper实际跳v3。官方project [commit响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260309/SUP_COMPRESSION_PROJECT_COMMITS.raw)100条已越过目标段进入2020模板，停止不按100全读、不过度分页；恢复[Mar7 index的API原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260309/SUP_COMPRESSION_PROJECT_MAR7_API.raw)，完整6508字节只有题名/作者、Paper/arXiv/Code空href，无机制正文。不能以当前v3或提交Mar8冒充当日v1全文，root日期/版本隔离校准通过。
 
 已读[exact-v1 HTML](https://arxiv.org/html/2603.07615v1)[原响应](./SUP_CORE_COMPRESSION.raw)方法3.1～3.3、评价4及相关E配置：per-signal frozen diffusion LoRA/hash vector、entropy/quantization、编码端importance-selection额外indices；局部UVG/HEVC832×480×81感知压缩与PSNR/text失真反侧，重编码成本且无生产codec保障。Ch23现有rate–distortion/decoder identity尚不拥有这种adaptation-as-payload具体机制；潜在差额成立，root题摘校准认为若当日全文成立可score6。但日期/精确版本未过，不评分、不授Evidence完成、不写Books，所读core只保留恢复材料，不作为本日新结论。无需为了已隔离项追加无关证明/全附件。
 

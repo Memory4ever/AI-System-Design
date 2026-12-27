@@ -18,7 +18,7 @@
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | Research入口及官方news RSS，结构解析1387item后只读Jul7–10边界；该片仅Jul8教师合作，Jul9无item；[原RSS](../_sources/daily-20250710/openai-news-rss.xml) | 已检查 | 只证明该feed切片，无全渠道零事件保证 |
+| SRC-OPENAI | Research入口及官方news RSS，结构解析1387item后只读Jul7–10边界；该片仅Jul8教师合作，Jul9无item；[原RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250710/openai-news-rss.xml) | 已检查 | 只证明该feed切片，无全渠道零事件保证 |
 | SRC-ANTHROPIC | Research当前209/SeeMore首屏2026未作历史完成；精确日找到Education和LLNL，完整core分别为LTI/MCP场景接入及Enterprise采用，N；LLNL明确Jul11后补不倒填 | 受阻 | Research未恢复历史目录；需目标日原目录/具名原发布，现有两条N不补全该子流 |
 | SRC-GOOGLE-AI | Research July2025博客Jul10→Jul9 MedGemma→Jul2，MedGemma完整core为医疗适配，按范围N；DeepMind publications ?page2仍最新2026/268而非成功翻页；精确日辅助查询无命中 | 受阻 | Google博客片已处理；DeepMind/Research出版目录的历史子流仍需官方目标日原件，不等零论文 |
 | SRC-META-AI | Research不可读，research.facebook.com目标日请求亦失败；两精确日期辅助式无返回，详[机构记录](../_sources/daily-20250710/INSTITUTIONS_20261115.md) | 受阻 | 必要历史目录未恢复；接受官方目标日可读目录或独立具名原发布，不以搜索空作覆盖 |
@@ -28,7 +28,7 @@
 | SRC-TENCENT-HUNYUAN | 官方research首查，浏览器“全部”显示空及network failure，一次有限重试后历史仍未回；T1官方README全文为既有系列，org当前10/96与精确日搜索不能代历史 | 受阻 | 仅research历史子流；需当日官方可读目录/公告，不拿空页或旧T1证零 |
 | SRC-ZAI | research请求timeout且浏览器访问受拒，未绕过；独立官方release notes最早Sep30、org首10/53和精确日检索不覆盖Jul9 | 受阻 | 仅该历史研究子流，接受独立可读当日原发布；不是所有入口均受阻或零论文 |
 | SRC-BYTEDANCE-SEED | 真GET接口article_type1/2、2025、US locale；papers offset0/20/40为Dec→Jun26/Jun20→May20/May17→Mar22探路，目标Jul10→Jul4→Jun27；blog offset0 Dec→Jun25中Jul15/14→Jun28。原JSON含has_more/next/total94或45 | 已检查 | 只目标slice，不称全247/94/45逐篇Methods；CoT原字段BJTJul10非Jul9 |
-| SRC-BAIDU-ERNIE | 旧blog改版后恢复Research目录Aug14 FastDeploy→Jun30 ERNIE4.5；repo recent同边界，无Jul9具名发布；[原件](../_sources/daily-20250710/ernie-research.html) | 已检查 | 当前可恢复目录slice，不由旧URL失败把整个机构判空 |
+| SRC-BAIDU-ERNIE | 旧blog改版后恢复Research目录Aug14 FastDeploy→Jun30 ERNIE4.5；repo recent同边界，无Jul9具名发布；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250710/ernie-research.html) | 已检查 | 当前可恢复目录slice，不由旧URL失败把整个机构判空 |
 | SRC-XIAOMI-MIMO | Paper列表Sep19 Audio→Jun4 VL→May12 MiMo；原MiMo repo May30更新，不是本窗新机制 | 受阻 | Paper片已检查；Blog More历史展开未恢复，需官方目标日blog列表/具名原件，仅该子流隔离 |
 | SRC-MINIMAX | 英文目录止Oct27，中文目录Oct27→Jan15未有Jul9；定点M1 repo为既有系列，未扫其全历史 | 已检查 | 不宣称所有artifact无变化；实际目录slice已处理 |
 | SRC-ARXIV | ROADMAP主题/同义词先定范围；DataCite两主题原响应409→收窄245，各1页无next；Atom提交有界220/300。12类官方月标题仅ID05260–06233，362unique相关标题浏览，不作全类Methods；AXLearn/SingLoRA/OLAF正控。新增E19/F33完整题摘，当前126精确v1及current说明域已核 | 受阻 | 确定126可采用日证不受阻；22具名跨日日期原件未闭，见§5及[实际查询](../_sources/daily-20250710/DATE_QUERIES_20261115.md)。不把Submitted/created/ID月当公告，不用catchup |

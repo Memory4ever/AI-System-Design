@@ -51,7 +51,7 @@
 
 - SRC-ANTHROPIC：Research首10当前目录不覆盖Feb25；有限primary site query `site:anthropic.com "Feb 25, 2026"`找到Vercept/Opus3。Vercept全核心原件；Opus3旧有效核心复用。 本轮结果：受阻。缺口：已检查具名事件EX；Research未显示历史段仍受限，不称全源无发布。
 
-- SRC-GOOGLE-AI：Research `/blog/2026/02/`实际Feb17→Feb3七项、到末尾导航；DeepMind首页和有限exact-day search不足后，root一次恢复官方RSS，实际100item/69,499byte，[原XML](../_sources/daily-20260226/SUPP_DEEPMIND_RSS.xml)保留。邻近Feb19 16:06:14Z→Feb26 16:01:50Z，中间无BJT Feb25 feeditem。 本轮结果：受阻。缺口：Research有限Feb目录及DeepMind有限RSS已检查；不授Pubs/删除历史Coverage，该缺段仍受阻；非官方全源零发布。
+- SRC-GOOGLE-AI：Research `/blog/2026/02/`实际Feb17→Feb3七项、到末尾导航；DeepMind首页和有限exact-day search不足后，root一次恢复官方RSS，实际100item/69,499byte，[原XML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260226/SUPP_DEEPMIND_RSS.xml)保留。邻近Feb19 16:06:14Z→Feb26 16:01:50Z，中间无BJT Feb25 feeditem。 本轮结果：受阻。缺口：Research有限Feb目录及DeepMind有限RSS已检查；不授Pubs/删除历史Coverage，该缺段仍受阻；非官方全源零发布。
 
 - SRC-META-AI：Research实际响应57字challenge、有限primary `site:ai.meta.com "February 25, 2026"`未恢复必要历史条目；旧PAHF原事件结果不改。 本轮结果：受阻。缺口：受阻，只历史日期切片缺口，不授该段Coverage。
 

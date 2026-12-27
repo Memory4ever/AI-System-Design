@@ -237,7 +237,7 @@ root§25已实核Jul2原medRxiv全文事件同家族，保arxiv Jul2–8原界�
 
 ### [Refused Knowledge 2507.00239v1](https://arxiv.org/abs/2507.00239v1)
 
-精确v1 §2–6/T1/B1/T2必要安全域实际读，root§31已通过5分受限Source/安全必要域深入及具体NC；标签来自greedy生成而非现实真值，白盒ridge/最佳层预测、base迁移与15k配对排序相关不证明因果消费或全部知识保留。失败输出先删、不同prompt/实体支持量不同，下游仍带攻击条件；相关可读不签真实社会偏见或实际无攻击建议行为。Ch72拒答/擦除/残余恢复与probe非唯一机制完整现文已具体已有覆盖，不写攻击配方/书注。[必要安全Source§32](../_sources/daily-20250703/REPAIR_20261018.md#32-refused-knowledge00239v15分安全必要域ch72具体-no-change提案)。
+精确v1 §2–6/T1/B1/T2必要安全域实际读，root§31已通过5分受限Source/安全必要域深入及具体NC；标签来自greedy生成而非现实真值，白盒ridge/最佳层预测、base迁移与15k配对排序相关不证明因果消费或全部知识保留。失败输出先删、不同prompt/实体支持量不同，下游仍带攻击条件；相关可读不签真实社会偏见或实际无攻击建议行为。Ch72拒答/擦除/残余恢复与probe非唯一机制完整现文已具体已有覆盖，不写攻击配方/书注。[必要安全Source§32](../_sources/daily-20250703/REPAIR_20261018.md#32-refused-knowledge00239v15分安全必要域ch72具体no-change提案)。
 
 ### [RASTA 2507.00216v1](https://arxiv.org/abs/2507.00216v1)
 
@@ -249,7 +249,7 @@ root§25已实核Jul2原medRxiv全文事件同家族，保arxiv Jul2–8原界�
 
 ### [TableEval 2507.00152v1](https://arxiv.org/abs/2507.00152v1)
 
-v1§2–3、Limitations、A/T4与F/T5/T17/T18必要域实际读，root§30已通过5分受限Source/Ch66具体已有覆盖。ACL同题八作者/精确DOI与页码仅给July2025月份，非窗前首次公开日证；本次Jul2资格沿root§10。SciGen各格式支持量1035/928/985/961不同，约100转换抽核不证全部语义同一；QA/短句/多段总结难度与reference长度同时变，ComTQA域差反侧不授科学知识不足唯一因果。输出不postprocess、字符长139与481/默认配置、硬件混用不作纯格式或吞吐排名；六例Input×Gradient不签grounding因果或置信。Ch66输入artifact/render/native资格、冻结scorer与支持人口、任务复杂度切片已具体承载；未核全热图/代码/复现，无书注。[必要Source/出版角色§30](../_sources/daily-20250703/REPAIR_20261018.md#30-tableeval00152v15分受限source同家族acl出版角色与具体ch66-no-change提案)。
+v1§2–3、Limitations、A/T4与F/T5/T17/T18必要域实际读，root§30已通过5分受限Source/Ch66具体已有覆盖。ACL同题八作者/精确DOI与页码仅给July2025月份，非窗前首次公开日证；本次Jul2资格沿root§10。SciGen各格式支持量1035/928/985/961不同，约100转换抽核不证全部语义同一；QA/短句/多段总结难度与reference长度同时变，ComTQA域差反侧不授科学知识不足唯一因果。输出不postprocess、字符长139与481/默认配置、硬件混用不作纯格式或吞吐排名；六例Input×Gradient不签grounding因果或置信。Ch66输入artifact/render/native资格、冻结scorer与支持人口、任务复杂度切片已具体承载；未核全热图/代码/复现，无书注。[必要Source/出版角色§30](../_sources/daily-20250703/REPAIR_20261018.md#30-tableeval00152v1具名acl角色5分必要sourcech66具体nc提案)。
 
 ### [MIV-head 2507.00401v1](https://arxiv.org/abs/2507.00401v1)
 

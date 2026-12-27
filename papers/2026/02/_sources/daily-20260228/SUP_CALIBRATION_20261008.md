@@ -10,15 +10,15 @@
 
 ## X1 ESAA 2602.23193v1
 
-完整题摘在[本轮API原件](SUP_ARXIV_QUERY.raw)，identity2602.23193v1；标题/题摘可能暗示可靠性新增，故只做一次决定准入的core：[精确v1](SUP_CORE_ESAA.txt)。旧“局部质量”理由本轮不复用；actual正文的event sourcing/intent→validated append log→projection、hash replay与两case成功是否建立新的成立条件/失败边界待校准，若只是成熟组合且无新增说明则EX，不为不影响处置日期发请求。
+完整题摘在[本轮API原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_ARXIV_QUERY.raw)，identity2602.23193v1；标题/题摘可能暗示可靠性新增，故只做一次决定准入的core：[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_CORE_ESAA.txt)。旧“局部质量”理由本轮不复用；actual正文的event sourcing/intent→validated append log→projection、hash replay与两case成功是否建立新的成立条件/失败边界待校准，若只是成熟组合且无新增说明则EX，不为不影响处置日期发请求。
 
 ## X2 2602.23005 Managing Uncertainty
 
-完整题摘在[本轮API原件](SUP_ARXIV_QUERY.raw)；其四机制representation/identification/evolution/adaptation和epistemological/ontological分层只在摘要以治理术语重述，未指出新的执行机制、传播模型/可验证条件，clinical case改善也没有改变具体系统选择的增量。因此EX；不把临床场景机械改成系统贡献，不追不必要公开日期。
+完整题摘在[本轮API原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_ARXIV_QUERY.raw)；其四机制representation/identification/evolution/adaptation和epistemological/ontological分层只在摘要以治理术语重述，未指出新的执行机制、传播模型/可验证条件，clinical case改善也没有改变具体系统选择的增量。因此EX；不把临床场景机械改成系统贡献，不追不必要公开日期。
 
 ## D1 / D2 / D3
 
-- Nano Banana2：本轮DeepMind [100item RSS](SUP_DEEPMIND_RSS_100.xml) Feb26T16:01:50Z即Feb27；02-27已有同家族原release且原spec缺口，旧日期归属不动，only同事件去重，不授现modified spec为发布时原件。
+- Nano Banana2：本轮DeepMind [100item RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/SUP_DEEPMIND_RSS_100.xml) Feb26T16:01:50Z即Feb27；02-27已有同家族原release且原spec缺口，旧日期归属不动，only同事件去重，不授现modified spec为发布时原件。
 - vSONAR 2603.01096：[Meta dated核心](SUP_META_VSONAR.txt)原公开目录Feb27但same family ICLR旧OpenReview稿线索已在02-27精确隔离；目录日不证明首次公开/重要修订事件，保留必要事件缺口。
 - CUDA Agent2602.24286：Seed page60原PublishDate Feb27、UpdateTime Apr23；[原项目](SUP_CUDA_PROJECT.txt)News两项datedFeb27是workdir/数据集release事实，不直接证明论文正文first-public。日期粒度现在无需时分秒，若作者dated项目/Seed可支持原稿发布日期可恢复；只做一次有限日期校准，不据Registered/Submitted推导。
 

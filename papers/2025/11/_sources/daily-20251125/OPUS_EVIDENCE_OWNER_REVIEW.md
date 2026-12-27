@@ -4,7 +4,7 @@
 
 ## 事件与采用边界
 
-[官方 Opus release](https://www.anthropic.com/news/claude-opus-4-5) 的 HTML published、JSON-LD datePublished、正文 time 一致为 `2025-11-24T19:00:00.000Z`，BJT11/25 03:00完全落窗。原始页面在 [native-opus.html](native-opus.html)，核心响应在 [raw-event-0.json](raw-event-0.json)。本项不是工具文章首公开；advanced-tool文章原字段仍为00Z，具体19Z API release另行处理。
+[官方 Opus release](https://www.anthropic.com/news/claude-opus-4-5) 的 HTML published、JSON-LD datePublished、正文 time 一致为 `2025-11-24T19:00:00.000Z`，BJT11/25 03:00完全落窗。原始页面在 [native-opus.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251125/native-opus.html)，核心响应在 [raw-event-0.json](raw-event-0.json)。本项不是工具文章首公开；advanced-tool文章原字段仍为00Z，具体19Z API release另行处理。
 
 系统卡采用官方目前可获取的 [153页 PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251125/opus-system-card-current.pdf)，原 URL 为 [Claude Opus 4.5 System Card](https://assets.anthropic.com/m/64823ba7485345a7/Claude-Opus-4-5-System-Card.pdf)。p2明确列出Nov24、Nov25、Dec5 changelog，因此不声称下载的是Nov24逐字原版。只采用历史release所指能力与当前card的必要条件说明；Nov24纠错有明确历史标签，其具体公开时刻未披露，不独立造一个精确落窗纠错事件。后续已列修订未改变下列必要章节，仍不保证未列编辑不存在。
 

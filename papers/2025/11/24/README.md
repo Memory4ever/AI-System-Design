@@ -69,7 +69,7 @@ Books实际处置为仅报告，不是已有覆盖。Planck已对读当前`TRAIN
 
 ### [Efficient Network Traffic Analysis Using Large-Parameter LLMs on Consumer-Grade GPUs](https://www.mdpi.com/2227-7390/13/23/3754)
 
-新增N1，事前2+1+2=5。采用精确原件为[出版方资源服务器19页PDF](../_sources/daily-20251124/REPAIR_TRAFFIC_RESOURCE_PDF_20261113.pdf)，标题/作者/DOI、服务器Last-Modified与PDF ModDate对应[Version Notes](../_sources/daily-20251124/REPAIR_TRAFFIC_NOTES_WEB_20261113.json)的Nov23初始VOR；当前HTML有Nov24更新，不将它冒作首版逐字历史。首次日期按出版方原日期保留，未补造小时。
+新增N1，事前2+1+2=5。采用精确原件为[出版方资源服务器19页PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251124/REPAIR_TRAFFIC_RESOURCE_PDF_20261113.pdf)，标题/作者/DOI、服务器Last-Modified与PDF ModDate对应[Version Notes](../_sources/daily-20251124/REPAIR_TRAFFIC_NOTES_WEB_20261113.json)的Nov23初始VOR；当前HTML有Nov24更新，不将它冒作首版逐字历史。首次日期按出版方原日期保留，未补造小时。
 
 §5.1～5.2(pp9～12)先在代表性流量输入上统计神经元激活频率，按容量/最低层内GPU份额分配hot/cold，在线分层MLP预测器决定哪些神经元跳过；CPU/GPU执行各自子集、GPU侧合并，空CPU分支可省其同步。离线“热”不保证本token激活；预测省计算不是只预取相同权重，误判可能改变输出。代码/完整控制器未核，不把文字执行描述当实装正确性。
 

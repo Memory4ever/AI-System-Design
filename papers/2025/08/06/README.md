@@ -20,23 +20,23 @@
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | [Aug5发布](https://openai.com/index/introducing-gpt-oss/)完整公开核心、[当日card](../_sources/daily-20250806/gpt-oss-card.pdf)§2/Table1等必要域；发布页/card为具名正控，未把后来arXiv版本回投。 | 已检查 | 本次已知事件所需原证无缺；不授全站无遗漏。 |
-| SRC-ANTHROPIC | [Opus4.1](../_sources/daily-20250806/opus41.html)与官方card必要§5/Table5.B/脚注3；同日GSA采购声明核心N。当前card轻检changelog仅Sep15鸣谢，不遍历无关能力/附件。 | 已检查 | 只采用当前官方披露与版本边界，不冒已恢复Aug5逐字历史副本。 |
-| SRC-GOOGLE-AI | [Genie3](../_sources/daily-20250806/genie3.html)完整公开核心；GoogleResearch当前pubs可见入口、Aug5官方域限定检索与精确日CDX为空即止，见作者§7/25/40。 | 受阻 | Genie3证据足；GoogleResearch Aug5完整历史pubs子流未恢复。 |
-| SRC-META-AI | [过滤页](../_sources/daily-20250806/meta-aug5-publications-entry.html)148results，仅定位Aug5 OMC25/FastCSP两science标题N；当前首屏、官方日期检索与日CDX有限恢复。 | 受阻 | 不扩其他月份/Methods；过滤切片外Aug5历史研究目录未恢复。 |
+| SRC-OPENAI | [Aug5发布](https://openai.com/index/introducing-gpt-oss/)完整公开核心、[当日card](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250806/gpt-oss-card.pdf)§2/Table1等必要域；发布页/card为具名正控，未把后来arXiv版本回投。 | 已检查 | 本次已知事件所需原证无缺；不授全站无遗漏。 |
+| SRC-ANTHROPIC | [Opus4.1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250806/opus41.html)与官方card必要§5/Table5.B/脚注3；同日GSA采购声明核心N。当前card轻检changelog仅Sep15鸣谢，不遍历无关能力/附件。 | 已检查 | 只采用当前官方披露与版本边界，不冒已恢复Aug5逐字历史副本。 |
+| SRC-GOOGLE-AI | [Genie3](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250806/genie3.html)完整公开核心；GoogleResearch当前pubs可见入口、Aug5官方域限定检索与精确日CDX为空即止，见作者§7/25/40。 | 受阻 | Genie3证据足；GoogleResearch Aug5完整历史pubs子流未恢复。 |
+| SRC-META-AI | [过滤页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250806/meta-aug5-publications-entry.html)148results，仅定位Aug5 OMC25/FastCSP两science标题N；当前首屏、官方日期检索与日CDX有限恢复。 | 受阻 | 不扩其他月份/Methods；过滤切片外Aug5历史研究目录未恢复。 |
 | SRC-QWEN | [当前入口](../_sources/daily-20250806/qwen-entry-parsed.txt)与Aug4 Qwen-Image发布正控；Aug5技术报告精确v1必要域已审，同族只计一次；官方日期检索/日CDX为空。 | 受阻 | 已知技术报告已处理；Blog/GitHub其余Aug5历史事件子流未恢复。 |
-| SRC-DEEPSEEK | [Aug5首页1](../_sources/daily-20250806/deepseek-historical-entry.html)/[首页2](../_sources/daily-20250806/deepseek-historical-entry-second.html)八research链接全核；banner指向[May28旧事件](../_sources/daily-20250806/deepseek-may28-control.html)，无新Methods。 | 受阻 | 首页已检查不等news/GitHub全流；Aug5首页外历史子流缺失。 |
+| SRC-DEEPSEEK | [Aug5首页1](../_sources/daily-20250806/deepseek-historical-entry.html)/[首页2](../_sources/daily-20250806/deepseek-historical-entry-second.html)八research链接全核；banner指向[May28旧事件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250806/deepseek-may28-control.html)，无新Methods。 | 受阻 | 首页已检查不等news/GitHub全流；Aug5首页外历史子流缺失。 |
 | SRC-MOONSHOT | [平台/GitHub当前入口](../_sources/daily-20250806/moonshot-entry-parsed.txt)、官方域Aug5中文/数字日期查询、精确日CDX空；只核已显示窗口/停止点。 | 受阻 | Aug5 Blog/GitHub完整历史子流无法从当前可见入口恢复。 |
 | SRC-TENCENT-HUNYUAN | [首查Research](../_sources/daily-20250806/hunyuan-entry-parsed.txt)并浏览器实际核“全部”page1共13条、最旧2026-02-03，未暴露历史分页；官方日期检索/日CDX空。 | 受阻 | 不能以当前13条推2025零事件；Aug5历史Research/GitHub子流未恢复。 |
 | SRC-ZAI | [首查Research](../_sources/daily-20250806/zai-entry-parsed.txt)最旧可见2025-12-09/查看更多；官方Research/release日期检索及精确日CDX空。 | 受阻 | Aug5 Research/release/GitHub历史子流未恢复，不以首屏空窗当不适用。 |
 | SRC-BYTEDANCE-SEED | [Research/论文入口](../_sources/daily-20250806/seed-entry-parsed.txt)及Aug5 SeedDiffusion exact-v1 PDF封面/必要域正控；不采用后来HTML编译日反推首公开；日期查询/日CDX有限停止。 | 受阻 | SeedDiffusion证据足；历史论文/Blog目录未返项仍缺，非匿名零候选。 |
 | SRC-BAIDU-ERNIE | [Blog/GitHub当前入口](../_sources/daily-20250806/ernie-entry-parsed.txt)、官方域Aug5中文/英文/数字日期检索及精确日CDX空即止。 | 受阻 | Aug5完整Blog/GitHub历史子流未恢复。 |
 | SRC-XIAOMI-MIMO | [Paper/Blog/GitHub当前入口](../_sources/daily-20250806/mimo-entry-parsed.txt)、官方Aug5日期限定检索与日CDX空。 | 受阻 | Aug5完整Paper/Blog/GitHub历史子流未恢复。 |
-| SRC-MINIMAX | [当前技术入口](../_sources/daily-20250806/minimax-entry-parsed.txt)、[具名Aug5新闻](../_sources/daily-20250806/minimax-indonesia-20250805.html)完整活动核心N；官方日期检索/日CDX空。 | 受阻 | 该活动已核不代表技术流零事件；Aug5技术Blog/GitHub历史子流未恢复。 |
+| SRC-MINIMAX | [当前技术入口](../_sources/daily-20250806/minimax-entry-parsed.txt)、[具名Aug5新闻](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250806/minimax-indonesia-20250805.html)完整活动核心N；官方日期检索/日CDX空。 | 受阻 | 该活动已核不代表技术流零事件；Aug5技术Blog/GitHub历史子流未恢复。 |
 | SRC-ARXIV | 本窗模型/训练、推理系统、Agent/RAG、多模态/WorldModel/VLA主题与同义词；收窄查询/完整分页、官方相关标题有界补检和正控见作者§7/11/19。137家族逐一exact-v1/日期/题摘/必要源；13晚登记身份定点资格恢复见§37。 | 受阻 | 已确认家族足；01922/01604具体早正文信号未能确定全球首次公开，隔离于§5，不称零或全学科召回。 |
 | SRC-OPENREVIEW | 由01483 TMLR早稿及01604 SIM workshop具体身份触发，只恢复对应forum/API/PDF/官方接受页，不扫投稿池。作者§15/37/40。 | 受阻 | 01483早Apr15排除已核；01604实际早正文日缺层。 |
 | 表外：[ICRA/IEEE](https://2025.ieee-icra.org/program/) | 仅01922标题/四作者/精确IEEE DOI；[Crossref](../_sources/daily-20250806/01922-ieee-crossref.json)、ICRA program→PaperPlaza、staging精确PDF有限请求，作者§37/40。 | 受阻 | 会期/print date非正文公开日；空entry文件不作原件。 |
-| 表外：[PMLR267](https://proceedings.mlr.press/v267/) | 01604具体页脚线索触发；[官方目录](../_sources/daily-20250806/01604-pmlr267.html)精确标题/两作者无匹配；SIM官方CFP/accepted只提供会期/链接。 | 已检查 | 不以无主会匹配否定workshop早稿；01604公开日缺口仍保。 |
+| 表外：[PMLR267](https://proceedings.mlr.press/v267/) | 01604具体页脚线索触发；[官方目录](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250806/01604-pmlr267.html)精确标题/两作者无匹配；SIM官方CFP/accepted只提供会期/链接。 | 已检查 | 不以无主会匹配否定workshop早稿；01604公开日缺口仍保。 |
 | 补检：[DataCite/arXiv历史原件](https://api.datacite.org/) | 同DOI arxiv.content/findable/registered原字段、[适用2025 schedule](../_sources/daily-20250806/arxiv-schedule-2025-entry.txt)，official dated-list归档只恢复具名日期；未新增JSON镜像/指纹账本。 | 已检查 | registered不是改名后的实际公告时刻；跨日不截界，当前列表/空CDX不证历史零。 |
 
 所有机构有限恢复的逐入口/查询/成功原件/停止点及重开条件集中在[作者记录](../_sources/daily-20250806/RESEARCH_20261115.md)§7/25/40；每周来源未加载/未扫描，按需入口只由上述具体身份触发。

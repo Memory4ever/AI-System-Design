@@ -16,7 +16,7 @@
 
 已读 writer W1，互斥首必要分工确认。首批代表排除独立实际读本日精确 v1 的完整 title/AB：12178（Llama/PEFT 综述）、12253（diffusion-RL taxonomy）、12294（verbalization review/GPT 标题筛选）、13925（IoT pipeline）、12630（物理工具 confidence/CMAES）、13448（GO-Diff 原子构型）、12267（SpineBench）。7/22 分层样本，未声称全22全文重核。前三项没有新可迁移机制/受控反证，13925 的 lexical+semantic rerank 对比及文本相似度指标不建立新的执行/语义正确性条件；12630 非 foundation policy/表示机制；13448 科学应用暂缓；12267 新细分任务/hard negatives/12-model 排名没有提出通用测量失败条件。与旧具体 C 理由一致，不按 survey、医学、机器人或成熟组件标签一票排。可复用其余已有效独立层；日门恢复后不得因旧 C 消失而重建无贡献队列。
 
-混元实际首必要：本日 GET Research HTTP200/6894B（[原壳](../daily-20251027/review-hunyuan-research.html)）；POST 正确官方 api.hunyuan.tencent.com/api/blog/publicList，accept-language:zh、application/json，pageNum1/pageSize100/renderType0，HTTP200/442610B/exit0（[完整原件](READER_HUNYUAN_ZH_ALL_20261028.json)、[headers](READER_HUNYUAN_ZH_ALL_20261028.headers)）。标准 JSON 实际解析 code0/totalNum11/list11，11/11 lang=zh，逐项 ID/title/publicAt/publishedAt/displayPublishTime 全读，三字段各全为2026；ID 与本日旧有效中文原件完全一致，不引用其它日报11数。已到该当前 API 全列表末，不用 default/en9 或 UI 失败代中文 All。
+混元实际首必要：本日 GET Research HTTP200/6894B（[原壳](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251027/review-hunyuan-research.html)）；POST 正确官方 api.hunyuan.tencent.com/api/blog/publicList，accept-language:zh、application/json，pageNum1/pageSize100/renderType0，HTTP200/442610B/exit0（[完整原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/READER_HUNYUAN_ZH_ALL_20261028.json)、[headers](READER_HUNYUAN_ZH_ALL_20261028.headers)）。标准 JSON 实际解析 code0/totalNum11/list11，11/11 lang=zh，逐项 ID/title/publicAt/publishedAt/displayPublishTime 全读，三字段各全为2026；ID 与本日旧有效中文原件完全一致，不引用其它日报11数。已到该当前 API 全列表末，不用 default/en9 或 UI 失败代中文 All。
 
 原壳当前 main 已变为 index-3gZjLsMD.js，本日实际 GET HTTP200/554001B（[main](../daily-20251027/review-hunyuan-index.js)），其 /research index 路由指向 Blog 组件，hostname 精确绑定 api.hunyuan.tencent.com，拦截器强设 accept-language=zh。旧本日 research bundle 实际读 renderType0→blog.allTab、1→paperTab、2→modelTab 及 pageNum/pageSize/renderType 请求。当前组件的 All 绑定尚继续核，不拿旧 bundle 直接冒充当前形状。
 
@@ -32,7 +32,7 @@
 
 ## R4 — 2025合法日期规则与首必要实际推进
 
-已实际解码并阅读W3 [固定commit官方完整内容](REPAIR_ARXIV_RULE_API.json)：最终ID不能在announced前分配；Mon14–Tue14 ET→Tue20，Tue14–Wed14→Wed20；2025假日无Oct14/15，moderation可延迟。EDT为UTC−4，三初批12157/12185/12266的最早界Oct15 00Z，精确DataCite原件registered分别01:55:14/01:55:53/01:57:48Z；唯一Submitted v1及arxiv.content/findable/精确DOI与身份一致，整个区间落BJT Oct15，日门通过。不以created、月号、Submitted或Available年月独断。12966另抽核为Oct16 00Z至01:49:13Z，完整窗后，不倒填Oct15。其余全批待writer完成后分层原件复核，不把四样本叫178全验。
+已实际解码并阅读W3 [固定commit官方完整内容](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/REPAIR_ARXIV_RULE_API.json)：最终ID不能在announced前分配；Mon14–Tue14 ET→Tue20，Tue14–Wed14→Wed20；2025假日无Oct14/15，moderation可延迟。EDT为UTC−4，三初批12157/12185/12266的最早界Oct15 00Z，精确DataCite原件registered分别01:55:14/01:55:53/01:57:48Z；唯一Submitted v1及arxiv.content/findable/精确DOI与身份一致，整个区间落BJT Oct15，日门通过。不以created、月号、Submitted或Available年月独断。12966另抽核为Oct16 00Z至01:49:13Z，完整窗后，不倒填Oct15。其余全批待writer完成后分层原件复核，不把四样本叫178全验。
 
 首必要实际打开12157/12185/12266精确v1官方HTML。12157核§5.1–5.2：测试时反思频次与verification两类错误分验，GRPO有error-type tradeoff，正文§5.2末句误将e+/e−括号倒置，不能照录那句映射；不由ID改善授OOD/一般LLM。12185核§2–3.1：TBI有符号、MAE绝对值，oracle事件/无效输出剔除限制人口，40GB GPU非精确SKU，不用attention可视化推因果定位。12266 local HTML HTTP200但curl28/671089 of688613B部分，未声称完整保存或全稿阅读；web必要§2–3.2已读，进一步核token-routing/理论条件和评价反侧后给writer采用/owner结果。三篇不要求第二全文；writer继续其它明确不受此三篇影响项。
 
@@ -408,7 +408,7 @@ W18十二项首必要现真实全成，未核代码/复现实验；仅补key支�
 
 12061 GAL把已有geodata自动聚合为带单位script、历史类比/日变信号供灾害资源建议，完整AB仍只有该应用pipeline/指标，未出现不同执行状态或可迁移失败边界，具体C可保（不是应急领域本身自动排）。12621 ACADATA的paragraph平行语料/academic benchmark与2B/7B微调改善、长译指标本身仍不足改变训练/长程机制或评价盲区，具体C可保；不以dataset名称直接排。
 
-**12670不能仅title止。** [本日reader完整v1 AB原件](READER_ABS_12670.html)明确提出Temporal Transformer learned codec与新Latent Repacking，用于同模型可变rate-distortion，而不是仅“地学量测载荷”。这是可能改变Ch23 codec carrier/预算选择的具体机制线索；原title理由没有判断这一增量，须重开该身份最小决定域，不能用Science或EO名称绕过。Reader目前只读AB，未第一Methods；**请writer承接12670最小决定域并给P/C提案，若P再分首必要，reader不与writer抢第一Methods。** 其合法联合日界复用本日NEW_DATES精确身份层，不取v3/提交日单独定日。
+**12670不能仅title止。** [本日reader完整v1 AB原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/READER_ABS_12670.html)明确提出Temporal Transformer learned codec与新Latent Repacking，用于同模型可变rate-distortion，而不是仅“地学量测载荷”。这是可能改变Ch23 codec carrier/预算选择的具体机制线索；原title理由没有判断这一增量，须重开该身份最小决定域，不能用Science或EO名称绕过。Reader目前只读AB，未第一Methods；**请writer承接12670最小决定域并给P/C提案，若P再分首必要，reader不与writer抢第一Methods。** 其合法联合日界复用本日NEW_DATES精确身份层，不取v3/提交日单独定日。
 
 范围计数随此具体恢复：原81完整AB/19title改为**84完整AB/16纯title**；原16C加12061/12621两AB-C＝18C，65P含11738跨日仍保，另12670一个待决定N，合84。这不是新增窗外发现或全分类扩池；不用计数决定处置。普通N继续，不改终态H；未DAY/FINAL。
 

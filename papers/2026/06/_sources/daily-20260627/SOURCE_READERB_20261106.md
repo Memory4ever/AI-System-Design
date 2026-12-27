@@ -32,7 +32,7 @@
 
 ## B3 — 2606.26529v1 Inattentional Gap，6 分，必要完成；安全解释/具名修订定点加深
 
-原件：[v1 HTML](https://arxiv.org/html/2606.26529v1)、[v1 PDF](https://arxiv.org/pdf/2606.26529v1)；[官方v1](https://arxiv.org/html/2606.26529v1)。实际读行为构念/定义、Studies1–3、cross-cutting/cross-vendor/dual-process、Discussion、Limitations、Experimental Procedures及Tables1–3/相关主图文字；PDF22页定点核第1页作者/版本及cross-vendor所在页，确认HTML内容不是由current notice推测。仅为具名修订对照读取[current v3 PDF](SUP_NOTICE_2606.26529v3_20261106.pdf)首页与pp9、13、16、30的signal-absent/specified-task/告警成本段，不全文版本diff、不处理窗外新事件。
+原件：[v1 HTML](https://arxiv.org/html/2606.26529v1)、[v1 PDF](https://arxiv.org/pdf/2606.26529v1)；[官方v1](https://arxiv.org/html/2606.26529v1)。实际读行为构念/定义、Studies1–3、cross-cutting/cross-vendor/dual-process、Discussion、Limitations、Experimental Procedures及Tables1–3/相关主图文字；PDF22页定点核第1页作者/版本及cross-vendor所在页，确认HTML内容不是由current notice推测。仅为具名修订对照读取[current v3 PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/SUP_NOTICE_2606.26529v3_20261106.pdf)首页与pp9、13、16、30的signal-absent/specified-task/告警成本段，不全文版本diff、不处理窗外新事件。
 
 **版本界。** v1正文已是sole author Kwan Soo Shin，且已经含cross-vendor/critic；因此current v3评论“corrects metadata/adds controls”不能推出v1正文全无这些实验。v3实际加入/展开的signal-absent、signal-detection、specified-task及critic假警代价不作为Jun26已知证据；不把v3修订标题/62页或Zenodo20826823替换v1标题/正文。v1指向deposit20826824；未执行artifact，不声称其原始API/样本已核验。
 
@@ -790,7 +790,7 @@ Vote可一致地错、STE也可自信地错/由词表与answerformat改变；rol
 
 ## B80 — 2606.27377v1 DanceOPD，6分，首次必要标准完成
 
-[官方v1](https://arxiv.org/html/2606.27377v1)/[原件](SUP_BODY_2606.27377v1_20261106.html)，实际读§3.1–3.5/Eq1–7/Alg1、§4.1–4.3/Table2/6与routing/dense反侧、§6及§8.1/8.5/8.6必要费用/协议。支持/关键反证够停，不全theory/图/代码。原6/Jun26有效层复用。
+[官方v1](https://arxiv.org/html/2606.27377v1)/[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/SUP_BODY_2606.27377v1_20261106.html)，实际读§3.1–3.5/Eq1–7/Alg1、§4.1–4.3/Table2/6与routing/dense反侧、§6及§8.1/8.5/8.6必要费用/协议。支持/关键反证够停，不全theory/图/代码。原6/Jun26有效层复用。
 
 **构造/适用。** 每样本由已知任务bucket仅选一个frozen capability velocityfield，默认2bucket1:1，diagnostic三bucket1:1:1；不是把所有teacher平均成单target。初始化相关editstudent，当前student从noise完整16Eulerstep生成trajectory，按clean-end Beta(5,2)位置离散选一state并stopgrad；该state上teacher与studentvelocity MSE更新，非穿完整solverBPTT或仅执行1次model。兼容同backbonefamily/latent/scheduler/velocityparameterization才可直接比，不支持任意异构teacher或未分类混合任务。Hardperexample不保共享参数无干扰，跨step更新仍可冲突；不是globalPareto/teacherquality上界保证。CFG field可作target，吸收guidance后仍外加CFG约αβ，非两个独立旋钮。
 

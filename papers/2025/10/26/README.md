@@ -55,7 +55,7 @@
 
 以上连续旧段原样保留。本轮补充不是沿用它直接判零：[原题摘/必要域记录](../_sources/daily-20251026/SUP_ARXIV_20261015.md)保留机制潜力、具体排除和反侧；[本轮 W3](../_sources/daily-20251026/REPAIR_20261029.md#w3-completed-finite-discovery-and-datesource-proposal-for-reader)记录实际注册发现、正控、25 个精确身份 history 及来源差额。支持与直接反侧按命题复用，不再把无本窗资格的线索排成全池全文待办。
 
-具名联合界实例使用 [精确唯一 v1](../_sources/daily-20251026/REPAIR_POS_ABS_20261029.raw)、[精确 DOI 原件](../_sources/daily-20251026/REPAIR_POS_AGENT_DOI_20261029.raw)及[适用于2025的官方规则原件](../_sources/daily-20251026/REPAIR_ARXIV_RULE_2025_20261029.raw.md)：Agent-GSPO v1 收到于 2025-10-26T01:27:13Z，按 America/New_York 的 EDT 日程，最早公告为 10/28 08:00 BJT；同一 DOI 的 arxiv.content/findable registered=2025-10-28T03:16:19Z 给出最晚界 10/28 11:16:19 BJT，区间同日。created=03:16:18Z 另保原义，不用于此上界。该实例说明日期组合可以运行，但属于窗外 arXiv 事件，不移入本日、不给机制评分，也不证明全球首次公开。
+具名联合界实例使用 [精确唯一 v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251026/REPAIR_POS_ABS_20261029.raw)、[精确 DOI 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251026/REPAIR_POS_AGENT_DOI_20261029.raw)及[适用于2025的官方规则原件](../_sources/daily-20251026/REPAIR_ARXIV_RULE_2025_20261029.raw.md)：Agent-GSPO v1 收到于 2025-10-26T01:27:13Z，按 America/New_York 的 EDT 日程，最早公告为 10/28 08:00 BJT；同一 DOI 的 arxiv.content/findable registered=2025-10-28T03:16:19Z 给出最晚界 10/28 11:16:19 BJT，区间同日。created=03:16:18Z 另保原义，不用于此上界。该实例说明日期组合可以运行，但属于窗外 arXiv 事件，不移入本日、不给机制评分，也不证明全球首次公开。
 
 其余24个潜力身份只需核出新/当前事件的最早公告已在窗后即可排除该本窗事件，不虚构实际公告日期；旧版本与当前替换不混用。Uni-MuMER 的中间 v3 提交为 10/22（当前 v4 为10/25），没有因此回签 v3 已证公开日或变化贡献；其可能的独立/中间版本事件恢复条件在 §5。T2SMark/CapRecover 等旧安全与评价反侧仍按精确所读版本保留，未采用水印不可伪造、特征保护有效或全群体安全等保证。没有本窗采用命题，故无 Books PRE/实际写入/POST，也不把无写入说成已覆盖所有潜力机制。
 

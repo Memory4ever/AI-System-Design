@@ -63,7 +63,7 @@
 
 ### [Building more helpful ChatGPT experiences for everyone](https://openai.com/index/building-more-helpful-chatgpt-experiences-for-everyone/)
 
-[RSS原记录](../_sources/daily-20250903/openai-rss.raw)支持本窗公开事件；[官方正文](../_sources/daily-20250903/OPENAI_ANNOUNCE_WEB.json)L33–79实际读到受影响核心。原文明确敏感情境路由到reasoning models，即使用户选择了其他模型；这是安全policy与用户偏好发生冲突时的具体优先级，不是泛泛安全口号。关联父母与青少年账号、禁memory/history与急性困扰通知也属发布计划，不是已上线或效果证明。
+[RSS原记录](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250903/openai-rss.raw)支持本窗公开事件；[官方正文](../_sources/daily-20250903/OPENAI_ANNOUNCE_WEB.json)L33–79实际读到受影响核心。原文明确敏感情境路由到reasoning models，即使用户选择了其他模型；这是安全policy与用户偏好发生冲突时的具体优先级，不是泛泛安全口号。关联父母与青少年账号、禁memory/history与急性困扰通知也属发布计划，不是已上线或效果证明。
 
 发布写的是soon/withinmonth；未披露router算法、误路由率、是否更有效或实际全面上线。深入范围是以上受影响契约和边界，不需要无差别读全部旧model cards；标准5分材料因安全发布影响而定点深入。root作为非作者实际重开官方正文及RSS，FIRST认定2+1+2=5。长期知识判断仅报告：计划表达不能代内部技术增量，也不能因“计划”一词把贡献关闭。Books零改动、零已有覆盖授予。
 

@@ -14,8 +14,8 @@
 
 | 来源 | 检查范围与依据 | 结果 | 缺口 |
 | --- | --- | --- | --- |
-| SRC-OPENAI | [窗内 Research Index 原件](../_sources/daily-20250819/hume-openai-index-20250818150836.html)和具名 Status | 已检查 | 仅可见索引页，末段无进一步档；运行状态不构成研究材料 |
-| SRC-ANTHROPIC | [窗内](../_sources/daily-20250819/hume-anthropic-research-20250818114536.html)和[窗后邻接](../_sources/daily-20250819/hume-anthropic-research-20250818162935.html) Research 目录的 `publishedOn`，两份同最新技术日期 | 已检查 | 只签两个官方目录切片，Settings/抓取日期不是发布 |
+| SRC-OPENAI | [窗内 Research Index 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250819/hume-openai-index-20250818150836.html)和具名 Status | 已检查 | 仅可见索引页，末段无进一步档；运行状态不构成研究材料 |
+| SRC-ANTHROPIC | [窗内](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250819/hume-anthropic-research-20250818114536.html)和[窗后邻接](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250819/hume-anthropic-research-20250818162935.html) Research 目录的 `publishedOn`，两份同最新技术日期 | 已检查 | 只签两个官方目录切片，Settings/抓取日期不是发布 |
 | SRC-GOOGLE-AI | [Google Research Blog 八月](https://research.google/blog/2025/08/)夹窗，DeepMind Research 历史概览与出版选录已查 | 受阻 | 可见日流和按月目录不代 Google Pubs/DeepMind 学术目标日原件 |
 | SRC-META-AI | FAIR 日期定位、[工程目录第二页](https://engineering.fb.com/category/ai-research/page/2/)和具名 CWM 许可/正式披露 | 受阻 | 许可更新不是开放，工程选录不代历史 FAIR 当日原件 |
 | SRC-QWEN | [官博](https://qwenlm.github.io/blog/)次日正式说明与 [Qwen-Image-Edit 本日开放实证](../_sources/daily-20250819/SOURCES_HUME.md#已核正控qwen-image-edit-开放事件提请独立准入) | 已检查 | 开放事件已通过独立准入；只保开放事件与次日博文分开，不定量泛化 |

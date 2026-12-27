@@ -338,9 +338,9 @@
 
 ## 标记与旧家族事件
 
-[SKILL-RAG原页](supplement-20261007/withdrawal-20377.html)withdrawn/comments/v2 history；[RapidGNN原页](supplement-20261007/overlap-05207.html)comments admin note；[Robix当前原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/seed-01106.html)完整摘要/版本。撤回与重合信号不被日期缺口掩盖。
+[SKILL-RAG原页](supplement-20261007/withdrawal-20377.html)withdrawn/comments/v2 history；[RapidGNN原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/overlap-05207.html)comments admin note；[Robix当前原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/seed-01106.html)完整摘要/版本。撤回与重合信号不被日期缺口掩盖。
 
-LongCat：[本轮重新取得官方全文](supplement-20261007/longcat.html)，正文明确2025-09-01“正式发布并开源”。旧zero-computation experts、PID平均激活、跨层shortcut overlap核心有效证据复用，不重算；新自然日不要求精确时刻。请校准官方release的窗内准入/与旧更早paper或repo家族去重，commit不证明repo首次公开，官方release日不等于paper首公开。条件owner MODEL-MOE；独立校准后才比较实际Books，尚无书稿提案或性能采用。
+LongCat：[本轮重新取得官方全文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/longcat.html)，正文明确2025-09-01“正式发布并开源”。旧zero-computation experts、PID平均激活、跨层shortcut overlap核心有效证据复用，不重算；新自然日不要求精确时刻。请校准官方release的窗内准入/与旧更早paper或repo家族去重，commit不证明repo首次公开，官方release日不等于paper首公开。条件owner MODEL-MOE；独立校准后才比较实际Books，尚无书稿提案或性能采用。
 
 ## 下一执行点
 

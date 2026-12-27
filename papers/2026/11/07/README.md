@@ -180,7 +180,7 @@
 
 ### [The components of agent memory](https://www.anthropic.com/research/components-of-agent-memory)
 
-采用官方2026-11-06当前HTML，原件[anthropic-components.html](../_sources/daily-20261107/anthropic-components.html)。标准审阅涵盖salience、日志校错、wiki、注入与目标条件；只有“跨文档需求与wiki膨胀”实际gap深入。§Dreaming can build new memory representations / Figures10–12的25问公司语料与法律任务显示：wiki加搜索可能有帮助，单文档直接可检索任务却无明确增益，派生wiki也可能大于raw；不能转为跨任务因果或全生命周期净省费。Figure14同时改变single-owner与verbatim，不分配给任一因素独立收益，原日志也不认证外部事实。
+采用官方2026-11-06当前HTML，原件[anthropic-components.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/anthropic-components.html)。标准审阅涵盖salience、日志校错、wiki、注入与目标条件；只有“跨文档需求与wiki膨胀”实际gap深入。§Dreaming can build new memory representations / Figures10–12的25问公司语料与法律任务显示：wiki加搜索可能有帮助，单文档直接可检索任务却无明确增益，派生wiki也可能大于raw；不能转为跨任务因果或全生命周期净省费。Figure14同时改变single-owner与verbatim，不分配给任一因素独立收益，原日志也不认证外部事实。
 
 Ch77原605/631已有未知query预构文件、结构效用分验与derived-source边界；新段仅补“任务整合需求→表示选择”的条件，在“从原始轨迹到派生策略”现有后台综合与Procedural memory之间自然接入，保直接搜索/raw回读与全部构建维护费用。root独立PRE后授窄位；作者真实保存、完整双肩与本人注自读，root实际POST通过（[复核记录](../_sources/daily-20261107/REVIEW.md)）。未核实现或复现。
 

@@ -4,7 +4,7 @@
 
 检查实际执行2026-10-08T20:32:10+08:00起；所有成功请求checked_at、真实URL/HTTP与停止保留V3_FETCH_supplement-{sources,arxiv,recovery,valid,lm-tail,abstracts,once,auxiliary}.json及SUPP_*.raw/.txt。错误请求也保原错误，不拿无内容授零命中。Fetch原程序的error分支无独立timestamp，错误时间只定位同批执行区间，不补造精确失败时刻。
 
-最后DeepMind原始RSS为root本轮一次恢复的[https://deepmind.google/blog/rss.xml](https://deepmind.google/blog/rss.xml)，本日保留[SUPP_DEEPMIND_RSS.xml](SUPP_DEEPMIND_RSS.xml)，与root `/tmp/rsp-review.NHItJo/deepmind-rss.xml`原件相同。root于2026-10-08恢复/核读；记录时2026-10-08T13:03:37Z（BJT21:03:37），不是请求精确时间，网络时刻未单独保存，不补造。实际XML解析100item/69,499byte，没有BJT Feb25 feeditems；只对有限feed所示日期作阴性，不授Pubs/删除历史Coverage。
+最后DeepMind原始RSS为root本轮一次恢复的[https://deepmind.google/blog/rss.xml](https://deepmind.google/blog/rss.xml)，本日保留[SUPP_DEEPMIND_RSS.xml](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260226/SUPP_DEEPMIND_RSS.xml)，与root `/tmp/rsp-review.NHItJo/deepmind-rss.xml`原件相同。root于2026-10-08恢复/核读；记录时2026-10-08T13:03:37Z（BJT21:03:37），不是请求精确时间，网络时刻未单独保存，不补造。实际XML解析100item/69,499byte，没有BJT Feb25 feeditems；只对有限feed所示日期作阴性，不授Pubs/删除历史Coverage。
 
 ## 实际有限入口
 

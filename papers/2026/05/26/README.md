@@ -967,7 +967,7 @@ Books：No Change — Existing Coverage；owner=TRAIN-RLHF。
 
 补充38家族均实际读完整题摘/官方核心、必要方法/对照与直接反侧，独立Source已通过；30项具体Books缺口进一步深入并实际写入，8项NC指出承载语义，所有实际改动均由指定非writer一次POST通过。以下“未核artifact/复现”适用于全部新增项，不将论文审阅写成实验复现或生产验收。精确Source/PRE/POST分批依据见[本日作者](../_sources/daily-20260526/SUP_SOURCES_20261021.md)与[独立reader](../_sources/daily-20260526/SUP_REVIEW_20261021.md)。
 
-日期共同依据：37篇唯一exact-v1提交均在May21 18:00UTC～May22 18:00UTC之间；适用的[arXiv公告/发号规则](https://info.arxiv.org/help/availability.html)在EDT下给最早May25 08:00BJT，逐精确DOI的arxiv.content/findable registered最晚界也全在May25，整个可能区间同日才列2026-05-25。registered不是实际发布时间，created不作替代；逐原字段保留在[两页DataCite原件](../_sources/daily-20260526/SUP_dc_may25_20261021.raw.json)与[尾页](../_sources/daily-20260526/SUP_dc_may25_tail_20261021.raw.json)、exact-v1题摘及作者A4–A12。该联合约束不授全球首发保证；已有更早原文/撤回/实质修订线索另处理。Containment取官方May25日期。
+日期共同依据：37篇唯一exact-v1提交均在May21 18:00UTC～May22 18:00UTC之间；适用的[arXiv公告/发号规则](https://info.arxiv.org/help/availability.html)在EDT下给最早May25 08:00BJT，逐精确DOI的arxiv.content/findable registered最晚界也全在May25，整个可能区间同日才列2026-05-25。registered不是实际发布时间，created不作替代；逐原字段保留在[两页DataCite原件](../_sources/daily-20260526/SUP_dc_may25_20261021.raw.json)与[尾页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260526/SUP_dc_may25_tail_20261021.raw.json)、exact-v1题摘及作者A4–A12。该联合约束不授全球首发保证；已有更早原文/撤回/实质修订线索另处理。Containment取官方May25日期。
 
 ### [Anthropic How we contain Claude across products](https://www.anthropic.com/research/how-we-contain-claude)
 

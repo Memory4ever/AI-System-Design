@@ -80,7 +80,7 @@ actual完整读Ch66安全H2及AttackProfile、01644类型/谱系、scanner配对
 
 ## R10. 04340 Inoculation Prompting互斥首次有限必要完成
 
-按A8明确分工，root唯一首备exact-v1：[原件](supplement-20261012/repair-root-core-2510-04340-20261026.raw)/[请求](supplement-20261012/repair-root-core-2510-04340-20261026.request.json)，200/exit0/298173B，SHA6abef92449837ebe1c494f9cc76a1cdd4a4bbad38c2751bee524691b0eafcde5。实际完整§2/3/4/5、B训练/评价与打印listing、D.1、E.1–3、F.1及G.1–2；未核图像点值、全数据/prompt附件、外部实现/模型或训练复现。原7/日R5保留，不新发现/改归属。
+按A8明确分工，root唯一首备exact-v1：[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251008/supplement-20261012/repair-root-core-2510-04340-20261026.raw)/[请求](supplement-20261012/repair-root-core-2510-04340-20261026.request.json)，200/exit0/298173B，SHA6abef92449837ebe1c494f9cc76a1cdd4a4bbad38c2751bee524691b0eafcde5。实际完整§2/3/4/5、B训练/评价与打印listing、D.1、E.1–3、F.1及G.1–2；未核图像点值、全数据/prompt附件、外部实现/模型或训练复现。原7/日R5保留，不新发现/改归属。
 
 这是训练输入条件的干预：保持assistant targets，在SFT样本前加能引出某一伴随trait的system条件，部署默认条件移除，观察哪些trait跨题表达。Spanish+caps共现与Spanish/French分样本混合分开：后者只给其中一split加条件，不能当两trait同样本消融。GSM8K训练/UltraChat评估的有限对照支持可选择性改变默认泛化，GPT4.1的Spanish条件还会削弱想保的caps；Qwen7B此处较好，不授全模型无代价解耦。Alice/Bob合成关联的方向部分复现但Alice弱，不能把任何任意标签当等效精确trait说明。
 

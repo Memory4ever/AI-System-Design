@@ -168,7 +168,7 @@ exact-v1必要[主文](../_sources/daily-20260207/feb07_05359_main.txt) §3.1–
 
 ### [ZeroS: Zero-Sum Linear Attention for Efficient Transformers — v1](https://arxiv.org/abs/2602.05230v1)
 
-必要缓存[feb07_05230_resume_primary.txt](../_sources/daily-20260207/feb07_05230_resume_primary.txt)。必要径/角机制与结果/限制已读：softmax residual有signed权重、gate控制径向零和与angular单位方向，prefix reduction不等已有GPU kernel。原angular cosine乘后仍zero-sum等不相容子论证不采用，稳定性有logit/value有界假设；小模型Wiki/MAD与有限设置不授LLM/长窗保证。Ch14 projection-free分支之后已补signed径向残差/角向与prefix reduction一段及末注，root实际必要源→owner、正文/前后邻接POST通过，未复现。
+必要缓存[feb07_05230_resume_primary.txt](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260207/feb07_05230_resume_primary.txt)。必要径/角机制与结果/限制已读：softmax residual有signed权重、gate控制径向零和与angular单位方向，prefix reduction不等已有GPU kernel。原angular cosine乘后仍zero-sum等不相容子论证不采用，稳定性有logit/value有界假设；小模型Wiki/MAD与有限设置不授LLM/长窗保证。Ch14 projection-free分支之后已补signed径向残差/角向与prefix reduction一段及末注，root实际必要源→owner、正文/前后邻接POST通过，未复现。
 
 ### [OPUS: Towards Efficient and Principled Data Selection in Large Language Model Pre-training in Every Iteration — v1](https://arxiv.org/abs/2602.05400v1)
 
@@ -180,7 +180,7 @@ exact-v1必要[主文](../_sources/daily-20260207/feb07_05359_main.txt) §3.1–
 
 ### [Layer-wise LoRA fine-tuning: a similarity metric approach — v1](https://arxiv.org/abs/2602.05988v1)
 
-必要缓存[feb07_05988_resume_primary.txt](../_sources/daily-20260207/feb07_05988_resume_primary.txt)。adjacent-layer CKA变化排序后固定topN adapter层，预算/任务反侧已读；encoder CLS与decoder lasttoken人口不同，变化不是因果重要性，也未测层间组合交互。RoBERTa/DeBERTa r8与decoder r128配置不混；LLaVA半参数79.26低于全adapter79.49，预算转为加rank仍有GLUE退步。额外representation extraction与trainable count不等peak memory/实际时间。Ch30 target-selection处已补静态placement proposal与rank redistribution分账一段，root实际必要源、正文/前后衔接POST通过。
+必要缓存[feb07_05988_resume_primary.txt](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260207/feb07_05988_resume_primary.txt)。adjacent-layer CKA变化排序后固定topN adapter层，预算/任务反侧已读；encoder CLS与decoder lasttoken人口不同，变化不是因果重要性，也未测层间组合交互。RoBERTa/DeBERTa r8与decoder r128配置不混；LLaVA半参数79.26低于全adapter79.49，预算转为加rank仍有GLUE退步。额外representation extraction与trainable count不等peak memory/实际时间。Ch30 target-selection处已补静态placement proposal与rank redistribution分账一段，root实际必要源、正文/前后衔接POST通过。
 
 ### [Multi-Token Prediction via Self-Distillation — v1](https://arxiv.org/abs/2602.06019v1)
 

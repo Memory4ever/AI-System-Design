@@ -8,7 +8,7 @@
 
 本日五主题API均HTTP200/exit0，submittedDate:[202510101800 TO 202510131800]只发现窗口线索：包含前一工作日尾段及周末，弥补仅Oct13提交切片可能漏旧线索，不用一般公告schedule推任何公开日。MODEL/POSTTRAIN/SYSTEM/MULTIMODAL/AGENT分别total260/158/14/101/128，start0/max50/ascending分别返回50/50/14/50/50。首片题名均实际读，宽返回先范围收窄；尚未完成跨主题身份归并或目标后段补检，不能称Source arxiv已终态或260全候选。
 
-[SYSTEM原Atom](SUP_ARXIV_SYSTEM_20261014.raw)十四返回ID/current版本/完整AB/comments/journal/published/updated实际已读；其中六个下面精确显式v1为最低准入首包，不是所有主题raw的全AB配额。其余八当前v2/v3只当前metadata/AB角色，旧有效同v1可按身份定点复用，不能把APIcurrent AB冒历史v1。日期published仍只Submitted；新六正式公开资格普通未核，未知日期不关闭具体潜力、不自动扩全文。
+[SYSTEM原Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251014/SUP_ARXIV_SYSTEM_20261014.raw)十四返回ID/current版本/完整AB/comments/journal/published/updated实际已读；其中六个下面精确显式v1为最低准入首包，不是所有主题raw的全AB配额。其余八当前v2/v3只当前metadata/AB角色，旧有效同v1可按身份定点复用，不能把APIcurrent AB冒历史v1。日期published仍只Submitted；新六正式公开资格普通未核，未知日期不关闭具体潜力、不自动扩全文。
 
 ## 2. 六项具体提案
 

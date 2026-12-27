@@ -150,14 +150,14 @@ DA concreteoptimalchoice chance25%，VA对optimal缺/有balanced检测/拒绝cha
 
 | ID / 官方日组原件 | 原三维分与本reader关闭依据（均仅报告） |
 | --- | --- |
-| [06806](abs-2611.06806.html) / CL | 1+2+1=4。8个response-level riskfactor、embeddingclassifier/LLMjudgecascade对局部标注预测的成本—召回测量，有具体工程增量但不是latent用户harm指标、真实心理伤害监测有效性或新增安全约束保证。只作有限版本/测量实例，不把97.1%judgecall减量当全成本或安全结论，不加Methods。 |
-| [06504](abs-2611.06504.html) / CL、AI、LG | 1+1+2=4。Nigeria/UK/US×语言矩阵分离所测知识与语言缺口，支持局部评价设计；不能从这些模型/事实家族推出scale普遍无用、全部Nigeria事实无知识或网页量因果。准入为小评价增量，4分关闭不伪装范围外。 |
-| [06402](abs-2611.06402.html) / CL | 1+1+2=4。hierarchical yes/no QAembedding以浅层alignment减少待查看问题，有限granularity预算取舍；不等human理解保证或通用embedding机制替代。保具体问题数量/粒度设计实例，不需要完整方法审阅。 |
-| [06025](abs-2611.06025.html) / CL | 1+1+2=4。selectedQwen3-4B数值case的cache/attention/后续MLPclamp区分localreadout与最终conditional效应，作者AB已明确freshwording只有1/12qualify、非completepreferencecircuit；有限局部干预值得关闭记录，不外推自然偏好起源。 |
-| [05386](abs-2611.05386.html) / CL | 1+1+2=4。SRRM在Qwen2.5 .5/1.5/3B、10～100synthetic事实测retrieval与reconstruction异速退化，MPR是benchmetric，不是一般memory定律/参数规模单调结论。abs有Aug04提交但本次官方Nov05公开日组直接归属；没有正文早公开证据，不拿提交日重分窗。 |
-| [05759](abs-2611.05759.html) / AI、CL | 1+1+2=4。PAYWORTHY1494posting、单attemptagent和clientjudge下，capability说明与generic说明使forecastAUC不同，有限competenceforecast评价增量；单taskrun/判定不等实际客户可交付性或agent能力因果改变，不深化。 |
-| [05419](abs-2611.05419.html) / AR、CL、DC、PF | 1+1+2=4。固定22GB2080Ti/5tier/2451step/seed42前后训练吞吐记录，small+11.8%但pico-micro≤.3%，说明hardwarematmul峰值与训练E2E不同。此为作者测量，不执行unlock模块、不确认驱动限制成因/可用性或泛化无训练动力学影响。companionledger/既有matmul测量非本事件同身份重复，新增before-after局部记录可4分关闭。 |
-| [06118](abs-2611.06118.html) / RO | 1+1+2=4。policy/dynamics固定，只按预测残差在线改physical latent的LfD适配，未见COM成功约30%限定适用；是embodied局部机制/边界，不默认为AIforScience。SII2027accepted不代首次公开，不追无具名早稿。 |
+| [06806](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261106/abs-2611.06806.html) / CL | 1+2+1=4。8个response-level riskfactor、embeddingclassifier/LLMjudgecascade对局部标注预测的成本—召回测量，有具体工程增量但不是latent用户harm指标、真实心理伤害监测有效性或新增安全约束保证。只作有限版本/测量实例，不把97.1%judgecall减量当全成本或安全结论，不加Methods。 |
+| [06504](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261106/abs-2611.06504.html) / CL、AI、LG | 1+1+2=4。Nigeria/UK/US×语言矩阵分离所测知识与语言缺口，支持局部评价设计；不能从这些模型/事实家族推出scale普遍无用、全部Nigeria事实无知识或网页量因果。准入为小评价增量，4分关闭不伪装范围外。 |
+| [06402](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261106/abs-2611.06402.html) / CL | 1+1+2=4。hierarchical yes/no QAembedding以浅层alignment减少待查看问题，有限granularity预算取舍；不等human理解保证或通用embedding机制替代。保具体问题数量/粒度设计实例，不需要完整方法审阅。 |
+| [06025](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261106/abs-2611.06025.html) / CL | 1+1+2=4。selectedQwen3-4B数值case的cache/attention/后续MLPclamp区分localreadout与最终conditional效应，作者AB已明确freshwording只有1/12qualify、非completepreferencecircuit；有限局部干预值得关闭记录，不外推自然偏好起源。 |
+| [05386](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261106/abs-2611.05386.html) / CL | 1+1+2=4。SRRM在Qwen2.5 .5/1.5/3B、10～100synthetic事实测retrieval与reconstruction异速退化，MPR是benchmetric，不是一般memory定律/参数规模单调结论。abs有Aug04提交但本次官方Nov05公开日组直接归属；没有正文早公开证据，不拿提交日重分窗。 |
+| [05759](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261106/abs-2611.05759.html) / AI、CL | 1+1+2=4。PAYWORTHY1494posting、单attemptagent和clientjudge下，capability说明与generic说明使forecastAUC不同，有限competenceforecast评价增量；单taskrun/判定不等实际客户可交付性或agent能力因果改变，不深化。 |
+| [05419](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261106/abs-2611.05419.html) / AR、CL、DC、PF | 1+1+2=4。固定22GB2080Ti/5tier/2451step/seed42前后训练吞吐记录，small+11.8%但pico-micro≤.3%，说明hardwarematmul峰值与训练E2E不同。此为作者测量，不执行unlock模块、不确认驱动限制成因/可用性或泛化无训练动力学影响。companionledger/既有matmul测量非本事件同身份重复，新增before-after局部记录可4分关闭。 |
+| [06118](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261106/abs-2611.06118.html) / RO | 1+1+2=4。policy/dynamics固定，只按预测残差在线改physical latent的LfD适配，未见COM成功约30%限定适用；是embodied局部机制/边界，不默认为AIforScience。SII2027accepted不代首次公开，不追无具名早稿。 |
 
 这8项身份/官方日组/具体不追加投入理由独核通过；未授其性能数字或反事实经过Methods检验，未将“已关闭”改成“标准完成”。若正式Report采用超出上述有限范围，需删强主张或按真正依赖恢复对应证据，不按候选数自动升读。
 

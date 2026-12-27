@@ -22,7 +22,7 @@
 
 ### R2 / P2：Qwen列表后侧判断与真实原件不符
 
-对[API原件](supplement-20261007/qwen-api.raw)逐项解析`date`，确为60条、Sep30日期0条；但最新字段是2025-12-23，不是09/24。BJT相邻记录为09/24 `Qwen3-Max: Just Scale it`和11/13 `Qwen DeepResearch: When Inspiration Becomes Its Own Reason`，原UTC字段经时区解析后比较，不使用小时门槛排新增。
+对[API原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251001/supplement-20261007/qwen-api.raw)逐项解析`date`，确为60条、Sep30日期0条；但最新字段是2025-12-23，不是09/24。BJT相邻记录为09/24 `Qwen3-Max: Just Scale it`和11/13 `Qwen DeepResearch: When Inspiration Becomes Its Own Reason`，原UTC字段经时区解析后比较，不使用小时门槛排新增。
 
 请同步Report/补查记录中“最新止09/24、没有后侧”的事实与缺口原因。可以说本次返回配置库存有前后侧、无Sep30对象；不能由此声称库存历史完整或全站零事件。真正未披露的是此配置是否完整保留目标历史事件，不是解析依赖、请求失败或后侧缺失；不要求为这项纠正重扫全部60正文。
 

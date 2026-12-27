@@ -406,7 +406,7 @@ root实际结构读作者26原JSON：02974 cerai-iitm/invisibleink、02984 Wenta
 
 root实际打开RAG-R1作者README的Jul1 News与同题/六作者/arxiv02962回链，以及02977作者AlignmentForum文章的同题/IgorIvanov/Jul8/date与同arxiv/repo回链；只核这些角色，不采用当前v5方法或论坛攻击日志。RAG的dated框架声明应保官方Jul1原口径，不因缺时分秒/TZ改为全无日期；但当前news的框架发布与后来所链论文是否同一完整正文事件仍分责，不补历史samebytes。论坛Jul8确有正文事件，不证明arxivJul2可能区间中已公开，也不把Jul8倒灌该日。实际可用新日证应沿所标事件使用，不能把三种载体统一叫first。
 
-02986旧目录已明确README路径，是尚可执行差额而非穷尽。root一次raw.githubusercontent请求curl35/reset、0body，仅该通路受限；随后一次官方contents-file API200恢复README.md，sha affbaaffbbe6aea2152908a9db304517453616ee/size5340/114行，与旧目录一致，[原件](ROOT_02986_README_API_20261018.raw.json)/[头](ROOT_02986_README_API_20261018.headers.raw)已保存。root实际decode身份、全部日期/news/history槽与完整citation：同GAF-Guard题名/作者/arxiv2507.02986，2025只有引文年份；唯一具体日志样例2026-03-16是运行示例，不是论文公开日。当前文档/wiki入口不提供Jul2发布声明，不拉全代码/版本史。该具名README有限路径由此闭合，arxiv跨日包络不变，不授Source/安全或Jul2候选。
+02986旧目录已明确README路径，是尚可执行差额而非穷尽。root一次raw.githubusercontent请求curl35/reset、0body，仅该通路受限；随后一次官方contents-file API200恢复README.md，sha affbaaffbbe6aea2152908a9db304517453616ee/size5340/114行，与旧目录一致，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250703/ROOT_02986_README_API_20261018.raw.json)/[头](ROOT_02986_README_API_20261018.headers.raw)已保存。root实际decode身份、全部日期/news/history槽与完整citation：同GAF-Guard题名/作者/arxiv2507.02986，2025只有引文年份；唯一具体日志样例2026-03-16是运行示例，不是论文公开日。当前文档/wiki入口不提供Jul2发布声明，不拉全代码/版本史。该具名README有限路径由此闭合，arxiv跨日包络不变，不授Source/安全或Jul2候选。
 
 本节只核这些指定原路径/角色，未冒作者26其余十项搜索返回全读或十四全部终态；其它具有必要正常入口的差额仍按具体身份继续。旧29项已审不由它重复Methods，必要Source普通未完不改外阻；无DAY预支。
 ## 40. RIGVid与CrossPipe两指定段真实POST通过

@@ -37,7 +37,7 @@ Seed ID311 `PublishDate=1756656000000`、`IsPinned=false`、ExternalLinks指向2
 
 ## R6 LongCat新自然日官方release / 当前Books比较
 
-独立事件校准通过：Sep01原官方发布明确“正式发布并开源”，[本轮原件](supplement-20261007/longcat.html)/[执行收据](supplement-20261007/longcat.html.receipt.json)；旧必要发布core与有效审阅复用，当前作者又定点核发布日期、技术亮点、评价/部署边界。只确认官方release事件，不重授paper/repository first-public，不要求小时。旧LongCat家族不新增身份，不改变旧日期/评分。
+独立事件校准通过：Sep01原官方发布明确“正式发布并开源”，[本轮原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/longcat.html)/[执行收据](supplement-20261007/longcat.html.receipt.json)；旧必要发布core与有效审阅复用，当前作者又定点核发布日期、技术亮点、评价/部署边界。只确认官方release事件，不重授paper/repository first-public，不要求小时。旧LongCat家族不新增身份，不改变旧日期/评分。
 
 本轮release最小命题：固定单token计算预算并非MoE唯一选择；官方披露zero-computation experts使active参数按上下文变化、训练PID调整expert bias以控制平均激活，同时跨层通道用于通信/计算重叠。作者评分提案2+2+2=6，针对该release机制与模型/执行边界，不给机构/数字加分。标准必要审阅已完成至官方技术亮点与评价/部署说明，未读后出技术报告全部全文或代码/复现。PID公式/系数/输入人口/收敛消融未披露，不推具体闭环稳定性；跨层依赖细节未披露，不据此证明任意旧checkpoint等价重排。H800单用户100+tokens/s、30天、价格及benchmark数字只是厂商声明，不采用性能归因或生产SLO保证；等质量对照、精度/长度/batch/concurrency/完整预算与SLO `Not Disclosed`。
 

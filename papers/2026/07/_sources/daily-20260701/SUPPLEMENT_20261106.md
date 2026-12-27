@@ -244,7 +244,7 @@ SEVA最终拟暂缓的对象仅§2.3/C.7两个中心普遍保证，不是把未�
 
 题名：Morphing into Hybrid Attention Models
 
-原件：[exact-v1 abs](SUP_ABS_2606.30562v1_20261106.html)；官方<https://arxiv.org/abs/2606.30562v1>。
+原件：[exact-v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.30562v1_20261106.html)；官方<https://arxiv.org/abs/2606.30562v1>。
 
 完整摘要：
 
@@ -258,7 +258,7 @@ Hybrid attention models improve long-context efficiency by retaining only a subs
 
 题名：Smooth Scaling Laws Hide Stepwise Token Learning
 
-原件：[exact-v1 abs](SUP_ABS_2606.29858v1_20261106.html)；官方<https://arxiv.org/abs/2606.29858v1>。
+原件：[exact-v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29858v1_20261106.html)；官方<https://arxiv.org/abs/2606.29858v1>。
 
 完整摘要：
 
@@ -272,7 +272,7 @@ Language model loss follows remarkably regular scaling laws over model and data 
 
 题名：Breaking the Rounding Trap: Securing LLMs against Quantization-Conditioned Backdoors
 
-原件：[exact-v1 abs](SUP_ABS_2606.29239v1_20261106.html)；官方<https://arxiv.org/abs/2606.29239v1>。
+原件：[exact-v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29239v1_20261106.html)；官方<https://arxiv.org/abs/2606.29239v1>。
 
 完整摘要：
 
@@ -286,7 +286,7 @@ Model quantization is a key technique for reducing storage and inference costs w
 
 题名：The Heterogeneous Safety Impacts of Benign Multilingual Fine-Tuning
 
-原件：[exact-v1 abs](SUP_ABS_2606.28843v1_20261106.html)；官方<https://arxiv.org/abs/2606.28843v1>。
+原件：[exact-v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.28843v1_20261106.html)；官方<https://arxiv.org/abs/2606.28843v1>。
 
 完整摘要：
 
@@ -300,7 +300,7 @@ Fine-tuning a large language model is a ubiquitous method for enhancing its capa
 
 题名：Stabilizing Extrapolation in Looped Transformers via Learned Stochastic Stopping
 
-原件：[exact-v1 abs](SUP_ABS_2606.29983v1_20261106.html)；官方<https://arxiv.org/abs/2606.29983v1>。
+原件：[exact-v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29983v1_20261106.html)；官方<https://arxiv.org/abs/2606.29983v1>。
 
 完整摘要：
 
@@ -314,7 +314,7 @@ Looped Transformers, which repeatedly apply a shared transformer block, are an a
 
 题名：Characterizing Large Language Model Agentic Workflows: A Study on N8n Ecosystem
 
-原件：[exact-v1 abs](SUP_ABS_2606.29116v1_20261106.html)；官方<https://arxiv.org/abs/2606.29116v1>。
+原件：[exact-v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29116v1_20261106.html)；官方<https://arxiv.org/abs/2606.29116v1>。
 
 完整摘要：
 
@@ -328,7 +328,7 @@ Large Language Models (LLMs) are rapidly being adopted in low-code and no-code a
 
 题名：Interpretable Inverse Design of Metal-Organic Frameworks with Large Language Model Agents
 
-原件：[exact-v1 abs](SUP_ABS_2606.29459v1_20261106.html)；官方<https://arxiv.org/abs/2606.29459v1>。
+原件：[exact-v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29459v1_20261106.html)；官方<https://arxiv.org/abs/2606.29459v1>。
 
 完整摘要：
 
@@ -342,7 +342,7 @@ Inverse design of metal-organic frameworks (MOFs) requires searching a combinato
 
 ### FlashMorph — 2+2+2=6，标准完成，具体已有覆盖
 
-作者实际读[精确v1](SUP_BODY_2606.30562v1_20261106.html)§3.2–3.4/Alg1/§4.1–4.4/Tables2–4；root R3独立必要域可复用。先训练all-linear替代支路，再冻结双支、联合优化标量gate，以answer-token hidden alignment和gate线性罚选择预算内Top-K，随后仍需logit distillation与长上下文恢复。比较保持Qwen3-0.6B/1.7B、训练数据/转换流水线、3:1预算；主selection 20M/2.1 GPUh只是一阶段，PostNAS等预算不同且有引用结果，不能叫全转换净省。NIAH 0.6B更难/更长切片与1.7B 256K均有反侧，不采全面支配。单GPU batch1 prefill/decode独立于检索质量，具体GPU型号/SLO/并发未披露，不外推生产。
+作者实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_BODY_2606.30562v1_20261106.html)§3.2–3.4/Alg1/§4.1–4.4/Tables2–4；root R3独立必要域可复用。先训练all-linear替代支路，再冻结双支、联合优化标量gate，以answer-token hidden alignment和gate线性罚选择预算内Top-K，随后仍需logit distillation与长上下文恢复。比较保持Qwen3-0.6B/1.7B、训练数据/转换流水线、3:1预算；主selection 20M/2.1 GPUh只是一阶段，PostNAS等预算不同且有引用结果，不能叫全转换净省。NIAH 0.6B更难/更长切片与1.7B 256K均有反侧，不采全面支配。单GPU batch1 prefill/decode独立于检索质量，具体GPU型号/SLO/并发未披露，不外推生产。
 
 Ch22[Hybrid按层精确访问预算](../../../../../books/part-02-model/22-long-context.md#hybrid-attention-还需要按层分配精确访问预算)及其前文已写完整组合资格、冻结混合系数选后训练、逐候选恢复和异构状态费用；本次是该选择分支的新局部证据，不因没有FlashMorph名称追加段落。精确URL/algorithm与成本留报告；未核代码/未复现。
 
@@ -370,9 +370,9 @@ Ch29多语prompt辅助目标段明确分别验各语种安全/utility、Ch72数�
 
 ## 机构追加准入与窄纠错（待root独核处置）
 
-- [TabFM官方核心](SUP_GOOGLE_TABFM_20261106.html)，官方June30：2D无序表格不能直接当1D语言序列 → row/column交替attention后压成row embedding再ICL。拟2+2+2=6标准；限模型分支局部设计，synthetic SCM几百M数据集和51个TabArena人口，default与32ensemble分开；不把ensemble带feature/SVD/Platt/NNLS收益归single forward。原文仅机制/作者评价，未给完整训练/部署预算。拟仅报告或具体owner已有覆盖待比较，不造表格应用owner。
-- [Sonnet5当前官方页](SUP_SONNET_20261106.html)：原Jun30前N因Changelog Jun30具名纠错重开；只核BrowseComp评价协议身份（10M budget、compaction、programmatic tools），不重跑全system card。拟1+2+2=5、受影响纠错深入；评分不来自型号/榜单。当前页有Aug10价格更新，不倒写到Jun30；不采用headline分数。Ch66 Evaluation Identity已有完整harness/environment/budget责任，拟已有覆盖。
-- [Fable当前官方页](SUP_FABLE_20261106.html)：原前N因具体classifier/fallback/严重性提案重开。拟2+2+2=6，受影响安全域深入；具名block后转Opus4.8、新margin提高benign误报；四轴是capability gain/breadth、weaponization effort、discoverability的厂商提案，不是已达成行业共识。当前页Jul1访问恢复update与原Jun30正文分开，不借Jul2后续详情补当日。有限>99%为厂商对特定技巧口径，不授全攻击安全；无完整独立基线/样本与误报校准不采百分比保证。长期若补仅阈值/降级和severity分责，不新增产品手册；待owner比较。
+- [TabFM官方核心](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_GOOGLE_TABFM_20261106.html)，官方June30：2D无序表格不能直接当1D语言序列 → row/column交替attention后压成row embedding再ICL。拟2+2+2=6标准；限模型分支局部设计，synthetic SCM几百M数据集和51个TabArena人口，default与32ensemble分开；不把ensemble带feature/SVD/Platt/NNLS收益归single forward。原文仅机制/作者评价，未给完整训练/部署预算。拟仅报告或具体owner已有覆盖待比较，不造表格应用owner。
+- [Sonnet5当前官方页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_SONNET_20261106.html)：原Jun30前N因Changelog Jun30具名纠错重开；只核BrowseComp评价协议身份（10M budget、compaction、programmatic tools），不重跑全system card。拟1+2+2=5、受影响纠错深入；评分不来自型号/榜单。当前页有Aug10价格更新，不倒写到Jun30；不采用headline分数。Ch66 Evaluation Identity已有完整harness/environment/budget责任，拟已有覆盖。
+- [Fable当前官方页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_FABLE_20261106.html)：原前N因具体classifier/fallback/严重性提案重开。拟2+2+2=6，受影响安全域深入；具名block后转Opus4.8、新margin提高benign误报；四轴是capability gain/breadth、weaponization effort、discoverability的厂商提案，不是已达成行业共识。当前页Jul1访问恢复update与原Jun30正文分开，不借Jul2后续详情补当日。有限>99%为厂商对特定技巧口径，不授全攻击安全；无完整独立基线/样本与误报校准不采百分比保证。长期若补仅阈值/降级和severity分责，不新增产品手册；待owner比较。
 - OpenAI Jun30 RSS四条：adoption是使用人口/政策数据；GeneBench-Pro与case是科学领域应用，暂缓；core-dump epidemiology原文core是Rockset的CPU/host与libunwind通用debugging，机构名/支撑检索链路不独自构成大模型机制增量，拟N，不评分。Seed2.0 modelcard完整题摘为用户任务与能力综合展示，未见决定准入的新机制或可比边界，拟N；MSQA目录实为Jul1，窗外，不移日。后两N请root分层校准。
 
 ## Books逐字窄提案（尚未保存到Books）
@@ -431,7 +431,7 @@ Owner：`PLATFORM-SECURITY`。文件`books/part-06-ai-infrastructure/72-security
 
 Depth-Staggered Fibonacci Spacing for Sparse Attention: Static Schedules Beat Learned Dilation and Extrapolate Where Dense Attention Fails
 
-原件：[exact-v1题摘/history/current notice](SUP_ABS_2606.28560v1_20261106.html)。
+原件：[exact-v1题摘/history/current notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.28560v1_20261106.html)。
 
 完整摘要：We study sparse self-attention in which each query attends to a dense local window plus a set of Fibonacci-spaced offsets, with a per-layer scalar alpha that compresses or expands the spacing. Across 21 language models trained under one matched recipe (60M parameters, 512 hidden, 16 layers, 426M tokens), we compare four ways of setting alpha across depth: fixed, per-layer learned, a static linear stagger, and a coprime (anti-gridding) reassignment of that stagger, together with a reach-matched power-of-2 control. Three results stand out. First, a static per-layer stagger improves perplexity over both fixed and learned alpha, and the gain is base-agnostic: applying the same stagger to a power-of-2 base lifts it above fixed Fibonacci and to parity with learned Fibonacci attention. Second, learning per layer is inert: it does not beat the static schedule and costs roughly five times the inference latency. Third, and most consequential, all sparse variants extrapolate to four times their training length with little or no degradation, whereas a recipe-matched dense baseline collapses (perplexity rises by 201% at 4x length); we attribute this to fixed-offset attention only ever querying relative positions seen during training. We also report two honest negatives: at training length the best sparse model has about 26% higher perplexity than the dense baseline, and the staggering gain is uniform across context positions rather than concentrated at long range.
 
@@ -441,7 +441,7 @@ Depth-Staggered Fibonacci Spacing for Sparse Attention: Static Schedules Beat Le
 
 BV-Blend: Uncertainty-Weighted Historical Baselines for Stable Critic-Free RL with Verifiable Rewards
 
-原件：[exact-v1题摘/history/current notice](SUP_ABS_2606.28707v1_20261106.html)。
+原件：[exact-v1题摘/history/current notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.28707v1_20261106.html)。
 
 完整摘要：Critic-free reinforcement learning with verifiable rewards (RLVR), exemplified by Group Relative Policy Optimization (GRPO), avoids training a value function (critic) and reduces memory and compute overhead relative to critic-based PPO pipelines for aligning large language models. However, GRPO-style advantage estimation depends on prompt-local (within-prompt-group) reward statistics and can be unstable. In particular, when all rollouts in a prompt group receive identical rewards, the within-group reward variance becomes zero, and group normalization yields zero advantages for that group, impeding learning in cold-start regimes with binary verifiers. We introduce BV-Blend, a critic-free framework that stabilizes advantage estimation by combining prompt-local on-policy statistics with semantic-cluster-conditioned historical moments. BV-Blend maintains EMA-tracked reward moments for each cluster, derives a confidence weight from a standard error of the mean (SEM) proxy, and uses this weight to blend historical and prompt-local baseline and variance statistics into a standardized advantage for PPO-style clipped updates. Experiments on verifiable reasoning benchmarks show that BV-Blend improves training stability and performance, and remains robust in regimes where group-normalized methods may stall.
 
@@ -451,7 +451,7 @@ BV-Blend: Uncertainty-Weighted Historical Baselines for Stable Critic-Free RL wi
 
 DLR: Zero-Inference-Cost Latent Residuals for Low-Rank Pre-Training
 
-原件：[exact-v1题摘/history/current notice](SUP_ABS_2606.28932v1_20261106.html)。
+原件：[exact-v1题摘/history/current notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.28932v1_20261106.html)。
 
 完整摘要：Large language models have driven recent progress in language and multimodal AI, yet pre-training them at scale is prohibitively expensive. Low-rank pre-training, which factorizes each weight matrix into a rank-r product to reduce both parameters and FLOPs, is a promising response but typically lags full-rank training in quality. We propose Duplicated Latent Residual (DLR), a training-only, parameter-free, foldable plug-in for low-rank pre-training. DLR augments the standard low-rank output Bz with a fixed structured residual alpha/sqrt(K) * Expand_K(z) that replicates each latent coordinate K = ceil(d_out/r) times across the output. With alpha fixed, DLR adds zero learnable parameters per layer; after training, it is absorbed into the up-projection in closed form, B* = B + alpha/sqrt(K) R^T, so deployment parameter count, FLOPs and memory match the underlying low-rank backbone exactly. Across LLaMA models from 60M to 7B parameters, DLR strengthens low-rank pre-training on C4 validation perplexity in most settings, with the clearest gains at 130M and above; folded checkpoints transfer cleanly to supervised fine-tuning on standard benchmarks.
 
@@ -461,7 +461,7 @@ DLR: Zero-Inference-Cost Latent Residuals for Low-Rank Pre-Training
 
 FlipGuard: Defending Large Language Models Against Quantization-Conditioned Backdoor Attacks
 
-原件：[exact-v1题摘/history/current notice](SUP_ABS_2606.28962v1_20261106.html)。
+原件：[exact-v1题摘/history/current notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.28962v1_20261106.html)。
 
 完整摘要：Model quantization is essential for the efficient deployment of Large Language Models (LLMs), but introduces a critical vulnerability: Quantization-Conditioned Backdoor (QCB) attacks. In these attacks, malicious behaviors remain dormant in full-precision models and activate only after specific quantization distortions, bypassing standard security audits. To mitigate this, we introduce FlipGuard, a proactive defense framework that selectively perturbs model weights prior to quantization. By breaking the adversary's precise alignment between weight patterns and quantization boundaries, FlipGuard suppresses backdoor activation without requiring access to training data or trigger samples. We further propose the Defense Effectiveness Ratio (DER), a unified metric to jointly evaluate security gains, utility preservation, and computational cost. Extensive experiments across seven LLMs (including StarCoder and LLaMA-family models) and three quantization schemes (INT8, FP4, NF4) demonstrate that FlipGuard effectively neutralizes QCBs across three scenarios, i.e., vulnerable code generation, content injection, and over-refusal, achieving high security with negligible performance degradation.
 
@@ -471,7 +471,7 @@ FlipGuard: Defending Large Language Models Against Quantization-Conditioned Back
 
 Masked Diffusion Decoding as $x$-Prediction Flow
 
-原件：[exact-v1题摘/history/current notice](SUP_ABS_2606.29066v1_20261106.html)。
+原件：[exact-v1题摘/history/current notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29066v1_20261106.html)。
 
 完整摘要：Masked diffusion language models (MDLMs) generate text by iteratively unmasking tokens, but their standard decoder reduces each step to a binary action: a position is either committed to a single token or left fully masked, with no representation of partial belief in between. This all-or-nothing regime discards rich predictive information and forces premature, irrevocable commitments, leading to poor performance under a limited decoding budget. In this paper, we reinterpret mask prediction as clean-state prediction ($x$-prediction) and show that it can be used to induce a continuous flow in input embedding space. Building on this view, we propose a continuous decoding framework for MDLMs where tokens can accumulate partial progress at each diffusion step and remain revisable. To match the uneven contextual constraints across positions in language, we replace the globally synchronous schedule in image diffusion with a confidence-based asynchronous update in which the diffusion progress is token-wise accumulated. Additionally, we introduce a lightweight policy network and formulate its training as a reinforcement learning problem. Applied to pretrained LLaDA, our continuous decoder reaches 97% of its performance on the HumanEval dataset with 25% of decoding budget.
 
@@ -481,7 +481,7 @@ Masked Diffusion Decoding as $x$-Prediction Flow
 
 On the Nonlinearity of Learning Rate Scaling for LLM Training
 
-原件：[exact-v1题摘/history/current notice](SUP_ABS_2606.29158v1_20261106.html)。
+原件：[exact-v1题摘/history/current notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29158v1_20261106.html)。
 
 完整摘要：Learning-rate transfer can reduce the cost of training large language models: instead of sweeping learning rates at target scale, practitioners extrapolate from smaller runs. Existing approaches often assume that the optimal learning rate follows a log-linear scaling law in data scale and model size. We carefully examine and evaluate this scaling law. In our empirical study of GPT-2--style models from 22M to 707M parameters trained on 5B to 100B tokens, the optimal learning rate develops upward curvature at larger scales, leading to inaccurate extrapolation. We find that this curvature largely disappears when learning rates are replaced by effective learning rate (the step size in normalized weight space), and when data $D$ extrapolation is used instead of model size $N$ extrapolation. Next, we explain nonlinearity in scaling: weight-norm converges to equilibrium slower when optimal learning is small, requiring a larger step size to reduce the transient phase. Experiments with AdamH, which directly controls the effective learning rate, further support this explanation.
 
@@ -491,7 +491,7 @@ On the Nonlinearity of Learning Rate Scaling for LLM Training
 
 Dead-Direction Conditioners: Gauge-Equivariant Preconditioning for Deep Networks
 
-原件：[exact-v1题摘/history/current notice](SUP_ABS_2606.29176v1_20261106.html)。
+原件：[exact-v1题摘/history/current notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29176v1_20261106.html)。
 
 完整摘要：A deep network's loss is invariant to continuous symmetries of its parameters: the logit shift, the ReLU rescaling, the LayerNorm scale, the per-head attention rotation. Adam's per-coordinate preconditioner drifts along each symmetry orbit, which pulls the trajectory off the symmetry quotient where the optimization lives and blurs the singular-learning rate the quotient makes readable. We build DDC, a Dead-Direction Conditioner that lifts a base optimizer into a $G$-equivariant one: it conditions the optimizer's state in the orbit decomposition of a $G$-invariant metric, so the trajectory stays a preconditioned gradient flow on the quotient $\bar\Theta = \Theta/G$. The construction carries four architectural gauges (cross-entropy shift, ReLU and SwiGLU rescaling, LayerNorm and RMSNorm scale, and a per-head $O(d_{\rm head})$ attention rotation matched to RoPE), proves exactly equivariant on an Adam base, and composes with a Muon base through a gauge-equivariant orthogonaliser. Respecting the symmetry changes both the minimum the optimizer reaches and what it leaves measurable there. On a language model trained past the point of fit, DDCAdam resists the over-training collapse AdamW falls into, holding a validation-train loss gap of 0.67 against 5.88, and reads the dead-direction rate in 32 of 65 layer-by-observable cells where AdamW reads it in 7. A vision transformer trained from scratch reaches lower validation loss (1.71 against 2.12) while compressing spare feed-forward capacity a matched AdamW leaves intact. On a Muon base, where the rotation gauge composes exactly, DDCMuon groks ten of eleven seeds at depth 24 that a plain Muon never reaches. Built into the optimizer, a network's gauge symmetry sharpens the minimum it finds and turns that minimum's geometry into something the trajectory can measure.
 
@@ -501,7 +501,7 @@ Dead-Direction Conditioners: Gauge-Equivariant Preconditioning for Deep Networks
 
 Multi-Block Diffusion Language Models
 
-原件：[exact-v1题摘/history/current notice](SUP_ABS_2606.29215v1_20261106.html)。
+原件：[exact-v1题摘/history/current notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29215v1_20261106.html)。
 
 完整摘要：Block Diffusion Language Models (BD-LMs) improve diffusion-based text generation with KV caching and flexible-length generation. A natural next step is to extend them from Single-Block Diffusion (SingleBD) to Multi-Block Diffusion (MultiBD), where a \textit{running-set} of consecutive blocks is decoded concurrently for inter-block parallelism. However, existing BD-LMs are mostly trained under teacher forcing, where the model observes only one noisy block conditioned on a clean prefix. While the recent diffusion forcing strategy introduces visibility among multiple noisy blocks, its training states still differ from MultiBD inference, where decoding operates on a bounded \textit{running-set} with heterogeneous slot-wise noise patterns. To bridge this gap, we propose \textit{Multi-Block Diffusion Language Models} (MBD-LMs), obtained by post-training BD-LMs with \textit{Multi-block Teacher Forcing} (MultiTF). MultiTF integrates teacher forcing and diffusion forcing by training on bounded \textit{noise-groups} conditioned on clean prefixes, with randomized \textit{noise-schedulers} that better match MultiBD inference states. To make MultiBD practically executable, we further introduce an optimized decoding algorithm based on the \textit{Block Buffer} mechanism that preserves prefix-cache reuse, keeps input shapes static, and translates increased decoding parallelism into wall-clock acceleration. Empirically, MBD-LLaDA2-Mini increases average Tokens Per Forward pass (TPF) from 3.47 to \textbf{6.19} and improves average accuracy from 79.95\% to \textbf{81.03\%}; when combined with DMax, MBD-LLaDA2-Mini-DMax reaches an average TPF of \textbf{9.34} with only a 1.02\% accuracy drop on math and code benchmarks.
 
@@ -511,7 +511,7 @@ Multi-Block Diffusion Language Models
 
 Understanding Evaluation Illusion in Diffusion Large Language Models
 
-原件：[exact-v1题摘/history/current notice](SUP_ABS_2606.29228v1_20261106.html)。
+原件：[exact-v1题摘/history/current notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29228v1_20261106.html)。
 
 完整摘要：Despite the capability of parallel decoding, diffusion large language models (dLLMs) require many denoising steps to maintain generation quality, motivating recent research on efficient decoding strategies. However, existing studies have reported inconsistent evaluation results even under seemingly identical evaluation settings, risking biased conclusions about dLLM decoding methods. To understand this evaluation concern, we conduct a rigorous evaluation of current decoding methods for dLLMs across diverse evaluation settings. Surprisingly, our analysis reveals that the ranking of decoding methods is highly sensitive to the choice of prompt templates. Single-template evaluation can lead to an illusion that decoding methods improve inference efficiency without performance degradation. Through comprehensive experiments, we find that current parallel decoding methods consistently underperform the single-token decoding baseline, failing to overcome the speed-quality trade-off. We further identify this evaluation inconsistency as the high sensitivity of parallel decoding methods to minor variations in prompt templates. Our experiments show that an effective prompt template can achieve strong evaluation results even with fewer denoising steps, markedly outperforming the marginal gain from increasing denoising steps. Beyond prompt templates, our experiments indicate that overlooked evaluation settings can also notably affect the assessment of decoding methods. Based on these findings, we propose practical guidelines for the reliable evaluation of decoding methods in dLLMs.
 
@@ -521,7 +521,7 @@ Understanding Evaluation Illusion in Diffusion Large Language Models
 
 Adaptive Block Diffusion: Resolving Training-Inference Mismatch in Diffusion Language Models
 
-原件：[exact-v1题摘/history/current notice](SUP_ABS_2606.29275v1_20261106.html)。
+原件：[exact-v1题摘/history/current notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29275v1_20261106.html)。
 
 完整摘要：Diffusion Language Models (DLMs) are typically trained under fixed context structures, restricting denoising to predetermined token subsets. This creates a mismatch between training and inference, where models must operate over arbitrary configurations, leading to degradation off the training grid. We propose Adaptive Block Diffusion (ABD), which resolves this mismatch by optimizing denoising risk over a distribution of prefix-window configurations. By treating the configuration as a stochastic variable, ABD trains a single model over the full configuration space without architectural changes. We show that generalization across decoding strategies is governed by the support of the training distribution, and that ABD guarantees denoising optimality for any inference policy whose configurations are covered during training. Empirically, ABD exhibits structural invariance across decoding scales, avoiding off-grid collapse and recovering a monotonic relationship between block size and perplexity, while matching or outperforming fixed-block specialists at their target scales.
 
@@ -680,7 +680,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.29350 — Fast Enough to Act: Spatio-Temporal Visual Token Merging for Low-Latency Robotic VLMs and VLAs
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.29350v1_20261106.html)。Submitted-v1 2026-06-28T11:42:55Z；registered 2026-06-30T03:37:40Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29350v1_20261106.html)。Submitted-v1 2026-06-28T11:42:55Z；registered 2026-06-30T03:37:40Z；联合界全落北京时间2026-06-30。
 
 完整摘要：Vision-language models and vision-language action models endow the robot with unprecedented capabilities. However, the input of video and high-resolution images yields a massive number of visual tokens, leading to extremely high inference latency and severely hindering the robot's real-time control. To break through this computational bottleneck, we propose ST-Merge, a plug-and-play, training-free framework that efficiently fuses redundant tokens directly during the visual encoding phase. By explicitly constructing 3D spatiotemporal coordinates, it employs a multi-queue parallel matching and weighted aggregation mechanism to achieve efficient and geometrically consistent fusion of redundant tokens across frames. In addition, we introduce a post-merge positional correction mechanism that effectively eliminates spatial deviation caused by merging by dynamically re-evaluating the rotational position code of the weighted centroid of the vision token, thereby ensuring the high-precision spatial awareness required for dexterous operation. In the Video Question Answering task on the mainstream VLM, Qwen2.5-VL, ST-Merge achieves a 2$\times$ inference speedup with only a tiny 1\% loss in precision. When deployed on the $\pi_{0.5}$ VLA policy, ST-Merge achieves an 8.3$\times$ speedup at 1024 $\times$ 1024 resolution and matches the baseline success rate at this high-resolution setting. At lower resolutions, it introduces a small drop in accuracy.
 
@@ -688,7 +688,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.29360 — SAFE-DiT: Semantics-Aware Fast-path Execution for High-Resolution Diffusion Transformers
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.29360v1_20261106.html)。Submitted-v1 2026-06-28T12:16:58Z；registered 2026-06-30T03:37:51Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29360v1_20261106.html)。Submitted-v1 2026-06-28T12:16:58Z；registered 2026-06-30T03:37:51Z；联合界全落北京时间2026-06-30。
 
 完整摘要：High-resolution Diffusion Transformer (DiT) inference contains substantial spatial redundancy, but many spatially adaptive implementations encode regional computation as attention masks, which can inadvertently move scaled dot-product attention (SDPA) away from FlashAttention fast paths. We identify this avoidable systems bottleneck as Mask-Induced Dispatch Tax (MIDT) and show that it grows with latent sequence length. We introduce SAFE-DiT, a training-free Semantics-Aware Fast-path Execution framework that separates exact mask elision from approximation-based spatial scheduling. SAFE-DiT removes only provenance-certified image self-attention masks that induce a row-wise constant shift in attention logits, preserves semantics-bearing masks such as text-padding masks, and realizes spatial adaptation through prompt-conditioned token partitioning, selective state updates with global context, and periodic context refresh. We call this acceleration-only configuration SAFE-Core and report sensitivity-weighted classifier-free guidance separately as SAFE-DiT+SW. On the evaluated PyTorch SDPA stack, redundant masks make long-sequence attention $4.1\times$ to $5.8\times$ slower than the mask-free path. On Lumina-Next, SAFE-DiT achieves $2.69\times$ end-to-end acceleration at $1024^2$ resolution and $5.09\times$ at $2560^2$, reduces peak memory at $2560^2$ from 94.1 to 27.9 GB, and enables $3072^2$ generation when dense inference runs out of memory. Paired metrics, component ablations, and a blinded human study support visual non-inferiority of SAFE-Core to the dense fast-path baseline, while SAFE-DiT+SW provides a separate prompt-alignment operating point without reintroducing spatial self-attention masks. Code is available at  this https URL .
 
@@ -696,7 +696,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.29425 — Mixture of Debaters: Learn to Debate at Architectural Level in Multi-Agent Reasoning
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.29425v1_20261106.html)。Submitted-v1 2026-06-28T14:40:01Z；registered 2026-06-30T03:38:59Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29425v1_20261106.html)。Submitted-v1 2026-06-28T14:40:01Z；registered 2026-06-30T03:38:59Z；联合界全落北京时间2026-06-30。
 
 完整摘要：Existing multi-agent debate frameworks suffer from two critical limitations: they rely on static architectures where agent roles and coordination patterns are fixed at design time, and they require instantiating multiple model copies, incurring substantial computational overhead. We propose Mixture of Debaters (MoD), a unified framework that enables dynamic self-debate within a single model by leveraging the Mixture-of-Experts paradigm. We address three key challenges in adapting MoE for dialectical reasoning: (1) dual-routing that decouples role allocation from process flow, dynamically determining when to debate versus when to synthesize; (2) momentum switching that smooths token-level routing with local context, reducing expert-switch jitter; and (3) unified self-debate that encapsulates diverse debating personas into lightweight expert modules, eliminating inter-agent communication while preserving behavioral diversity. Extensive experiments on multimodal benchmarks demonstrate that MoD outperforms both single-model baselines and conventional multi-agent systems, achieving superior accuracy with 3.7x lower latency and 87% reduction in token  this http URL  source code can be accessed at  this https URL .
 
@@ -704,7 +704,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.29526 — The Mirage of Optimizing Training Policies: Monotonic Inference Policies as the Real Objective for LLM Reinforcement Learning
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.29526v1_20261106.html)。Submitted-v1 2026-06-28T17:40:02Z；registered 2026-06-30T03:40:48Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29526v1_20261106.html)。Submitted-v1 2026-06-28T17:40:02Z；registered 2026-06-30T03:40:48Z；联合界全落北京时间2026-06-30。
 
 完整摘要：Reinforcement learning (RL) has gained growing attention in large language model (LLM) post-training, yet RL training remains fragile and can suffer from instability or collapse. One vital cause is training-inference mismatch: LLM adopts separate inference and training engines for generation efficiency and training precision, which in practice exhibits inconsistent probabilities for the same trajectories on training and inference sides, even with synchronized model parameters. This naturally induces a special type of off-policyness ever existing and poisoning the training. Prior works have made various efforts in addressing the off-policyness to stabilize the training policies under the mismatch. In this paper, we point out the objective misalignment neglected by existing works that an effective update to the policy in the training engine not necessarily ensures the improvement of the inference policy, i.e., the one used in deployment. To this end, we propose a new policy optimization objective for LLM RL, named Monotonic Inference Policy Improvement (MIPI). Following this principle, we introduce Monotonic Inference Policy Update (MIPU), a two-step LLM RL framework that constructs sampler-referenced candidate updates and selectively accepts synchronized candidates using an inference-side gap proxy. Experiments conducted on two model scales under high mismatch show that MIPU improves average reasoning performance and training stability.
 
@@ -712,7 +712,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.29758 — PS-PPO: Prefix-Sampling PPO for Critic-Free RLHF
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.29758v1_20261106.html)。Submitted-v1 2026-06-29T04:04:32Z；registered 2026-06-30T03:44:52Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29758v1_20261106.html)。Submitted-v1 2026-06-29T04:04:32Z；registered 2026-06-30T03:44:52Z；联合界全落北京时间2026-06-30。
 
 完整摘要：Reinforcement Learning from Human Feedback (RLHF) for Large Language Models increasingly relies on critic-free methods as a practical alternative to actor--critic training. Despite their simplicity, existing critic-free approaches propagate a trajectory-level learning signal uniformly across all tokens in a trajectory. This requires full-trajectory policy updates for every rollout, leading to substantial optimization cost for long reasoning traces, even though intermediate prefixes often contain enough information to largely determine the final outcome. We propose Prefix-Sampling Proximal Policy Optimization (PS-PPO), a compute-efficient critic-free method for RLHF that exploits this temporal redundancy. PS-PPO introduces a prompt-conditioned cutoff distribution and samples a cutoff timestep for each trajectory. During the update pass, PS-PPO backpropagates only through the sampled prefix of each trajectory and applies an importance-weighting correction so that the resulting truncated gradient estimator remains unbiased with respect to the full-trajectory objective. Experiments on mathematical reasoning and RLHF benchmarks show that PS-PPO achieves large reductions in training compute and peak GPU memory, while maintaining accuracy comparable to strong critic-free baselines.
 
@@ -720,7 +720,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.29814 — Nemotron-Labs-Diffusion-Image: Advancing Masked Discrete Diffusion for High-Resolution Image Synthesis
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.29814v1_20261106.html)。Submitted-v1 2026-06-29T05:48:41Z；registered 2026-06-30T03:45:51Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29814v1_20261106.html)。Submitted-v1 2026-06-29T05:48:41Z；registered 2026-06-30T03:45:51Z；联合界全落北京时间2026-06-30。
 
 完整摘要：We propose Nemotron-Labs-Diffusion-Image, a state-of-the-art masked discrete diffusion model (MDM) for high-resolution text-to-image synthesis. Compared with prior work on masked image generation, Nemotron-Labs-Diffusion-Image addresses two key challenges. First, unlike continuous diffusion models which progressively refine latent representations across the entire image, standard MDMs lack self-correcting capability because discrete tokens cannot be modified once they are unmasked. Second, although increasing the vocabulary size of discrete image tokenizers improves reconstruction fidelity, it introduces optimization difficulties for generative modeling as the per-token training signal becomes increasingly sparse. To address the first challenge, Nemotron-Labs-Diffusion-Image incorporates a token-editing mechanism that enables the model to dynamically revise already-unmasked tokens during inference, similar to how a sculptor iteratively refines their work. To tackle the second challenge, we propose a Grouped Cross-Entropy (GCE) objective that assigns positive learning signals to tokens neighboring the ground truth in embedding space, thereby alleviating signal sparsity. To further improve training efficiency, we implement a custom fused operator for GCE that significantly reduces VRAM usage in large-vocabulary settings. Experimental results demonstrate that these innovations substantially improve both training efficiency and image fidelity of masked discrete image generators, achieving a score of 0.90 on GenEval, 86.9 on DPG and 10.76 of HPSv3.
 
@@ -728,7 +728,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.29844 — MATCH: Modulating Attention via In-Context Retrieval for Long-Context Transformers
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.29844v1_20261106.html)。Submitted-v1 2026-06-29T06:33:37Z；registered 2026-06-30T03:46:23Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29844v1_20261106.html)。Submitted-v1 2026-06-29T06:33:37Z；registered 2026-06-30T03:46:23Z；联合界全落北京时间2026-06-30。
 
 完整摘要：The quadratic computational cost of traditional attention mechanisms poses a major bottleneck to the scalability and practical deployment of large language models (LLMs), particularly in long-context scenarios. To improve efficiency, existing approaches often enforce rigid structural constraints such as local attention windows. However, these strategies typically lead to substantial performance degradation on tasks requiring precise long-range recall. In this work, we propose MATCH, a scalable and efficient framework that augments sparsified attention mechanisms with dynamically integrated in-context information through an efficient retrieval system. Empirical results show that MATCH significantly improves the performance of sparse-attention models on both synthetic and real-world natural-language tasks. These findings highlight the versatility of MATCH as a general approach for enhancing in-context retrieval capabilities while maintaining the efficiency benefits of sparse attention architectures.
 
@@ -736,7 +736,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.29961 — DuoMem: Towards Capable On-Device Memory Agents via Dual-Space Distillation
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.29961v1_20261106.html)。Submitted-v1 2026-06-29T08:38:40Z；registered 2026-06-30T03:48:28Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.29961v1_20261106.html)。Submitted-v1 2026-06-29T08:38:40Z；registered 2026-06-30T03:48:28Z；联合界全落北京时间2026-06-30。
 
 完整摘要：Large Language Model (LLM)-based agents can solve complex procedural tasks by interacting with environments over multiple turns, but this ability typically depends on large models, long contexts, and repeated inference calls. This makes advanced memory-augmented agents difficult to deploy on resource-constrained devices. We introduce DuoMem, a dual-space distillation framework that transfers procedural problem-solving ability from a large teacher model to compact student models. DuoMem distils in two complementary spaces: (1)context-space distillation, which replaces student-generated memories with higher-quality teacher-generated procedural memories prepended to the student's input, and (2)parameter-space distillation, which fine-tunes lightweight LoRA adapters on successful teacher trajectories. Evaluated on ALFWorld, a challenging embodied decision-making benchmark, DuoMem boosts a 4B-parameter model from 4.3% to 77.9% task success rate, closing most of the gap to a 72B teacher model (87.1%), while adding fewer than 10M trainable parameters and only a few megabytes of pre-computed teacher memories. Moreover, the DuoMem-enhanced 4B model completes tasks over 3x faster than the 72B teacher in wall-clock time, making it viable for real-time edge deployment, which would be challenging for the  this http URL  ablations across eight models spanning 2B-72B parameters reveal that both distillation axes contribute complementary
 
@@ -744,7 +744,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.30077 — Online Data Selection for Instruction Tuning via Gaussian Processes
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.30077v1_20261106.html)。Submitted-v1 2026-06-29T10:08:12Z；registered 2026-06-30T03:50:29Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.30077v1_20261106.html)。Submitted-v1 2026-06-29T10:08:12Z；registered 2026-06-30T03:50:29Z；联合界全落北京时间2026-06-30。
 
 完整摘要：With Large Language Model (LLM) pre-training and fine-tuning shifting its focus from data volume to data quality, quality data selection has emerged as a critical research topic. Existing online data selection methods for LLM training are typically "batch-constrained", limiting optimization to local utility within random batches. To overcome this, we propose GAIA (Global Adaptive Instruction tuning via GAussian processes), a framework that formulates data valuation as a global estimation process. GAIA employs Gaussian Process regression to model continuous utility manifolds across the semantic space, utilizing an adaptive strategy fusion mechanism to dynamically prioritize high-utility samples. By casting the strategy-posterior update as an instance of the classical fixed-share Hedge framework for tracking the best expert, we inherit a dynamic-regret guarantee that characterizes GAIA's robustness under non-stationary quality scores during training. Empirical evaluations on three datasets demonstrate that GAIA significantly outperforms state-of-the-art baselines like \greats, establishing our method as a scalable and robust solution for efficient instruction tuning.
 
@@ -752,7 +752,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.30113 — SA-VLA: State-aware tokenizer for improving Vision-Language-Action Models' performance
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.30113v1_20261106.html)。Submitted-v1 2026-06-29T10:45:53Z；registered 2026-06-30T03:51:07Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.30113v1_20261106.html)。Submitted-v1 2026-06-29T10:45:53Z；registered 2026-06-30T03:51:07Z；联合界全落北京时间2026-06-30。
 
 完整摘要：Discrete action tokenization provides a compact interface for autoregressive VLA policies, but accurately recovering continuous robot actions from discrete codes remains challenging. Existing tokenizers typically map each discrete code to a fixed continuous action prototype, ignoring the robot's current proprioceptive state. This limitation is particularly pronounced in manipulation, where the same action token may require different continuous controls under different joint configurations, object poses, and contact conditions. We therefore propose SA-VLA, a state-aware action tokenizer that conditions action decoding on robot state. We study two state-injection mechanisms for VQ-based action tokenization: cross-attention between state and action features, and a lightweight state adapter that predicts action-wise modulation factors for state-conditioned action modulation and reconstruction. The adapter formulation expands the effective support of a finite codebook by allowing each discrete token to represent a family of state-dependent continuous actions, while preserving the efficiency and compatibility of discrete action modeling. Integrated into an LLM-based VLA policy, SA-VLA supports both autoregressive and parallel action-token decoding with minimal changes to the model interface. On 12 RoboTwin manipulation tasks, SA-VLA improves the average success rate from 0.29 to 0.56 over the strongest tokenizer baseline. In zero-shot sim-to-real experiments on three real-world tasks, it further improves average success from 0.15 to 0.33 over the strongest tokenizer baseline. These results demonstrate that state-conditioned action decoding is a simple and effective mechanism for reducing the compression gap in discrete VLA policies.
 
@@ -760,7 +760,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.30175 — CORTEX: High-Quality Cross-Domain Organization of Web-Scale Corpora through Ontological Corpus Graph
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.30175v1_20261106.html)。Submitted-v1 2026-06-29T11:51:00Z；registered 2026-06-30T03:52:12Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.30175v1_20261106.html)。Submitted-v1 2026-06-29T11:51:00Z；registered 2026-06-30T03:52:12Z；联合界全落北京时间2026-06-30。
 
 完整摘要：The continuous evolution of large language models drives escalating demands on data scale and quality, and as different training stages impose increasingly tailored data requirements, systematic organization of high-quality corpora becomes indispensable. Existing corpus construction pipelines confine the resulting corpora to flat, undifferentiated document collections, universally lacking systematic knowledge organization. We present Cortex, to our knowledge the first framework that elevates web-scale corpus construction from flat document filtering to structured knowledge organization through an Ontological Corpus Graph (OCG), a three-layer heterogeneous structure unifying a quality-refined content layer, a hierarchical lightweight ontology layer via LLM-driven automated evolution, and a cross-domain alignment layer enabling inter-domain association at arbitrary taxonomic resolution. Comprehensive experiments confirm the effectiveness of Cortex. In particular, we leverage the OCG to synthesize CortexBench, a cross-domain search-and-reasoning benchmark whose evaluation across eight frontier LLMs validates the effectiveness of quality refinement, domain organization, and cross-domain data synthesis. We will publicly release the complete codebase, a 24.14B-token refined corpus with its OCG, and CortexBench.
 
@@ -768,7 +768,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.30217 — Before Thinking, Learn to Decide: Proactive Routing for Efficient Visual Reasoning
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.30217v1_20261106.html)。Submitted-v1 2026-06-29T12:30:24Z；registered 2026-06-30T03:52:57Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.30217v1_20261106.html)。Submitted-v1 2026-06-29T12:30:24Z；registered 2026-06-30T03:52:57Z；联合界全落北京时间2026-06-30。
 
 完整摘要：Large multimodal models have achieved strong reasoning on complex visual tasks, but their inference efficiency is often restricted by long chains of thought. A promising solution is to pair a small draft model with a large target model, enabling cooperative inference employing a routing signal that adaptively routes queries to either the draft or target model based on their difficulties for optimal efficiency and accuracy. Yet, the remaining bottleneck is to establish a reliable query difficulty signal under multimodal settings. Existing approaches designed for language models either rely on post-hoc token probabilities, which fall short in multimodal scenarios, or depend on supervised fine-tuning, which is a data-sensitive strategy. Both paradigms perform routing only after a complete output, and ignore whether the target model can actually solve the routed instances. To address this, we propose PRP, a Proactive Routing Paradigm that enables early decision-making by jointly evaluating the competence of both the draft and target models. Our Draft Rating Learning (DRL) equips the draft model with an internal confidence estimator, while Joint Rating Learning (JRL) predicts how well the target model can handle a given query, thereby prioritizing the allocation of samples it excels at rather than the hardest ones. These ratings enable fine-grained, instance-level \textbf{Proactive Routing} and substantially accelerate inference without compromising overall performance. Extensive experiments across multiple multimodal reasoning benchmarks validate our effectiveness and efficiency.
 
@@ -776,7 +776,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.30332 — UniGP: Taming Diffusion Transformer for Prior-Preserved Unified Generation and Perception
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.30332v1_20261106.html)。Submitted-v1 2026-06-29T14:13:27Z；registered 2026-06-30T03:54:56Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.30332v1_20261106.html)。Submitted-v1 2026-06-29T14:13:27Z；registered 2026-06-30T03:54:56Z；联合界全落北京时间2026-06-30。
 
 完整摘要：Recent advances in diffusion models have shown impressive performance in controllable image generation and dense prediction tasks. However, existing approaches typically treat diffusion-based controllable generation and dense prediction as separate tasks, overlooking the potential benefits of jointly modeling the heterogeneous distributions. In this work, we introduce UniGP, a framework built upon MMDiT, which unifies controllable generation and dense prediction through simple joint training, without the need for complex task-specific designs or losses, while preserving the backbone's versatile priors. By learning controllable generation and prediction under different conditions, our model effectively captures the joint distribution of image-geometry pairs. UniGP is capable of versatile controllable generation, dense prediction, and joint generation. Specifically, the proposed UniGP consists of DUGP and a unified dataset training strategy. The former, following the principle of Occam's razor, uses only a copied image branch of MMDiT to model dense distributions beyond RGB, while the latter integrates heterogeneous datasets into a unified training framework to jointly model generation and perception tasks. Extensive experiments demonstrate that our unified model surpasses prior unified approaches and performs on par with specialized methods. Furthermore, we demonstrate that multi-task joint training provides complementary benefits: generative priors enrich perceptual details, while perceptual learning improves structural alignment in generation.
 
@@ -784,7 +784,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.30425 — Lossy Compression for Sparse Aggregation
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.30425v1_20261106.html)。Submitted-v1 2026-06-29T15:08:08Z；registered 2026-06-30T03:56:34Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.30425v1_20261106.html)。Submitted-v1 2026-06-29T15:08:08Z；registered 2026-06-30T03:56:34Z；联合界全落北京时间2026-06-30。
 
 完整摘要：We consider the problem of transmitting sparse local updates to the server in a distributed learning system. Specifically, the system consists of $n$ clients, each possessing a $k$-sparse $d$-dimensional local model, and a central server responsible for aggregating the clients' models into a global model. The goal is to characterize the tradeoff between the communication cost in the transmission from the clients to the server and the accuracy in aggregating the global model. We propose a compression scheme for sparse local models by concatenating a covering method and a sketching method. We also present a converse based on f-divergence, which strengthens the conventional Fano-type lower bounds. The proposed lower bound is tight for the frequency estimation case, that is, each coordinate takes values in a binary alphabet. For general alphabets, the proposed achievable schemes remain suboptimal relative to the converse bounds, indicating that a complete characterization of the communication-accuracy tradeoff requires further investigation.
 
@@ -792,7 +792,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.30460 — HSAP: A Hierachical Sequence-aware Parallelism for Hybrid-Context Generative Models
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.30460v1_20261106.html)。Submitted-v1 2026-06-29T15:26:55Z；registered 2026-06-30T03:57:11Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.30460v1_20261106.html)。Submitted-v1 2026-06-29T15:26:55Z；registered 2026-06-30T03:57:11Z；联合界全落北京时间2026-06-30。
 
 完整摘要：In this paper, we aim to combine the advantages of existing sequence parallelism paradigms and overcomes their drawbacks, the most serious of which is the incapability to correctly compute causal attention on the hybrid-context packed sequences, in a stronger sequence parallelism framework. The practical technique of packing sequences for efficiently pretraining and fine-tuning large language models causes cross-contamination problem in attention computation, which can be effectively solved when no parallelism in the sequence length dimension is taken. However, in sequence parallelism, existing approaches either ignore the scenario of hybrid-context sequences or conversely sacrifice and limit parallelism degree for supporting the scenario. To this end, we innovatively propose an efficient Sequence-Aware Parallelism algorithm to conquer the obstacles of intensive tensor transmission and partial attention computation across multiple device groups. Our algorithm utilizes JIT (Just-In-Time) compilation to optimize the communication strategy of all device groups in NCCL level. Further, we integrate existing sequence parallelism paradigms into a Hierachical Sequence-Aware Parallelism framework which benefits from our sequence-aware algorithm. We additionally elaborate on the memory and communication overhead management of the hierachical framework to optimize its performance. Through multiple experiments, we demonstrate that our proposed approach outperform other state-of-the-arts sequence parallelism approches in multiple metrics.
 
@@ -800,7 +800,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 ### 2606.30639 — Self-Evolving World Models for LLM Agent Planning
 
-原件：[exact-v1题摘/history/notice](SUP_ABS_2606.30639v1_20261106.html)。Submitted-v1 2026-06-29T17:58:43Z；registered 2026-06-30T04:00:30Z；联合界全落北京时间2026-06-30。
+原件：[exact-v1题摘/history/notice](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.30639v1_20261106.html)。Submitted-v1 2026-06-29T17:58:43Z；registered 2026-06-30T04:00:30Z；联合界全落北京时间2026-06-30。
 
 完整摘要：World models offer a principled way to equip long-horizon LLM agents with foresight: predictions of action consequences before execution. However, unreliable foresight can be ignored, misused, or even degrade downstream decision-making. In this paper, we introduce WorldEvolver, a self-evolving world model framework that revises its deployment-time context while keeping the downstream agent and all model parameters frozen. WorldEvolver integrates three modules: (i) Episodic Memory, which exploits real action transitions through retrieval-based simulation; (ii) Semantic Memory, which extracts persistent heuristic rules from prediction-observation mismatches; and (iii) Selective Foresight, which filters low-confidence predictions before integrating them into agent reasoning context. We evaluate WorldEvolver on ALFWorld and ScienceWorld, measuring world model prediction accuracy on Word2World and downstream agent success rate on AgentBoard. Extensive experiments show that WorldEvolver achieves the highest prediction accuracy across three backbones and leads other world model baselines on downstream agent success rate, demonstrating that test-time memory revision enhances both predictive fidelity and planning performance.
 
@@ -810,7 +810,7 @@ owner MULTIMODAL-GENERATIVE-PARADIGMS，Ch24 block-causal OCR/cache段后、MAGE
 
 独立reader在已收束EXTRA标题片尾部定点抽检提出，不扩604逐项队列；30634同v1已在Jun30旧表，仅身份去重。30627既有表无同事件，本次补该一项，先前61/47冻结由具体漏项证据局部修正为62/48。
 
-身份/日期原件：[完整精确v1题摘与history](SUP_ABS_2606.30627v1_20261106.html)、[DataCite原字段](SUP_DATE_2606.30627_20261106.json)。唯一v1 submitted Jun29 17:56:03UTC，依当期公告日程最早Jun29 20:00EDT=Jun30 08:00BJT；同精确DOI/client arxiv.content/state findable/registered Jun30 04:00:13.000Z=12:00:13BJT为最晚界，整个联合区间同落Jun30。Submitted不是公开日，created不作上界；当前精确v1页无撤回/纠错标记，不借workshop acceptance补造更早公开日。root已完整AB/身份日证独核及2+2+2=6准入通过。
+身份/日期原件：[完整精确v1题摘与history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/07/_sources/daily-20260701/SUP_ABS_2606.30627v1_20261106.html)、[DataCite原字段](SUP_DATE_2606.30627_20261106.json)。唯一v1 submitted Jun29 17:56:03UTC，依当期公告日程最早Jun29 20:00EDT=Jun30 08:00BJT；同精确DOI/client arxiv.content/state findable/registered Jun30 04:00:13.000Z=12:00:13BJT为最晚界，整个联合区间同落Jun30。Submitted不是公开日，created不作上界；当前精确v1页无撤回/纠错标记，不借workshop acceptance补造更早公开日。root已完整AB/身份日证独核及2+2+2=6准入通过。
 
 贡献：保守offline DPO常被视为online防hacking基础 → 三β checkpoint再优化另一reward ensemble的反证诉求 → 分开reference proximity与后续reward fidelity，不用β强度替真实行为验收。6分不因处置改变，只对该设计反证涉及的机制/对照/主要限制深入。
 

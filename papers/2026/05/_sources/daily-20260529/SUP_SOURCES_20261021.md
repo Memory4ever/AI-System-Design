@@ -127,7 +127,7 @@ Google 两旧缺口已恢复：252981是 [Gram](https://deepmind.google/research
 
 ### 2605.27740v1 UNIQUE — 2+2+3=7
 
-原件：[精确 v1 抽取](supp-text-2605.27740v1.txt)，方法 §3.1–3.3（抽取行341–578），实验 §4.1–4.5（993–1417）和 Limitations（1443起）；附录A/B的kernel微基准条件亦核。页面分数不是只有mean：`q·mean + λ ||q||₂ ||std_vector||₂`，λ=0.5，GQA同KV组按query-head最大分数保页。静态key统计可复用，但每步仍需全页打分/top-k；保留完整KV并稀疏读，不等容量删除或exact attention。训练分支把第k/k+1分数中点stop-gradient作θ，用sigmoid((score−θ)/τ)的log-bias训练；query norm detach，末期可转hard mask。两者分别审，不能把训练适配收益算成训练免费。
+原件：[精确 v1 抽取](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260529/supp-text-2605.27740v1.txt)，方法 §3.1–3.3（抽取行341–578），实验 §4.1–4.5（993–1417）和 Limitations（1443起）；附录A/B的kernel微基准条件亦核。页面分数不是只有mean：`q·mean + λ ||q||₂ ||std_vector||₂`，λ=0.5，GQA同KV组按query-head最大分数保页。静态key统计可复用，但每步仍需全页打分/top-k；保留完整KV并稀疏读，不等容量删除或exact attention。训练分支把第k/k+1分数中点stop-gradient作θ，用sigmoid((score−θ)/τ)的log-bias训练；query norm detach，末期可转hard mask。两者分别审，不能把训练适配收益算成训练免费。
 
 同backbone/token-budget比较为Ministral-3-8B-Instruct-2512的LongBench-Pro/RULER32K；speech为Qwen3-8B+Conformer、69K小时Portuguese训练/约10分钟测试。ASR mean-only消融19.11对18.60，soft-mask对hard17.89对18.32（宏均误差低更好），支持这两个局部设计，未提供跨所有模态/seed不确定性保证。H100、page8、budget512 tokens、batch80的11.4x attention和16层特定LLM的5.3x per-token decode不是整请求SLO；正文若干段把512写成page、表注/§4.1/实现写token，保留这个单位冲突，不合并性能保证。未披露生产arrival/concurrency/TTFT-SLO；vision明确未评估。
 
@@ -135,7 +135,7 @@ Google 两旧缺口已恢复：252981是 [Gram](https://deepmind.google/research
 
 ### 2605.28062v1 ConvMemory — 3+2+3=8
 
-原件：[精确 v1 抽取](supp-text-2605.28062v1.txt)，§3 architecture/训练目标、§4成本frontier、§5.1–5.2重训消融（711–900）、§6 editor前后文与§10/AppendixA限制已读。window在dense ranking顺序上操作，非按chronological顺序；原temporal机制假说并不由aggregate消融支持。五seed full/no-temporal重训+paired bootstrap：ALL Recall@10 Δ0.0376 CI[0.0306,0.0451]，hard-non-temporal Δ0.0838[0.0650,0.1040]显著且大于temporal-hop Δ0.0096[−0.0037,0.0230]（跨零），OTHER Δ0.0868[0.0672,0.1045]也更大。故只采用“此排序邻域模块在LoCoMo的显著总体收益不能归因为独有时间推理”；不推出所有temporal模块无用。三seed中lexical移除损失更大、router≈0，支持蒸馏/lexical容量的替代解释。
+原件：[精确 v1 抽取](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260529/supp-text-2605.28062v1.txt)，§3 architecture/训练目标、§4成本frontier、§5.1–5.2重训消融（711–900）、§6 editor前后文与§10/AppendixA限制已读。window在dense ranking顺序上操作，非按chronological顺序；原temporal机制假说并不由aggregate消融支持。五seed full/no-temporal重训+paired bootstrap：ALL Recall@10 Δ0.0376 CI[0.0306,0.0451]，hard-non-temporal Δ0.0838[0.0650,0.1040]显著且大于temporal-hop Δ0.0096[−0.0037,0.0230]（跨零），OTHER Δ0.0868[0.0672,0.1045]也更大。故只采用“此排序邻域模块在LoCoMo的显著总体收益不能归因为独有时间推理”；不推出所有temporal模块无用。三seed中lexical移除损失更大、router≈0，支持蒸馏/lexical容量的替代解释。
 
 论文自限retrieval-stage、LongMemEval单run/seed、CCGE-LA各slice择优不是同一deployable模型，released alpha单seed且未关强cross-encoder绝对MRR差距；不采用端到端agent收益或117x通用速度。AppendixA硬件自述4080SUPER“32GB”尚未独立核实，本文不依赖该容量或成本数字做Books命题，不把作者hardware字段当实测。没有本地复现实验。
 
@@ -143,7 +143,7 @@ Google 两旧缺口已恢复：252981是 [Gram](https://deepmind.google/research
 
 ### 2605.28820v1 NEO-ov — 2+2+3=7
 
-原件：[精确 v1 抽取](supp-text-2605.28820v1.txt)，§3.1–3.4（312–515）、§4.1/4.2（850起）、§4.3/§6（1234–1300）已读。两层conv做32×32区域token，非感知免费；继承NEO pre-buffer/Qwen3 post-LLM，THW解耦QK及Native-RoPE。每张image/frame是独立visual unit；`M_ij = (j<=i) OR (u_i=u_j>0)`让unit内双向、跨unit/文字因果。video按timestamp+采样顺序序列化，全局prefix携duration/frame-count/rate（可得时），不由序列化认证真实时间/几何。
+原件：[精确 v1 抽取](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260529/supp-text-2605.28820v1.txt)，§3.1–3.4（312–515）、§4.1/4.2（850起）、§4.3/§6（1234–1300）已读。两层conv做32×32区域token，非感知免费；继承NEO pre-buffer/Qwen3 post-LLM，THW解耦QK及Native-RoPE。每张image/frame是独立visual unit；`M_ij = (j<=i) OR (u_i=u_j>0)`让unit内双向、跨unit/文字因果。video按timestamp+采样顺序序列化，全局prefix携duration/frame-count/rate（可得时），不由序列化认证真实时间/几何。
 
 三阶段约20M图文→60M混合样本→4M单图/1M多图/1M视频SFT，最高128帧/36K context；128×80GB GPU（型号未披露）、Qwen3-1.7B/8B对应2B/9B整模。§4.3对比random-initialized pre-buffer/encoders支持局部native交互路径，但未给所有预训练对照同数据/同compute的因果消融，不能断言native普遍胜modular或把scale当贡献。§6明确部分single-image/video仍落后top modular，OCR监督有限；batch/concurrency/生产SLO未披露。
 

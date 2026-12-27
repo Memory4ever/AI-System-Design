@@ -38,7 +38,7 @@
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
 
-无确认候选。Kimi-Audio 日期保留及代表排除见[来源记录](../_sources/daily-20250427/DISCOVERY.md#kimi-audio首公开日期保留)。
+无确认候选。Kimi-Audio 日期保留及代表排除见[来源记录](../_sources/daily-20250427/DISCOVERY.md#kimi-audio-首公开日期保留)。
 
 ## 4. 证据与知识整合
 

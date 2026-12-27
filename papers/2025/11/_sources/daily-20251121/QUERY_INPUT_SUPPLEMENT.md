@@ -63,6 +63,6 @@ The typographic apostrophe in Liars’ is present in the actual query, not silen
 
 ## MiMo Narrow Stop Correction
 
-Planck's [DAY_REVIEW](DAY_REVIEW.md)20:01:17 independently fetched and read [official native component](PLANCK_RAW_MIMO_NATIVE.js): More/Show less toggles existing `p.map` output through local `h`, with `u(e=>!e)`; it is not a pagination request and does not supply missing Blog dates. Therefore there is no executable More-fetch ordinary task. The precise external gap is the Blog target-date historical slice, not a More page. This independently checked interface fact is reused only for21; no other date's coverage is inferred.
+Planck's [DAY_REVIEW](DAY_REVIEW.md)20:01:17 independently fetched and read [official native component](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/PLANCK_RAW_MIMO_NATIVE.js): More/Show less toggles existing `p.map` output through local `h`, with `u(e=>!e)`; it is not a pagination request and does not supply missing Blog dates. Therefore there is no executable More-fetch ordinary task. The precise external gap is the Blog target-date historical slice, not a More page. This independently checked interface fact is reused only for21; no other date's coverage is inferred.
 
 Ready for Planck's narrow input/binding/stop and six-section recheck. Nano,32 complete abstracts/necessary reverse, withdrawals and other sources are not reopened. No Books/shared-state write, stage, commit or push.

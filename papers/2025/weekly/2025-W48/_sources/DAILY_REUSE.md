@@ -54,7 +54,7 @@
 | SRC-QWEN | qwenlm旧页最新September；qwen.ai动态内容及本窗官方日期主题检索第一页均未恢复目标段 | 受阻 | 历史新入口缺段终态隔离，不由旧页或空结果授零研究 |
 | SRC-DEEPSEEK | 官方首页、具名本窗query第一页；独立GET官方updates48079bytes，实际标题日期Dec1→Sep29且无Next | 已检查 | 只覆盖公开更新段，不保证删除库存或所有org项目release；普通issue不是研究事件 |
 | SRC-MOONSHOT | 本日raw-native-1.json官方Blog实际26个带日期文章标题（链接0～25），最新Nov7/6、无Next；本窗官方/原作者项目有限发现query第一页未得具名机制release触发 | 已检查 | 另两链接26/27是用户中心/文档，不算文章；不宣称所有仓库/PR检查，只覆盖这些入口，不读窗外26篇正文 |
-| SRC-TENCENT-HUNYUAN | Research真实前端恢复后，实际中文accept-language:zh POST api.hunyuan.tencent.com/api/blog/publicList，pageNum1/pageSize100/renderType0，13条=total13全读完，见[原响应](../../../11/_sources/daily-20251125/repair-hunyuan-zh-all.json)；旧英文9层保历史 | 受阻 | 全部2026博客，不能代2025Nov24 Research历史论文目录或证明零事件；不重试旧空浏览器，不把英文9当中文全部 |
+| SRC-TENCENT-HUNYUAN | Research真实前端恢复后，实际中文accept-language:zh POST api.hunyuan.tencent.com/api/blog/publicList，pageNum1/pageSize100/renderType0，13条=total13全读完，见[原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251125/repair-hunyuan-zh-all.json)；旧英文9层保历史 | 受阻 | 全部2026博客，不能代2025Nov24 Research历史论文目录或证明零事件；不重试旧空浏览器，不把英文9当中文全部 |
 | SRC-ZAI | Research首页/真实前端chunk恢复分页；本日GET ?page=2并按RSC文本字节长度跳过后JSON解码，共18个当前元记录，nextPage3/hasMorefalse；发布说明Dec8→Sep30 | 受阻 | 当前Research最早仍December，无11月旧目标段；已到实际末页，不再猜分页，不授历史0事件 |
 | SRC-BYTEDANCE-SEED | 实查get_article_list_v2 type1/2、year2025/count20/page0/desc、US；各18条、total94/45、has_moretrue/next20；December pinned后非pinnedOct22/23，实际边界跨窗，停止p0。见[论文raw](../../../11/_sources/daily-20251125/seed-research-page0.json)、[博客raw](../../../11/_sources/daily-20251125/seed-papers-page0.json) | 已检查 | 当前回填/删除与早期pinned穿插限制保留；不由非置顶下界证明全年全量，不开其余年度正文队列 |
 | SRC-BAIDU-ERNIE | 官方Blog第一页10日期标题Dec9→Nov21；实际page2六条Nov11→June30无Next，本窗官方query第一页 | 已检查 | 当前博客快照非全org release证明；未发生具名仓库触发，不扩窗外机制 |
@@ -174,7 +174,7 @@
 | 来源 | 原范围 | 原结果 | 原限制 |
 | --- | --- | --- | --- |
 | SRC-OPENAI | [Research](https://openai.com/research/)与[RSS](https://openai.com/news/rss.xml)；单响应1245item日期实际XML解析，11/26 19Z与12/01 05Z邻接；目标窗口命中0 | 已检查 | RSS当前库存不保证历史删除完整；官方日期补检未恢复其他具体事件 |
-| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research)首屏与See more后，有限恢复[本日原生HTML](../../../11/_sources/daily-20251130/anthropic.html)279365bytes，实际JSON解码Next flight，publishedOn邻接11/25 11:05Z与12/01 00Z；所列本窗没有事件 | 已检查 | 当前CMS目录不能保证历史删除完整；不是搜索零匹配推零事件 |
+| SRC-ANTHROPIC | [Research](https://www.anthropic.com/research)首屏与See more后，有限恢复[本日原生HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251130/anthropic.html)279365bytes，实际JSON解码Next flight，publishedOn邻接11/25 11:05Z与12/01 00Z；所列本窗没有事件 | 已检查 | 当前CMS目录不能保证历史删除完整；不是搜索零匹配推零事件 |
 | SRC-GOOGLE-AI | 复用[11月Blog归档](https://research.google/blog/2025/11/)10条至11/04无Next、DeepMind p4/5共48标题；本轮pubs有效参数`category=2025`，language model/agent各3页37条、inference11条、multimodal14条各1页，99标题/94唯一URL全部读完；定点恢复ASAP、DS-STAR、DiLoCo、Inference-Aware原发布 | 受阻 | 年度目录不是本日切片；ASAP/DS-STAR初始arXiv事件已证窗前，余未获完整日级资格，不以年度页或Blog授全部pubs覆盖 |
 | SRC-META-AI | 复用旧有限停止；本轮重取Research仅Muse标题壳，Nov28/29官方研究域补检返回窗外/错年条目 | 受阻 | 目标FAIR历史切片仍不可提取；壳/空搜索不作零结果 |
 | SRC-QWEN | 复用旧迁移与[TTS核心更新](https://qwen.ai/blog?id=qwen3-tts-1128)贡献关闭；本轮新Blog仍仅Qwen壳，官方日期补检只恢复同一更新 | 受阻 | 旧研究列表缺失；已贡献关闭项不为无关日期反复请求 |

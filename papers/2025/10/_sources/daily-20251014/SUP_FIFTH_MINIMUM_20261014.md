@@ -12,7 +12,7 @@
 
 ## 2. PADME 2510.11281v1：窄P提案
 
-[原HTML](SUP_CORE_PADME_20261014.raw)，实际完整§2.2（Algorithm1）、§2.3、§4（T1/T2）与§7。Teach分段构local DAG并保先前globalgraph上下文，非Decision节点绑定function，Decision无function而runtime由LLM据上下文分支；选枝前依赖不得当全部已执行，抽取图/人工可审/执行三角色不等同。算法原第21行写parents union Q非空，注释却说仍有dependency未分析；**保原记号，不静默修成intersection/set difference，不授正确完整recipe或termination证明**。同一图的reuse不授错误源文可被修正，人工critical review与全部Teach费必须计入，不采自动QA/scalability。
+[原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251014/SUP_CORE_PADME_20261014.raw)，实际完整§2.2（Algorithm1）、§2.3、§4（T1/T2）与§7。Teach分段构local DAG并保先前globalgraph上下文，非Decision节点绑定function，Decision无function而runtime由LLM据上下文分支；选枝前依赖不得当全部已执行，抽取图/人工可审/执行三角色不等同。算法原第21行写parents union Q非空，注释却说仍有dependency未分析；**保原记号，不静默修成intersection/set difference，不授正确完整recipe或termination证明**。同一图的reuse不授错误源文可被修正，人工critical review与全部Teach费必须计入，不采自动QA/scalability。
 
 最低潜力只保**过程执行消费的评价边界**：全文§4/T1中BusinessProcess的PADME/CoT final metric均0.74，但单reference的PML/PA/SM不同；ScienceWorld PADME的SM0.16低于ActOnly0.18，仍可能达目标。作者也明确多个valid序列可达相同终态。故必须区分单参考trajectory conformity与真实任务完成/可接受偏序，不能把不匹配reference直接判drift，也不能凭FM一样声明同可靠。这是具体验证消费者/选择条件，不凭DAG名称或SOTA数字准入。潜在唯一owner PLATFORM-EVALUATION-SYSTEM，尚未Books比较；没有采用算法正确性、普遍quality/cost保证或全部原理论§2.1证明。
 

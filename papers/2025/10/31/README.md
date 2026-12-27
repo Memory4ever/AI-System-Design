@@ -398,133 +398,133 @@ Ch22因果chunk段后新增两段及本人注，明确已知全区间资格与�
 
 采用exact-v1。§3–4/相关设置用GPT5造语法例/最小对/回检，teacher与所供英译有监督特权；32%Eifeler错误仍被判对，673points/2040例不授严格保义和全面正确。单语/难度/COMET配置不齐保，Ch66测量/teacher/语言支持分责已有覆盖（R60/R66），全部OCR/生成/人审费用保，未看像素/代码或复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.24856.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.24856.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [RiddleBench: A New Generative Reasoning Benchmark for LLMs](https://arxiv.org/html/2510.24932v1)
 
 采用exact-v1。§3–7/扰动与prompt中Cross只R1先错、Self为QwQ另一批错，645/648/273/768人口不可相减作自偏因果；forced-choice正确项置前未见反转，51.3%超限保失败。Shuffle/无关句有限反侧不识别内部mentalmodel，BR噪声可反增。Ch66顺序/真实响应人口与独立outcome已有覆盖（R60/R66）；全OCR/人工/API费保，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.24932.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.24932.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Disaggregation Reveals Hidden Training Dynamics: The Case of Agreement Attraction](https://arxiv.org/html/2510.24934v1)
 
 采用exact-v1。§2–5按checkpoint、词频/tokenization及反向attractor切片揭示均值隐藏的非单调阶段；be单数/其余plural先验、单多token词分不能混。十seed/14–410M/英文PP不定位内部算法或人类发展。Ch66计分身份/反向切片/seed已有覆盖（R66）；全checkpoint/词频/重复费保，未看CI图像素或复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.24934.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.24934.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Finding Culture-Sensitive Neurons in Vision-Language Models](https://arxiv.org/html/2510.24942v1)
 
 采用exact-v1。§3–6/A/B的CAS在SwiGLU/正确答题/positive firing人口选点干预，50/50和英译不隔离全部内容/长度。LLaVA可不及MAD，LAP/LAPE表文不齐，normalize失败后找gold substring可能误判；不授文化专属存储。Ch5局部ablation/跨context机制已有覆盖（R60/R66），全激活/选择/回归费保，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.24942.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.24942.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Adaptive Multilevel Newton: A Quadratically Convergent Optimization Method](https://arxiv.org/html/2510.24967v1)
 
 采用exact-v1。强凸/精确Hessian/统一最小奇异值下，trial新点投影与full梯度范数比例决定coarse/full，不测方向一致；Eq37、GLM标签和实践Armijo/预筛不齐不补recipe。最坏m−1次失败coarse+full及所有新点梯度/Hessian费保。Ch28 Somax费用后两段按R63唯一修正真实SAVE/全自读，R65 POST通过，Draft，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.24967.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.24967.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Emergent Coordinated Behaviors in Networked LLM Agents: Modeling the Strategic Dynamics of Information Operations](https://arxiv.org/html/2510.25003v1)
 
 采用exact-v1。§4/主要结果/AppB TeamAwareness不仅给伙伴identity还加必须协调/支持指令，不授纯identity单因果或无需explicitguidelines。50agent/单模型话题/三worldrun，消息非独立样本，hashtag非赞同、outnetwork漏计；约60min为每iteration。Ch82实际filter/metadata/人数与真实/合成人口分责具体已有覆盖（R69/R73）；全调用/重复费保，不授真实影响效果，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25003.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25003.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [StorageXTuner: An LLM Agent-Driven Automatic Tuning Framework for Heterogeneous Storage Systems](https://arxiv.org/html/2510.25017v1)
 
 采用exact-v1。§3–5 benchmark node实测批准confidence变更与STM→LTM晋升，schema/异常检测不证明预测因果和全安全。i9/32GB/NVMe与workload人口限定，up-to不拼全费，dynamic insight可略退/零invalid只本样本。Ch77 typedstate后两段R63 PRE/真实SAVE全自读/R65 POST通过；全benchmark/失败/LLM/parser人修付费，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25017.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25017.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Multi-Resolution Model Fusion for Accelerating the Convolutional Neural Network Training](https://arxiv.org/html/2510.25170v1)
 
 采用exact-v1。§3–4逐stage较低coarse/较高dense独立训练，拼底部/顶部后逐步升分辨率，最终回原；不是平均或零额外训练。轴/GbGt不齐不抄recipe，validation非test，I/O首epoch/删样本/batch配置和双训练全费保；科学CNN只支持独立训练机制不授科学发现。Ch28初始化后两段按R67修正SAVE/全自读，R68 POST通过，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25170.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25170.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Agentic Moderation: Multi-Agent Design for Safer Vision-Language Models](https://arxiv.org/html/2510.25179v1)
 
 采用exact-v1。III–V/T1–4深入：LLaMA ASR6→26/26/23且NF73→39、QwenBoth63→63反驳一概更安全；T2某三类和134却声明和100，模型3.1/3.2与7B/8B、judge口径不齐。保7分设计反证，不判真实危害确定增17pp；精确效果需一致原判/分母/独立judge重开，非整篇H。Ch66 CarryOn/Ch72误批误拒已有覆盖（R69/R70）；L40S/二轮reflection/全生成评分费与MMBench74→68/66保，15ms非全链p99，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25179.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25179.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [ProMediate: A Socio-cognitive framework for evaluating proactive agents in multi-party negotiation](https://arxiv.org/html/2510.25224v1)
 
 采用exact-v1。§2–4/人审六case模拟，mediator说话跳过human turn，三候选/评分/时机共同改变；stance语言proxy非私下belief或介入因果。RL文turn而表秒不授77%墙钟；ME可退、12志愿者/宽松MI分组不签五级准确。Ch82 DEBATE/Ch66人口具体已有覆盖（R57/R70）；所有thinking/候选/judge/人标费保，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25224.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25224.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Generative Bayesian Optimization: Generative Models as Acquisition Functions](https://arxiv.org/html/2510.25240v1)
 
 采用exact-v1。utility定义目标密度→训练生成proposal→真实objective分责，ordinal/cardinal不同，函数空间强条件不授NN参数强凸；实用去importance异目标/stability反侧保。Ch79 ToSFiT后两段R67 PRE/真实SAVE完整自读/R68 POST通过；全生成/训练/真实查询费保，蛋白模拟不授湿实验/AIforScience，未核全部证明/代码/复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25240.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25240.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Tuning-Free Sampling via Optimization on the Space of Probability Measures](https://arxiv.org/html/2510.25315v1)
 
 采用exact-v1。必要域支持measure空间步长与实际粒子近似分责：geodesic convex条件不传NN参数凸性，实际配对上界/核score非同一保证。完整particle/初始化/估计/回归费及退路保，不授一般训练净速。Ch28不可微SF2605-01928后两段R67 PRE/真实SAVE完整自读/R68 POST通过；Draft，未核代码或复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25315.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25315.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [GAP: Graph-Based Agent Planning with Parallel Tool Use and Reinforcement Learning](https://arxiv.org/html/2510.25320v1)
 
 采用exact-v1。§3–6先DAG再按topological level批执行/等全返回，非无屏障动态调度，缺边不证独立。7k筛选/6:4支持、T1/T2和AFM/SearchR1口径不齐不拼speed-quality；cost-of-pass token/成功率非全费。Ch81依赖执行/precondition/effect与Ch79计划/实际具体已有覆盖（R57/R70）；全teacher/SFT/RL/工具批次费保，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25320.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25320.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [MMEdge: Accelerating On-device Multimodal Inference via Pipelined Sensing and Encoding](https://arxiv.org/html/2510.25327v1)
 
 采用exact-v1。§5–7逐unit encoder与sensing重叠、窗口后late aggregation，lookahead/temporalshift不当然可前移；partial/full一致非正确。扣window延迟非完整deadline，gate不同ms口径/离线profile/重算全费保。Ch23 StreamingIdentity首段后两段R67 PRE/真实SAVE完整自读/R68 POST通过；未核像素/实现/飞控/复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25327.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25327.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Lightweight Federated Learning in Mobile Edge Computing with Statistical and Device Heterogeneity Awareness](https://arxiv.org/html/2510.25342v1)
 
 采用exact-v1。II–V共享梯度稀疏与private权重剪枝分责，k/r为保留率；随机mask期望非magnitude/topk保证，逻辑零权非真实省kernel。CPU/FDMA估费漏downlink/server，DCA局部近似，MNIST某门槛energy/FLOPs可劣于FedAvg。Ch30/Ch49坐标、wire和执行分责已有覆盖（R60/R66）；全压缩/训练/调度费保，不授DP/净SLO，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25342.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25342.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Not ready for the bench: LLM legal interpretation is unstable and out of step with human judgments](https://arxiv.org/html/2510.25356v1)
 
 采用exact-v1。138保险item/九变体/15模型，human可Can'tDecide而模型强二选，ordinarymeaning非司法正确。Prompt polarity/Other残差/聚类及1338/1460不齐保；稳定可一直错、翻转可改对，oracle挑prompt不是heldout。Ch66稳定性/正确性和prompt身份已有覆盖（R57/R70）；全部生成/概率/文本核验/人审费保，不作法律建议，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25356.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25356.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Prompt Estimation from Prototypes for Federated Prompt Tuning of Vision Transformers](https://arxiv.org/html/2510.25372v1)
 
 采用exact-v1。§4–6/DP/A6的sharedclassprompt×本地prior/prototype与private资产不同，零prior/零范数需退路；真实posterior被定义成score不证校准，classmean外传/epsilon准确率无accountant不授DP。Worst为末250轮min非最差client，参数×round非全fanout/wire。Ch30条件路由/资产/隐私分责已有覆盖（R58/R70）；全前反向/搜索/通信费保，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25372.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25372.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Hallucinations in Bibliographic Recommendation: Citation Frequency as a Proxy for Training Data Redundancy](https://arxiv.org/html/2510.25378v1)
 
 采用exact-v1。100record剔19不存在后81的Scholar citation是外部proxy非训练重复；cosine不证author/year/page逐字相等，100/1000不授记忆阈值。实际prompt允许不确定字段空，不说IDK全禁；domain/年龄/选择混杂保。Ch27曝光及Ch66 authorityproxy/训练因果已有覆盖（R58/R70）；全部生成/查询/人工验证费保，未看像素或复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25378.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25378.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Instance-Level Composed Image Retrieval](https://arxiv.org/html/2510.25387v1)
 
 采用exact-v1。§3–6/D5–9的202instances各独立库，CLIP采样/人标/未标负不代表开放全网；类别相似和同实例加属性不同。Center/投影/min/Harris乘性融合非AND/概率，扩query可退、旧CIR强对照保。Ch76 visualqueryrepair后两段R68 PRE/真实SAVE完整两侧自读/R71 POST通过；全部采集/统计/编码排序费保，不授净SLO，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25387.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25387.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Improving Temporal Consistency and Fidelity at Inference-time in Perceptual Video Restoration by Zero-shot Image-based Diffusion Models](https://arxiv.org/html/2510.25420v1)
 
 采用exact-v1。PSG/MPES的多分支均值不自动属于可执行轨迹支持，MSE/感知目标与真实路径分开。Ch25边际、完整路径与真实消费者已承载有限验证（R66）；不因均值质量给实际轨迹签字，全部分支/采样费保，未核实现或复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25420.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25420.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Right for the Right Reasons: Avoiding Reasoning Shortcuts via Prototypical Neurosymbolic AI](https://arxiv.org/html/2510.25497v1)
 
 采用exact-v1。概念命名、真实部位支持、任务答案与干预须分别测，答对不证明概念解释成立。Ch5现有局部干预/跨context机制阶梯已承载（R66），保标签支持/单项反退及全费用；未核实现或复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25497.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25497.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [PairUni: Pairwise Training for Unified Multimodal Language Models](https://arxiv.org/html/2510.25682v1)
 
 采用exact-v1。各task独立组内advantage后，再用同一UG pair相似性权重耦合，不把配对/归一化当同尺度、真实正确或梯度无冲突。Ch31决策准确率/PPL后真实两段补入，R63全文PRE/实际SAVE完整自读/R65 actualPOST通过；保数据、分项反退和全部采样训练费，Draft，未复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25682.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25682.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Task Completion Agents are Not Ideal Collaborators](https://arxiv.org/html/2510.25744v1)
 
@@ -536,61 +536,61 @@ Ch22因果chunk段后新增两段及本人注，明确已知全区间资格与�
 
 采用exact-v1。WSA/Alg1/蒸馏中8双向globalhub非旧BOS，temporal local需重训；乘0 mask不排softmax，sink索引/W10表文不齐不抄recipe。dB比例非线性质量保留，音质/静音切片可退、GPU墙钟modest。Ch22访问图/训练适配/真实kernel已有覆盖（R66）。2026 accessed异常隔离，不称2025逐字已证；全teacher/重训费保，未听检/复现。
 
-[本日精确正文](../_sources/daily-20251031/REPAIR_BODY_2510.25745.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
+[本日精确正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25745.txt)及[详细证据/独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)保留实际阅读域和未核范围。
 
 ### [Understanding Multi-View Transformers](https://arxiv.org/html/2510.24907v1)
 
 R70/R74已核有限日证及exactv1 §2–4/A/C/E–G：五层patchlocal非线性probe在100k渲染图/A100约12h拟合、1000heldout pairs；禁patch通信不消probe解码能力。SA94%只是Procrustes/scale/shift消去后的几何误差，CA/MLP可增；逐layer选besthead的16pixel粗recall、单hydrant/第二block四head五token knockout不授全模型无globalpose。Ch5读出-v-局部干预/任务行为具体已有覆盖（R79）；全probe/选head/对齐/新场景费保，未看像素/代码/复现。早poster无全文、早README placeholder非paper；保更早同题完整稿及日期到达时重开，不称全球first/历史逐字已证。
 
-[本日精确原文](../_sources/daily-20251031/REPAIR_BODY_2510.24907.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
+[本日精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.24907.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
 
 ### [Resource-Efficient and Robust Inference of Deep and Bayesian Neural Networks on Embedded and Analog Computing Platforms](https://arxiv.org/html/2510.24951v1)
 
 仅采用exact-v1 Ch8专用probabilistic tuple/TVM ARM差额，旧PFP Roth2016/2021、Galen/噪声/光子等不重计。R77首次必要：mean/variance与mean/secondrawmoment参数化/转换和专用schedule分责，独立Gaussian/momentmatch非真实joint；Eq8.7 posterior/prior不齐不抄ELBO。Singleforward仅logit moments，SME/MI实际仍logit采样；校准.3/.4未齐、LeNetAUROC .966<.986/高epistemic MI低约44%保。Pyro30sample对逐batch重编译非纯算法等compiler因果，Maxpool autotune可退；全SVI训练/export/校准/采样/编译弃schedule与翻倍统计驻留费保，未核像素/TVM/实机/复现。Ch49 primitive前置段后两段已真实SAVE/完整新增+两侧+本人注自读，R80全文PRE/R83 actualPOST通过，Draft；不行政重存书注。
 
-[本日精确原文](../_sources/daily-20251031/REPAIR_BODY_2510.24951.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
+[本日精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.24951.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
 
 ### [SoraNav: Adaptive UAV Task-Centric Navigation via Zeroshot VLM Reasoning](https://arxiv.org/html/2510.25191v1)
 
 exactv1 IV–VI/R69标准必要、具体gap深入：候选historyKNN视域覆盖与检测信心控制语义/几何探索；FOV非实际看见/真实信息增益，Eq10首Occ含free0与击中描述不闭、sigmoid/logodds非校准安全概率。成功为3m内且可见，long跨模型9vs15、Snowy失败与单真实轨迹隔离；JetsonOrinNX/Mid360/数字孪生不替真实闭环。Ch26 PhysVLM-AVR后两段R73全文PRE/真实SAVE全新增+完整两侧/本人注自读/R76 actualPOST通过；映射/全部API/飞行重试费保，未核像素/飞控/复现。
 
-[本日精确原文](../_sources/daily-20251031/REPAIR_BODY_2510.25191.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
+[本日精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25191.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
 
 ### [FELA: A Multi-Agent Evolutionary System for Feature Engineering of Industrial Event Log Data](https://arxiv.org/html/2510.25223v1)
 
 exactv1 §3–5/R69：idea→多个feature/code两层库，把相对当前基线增量reward给idea级UCB；critic可运行不证语义，零访问/非平稳不授经典bandit界。Eq10反复用Xprime/Yprime，Dia仅train/val、日志末日testing未交代独立于搜索的finalholdout，累计峰值不授泛化；16h对2min/30min非净效，F1/recall切片有退。Ch79行为kernel后两段R73 PRE/真实SAVE完整两侧自读/R76 POST通过；全生成/失败代码/拟合/记忆/独立末测费保，未复现。
 
-[本日精确原文](../_sources/daily-20251031/REPAIR_BODY_2510.25223.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
+[本日精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25223.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
 
 ### [Communication and Verification in LLM Agents towards Collaboration under Information Asymmetry](https://arxiv.org/html/2510.25595v1)
 
 R70/R74 exactv1 §3–6/T1–4/C/D：四通信菜单/物理affordance、通信重复和已知constraint图推导的权限不同，每步四候选T.2/topP.9取firstvalid，trainingfree非免费。Same-row传递按此前定义不闭，不补完整solver；NoComm可高于双向、T1 27.33→53印+12.67不齐，wrongrule标签非内部理解/安全。T2双分母/多label，StepR非完整墙钟；12人各固定mode九局非108独立真人，非法动作可恢复不可移植真实不可逆。Ch82信息/权限/等预算、Ch78可信检查及Ch66团队人口已有覆盖（R79）；4A40/SFT/GPT4oCoT/四候选/人审全费保，未复现，早workshop/code日期不改、不称全球first。
 
-[本日精确原文](../_sources/daily-20251031/REPAIR_BODY_2510.25595.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
+[本日精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25595.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
 
 ### [EHR-R1: A Reasoning-Enhanced Foundational Language Model for Electronic Health Record Analysis](https://arxiv.org/html/2510.25628v1)
 
 exactv1 §4.2.2/数据划分/人审/Prompt2及阶段对照，R79：train Lift/count筛context-label→UMLS fuzzy/双向path→带GT的GPT4o rationale→删不能解释label、保≥70% sample，改变监督支持。Lift/path非因果/真实证据；Prompt2给GT要求exact且不显来源、禁maybe，不能由禁止逆推文本认证忠实。人审隐藏fullEHR并假定结论正确，只核已抽取支持，70%不保原人口；test也label重采、三阶段非graph单变量配平。Ch27标签proposal/候选漏项及Ch31已知结论找理由已有覆盖，6分不撤；全图/教师/筛选/三stage/人审费保，未核代码/像素/复现，非临床采用。
 
-[本日精确原文](../_sources/daily-20251031/REPAIR_BODY_2510.25628.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
+[本日精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25628.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
 
 ### [Interpreting LLMs as Credit Risk Classifiers: Do Their Feature Explanations Align with Classical ML?](https://arxiv.org/html/2510.25701v1)
 
 exactv1 §3–6/R79标准必要：同21features/随机80:20、250SHAP/五centroid/T4，4A10G/vLLM/三7–9Bzero-shot与训练LightGBM非等预算。Feature全局方向自报与背景替换下局部SHAP不同不直接证明内部因果/欺骗，GemmaDTI反侧与Subgrade方向混用保；去date/字典格式不证无预训prior/污染，5x调用估算非实测墙钟。Ch5读出/因果与Ch66自述前提/结论/动作分验已有覆盖；全数据/SHAP/重复调用/人工费保，未看像素/代码/复现，不作信贷建议。FinAI官网无同题paperhref、exactOR403，不称全球first。
 
-[本日精确原文](../_sources/daily-20251031/REPAIR_BODY_2510.25701.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
+[本日精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25701.txt)；详细证据在[本日记录](../_sources/daily-20251031/REPAIR_20261104.md)与[Harvey记录](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)。
 
 ### [Uncertainty Quantification for Regression: A Unified Framework based on kernel scores](https://arxiv.org/html/2510.25599v1)
 
 exact-v1 §2–6/AppA–C，Harvey R81首次必要直接复用、确认长期差额而深入Books：proper kernel-score在给定二阶预测集合Q下定义TU/EU/AU，BMA与pairwise分开且后者可O(M²)，不授真uncertainty gold。负Gaussian加常数三项抵消不是矛盾，squaredMMD不直接当metric；pairwise5.1额外首参凸、5.2单参凸非全部beta、5.3仅AU参数污染bounded influence，不授通用安全/OOD。有限UCI Energy/Yacht某delta GaussianMAPE高于log、EU排序反向/TU多由AU驱动；active learning 200初样本+40×200/每轮2epoch/10DRNs/3run、有限gamma扫不授通用最优。天气领域结果不采用，全成员训练/采样/两两比较/带宽/独立回归费保，HWprecision/CI未披不补；未核像素/代码/复现。当前v2 UAI2026不回填v1，合法同DOI联合界Oct30T00Z→02:01:36Z只限arxiv事件。Ch66 HDR完整段后/Forecastability前已实际新增两段及本人注，R84全文PRE、真实SAVE/完整自读及R86实际POST通过，Draft保持，不推翻原HDR非加法边界。
 
-[本日精确原文](../_sources/daily-20251031/REPAIR_BODY_2510.25599.txt)及[必要独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)可复查。
+[本日精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25599.txt)及[必要独核](../_sources/daily-20251031/REPAIR_REVIEW_20261104.md)可复查。
 
 ### [Joint Analysis of Acoustic Scenes and Sound Events Based on Semi-Supervised Training of Sound Events With Partial Labels](https://arxiv.org/html/2510.25075v1)
 
 exact-v1 §2.4/3/4主要表/反侧及完整25event菜单prompt，Harvey R84标准必要/日期/具体Books通过：scene→LLM候选partialset，strong锚下首训→冻结teacher阈值.2伪strong→重训。四scene/266min/10随机初始化，30/70 Micro51.77低于weak52.11、不等统计等效，全partial明显退、cross-trigger错误保；公开模型或本样本无漏不授支持完整，teacher sigmoid非时间真值，后级不能找回已漏候选。XeonGold6128/RTX6000Ada，1.331M/340.2s对强314.8s及reduced118.8s，所有制备/LLM/首训/伪标/重训/强标与新域费保，未核全部逐类表/像素/代码/复现。CURRENT accepted APSIPA与publisherPDF acceptedOct28非公开，Crossref精确DOI10.1561/116.20250080仅online2025/createdNov6；合法arxiv联合界Oct30T00Z→01:48:55Z，不称全球first。Ch27标签proposal/候选漏项/全失败补标与Ch29/31教师监督/真实outcome分责具体已有覆盖，不声称书已实现本MTL。
 
-[本日精确原文](../_sources/daily-20251031/REPAIR_BODY_2510.25075.txt)与[原日期字段](../_sources/daily-20251031/REPAIR_25075_CROSSREF.raw)保留。
+[本日精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251031/REPAIR_BODY_2510.25075.txt)与[原日期字段](../_sources/daily-20251031/REPAIR_25075_CROSSREF.raw)保留。
 
 ## 5. 缺口与下一步
 

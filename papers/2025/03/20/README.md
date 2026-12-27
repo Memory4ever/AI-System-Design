@@ -33,7 +33,7 @@
 | SRC-MINIMAX | [实取 MiniMax-01 原件与 Blog 归档边界](../_sources/daily-20250320/SOURCE_LIMITS.md) | 受阻 | 历史 Blog 无当期切片；01-15 原件不能代目录 |
 | SRC-ARXIV | [03-19 官方 CS 原榜和主题筛选](../_sources/daily-20250320/DISCOVERY.md#第二轮主题与-cross-补检)、[具名读证据与修订](../_sources/daily-20250320/BOUNDED_EVIDENCE.md) | 已检查 | 核已具名的正反侧和重要修订信号，不称 930 个宽榜位置为逐条审阅 |
 | 表外：[vLLM 正式 v0.8.0](https://github.com/vllm-project/vllm/releases/tag/v0.8.0) | [正式 tag 与同版支持口径](../_sources/daily-20250320/EVIDENCE.md#vllm-v080) | 已检查 | 限单个具名发布；不扫其余历史 PR 或推定当前版本 |
-| 表外：[NVIDIA GR00T N1 技术发布](https://developer.nvidia.com/blog/accelerate-generalist-humanoid-robot-development-with-nvidia-isaac-gr00t-n1/) | [官文原始时区字段与模型边界](../_sources/daily-20250320/DISCOVERY.md#groot-n1-具名技术发布) | 已检查 | 限单个发布，不声明 v1 PDF 的全球首公开时刻 |
+| 表外：[NVIDIA GR00T N1 技术发布](https://developer.nvidia.com/blog/accelerate-generalist-humanoid-robot-development-with-nvidia-isaac-gr00t-n1/) | [官文原始时区字段与模型边界](../_sources/daily-20250320/DISCOVERY.md#gr00t-n1-具名技术发布) | 已检查 | 限单个发布，不声明 v1 PDF 的全球首公开时刻 |
 | 表外：[NVIDIA NeMo Curator](https://developer.nvidia.com/blog/?p=97031) | [早期正文实际快照与 01-07 差额](../_sources/daily-20250320/DISCOVERY.md#nemo-curator-具名候选与差额) | 已检查 | 单个作者技术条目，不扫 NVIDIA 官站全史 |
 
 ## 3. 候选与判断

@@ -155,7 +155,7 @@ P维持：对每个候选label构造含test候选的augmented set，把context�
 
 ## 11. 01772 有限必要Source与未读边界
 
-实际读取[新exact-v1](REPAIR_CORE_2509.01772v1_20261019.raw.html)§4.1–4.2/另定点完整4.3、完整§5.1–5.3/Table6、§6评测设置、6.1.1已到达的聚类/对照文字、完整6.1.5语义相似与6.2.3sentiment正文/图注，以及已到达6.4.3容量反侧。首次§4–5及整§6长输出截断，已补§4.3/5；**不授整§6/6.1.4完整或所有表格/图像已读**，不为此补无关全篇。语义/情感的必要采用边界已明确，未核实现/复现。
+实际读取[新exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250904/REPAIR_CORE_2509.01772v1_20261019.raw.html)§4.1–4.2/另定点完整4.3、完整§5.1–5.3/Table6、§6评测设置、6.1.1已到达的聚类/对照文字、完整6.1.5语义相似与6.2.3sentiment正文/图注，以及已到达6.4.3容量反侧。首次§4–5及整§6长输出截断，已补§4.3/5；**不授整§6/6.1.4完整或所有表格/图像已读**，不为此补无关全篇。语义/情感的必要采用边界已明确，未核实现/复现。
 
 该路线逐孤立词做character-MLM+按来源语料赋的multi-label BCE，再由固定word embedding交BiGRU等下游consumer；“context-sensitive”只在单词字符内部，不是已经学句法/跨词上下文。20字符上限会截长词，未见字符仍UNK；列入字符表不等未见字符embedding已学成。AR/BER/EN/FR/DZ标签来自语料出现位置，并非逐词真实language人工判定，稿中也承认混入借词/实体；不可让这些标签认证language truth。
 
@@ -171,7 +171,7 @@ P维持：对每个候选label构造含test候选的augmented set，把context�
 
 ## 13. 新校准发现3页基础实核，不预准入关闭
 
-实际解析[CALIBRATED](REPAIR_DISCOVERY_HOLIDAY_DC_CALIBRATED_20261019.raw.json)、[PAGE2](REPAIR_DISCOVERY_HOLIDAY_DC_PAGE2_20261019.raw.json)、[PAGE3](REPAIR_DISCOVERY_HOLIDAY_DC_PAGE3_20261019.raw.json)：query改为client-id arxiv.content + registered[Sep03 TO Sep03] +主题词，不再使用未校准dates.date检索；self保同query/sort=name/每页100。各total283、totalPages3、page1/2/3，100+100+83=283，最后无next，跨页283唯一无重复。逐项结构核exactDOI、publisher/client/findable与唯一Submitted-v1均一致；不是只按下载大小签阴性。
+实际解析[CALIBRATED](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250904/REPAIR_DISCOVERY_HOLIDAY_DC_CALIBRATED_20261019.raw.json)、[PAGE2](REPAIR_DISCOVERY_HOLIDAY_DC_PAGE2_20261019.raw.json)、[PAGE3](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250904/REPAIR_DISCOVERY_HOLIDAY_DC_PAGE3_20261019.raw.json)：query改为client-id arxiv.content + registered[Sep03 TO Sep03] +主题词，不再使用未校准dates.date检索；self保同query/sort=name/每页100。各total283、totalPages3、page1/2/3，100+100+83=283，最后无next，跨页283唯一无重复。逐项结构核exactDOI、publisher/client/findable与唯一Submitted-v1均一致；不是只按下载大小签阴性。
 
 registered实际全在Sep03 03:22:15Z–04:23:39Z，即BJT11:22:15–12:23:39。**253项Submitted-v1处于Aug29 18Z起的节日队列，组合L=Sep03 00Z到各U均同Sep03 BJT；另30项Submitted更早，仅本组合不能夹单日，不能从本日registered推本日首次公开或因早Submitted直接排窗。** 30精确ID：00005/00026/00029/00030/00031/00033/00038/00046/00054/00062/00063/00069/00072/00073/00074/00078/00084/00088/00092/00096/00099/00100/00102/00103/00105/00106/00125/00132/00140/00141（均2509前缀）。这30先按贡献与具名早事件信号校准，真正P再有限日期恢复；不机械全Methods，也不把全部30都外保或C。
 
@@ -255,7 +255,7 @@ P的具体接口：常规beam优先，queue空时用刚完成beam的空闲slot�
 
 ## 21. 01895 PDF必要Source：新增视角与额外LLM分账
 
-旧Cicero§3只复用精确AB准入/潜力与非显著不等效限制，不冒其8core为本稿全文。作者新HTML入口未得到正文、PDF已保存；本人用bundled只读PDF parser实际读取[exact-v1 PDF](REPAIR_PDF_2509.01895v1_20261019.raw.pdf)物理页1、6–8、11–14、19–20、29–30完整相关正文/Table1–3/8与图注/AppendixA1提示文字。33页的其余图表/像素、具体所有预测/样本关联、Alg1/2逐行实现、代码和实测未读，不认证整PDF可视布局。系统pdftotext不存在，未安装或新增派生文件，无GET。
+旧Cicero§3只复用精确AB准入/潜力与非显著不等效限制，不冒其8core为本稿全文。作者新HTML入口未得到正文、PDF已保存；本人用bundled只读PDF parser实际读取[exact-v1 PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250904/REPAIR_PDF_2509.01895v1_20261019.raw.pdf)物理页1、6–8、11–14、19–20、29–30完整相关正文/Table1–3/8与图注/AppendixA1提示文字。33页的其余图表/像素、具体所有预测/样本关联、Alg1/2逐行实现、代码和实测未读，不认证整PDF可视布局。系统pdftotext不存在，未安装或新增派生文件，无GET。
 
 P维持的局部反侧是：同一household更多可见视角与再加语言分析步骤是不同资源选择。A为GPT4o从image(s)直接分类，B先产indicator再交另一LLM步骤；目标不是新多模态架构，域名也不直接关闭这一证据采集/模块增量反侧。正式采用须保：
 

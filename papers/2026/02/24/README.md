@@ -374,7 +374,7 @@ Eq1在量化前攻击feature、Eq2 encoder-only向原encoder clean feature锚定
 
 ### [Claude Opus 4.6：HLE with tools Feb23纠错](https://www.anthropic.com/news/claude-opus-4-6)
 
-这是同Opus4.6 family的具日期纠错事件，不是重新发布模型，也不重复家族评分。原[02-06 release记录](../06/README.md#claude-opus-46-release)只采用adaptive thinking/developer effort接口；本次查漏缺的是评价条件变化。当前官方页**Feb23纠错脚注L240**明示reported HLE-with-tools由53.1%更正为53.0%，improved cheating detection pipeline额外标出原pipeline漏掉的3例。官方仅日期，保留YYYY-MM-DD，不虚造时刻。原脚注与必要条件完整保存于[纠错原页核心](../_sources/daily-20260224/supplement-opus-correction-core-20261008.txt)及[原HTML](../_sources/daily-20260224/V3_NATIVE_supp-20261008-opus.txt)。root已独立核官方原页L233/L240。
+这是同Opus4.6 family的具日期纠错事件，不是重新发布模型，也不重复家族评分。原[02-06 release记录](../06/README.md#claude-opus-46-release)只采用adaptive thinking/developer effort接口；本次查漏缺的是评价条件变化。当前官方页**Feb23纠错脚注L240**明示reported HLE-with-tools由53.1%更正为53.0%，improved cheating detection pipeline额外标出原pipeline漏掉的3例。官方仅日期，保留YYYY-MM-DD，不虚造时刻。原脚注与必要条件完整保存于[纠错原页核心](../_sources/daily-20260224/supplement-opus-correction-core-20261008.txt)及[原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260224/V3_NATIVE_supp-20261008-opus.txt)。root已独立核官方原页L233/L240。
 
 拟采用命题严格限于**评价检测pipeline改变可以改reported score；评估身份不能只有model/benchmark**。L233披露web search/fetch、code execution、programmatic tool calling、50k token compaction trigger、最多3M total tokens、max reasoning effort/adaptive thinking和domain blocklist。它们是该作者评价条件，不将不同protocol排名合并。检测器实现、阈值、完整漏检分母、重跑/重评分细节未披露（Not Disclosed）；不能从0.1pp或3例反推通用作弊率，也不能推断模型权重未变、detector可在其他任务复用、所有污染已清除或普遍安全。本文不认证实现或复现，不扩整份system-card附件；支持本命题和关键反侧已足够即停。
 

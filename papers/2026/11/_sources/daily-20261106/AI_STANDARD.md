@@ -231,7 +231,7 @@ shape480origins（300/60/120）width32/129params、MNIST1000/width64；CPUfit600
 
 ## 05753 — Shared Organizational Cortex
 
-[精确v1](https://arxiv.org/html/2611.05753v1)，[原件](ai-standard-2611.05753v1.html)。标准读§2–6/8–9/AppA。immutableSignal与derivedClaim分开，固定proposition、AND antecedents/OR justifications、未证precondition、standing与versionedDimension独立；acyclic supportloss传播、atomicbatch可见。成熟truthmaintenance不是全新发明，本文是持久interpretation维护的具体组合，accepted非真理证明。
+[精确v1](https://arxiv.org/html/2611.05753v1)，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261106/ai-standard-2611.05753v1.html)。标准读§2–6/8–9/AppA。immutableSignal与derivedClaim分开，固定proposition、AND antecedents/OR justifications、未证precondition、standing与versionedDimension独立；acyclic supportloss传播、atomicbatch可见。成熟truthmaintenance不是全新发明，本文是持久interpretation维护的具体组合，accepted非真理证明。
 
 **contest不沿justification传播**，依赖contested者仍可accepted；contradiction只bounded/sharedDomain候选，Signal-Signal不比、newClaim-v-oldSignal无对称查，跨Domain可漏；support唯一非standing顺序无关。Δ5min只flush，实际staleness为Δ+可无界processing；recent30day才rederive。Dimension跨projector一致不证真实intervalmetric。pilot177Signals/2Domains/各30Claims6query只是描述，applicabilityagreement弱。
 

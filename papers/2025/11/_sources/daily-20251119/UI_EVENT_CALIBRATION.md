@@ -4,7 +4,7 @@
 
 ## 可核日期与事件身份
 
-实际打开Research原说明，沿其正文dynamic-view链接到[Gemini app官方公告](https://blog.google/products-and-platforms/products/gemini/gemini-3-gemini-app/)。[原HTML](./google_gemini_app_date.html) L49–56：L55 `datePublished=2025-11-18T16:00:00+00:00`，L56 `dateModified=2025-11-18T16:00:04.244953+00:00`；即BJT19日00:00，完全落窗。receipt记录HTTP200/376944bytes，传输成功不代替上述字段实际核验。
+实际打开Research原说明，沿其正文dynamic-view链接到[Gemini app官方公告](https://blog.google/products-and-platforms/products/gemini/gemini-3-gemini-app/)。[原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/google_gemini_app_date.html) L49–56：L55 `datePublished=2025-11-18T16:00:00+00:00`，L56 `dateModified=2025-11-18T16:00:04.244953+00:00`；即BJT19日00:00，完全落窗。receipt记录HTTP200/376944bytes，传输成功不代替上述字段实际核验。
 
 原HTML L4949及L5131明确这是visual-layout/dynamic-view首次产品实验并当天rollout，动态界面由prompt时模型代码生成，且直接链接Research同篇机制说明。web完整核心见 [APP公告raw](./WEB_UI_APP_ANNOUNCEMENT.txt)网页L260–266，[Research定点raw](./WEB_UI_DATE_TARGET.txt)网页L118–153。可以归属的是这个有精确日期的官方推出事件；**不把它当论文首次公开，亦不由链接自动认证当前22页PDF为发布日快照**。Research原日期仍只有Nov18无TZ；同路径两次超时不重试。当前项目50%及2026 arXiv稿不回填。
 

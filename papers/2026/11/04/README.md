@@ -349,7 +349,7 @@
 
 ### [Can LLM Agents Be Forward-Deployed Engineers? Requirement Discovery and Delivery for Enterprise Text-to-SQL](https://arxiv.org/abs/2611.03551v1)
 
-精确v1受影响方法/评价及C/E/F/G1分开隐藏criteria discovery、SQL/生产交付验收和configured deadline；17已知与6未知、不同推理模型人口、selectedcase的pass不能拼榜分因果。Ch66 InteractWeb完整段实际承载发现隐藏需求并以结果验收，ReleaseGate完整AND/阈值论证承载质量/SLO/成本联合口径，R33具体NC通过，不另造摘要段，详[记录E13](../_sources/daily-20261104/RESEARCH.md#e13--fde261103551v1)。
+精确v1受影响方法/评价及C/E/F/G1分开隐藏criteria discovery、SQL/生产交付验收和configured deadline；17已知与6未知、不同推理模型人口、selectedcase的pass不能拼榜分因果。Ch66 InteractWeb完整段实际承载发现隐藏需求并以结果验收，ReleaseGate完整AND/阈值论证承载质量/SLO/成本联合口径，R33具体NC通过，不另造摘要段，详[记录E13](../_sources/daily-20261104/RESEARCH.md#e13--fde-requirements-to-delivery261103551v1)。
 
 ### [RASP: Read-All, Sparse-Plasticity Continual Learning in a Stationary-Size LoRA](https://arxiv.org/abs/2611.03513v1)
 
@@ -393,7 +393,7 @@ root R59首次必要由作者消费：30–600M的optimizer×数据预算改变�
 
 ### [Test-Time Scaling for Open-Ended Reasoning at Small Model Scale](https://arxiv.org/abs/2611.02208v1)
 
-4分关闭仅核身份、唯一v1/无已见notice、联合Nov03公告与不进一步采用理由。三个small family/两个seed的语义cluster局部观察，不支持SFT因果、所有小模型无采样收益或大模型定律；不将成熟selection支持限制换名入书。R63完整题摘/4分范围复用，详[记录E24](../_sources/daily-20261104/RESEARCH.md#e24--smallopenedscaling261102208v14分关闭)，未冒称标准/深入完成。
+4分关闭仅核身份、唯一v1/无已见notice、联合Nov03公告与不进一步采用理由。三个small family/两个seed的语义cluster局部观察，不支持SFT因果、所有小模型无采样收益或大模型定律；不将成熟selection支持限制换名入书。R63完整题摘/4分范围复用，详[记录E24](../_sources/daily-20261104/RESEARCH.md#e24--smallopenendedscaling261102208v14分关闭)，未冒称标准/深入完成。
 
 ### [Tracing the Scientific Discovery Capacity of LLMs to Their Training Data](https://arxiv.org/abs/2611.03617v1)
 
