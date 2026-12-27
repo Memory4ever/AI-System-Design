@@ -2,13 +2,13 @@
 
 ## 1. 本次事件、准入和评分
 
-作者Singer；只Nov16新增Nov15 BJT自然日。完整官方release及原JSON身份/公开字段经Dalton本日独核§2通过：v0.13.0、draft/prerelease false、published_at2025-11-14T16:12:16Z＝Nov15BJT00:12:16；不是仓库creation/commit/发现日。只这条线索跨日去重，原lead见[原release JSON](../daily-20251115/SUP_gaiaRelease_20261014.raw)，本日实际[官方release](https://github.com/amd/gaia/releases/tag/v0.13.0)核心L212–271与tag commit8981b65相符；原代码树[本日原件](SUP_gaiaTag_20261014.raw)精确SHA8981b656952328559f30fa2ed9dfb98d4c2ba2d7、truncated=false、419目录对象，只定位必要文件，不全源码队列。
+作者Singer；只Nov16新增Nov15 BJT自然日。完整官方release及原JSON身份/公开字段经Dalton本日独核§2通过：v0.13.0、draft/prerelease false、published_at2025-11-14T16:12:16Z＝Nov15BJT00:12:16；不是仓库creation/commit/发现日。只这条线索跨日去重，原lead见[原release JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251115/SUP_gaiaRelease_20261014.raw)，本日实际[官方release](https://github.com/amd/gaia/releases/tag/v0.13.0)核心L212–271与tag commit8981b65相符；原代码树[本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251116/SUP_gaiaTag_20261014.raw)精确SHA8981b656952328559f30fa2ed9dfb98d4c2ba2d7、truncated=false、419目录对象，只定位必要文件，不全源码队列。
 
 原接口adapter分开、评测转录可能silentfallback→本release新统一inheritance exposure与转录不匹配显式失败→需区分可复用接口与无效测量是否混入有效分数。采用Dalton实际窄评分**2+2+1=5**：DD2局部架构/正确性边界，Reach2跨Agent exposure与evaluation消费，Durability1版本实现；不借成熟failfast/协议术语/AMD声望加分。最低标准；具体评测纠错无论5分均加深该分支及直接反侧，不扩所有PR/AMD。
 
 ## 2. 新实际原证与身份限制
 
-2026-10-14本日实际请求均已结束，非legacy。API PR843 HTTP200/19829B却title为`Add claude GitHub actions 1776733682521`，body为code-review workflow、未merged；与release所称转录修复身份不符，**不采用其diff/日期**；[原件](SUP_gaia843_20261014.raw)/[headers](SUP_gaia843_20261014.headers)。PR846 HTTP404/134B，[原件](SUP_gaia846_20261014.raw)/[headers](SUP_gaia846_20261014.headers)，不冒源码核验。具体失败不是所有必要实现不可得。
+2026-10-14本日实际请求均已结束，非legacy。API PR843 HTTP200/19829B却title为`Add claude GitHub actions 1776733682521`，body为code-review workflow、未merged；与release所称转录修复身份不符，**不采用其diff/日期**；[原件](SUP_gaia843_20261014.raw)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251116/SUP_gaia843_20261014.headers)。PR846 HTTP404/134B，[原件](SUP_gaia846_20261014.raw)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251116/SUP_gaia846_20261014.headers)，不冒源码核验。具体失败不是所有必要实现不可得。
 
 转精确tag原tree HTTP200/118888B及三个必要raw均200：eval.py147830B、api_agent.py3907B、mcp_agent.py2352B。URLs在各headers请求及下方固定SHA链接可复查。实际只读相关eval函数865–1100/1370–1445/1718–1851及两基类完整文本，不读无关eval/所有419文件。
 

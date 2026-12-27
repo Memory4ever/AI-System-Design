@@ -4,7 +4,7 @@
 
 ## 实际原件范围
 
-实际读[准备包](./SUP_ROOT_MINIMUM_11011.md)、[完整exact-v1题摘/history](./SUP_ABS3_11011.txt)、[官方原响应](./SUP_ROOT_CORE_11011.raw)和[GET结果](./SUP_ROOT_11011_MANIFEST_RESULT.json)。精确URL `https://arxiv.org/html/2603.11011v1`，GET200、207284 bytes、2026-10-10T04:00:15.112648Z；题名Task-Aware Delegation Cues for LLM Agents，作者Xingrui Gu，身份相同。题摘唯一v1，无可见撤回/纠错；Comments为CHI'26具名workshop接受、Journal reference CHI2026，此处保留身份字段但不把接受或出版年作first-public证据，不重开已有效日期层。
+实际读[准备包](./SUP_ROOT_MINIMUM_11011.md)、[完整exact-v1题摘/history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_11011.txt)、[官方原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ROOT_CORE_11011.raw)和[GET结果](./SUP_ROOT_11011_MANIFEST_RESULT.json)。精确URL `https://arxiv.org/html/2603.11011v1`，GET200、207284 bytes、2026-10-10T04:00:15.112648Z；题名Task-Aware Delegation Cues for LLM Agents，作者Xingrui Gu，身份相同。题摘唯一v1，无可见撤回/纠错；Comments为CHI'26具名workshop接受、Journal reference CHI2026，此处保留身份字段但不把接受或出版年作first-public证据，不重开已有效日期层。
 
 实际必要原件完整§3/Eq1–5、§4两probe、§5/Algorithm1/§5.1，以及Appendix A.1/A.2（Eq6–8）、A.5/完整Table1。没有读图片像素、扩旧版/代码、其他候选或全附录；本次无Books采用/NC提案，不虚构owner已有覆盖或索取无关章节才能最低关闭。
 

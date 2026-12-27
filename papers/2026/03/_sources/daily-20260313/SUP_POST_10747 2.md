@@ -12,7 +12,7 @@
 
 ## 回对有效必要原证
 
-之前 [独立 Source / PRE](./SUP_INDEPENDENT_10747.md) 的精确版本、命题和证据未变，复用完整 §3–7 / Table 1–2 结果。本轮另直接回 [SUP_CORE_10747.raw](./SUP_CORE_10747.raw) 的 §3、§5.1 / 5.2、完整 §6、§7.1.2 / 7.1.3、完整 Table 2 与 §7.3.2，核受影响的实际措辞：
+之前 [独立 Source / PRE](./SUP_INDEPENDENT_10747.md) 的精确版本、命题和证据未变，复用完整 §3–7 / Table 1–2 结果。本轮另直接回 [SUP_CORE_10747.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10747.raw) 的 §3、§5.1 / 5.2、完整 §6、§7.1.2 / 7.1.3、完整 Table 2 与 §7.3.2，核受影响的实际措辞：
 
 - `(𝒯,S)` 先外化需求解释，derived views 物化后执行；ProvenanceGraph 记录来源和转换，静态脚本不是实际成功或语义真值证据。
 - Conductor 选 communication 或达轮数上限就回应；Materializer 可生成 semantic columns / 自由代码，故新增没有把整条链认证为纯确定性正确。

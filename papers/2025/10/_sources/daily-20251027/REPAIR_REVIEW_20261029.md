@@ -22,7 +22,7 @@
 
 可复查位置（字节偏移，以保存原件为准）：list 3821 附近 `renderType:0,labelKey:"blog.allTab"`，另有 1=paper、2=model；默认状态为 0；5068 附近调用 `Ne({pageNum:e?1:o,pageSize:_,renderType:b},i.signal)`。api 73 附近 `r.post("/api/blog/publicList",o,...)`；index 130143/130569 附近中文 `accept-language` 头及请求拦截器强制 `zh`。官网页面实际客户端默认 pageSize 为 1000，本次明确请求100，足以容纳当前 total11，不误写默认100。`/research` 与 `/blog` 共享此组件，故不是默认英文9条的替代推断。
 
-实际 POST `https://api.hunyuan.tencent.com/api/blog/publicList`，header `accept-language: zh`、`content-type: application/json`，body `{"pageNum":1,"pageSize":100,"renderType":0}`。原 [响应](review-hunyuan-zh-all.raw.json) 与 [headers](review-hunyuan-zh-all.headers) 保留；HTTP200、code0、`data.totalNum=11`、`data.list.length=11`，服务端 Date `Thu, 29 Oct 2026 08:50:41 GMT`。全部11个 `lang=zh`，无截断/下一页需要；本轮读全11标题与 publicAt/publishedAt/displayPublishTime，而非全正文 Methods。
+实际 POST `https://api.hunyuan.tencent.com/api/blog/publicList`，header `accept-language: zh`、`content-type: application/json`，body `{"pageNum":1,"pageSize":100,"renderType":0}`。原 [响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251027/review-hunyuan-zh-all.raw.json) 与 [headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251027/review-hunyuan-zh-all.headers) 保留；HTTP200、code0、`data.totalNum=11`、`data.list.length=11`，服务端 Date `Thu, 29 Oct 2026 08:50:41 GMT`。全部11个 `lang=zh`，无截断/下一页需要；本轮读全11标题与 publicAt/publishedAt/displayPublishTime，而非全正文 Methods。
 
 | ID | 标题（本日实际中文目录） | publicAt 换算 BJT | displayPublishTime 换算 BJT |
 | --- | --- | --- | --- |

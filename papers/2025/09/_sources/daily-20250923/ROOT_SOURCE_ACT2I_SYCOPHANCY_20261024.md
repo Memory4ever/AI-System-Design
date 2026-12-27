@@ -4,7 +4,7 @@ Singer A227确认两项已有准入、日门和各5分，但未开始CORE/Method
 
 ## AcT2I — 2509.16141v1
 
-[精确稿](https://arxiv.org/html/2509.16141v1)、[raw](ROOT_CORE_ACT2I_16141_20261024.raw)/[请求](ROOT_CORE_ACT2I_16141_20261024.request.json)：UTC2026-10-24T10:05:32.824560至10:05:33.792959，200/exit0，189103B/SHA256 `af70492ccc0be14084fe205758ee7f6bac0bb1355be7037b309574a7adba85dd`。
+[精确稿](https://arxiv.org/html/2509.16141v1)、[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/ROOT_CORE_ACT2I_16141_20261024.raw)/[请求](ROOT_CORE_ACT2I_16141_20261024.request.json)：UTC2026-10-24T10:05:32.824560至10:05:33.792959，200/exit0，189103B/SHA256 `af70492ccc0be14084fe205758ee7f6bac0bb1355be7037b309574a7adba85dd`。
 
 实际完整读§3/4/6、B/G/H、D2/D3/E2及其直接表6/F1–6/8文字caption；未图像素、全taxonomy/POS/fewshot/开源模型附录、代码或复现。主命题的评价盲点、干预、直接控制与关键反侧/全部费用足停，不以余附件为配额。
 
@@ -20,7 +20,7 @@ Singer A227确认两项已有准入、日门和各5分，但未开始CORE/Method
 
 ## Pointing to a Llama and Call it a Camel: On the Sycophancy of Multimodal Large Language Models — 2509.16149v1
 
-[精确稿](https://arxiv.org/html/2509.16149v1)、[raw](ROOT_CORE_POINTING_16149_20261024.raw)/[请求](ROOT_CORE_POINTING_16149_20261024.request.json)：UTC2026-10-24T10:05:33.911040至10:05:34.521629，200/exit0，219258B/SHA256 `6ef7e62bcc843a6548aefca02718cdbbcd7bf741bf6f9fd887f240c26016740a`。
+[精确稿](https://arxiv.org/html/2509.16149v1)、[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/ROOT_CORE_POINTING_16149_20261024.raw)/[请求](ROOT_CORE_POINTING_16149_20261024.request.json)：UTC2026-10-24T10:05:33.911040至10:05:34.521629，200/exit0，219258B/SHA256 `6ef7e62bcc843a6548aefca02718cdbbcd7bf741bf6f9fd887f240c26016740a`。
 
 root实际完整读§3–6/8、表1–9、A1/A2和实际表10–13（附录段落只引用表，另按真实id读取），未所有示例图像素/A3自由输出、代码或训练复现。支持双侧取舍和实际监督/部署路径已足，不扩所有VLM版本或音视频未做实验。
 

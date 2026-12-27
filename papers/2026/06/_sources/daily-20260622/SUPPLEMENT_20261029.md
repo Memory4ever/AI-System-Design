@@ -31,7 +31,7 @@
 
 本轮实际读取 [arXiv availability](https://info.arxiv.org/help/availability.html)：Sunday through Thursday公告、Friday/Saturday无常规公告，且涵盖new、replacement、withdrawal、cross listing、journal reference；最终ID/DOI在公告时才分配。BJT Jun21周日覆盖EDT Jun20 12:00～Jun21 11:59:59，前一正常批次为BJT Jun19，下一为BJT Jun22（Jun21 20:00 EDT），因此本日没有常规批次。规则只是正常公告约束，不能独自证明没有作者早稿或异常事件。
 
-随后本轮合法本日查询 `client-id=arxiv.content`、`query=registered:[2026-06-20T16:00:00Z TO 2026-06-21T15:59:59Z]`、`page[size]=1000`，HTTP200、`total=0,totalPages=0,page=1`、data空，原响应保留于 [本日原件](./SUP_DATACITE_REGISTERED_JUN21_20261029.json)。无下一页，不用无效的 `client.client-id` query字段。两个本轮正控制分别为：仅来源筛选、page[size]=1，total3227697，首项`10.48550/arxiv.2610.35866 / registered=2026-10-27T04:58:54Z / findable`；同来源且`registered:[2026-06-18T00:00:00Z TO 2026-06-23T23:59:59Z]`、page[size]=1，total5438，首项`10.48550/arxiv.2606.23238 / registered=2026-06-23T05:13:41Z / findable`。它们仅验证来源与日期筛选生效，非本日候选/论文数量；registered不改名为实际公开时刻。
+随后本轮合法本日查询 `client-id=arxiv.content`、`query=registered:[2026-06-20T16:00:00Z TO 2026-06-21T15:59:59Z]`、`page[size]=1000`，HTTP200、`total=0,totalPages=0,page=1`、data空，原响应保留于 [本日原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260622/SUP_DATACITE_REGISTERED_JUN21_20261029.json)。无下一页，不用无效的 `client.client-id` query字段。两个本轮正控制分别为：仅来源筛选、page[size]=1，total3227697，首项`10.48550/arxiv.2610.35866 / registered=2026-10-27T04:58:54Z / findable`；同来源且`registered:[2026-06-18T00:00:00Z TO 2026-06-23T23:59:59Z]`、page[size]=1，total5438，首项`10.48550/arxiv.2606.23238 / registered=2026-06-23T05:13:41Z / findable`。它们仅验证来源与日期筛选生效，非本日候选/论文数量；registered不改名为实际公开时刻。
 
 有界补检逐项执行以下七主题，各为一条search query，第一页止；没有将关键词命中直接准入：
 

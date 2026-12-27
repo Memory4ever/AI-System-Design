@@ -1,6 +1,6 @@
 # 04/20 剩余 37 项：原始身份/日期批次核对（作者，非 Gate）
 
-本文件只为 `V3_FINAL_39_FINITE_ROUTING.md` 当前仍待独立 Evidence 的 37 个 arXiv family 做一轮**原始字段分组**，不判证据处置，也不把提交、更新、DOI 或 OAI 的任一字段叫作首次公开。依据为[owner 447 身份原始收据](../arxiv-owner-replay-20260903/20260420/arxiv-owner-receipt.json)、[04/20 cs OAI 原始响应](../arxiv-owner-replay-20260903/oai-list-identifiers/2026-04-20-cs.xml)与[本日联合批次链](./V3_DATE_RECONCILIATION.md)。已实际用 37 个精确 ID 查询收据，全部命中一次；该集合 v1 metadata `Updated` 最早 `2026-04-20T00:01:05Z`、最晚 `00:55:57Z`，与官方 Sunday 公告及 15314～16299 的相邻 ID 批次一致。原始 `Submitted` 保留为投稿历史，不推作 04/16 或 04/17 公开。
+本文件只为 `V3_FINAL_39_FINITE_ROUTING.md` 当前仍待独立 Evidence 的 37 个 arXiv family 做一轮**原始字段分组**，不判证据处置，也不把提交、更新、DOI 或 OAI 的任一字段叫作首次公开。依据为[owner 447 身份原始收据](../arxiv-owner-replay-20260903/20260420/arxiv-owner-receipt.json)、[04/20 cs OAI 原始响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/arxiv-owner-replay-20260903/oai-list-identifiers/2026-04-20-cs.xml)与[本日联合批次链](./V3_DATE_RECONCILIATION.md)。已实际用 37 个精确 ID 查询收据，全部命中一次；该集合 v1 metadata `Updated` 最早 `2026-04-20T00:01:05Z`、最晚 `00:55:57Z`，与官方 Sunday 公告及 15314～16299 的相邻 ID 批次一致。原始 `Submitted` 保留为投稿历史，不推作 04/16 或 04/17 公开。
 
 | 组 | ID | 日期用法与限制 |
 | --- | --- | --- |

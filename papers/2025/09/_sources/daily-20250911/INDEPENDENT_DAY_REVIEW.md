@@ -23,7 +23,7 @@
 
 ### A. 两次 146 返回不是同一身份集合
 
-原件 [scoped](arxiv-scoped.raw) 与 [supplement](arxiv-supplement.raw) 均 start=0、max_results=200、totalResults=146、实际 entry=146，无尾页。按 Atom id 最后路径段再剥版本归并：**交集 85，并集 207，各自独有 61**。请求里的 submitted 区间都是 UTC Sep9 18:00 到 Sep10 18:00；scoped 有 12 分类与第一组主题限制，supplement 没有该分类限制，主题组也不同。
+原件 [scoped](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250911/arxiv-scoped.raw) 与 [supplement](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250911/arxiv-supplement.raw) 均 start=0、max_results=200、totalResults=146、实际 entry=146，无尾页。按 Atom id 最后路径段再剥版本归并：**交集 85，并集 207，各自独有 61**。请求里的 submitted 区间都是 UTC Sep9 18:00 到 Sep10 18:00；scoped 有 12 分类与第一组主题限制，supplement 没有该分类限制，主题组也不同。
 
 因此 README §1/§2/§5、SCREEN 开头及 HANDOFF 中把补查称“同146/同身份集”的口径需修。207 也只表示这两次提交窗口 discovery 的去重身份，不是 207 个首次公开落窗事件。月表 2509.08000～08840 的 256 个去重标题及 11+37 精确 v1 定点恢复另述，不相加成新论文或已审候选。
 

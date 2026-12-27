@@ -16,7 +16,7 @@
 
 ## R2. FailSafe 具名联合公告日正例实际通过
 
-已直接打开 [2511.14116v1 官方 abs](https://arxiv.org/abs/2511.14116v1)，实际读完整题摘/身份/唯一 `[v1] Tue, 18 Nov 2025 04:01:46 UTC` history 及 arXiv-issued DOI。与本日旧 `arxiv_batch_v1.xml` 的同身份/同 v1 相符，没有以 DataCite 的 Updated 另造一个 v1。实际解析 writer 原件 [REPAIR_datacite-2511.14116.json](REPAIR_datacite-2511.14116.json) 及 receipt：同 DOI `10.48550/arxiv.2511.14116`，client `arxiv.content`，state `findable`，registered `2025-11-19T02:53:10.000Z`，created `02:53:09.000Z`，dates Submitted `2025-11-18T04:01:46Z` / Updated `2025-11-19T01:22:40Z` 均标 v1。Updated 不冒实际公告时刻，created 不充当上界。
+已直接打开 [2511.14116v1 官方 abs](https://arxiv.org/abs/2511.14116v1)，实际读完整题摘/身份/唯一 `[v1] Tue, 18 Nov 2025 04:01:46 UTC` history 及 arXiv-issued DOI。与本日旧 `arxiv_batch_v1.xml` 的同身份/同 v1 相符，没有以 DataCite 的 Updated 另造一个 v1。实际解析 writer 原件 [REPAIR_datacite-2511.14116.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/REPAIR_datacite-2511.14116.json) 及 receipt：同 DOI `10.48550/arxiv.2511.14116`，client `arxiv.content`，state `findable`，registered `2025-11-19T02:53:10.000Z`，created `02:53:09.000Z`，dates Submitted `2025-11-18T04:01:46Z` / Updated `2025-11-19T01:22:40Z` 均标 v1。Updated 不冒实际公告时刻，created 不充当上界。
 
 实际读取 [2025-01-06 官方 availability 版本](https://github.com/arXiv/arxiv-docs/blob/46793211923f3e84140efe04524a250a93b2577b/source/help/availability.md) 的公告表、moderation/holiday 与发号说明；它明确最终 arXiv identifier 公告前不能分配，Nov18 不在所列 2025 deferred holiday 内。实际读 [DataCite 日期定义](https://support.datacite.org/docs/what-is-the-difference-between-the-created-and-registered-date-in-the-datacite-rest-api)：registered 是 global handle server 的 findable 登记，created 可能先处 draft。
 
@@ -26,7 +26,7 @@ Nov18 04:01:46 UTC = Nov17 23:01:46 EST，位于 Monday14:00–Tuesday14:00 提�
 
 ## R3. Hunyuan 中文 All 本日实际范围通过
 
-实际读取 [REPAIR_hunyuan-zh-all.json](REPAIR_hunyuan-zh-all.json) 和 [receipt](REPAIR_hunyuan-zh-all.json.receipt.json)：本日 `2026-11-06T00:38:23.614772+00:00` 请求官方 `/api/blog/publicList`，明确 `Content-Type: application/json`、`accept-language: zh`，body `pageNum:1/pageSize:100/renderType:0`，200/code0/success。不是默认/en、zh-CN 或邻日响应。
+实际读取 [REPAIR_hunyuan-zh-all.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/REPAIR_hunyuan-zh-all.json) 和 [receipt](REPAIR_hunyuan-zh-all.json.receipt.json)：本日 `2026-11-06T00:38:23.614772+00:00` 请求官方 `/api/blog/publicList`，明确 `Content-Type: application/json`、`accept-language: zh`，body `pageNum:1/pageSize:100/renderType:0`，200/code0/success。不是默认/en、zh-CN 或邻日响应。
 
 独立解析 `data.totalNum=13` / `data.list.length=13`，逐项读 ID/lang/title/publicAt/publishedAt/displayPublishTime/renderType，全部 lang=zh。ID 为 100129/100127/100119/100116/100100/100091/100087/100064/100041/100039/100061/100015/100025，displayPublishTime 换算 BJT 从 2026-11-04 至 2026-02-03；13项未出现 2025 字段。page1 size100 已涵盖该响应当前 total13，无需造 page2。只核上述目录字段，不审未来正文；一次过宽调试输出包含 content 且被截断，不算未来全文已读或采用。
 
@@ -34,7 +34,7 @@ Nov18 04:01:46 UTC = Nov17 23:01:46 EST，位于 Monday14:00–Tuesday14:00 提�
 
 ## R4. FailSafe 必要证据、6分、唯一 Ch56 gap 与完整 PRE 通过
 
-实际完整读取 canonical §3–4，并直接解析本日 [exact-v1 HTML](REPAIR_2511.14116v1.html) 的 §2.2、§3.1–3.2/Algorithm1、§4.1–4.3/Table1–3、§6；不是用作者摘要替原件。首次大输出截断后已定点重读遗漏的 §4.2 完整段。采用域与直接反侧足够，不要求无关附件/源码/复现或整篇逐像素。
+实际完整读取 canonical §3–4，并直接解析本日 [exact-v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/REPAIR_2511.14116v1.html) 的 §2.2、§3.1–3.2/Algorithm1、§4.1–4.3/Table1–3、§6；不是用作者摘要替原件。首次大输出截断后已定点重读遗漏的 §4.2 完整段。采用域与直接反侧足够，不要求无关附件/源码/复现或整篇逐像素。
 
 原源确实区分跨层轮转平摊 KV memory 与单层同步等待，hybrid 将不能整分的 head 在各 GPU 复制、按请求作 DP，routing 用 pending DP token workload，chunked Prefill 另在 token budget 内按估计计算负载分配。请求数相等不保证成本相等；Algorithm1 的 choose_best_batch 未因此成为已核最优或执行正确性证明。host 持续备份/存活 KV 复用与按需恢复分责准确，FFN 的 reduction-dimension 一致置换可解释配对切片，不能采原文“matrix multiplication commutative”为任意矩阵可交换。正文只用窄重排解释，没有冒源披露完整 crash-consistency 协议。
 

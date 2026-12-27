@@ -16,6 +16,6 @@
 
 ## Romanian 2511.13182v2与v3
 
-本轮沿已观察history定点实际开[精确v2](https://arxiv.org/abs/2511.13182v2)，原L28–68明确withdrawn/no PDF/1KB，comments仅metadata errors/replacement；current[v3](SUP_AB_2511.13182_20261015.html)有2.7MB正文、Nov21history与期刊引用。必要说明原域已读，不再挂泛“全family撤回”或“需全v3方法”普通项；不暗示结果造假。当前领域比较C不变，v2排除采用/评分，v3不因存在恢复成当窗重要机制或安全证据。HKM2509.10518v2另是当前整体withdrawn，两个角色不能混算。
+本轮沿已观察history定点实际开[精确v2](https://arxiv.org/abs/2511.13182v2)，原L28–68明确withdrawn/no PDF/1KB，comments仅metadata errors/replacement；current[v3](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251122/SUP_AB_2511.13182_20261015.html)有2.7MB正文、Nov21history与期刊引用。必要说明原域已读，不再挂泛“全family撤回”或“需全v3方法”普通项；不暗示结果造假。当前领域比较C不变，v2排除采用/评分，v3不因存在恢复成当窗重要机制或安全证据。HKM2509.10518v2另是当前整体withdrawn，两个角色不能混算。
 
 这些是具体必要信号已读及边界，不是全部current重要修订资格或DAY完成。其余具名M/日期/六节可执行工作继续；无Books请求/锁。

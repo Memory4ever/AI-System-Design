@@ -8,18 +8,18 @@
 
 原件 [官方维护公告](./ARXIV_MAINTENANCE.raw)，入口 <https://blog.arxiv.org/2026/10/21/scheduled-database-maintenance/>。Oct28 EDT 无 announcement/mailings，Oct27 14:00 EDT 至 Oct29 14:00 EDT 的接收段延至 Oct29 20:00 EDT 公告，即 BJT Oct30。不是常规 Oct29 BJT 公告日。当前状态页 [ARXIV_STATUS.raw](./ARXIV_STATUS.raw) 只说明当前运行，不单独证明历史。
 
-实际 CL [pastweek](./ARXIV_PAST_CL.raw) 与 AI [recent](./ARXIV_RECENT_AI.raw) 的日标签从 Oct28 直接到 Oct30；CL 705/705、AI 1605/1605 已返回，均非分页截断。具名检验 [38231 exact-v1 abs](./ABS_38231.raw) 唯一提交 Oct28 03:29:59 UTC，[DataCite](./DC_38231.raw) `state=findable`、`registered=2026-10-30T11:59:17.000Z`、`Updated v1=2026-10-30T00:56:17Z` 与延后方向相容；不把 submitted 当公开，也不靠单个 DOI 时间把它截入目标日。官方维护公告与实际日列表才是本次无标准公告的依据。
+实际 CL [pastweek](./ARXIV_PAST_CL.raw) 与 AI [recent](./ARXIV_RECENT_AI.raw) 的日标签从 Oct28 直接到 Oct30；CL 705/705、AI 1605/1605 已返回，均非分页截断。具名检验 [38231 exact-v1 abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/ABS_38231.raw) 唯一提交 Oct28 03:29:59 UTC，[DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/DC_38231.raw) `state=findable`、`registered=2026-10-30T11:59:17.000Z`、`Updated v1=2026-10-30T00:56:17Z` 与延后方向相容；不把 submitted 当公开，也不靠单个 DOI 时间把它截入目标日。官方维护公告与实际日列表才是本次无标准公告的依据。
 
 初始 `list/cs.CL/2610` 及具体日路径 429；改用 `/list/cs.CL/2026-10?skip=0&show=2000` 成功。CL/LG/AI/DC/CV/RO/AR/PL/OS/PF/IR/MA 月列表原件只作导航缓存：其中月列表有后续页且没有目标日分组，未读全月，不宣称逐篇筛选或覆盖整学科。
 
 维护事实确认前执行四条主题 API，以 `submittedDate:[202610271800 TO 202610281800]` 作线索（不是公开日期窗口），`start=0&max_results=500&sortBy=submittedDate&sortOrder=ascending`：
 
-- [API_MODEL](./API_MODEL.raw)：CL/LG 的 language model、transformer、mixture of experts、post-training、attention、distillation、foundation model，82/82。
-- [API_AGENT](./API_AGENT.raw)：AI/IR/MA 的 language model、LLM、foundation model、agentic、RAG，99/99。
-- [API_MULTI](./API_MULTI.raw)：CV/RO 的 vision-language、world model、VLA、video generation、diffusion model、multimodal、foundation model，31/31。
-- [API_SYSTEM](./API_SYSTEM.raw)：DC/AR/PL/OS/PF 的 LLM、language model、GPU、transformer、deep learning，11/11。
+- [API_MODEL](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/API_MODEL.raw)：CL/LG 的 language model、transformer、mixture of experts、post-training、attention、distillation、foundation model，82/82。
+- [API_AGENT](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/API_AGENT.raw)：AI/IR/MA 的 language model、LLM、foundation model、agentic、RAG，99/99。
+- [API_MULTI](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/API_MULTI.raw)：CV/RO 的 vision-language、world model、VLA、video generation、diffusion model、multimodal、foundation model，31/31。
+- [API_SYSTEM](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/API_SYSTEM.raw)：DC/AR/PL/OS/PF 的 LLM、language model、GPU、transformer、deep learning，11/11。
 
-联合 186 个唯一 metadata 身份，已浏览标题作维护异常定位；未全部读题摘、没有变成本日逐项关闭队列。另 [ARXIV_QUERY](./ARXIV_QUERY.raw) 为较宽 CL 三日 submitted 查询 271/271，亦只是恢复线索。维护把这一提交段推往 BJT Oct30，后续日期须 fresh 检索并核早正文，不由此授其贡献准入/审阅完成。没有本日已知早正文或重要修订线索；标准公告缺席不证明所有其他渠道没有论文。
+联合 186 个唯一 metadata 身份，已浏览标题作维护异常定位；未全部读题摘、没有变成本日逐项关闭队列。另 [ARXIV_QUERY](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/ARXIV_QUERY.raw) 为较宽 CL 三日 submitted 查询 271/271，亦只是恢复线索。维护把这一提交段推往 BJT Oct30，后续日期须 fresh 检索并核早正文，不由此授其贡献准入/审阅完成。没有本日已知早正文或重要修订线索；标准公告缺席不证明所有其他渠道没有论文。
 
 ## 2. 每日机构源与停止范围
 
@@ -31,14 +31,14 @@
 | SRC-ANTHROPIC | [Research](./ANTHROPIC.raw) 最近列表 Nov2 到 Oct23，跨过目标日 | 无 Oct29 项；不重审 Oct27 的判断调用研究。 |
 | SRC-GOOGLE-AI | [DeepMind News](./GOOGLE_DM.raw) 当前首屏 Oct/Nov；[Research Blog](./GOOGLE_RESEARCH.raw) 最新 Oct27、下一 Oct23；[Publications](./GOOGLE_PUBS.raw) 只年序1–15/11650 | Carbon 的精确 JSON-LD UTC 日期落窗，全文单独校准；Genie4正文Oct27、PlanAssist正文Oct31窗外。Forest文章为领域制图非模型机制，不纳。Publications 无可用本日日批/日期筛选，隔离缺口，不授零发布。 |
 | SRC-META-AI | [Research](./META.raw) 为动态壳；[Publications](./META_PUBS.raw) 返回 unavailable | 当前有限原始入口不能恢复本日日目录，隔离外部缺口；不称无新论文。 |
-| SRC-QWEN | [页面](./QWEN.raw)→本日JS→[实际 retrieval JSON](./QWEN_RETRIEVAL.raw)，GET `https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US` | `success=true`、40条，实际日期范围2025-11-13～2026-09-20；逐条核日期，无Oct29。响应data仅articles，无分页/total字段；不假设排序，也不授跨该目录的全球无遗漏。 |
-| SRC-DEEPSEEK | [主页](./DEEPSEEK.raw) 当前公告 V4.1-Flash-1017；[官方updates](./DEEPSEEK_NEWS.raw)最新Oct17、下一Sep10 | 实际日期跨过目标日，无Oct29；主页所链[旧V4发布](./DEEPSEEK_CURRENT.raw)不当新事件。 |
+| SRC-QWEN | [页面](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/QWEN.raw)→本日JS→[实际 retrieval JSON](./QWEN_RETRIEVAL.raw)，GET `https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US` | `success=true`、40条，实际日期范围2025-11-13～2026-09-20；逐条核日期，无Oct29。响应data仅articles，无分页/total字段；不假设排序，也不授跨该目录的全球无遗漏。 |
+| SRC-DEEPSEEK | [主页](./DEEPSEEK.raw) 当前公告 V4.1-Flash-1017；[官方updates](./DEEPSEEK_NEWS.raw)最新Oct17、下一Sep10 | 实际日期跨过目标日，无Oct29；主页所链[旧V4发布](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/DEEPSEEK_CURRENT.raw)不当新事件。 |
 | SRC-MOONSHOT | [Platform Blog](./MOONSHOT.raw) 最新2025-11；[官方GitHub主页](./MOONSHOT_GH.raw)当前项目及最近更新 | 主站博客无目标日；GH当前10项跨Nov4→Oct26，实际可见列表无Oct29项目发布。普通commit更新不自动形成研究事件，不逐PR扫描。 |
-| SRC-TENCENT-HUNYUAN | [静态Research壳](./HUNYUAN.raw)后，实际Safari打开中文Research `?page=1`，读到 research all list 全部tab | 全部13条，Nov4 Hy4、Nov2 Hyra2.0后直接Sep22两项至Feb3，无Oct29；本日真实UI成功，不借他日报结果。临时tab已关闭恢复原页面；UI观测摘录见下。 |
+| SRC-TENCENT-HUNYUAN | [静态Research壳](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/HUNYUAN.raw)后，实际Safari打开中文Research `?page=1`，读到 research all list 全部tab | 全部13条，Nov4 Hy4、Nov2 Hyra2.0后直接Sep22两项至Feb3，无Oct29；本日真实UI成功，不借他日报结果。临时tab已关闭恢复原页面；UI观测摘录见下。 |
 | SRC-ZAI | [中文Research](./ZAI.raw)首屏15项，最新Aug26至Dec9；[release](./ZAI_RELEASE.raw)最新Aug26 | 无Oct29；研究列表已跨过目标日，不扩到无关旧页。 |
 | SRC-BYTEDANCE-SEED | [Research](./SEED.raw) Blog最新Aug5；[Publications](./SEED_PAPERS.raw) page1 20/247，最新Oct25、下Sep28 | 首页按最新到最旧实际跨目标日，无Oct29；不扫余12页旧文。 |
 | SRC-BAIDU-ERNIE | [中文Blog](./ERNIE.raw)page1，日期最新May9→2025 | 无Oct29，停止第一页已过窗口；不把页面默认热门顺序替代日期，实际原字段已核。 |
-| SRC-XIAOMI-MIMO | [主页Paper/Blog](./MIMO.raw)、[官方Model Release](./MIMO_RELEASE.raw)；已见新标题定点[tool repetition](./MIMO_TOOL_REPEAT.raw)/[inference](./MIMO_INFERENCE.raw)/[long horizon](./MIMO_LONG.raw) | Model Release最新Sep22；三篇正文分别Sep27/May30/Jun10，未见Oct29；材料科学应用标题范围外不为日期建立请求。 |
+| SRC-XIAOMI-MIMO | [主页Paper/Blog](./MIMO.raw)、[官方Model Release](./MIMO_RELEASE.raw)；已见新标题定点[tool repetition](./MIMO_TOOL_REPEAT.raw)/[inference](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/MIMO_INFERENCE.raw)/[long horizon](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261030/MIMO_LONG.raw) | Model Release最新Sep22；三篇正文分别Sep27/May30/Jun10，未见Oct29；材料科学应用标题范围外不为日期建立请求。 |
 | SRC-MINIMAX | [英文](./MINIMAX.raw)/[中文](./MINIMAX_ZH.raw)Research最新Oct22/19；[Agent Tech Blog](./MINIMAX_AGENT.raw)当前十篇目录 | 工程笔记05目录Oct29，原[全文](./MINIMAX_TIME.raw)准入；其他最近笔记Oct27/26/25，不重审。 |
 
 Hunyuan 本日 UI 摘录（2026-11-04约21:22 BJT）：`research all tab list` 有“全部/论文/模型”；全部文本按日期为 2026-11-04、11-02、09-22×2、08-28、08-11、07-21、07-06、05-21、04-30、04-23、02-13、02-03。静态壳不足时已按来源规则实际浏览器核查，使用新tab，不对用户现有页执行修改。

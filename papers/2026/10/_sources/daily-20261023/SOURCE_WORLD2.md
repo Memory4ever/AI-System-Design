@@ -6,7 +6,7 @@
 
 ## W1 — 2610.29329 PAL；2+1+2=5；Ch26 小 gap
 
-日期/身份复用：exact-v1，Oct22 cs.RO New[28]，无本窗受影响版本cue。必要原件：[HTML文字](source-world2-2610.29329.txt)，[exact-v1](https://arxiv.org/html/2610.29329v1)。实际读 §4.1–4.3、§5.1–5.3/关键表、§6限制、B.1/B.2、C.2监督来源与D.1真实数据处理；未核实现/复现，不遍完整任务视频/示例。
+日期/身份复用：exact-v1，Oct22 cs.RO New[28]，无本窗受影响版本cue。必要原件：[HTML文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-world2-2610.29329.txt)，[exact-v1](https://arxiv.org/html/2610.29329v1)。实际读 §4.1–4.3、§5.1–5.3/关键表、§6限制、B.1/B.2、C.2监督来源与D.1真实数据处理；未核实现/复现，不遍完整任务视频/示例。
 
 旧约束→增量→选择：历史检索每次临执行再推subtask易丢短暂线索；PAL把已出现的未来相关证据提前写成顺序subtask_list，与短visualbuffer和eventlist分开，再由当前VLM选择条目交低层VLA。所谓executable是自然语言子任务可被低层消费，不是已执行代码、分支程序或真实effect收据。
 
@@ -32,7 +32,7 @@ org 非作者必要Source/actualowner/PRE已通过；W1近似联合target/错误
 
 ## W2 — 2610.30125 PhysiCalWorld；2+1+2=5；Ch25 小 gap
 
-身份/日证有效层复用：exact-v1；Oct22 cs.RO New[68]、cs.AI Cross[210]、cs.CV Cross[138]。必要原件：[HTML文字](source-world2-2610.30125.txt)、[exact-v1](https://arxiv.org/html/2610.30125v1)。实际读§3.1–3.3/Eq4–7、§4全部主实验/表1–3/4.3 OOD与§5限制，A.2 context encoder及主干配置、A.3全部训练/推理伪码、A.4 CEM直接消费；未核实现/复现，不遍其余图片与附录。
+身份/日证有效层复用：exact-v1；Oct22 cs.RO New[68]、cs.AI Cross[210]、cs.CV Cross[138]。必要原件：[HTML文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-world2-2610.30125.txt)、[exact-v1](https://arxiv.org/html/2610.30125v1)。实际读§3.1–3.3/Eq4–7、§4全部主实验/表1–3/4.3 OOD与§5限制，A.2 context encoder及主干配置、A.3全部训练/推理伪码、A.4 CEM直接消费；未核实现/复现，不遍其余图片与附录。
 
 旧约束→增量→选择：同外观不能辨质量/阻尼，单体短history会把不同scene dynamics平均化；从**同动力学组另一episode**采action–observation prompt，以未来latent预测共同训练context encoder，压成一份scene descriptor，在固定动力学下跨候选/rollout复用。不要求物理数值标签，但仍要求准确的same-physics grouping、探索和训练，不是从任意视频零成本辨识真实参数。
 
@@ -57,7 +57,7 @@ org 非作者必要Source/actualowner/原PRE已通过；A.2 descriptor是channel
 
 ## W3 — 2610.30136 AW-0；2+2+2=6；Ch26 小 gap
 
-身份/日证有效层复用：exact-v1，Oct22 cs.RO New[69]。原件：[HTML文字](source-world2-2610.30136.txt)、[exact-v1](https://arxiv.org/html/2610.30136v1)。实际读§2.1–2.4全部/Eq1–6、§3.1–3.3主要对照/表1–4、A模型/训练/计时全部、F.1/F.2具体代码错误、H全部失败说明、I全部混合执行伪码、J直接比较范围/渠道人口、K程序标签静态检查/skill准入关键条件、L全部限制；未遍图像/所有task与库定义，未核实现/复现。
+身份/日证有效层复用：exact-v1，Oct22 cs.RO New[69]。原件：[HTML文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-world2-2610.30136.txt)、[exact-v1](https://arxiv.org/html/2610.30136v1)。实际读§2.1–2.4全部/Eq1–6、§3.1–3.3主要对照/表1–4、A模型/训练/计时全部、F.1/F.2具体代码错误、H全部失败说明、I全部混合执行伪码、J直接比较范围/渠道人口、K程序标签静态检查/skill准入关键条件、L全部限制；未遍图像/所有task与库定义，未核实现/复现。
 
 旧约束→增量→选择：外层代码planner与内部WAM分离会串行等待；AW-0把masked code/video/action各自expert以code→video→action的blockcausal attention接进同一去噪。默认code只是subtask条件，**不执行**；另可让同次生成的code通过gate后占用本阶段，否则用direct chunk。已有语言联合生成不等这份结构化程序的两种消费责任。
 
@@ -83,7 +83,7 @@ org 非作者必要Source/actualowner/原逐字PRE已通过，无修词；root�
 
 ## W4 — 2610.29088 Causal World Models under Physical Parameter Shifts；3+1+2=6；Ch25 具体设计反证
 
-身份/日证复用：exact-v1，Oct22 cs.LG New[53]、cs.RO Cross[73]。原件：[HTML文字](source-world2-2610.29088.txt)、[exact-v1](https://arxiv.org/html/2610.29088v1)。实际读§2、§4.1–4.4/Eq1–12全部、§5.1–5.6全部主设置/表1–5/指标定义、§6限制、A组件来源全表及B.1/B.2基线/评价协议；B2末任务表仅必要主文结论不采全部子项，未核实现/复现。具体OOD输入伤害/结构机理深入，不为“causal”名义授高分。
+身份/日证复用：exact-v1，Oct22 cs.LG New[53]、cs.RO Cross[73]。原件：[HTML文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-world2-2610.29088.txt)、[exact-v1](https://arxiv.org/html/2610.29088v1)。实际读§2、§4.1–4.4/Eq1–12全部、§5.1–5.6全部主设置/表1–5/指标定义、§6限制、A组件来源全表及B.1/B.2基线/评价协议；B2末任务表仅必要主文结论不采全部子项，未核实现/复现。具体OOD输入伤害/结构机理深入，不为“causal”名义授高分。
 
 旧约束→增量→选择：删除shortcut输入与使用真实但窗外的物理参数是两个设计问题。固定同finger-local routing下，mass进入普通MLP/recurrent可伤害外推；显式mass-affine惯性/bias加knownPD路径才把已知mass转为稳定正面输入效用。故“把已知spec送入模型”须另与相同family无mass/训练均值mass比较，不只比绝对预测分。
 

@@ -26,15 +26,15 @@ BSFA current为**v2，last revised Sep29,2026**，不是原v1当前同稿无变�
 
 ## 4. 本日真实RSS请求失败与Anthropic结构元日期独核
 
-本人单次GET OpenAI RSS，40s总超时，session10656实际write_stdin收尾**exit28/http200/669046bytes**。原件[SUP_READER_openai_20261014.xml](SUP_READER_openai_20261014.xml)保留，不冒成功：标准XML actual报unclosed CDATA(line8695,column38)，没有完整item分母/Dec07零项权限。本时点作者SUP_openai原件316282bytes亦标准XML报未闭CDATA；这是当次读到的响应，不给后续restored文件提前失败/成功裁决。现已见作者新SUP_openai_restored文件，未实际完整读取/核验，仍普通；本reader不循环同GET或拿Dec07的1288成功移本日。请求已结束无遗留session，不碰作者/他人进程。
+本人单次GET OpenAI RSS，40s总超时，session10656实际write_stdin收尾**exit28/http200/669046bytes**。原件[SUP_READER_openai_20261014.xml](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251208/SUP_READER_openai_20261014.xml)保留，不冒成功：标准XML actual报unclosed CDATA(line8695,column38)，没有完整item分母/Dec07零项权限。本时点作者SUP_openai原件316282bytes亦标准XML报未闭CDATA；这是当次读到的响应，不给后续restored文件提前失败/成功裁决。现已见作者新SUP_openai_restored文件，未实际完整读取/核验，仍普通；本reader不循环同GET或拿Dec07的1288成功移本日。请求已结束无遗留session，不碰作者/他人进程。
 
-本日作者[Anthropic新原件](SUP_anthropic_20261014.html)实际**283753bytes**、closing HTML完整；标准HTMLParser提Nextflight/JSONDecoder解27root、递归`_type=post`179出现/176唯一slug/179dated对象/170唯一非空publishedOn值。只元字段：work Dec02 18:58Z→Dec03BJT、Interviewer Dec04 17Z→Dec05BJT、Vend Dec18，**Dec07该字段集合无对象**。本日新读取/新byte数，不抄昨日283795或沿旧publicationList完成；未读窗外文章/2026研究正文，不把170date-values当文章数/全机构零事件或冻结历史目录。
+本日作者[Anthropic新原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251208/SUP_anthropic_20261014.html)实际**283753bytes**、closing HTML完整；标准HTMLParser提Nextflight/JSONDecoder解27root、递归`_type=post`179出现/176唯一slug/179dated对象/170唯一非空publishedOn值。只元字段：work Dec02 18:58Z→Dec03BJT、Interviewer Dec04 17Z→Dec05BJT、Vend Dec18，**Dec07该字段集合无对象**。本日新读取/新byte数，不抄昨日283795或沿旧publicationList完成；未读窗外文章/2026研究正文，不把170date-values当文章数/全机构零事件或冻结历史目录。
 
 作者RESUME1已actual读回，其fresh范围/旧有效层分责与本文件§1–2一致；本日baseline已实存，仅作者创建不由本reader写。Sources/首批/日期尚在准备，prepared即从存稿接。§3四current与本节结构/失败层可root内部即转作者，不预Source整体通过/Books或DAY，70/132不增。
 
 ## 5. SOURCE1实存首包与RSS恢复实际核，解析grain校准
 
-actual完整读刚实存SOURCE§1。本人标准XML实际读取作者[本日恢复RSS](SUP_openai_restored_20261014.xml)，**785022bytes/1288完整items**；不同于两截断响应，不擦首失败raw或拿本人exit28当成功。原GMT转BJT相邻Dec03三项→Australia Dec05 03→Virgin Dec08 08/Enterprise12/Instacart14→Dec09五项，Dec07完整自然日此feed无对象。原小时window曾相交Virgin Dec08 08，而新增只Dec07，故仅本次新增观察不把旧C/日期移动，不重访谈核心、不授全机构零项。
+actual完整读刚实存SOURCE§1。本人标准XML实际读取作者[本日恢复RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251208/SUP_openai_restored_20261014.xml)，**785022bytes/1288完整items**；不同于两截断响应，不擦首失败raw或拿本人exit28当成功。原GMT转BJT相邻Dec03三项→Australia Dec05 03→Virgin Dec08 08/Enterprise12/Instacart14→Dec09五项，Dec07完整自然日此feed无对象。原小时window曾相交Virgin Dec08 08，而新增只Dec07，故仅本次新增观察不把旧C/日期移动，不重访谈核心、不授全机构零项。
 
 Anthropic来源30可解顶层rows字段实际核为正确**不同grain**，不是偷抄旧frame计数：此前本人§4只解对象/数组27root；再逐Flight line以标准JSON解所有类型，actual **30＝26list＋1dict＋2string＋1null**，两string为React模块符号而非研究post。post179出现/176唯一dated slug/170date-values不变，30不是文章数、27不是失败少读论文。仅本日新283753bytes原件，Dec07无post日期字段对象；未读窗外core。这一结构差额不推倒§4，只明确其root类型限定。
 
@@ -95,9 +95,9 @@ actual回读作者CURRENT§1–3与README§1/5变化层，00614已移出当前P/
 
 ## 11. SOURCE3有限尾字段与两个原dated出口实际核
 
-actual完整读SOURCE§3。标准JSON实际解析[Hunyuan本日315236bytes](SUP_hunyuan_20261014.json)：code0，data键`totalNum/list`，totalNum9/list9；publishedAt/displayPublishTime均2026、最早Feb03，但Hy3 preview publishedJun25与displayApr23必须分责。只字段切片，不读2026正文，不授2025全目录零研究或继承旧11条成功。
+actual完整读SOURCE§3。标准JSON实际解析[Hunyuan本日315236bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251208/SUP_hunyuan_20261014.json)：code0，data键`totalNum/list`，totalNum9/list9；publishedAt/displayPublishTime均2026、最早Feb03，但Hy3 preview publishedJun25与displayApr23必须分责。只字段切片，不读2026正文，不授2025全目录零研究或继承旧11条成功。
 
-actual标准JSON递归核[Seed paper49453bytes](SUP_seed_papers_us_20261014.json)/[Blog41802bytes](SUP_seed_blog_us_20261014.json)：各18行，total分别94/45、next20/has_moretrue；行实际嵌套ArticleMeta/ArticleSubContentEn/ArticleSubContentZh，不把row.Title=None当完整题摘。PublishDate按BJT字段读取，paper Dec15→Dec02→Oct22，Blog Dec24/18/16→Dec02→Nov27，此18行各无Dec07。这里只元日期与结构/停止核，不授18篇全文/题摘、全部94/45、pin保证严格排序或补造公开时刻；不重GRRL必要原证。
+actual标准JSON递归核[Seed paper49453bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251208/SUP_seed_papers_us_20261014.json)/[Blog41802bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251208/SUP_seed_blog_us_20261014.json)：各18行，total分别94/45、next20/has_moretrue；行实际嵌套ArticleMeta/ArticleSubContentEn/ArticleSubContentZh，不把row.Title=None当完整题摘。PublishDate按BJT字段读取，paper Dec15→Dec02→Oct22，Blog Dec24/18/16→Dec02→Nov27，此18行各无Dec07。这里只元日期与结构/停止核，不授18篇全文/题摘、全部94/45、pin保证严格排序或补造公开时刻；不重GRRL必要原证。
 
 actual打开[AutoGLM原Blog](https://autoglm.z.ai/blog/)，标题AutoGLM Goes Open Source/官方日期**Dec08,2025**及开头原PhoneUse Oct25,2024明确；该原dated开放模型/框架事件对Dec07为窗后，不要求TZ秒/globalabsence/fullbytes。不是全部家族最早Dec08，更早PhoneUse研究与本次release不同事件；当前adapter/安全层不反投2025。GLM4.6V同一Dec08原ZH release可按已有效具名事件层复用，CMS编码非上线日期，不继承前日整体Source。
 

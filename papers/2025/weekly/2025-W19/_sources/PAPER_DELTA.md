@@ -24,6 +24,6 @@
 
 ## 日期恢复的停止位置
 
-本次定点取得 [25 个 DOI](./EXACT_DATACITE_01.json)与[另外 11 个 DOI](./EXACT_DATACITE_02.json)两批官方原件，按时段适用的 arXiv 公告日程、同 ID v1、登记方 arxiv.content 和 findable 复算。登记或档案抓取仅给上界。查询九类 CDX 的 05-04～14 片段，筛出 34 个 new/recent 捕获，17 个返回原页，其余为 HTTP 429 或 TLS EOF，未重试限流。日期节、抽取条目及本次采用的具名原件见 [历史公告读回](./ARXIV_ARCHIVE.json.gz)。缺页不能用来断言无论文或修订。
+本次定点取得 [25 个 DOI](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/weekly/2025-W19/_sources/EXACT_DATACITE_01.json)与[另外 11 个 DOI](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/weekly/2025-W19/_sources/EXACT_DATACITE_02.json)两批官方原件，按时段适用的 arXiv 公告日程、同 ID v1、登记方 arxiv.content 和 findable 复算。登记或档案抓取仅给上界。查询九类 CDX 的 05-04～14 片段，筛出 34 个 new/recent 捕获，17 个返回原页，其余为 HTTP 429 或 TLS EOF，未重试限流。日期节、抽取条目及本次采用的具名原件见 [历史公告读回](./ARXIV_ARCHIVE.json.gz)。缺页不能用来断言无论文或修订。
 
 尚欠材料见各 Daily 记录的 [05-05](../../../05/06/README.md#5-缺口与下一步)、[05-06](../../../05/07/README.md#5-缺口与下一步)、[05-07](../../../05/08/README.md#5-缺口与下一步)、[05-08](../../../05/09/README.md#5-缺口与下一步)和 [05-09](../../../05/10/README.md#5-缺口与下一步)精确上下界及重开条件。本周恢复的材料用上述原件更新相应证据。其余跨日未决项按各日具名材料定点恢复。

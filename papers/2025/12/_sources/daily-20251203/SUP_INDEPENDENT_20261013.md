@@ -54,9 +54,9 @@ Blog真机ByteMini-v2/三视角RGB＋本体＋语言/稀疏终态reward、45.7�
 
 ## 7. 新来源有限差额：RSS负侧与SCONE具名纠错
 
-本人独立标准XML实际解析[本日RSS原件](SUP_openai-rss_20261013.raw)，1287 items，SHA256 `08492d83d13be54304653d1f867df38f62cb137e6a657dcc50a31bf0e1171570`；Dec02BJT唯一[Mirakl](https://openai.com/index/mirakl)为Dec01 22:00GMT→Dec02 06:00BJT。实际读官方Results/rollout/leadership/Nexus核心：组织推广、文档支持及catalog/交易产品方向未公开足以改变训练或Agent设计选择的具体机制/事务条件，效率与满意度也无匹配评价人口/预算。**贡献前关闭通过**，非因商用/commerce标签范围外；不评分/Books/生产可靠性，不称RSS零命中或全Research无遗漏。
+本人独立标准XML实际解析[本日RSS原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251203/SUP_openai-rss_20261013.raw)，1287 items，SHA256 `08492d83d13be54304653d1f867df38f62cb137e6a657dcc50a31bf0e1171570`；Dec02BJT唯一[Mirakl](https://openai.com/index/mirakl)为Dec01 22:00GMT→Dec02 06:00BJT。实际读官方Results/rollout/leadership/Nexus核心：组织推广、文档支持及catalog/交易产品方向未公开足以改变训练或Agent设计选择的具体机制/事务条件，效率与满意度也无匹配评价人口/预算。**贡献前关闭通过**，非因商用/commerce标签范围外；不评分/Books/生产可靠性，不称RSS零命中或全Research无遗漏。
 
-本人标准HTMLParser提取Flight脚本、JSON加载逐对象walk本日[Anthropic目录原件](SUP_anthropic-research_20261013.raw)：27可解析JSON对象，179出现/176唯一slug/170唯一publishedOn值，SHA256 `026948202d6cf10348bccf94b98148e23f06ad5b13259e84c0025a08376b5d50`与作者实际包匹配。原work publishedOn Dec02 18:58:43.576Z为Dec03BJT，SCONE Dec01 00Z为Dec01BJT，不移冻结行。只给实际目录切片权限，不认证所有未列出的编辑或全站零事件。
+本人标准HTMLParser提取Flight脚本、JSON加载逐对象walk本日[Anthropic目录原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251203/SUP_anthropic-research_20261013.raw)：27可解析JSON对象，179出现/176唯一slug/170唯一publishedOn值，SHA256 `026948202d6cf10348bccf94b98148e23f06ad5b13259e84c0025a08376b5d50`与作者实际包匹配。原work publishedOn Dec02 18:58:43.576Z为Dec03BJT，SCONE Dec01 00Z为Dec01BJT，不移冻结行。只给实际目录切片权限，不认证所有未列出的编辑或全站零事件。
 
 本人actual打开[SCONE原页](https://www.anthropic.com/research/smart-contracts)，读取Dec02四条编辑说明及受影响Balancer段、评价人口/收入依赖；rounding方向纠错不是新benchmark、作者/RelatedWork/ack调整不改变旧ASR与经济后果分账。Dec08另改Opus cutoff，故当前cutoff依赖数值不能反投Dec02同配置；不扩Dec08研究。Best@8已知漏洞与Best@1新部署人口、simulation收益与真实资产安全仍分责，没有执行任何exploit代码。必要跨日去重仅actual rg Dec02 README的SCONE具名记录（L28/61/67/87），既已处理该纠错边界，不重该日whole研究。本日可保Dec02编辑事实/复用指向，不另正式评分/Books，不以版本无增量免安全纠错检查。Source§2–3有限处置通过；未授其余十二源、arxiv或DAY。
 

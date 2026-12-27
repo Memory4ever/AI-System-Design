@@ -2,7 +2,7 @@
 
 作者supp_20260604_author；R45完整exact-v1题摘/Jun03联合日证/notice已独核通过复用，不第三准入/date。正式2+1+2=5：重要局部的数据干预分支与可复用边界，SystemReach仅数据/监督组件，不按串起CPT-SFT-RL联想升分。为actual长期差额深入受影响内容，不以工作量倒推评分。
 
-[exact-v1 HTML](https://arxiv.org/html/2606.03264v1) HTMLfirst；完整剥标/保mathannotation TEXT80526字元保存[原件](2606.03264v1.fulltext.txt)，无工具truncation。实际必要读§2/3.1–3.5完整机制与Alg1–2、§4.1–4.3.1/4.3.2式5及解释/4.3.3、§5.3/T8。未读全部下游taskcell/各任务reward表格细则、图像像素/代码/数据或训练复现；采用命题不依赖这些细则，支持与直接关键反侧足即停。
+[exact-v1 HTML](https://arxiv.org/html/2606.03264v1) HTMLfirst；完整剥标/保mathannotation TEXT80526字元保存[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260604/2606.03264v1.fulltext.txt)，无工具truncation。实际必要读§2/3.1–3.5完整机制与Alg1–2、§4.1–4.3.1/4.3.2式5及解释/4.3.3、§5.3/T8。未读全部下游taskcell/各任务reward表格细则、图像像素/代码/数据或训练复现；采用命题不依赖这些细则，支持与直接关键反侧足即停。
 
 ## 必要机制与关键反侧
 

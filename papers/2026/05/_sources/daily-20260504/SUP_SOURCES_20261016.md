@@ -14,7 +14,7 @@
 
 | 来源 | 本轮实际入口、停止范围与处置 | 原件 |
 | --- | --- | --- |
-| SRC-OPENAI | Research当前页读至Explore all research/页尾；精确`site:openai.com "May 3, 2026" research`，再限定`site:openai.com/index/ "May" "2026" -site:community.openai.com`。搜索返回论坛和May14官方页，未构成May03官方研究命中。当前精选页不是历史分页，保历史发现缺段，不称全站0。 | [B1](SUP_B1_20261016.raw.txt)、[B5](SUP_B5_20261016.raw.txt)、[B10](SUP_B10_20261016.raw.txt) |
+| SRC-OPENAI | Research当前页读至Explore all research/页尾；精确`site:openai.com "May 3, 2026" research`，再限定`site:openai.com/index/ "May" "2026" -site:community.openai.com`。搜索返回论坛和May14官方页，未构成May03官方研究命中。当前精选页不是历史分页，保历史发现缺段，不称全站0。 | [B1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260504/SUP_B1_20261016.raw.txt)、[B5](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260504/SUP_B5_20261016.raw.txt)、[B10](SUP_B10_20261016.raw.txt) |
 | SRC-ANTHROPIC | Research十条当前publication（Sep25～Oct12）及See more停止位；精确May3和May2026查询，线索为May8/22等窗外。未恢复目标日历史分页，保缺段，不继承旧目录完成声明。 | B1、B5、B10 |
 | SRC-GOOGLE-AI | DeepMind Research、Blog page/3，列表从May至March；有界浏览相关模型/研究标题、明确医学/生物应用关闭不读全文。Google Research /pubs与May Blog archive读到底（May28/27/19/1四条，未列May3）。DeepMind相关原页和Google Blog定点打开，当前页部分只显月，Pub日级覆盖不成立；保必要历史日级缺段。 | B1、B5、B10、[B13](SUP_B13_20261016.raw.txt)、[B14](SUP_B14_20261016.raw.txt) |
 | SRC-META-AI | Research web提取0行，精确May3研究/Blog查询未发现官方目标日条目。空响应和搜索无结果都不证明历史0，保目标日分页缺段。 | [B2](SUP_B2_20261016.raw.txt)、B5、[B11](SUP_B11_20261016.raw.txt) |

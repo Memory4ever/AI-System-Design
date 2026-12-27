@@ -25,7 +25,7 @@
 | SRC-MINIMAX | 新EN12/CN13条目录，Mar18→Feb12/14→Jan27/28边界；Agent TechBlog当前仅Sep22/Sep19两条，旧有效May13材料可复用但无Feb历史段。 | EN/CN目录有限段已查；Agent TechBlog历史删除/变动段不授0，需目标日dated官方历史目录或公告。 |
 | SRC-ARXIV | 见下面实际失败/恢复、分页及范围收窄。 | 仅约定主题有限处理；10具名潜力首公开日未恢复，不支持候选、正面Evidence、Books或“无遗漏”。 |
 
-root有限补充[DeepMind RSS原响应](supplement-deepmind-rss-root-20261008.raw)：100items/69499byte；NanoBanana2 Feb26T16:01:50Z=BJT Feb27，本次补充Feb26窗外；其余可见事件Feb19及更早，无BJT26条目。13:03:37Z是root核读时间而非网络请求exacttime。这里只证明该feed有限结果，不授Publications/删除历史全覆盖。
+root有限补充[DeepMind RSS原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260227/supplement-deepmind-rss-root-20261008.raw)：100items/69499byte；NanoBanana2 Feb26T16:01:50Z=BJT Feb27，本次补充Feb26窗外；其余可见事件Feb19及更早，无BJT26条目。13:03:37Z是root核读时间而非网络请求exacttime。这里只证明该feed有限结果，不授Publications/删除历史全覆盖。
 
 辅助搜索2026-10-08：arxiv“26 Feb 2026” language model/world model/GPU，随后“2026-02-26”2602 language model/“Thu,26Feb2026”agent；Google Research/DeepMind Feb26；DeepSeek/Moonshot/MiMo/Meta Feb26各官方域限定。前几组搜索无返回只记检索受限，不作为阴性证据。Meta仅恢复PAHF/publication3旧身份；Google仅Nano旧家族，不改变其冻结日期。IOAgent具名身份检索恢复作者2025原发表事实（下文）。
 

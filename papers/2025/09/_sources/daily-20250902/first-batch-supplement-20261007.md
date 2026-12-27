@@ -16,7 +16,7 @@
 
 ### 2509.00088 AEGIS : Automated Co-Evolutionary Framework for Guarding Prompt Injections Schema
 
-[官方身份](https://arxiv.org/abs/2509.00088)；原件：[arxiv-agent.html](supplement-20261007/arxiv-agent.html) #1。
+[官方身份](https://arxiv.org/abs/2509.00088)；原件：[arxiv-agent.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-agent.html) #1。
 
 当前元信息：Submitted 9 October, 2025; v1 submitted 27 August, 2025; originally announced September 2025.
 
@@ -30,7 +30,7 @@
 
 ### 2509.00366 KG-RAG: Enhancing GUI Agent Decision-Making via Knowledge Graph-Driven Retrieval-Augmented Generation
 
-[官方身份](https://arxiv.org/abs/2509.00366)；原件：[arxiv-agent.html](supplement-20261007/arxiv-agent.html) #2。
+[官方身份](https://arxiv.org/abs/2509.00366)；原件：[arxiv-agent.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-agent.html) #2。
 
 当前元信息：Submitted 30 August, 2025; originally announced September 2025. Comments: Accepted by the EMNLP 2025
 
@@ -44,7 +44,7 @@
 
 ### 2509.00449 GOSU: Retrieval-Augmented Generation with Global-Level Optimized Semantic Unit-Centric Framework
 
-[官方身份](https://arxiv.org/abs/2509.00449)；原件：[arxiv-agent.html](supplement-20261007/arxiv-agent.html) #3。
+[官方身份](https://arxiv.org/abs/2509.00449)；原件：[arxiv-agent.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-agent.html) #3。
 
 当前元信息：Submitted 30 August, 2025; originally announced September 2025.
 
@@ -58,7 +58,7 @@
 
 ### 2509.01030 Identifying Origins of Place Names via Retrieval Augmented Generation
 
-[官方身份](https://arxiv.org/abs/2509.01030)；原件：[arxiv-agent.html](supplement-20261007/arxiv-agent.html) #4。
+[官方身份](https://arxiv.org/abs/2509.01030)；原件：[arxiv-agent.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-agent.html) #4。
 
 当前元信息：Submitted 3 September, 2025; v1 submitted 31 August, 2025; originally announced September 2025. Journal ref: Geography According to Foundation Models. SAGE Publications; 2026:76-92
 
@@ -72,7 +72,7 @@
 
 ### 2509.01088 Privacy-Preserving Reasoning with Knowledge-Distilled Parametric Retrieval Augmented Generation
 
-[官方身份](https://arxiv.org/abs/2509.01088)；原件：[arxiv-agent.html](supplement-20261007/arxiv-agent.html) #5。
+[官方身份](https://arxiv.org/abs/2509.01088)；原件：[arxiv-agent.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-agent.html) #5。
 
 当前元信息：Submitted 27 November, 2025; v1 submitted 31 August, 2025; originally announced September 2025.
 
@@ -86,7 +86,7 @@
 
 ### 2509.00195 FastTTS: Accelerating Test-Time Scaling for Edge LLM Reasoning
 
-[官方身份](https://arxiv.org/abs/2509.00195)；原件：[arxiv-model.html](supplement-20261007/arxiv-model.html) #1。
+[官方身份](https://arxiv.org/abs/2509.00195)；原件：[arxiv-model.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-model.html) #1。
 
 当前元信息：Submitted 31 January, 2026; v1 submitted 29 August, 2025; originally announced September 2025. Comments: Accepted at ASPLOS 2026
 
@@ -100,7 +100,7 @@
 
 ### 2509.00259 Quantum-Optimized Selective State Space Model for Efficient Time Series Prediction
 
-[官方身份](https://arxiv.org/abs/2509.00259)；原件：[arxiv-model.html](supplement-20261007/arxiv-model.html) #2。
+[官方身份](https://arxiv.org/abs/2509.00259)；原件：[arxiv-model.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-model.html) #2。
 
 当前元信息：Submitted 29 August, 2025; originally announced September 2025.
 
@@ -114,7 +114,7 @@
 
 ### 2509.00373 Activation Steering Meets Preference Optimization: Defense Against Jailbreaks in Vision Language Models
 
-[官方身份](https://arxiv.org/abs/2509.00373)；原件：[arxiv-model.html](supplement-20261007/arxiv-model.html) #3；[arxiv-multimodal.html](supplement-20261007/arxiv-multimodal.html) #8。
+[官方身份](https://arxiv.org/abs/2509.00373)；原件：[arxiv-model.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-model.html) #3；[arxiv-multimodal.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-multimodal.html) #8。
 
 当前元信息：Submitted 30 August, 2025; originally announced September 2025.
 
@@ -128,7 +128,7 @@
 
 ### 2509.00679 Router Upcycling: Leveraging Mixture-of-Routers in Mixture-of-Experts Upcycling
 
-[官方身份](https://arxiv.org/abs/2509.00679)；原件：[arxiv-model.html](supplement-20261007/arxiv-model.html) #7。
+[官方身份](https://arxiv.org/abs/2509.00679)；原件：[arxiv-model.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-model.html) #7。
 
 当前元信息：Submitted 30 August, 2025; originally announced September 2025.
 
@@ -142,7 +142,7 @@
 
 ### 2509.00685 MPO: Multidimensional Preference Optimization for Language Model-based Text-to-Speech
 
-[官方身份](https://arxiv.org/abs/2509.00685)；原件：[arxiv-model.html](supplement-20261007/arxiv-model.html) #8。
+[官方身份](https://arxiv.org/abs/2509.00685)；原件：[arxiv-model.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-model.html) #8。
 
 当前元信息：Submitted 30 August, 2025; originally announced September 2025. Comments: Accepted by NCMMSC2025
 
@@ -156,7 +156,7 @@
 
 ### 2509.00039 AMMKD: Adaptive Multimodal Multi-teacher Distillation for Lightweight Vision-Language Models
 
-[官方身份](https://arxiv.org/abs/2509.00039)；原件：[arxiv-multimodal.html](supplement-20261007/arxiv-multimodal.html) #1。
+[官方身份](https://arxiv.org/abs/2509.00039)；原件：[arxiv-multimodal.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-multimodal.html) #1。
 
 当前元信息：Submitted 23 August, 2025; originally announced September 2025. Comments: 9 pages
 
@@ -170,7 +170,7 @@
 
 ### 2509.00055 U2UData+: A Scalable Swarm UAVs Autonomous Flight Dataset for Embodied Long-horizon Tasks
 
-[官方身份](https://arxiv.org/abs/2509.00055)；原件：[arxiv-multimodal.html](supplement-20261007/arxiv-multimodal.html) #2。
+[官方身份](https://arxiv.org/abs/2509.00055)；原件：[arxiv-multimodal.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-multimodal.html) #2。
 
 当前元信息：Submitted 19 November, 2025; v1 submitted 25 August, 2025; originally announced September 2025. Comments: Accepted by AAAI26
 
@@ -184,7 +184,7 @@
 
 ### 2509.00117 Embodied AI: Emerging Risks and Opportunities for Policy Action
 
-[官方身份](https://arxiv.org/abs/2509.00117)；原件：[arxiv-multimodal.html](supplement-20261007/arxiv-multimodal.html) #3。
+[官方身份](https://arxiv.org/abs/2509.00117)；原件：[arxiv-multimodal.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-multimodal.html) #3。
 
 当前元信息：Submitted 3 September, 2025; v1 submitted 28 August, 2025; originally announced September 2025.
 
@@ -198,7 +198,7 @@
 
 ### 2509.00183 FNODE: Flow-Matching for data-driven simulation of constrained multibody systems
 
-[官方身份](https://arxiv.org/abs/2509.00183)；原件：[arxiv-multimodal.html](supplement-20261007/arxiv-multimodal.html) #4。
+[官方身份](https://arxiv.org/abs/2509.00183)；原件：[arxiv-multimodal.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-multimodal.html) #4。
 
 当前元信息：Submitted 19 March, 2026; v1 submitted 29 August, 2025; originally announced September 2025. Comments: 36 pages, 19 figures
 
@@ -212,7 +212,7 @@
 
 ### 2509.00336 Are We Really Learning the Score Function? Reinterpreting Diffusion Models Through Wasserstein Gradient Flow Matching
 
-[官方身份](https://arxiv.org/abs/2509.00336)；原件：[arxiv-multimodal.html](supplement-20261007/arxiv-multimodal.html) #7。
+[官方身份](https://arxiv.org/abs/2509.00336)；原件：[arxiv-multimodal.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-multimodal.html) #7。
 
 当前元信息：Submitted 29 August, 2025; originally announced September 2025. Report number: LA-UR-25-28802 (Version 2)
 
@@ -226,7 +226,7 @@
 
 ### 2509.00465 Embodied Spatial Intelligence: from Implicit Scene Modeling to Spatial Reasoning
 
-[官方身份](https://arxiv.org/abs/2509.00465)；原件：[arxiv-multimodal.html](supplement-20261007/arxiv-multimodal.html) #9。
+[官方身份](https://arxiv.org/abs/2509.00465)；原件：[arxiv-multimodal.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-multimodal.html) #9。
 
 当前元信息：Submitted 30 August, 2025; originally announced September 2025.
 
@@ -240,7 +240,7 @@
 
 ### 2509.03110 LSAM: Asynchronous Distributed Training with Landscape-Smoothed Sharpness-Aware Minimization
 
-[官方身份](https://arxiv.org/abs/2509.03110)；原件：[arxiv-system.html](supplement-20261007/arxiv-system.html) #2。
+[官方身份](https://arxiv.org/abs/2509.03110)；原件：[arxiv-system.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-system.html) #2。
 
 当前元信息：Submitted 3 September, 2025; originally announced September 2025.
 
@@ -254,7 +254,7 @@
 
 ### 2509.04084 Optimizing Frequent Checkpointing via Low-Cost Differential for Distributed Training Systems
 
-[官方身份](https://arxiv.org/abs/2509.04084)；原件：[arxiv-system.html](supplement-20261007/arxiv-system.html) #4。
+[官方身份](https://arxiv.org/abs/2509.04084)；原件：[arxiv-system.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-system.html) #4。
 
 当前元信息：Submitted 13 August, 2026; v1 submitted 4 September, 2025; originally announced September 2025.
 
@@ -268,7 +268,7 @@
 
 ### 2509.04467 PDTrim: Targeted Pruning for Prefill-Decode Disaggregation in Inference
 
-[官方身份](https://arxiv.org/abs/2509.04467)；原件：[arxiv-system.html](supplement-20261007/arxiv-system.html) #5。
+[官方身份](https://arxiv.org/abs/2509.04467)；原件：[arxiv-system.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-system.html) #5。
 
 当前元信息：Submitted 14 December, 2025; v1 submitted 28 August, 2025; originally announced September 2025. Comments: Minor revisions
 
@@ -282,7 +282,7 @@
 
 ### 2509.04576 Communication-Efficient Collaborative LLM Inference via Distributed Speculative Decoding
 
-[官方身份](https://arxiv.org/abs/2509.04576)；原件：[arxiv-system.html](supplement-20261007/arxiv-system.html) #7。
+[官方身份](https://arxiv.org/abs/2509.04576)；原件：[arxiv-system.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-system.html) #7。
 
 当前元信息：Submitted 7 November, 2025; v1 submitted 4 September, 2025; originally announced September 2025. Comments: Accepted in the Seventeenth International Conference on Wireless Communications and Signal Processing Oct. 23-25, 2025
 
@@ -296,7 +296,7 @@
 
 ### 2509.20377 SKILL-RAG: Self-Knowledge Induced Learning and Filtering for Retrieval-Augmented Generation
 
-[官方身份](https://arxiv.org/abs/2509.20377)；原件：[arxiv-agent.html](supplement-20261007/arxiv-agent.html) #46。
+[官方身份](https://arxiv.org/abs/2509.20377)；原件：[arxiv-agent.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-agent.html) #46。
 
 当前元信息：Submitted 20 August, 2026; v1 submitted 20 September, 2025; originally announced September 2025. Comments: The author has decided not to pursue further development or publication of this work. Since the current manuscript represents an incomplete research project and no revised version is planned, the author requests that the article be withdrawn
 
@@ -310,7 +310,7 @@
 
 ### 2509.05207 RapidGNN: Energy and Communication-Efficient Distributed Training on Large-Scale Graph Neural Networks
 
-[官方身份](https://arxiv.org/abs/2509.05207)；原件：[arxiv-system.html](supplement-20261007/arxiv-system.html) #9。
+[官方身份](https://arxiv.org/abs/2509.05207)；原件：[arxiv-system.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/arxiv-system.html) #9。
 
 当前元信息：Submitted 5 September, 2025; originally announced September 2025. Comments: arXiv admin note: text overlap with arXiv:2505.10806
 
@@ -338,7 +338,7 @@
 
 ## 标记与旧家族事件
 
-[SKILL-RAG原页](supplement-20261007/withdrawal-20377.html)withdrawn/comments/v2 history；[RapidGNN原页](supplement-20261007/overlap-05207.html)comments admin note；[Robix当前原页](supplement-20261007/seed-01106.html)完整摘要/版本。撤回与重合信号不被日期缺口掩盖。
+[SKILL-RAG原页](supplement-20261007/withdrawal-20377.html)withdrawn/comments/v2 history；[RapidGNN原页](supplement-20261007/overlap-05207.html)comments admin note；[Robix当前原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/seed-01106.html)完整摘要/版本。撤回与重合信号不被日期缺口掩盖。
 
 LongCat：[本轮重新取得官方全文](supplement-20261007/longcat.html)，正文明确2025-09-01“正式发布并开源”。旧zero-computation experts、PID平均激活、跨层shortcut overlap核心有效证据复用，不重算；新自然日不要求精确时刻。请校准官方release的窗内准入/与旧更早paper或repo家族去重，commit不证明repo首次公开，官方release日不等于paper首公开。条件owner MODEL-MOE；独立校准后才比较实际Books，尚无书稿提案或性能采用。
 

@@ -11,12 +11,12 @@
 
 实际核验材料：
 
-- [官方 RSS 原件](supplement-20261007/openai-rss.raw)及[请求记录](supplement-20261007/openai-rss.request.json)：用 XML parser 解析 item 数量、目标标题、link/guid、pubDate；不是从作者转述或纯文本日期邻接反推身份。
+- [官方 RSS 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/openai-rss.raw)及[请求记录](supplement-20261007/openai-rss.request.json)：用 XML parser 解析 item 数量、目标标题、link/guid、pubDate；不是从作者转述或纯文本日期邻接反推身份。
 - [OpenAI 首篇官网正文](https://openai.com/index/sycophancy-in-gpt-4o/)：当前 web 可读，读取开头、`What happened`、`Why this matters`、`How we're addressing sycophancy`。本地[请求记录](supplement-20261007/openai-sycophancy.request.json)为 HTTP 403，[raw](supplement-20261007/openai-sycophancy.raw)/[txt](supplement-20261007/openai-sycophancy.txt)是访问挑战页，不冒充正文证据。
 - [05-01 原报告](../../01/README.md)：只核候选 ledger 身份、DeepSeek-Prover-V2 对应记录及其已存审阅/边界，不泛读旧 22 篇。
 - [05-03 原报告](../../03/README.md)与[May 2 后续官网页](https://openai.com/index/expanding-on-sycophancy/)：只定点核 URL、事件日期、首篇回链和旧候选采用范围，不把后续技术细节回填为首篇已有披露。
-- [Anthropic 官方目录原件](supplement-20261007/anthropic-news.raw)的目标 slug/日期，以及[目标政策正文](https://www.anthropic.com/news/securing-america-s-compute-advantage-anthropic-s-position-on-the-diffusion-rule)核心说明与建议；不展开成本估算附件。
-- arXiv [原查询 HTML](supplement-20261007/arxiv-advanced.html)、[headers](supplement-20261007/arxiv-advanced.headers)、[valid-range 请求记录](supplement-20261007/arxiv-advanced-valid-range.request.json)及[raw](supplement-20261007/arxiv-advanced-valid-range.raw)/[txt](supplement-20261007/arxiv-advanced-valid-range.txt)的查询头、结果范围和日期字段。未展开其宽列表逐篇筛选。
+- [Anthropic 官方目录原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/anthropic-news.raw)的目标 slug/日期，以及[目标政策正文](https://www.anthropic.com/news/securing-america-s-compute-advantage-anthropic-s-position-on-the-diffusion-rule)核心说明与建议；不展开成本估算附件。
+- arXiv [原查询 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/arxiv-advanced.html)、[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/arxiv-advanced.headers)、[valid-range 请求记录](supplement-20261007/arxiv-advanced-valid-range.request.json)及[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/arxiv-advanced-valid-range.raw)/[txt](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/arxiv-advanced-valid-range.txt)的查询头、结果范围和日期字段。未展开其宽列表逐篇筛选。
 - 后续主任务协调指定 Books 局部：补读 `docs/PROJECT_CONTEXT.md`、`docs/LEARNING_PHILOSOPHY.md`、`docs/WRITING_GUIDE.md`；独立读取 Ch66 第 33～58 行及第 3208～3227 行，连同局部标题/邻接核对，不展开整章语义审阅。
 
 本记录只写本文件。并发工作树中的既有修改未改动；未写 Report、Books、State、合同或 Git 状态。

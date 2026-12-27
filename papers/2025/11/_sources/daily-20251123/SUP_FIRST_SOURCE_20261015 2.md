@@ -12,9 +12,9 @@
 
 ## 2. OpenAI与Anthropic本轮实际
 
-[本轮Research](SUP_WEB_FIRST_20261015.raw)OpenAI仍为当前精选142行；[fresh RSS](SUP_OPENAI_RSS_20261015.xml)与request HTTP200/787861bytes，实际XML1293项，UTC Nov21 16Z→Nov22 16Z返回0。只这个feed切片，不代表目标Research历史全列/全渠道零研究，仍需精确目标Research段/可核公开快照。
+[本轮Research](SUP_WEB_FIRST_20261015.raw)OpenAI仍为当前精选142行；[fresh RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251123/SUP_OPENAI_RSS_20261015.xml)与request HTTP200/787861bytes，实际XML1293项，UTC Nov21 16Z→Nov22 16Z返回0。只这个feed切片，不代表目标Research历史全列/全渠道零研究，仍需精确目标Research段/可核公开快照。
 
-[fresh Anthropic](SUP_ANTHROPIC_20261015.html)与request200/283753bytes，实际Flight提取176唯一date-slug身份；Nov21 14:32Z reward-hacking→Nov24 15:10Z browser-defenses相邻，Nov22无所返目标字段。只是当前有限目录，不读176摘要/未来正文、不认证删帖/例外；不是旧171或邻日字段成功。Nov21材料本日窗前，未移候选/重安全core。
+[fresh Anthropic](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251123/SUP_ANTHROPIC_20261015.html)与request200/283753bytes，实际Flight提取176唯一date-slug身份；Nov21 14:32Z reward-hacking→Nov24 15:10Z browser-defenses相邻，Nov22无所返目标字段。只是当前有限目录，不读176摘要/未来正文、不认证删帖/例外；不是旧171或邻日字段成功。Nov21材料本日窗前，未移候选/重安全core。
 
 ## 3. Google本轮有限范围
 
@@ -24,9 +24,9 @@
 
 本轮Meta Research0行、publications明确Sorry unavailable，两个有限入口后停止，不称零研究。[同批原返回](SUP_WEB_SOURCE4_8_20261015.raw)旧Qwen主页明确迁移，五条Sep23→July24在窗前，止Next；不以旧页补新目录。
 
-本轮实际两GET：[retrieval](SUP_QWEN_ARTICLES_20261015.json) type=qwen_ai/en-US为40，[config](SUP_QWEN_CONFIG_20261015.json) research.research-list/zh-cn为60；各request200、4781799/72628bytes。实际只读id/title/path/原HTML meta日期及config date，未读未来content/introduction。唯一Nov2025邻近为DeepResearch id479a326d-c932-49ff-a8bb-fe31849529d5，原article published Nov13 04:59:26+08、config Nov12 20:59:26Z同瞬间；返回字段无Nov22，不是全40/60内容筛选或删除史。第一次本地schema检查对list调用items失败只本地输出错误，已按list修正，未重网络/未把错误当空响应；此次metadata投影未误输出未来正文。Qwen不再是“动态原入口未取”普通项。
+本轮实际两GET：[retrieval](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251123/SUP_QWEN_ARTICLES_20261015.json) type=qwen_ai/en-US为40，[config](SUP_QWEN_CONFIG_20261015.json) research.research-list/zh-cn为60；各request200、4781799/72628bytes。实际只读id/title/path/原HTML meta日期及config date，未读未来content/introduction。唯一Nov2025邻近为DeepResearch id479a326d-c932-49ff-a8bb-fe31849529d5，原article published Nov13 04:59:26+08、config Nov12 20:59:26Z同瞬间；返回字段无Nov22，不是全40/60内容筛选或删除史。第一次本地schema检查对list调用items失败只本地输出错误，已按list修正，未重网络/未把错误当空响应；此次metadata投影未误输出未来正文。Qwen不再是“动态原入口未取”普通项。
 
-Hunyuan本轮Research实际返回0行，并非Timeout或已读DOM；单分支权限拒绝不重试/绕过，不重旧2026 POST或猜bundle。目标2025历史段保留，0行不授空列表。Kimi[fresh HTML](SUP_KIMI_20261015.html)200/13388bytes，实际完整26日期题名Nov7/6→2024May29，当前无Next/无目标字段，只当前目录，不26全文/组织全扫。
+Hunyuan本轮Research实际返回0行，并非Timeout或已读DOM；单分支权限拒绝不重试/绕过，不重旧2026 POST或猜bundle。目标2025历史段保留，0行不授空列表。Kimi[fresh HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251123/SUP_KIMI_20261015.html)200/13388bytes，实际完整26日期题名Nov7/6→2024May29，当前无Next/无目标字段，只当前目录，不26全文/组织全扫。
 
 ## 5. 其余本日普通
 

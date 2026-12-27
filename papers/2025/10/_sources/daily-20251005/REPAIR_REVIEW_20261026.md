@@ -24,9 +24,9 @@
 
 | 身份 | v1 提交 UTC | registered 原字段 U | 本人判断 |
 | --- | --- | --- | --- |
-| [2510.02453v1](https://arxiv.org/abs/2510.02453v1) | 2025-10-02T18:02:39Z | [2025-10-06T01:28:09.000Z](REPAIR_DC_02453_20261026.json) | L≤U，全区间 BJT Oct06，本日 O |
-| [2510.02630v1](https://arxiv.org/abs/2510.02630v1) | 2025-10-03T00:15:59Z | [2025-10-06T01:32:32.000Z](REPAIR_DC_02630_20261026.json) | L≤U，全区间 BJT Oct06，本日 O |
-| [2510.03075v1](https://arxiv.org/abs/2510.03075v1) | 2025-10-03T15:02:27Z | [2025-10-06T01:43:20.000Z](REPAIR_DC_03075_20261026.json) | L≤U，全区间 BJT Oct06，本日 O |
+| [2510.02453v1](https://arxiv.org/abs/2510.02453v1) | 2025-10-02T18:02:39Z | [2025-10-06T01:28:09.000Z](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_DC_02453_20261026.json) | L≤U，全区间 BJT Oct06，本日 O |
+| [2510.02630v1](https://arxiv.org/abs/2510.02630v1) | 2025-10-03T00:15:59Z | [2025-10-06T01:32:32.000Z](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_DC_02630_20261026.json) | L≤U，全区间 BJT Oct06，本日 O |
+| [2510.03075v1](https://arxiv.org/abs/2510.03075v1) | 2025-10-03T15:02:27Z | [2025-10-06T01:43:20.000Z](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_DC_03075_20261026.json) | L≤U，全区间 BJT Oct06，本日 O |
 
 这是公告日的有限联合推断，不将 registered 改名为实际公开时刻，不证明全球首次正文或历史逐字内容。现有 history 未见影响本窗口的早稿/撤回线索；后续正常版本不引发无限史查。三项本日排除可以停止，不评分、不展开窗外 Methods、不比较 Books，不创建 Oct06 或移动旧正式候选。
 
@@ -34,13 +34,13 @@
 
 ## R3 已实际检查的发现原件
 
-本人实际解析 [model](REPAIR_DISC_MODEL_20261026.json)、[agent](REPAIR_DISC_AGENT_20261026.json)、[multimodal](REPAIR_DISC_MULTI_20261026.json)、[system](REPAIR_DISC_SYSTEM_20261026.json) 四原响应的 `links.self`、`meta` 与 data，检查对应 headers 为 200。查询为 `client-id=arxiv.content`，registered UTC `[2025-10-03T16:00:00Z TO 2025-10-04T15:59:59.999Z]`，即本补窗；四组均 `page[size]=100`、page1、total0、totalPages0、data 空，无 next。
+本人实际解析 [model](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_DISC_MODEL_20261026.json)、[agent](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_DISC_AGENT_20261026.json)、[multimodal](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_DISC_MULTI_20261026.json)、[system](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_DISC_SYSTEM_20261026.json) 四原响应的 `links.self`、`meta` 与 data，检查对应 headers 为 200。查询为 `client-id=arxiv.content`，registered UTC `[2025-10-03T16:00:00Z TO 2025-10-04T15:59:59.999Z]`，即本补窗；四组均 `page[size]=100`、page1、total0、totalPages0、data 空，无 next。
 
 实际表达式含 language model/models、LLM/LLMs、transformer/transformers、mixture of experts、foundation model/models；agent/agents、tool use/calling、RAG、retrieval augmented/连字符形式、agent memory/planning；multimodal、vision language/连字符形式、world model/models、vision language action/VLA、diffusion model/models、flow matching；large model/models、GPU/GPUs、accelerator/accelerators、kernel/kernels、model serving、distributed training、model parallel、inference scheduling。不由单一单数关键词代表全部主题；这四组也不声称覆盖所有新命名机制或所有公告日。
 
-[邻日正控](REPAIR_DISC_POSITIVE_20261026.json)实际 self 是同 model 表达式、Oct06 UTC registered 区间、size1，total190、page1且有 next；仅读取 1 条 `10.48550/arxiv.2510.03223`，不把 190 扩成邻日队列、全题摘或本日命中。正控只能支持查询确实能返回，不证明注册日等于公告日或原始发布日。
+[邻日正控](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_DISC_POSITIVE_20261026.json)实际 self 是同 model 表达式、Oct06 UTC registered 区间、size1，total190、page1且有 next；仅读取 1 条 `10.48550/arxiv.2510.03223`，不把 190 扩成邻日队列、全题摘或本日命中。正控只能支持查询确实能返回，不证明注册日等于公告日或原始发布日。
 
-本人另用标准 HTML 解析读取 [CL](REPAIR_LIST_CL_NEAR_20261026.raw)、[CV](REPAIR_LIST_CV_NEAR_20261026.raw)、[DC](REPAIR_LIST_DC_20261026.raw) 三原件的全部实际返回标题/身份，各25。CL/CV 为 2025-10 月目录 skip200/show25（201–225），总数2666/2884；DC 为同月 skip0/show25（1–25），总数341。只核这75次题名出现，不称75唯一或全部范围外；月页无本日分组，当前标题也不能回填精确 v1。已识别其中 reasoning/reward/context/表示/生成/训练/serving 的相关线索，但尚待作者具名处置，不能靠月 ID 或周末口号一并关闭。早先 day 参数 400/无效月份路径 404 的 raw/headers 只是失败，不作零命中。
+本人另用标准 HTML 解析读取 [CL](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_LIST_CL_NEAR_20261026.raw)、[CV](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_LIST_CV_NEAR_20261026.raw)、[DC](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_LIST_DC_20261026.raw) 三原件的全部实际返回标题/身份，各25。CL/CV 为 2025-10 月目录 skip200/show25（201–225），总数2666/2884；DC 为同月 skip0/show25（1–25），总数341。只核这75次题名出现，不称75唯一或全部范围外；月页无本日分组，当前标题也不能回填精确 v1。已识别其中 reasoning/reward/context/表示/生成/训练/serving 的相关线索，但尚待作者具名处置，不能靠月 ID 或周末口号一并关闭。早先 day 参数 400/无效月份路径 404 的 raw/headers 只是失败，不作零命中。
 
 本节为实际观察，尚不授发现层整体闭合或其余候选排除；待作者交接真正停止与相关身份日期/贡献边界再只核变化，不要求把三个月库存逐项关完。
 
@@ -56,7 +56,7 @@
 
 A3 单列的02561精确OpenReview、03727 thesis、03799旧workshop、15926 April家族仍保留不同渠道/事件边界；尚未在本节确认其新恢复原件或终态。作者已明确03799作者入口仍普通可核，不可一并归零。02526/02569/02742接受或后发表线索按旧有效限制保留，无具体当窗早正文信号不无限史查。
 
-本人另实际解析第五组 [MECHANISM](REPAIR_DISC_MECHANISM_20261026.json) 的 self/meta：同本窗/主体、size100、page1、total0、无 next，含 low-rank/low rank adaptation、LoRA、state space model/models、linear attention、attention mechanism/mechanisms、mixture-of-experts/MoE、parallel training、collective communication、KV cache/caches。由四组补为五组是新增有限发现，不补造早先本人已核五组的记录。A4 四个新命名精确 v1 和另一 CL 导航切片尚未在本节签完成；R3 三原页的75题名层不重读、不扩全月。
+本人另实际解析第五组 [MECHANISM](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/REPAIR_DISC_MECHANISM_20261026.json) 的 self/meta：同本窗/主体、size100、page1、total0、无 next，含 low-rank/low rank adaptation、LoRA、state space model/models、linear attention、attention mechanism/mechanisms、mixture-of-experts/MoE、parallel training、collective communication、KV cache/caches。由四组补为五组是新增有限发现，不补造早先本人已核五组的记录。A4 四个新命名精确 v1 和另一 CL 导航切片尚未在本节签完成；R3 三原页的75题名层不重读、不扩全月。
 
 ## R5 A5 必要校准与有限来源收束
 

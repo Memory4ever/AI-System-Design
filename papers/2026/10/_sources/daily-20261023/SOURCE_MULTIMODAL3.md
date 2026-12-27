@@ -4,7 +4,7 @@
 
 ## P1 2610.29915 CausalAlign — 2+1+2=5，标准 Source；拟整合
 
-- exact-v1：[官方 HTML](https://arxiv.org/html/2610.29915v1)，已实读 §3.1–3.5、§4.1–4.3/表1–4及结论；必要正文原件 [文本](multimodal3-source-2610.29915-v1.txt)。
+- exact-v1：[官方 HTML](https://arxiv.org/html/2610.29915v1)，已实读 §3.1–3.5、§4.1–4.3/表1–4及结论；必要正文原件 [文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.29915-v1.txt)。
 - 新命题不是“probe 能读出即有物理世界”：分别做相邻 frame hidden-transition 的相对 pose probe，以及固定 prompt/noise/seed、相对 norm-matched random controls 的 mask/shuffle/replace/inject。对 layer/step 的归一 probe+干预分数下降位置做选择，再以 LingBot-Map teacher 的连续帧变化学习 delta 空间；先学 teacher delta，再冻 teacher/VGM 学 projector，最后冻 projector 和 camera decoder，只更新所选层 LoRA，以 delta matching+相对 pose loss 训练。需要 pose 标注，并非纯无监督几何发现；主协议不提供 reference trajectory 作为生成条件。
 - DL3DV/RE10K 各90/10划分；teacher token 用训练集30%，projector10%，最后 LoRA 全训练集。Wan2.2-14B-I2V 相同采样/seed/输入比较，几何由相同冻结估计器读出，重投影8.4→6.5但 depth-flow 5.5仍弱于 FantasyWorld5.4，FVD182.4→182.7退步。matched-width equally-supervised partitions 对照支持局部结构，raw8192/4096 vs128比较不是等维控制。Fast-WAM另做人类预训、每任务500示范、50k步、三camera/proprio，43.5→54.2不能归为免训练直接控制。没有 isolated full-factor 结果就不声称唯一层位/唯一机制已证明；proxy与干预只对所测 generator/轨迹成立。
 - 实际 owner `MULTIMODAL-WORLD-MODELS` Ch25：当前 VGGT-World 两段分预测接口/联合几何decode，AEON 段分生成→几何翻译；尚未承载“先分别诊断生成状态可读/被用，再在遗忘处训练变化状态”的反向监督接口。只补这个 gap，不另开 VLA owner。
@@ -17,7 +17,7 @@
 
 ## P2 2610.29989 FCP — 2+1+2=5，标准 Source；拟整合
 
-- exact-v1：[官方 HTML](https://arxiv.org/html/2610.29989v1)；已实读 §3.1–5.6、方法/表1–4及结论所需；[原件](multimodal3-source-2610.29989-v1.txt)。
+- exact-v1：[官方 HTML](https://arxiv.org/html/2610.29989v1)；已实读 §3.1–5.6、方法/表1–4及结论所需；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.29989-v1.txt)。
 - clean-history teacher forcing 可借相邻外观捷径；FCP 不同于制造自产误差：令 clean/noisy source chunk 的中层 feature 分别预测隔开的 future chunk，不给中间 chunks；多层features拼接MLP→tokenwiseAdaLN，offset独立3-block predictors，不共享链式隐藏状态，也不给 predictor 独立 text cross-attention。主干仍有文字，当前chunk表示也可能已经编码文字，故不是全模型 text-free。offset集合可含1，不能说每个aux目标都跳一chunk。aux flow loss回传主干，推理丢aux。
 - 同数据/训练配置 Wan1.3B IQ27.6→30.9，5B I2V30.4→33.8；部分分指标退步，cross-model leaderboard不作方法因果证据。chain3/5offset 5B V2V40.5/39.9弱于TF40.6，支持限定设计选择，不认证唯一信息泄漏根因。算力曲线是 estimated training compute，42.6/50.7%是相对 full-history FCP 达到IQ29/30，不是相对TF端到端节省或实测墙钟。aux参数、前反向/optimizer/多offset、数据和独立rollout评价计费；无部署额外head不等训练免费，representation maps不证明action causal state。
 - actual owner `MULTIMODAL-GENERATIVE-PARADIGMS` Ch24：Helios 两段已讲历史压缩和 train/infer误差，未覆盖“正确近邻历史过易，所以辅助目标主动隔离未来中间证据”。插于完整 Helios 第二段（起“推理继续消费自己生成的历史”，止“...既有 dense 路径。”、marker2603-04379）之后；完整“连续视频切到新shot时，近期自产chunk与跨shot参照不能沿用同一默认历史...”段之前。
@@ -29,7 +29,7 @@
 
 ## P3 2610.30036 Attn-Forcing — 2+1+2=5，标准 Source；拟整合
 
-- exact-v1：[官方 HTML](https://arxiv.org/html/2610.30036v1)；已实读 §3.1–3.3/式1–17、§4.1–4.4/表1–4、结论；[原件](multimodal3-source-2610.30036-v1.txt)。
+- exact-v1：[官方 HTML](https://arxiv.org/html/2610.30036v1)；已实读 §3.1–3.3/式1–17、§4.1–4.4/表1–4、结论；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.30036-v1.txt)。
 - 新接口是 learned latent proxy→native DiT KV，监督对象是 query-conditioned 历史attention响应而非仅重构历史token。淘汰visual latent经cross-attention+gated module更新3个proxy latent，额外DiT forward形成各层proxy KV，放在sink与local中间。训练将淘汰KV累积为 positive random feature S/z，对当前query计算近似历史响应，stop-gradient MSE只更新proxy相关参数，DMD共同更新generator+proxy。M=128有限近似不是exact fullcontext，proxy单独归一的attention matching也不保证与sink/local联合softmax后完全相同。
 - Wan2.1-1.3B 832×480，16H20/batch32，700short+2300long步骤，60s tuning，sink3/local9/4denoise，最后6层监督。60s128MovieGen prompt 总分80.03 baseline→80.16proxy→82.37+AM，动态贡献大，background/smoothness反退；30s semantic低于LongLive，60s subject/background/smoothness皆非最优。把LongLive窗口12改120在inference质量退、240OOM只是train-test mismatch有限现象，不是长context本身有害。直接以S/z近似替换KV会随时blur，是重要反侧，不将它称精确历史或无损。额外proxy更新+DiT约多13% H20端到端视频生成时间，连同teacher/fakescore/longtuning/统计和cache费用不可忽略。
 - actual owner Ch24现有2604.10103两段已讲线性历史统计和先更新再淘汰，但没有“近似统计只当训练靶，部署改用native proxy KV”的分责。位置：其完整第二段起“把这一结构直接装入尚未形成稳定表示的少步生成器”，止“...action-conditioned environment transition。”及marker2604-10103之后；完整下一段起“流式生成器还可把原视频当作每一步都重新构造的条件”之前。
@@ -41,7 +41,7 @@
 
 ## P4 2610.30089 ProactEgoMem — 2+1+2=5，标准 Source；仅 Daily track，拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.30089v1) 实读 §3.1–3.3、§4、§5.1–5.4/表3–4、§5.6、K.3 QA 必要；[正文](multimodal3-source-2610.30089-v1.txt)、[K.3](multimodal3-source-2610.30089-v1-K3.txt)。Sci track 不采用，不新增其发现/论证/Books；正文保存含其描述不表示其准入。
+- [exact-v1](https://arxiv.org/html/2610.30089v1) 实读 §3.1–3.3、§4、§5.1–5.4/表3–4、§5.6、K.3 QA 必要；[正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.30089-v1.txt)、[K.3](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.30089-v1-K3.txt)。Sci track 不采用，不新增其发现/论证/Books；正文保存含其描述不表示其准入。
 - 新命题是捕获本身可失败：Notification单次消息，与Intervention工具start/maintain/stop异步生命周期，再测捕获memory能否答后来问题。Daily是300clips/239source/16h、1242events、1000QA；IC/ST/LT各100clip。给定task prompt引导，不是无任何意图条件的自由自主agent；1fps、每video秒一request、最近10frames、context仅active+最近5complete，unparseable当silence，因此是模拟流而非实测200ms实时SLO。Hungarian先受LLM语义门/时间窗限制再匹配；Start@.2只对matched人口，不能代表all-event及时率；mIoU未匹配为0，检测F1另惩漏报误报。
 - Daily最高NotificationF1仅19%，最高InterventionmIoU17.2%，QA不能替生命周期指标。K.3：IC是captured segments+最多40均匀frames；ST/LT只含对象状态/位置和start/end的文字；NoMemory则全clip均匀40frames。Oracle按GTwindows给相应记忆，故memory-vs-oracle差是当前管线的捕获/表示/消费联合作用，不是纯捕获因果量；ST/LT即使oracle也不足70%，提示reading仍受限。强制四选一、模板/LLM语义judge和已有Ego4D原视频不支持“绝无预训泄漏”。全部逐秒视觉调用、tool trace存储、QA/人标与judge均计费；不采用正文将时延唯一归为模型天性/streaming训练因果的宣传。
 - actual owner `AGENT-MEMORY` Ch77：“从按需读取到选择性主动干预”已有bank/controller与PASK分开查/打断，但仍假定已有bank，缺“主动取得未来可读证据的开停生命周期”验收。精确位：完整PASK段（起“介入时机还可以与读取预算分开”，止“...批准实际 action。”、marker2604-08000）之后；完整“提醒的另一条受限分支是将未来承诺显式记录为 dated/trigger ledger”之前。
@@ -53,21 +53,21 @@
 
 ## P5 2610.30120 ALPS — 2+1+2=5，标准 Source；具体已有覆盖 / NC
 
-- [exact-v1](https://arxiv.org/html/2610.30120v1) 实读 §3.1–3.2、§4共享评价、§5.1–5.4/表1–5、§6限制；[原件](multimodal3-source-2610.30120-v1.txt)。
+- [exact-v1](https://arxiv.org/html/2610.30120v1) 实读 §3.1–3.2、§4共享评价、§5.1–5.4/表1–5、§6限制；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.30120-v1.txt)。
 - 同组ViT-B/16 patch tokens上联合image-text contrastive、captioning、pixel reconstruction与dense crop correspondence（不是仅三项loss；三种用途）。两caption各自softmax避免互负；stage2冻结stage1teacher，已知crop/scale位置queries只预测重叠teacher patches，非学习未知3D correspondence/未见区域。无video预训练不等无teacher知识：synthetic captions来自带CLIP的captioner。12.8B128²+1B224²样本，stage2另5M单图；全部captioner/训练/adapter/probe/policy/WM/decoder费用。
 - 15encoders frozen同protocol，stateprobe用16frames和已知未来1/3s动作读simstate，与latent WM未来预测另验。state误差相对Stage1归一、mean六设置，不等真实cm；native text tower n/a不是无语义。重建是另训19k/1k SDXL adapter，不是直接复用train decoder。ALPS均state误差.829但VJEPA-L当前readout .741优于.842；非全任务最强，CLIP分类/LPIPS/MAE重建、Rope/Reacher规划有更强对照。移除重建在10%budget更低state误差，移除caption也改善，不授三目标无代价最优或单个objective唯一因果。stage2三encoder同预算支持局部language retention差，线性平均读出抵消零均变化只是条件解释，不是所有局部更新都zero-mean。simcontrol与planning分开测试，完整language-guided pixel-verifiable planner未交付、真机未验。
 - actual owner `MULTIMODAL-REPRESENTATION` Ch23 COMiT完整两段（固定message→语义对齐/flow reconstruction，当前语义和重构需分验、模型更大可语义反退）已承载共同表示的用途/容量取舍；Ch25 latent-state入口明确“reconstruction好不证明control sufficient；必须action-conditioned outcome验”。ALPS是可替代的联合预训与已知几何cross-view refinement实现，所读消融没有推翻这条chain，也没交付完整三用途planner。具体三接口性能/训练条件留报告，不再为一个encoder新增同义“共享token不等所有消费者同优”段；NC不表示未审或排除候选。
 
 ## P6 2610.30127 VoxProg — 2+1+2=5，标准 Source；具体已有覆盖 / NC
 
-- [exact-v1](https://arxiv.org/html/2610.30127v1) 实读 §3.1–3.4、§4.1–4.4/表1与三方法消融、§5；[原件](multimodal3-source-2610.30127-v1.txt)。HTML无abstract段，从实际Introduction（不是TOC）保留正文。
+- [exact-v1](https://arxiv.org/html/2610.30127v1) 实读 §3.1–3.4、§4.1–4.4/表1与三方法消融、§5；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.30127-v1.txt)。HTML无abstract段，从实际Introduction（不是TOC）保留正文。
 - 输入已知mesh/initialposes/目标objectidentity，VLM像素raycast锚点；LLM先写directed evidence graph，local voxel surface grids上array/component/normal选择witness，保view/resolution/source-mesh/provenance，再另写pose program读离散bounds及clipped originalmesh normals求SE3。数值+VLM反馈可分别修选面/姿态；已固定witness在initialworld坐标，candidate更新必须用TT0^-1转换，不是重建真实动态scene。不是从rawcamera自动恢复完整几何，也不是机器人动作轨迹。
 - 71人工curated单目标摆放任务，known generatedassets+人工GTpose；DreamSim IArank是同methodpool相对次序，不是绝对intent accuracy，表1 4方法83.10不能与3方法消融66.90直接比较。PhysicalValidity只静态support/interpenetration。MeshEvidence与Vox同95.8，voxel主要提升该pool意图rank；两阶段和反馈本身仍增调用，不能由sharedLLM/config当全预算matched。19RoboCasa+13Open6DOR改成final-state场景不是原闭环任务/真机通过。原件有悬空和碰撞失败，geometry完整性/choice既定，不授languageproof或物理安全。
 - actual owner `MULTIMODAL-EMBODIED-VLA` Ch26目前2509.06233完整双对象段已承载“逐面affordance→语言生成几何代价→终态SE3→独立motion planner/controller”的责任链，并明确功能面非接触真值、终态不保证路径/IK、对象/坐标/代价代码来源与费用。VoxelView+witness是这个前端取证/测量接口的组件替代，不改变终态/执行边界；现有论点不要求必须固定keypoints或单次wholemesh程序，因此不需要新平行流水线。局部程序化evidence的可复查细节留报告/原件；NC不把“code执行了”当geometry已认证。
 
 ## P7 2610.30129 CADRE — 3+1+2=6，codec 选择反证定点深入；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.30129v1) 实读 §2–5.3/式1–3/图2–7文字与表1、§7限制，以及直接影响动作/时延解释的D–E完整必要域；[正文](multimodal3-source-2610.30129-v1.txt)、[D–E](multimodal3-source-2610.30129-v1-D-E.txt)。不遍附录图像/全部数据源，不把研究变复现或codec榜单。
+- [exact-v1](https://arxiv.org/html/2610.30129v1) 实读 §2–5.3/式1–3/图2–7文字与表1、§7限制，以及直接影响动作/时延解释的D–E完整必要域；[正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.30129-v1.txt)、[D–E](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.30129-v1-D-E.txt)。不遍附录图像/全部数据源，不把研究变复现或codec榜单。
 - CADRE冻结DINOv3多层feature，每压缩点另训单3Dconv bottleneck（64channels），与time-causal diffusion decoder及one/few-step self-distill组合；“share recipe/architecture”不等所有点共享同一已训decoder权重。7压缩点在4环境同1.2B WM、训练steps/frames/recipe；latent按自身stats规范，noise shift随latent大小/token数变，不是每个数值hyperparam完全相同。CADRE/MIRA同data/extractor/budget对照支持decoder选择；其他off-the-shelf AE预训/参数/data更多，cross-codec不是compression唯一因果。
 - 直接选择反证：机器人固定相机与human近固定，相比导航movingcamera，空间/时间压缩的局部代价方向不同。固定s=16扫tau与近1100tokens预算对照区分时间跨度和空间粗化；tau2粗空间robot FVD约2.4×，FID几乎不变、ARR下降；navigation该差小。摄像机运动是leading explanation，但动作/scene/domain也不同，不得写成控制camera变量已唯一证因果。静态camera的长时间latent也有boundary seams，不能说“毫无代价”。同grid autoencoder压缩对WM patching，FVD在2×32²例外、tau8 actionARR .72/.56；不能把像素重建目标唯一因果解释当已完全隔离的证明。
 - 评价40realframes/2s→96futureframes/4.8s，2048共同heldoutepisodes最后16frames；FID/FVD/PSNR/LPIPS与ARR分账。ARR是同一每环境冻结probe从8decodedframes读动作，对realR²归一、负R²裁下界-1，再跨dim平均；human102D只评价12wrist维，不能称全部手指控制。48frame-shifted指令control gap有限支持actiondependence，不证明真实因果/安全，data行为support外不保。one/two-stepdecode不同质量/速度不得拼成同配置。
@@ -81,7 +81,7 @@
 
 ## P8 2610.28814 T-WLA — 2+2+2=6，标准 Source；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.28814v1) 实读 §3.1–3.4、§4.1–4.4/表1–3、§5及D.1–D.2必要时钟/分母；[正文](multimodal3-source-2610.28814-v1.txt)、[D](multimodal3-source-2610.28814-v1-D.txt)。日期/当窗event复用ARXIV独核，不用submission header反推公告日期，不重开其他Daily。
+- [exact-v1](https://arxiv.org/html/2610.28814v1) 实读 §3.1–3.4、§4.1–4.4/表1–3、§5及D.1–D.2必要时钟/分母；[正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.28814-v1.txt)、[D](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/multimodal3-source-2610.28814-v1-D.txt)。日期/当窗event复用ARXIV独核，不用submission header反推公告日期，不重开其他Daily。
 - visualupdate把当前RGB/instruction/state/FOV和最近K=8 memory sets的query retrieval合成M，生成并缓存baseactionchunk；两次视觉更新间M与base固定。tactile encoder+smallTransformer+FiLM/residual head读causal tactile history和elapsedtime，只改valid/unexecuted位置，缺touch手zeroresidual；每次残差都加在原cachedbase，不是在上次改后动作上累加，防止把它误成积分控制/全计划重算。必要前提base在视觉间隔仍有用，失准时触觉未必救得回。
 - futureimage/futurepressure是训练辅助非部署planner。视觉action+image先训，touch先预训，随后冻visual，仅训练touch/editor+image侧adapter/pressurehead，aux不改变控制所用cachedmemory；最后移除两predictionheads。D行动138有效+54padding，H16；pressure前缀索引ceil(cmdrate*elapsedtime)与already-executed mask/评估horizon分开，不能用tactileindex等同真实时钟。
 - tactileaugmented baselines同touchstream/encoder/head/optimizationbudget，但native multirate不同，119.1是该protocol有效correctionrate，硬件/全链尾延迟不闭则不授机器人119Hz安全控制SLO。EgoTouch wristlocal MPJPE .50→.35，Tachin .63→.46不代表所有closedloop贡献；robot30demo/task，withtouch50% vs同架构without47.25%，cup仍17→17，SmolVLA50%-16.75%差不能全归touch。去worldprediction是在editor阶段不是从头删pretrain，仅小差，futureaux不证真实worldstate。D contact-filtered是causal-admitted subset、noncontacthand不进分母，不可和unfilteredcompleteheldout混；metrics按valid手/时间先序列平均，EgoTouch再五环境macro，不是全帧pool。无完整trial/hardware/接触安全测试，不复刻或补造。

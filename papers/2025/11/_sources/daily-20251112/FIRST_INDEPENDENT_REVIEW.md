@@ -6,7 +6,7 @@
 
 ## 1. 身份与日期
 
-实际读取[本日官方RSS](openai.xml)的release与card两条：`Wed, 12 Nov 2025 00:00:00 GMT`，均换算BJT11/12 08:00，完全落窗；link/guid分别是原release与card身份。RSS是官方发布字段，没有原材料证明该字段错误或有实际时间冲突，本次采用其公开归属权限，不因午夜值自动认定规范化造假。正文日粒度不额外补造时刻；未知时区的个人X时间不能否定RSS，也不能反推正文精确首发布。两条是同一家族、两个材料/方向，不计两个候选。
+实际读取[本日官方RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251112/openai.xml)的release与card两条：`Wed, 12 Nov 2025 00:00:00 GMT`，均换算BJT11/12 08:00，完全落窗；link/guid分别是原release与card身份。RSS是官方发布字段，没有原材料证明该字段错误或有实际时间冲突，本次采用其公开归属权限，不因午夜值自动认定规范化造假。正文日粒度不额外补造时刻；未知时区的个人X时间不能否定RSS，也不能反推正文精确首发布。两条是同一家族、两个材料/方向，不计两个候选。
 
 作者[FIRST](FIRST_CALIBRATION.md)将该字段语义继续列普通日期待核，本批已解决；后续真正具有时区且矛盾的原始公告到达再只重开日期依赖。没有要求重复空检索或对card全部附件取证。
 

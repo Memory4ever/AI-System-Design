@@ -13,6 +13,6 @@
 
 ## 最后一个原题名决定
 
-[2511.16900精确v1完整题摘](SUP_TAIL3_AB_2511.16900_20261015.html)与comments/history已实际读：diffusion生成候选动作、Lyapunov critic约束与LLM外循环按任务/反馈选函数，具备生成/过滤/稳定性语义分责的具体可核P，不只是AUV领域提分；未读证明不能从“dual constraints ensure”授稳定保证，模拟/任务成功不代实海安全/全成本。原history Nov21 02:29:09Z/under review并存，不以search Submitted20或LLM字眼授Nov20事件。无拟采用攻击/控制操作或效果，不扩全文。
+[2511.16900精确v1完整题摘](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/SUP_TAIL3_AB_2511.16900_20261015.html)与comments/history已实际读：diffusion生成候选动作、Lyapunov critic约束与LLM外循环按任务/反馈选函数，具备生成/过滤/稳定性语义分责的具体可核P，不只是AUV领域提分；未读证明不能从“dual constraints ensure”授稳定保证，模拟/任务成功不代实海安全/全成本。原history Nov21 02:29:09Z/under review并存，不以search Submitted20或LLM字眼授Nov20事件。无拟采用攻击/控制操作或效果，不扩全文。
 
 本有限尾已无未决定minimum：新113题摘＝101P12C；旧32潜力有效不重，合145＝133P12C（这批计数不含撤回/原Science/FreqFlow关闭链）。这仅题摘/必要贡献层，不等133正式候选、全方法或所有current已重大修订。最终来源/日期角色与六节仍需独核。

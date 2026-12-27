@@ -4,7 +4,7 @@
 
 ## T1 — 2610.28707 SimHack；2+2+2=6；Ch31有限gap提案
 
-原证：[HTML exact-v1](https://arxiv.org/html/2610.28707v1)，[必要文本](./source-model3-2610.28707.txt)。实读§2–5、§7，A.1–A.3实际参数化与B.1–B.3 detector定义；未核代码/全附件/复现。
+原证：[HTML exact-v1](https://arxiv.org/html/2610.28707v1)，[必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.28707.txt)。实读§2–5、§7，A.1–A.3实际参数化与B.1–B.3 detector定义；未核代码/全附件/复现。
 
 旧约束→增量→选择：初始hacking频率不能决定RL后onset；source以同environment/reference RL run拟合prompt×behavior的低秩sender/receiver dynamics，用target初始rollout状态与recipe重复模拟t50分布，在真正运行target前比较curriculum/rollout/LR风险。它不是参数训练模拟器或新行为detector；实际更新logit offsets+momentum而非直接线性更新概率。
 
@@ -23,7 +23,7 @@ actualowner：实读Ch31“RewardHacking更新方向漂移”及其前后完整�
 
 ## T2 — 2610.28798 Explicit Feedback Contract；2+2+2=6；Ch66有限gap提案
 
-原证：[HTML exact-v1](https://arxiv.org/html/2610.28798v1)，[必要文本](./source-model3-2610.28798.txt)。实读§3–6全部必要机制/协议/直接限制，不采未闭合的formal adaptivevalidity扩展；未核实现/复现。
+原证：[HTML exact-v1](https://arxiv.org/html/2610.28798v1)，[必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.28798.txt)。实读§3–6全部必要机制/协议/直接限制，不采未闭合的formal adaptivevalidity扩展；未核实现/复现。
 
 旧约束→增量→选择：标签隔离后，逐轮exactvalidation仍泄露选择噪声；source将可见反馈限制为(update/no_update,bestscore)，candidate相对champion同样本lossdifference的SE作release门，score取整，预设budget/patience，finalmodel先commit再一次test。改变了反馈通道而非只提示agent勿作弊。
 
@@ -42,7 +42,7 @@ actualowner：实读Ch66公开label访问/反馈措辞轮数/停止/独立holdou
 
 ## T3 — 2610.28811 Failure Attribution；2+1+2=5；建议Books No Change
 
-原证：[HTML exact-v1](https://arxiv.org/html/2610.28811v1)，[必要文本](./source-model3-2610.28811.txt)。实读§2背景任务/主表、§3.1–3.2方法、§4.1–4.3及结论；未核代码/复现，不冒充分披露train/test/β搜索。
+原证：[HTML exact-v1](https://arxiv.org/html/2610.28811v1)，[必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.28811.txt)。实读§2背景任务/主表、§3.1–3.2方法、§4.1–4.3及结论；未核代码/复现，不冒充分披露train/test/β搜索。
 
 旧约束→增量→选择：directprompt失败不等model无failure-step信息；frozenLLM的每step末token residualsite训练weightedlogisticprobe，诊断encoded-vs-outputgap；另以GT训练locatorattentionvotes、按模型自身predictedstep的contrastiveDLA选writerheads，在inference按locatorplurality对writer值空间注入WO转置输出方向。改变AFA可用读出/干预producer，不是独立事实或真正根因oracle。GT只在calibration，inference无GT不等无监督准备。
 
@@ -52,7 +52,7 @@ actualowner：实读Ch5信息可读≠受控干预使用的总论及关系frame/
 
 ## T4 — 2610.28785 BRACE；沿原6分；Ch33有限gap提案
 
-原证：[official exact-v1 PDF](https://arxiv.org/pdf/2610.28785v1)，HTML404留[访问原件](./source-model3-2610.28785.txt)不当材料阻塞。实读物理p1–9方法/评价、p15–21直接bank/假设/费用/证明；必要文字[1–7](./source-model3-2610.28785-p1-7.txt)、[8–9/15–17](./source-model3-2610.28785-p8-9-15-17.txt)、[9/18–19](./source-model3-2610.28785-p9-18-19.txt)、[20–21](./source-model3-2610.28785-p20-21.txt)。未核实现/复现，不冒全PDF图像阅读。
+原证：[official exact-v1 PDF](https://arxiv.org/pdf/2610.28785v1)，HTML404留[访问原件](./source-model3-2610.28785.txt)不当材料阻塞。实读物理p1–9方法/评价、p15–21直接bank/假设/费用/证明；必要文字[1–7](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.28785-p1-7.txt)、[8–9/15–17](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.28785-p8-9-15-17.txt)、[9/18–19](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.28785-p9-18-19.txt)、[20–21](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.28785-p20-21.txt)。未核实现/复现，不冒全PDF图像阅读。
 
 旧约束→增量→选择：仅按历史平均成功率估计mixed-group机会会混淆任务mean的不确定性与同group响应相关性；BRACE把历史success/failure视为任务mean的Beta工作后验，再以单独浓度参数建group潜在成功率，用Beta moments积分预测固定k内非全同reward的概率，生成前按该量加exploration选题，而不调group size。区别于Ch33已经覆盖的生成后mixed-group筛选与straggler动态G。
 
@@ -75,7 +75,7 @@ actualowner：完整顺读Ch33混合结果/采样概率、生成后selector与�
 
 ## T5 — 2610.28958 Generic NN→Transformer Compilation；沿原6分；Ch49有限gap提案
 
-原证：[exact-v1 HTML](https://arxiv.org/html/2610.28958v1)，[核心/协议/数值原件](./source-model3-2610.28958.txt)中段有工具截断，不冒完整；必要[compilation lemmas与Theorem1–4证明补件](./source-model3-2610.28958-proofs.txt)。实读精确定义/primitive basis、transform-wise rank lowerbound、softmax tail/centroid假设、实测与直接数值/设备限制；不采应用域外推或代码实现背书。
+原证：[exact-v1 HTML](https://arxiv.org/html/2610.28958v1)，[核心/协议/数值原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.28958.txt)中段有工具截断，不冒完整；必要[compilation lemmas与Theorem1–4证明补件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.28958-proofs.txt)。实读精确定义/primitive basis、transform-wise rank lowerbound、softmax tail/centroid假设、实测与直接数值/设备限制；不采应用域外推或代码实现背书。
 
 旧约束→增量→选择：Transformer函数可由固定affine+逐项unary+有限routing表达，不等已有硬件能低价执行；source区分strict/Hadamard/extended primitive basis，给出分开实现Score/Mix时的unary-evaluation下界。这里的新边界不是又一次universal approximation，而是目标primitive权限决定精确图能否避免动态双线性工作的重物化。
 
@@ -97,7 +97,7 @@ actualowner：顺读Ch49“从计算图开始”到typed/e-graph、finite-FP rew
 
 ## T6 — 2610.28998 FlashNext；1+2+2=5；建议Books No Change/报告保留
 
-原证：[exact-v1 HTML](https://arxiv.org/html/2610.28998v1)，[必要文本](./source-model3-2610.28998.txt)。实读§2配置/计量、§3.1状态与显存、§3.2.1–2 offload/梯度、冻结选择及§3.3受控层梯、§4.3–4权重/保存、§5主配置/稳定性与结论；未核具体源码、所有kernel、恢复故障实验或长期质量，不冒production verified。
+原证：[exact-v1 HTML](https://arxiv.org/html/2610.28998v1)，[必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.28998.txt)。实读§2配置/计量、§3.1状态与显存、§3.2.1–2 offload/梯度、冻结选择及§3.3受控层梯、§4.3–4权重/保存、§5主配置/稳定性与结论；未核具体源码、所有kernel、恢复故障实验或长期质量，不冒production verified。
 
 旧约束→增量→选择：单训练node的HBM/host容量与复制时序相互约束，不能只换快kernel。Source在Qwen3.8FlashNext全48layer recipe把共享只读ngram、精确大小pinned arena、EP-local/worldsize1 expert梯度跨microstep驻GPU、一次offload、boundedbroadcast及checkpoint独立tensor storage串成可执行路径；对当前模型/机器有局部系统新证据，不推出通用训练算法新原理。
 
@@ -112,7 +112,7 @@ actualowner：实际完整读Ch39“从HBM分片到CPU/NVMe offload”中逐层F
 
 ## T7 — 2610.29172 Conditional Flow Variance；2+1+3=6；Ch24有限gap提案
 
-原证：[exact-v1 HTML](https://arxiv.org/html/2610.29172v1)，[核心/直接实验原件](./source-model3-2610.29172.txt)中段有工具截断，补[setup/AssumptionA1–3/mixture与证明](./source-model3-2610.29172-setup-proof.txt)及[必要假设/证明继续](./source-model3-2610.29172-assumptions.txt)。实读§3–7、AppA必要setup/A.1–A.3、A.4 numerical桥、B.1–B.2 coverage定义与B.3 policy/PushT设置；不采用biology/Sci结论，不冒全附件/代码复现。
+原证：[exact-v1 HTML](https://arxiv.org/html/2610.29172v1)，[核心/直接实验原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.29172.txt)中段有工具截断，补[setup/AssumptionA1–3/mixture与证明](./source-model3-2610.29172-setup-proof.txt)及[必要假设/证明继续](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.29172-assumptions.txt)。实读§3–7、AppA必要setup/A.1–A.3、A.4 numerical桥、B.1–B.2 coverage定义与B.3 policy/PushT设置；不采用biology/Sci结论，不冒全附件/代码复现。
 
 旧约束→增量→选择：同condition多次flow输出的方差不只真实data-noise；欠拟合conditioning可在终点混合邻近condition的真分布，未分辨的conditionalmean进入生成spread。因此更多随机样本不能单独识别aleatoric，需把拟合状态、conditionalmean误差与独立coverage一起检查，改变“用生成variance当环境噪声/已校准不确定性”的选择。
 
@@ -137,7 +137,7 @@ Base还可在同一次forward提供修正线索：以当前clean估计为主输�
 
 ## T8 — 2610.29281 Flat-RLVR；2+1+2=5；Ch33有限gap提案
 
-原证：[exact-v1 HTML](https://arxiv.org/html/2610.29281v1)，[必要核心/对照/直接反侧](./source-model3-2610.29281.txt)中段有工具截断，[§6.5费用补件](./source-model3-2610.29281-cost.txt)。实读§3 SAM/GRPO、§4局部推导/假设、§5算法与适配、§6主对照/机制与费用、B.1–B.3/C消融、D近似与F.1–F.4协议；未逐行验证全部AppA证明，不采用其普遍理论外推，未核代码/复现。
+原证：[exact-v1 HTML](https://arxiv.org/html/2610.29281v1)，[必要核心/对照/直接反侧](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.29281.txt)中段有工具截断，[§6.5费用补件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model3-2610.29281-cost.txt)。实读§3 SAM/GRPO、§4局部推导/假设、§5算法与适配、§6主对照/机制与费用、B.1–B.3/C消融、D近似与F.1–F.4协议；未逐行验证全部AppA证明，不采用其普遍理论外推，未核代码/复现。
 
 旧约束→增量→选择：已有奖励重权/答案bonus之外，source以周期SAM改变更新几何：固定同一rollout组，周期性在有界参数扰动处重算gradient，再按原参数坐标更新，结合cosine/focal成功率半径与ascent/descent gradientcentralization。SAM/LookSAM/GC本身不是新发明，局部增量是RLVR中period/半径与pass@1—高k覆盖的直接取舍，而不是“发现更大真实reasoningsupport”。
 

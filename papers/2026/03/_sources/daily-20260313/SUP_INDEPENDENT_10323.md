@@ -6,9 +6,9 @@
 
 实际读准备包 [SUP_EVIDENCE_10323_HANDOFF.md](./SUP_EVIDENCE_10323_HANDOFF.md)，但结论由原件核验而非直接采纳包内判断。精确身份是Jesse Yu、Nicholas Wei的 *The Orthogonal Vulnerabilities of Generative AI Watermarks: A Comparative Empirical Benchmark of Spatial and Latent Provenance*，arXiv:2603.10323。
 
-- [v1官方PDF原件](./SUP_HANDOFF7_SOURCE_10323_PDF.raw)：https://arxiv.org/pdf/2603.10323v1，608754 bytes，GET200，2026-10-10T04:34:01.641541Z，见[结果](./SUP_HANDOFF7_PDF_FETCH_RESULT.json)。实际读提取文本pp3–8的§3–6方法、主对照与直接限制；必要摘要主张亦回原文。HTML404不替代证据，也不导致全论文/附件扩审。
+- [v1官方PDF原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_HANDOFF7_SOURCE_10323_PDF.raw)：https://arxiv.org/pdf/2603.10323v1，608754 bytes，GET200，2026-10-10T04:34:01.641541Z，见[结果](./SUP_HANDOFF7_PDF_FETCH_RESULT.json)。实际读提取文本pp3–8的§3–6方法、主对照与直接限制；必要摘要主张亦回原文。HTML404不替代证据，也不导致全论文/附件扩审。
 - 原件中公式部分被文字提取遗漏，因此按PDF阅读技能将v1完整pp4–5渲染并实际目视，核§3.3公式/Fig2、§3.4公式与全部Fig3十行；没有认证运行实现、复现实验、完整攻击探针或全参考文献。
-- [当前官方abs](./SUP_HANDOFF7_CURRENT_10323.raw)的完整题摘、Comments/history已实际核；当前v2，没有可见withdrawn信号。为处理具体门槛变动，实际核[v2原PDF](./SUP_HANDOFF7_CURRENT_10323_PDF.raw)的必要pp4–5文字及完整页面视觉，https://arxiv.org/pdf/2603.10323v2，607989 bytes，GET200，2026-10-10T04:37:53.638077Z，见[结果](./SUP_HANDOFF7_REVISION_FETCH_RESULT.json)。不作整版diff或由修订提交时间倒灌本窗日期；修订不重复评分。
+- [当前官方abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_HANDOFF7_CURRENT_10323.raw)的完整题摘、Comments/history已实际核；当前v2，没有可见withdrawn信号。为处理具体门槛变动，实际核[v2原PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_HANDOFF7_CURRENT_10323_PDF.raw)的必要pp4–5文字及完整页面视觉，https://arxiv.org/pdf/2603.10323v2，607989 bytes，GET200，2026-10-10T04:37:53.638077Z，见[结果](./SUP_HANDOFF7_REVISION_FETCH_RESULT.json)。不作整版diff或由修订提交时间倒灌本窗日期；修订不重复评分。
 - 实际顺读[Ch72](../../../../../books/part-06-ai-infrastructure/72-security.md)当前190–218完整局部，特别是组件水印、regeneration transformation与10504解释重用两个完整段。唯一owner为ROADMAP的`PLATFORM-SECURITY`，不写Books或共享账本。
 
 ## 原证允许的局部结果

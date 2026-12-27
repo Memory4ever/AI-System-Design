@@ -4,7 +4,7 @@
 
 | 入口 | 实取和停止边界 |
 | --- | --- |
-| OpenAI Research | 正常 [07-29 22:58:19Z 回放](https://web.archive.org/web/20250729225819id_/https://openai.com/research/)，[原响应](openai-research-20250729.raw) 有站点壳和研究内容，所见本版 2025 带日条目只到 04-16 等，不含可复核的七月序列。已独立处理的 SWE-Lancer 说明不当新事件。只有本窗日期化 Research 流或具名新增技术原件才重开；不因缓存是 07-29 宣布无发布。 |
+| OpenAI Research | 正常 [07-29 22:58:19Z 回放](https://web.archive.org/web/20250729225819id_/https://openai.com/research/)，[原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250729/openai-research-20250729.raw) 有站点壳和研究内容，所见本版 2025 带日条目只到 04-16 等，不含可复核的七月序列。已独立处理的 SWE-Lancer 说明不当新事件。只有本窗日期化 Research 流或具名新增技术原件才重开；不因缓存是 07-29 宣布无发布。 |
 | Anthropic Research | 正常 [07-29 03:52:21Z 回放](https://web.archive.org/web/20250729035221id_/https://www.anthropic.com/research)，[原响应](anthropic-research-20250729.raw) 有内嵌 07-17/18 插图创建/更新时间，不能证明研究发布日，07-28T19:18:26Z 是 Settings 的 `_updatedAt` 不是发布。该历史切片没有可定日的 07-28 技术研究卡，外缺须待窗内的正式研究目录或具名原件。 |
 | Google Research / DeepMind | 正常 [07-28 01:33:13Z 的 Google Pubs](https://web.archive.org/web/20250728013313id_/https://research.google/pubs/) 实取 [原响应](google-pubs-20250728.raw)，未取得明确到日的目标窗论文卡。现行 Pubs 不能替旧日；DeepMind 选录和 Google Blog 的 SensorLM 07-28 同核心定点见 [独立证据](INDEPENDENT_ENTRY.md#机构增量点检--seed-与-google)。只在恢复日期化学术卡或具体原件时重开这一缺口。 |
 | Meta FAIR | FAIR Publications 以本窗定位正常仅返回 2026-10-06 快照；未用后档作正证。工程目录不替研究论文。DINO-world 仅采已独立通过的增量，其他要有本窗带日目录或具名原件。 |

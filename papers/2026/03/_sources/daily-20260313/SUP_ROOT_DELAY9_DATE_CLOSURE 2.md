@@ -22,7 +22,7 @@
 
 具名venue信号定点补查：
 
-- 13395：实际完整读[CVF目录](./SUP_ROOT_COT_CVF.txt)与作者项目日期相关段/全部可见BibTeX，[结果](./SUP_ROOT_DELAY_VENUE_MANIFEST_RESULT.json)。同题同五作者，CVF BibTeX是June2026；项目只写Accepted at CVPR2026与arXiv ID，没有原始公开日。后发表不证明早稿公开，也不消除原日缺口。
+- 13395：实际完整读[CVF目录](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ROOT_COT_CVF.txt)与作者项目日期相关段/全部可见BibTeX，[结果](./SUP_ROOT_DELAY_VENUE_MANIFEST_RESULT.json)。同题同五作者，CVF BibTeX是June2026；项目只写Accepted at CVPR2026与arXiv ID，没有原始公开日。后发表不证明早稿公开，也不消除原日缺口。
 - 13396：具名官方forum `AiBUm6iKBf` GET200实为challenge redirect；API2该note GET403，见同一结果。索引能发现题名/作者/ICLR2026 PDF，但没有可采用的原始公开日期，不采用搜索抓取年龄或第三方时间。原始note/date响应仍必要，不以会议年判窗外。
 
 ## 精确终态与重开

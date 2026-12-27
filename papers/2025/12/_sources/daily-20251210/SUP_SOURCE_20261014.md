@@ -2,19 +2,19 @@
 
 ## 1. OpenAI本日原件/完整日覆盖与有限贡献层
 
-本日一次compressed/max90 GET官方news/rss.xml实际200/exit0，传输133661字节/[文件785022字节](SUP_openai_20261014.xml)，标准XML1288item；转GMT→BJT Dec09五项：AAIF17、Certification14、Telekom/Denise/CBA各08，Dec08三项为前界、Dec10 Scout24 00/cyber20为后界。新完整自然日含08三项，不沿旧09:00起窗漏掉；新请求即使内容与另一日相同也不继承Source。
+本日一次compressed/max90 GET官方news/rss.xml实际200/exit0，传输133661字节/[文件785022字节](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251210/SUP_openai_20261014.xml)，标准XML1288item；转GMT→BJT Dec09五项：AAIF17、Certification14、Telekom/Denise/CBA各08，Dec08三项为前界、Dec10 Scout24 00/cyber20为后界。新完整自然日含08三项，不沿旧09:00起窗漏掉；新请求即使内容与另一日相同也不继承Source。
 
 actual完整核心读取Telekom/CBA/课程及AAIF，Denise只明确人事标题范围止；AAIF同原event既有治理捐赠层有效，不扩全部MCP/AGENTS/Goose规范。Telekom只是合作/2026拟推出产品与Enterprise/network copilot采用方向，CBA是员工部署/连接器/培训与未来Agent用例，课程是职业/教学训练项目：没有新的模型或执行协议/受控失效边界，贡献前C；不用客户规模/网络金融主题自动准入，不采privacy-first/secure/组织采用因果保证。Feynman§6 actual新XML与Telekom/CBA core层已通过，原AAIF C/课程人事范围有效，非整个机构历史无遗漏。
 
 ## 2. Anthropic本日原HTML和解析失败纠正
 
-本日单次Research GET实际200/exit0、传输51411/[文件283753字节](SUP_anthropic_20261014.html)。首次HTMLParser仅直接script json.loads得到0，是未解码Next RSC，不写零条/源失败；随后标准JSONDecoder.raw_decode解`self.__next_f.push`公开序列化payload及每行RSC值，跳27import模块，实际30JSON值/27结构root＋3scalar，post179出现/176unique slug/170unique非空publishedOn日期值。新文件实际解析，不沿昨日Source结论。
+本日单次Research GET实际200/exit0、传输51411/[文件283753字节](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251210/SUP_anthropic_20261014.html)。首次HTMLParser仅直接script json.loads得到0，是未解码Next RSC，不写零条/源失败；随后标准JSONDecoder.raw_decode解`self.__next_f.push`公开序列化payload及每行RSC值，跳27import模块，实际30JSON值/27结构root＋3scalar，post179出现/176unique slug/170unique非空publishedOn日期值。新文件实际解析，不沿昨日Source结论。
 
 按原明确Z时区转BJT：SmartContracts Dec01 08→TransformingWork Dec03 02:58→Interviewer Dec05 01→Vend Dec18 18:33，当前数组Dec09无item字段，不授全部研究组/全机构零事件。旧Alignment December六→November两的有效入口协议/界面不是本轮覆盖结论，必要本日入口另有限核，不取消到期源或只继承前日SGTMcore；未读普通保持普通。
 
 ## 3. 本日Qwen单篇prepared不等全14
 
-Blog本日0行后公开retrieval单次compressed/max120真实200/exit0，传输1058041/[文件4781799字节](SUP_qwen_retrieval_20261014.json)，标准JSON data.articles40，仅元字段与唯一Dec09Omni完整HTML。目录extra.date/HTML published/BlogPosting/visible Dec09 05BJT，型号Dec01不是公开日；正文release新增system prompt定制声明有窄兼容增量，性能/fully-addressed宣传不采用。单篇原核心、身份/日期与有限3分仅报告提案见[SUP_QWEN](SUP_QWEN_20261014.md)，Feynman§7 actual日期/窄P有限层通过、正式评分处置待实际裁决，不扩40全文/权重/旧Omni架构。legacy无在途或块请求。
+Blog本日0行后公开retrieval单次compressed/max120真实200/exit0，传输1058041/[文件4781799字节](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251210/SUP_qwen_retrieval_20261014.json)，标准JSON data.articles40，仅元字段与唯一Dec09Omni完整HTML。目录extra.date/HTML published/BlogPosting/visible Dec09 05BJT，型号Dec01不是公开日；正文release新增system prompt定制声明有窄兼容增量，性能/fully-addressed宣传不采用。单篇原核心、身份/日期与有限3分仅报告提案见[SUP_QWEN](SUP_QWEN_20261014.md)，Feynman§7 actual日期/窄P有限层通过、正式评分处置待实际裁决，不扩40全文/权重/旧Omni架构。legacy无在途或块请求。
 
 ## 4. Google/Zai实际首范围及新旧时间角色
 
@@ -28,9 +28,9 @@ Anthropic Alignment本日实际目录只选择December2025六项与November两�
 
 Meta首Research0可读行后本日精确旧publications page4入口实际timeout，旧邻接只身份/接口限制，不写本次成功或零。DeepSeek主站本日UnexpectedStatusCode；具名V3.2原News实际Dec01只title/date/发布身份，不重机制/性能；本日SGLang官方issue API一次200/exit0、3734传输，current metadata createdDec09 03:22:07Z/updatedFeb20,2026 00:26:20Z/closed00:26:19Z/comments5与原核匹配。相同updated/comment数说明原必要五评论/两个v0.5.6blob和inactive关闭角色有效复用，不用state_reason completed授已修复；不重实现/复现。
 
-Kimi注册Platform本日26卡，最新Nov07/ThinkingNov06至2024May29；真实changelog Nov06→Oct27→Sep05→2024Apr30，只有本日显示元字段，不扫所有repo或继承前日额外Research17为本源完成。Hunyuan首Research本日timeout后公开publicList一次200/code0/data.totalNum9/list9，[315236bytes新文件](SUP_hunyuan_20261014.json)，九项publishedAt/displayPublishTime按秒转BJT均2026、最早Feb03，Hy3 preview发布Jun25/显示Apr23分离；updated不作公开日，仅metadata，不沿旧十一或未显示2025段为零研究。
+Kimi注册Platform本日26卡，最新Nov07/ThinkingNov06至2024May29；真实changelog Nov06→Oct27→Sep05→2024Apr30，只有本日显示元字段，不扫所有repo或继承前日额外Research17为本源完成。Hunyuan首Research本日timeout后公开publicList一次200/code0/data.totalNum9/list9，[315236bytes新文件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251210/SUP_hunyuan_20261014.json)，九项publishedAt/displayPublishTime按秒转BJT均2026、最早Feb03，Hy3 preview发布Jun25/显示Apr23分离；updated不作公开日，仅metadata，不沿旧十一或未显示2025段为零研究。
 
-Seed本日直接官方2025公开API paper/Blog各一真实200/StatusCode0，新[file49453](SUP_seed_papers_us_20261014.json)/[41802](SUP_seed_blog_us_20261014.json)，真实sub_article_list各18/total94及45/next20/has_moretrue；全部18 ID/title/PublishDate/pin元字段标准JSON解析。paper Dec15→Dec02→Oct22，Blog Dec24/18/Dec16 18:47→Dec02→Nov27，Dec09字段无对象；不扩94/45、pin/午夜不补上线时刻、不复读GRRL/八月或Science。不是原readerlocale en/count8的六条或他日US的Source继承。
+Seed本日直接官方2025公开API paper/Blog各一真实200/StatusCode0，新[file49453](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251210/SUP_seed_papers_us_20261014.json)/[41802](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251210/SUP_seed_blog_us_20261014.json)，真实sub_article_list各18/total94及45/next20/has_moretrue；全部18 ID/title/PublishDate/pin元字段标准JSON解析。paper Dec15→Dec02→Oct22，Blog Dec24/18/Dec16 18:47→Dec02→Nov27，Dec09字段无对象；不扩94/45、pin/午夜不补上线时刻、不复读GRRL/八月或Science。不是原readerlocale en/count8的六条或他日US的Source继承。
 
 ERNIE本日首页十项Dec23→Dec09 Preview1103→Nov21、真实2/2六项Nov11/Nov07→Jun30末。Dec09 Preview原同event核心仅排行榜/score，无独立机制/失败评价增量的C层复用，不从型号1103/1203或重新排名推first/架构；原读取域不冒独立benchmark。MiMo本日Paper8与Blog15/More无实际更多历史link，PaperOct21/Sep19与2026Jan08邻接；本次/blog真实成功并明示Introducing MiMo-V2-Flash Dec16，只日期/title，不读窗后新机制/MOPD正文或沿其它日失败。MiniMax本日EN12/CN重定向minimax.cn13卡，Dec23→Oct27（CN至Jan15），AgentTech目录真实三2026Oct08/Sep22/Sep19，只metadata、未读2026正文/全llms索引；不沿旧techblog失败、不忽略已发生Tech触发。
 

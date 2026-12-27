@@ -21,7 +21,7 @@
 
 ## 日期入口实际停止及权限
 
-[official Advanced form](supplement-20261012/arxiv-advanced-form.raw)明确Announcement date supports only year and month granularity。实际[同日请求](supplement-20261012/arxiv-announced-day.request.json)/[响应](supplement-20261012/arxiv-announced-day.raw)为End date must be later than start date；[月请求](supplement-20261012/arxiv-announced-month.request.json)/[响应](supplement-20261012/arxiv-announced-month.raw)一hit只证明originalv1月。不是API announcement字段，也不靠submitted推日期。对同一限制不重复每个P请求，最终每一未知P只在缺口列一次自然日/必要身份替代，原39时刻请求只历史，不施给新增。
+[official Advanced form](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/supplement-20261012/arxiv-advanced-form.raw)明确Announcement date supports only year and month granularity。实际[同日请求](supplement-20261012/arxiv-announced-day.request.json)/[响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/supplement-20261012/arxiv-announced-day.raw)为End date must be later than start date；[月请求](supplement-20261012/arxiv-announced-month.request.json)/[响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/supplement-20261012/arxiv-announced-month.raw)一hit只证明originalv1月。不是API announcement字段，也不靠submitted推日期。对同一限制不重复每个P请求，最终每一未知P只在缺口列一次自然日/必要身份替代，原39时刻请求只历史，不施给新增。
 
 表外具名触发不是全会议扫描：TeLLMe旧精确v1/官方April公告月、AIES出版方与IndiCASA作者news、ASRU目标row398、U-LAG作者目标AB/news及SRC-OPENREVIEW Oracle-RLAIF单note/API/PDF。实际原件/执行状态与身份权限见[SUP_DATE](SUP_DATE_20261012.md)；接受与后发出版/会议不自动证明firstpublic，OpenReview challenge/403不当成功正文。
 

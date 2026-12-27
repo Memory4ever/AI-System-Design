@@ -90,20 +90,20 @@ web可读内容是本次工具返回，不伪称curl原件或2025历史快照：
 | 名称 | 起点UTC | exit/HTTP | 字节 | 本地证据 |
 | --- | --- | --- | --- | --- |
 | openai-rss | 04:09:06 UTC | 0 / 200 | 784414 | [headers](./institutions-supplement-20261011-openai-rss.headers) / [原响应](./institutions-supplement-20261011-openai-rss.raw) |
-| anthropic | 04:09:07 UTC | 0 / 200 | 282283 | [headers](./institutions-supplement-20261011-anthropic.headers) / [原响应](./institutions-supplement-20261011-anthropic.raw) |
+| anthropic | 04:09:07 UTC | 0 / 200 | 282283 | [headers](./institutions-supplement-20261011-anthropic.headers) / [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/institutions-supplement-20261011-anthropic.raw) |
 | google-july | 04:09:08 UTC | 28 / 000 | 0 | [headers](./institutions-supplement-20261011-google-july.headers); 无正文 |
 | meta | 04:09:09 UTC | 35 / 000 | 0 | [headers](./institutions-supplement-20261011-meta.headers); 无正文 |
-| qwen-page2 | 04:09:09 UTC | 0 / 200 | 17379 | [headers](./institutions-supplement-20261011-qwen-page2.headers) / [原响应](./institutions-supplement-20261011-qwen-page2.raw) |
+| qwen-page2 | 04:09:09 UTC | 0 / 200 | 17379 | [headers](./institutions-supplement-20261011-qwen-page2.headers) / [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/institutions-supplement-20261011-qwen-page2.raw) |
 | ernie-page2 | 04:09:10 UTC | 0 / 200 | 20533 | [headers](./institutions-supplement-20261011-ernie-page2.headers) / [原响应](./institutions-supplement-20261011-ernie-page2.raw) |
 | mimo | 04:09:10 UTC | 0 / 200 | 58220 | [headers](./institutions-supplement-20261011-mimo.headers) / [原响应](./institutions-supplement-20261011-mimo.raw) |
 | seed-research | 04:12:08 UTC | 0 / 200 | 114100 | [headers](./institutions-supplement-20261011-seed-research.headers) / [原响应](./institutions-supplement-20261011-seed-research.raw) |
 | hunyuan | 04:12:09 UTC | 0 / 200 | 6893 | [headers](./institutions-supplement-20261011-hunyuan.headers) / [原响应](./institutions-supplement-20261011-hunyuan.raw) |
 | hunyuan-api | 04:12:09 UTC | 0 / 200 | 315236 | [headers](./institutions-supplement-20261011-hunyuan-api.headers) / [原响应](./institutions-supplement-20261011-hunyuan-api.raw) |
-| zai | 04:12:09 UTC | 0 / 200 | 1276424 | [headers](./institutions-supplement-20261011-zai.headers) / [原响应](./institutions-supplement-20261011-zai.raw) |
+| zai | 04:12:09 UTC | 0 / 200 | 1276424 | [headers](./institutions-supplement-20261011-zai.headers) / [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/institutions-supplement-20261011-zai.raw) |
 | seed-main | 04:15:57 UTC | 0 / 200 | 1857907 | [headers](./institutions-supplement-20261011-seed-main.headers) / [原响应](./institutions-supplement-20261011-seed-main.raw) |
-| deepseek-updates | 04:15:57 UTC | 0 / 200 | 48079 | [headers](./institutions-supplement-20261011-deepseek-updates.headers) / [原响应](./institutions-supplement-20261011-deepseek-updates.raw) |
+| deepseek-updates | 04:15:57 UTC | 0 / 200 | 48079 | [headers](./institutions-supplement-20261011-deepseek-updates.headers) / [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/institutions-supplement-20261011-deepseek-updates.raw) |
 | minimax-envato | 04:15:58 UTC | 0 / 200 | 64760 | [headers](./institutions-supplement-20261011-minimax-envato.headers) / [原响应](./institutions-supplement-20261011-minimax-envato.raw) |
-| deepmind-pubs | 04:15:58 UTC | 0 / 200 | 142513 | [headers](./institutions-supplement-20261011-deepmind-pubs.headers) / [原响应](./institutions-supplement-20261011-deepmind-pubs.raw) |
+| deepmind-pubs | 04:15:58 UTC | 0 / 200 | 142513 | [headers](./institutions-supplement-20261011-deepmind-pubs.headers) / [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/institutions-supplement-20261011-deepmind-pubs.raw) |
 | google-pubs | 04:16:00 UTC | 28 / 000 | 0 | [headers](./institutions-supplement-20261011-google-pubs.headers); 无正文 |
 | seed-type1-token0 | 04:17:15 UTC | 0 / 200 | 49455 | [headers](./institutions-supplement-20261011-seed-type1-token0.headers) / [原响应](./institutions-supplement-20261011-seed-type1-token0.raw) |
 | seed-type2-token0 | 04:17:16 UTC | 0 / 200 | 41802 | [headers](./institutions-supplement-20261011-seed-type2-token0.headers) / [原响应](./institutions-supplement-20261011-seed-type2-token0.raw) |
@@ -112,16 +112,16 @@ web可读内容是本次工具返回，不伪称curl原件或2025历史快照：
 | deepmind-pubs2 | 04:17:16 UTC | 0 / 200 | 143342 | [headers](./institutions-supplement-20261011-deepmind-pubs2.headers) / [原响应](./institutions-supplement-20261011-deepmind-pubs2.raw) |
 | seed-type1-token20 | 04:18:28 UTC | 0 / 200 | 53526 | [headers](./institutions-supplement-20261011-seed-type1-token20.headers) / [原响应](./institutions-supplement-20261011-seed-type1-token20.raw) |
 | seed-type2-token20 | 04:18:29 UTC | 0 / 200 | 38756 | [headers](./institutions-supplement-20261011-seed-type2-token20.headers) / [原响应](./institutions-supplement-20261011-seed-type2-token20.raw) |
-| zai-page2 | 04:18:29 UTC | 0 / 200 | 1397497 | [headers](./institutions-supplement-20261011-zai-page2.headers) / [原响应](./institutions-supplement-20261011-zai-page2.raw) |
+| zai-page2 | 04:18:29 UTC | 0 / 200 | 1397497 | [headers](./institutions-supplement-20261011-zai-page2.headers) / [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/institutions-supplement-20261011-zai-page2.raw) |
 | mimo-8557 | 04:18:30 UTC | 0 / 404 | 190 | [headers](./institutions-supplement-20261011-mimo-8557.headers) / [原响应](./institutions-supplement-20261011-mimo-8557.raw) |
 | mimo-6159 | 04:18:31 UTC | 0 / 404 | 190 | [headers](./institutions-supplement-20261011-mimo-6159.headers) / [原响应](./institutions-supplement-20261011-mimo-6159.raw) |
 | bytedexter-identity | 04:18:32 UTC | 0 / 200 | 42775 | [headers](./institutions-supplement-20261011-bytedexter-identity.headers) / [原响应](./institutions-supplement-20261011-bytedexter-identity.raw) |
-| mimo-8557-async | 04:18:53 UTC | 0 / 200 | 7920 | [headers](./institutions-supplement-20261011-mimo-8557-async.headers) / [原响应](./institutions-supplement-20261011-mimo-8557-async.raw) |
-| mimo-6159-async | 04:18:53 UTC | 0 / 200 | 25477 | [headers](./institutions-supplement-20261011-mimo-6159-async.headers) / [原响应](./institutions-supplement-20261011-mimo-6159-async.raw) |
+| mimo-8557-async | 04:18:53 UTC | 0 / 200 | 7920 | [headers](./institutions-supplement-20261011-mimo-8557-async.headers) / [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/institutions-supplement-20261011-mimo-8557-async.raw) |
+| mimo-6159-async | 04:18:53 UTC | 0 / 200 | 25477 | [headers](./institutions-supplement-20261011-mimo-6159-async.headers) / [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/institutions-supplement-20261011-mimo-6159-async.raw) |
 | minimax-blog-cn | 04:18:53 UTC | 0 / 200 | 144114 | [headers](./institutions-supplement-20261011-minimax-blog-cn.headers) / [原响应](./institutions-supplement-20261011-minimax-blog-cn.raw) |
 | minimax-blog-en | 04:18:54 UTC | 0 / 200 | 134698 | [headers](./institutions-supplement-20261011-minimax-blog-en.headers) / [原响应](./institutions-supplement-20261011-minimax-blog-en.raw) |
 | hunyuan-main | 04:19:57 UTC | 0 / 200 | 542746 | [headers](./institutions-supplement-20261011-hunyuan-main.headers) / [原响应](./institutions-supplement-20261011-hunyuan-main.raw) |
-| mimo-hss-date | 04:19:57 UTC | 0 / 200 | 64692 | [headers](./institutions-supplement-20261011-mimo-hss-date.headers) / [原响应](./institutions-supplement-20261011-mimo-hss-date.raw) |
+| mimo-hss-date | 04:19:57 UTC | 0 / 200 | 64692 | [headers](./institutions-supplement-20261011-mimo-hss-date.headers) / [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/institutions-supplement-20261011-mimo-hss-date.raw) |
 | zai-releases | 04:19:58 UTC | 0 / 200 | 254035 | [headers](./institutions-supplement-20261011-zai-releases.headers) / [原响应](./institutions-supplement-20261011-zai-releases.raw) |
 | hunyuan-list-js | 04:20:58 UTC | 0 / 200 | 10220 | [headers](./institutions-supplement-20261011-hunyuan-list-js.headers) / [原响应](./institutions-supplement-20261011-hunyuan-list-js.raw) |
 | hunyuan-api-js | 04:20:59 UTC | 0 / 200 | 429 | [headers](./institutions-supplement-20261011-hunyuan-api-js.headers) / [原响应](./institutions-supplement-20261011-hunyuan-api-js.raw) |

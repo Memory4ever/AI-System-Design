@@ -4,7 +4,7 @@
 
 ## 已成立的日期与证据权限
 
-[官方原 RSS](openai.xml) release/Addendum 两条 `Wed, 12 Nov 2025 00:00:00 GMT`，均为 BJT `2025-11-12T08:00:00+08:00`。采用官方发布字段，不反填正文日粒度时刻。[Ohm FIRST](FIRST_INDEPENDENT_REVIEW.md)20:33:29实际通过同家族准入、RSS落窗及2025必要核心，20:53:26重申无需空查。以后仅真实带时区且冲突的原公告到达才重开日期依赖。发布与card不计两家族，受限方向评分 `2+1+2=5`，不相加为10。
+[官方原 RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251112/openai.xml) release/Addendum 两条 `Wed, 12 Nov 2025 00:00:00 GMT`，均为 BJT `2025-11-12T08:00:00+08:00`。采用官方发布字段，不反填正文日粒度时刻。[Ohm FIRST](FIRST_INDEPENDENT_REVIEW.md)20:33:29实际通过同家族准入、RSS落窗及2025必要核心，20:53:26重申无需空查。以后仅真实带时区且冲突的原公告到达才重开日期依赖。发布与card不计两家族，受限方向评分 `2+1+2=5`，不相加为10。
 
 原锚点：[发布原响应](12-first-original.txt)L156–161、403–421；[2025五页card原文本](12-gpt51-pdf-date.txt)§1–3/Tables1–3及[Hub原响应](12-core-headers.txt)。当前恢复实际重新读取上述发布段、card全核心与表列，没有使用后续API配置。截图接口只有引用，未像素核表；没有模型执行/复现。
 

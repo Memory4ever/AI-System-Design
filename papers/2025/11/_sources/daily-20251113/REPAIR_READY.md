@@ -12,7 +12,7 @@
 
 材料：[Differentially private machine learning at scale with JAX-Privacy](https://research.google/blog/differentially-private-machine-learning-at-scale-with-jax-privacy/)，官方日期原值 November 12, 2025，未披露时区/精确时刻。读原 [raw-web-07](./raw-web-07.json) 中该博客核心104–143行；本次一次定点补读同一官方博客和 [v1.0.0 README](https://raw.githubusercontent.com/google-deepmind/jax_privacy/v1.0.0/README.md)，实际结果保存为 [raw-web-32-repair](./raw-web-32-repair.json)。没有扩 JAX runtime 或历年目录。
 
-有限对照：[release 原返回](./raw-jax-privacy-releases.json) 的 tag=v1.0.0、published_at=2025-07-10T15:34:35Z，仅证明该release事件在July，不单独决定博客贡献。
+有限对照：[release 原返回](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251113/raw-jax-privacy-releases.json) 的 tag=v1.0.0、published_at=2025-07-10T15:34:35Z，仅证明该release事件在July，不单独决定博客贡献。
 
 | 博客核心命题 | 已有材料与实际差额判断 |
 | --- | --- |
@@ -25,7 +25,7 @@
 
 ## 2. 三份现存v1完整题摘：贡献保留，日期终态隔离
 
-本次只抽取以下身份的完整题摘与原published/updated字段，不读整批92、不展开全文。前两项来自 [core-repair XML](./raw-arxiv-api-core-repair.xml)，第三项来自 [revisions XML](./raw-arxiv-revisions.xml)；后一文件名不赋予修订查询权限，原响应实际仍是submittedDate发现。
+本次只抽取以下身份的完整题摘与原published/updated字段，不读整批92、不展开全文。前两项来自 [core-repair XML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251113/raw-arxiv-api-core-repair.xml)，第三项来自 [revisions XML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251113/raw-arxiv-revisions.xml)；后一文件名不赋予修订查询权限，原响应实际仍是submittedDate发现。
 
 | 精确身份 / 完整原题 | 原字段 published=updated（提交元数据，不是public） | 具体准入命题与作者拟评分 |
 | --- | --- | --- |
@@ -47,7 +47,7 @@
 | [2511.08484v2](https://arxiv.org/abs/2511.08484v2), Patching LLM Like Software: A Lightweight Method for Improving Safety Policy in Large Language Models | 2025-11-11T17:25:44Z / 2026-04-27T17:07:15Z | 当前v2窗外，不用安全patch参数/结果反推v1；无已证明的重要本窗修订。 |
 | [2511.08003v2](https://arxiv.org/abs/2511.08003v2), Sharp Eyes and Memory for VideoLLMs: Information-Aware Visual Token Pruning for Efficient and Reliable VideoLLM Reasoning | 2025-11-11T09:07:40Z / 2025-12-04T06:19:39Z | 当前v2窗外，不用SharpV当前题摘证明November的pruning/Flash兼容命题；published不赋予当前摘要v1身份。 |
 
-前两份完整当前题摘在core-repair XML，第三份在 [memory XML](./raw-arxiv-memory.xml)，已读以核实实际信号/版本污染风险，而非历史准入。**本窗终态保留项，不用于正面证据、Books或无遗漏断言**；不是声称精确v1无法下载，也不是安全信号无价值。定点重开条件：精确历史v1与官方首公开链可核且归本窗，才定点筛该版本；若归其他日期则留真实归属日线索。不为当前晚版遍历全部历史revision或重开92项。
+前两份完整当前题摘在core-repair XML，第三份在 [memory XML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251113/raw-arxiv-memory.xml)，已读以核实实际信号/版本污染风险，而非历史准入。**本窗终态保留项，不用于正面证据、Books或无遗漏断言**；不是声称精确v1无法下载，也不是安全信号无价值。定点重开条件：精确历史v1与官方首公开链可核且归本窗，才定点筛该版本；若归其他日期则留真实归属日线索。不为当前晚版遍历全部历史revision或重开92项。
 
 ## 4. 报告同步与局部复核请求
 

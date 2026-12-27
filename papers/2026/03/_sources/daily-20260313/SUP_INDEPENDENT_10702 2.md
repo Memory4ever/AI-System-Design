@@ -4,7 +4,7 @@
 
 ## 实际原证与停止范围
 
-实际读准备包 [SUP_EVIDENCE_10702.md](./SUP_EVIDENCE_10702.md)，但不以其结论替原件。独立实际读取 [官方 exact-v1 原响应](./SUP_CORE_10702.raw) 中 §3.1–3.3 / Eq1–5、§4.1、§4.2 decoder / 完整 Table1、§4.3 全部机制比较 / 完整 Tables4–5、§4.4、AppA1–A3 与 AppG；另读对应精确文本的完整 Table6。直接解析 raw 的数学 alttext 与完整表格，不用摘要或图片解释代替表格。Figure4/6–8 仅 caption/正文描述，不声称像素、曲线或精确视觉结果已核。
+实际读准备包 [SUP_EVIDENCE_10702.md](./SUP_EVIDENCE_10702.md)，但不以其结论替原件。独立实际读取 [官方 exact-v1 原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10702.raw) 中 §3.1–3.3 / Eq1–5、§4.1、§4.2 decoder / 完整 Table1、§4.3 全部机制比较 / 完整 Tables4–5、§4.4、AppA1–A3 与 AppG；另读对应精确文本的完整 Table6。直接解析 raw 的数学 alttext 与完整表格，不用摘要或图片解释代替表格。Figure4/6–8 仅 caption/正文描述，不声称像素、曲线或精确视觉结果已核。
 
 [Manifest](./SUP_CORE_10702_MANIFEST_RESULT.json) 实际 ID/最终 URL 为 `https://arxiv.org/html/2603.10702v1`，GET200，452730 bytes，2026-10-10T02:51:10.550283Z。实际题摘身份为 UniCom: Unified Multimodal Modeling via Compressed Continuous Semantic Representations、Yaqi Zhao 等八作者；缓存显示唯一 v1，未显示 Comments、撤回或纠错标记。只核当前材料可见信号，不遍历全版本或全站证明无标记。主生成/编辑 Tables2–3、附录定性样本、代码与旧 codec 不展开；本两段采用不依赖它们。
 

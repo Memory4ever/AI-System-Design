@@ -8,7 +8,7 @@ fresh实际读取AGENTS、研究合同、来源使用说明/每日组/arXiv范�
 
 ## 1. 事件、身份与最小贡献
 
-实际打开[Introducing gpt-oss-safeguard](https://openai.com/index/introducing-gpt-oss-safeguard/)技术core L36–76、[report入口](https://openai.com/index/gpt-oss-safeguard-technical-report/)L24–29；实际解析本日[RSS原XML](openai-rss.raw)1245项的窗内切片，共6条。两篇safeguard的原字段均`Wed, 29 Oct 2025 00:00:00 GMT`，即BJT08:00，支持本次文章/research-preview发布事件1家族。两个网页显示Oct29，report入口直接链接本轮所读PDF；不由RSS推权重首次上传、PDF历史字节不变或此前从未可访问，不另计第二家族。
+实际打开[Introducing gpt-oss-safeguard](https://openai.com/index/introducing-gpt-oss-safeguard/)技术core L36–76、[report入口](https://openai.com/index/gpt-oss-safeguard-technical-report/)L24–29；实际解析本日[RSS原XML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251029/openai-rss.raw)1245项的窗内切片，共6条。两篇safeguard的原字段均`Wed, 29 Oct 2025 00:00:00 GMT`，即BJT08:00，支持本次文章/research-preview发布事件1家族。两个网页显示Oct29，report入口直接链接本轮所读PDF；不由RSS推权重首次上传、PDF历史字节不变或此前从未可访问，不另计第二家族。
 
 最小链条：固定label分类器改变政策通常需要新的标注/重训；本次开放reasoning classifier把policy与待分类content作为推理输入，可在所述接口下迭代policy；这使规则迭代快但推理较贵的风险面可考虑reasoner，稳定低延迟风险仍可保留专用classifier。新增的是此具体可用设计与受限分类证据，不是“防御要分层”“policy应版本化”等成熟原则，也不是把20B/120B名称或发布标签当贡献。
 

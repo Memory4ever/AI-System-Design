@@ -103,7 +103,7 @@ root实际中心争议核验：06070§2.3/4.1–4.2的经验观察与共同RoPE/
 
 ## 本日公开资格组合（日期级，不追时刻）
 
-官方[availability](https://info.arxiv.org/help/availability.html)的公告/永久ID分配语义、Apr08原有效[日期reconciliation](../daily-20260408/V3_DATE_RECONCILIATION.md#实际边界证据)的04934前批→04935首边→06170尾边→06171次批，及本批官方OAI共同构成公开日期有界推断。原始OAI[Apr08 cs](../arxiv-owner-replay-20260903/oai-list-identifiers/2026-04-08-cs.xml)中06129/06163的header datestamp为Apr08；有后版者current OAI可能移到May，故不能单用OAI或任一时间字段。自身可用上界来自原官方DOI `dates Updated/dateInformation=v1`，不是Submitted或注册本身：
+官方[availability](https://info.arxiv.org/help/availability.html)的公告/永久ID分配语义、Apr08原有效[日期reconciliation](../daily-20260408/V3_DATE_RECONCILIATION.md#实际边界证据)的04934前批→04935首边→06170尾边→06171次批，及本批官方OAI共同构成公开日期有界推断。原始OAI[Apr08 cs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/arxiv-owner-replay-20260903/oai-list-identifiers/2026-04-08-cs.xml)中06129/06163的header datestamp为Apr08；有后版者current OAI可能移到May，故不能单用OAI或任一时间字段。自身可用上界来自原官方DOI `dates Updated/dateInformation=v1`，不是Submitted或注册本身：
 
 | 精确家族 | v1 Updated原字段（UTC） | 本轮角色 |
 | --- | --- | --- |

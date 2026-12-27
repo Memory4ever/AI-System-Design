@@ -4,7 +4,7 @@ root独核§9已actual完整5/Algo1/6.1T1/6.2/7.3T3–4/limits/AppD，通过当�
 
 作者Kierkegaard。旧v1完整AB具体C提案与currentv2重大修订分责；root§7已核原comment确为major revision，不能v1C提前关闭当前事件。本包只actual当前精确v2受影响workflow/验证/反侧，不研究2026整日/全年，也不倒填Oct12/v1正文。
 
-[原v2 HTML](https://arxiv.org/html/2510.15969v2)/[本日565787bytes原件](SUP_CORE_2510.15969v2_20261014.raw)真实200/exit0；官方header为02Feb2026的v2，版本归属不是Oct12首次版。实际完整§5/5.1–5.4/Algo1、§6.1/T1、6.2、7.3/T3–4与Limitations、AppD；没有执行solver/code或核全部实例/附件、其他自动线性化recipe。原v1只复用已实际AB，不用v2机制证明原v1具备。
+[原v2 HTML](https://arxiv.org/html/2510.15969v2)/[本日565787bytes原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.15969v2_20261014.raw)真实200/exit0；官方header为02Feb2026的v2，版本归属不是Oct12首次版。实际完整§5/5.1–5.4/Algo1、§6.1/T1、6.2、7.3/T3–4与Limitations、AppD；没有执行solver/code或核全部实例/附件、其他自动线性化recipe。原v1只复用已实际AB，不用v2机制证明原v1具备。
 
 当前v2拟窄P，替代先前“当前family也C”的过强层，不改v1C：parameter-aware detection产依赖结构、deterministic depth-descending sequencer、type-specific reformulation的state消费与numeric context成立条件有实际可迁移验证反侧。§7.3十随机实例/三runs，C1–4没有parameter values的OSR均0，DSR却depth2常100%；syntax pattern检测/solver编译/最优值相符不能合成一个“exact reasoning”证据。C5数值/context与C6更多localconstraints有反侧：depth2 OSR86.67→73.33退步、depth>=3 33.33→46.67，不授信息越多全部更好。仅这些当前条件，不采73%/8.3x全pipeline效率或数学保证。
 

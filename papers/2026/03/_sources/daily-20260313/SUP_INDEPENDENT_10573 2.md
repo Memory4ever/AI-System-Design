@@ -4,7 +4,7 @@
 
 ## 原件与实际范围
 
-实际读 [准备包](./SUP_EVIDENCE_10573_HANDOFF.md)，回 [精确v1原响应](./SUP_HANDOFF7_SOURCE_10573.raw) / [文本](./SUP_HANDOFF7_SOURCE_10573.txt)及 [GET结果](./SUP_HANDOFF7_FETCH_RESULT.json)：`https://arxiv.org/html/2603.10573v1`，GET200，192843 bytes，2026-10-10T04:33:36.339773Z。标题 Implicit Statistical Inference in Transformers: Approximating Likelihood-Ratio Tests In-Context；[本日ABS](./SUP_ABS3_10573.raw) / [完整题摘文本](./SUP_ABS3_10573.txt)是Faris Chaudhry / Siddhant Gadkari两作者、唯一v1，Comments为workshop accepted，当前可见无撤回/纠错信号；不由acceptance推first-public或重查全会。
+实际读 [准备包](./SUP_EVIDENCE_10573_HANDOFF.md)，回 [精确v1原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_HANDOFF7_SOURCE_10573.raw) / [文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_HANDOFF7_SOURCE_10573.txt)及 [GET结果](./SUP_HANDOFF7_FETCH_RESULT.json)：`https://arxiv.org/html/2603.10573v1`，GET200，192843 bytes，2026-10-10T04:33:36.339773Z。标题 Implicit Statistical Inference in Transformers: Approximating Likelihood-Ratio Tests In-Context；[本日ABS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10573.raw) / [完整题摘文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10573.txt)是Faris Chaudhry / Siddhant Gadkari两作者、唯一v1，Comments为workshop accepted，当前可见无撤回/纠错信号；不由acceptance推first-public或重查全会。
 
 实际必要阅读§2/Eq1–4、§3–5/完整T1、B1–3及直接相关B4冻结QK/labels定义、C2完整T2、C3–4；raw另直接核Eq2与Eq10原数学alttext。未目视所有图、未读无关完整AppendixA证明、未运行artifact/复现或旧版比较。支持与直接反侧足够后停止。
 

@@ -6,7 +6,7 @@
 
 后续root实际核窗前exactSHA完整whitepaper必要部分，支持同采用机制更早文本信号；Git commit时间不能单独证明当时public，不自定Dec21公开。下述审阅继续保留为恢复材料，原2+2+2只是尚未日期完成的提案，撤回确定评分；不写Ch84，不搬2025或Jan10。只在确立本窗实际重要事件增量时重开。
 
-原源exact-v1 §4.1–4.3、§5、§6.1、§7.1–7.3、§8.2–8.4已读；[原件1](./increment-core-first3-release-20261007.txt)、[原件2](./increment-core-first3-eval-20261007.txt)、[原件3](./increment-core-first7-part2-20261007.txt)、[原件4](./increment-core-first3-owner-20261007.txt)。采用的局部机制：把任务成功条件、资源预算和停止条件分别表达；子委派分配总和受父预算约束，完成后未用额度回池，协调reserve另外计费。不是七元组命名本身或成熟守恒原则的突破。
+原源exact-v1 §4.1–4.3、§5、§6.1、§7.1–7.3、§8.2–8.4已读；[原件1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260115/increment-core-first3-release-20261007.txt)、[原件2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260115/increment-core-first3-eval-20261007.txt)、[原件3](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260115/increment-core-first7-part2-20261007.txt)、[原件4](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260115/increment-core-first3-owner-20261007.txt)。采用的局部机制：把任务成功条件、资源预算和停止条件分别表达；子委派分配总和受父预算约束，完成后未用额度回池，协调reserve另外计费。不是七元组命名本身或成熟守恒原则的突破。
 
 必要反侧：§7明确只在API返回后知道实际usage，不能阻止一次昂贵调用超额，只能阻止后续调用。§8.3案例40K预算实际56K后停止，所谓50次零conservation violations是allocation检查不是实际消费硬界；§8.2 CONTRACTED还同时缩max iterations6→3并增加budget prompts，90%节省不归因为纯contract机制；成功60→52.9、p=.13不是等价证明。§4.3成功guard没包含资源条件，<=约束与>=停止等号冲突；不采形式唯一终态、普遍硬上限或生产安全。代码未运行，precision/hardware/concurrency/SLO未披露。
 
@@ -16,7 +16,7 @@ actual owner AGENT-PLATFORM Ch84 §Agent Runtime State Machine（553–573）、
 
 ## 2601.08778v1 Pervasive Annotation Errors — 3+1+2=6，纠错深入；拟已有覆盖
 
-exact-v1 §3.1–3.2/§4.1–4.3/§5.1–5.5已实际读，必要[原源](./increment-core-first7-part2-20261007.txt)。100随机BIRD Dev子集（62/28/10难度），修48例，同时修改question19、knowledge17、goldSQL41、schema1、db6（重叠）；16公开可复现agent按Aug20'25选择，在两个版本重跑而非纯固定生成复判。CHESS62→81、CodeS56→52，ranking±9只在该小子集联合修订下；无逐模型区间/重复seed或总体外推。EX只测单fixture结果，不保证SQL语义等价；SAPAR辅助，人类复评/冲突共识不是客观gold认证。不采全leaderboard失效、普遍error率或agent真值。
+exact-v1 §3.1–3.2/§4.1–4.3/§5.1–5.5已实际读，必要[原源](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260115/increment-core-first7-part2-20261007.txt)。100随机BIRD Dev子集（62/28/10难度），修48例，同时修改question19、knowledge17、goldSQL41、schema1、db6（重叠）；16公开可复现agent按Aug20'25选择，在两个版本重跑而非纯固定生成复判。CHESS62→81、CodeS56→52，ranking±9只在该小子集联合修订下；无逐模型区间/重复seed或总体外推。EX只测单fixture结果，不保证SQL语义等价；SAPAR辅助，人类复评/冲突共识不是客观gold认证。不采全leaderboard失效、普遍error率或agent真值。
 
 actual owner PLATFORM-EVALUATION-SYSTEM Ch66：345–347已有qrel身份/label agreement与ranking稳定性分开；396–400已有run身份贯穿annotation/evidence revision，不能沿旧排名；504–506已有repair联合改变difficulty/构念、保存原题/新revision/逐轴复验、排名不能纯归因修复；1373–1377与789已有SQL fixture/duplicate semantics与expert标签双向不一致。新研究在这些边界提供局部验证，拟NoChange—Existing，报告保留100例联合修订及人审限制，不新增BIRD数据段落。仍需轻量原项目更早正文日期信号。
 

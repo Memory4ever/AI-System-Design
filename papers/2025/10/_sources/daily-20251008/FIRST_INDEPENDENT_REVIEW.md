@@ -40,7 +40,7 @@ root补充事件区分建议后，本轮以已实际打开的两类原入口独�
 | 本轮打开的 [Russian case](https://openai.com/index/disrupting-malicious-uses-of-ai-russian-speaking-malware-tooling/) 与 [Stop News case](https://openai.com/index/disrupting-malicious-uses-of-ai-stop-news-2025/) | HTML页首 October1；L24明确称case原先发表于October2025报告；PDF链接一致 | 页面内容归属报告，但“originally published”本身不给报告首次公开日/时，不证明PDF与case页面同日公开，也未明说Oct1先case再Oct7整报告。 |
 | [主发布页](https://openai.com/global-affairs/disrupting-malicious-uses-of-ai-october-2025/) 与RSS主条目 | HTML页首 October7；RSS `Tue, 07 Oct 2025 03:00:00 GMT`，BJT `2025-10-07T11:00:00+08:00`；L24季度更新，L26链接报告 | 主发布页面记录落10/08窗口；不是明确的“首次报告公开”或“再次发布/修订”声明。 |
 | [官方Forum活动页](https://forum.openai.com/public/events/virtual-event-disrupting-malicious-uses-of-ai-xmv3xd7zlq) | October7，22:00-22:40 GMT；说明讨论latest threat report | 支持10/07推广/讨论事件存在，不证明报告当日首次公开；没有打开视频或其他活动全文。 |
-| 当前 [PDF原件](openai_threat_report.pdf) | title为October2025 update；封面只有October2025；37页；13,394,397 bytes；metadata只有Title/Producer，无CreationDate/ModDate | 当前存档身份；目录列七case。没有精确首次公开日/时，也没有原版可用性证明。 |
+| 当前 [PDF原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251008/openai_threat_report.pdf) | title为October2025 update；封面只有October2025；37页；13,394,397 bytes；metadata只有Title/Producer，无CreationDate/ModDate | 当前存档身份；目录列七case。没有精确首次公开日/时，也没有原版可用性证明。 |
 
 两HTML入口链接同一当前URL：`https://cdn.openai.com/threat-intelligence-reports/7d662b68-952f-4dfd-a2f2-fe55b041cc4a/disrupting-malicious-uses-of-ai-october-2025.pdf`。本地SHA256：`e119c3e9ebbbc321838a1fc5720305ed40853dccbfef5b8b26cf7f31777dc535`。本轮只一次官方HEAD，HTTP200、`Content-Length=13394397`、`Content-MD5=rhWcsHdrqgeUim9RcAUzCw==`，与本地MD5一致，支持本地就是当前官方字节。
 

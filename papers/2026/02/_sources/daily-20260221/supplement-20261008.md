@@ -10,7 +10,7 @@
 
 ## 有限发现和停止点
 
-执行区间2026-10-08北京时间19时段；原件[entry0](supplement-entry0-20261008.txt)、[entry1](supplement-entry1-20261008.txt)、[entry2](supplement-entry2-20261008.txt)、[必要目录展开](supplement-entry-excerpts-20261008.txt)、[官方域名search0](supplement-search0-20261008.txt)/[search1](supplement-search1-20261008.txt)/[search2](supplement-search2-20261008.txt)、[narrow](supplement-narrow2-20261008.txt)。查询限定Feb20/2026-02-20与model/training/inference/agent/multimodal；返回旧年份、页面更新与客户子域噪声不作当窗事件或逐项队列。
+执行区间2026-10-08北京时间19时段；原件[entry0](supplement-entry0-20261008.txt)、[entry1](supplement-entry1-20261008.txt)、[entry2](supplement-entry2-20261008.txt)、[必要目录展开](supplement-entry-excerpts-20261008.txt)、[官方域名search0](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260221/supplement-search0-20261008.txt)/[search1](supplement-search1-20261008.txt)/[search2](supplement-search2-20261008.txt)、[narrow](supplement-narrow2-20261008.txt)。查询限定Feb20/2026-02-20与model/training/inference/agent/multimodal；返回旧年份、页面更新与客户子域噪声不作当窗事件或逐项队列。
 
 - OpenAI：Research当前页+限定Feb20原站搜索，First Proof旧家族仅身份对照，原日期/证据隔离不变；不展开数学研究。
 - Anthropic：Research当前10条+限定Feb20原站搜索，Claude Code Security旧家族核心与旧贡献EX复用；实际17:59Z是Feb21北京时间事件，新增自然日不搬移旧处置。
@@ -25,7 +25,7 @@
 - ERNIE：中文Blog首10项May9→Feb6→Jan→Nov2025；下一页方向更旧，Feb20夹界未有目录项，不授全部历史完整。
 - MiMo：当前Paper8 Jan8/Feb3→Mar13/Jun29，Blog15标题无日期+限定原域名查询；Blog历史日期缺段隔离。
 - MiniMax：英Blog12、中文Blog13（旧域名转minimax.cn）实际已展开到Feb14/Feb12→Jan与后续Mar18，Agent Tech Blog只有导航；英中不同日期不搬移家族，Agent历史缺段隔离。
-- arXiv：先四类主题发现，语言/Agent过宽的Feb18–20 API首100线索不自动送入全文队列，主动收窄到必要Submitted邻接Feb18 19Z–Feb19 19Z，仅用于发现，不作为公开日。四组原生查询87/104/18/10条，跨组唯一185身份，其中169与本日原库存同ID；16新身份实际exact-v1题摘另审。主题包含语言/Transformer/MoE、Agent/RAG/记忆、foundation多模态/diffusion/world/VLA、GPU/LLM编译执行。各组start0/max200已返回total，不再分页。月列表cs.LG/cs.CL404、官方first-announced高级查询与具体identity搜索cache miss，必要公告未恢复后停止。原件[native initial](supplement-native-20261008.json)、[narrow final](supplement-native-narrow-20261008.json)、[topics0](supplement-topics0-20261008.txt)/[topics1](supplement-topics1-20261008.txt)、[月表/公告故障](supplement-narrow1-20261008.txt)。不把185叫当窗论文、候选或全分类召回；不90天catchup。
+- arXiv：先四类主题发现，语言/Agent过宽的Feb18–20 API首100线索不自动送入全文队列，主动收窄到必要Submitted邻接Feb18 19Z–Feb19 19Z，仅用于发现，不作为公开日。四组原生查询87/104/18/10条，跨组唯一185身份，其中169与本日原库存同ID；16新身份实际exact-v1题摘另审。主题包含语言/Transformer/MoE、Agent/RAG/记忆、foundation多模态/diffusion/world/VLA、GPU/LLM编译执行。各组start0/max200已返回total，不再分页。月列表cs.LG/cs.CL404、官方first-announced高级查询与具体identity搜索cache miss，必要公告未恢复后停止。原件[native initial](supplement-native-20261008.json)、[narrow final](supplement-native-narrow-20261008.json)、[topics0](supplement-topics0-20261008.txt)/[topics1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260221/supplement-topics1-20261008.txt)、[月表/公告故障](supplement-narrow1-20261008.txt)。不把185叫当窗论文、候选或全分类召回；不90天catchup。
 
 ## 16新线索完整题摘的贡献判断
 

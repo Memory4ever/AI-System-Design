@@ -4,7 +4,7 @@
 
 ## arXiv 发现、范围和停止位置
 
-- [Export API](https://export.arxiv.org/api/query) 探针 `(cat:cs.CL OR cat:cs.DC OR cat:cs.RO) AND submittedDate:[202505201800 TO 202505211759]`，`max_results=2`，返回 `Rate exceeded.`。已保存的官方 Atom 原始快照 [前片](../daily-v2.1-replay-202505/arxiv-20250521.xml)、[后片](../daily-v2.1-replay-202505/arxiv-20250522.xml) 比对候选身份、类别和提交时间；各 1 页覆盖所请求提交切片，不是当日公告，不能用于归属。
+- [Export API](https://export.arxiv.org/api/query) 探针 `(cat:cs.CL OR cat:cs.DC OR cat:cs.RO) AND submittedDate:[202505201800 TO 202505211759]`，`max_results=2`，返回 `Rate exceeded.`。已保存的官方 Atom 原始快照 [前片](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-v2.1-replay-202505/arxiv-20250521.xml)、[后片](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-v2.1-replay-202505/arxiv-20250522.xml) 比对候选身份、类别和提交时间；各 1 页覆盖所请求提交切片，不是当日公告，不能用于归属。
 - [DataCite 原始查询快照](../datacite-arxiv-202505-created/manifest.json) 前缀 `2505.13***–2505.17***` 各第 1 页（每前缀 1000，实际停止页 1）；截取 `registered` 在 UTC 5 月 22 日 00:00–16:00 的近邻提示。按以下三组 subject 与标题词选切片；扫描所得是去重后的**检索提示**，不是已核的窗内事件，三组互有重叠。
 
 | 主题 | 分类和标题线索 | 实际提示 |

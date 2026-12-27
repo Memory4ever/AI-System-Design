@@ -59,8 +59,8 @@ arXiv root 已反馈同日 Advanced from/to 会200表单错误；本轮不把参
 
 1. `/list/cs.CL/2025-09-30?show=200`和`/list/cs.CL/20250930?show=200`实际均400。月目录首25是ID升序的September库存，没有日公告分组，因此没有继续翻全月。
 2. Advanced跨日请求原 URL 见 arxiv-discovery-log.json。200返回3126结果、首50；`classification-computer_science_archives=all`没有勾选真正的`classification-computer_science=y`，不得称已完成CS分类限制。实际原件只显示“originally announced September 2025”；首项当前v2 submitted2026只是当前修订字段，**它本身不能证明first-announcement过滤失败**。页尾首公告排序只有年月，因此也不能授Sep30日过滤成功。止首50，不把3126列为任务池。
-3. 15:31:05 +08:00另用正确CS checkbox与同日from/to实际请求；200/30272 bytes但原HTML第350行是`End date must be later than start date`，没有有效结果集。原件 [arxiv-same-day.raw](supplement-20261007/arxiv-same-day.raw)，精确请求见 [arxiv-same-day-log.json](supplement-20261007/arxiv-same-day-log.json)。不能记0命中。
-4. 官方availability帮助原件 [arxiv-help.raw](supplement-20261007/arxiv-help.raw)说明审核可能延迟、ID在公告时分配；只用于否定submitted=公开的推导和辨别ID年月，不把常规日程换算为个体日证据。DataCite、Updated:v1也不授日公告证明。
+3. 15:31:05 +08:00另用正确CS checkbox与同日from/to实际请求；200/30272 bytes但原HTML第350行是`End date must be later than start date`，没有有效结果集。原件 [arxiv-same-day.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251001/supplement-20261007/arxiv-same-day.raw)，精确请求见 [arxiv-same-day-log.json](supplement-20261007/arxiv-same-day-log.json)。不能记0命中。
+4. 官方availability帮助原件 [arxiv-help.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251001/supplement-20261007/arxiv-help.raw)说明审核可能延迟、ID在公告时分配；只用于否定submitted=公开的推导和辨别ID年月，不把常规日程换算为个体日证据。DataCite、Updated:v1也不授日公告证明。
 5. 四主题API实际用`submittedDate:[202509281800 TO 202509291800]`作有界恢复线索，不当作公开窗口。models(CL/LG/AI)81中返回50；systems(DC/AR/PL/OS/PF)15中15；multimodal(CV/RO)44中44；agents(IR/MA/AI/CL)90中50。具体术语与URL见arxiv-topic-fetch.json。125个独立ID并非已准入候选；models余31、agents余40未请求；不把剩余库存默认变成逐篇队列。官方日批次标题补检未能成立，主题召回仍未完成。
 
 ## 首批贡献校准与日期保留（初始提交包，裁决见末节）
@@ -173,9 +173,9 @@ Sora初始7页PDF SHA256 `1a74678aacf0499a3b4d2ae71da9bdbb1221a8211a9c3890fe8774
 
 ### R3/R4：EQUISeg重开，EOE混合优化
 
-作者再次实际读取[CV/RO Atom](supplement-20261007/arxiv-multimodal.raw)中2509.24505v1的完整题摘：优势模态退化使整体性能受损，equal encoding、四阶段CMTB与SGM mutual guidance调节贡献并评价degraded conditions。原“task-specific fusion没有机制边界”关闭撤销；保留“依赖失衡→互引导/贡献调节→退化条件下融合选择”潜力，唯一拟owner为`MULTIMODAL-REPRESENTATION`/Ch23。当前不声称新颖、稳健已证明或可泛化；仍缺官方公开日，若落窗才定点读精确核心、balanced baseline、各模块消融、退化协议及额外代价。未因Books已有融合关闭，亦未提前作采用/已有覆盖判断。
+作者再次实际读取[CV/RO Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251001/supplement-20261007/arxiv-multimodal.raw)中2509.24505v1的完整题摘：优势模态退化使整体性能受损，equal encoding、四阶段CMTB与SGM mutual guidance调节贡献并评价degraded conditions。原“task-specific fusion没有机制边界”关闭撤销；保留“依赖失衡→互引导/贡献调节→退化条件下融合选择”潜力，唯一拟owner为`MULTIMODAL-REPRESENTATION`/Ch23。当前不声称新颖、稳健已证明或可泛化；仍缺官方公开日，若落窗才定点读精确核心、balanced baseline、各模块消融、退化协议及额外代价。未因Books已有融合关闭，亦未提前作采用/已有覆盖判断。
 
-作者再次实际读取[模型Atom](supplement-20261007/arxiv-models.raw)中2509.24436v1完整摘要：先AdamW，再当前/最佳expert tensor之间crossover、PSO和mutation。记录改为“AdamW与expert参数演化混合优化”，撤销“参数演化替代优化”；仍保留潜力，不采用作者吞吐/模型缩小数字，不返修扩读全部附件。
+作者再次实际读取[模型Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251001/supplement-20261007/arxiv-models.raw)中2509.24436v1完整摘要：先AdamW，再当前/最佳expert tensor之间crossover、PSO和mutation。记录改为“AdamW与expert参数演化混合优化”，撤销“参数演化替代优化”；仍保留潜力，不采用作者吞吐/模型缩小数字，不返修扩读全部附件。
 
 ### 本日Google真实入口定点回源
 

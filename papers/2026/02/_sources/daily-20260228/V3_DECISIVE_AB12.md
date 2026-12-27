@@ -4,7 +4,7 @@
 
 ## 23239 Agency and Architectural Limits：拟 EX，不评分、不进 Books
 
-[原abs](https://arxiv.org/abs/2602.23239v1)为完整原题摘；HTML404后恢复 [精确PDF](V3_PDF_2602.23239.pdf)，必要pp7–11及13–16实际读，p14含Table2已视觉核。公开题摘是“优化系统不能norm-responsive”的强反证信号，故不能仅以哲学标题关闭。
+[原abs](https://arxiv.org/abs/2602.23239v1)为完整原题摘；HTML404后恢复 [精确PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260228/V3_PDF_2602.23239.pdf)，必要pp7–11及13–16实际读，p14含Table2已视觉核。公开题摘是“优化系统不能norm-responsive”的强反证信号，故不能仅以哲学标题关闭。
 
 原论证把 genuine agency定义为非可交易规范+非推断中断，随后把“constitutive optimization”限定为所有决定均来自可交易scalar、内部没有独立中断。p14的specification conflict主要由定义和有限softpenalty不能硬约束得出；p15–16明确把external filter/hybrid排出 agency定义，未给可检验的新控制接口、独立运行反例或可操作的全系统不可能边界。RLHF训练scalar并不逻辑推出部署只能无约束argmax；在指定可判定约束的有限action域先过滤再argmax，即可保该scope的硬约束，与“任意开放规范覆盖已解决”是不同主张。原文把lexicographic saturation解释为exchange也没有给formal可行集条件。
 

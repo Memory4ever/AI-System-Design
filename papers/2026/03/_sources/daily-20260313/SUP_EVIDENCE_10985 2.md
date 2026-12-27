@@ -4,11 +4,11 @@
 
 ## 身份、日期与实际原件
 
-[完整exact-v1题摘/history](./SUP_ABS3_10985.txt)：The Discrete Charm of the MLP: Binary Routing of Continuous Signals in Transformer Feed-Forward Layers，Peter Balogh，唯一显示v1、无Comments撤回/纠错/具名同稿先公开信号。相关Balogh2026a/b工作稿以不同题名作为前序引用，不把成熟线性化结论借作本稿新增贡献，不扩这些旧稿。
+[完整exact-v1题摘/history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10985.txt)：The Discrete Charm of the MLP: Binary Routing of Continuous Signals in Transformer Feed-Forward Layers，Peter Balogh，唯一显示v1、无Comments撤回/纠错/具名同稿先公开信号。相关Balogh2026a/b工作稿以不同题名作为前序引用，不把成熟线性化结论借作本稿新增贡献，不扩这些旧稿。
 
-本次实际回[DATE3原件](./SUP_DATE3_10985.raw)：created/registered/updated Mar12T02:14:35，arxiv.content/findable，Submitted Mar11T17:14:57；与原独核§23正常公告批次夹证可复用Mar12日级。本Updated不是公开日依据，也不排除全网先稿。
+本次实际回[DATE3原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_DATE3_10985.raw)：created/registered/updated Mar12T02:14:35，arxiv.content/findable，Submitted Mar11T17:14:57；与原独核§23正常公告批次夹证可复用Mar12日级。本Updated不是公开日依据，也不排除全网先稿。
 
-[官方exact-v1 HTML](./SUP_CORE_10985.raw)、[请求](./SUP_CORE_10985_MANIFEST.json)/[结果](./SUP_CORE_10985_MANIFEST_RESULT.json)：https://arxiv.org/html/2603.10985v1，GET200225920 bytes，2026-10-10T04:02:07.918920Z。实际§1–5全部必要方法/解释、完整T1–8、§7限制/总结、AppA–C/T9–12直接人口反侧；§6仅相关已有机制边界。HTML段B号只作提取定位，不当页码。图1只读正文/caption，不读像素；没有代码、复现、其他模型重分析或旧版diff。
+[官方exact-v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10985.raw)、[请求](./SUP_CORE_10985_MANIFEST.json)/[结果](./SUP_CORE_10985_MANIFEST_RESULT.json)：https://arxiv.org/html/2603.10985v1，GET200225920 bytes，2026-10-10T04:02:07.918920Z。实际§1–5全部必要方法/解释、完整T1–8、§7限制/总结、AppA–C/T9–12直接人口反侧；§6仅相关已有机制边界。HTML段B号只作提取定位，不当页码。图1只读正文/caption，不读像素；没有代码、复现、其他模型重分析或旧版diff。
 
 ## 实际新增命题、评分及加深触发
 

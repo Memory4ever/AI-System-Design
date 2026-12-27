@@ -4,7 +4,7 @@
 
 ## 身份与实际阅读
 
-实际读[准备包](./SUP_ROOT_SOURCE_11024.md)、[完整精确v1题摘/history](./SUP_ABS3_11024.txt)、[精确官方原响应](./SUP_ROOT_CORE_11024.raw)，以及`SUP_ROOT_FIVE_MANIFEST_RESULT.json`对应记录：`https://arxiv.org/html/2603.11024v1` GET200/158063B/2026-10-10T04:21:07.091767Z。题名Does AI See like Art Historians? Interpreting How Vision Language Models Recognize Artistic Style、九作者对应；Comments12pages/12figures，无所见撤回/纠错/具名先稿。history存在后v2/v3，不据版本号自行重审或继承其机制进Mar12。
+实际读[准备包](./SUP_ROOT_SOURCE_11024.md)、[完整精确v1题摘/history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_11024.txt)、[精确官方原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ROOT_CORE_11024.raw)，以及`SUP_ROOT_FIVE_MANIFEST_RESULT.json`对应记录：`https://arxiv.org/html/2603.11024v1` GET200/158063B/2026-10-10T04:21:07.091767Z。题名Does AI See like Art Historians? Interpreting How Vision Language Models Recognize Artistic Style、九作者对应；Comments12pages/12figures，无所见撤回/纠错/具名先稿。history存在后v2/v3，不据版本号自行重审或继承其机制进Mar12。
 
 实际原件范围完整§3/Table1人口、§4.1–4.4/Table2/Eq1–3、§5.1–5.3、§6.1–6.3两个人审及直接反侧、§7；相关figure只读正文/caption，不认证所有像素或曲线精点。现文实际顺读Ch5 33–45、180–206、270–313及309–317具体“信息存在/可读/使用”完整段；Ch66已有EvalSpec/人工锚点资格交接复用10990本轮已读121–148，不另立机制owner。
 

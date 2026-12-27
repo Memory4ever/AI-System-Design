@@ -26,7 +26,7 @@ root实际解析本日新原件 `abs-2509.<ID>v1.raw`，逐项读完整title、a
 
 ### Claude 4：单篇受影响范围已深入完成
 
-实际独读[当前修订卡](supplement-20261011/anthropic-claude4-corrected-card.raw)物理p2完整changelog、pp76–77相关协议、Table6.2.A及脚注29；并将物理p77渲染后核表头、列、行、表下注释和脚注，非仅PDF串行文字。另实际独读[Aug05 addendum](supplement-20261011/anthropic-opus41-addendum.raw)物理p17完整Table5.B/脚注3并渲染核验，再读[Aug05发布页](supplement-20261011/anthropic-opus41-announcement.raw)实际main与对应system-card身份。没有遍历124页旧卡或无关模型评价。
+实际独读[当前修订卡](supplement-20261011/anthropic-claude4-corrected-card.raw)物理p2完整changelog、pp76–77相关协议、Table6.2.A及脚注29；并将物理p77渲染后核表头、列、行、表下注释和脚注，非仅PDF串行文字。另实际独读[Aug05 addendum](supplement-20261011/anthropic-opus41-addendum.raw)物理p17完整Table5.B/脚注3并渲染核验，再读[Aug05发布页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250903/supplement-20261011/anthropic-opus41-announcement.raw)实际main与对应system-card身份。没有遍历124页旧卡或无关模型评价。
 
 p2明确2025-09-02修正旧卡，正确数字已于Aug05公布；因此Sep02是具名修订事件，不是正确数字或整个Claude4家族首次公开。当前旧卡anti-hack列Opus4=19%、Sonnet4=7%，无prompt均51%；脚注5→19/10→7与Aug05 addendum同值，确认不是解析列错。当前旧卡表下仍声称Opus更优及9×/4.5×，与表冲突；此段不获采用权限。51/19和51/7只可明确标本轮算术，不称新实测。协议为故意不可解、隐藏坏test/缺依赖的sandbox任务，classifier/grader hack rate而非所有生产欺骗率，相关样本量/不确定性未完整披露。
 

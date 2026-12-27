@@ -27,7 +27,7 @@ actualowner：顺读 Ch49 校准粒度、VLA 接口/DINO-WM planner-budget、当
 
 ## V2 — 2610.29646 Paired Instruction Dependence；3+1+2=6；具体反证深入；Ch27 小 gap
 
-原证：[exact-v1](https://arxiv.org/html/2610.29646v1)、[原件](./source-system2-2610.29646.txt)。实读 §3.1–3.5 全方法/estimand、§4 全设置/§5.1–5.5/§6，AppA 条件 MI 推导、B endpoint/predictor/λ/uncertainty、C prospective/precision 说明、D reliability 与 nested resampling 定义/主选择 CI、E correctness-resolved 反侧及 H 完整成本。未遍历 embodied 物理附件/全表，不核实现/复现。日证 cs.AI New[51]。
+原证：[exact-v1](https://arxiv.org/html/2610.29646v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-system2-2610.29646.txt)。实读 §3.1–3.5 全方法/estimand、§4 全设置/§5.1–5.5/§6，AppA 条件 MI 推导、B endpoint/predictor/λ/uncertainty、C prospective/precision 说明、D reliability 与 nested resampling 定义/主选择 CI、E correctness-resolved 反侧及 H 完整成本。未遍历 embodied 物理附件/全表，不核实现/复现。日证 cs.AI New[51]。
 
 旧约束→新增反证→选择：同一观察/history 只换相反 goal 的 demonstrator switch rate 可测可重复的 instruction dependence，却把“两边都正确”和“两边都错”的 switch 压成同一无符号值；在二动作时 A=a+b、p=.5+(a−b)/2，实际 halt 使前式不精确、后式仍精确。它改变是否把此 audit 直接用于 corpus acquisition 排名的判断，不是泛称代理不等真值。
 
@@ -52,7 +52,7 @@ actualowner：读 Ch27 训练分布controller、gradient-target选择、loss-his
 
 ## V3 — 2610.29357 MCCL；2+2+2=6；建议具体 No Change
 
-原证：[exact-v1](https://arxiv.org/html/2610.29357v1)、沿有效 [§4 原件](./arxiv-source-2610.29357-section4.txt)/[§4b 原件](./arxiv-source-2610.29357-section4b.txt)。本批全页缓存 [此件](./source-system2-2610.29357.txt)含工具截断警告，不当完整原件；采用命题由前述两份未截断必要摘取核。复用已读核心 taxonomy/两loop/五stage有效层，现定点完成§4.1–4.3协议、实际实验与理论图区分及actualowner。日证 cs.CL New[44]/cs.AI Cross[145]。
+原证：[exact-v1](https://arxiv.org/html/2610.29357v1)、沿有效 [§4 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29357-section4.txt)/[§4b 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29357-section4b.txt)。本批全页缓存 [此件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-system2-2610.29357.txt)含工具截断警告，不当完整原件；采用命题由前述两份未截断必要摘取核。复用已读核心 taxonomy/两loop/五stage有效层，现定点完成§4.1–4.3协议、实际实验与理论图区分及actualowner。日证 cs.CL New[44]/cs.AI Cross[145]。
 
 旧约束→增量→选择：不以存了/召回多少memory替未来行为收益，联合测 retained capacity×reading 与stateful-reset随更新轨迹；真实增量是有限配对storage/read交互和token/latency非同方向的证据，不是命名MCCL/taxonomy就有新系统机制。保持6分，不因具体NC撤贡献。
 
@@ -64,7 +64,7 @@ actualowner具体NC：Ch77开篇rawstate与表示支持、writerpayload/readerpr
 
 ## V4 — 2610.29489 Long-vector FlashAttention；2+1+2=5；Ch49 小 gap
 
-原证：[exact-v1](https://arxiv.org/html/2610.29489v1)、[原件](./source-system2-2610.29489.txt)。实读§II必要定义、III stock/packing及宽度profile、IV软件exp与spill/fusion条件、V转置recurrence/Alg3、VI完整hardware/measurement/region定义、VII A–D实际控制与VIII条件反侧。未核实现、逐位数值验证或任务质量；不读全references。日证 cs.AR New[4]/cs.DC Cross[17]/cs.PF Cross[3]。
+原证：[exact-v1](https://arxiv.org/html/2610.29489v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-system2-2610.29489.txt)。实读§II必要定义、III stock/packing及宽度profile、IV软件exp与spill/fusion条件、V转置recurrence/Alg3、VI完整hardware/measurement/region定义、VII A–D实际控制与VIII条件反侧。未核实现、逐位数值验证或任务质量；不读全references。日证 cs.AR New[4]/cs.DC Cross[17]/cs.PF Cross[3]。
 
 旧约束→增量→选择：GPU/短SIMD自然行布局让PV沿d64执行、512FP32长vector仅填1/8，并把rowmax/sum作水平归约；把score和runningoutput的query轴改连续，让queryblock控制所有region的VL，以vector perquery状态沿keys作elementwise max/sum。数学normalization域不变，不把沿query向量化说成跨query归一，也不把少水平归约说成不遍历key。另degree6exp系数移scalarfile用splitmul/add多一指令避免vectorcoeff驻留spill；保持同polynomial不等浮点逐bit相同。
 
@@ -85,7 +85,7 @@ FlashAttention-2 进一步优化并行划分和 work partitioning；FlashAttenti
 
 ## V6 — 2610.29523 pplx-embed-v2-late；1+2+2=5；建议具体 No Change
 
-原证：[exact-v1](https://arxiv.org/html/2610.29523v1)、[原件](./source-system2-2610.29523.txt)。实读§1–2全部teacher/student目标、3.1internalbenchmark口径、3.3cross-model、3.4agentic/§4，不遍历各domain应用表；未核HFartifact/代码/复现/图像像素。日证 cs.IR New[15]/cs.CL Cross[126]/cs.LG Cross[205]。
+原证：[exact-v1](https://arxiv.org/html/2610.29523v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-system2-2610.29523.txt)。实读§1–2全部teacher/student目标、3.1internalbenchmark口径、3.3cross-model、3.4agentic/§4，不遍历各domain应用表；未核HFartifact/代码/复现/图像像素。日证 cs.IR New[15]/cs.CL Cross[126]/cs.LG Cross[205]。
 
 旧约束→增量→选择：MaxSim的query/doc两侧可由不同大小encoder承担；把两student各token归一向量对齐同18Bteacher坐标，允许.6Bquery对9Bdocumentindex，而不是要求两侧同模型。具体delta是同teacher表示蒸馏的跨大小多向量部署实例，不是任意encoder可互换。训练loss是对应token的Euclidean norm（非平方），query/doc positions分别平均再相加；teacher冻结。Fullattention去causalmask但GDN仍causal，不能称全网络双向。9B最后8textlayer全训+其他LoRA，.6B全训且原.8B每block删2/3GDN；18B由27B删末20层，三者制备不同非仅参数名比较。
 
@@ -95,7 +95,7 @@ actualowner具体NC：实际读Ch76 lateinteraction阶段与prompt/长度契约�
 
 ## V5 — 2610.29873 HAWK；2+2+2=6；Ch55 小 gap
 
-原证：[exact-v1](https://arxiv.org/html/2610.29873v1)、[原件](./source-system2-2610.29873.txt)。实读§4.1–4.5/Alg1全部handoff、§5.1–5.4全部协议/直接对照与效率分母；不核驱动代码、故障注入或无关Appendix。日证 cs.AR New[6]/cs.DC Cross[19]。
+原证：[exact-v1](https://arxiv.org/html/2610.29873v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-system2-2610.29873.txt)。实读§4.1–4.5/Alg1全部handoff、§5.1–5.4全部协议/直接对照与效率分母；不核驱动代码、故障注入或无关Appendix。日证 cs.AR New[6]/cs.DC Cross[19]。
 
 旧约束→增量→选择：有GPU→NPU RDMA还不等可消费tensor到达。目标NPU按DRAMchannel有独立pointer-size/layout，单contiguousregisteredbuffer可造成channel分配失衡/OOM或到站跨channel重排。作者扩NPUpeer-memoryclient与tensor-awareallocation，每channel一连续RDMAregion，GPU先把目标channel片段排成大连续块，再在transfer中对应落位，接收端tensor可直接消费或仅有限intra-channel搬动。增量在physicalallocation+transfer/layout联合，不是笼统GPU/NPU分工或RDMA较快。
 
@@ -147,7 +147,7 @@ actualowner：实读Ch23语音encoder/grid/duration接口、multi-speaker配对�
 
 ## V8 — 2610.29464 DIFF；2+1+2=5；Ch76 小 gap
 
-原证：[exact-v1](https://arxiv.org/html/2610.29464v1)、[原件](./source-system2-2610.29464.txt)。实读§2.2–2.3/§3.1–3.4全部方向/置信/球面更新、§4设置、§5主对照/ablation/K反侧、AppA.1正交分解、B小系统解、D设置与E.3/E.4直接反侧/费用。未核实现/复现、全E逐query结果或图像像素。日证 cs.IR New[12]。
+原证：[exact-v1](https://arxiv.org/html/2610.29464v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-system2-2610.29464.txt)。实读§2.2–2.3/§3.1–3.4全部方向/置信/球面更新、§4设置、§5主对照/ablation/K反侧、AppA.1正交分解、B小系统解、D设置与E.3/E.4直接反侧/费用。未核实现/复现、全E逐query结果或图像像素。日证 cs.IR New[12]。
 
 旧约束→增量→选择：固定encoder/docindex，反馈vector只说明某个局部修正方向，不应把其未表达的正交方向一并拉回零。先投到原unitquery切空间，按单位方向u/幅度l形成 (uᵀδ−l)²，配λ>0的原queryprior，联合解δ而不是对完整反馈点作平均；pointwise平方目标可精确拆此directionalloss+orthogonalpenalty，是有限几何identity，不是反馈语义正确性定理。
 

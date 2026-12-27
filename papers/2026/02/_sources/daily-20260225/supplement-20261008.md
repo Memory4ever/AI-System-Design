@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | SRC-OPENAI | 当前Research RSS共1255条，按Feb24 BJT自然日筛实际pubDate；Feb24唯一目录条目为Chief People Officer任命。 | 明确范围EX；Feb25恶意使用报告不作为本次Feb24新增，保留旧有效EX。未声称未保留历史为零。 |
 | SRC-ANTHROPIC | Research current目录近窗publishedOn仍Feb23两研究、Feb25 deprecation；补检定点返回官方Feb24 RSP v3 news和精确v3政策。 | 新增RSP家族1；News日期与版本封面有效，不把current RSP v3.4内容回填v3。 |
-| SRC-GOOGLE-AI | Research `/blog/2026/02/`七条Feb17→Feb3已跨下界；root一次成功恢复官方DeepMind `/blog/rss.xml`（Accept-Encoding identity），原XML69499bytes/100items未改复制为 [本日raw](supplement-root-deepmind-rss-20261008.xml)，作者实际XML解析BJT Feb24切片；相邻Feb19T16:06:14Z→Feb26T16:01:50Z无Feb24 feeditem。 | 两保留入口的有限切片已检查；只授当前100-item feed切片，不授删除历史、Publications/全站历史完整Coverage。不再network或展开所有archives。 |
+| SRC-GOOGLE-AI | Research `/blog/2026/02/`七条Feb17→Feb3已跨下界；root一次成功恢复官方DeepMind `/blog/rss.xml`（Accept-Encoding identity），原XML69499bytes/100items未改复制为 [本日raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260225/supplement-root-deepmind-rss-20261008.xml)，作者实际XML解析BJT Feb24切片；相邻Feb19T16:06:14Z→Feb26T16:01:50Z无Feb24 feeditem。 | 两保留入口的有限切片已检查；只授当前100-item feed切片，不授删除历史、Publications/全站历史完整Coverage。不再network或展开所有archives。 |
 | SRC-META-AI | 官方Research当前Muse页面和窗口定向辅助检索。 | 缺Feb24 dated研究批次/可信历史快照，受阻终态；没有把当前产品替换页当零研究。 |
 | SRC-QWEN | 实际V2 article/retrieval共40条日期/标题；精确官方Qwen3.5 GitHub changelog Feb24三个中型发布、27B与35B-A3B官方卡核心。 | 具名贡献EX见下；API正文Feb14与extra Feb16不一致，且已有March15纠分说明，未据此授Feb24首发新机制。 |
 | SRC-DEEPSEEK | 官网当前V4.1；同日旧官方org有限辅助证据复用，不重开commit历史。 | 缺Feb24 dated研究发布或可信快照；旧repo创建/更新不补公开日，受阻终态。 |

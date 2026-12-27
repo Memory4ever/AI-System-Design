@@ -8,7 +8,7 @@ actual打开[原作者研究正文](https://alignment.anthropic.com/2025/alignme
 
 本轮原curl正文保存RAW_ALIGNMENT_20261014.html，取回结果/完整性另据实际命令收结记录，当前web原作者header/AB/介绍已实际读，不靠下载状态授内容。原本日ADMISSION/Books提案与root原非writer必要字段/完整局部可定位，以下只是同事件/拟命题最小复用，非从Dec16 Sourcepool搬成功。
 
-该本日curl已正常HTTP200/187268B保存[原件](RAW_ALIGNMENT_20261014.html)并结束，标准HTML正文解析实际确认原Dec16 date与题名/AB；Feynman§3直接读新保存原件header/完整AB/介绍，不另请求。不是partial/旧请求成功替代；当前无在途。
+该本日curl已正常HTTP200/187268B保存[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251217/RAW_ALIGNMENT_20261014.html)并结束，标准HTML正文解析实际确认原Dec16 date与题名/AB；Feynman§3直接读新保存原件header/完整AB/介绍，不另请求。不是partial/旧请求成功替代；当前无在途。
 
 ## 2. 窄P与正式评分提案
 

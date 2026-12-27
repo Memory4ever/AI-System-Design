@@ -10,7 +10,7 @@
 
 ## 回源与边界
 
-必要原证身份、机制与其余评价结论未变化；本次又实际回读 [exact-v1 raw](./SUP_CORE_10702.raw) 的完整 §3.3 / Eq3–5 与完整 Tables4–5，核真实写入中的冻结责任、消费者接口和反侧：
+必要原证身份、机制与其余评价结论未变化；本次又实际回读 [exact-v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10702.raw) 的完整 §3.3 / Eq3–5 与完整 Tables4–5，核真实写入中的冻结责任、消费者接口和反侧：
 
 - 正文明确“Pathway I 的理解路径直接消费原 feature”；没有把 raw bypass 授给 frozen-MLLM Pathway II。生成/编辑 latent 与理解输入分开，channel 压缩不再冒称 sequence 或端到端计算同比下降。
 - 纯压缩 MHA 六项理解分数确实低于 baseline，OCR 55.40→36；拼接回补不被当作纯压缩证据。不同 n/d 操作点未匹配总表示预算，MHA rFID .56 对 MLP .55 的反退保留在限定表达中。

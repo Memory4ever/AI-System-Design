@@ -13,7 +13,7 @@
 
 ### [红队 2509.15478v1](https://arxiv.org/pdf/2509.15478v1)
 
-HTML不可用后取得[精确v1 PDF](./2509.15478v1-safety.pdf)。实际读§3–5、§6/8限制及Appendix D.1/TableD1，视觉核PDF页5/Table4与页19/TableD1。May–June2025 API、英美语境，prompt成对但可重提，重提预算未量化。Table4总体文本.35、多模态.31，Qwen方向相反；不能授模态普遍优劣。17人评分并非独立prompt样本，模型间alpha差异大。§4.3的ASR口径与评级计数关系未说明；D.1 Pixtral系数4.27、TableD1为4.67，保留差异，不合并或判失实。只保留局部安全评价边界，未复现统计/实现，不作生产安全率。网页截图入口失败后使用本地PDF渲染核两页，不虚称网页截图成功。
+HTML不可用后取得[精确v1 PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250920/2509.15478v1-safety.pdf)。实际读§3–5、§6/8限制及Appendix D.1/TableD1，视觉核PDF页5/Table4与页19/TableD1。May–June2025 API、英美语境，prompt成对但可重提，重提预算未量化。Table4总体文本.35、多模态.31，Qwen方向相反；不能授模态普遍优劣。17人评分并非独立prompt样本，模型间alpha差异大。§4.3的ASR口径与评级计数关系未说明；D.1 Pixtral系数4.27、TableD1为4.67，保留差异，不合并或判失实。只保留局部安全评价边界，未复现统计/实现，不作生产安全率。网页截图入口失败后使用本地PDF渲染核两页，不虚称网页截图成功。
 
 ### [It Depends 2509.16107v1](https://arxiv.org/html/2509.16107v1)
 

@@ -19,7 +19,7 @@
 - [query_2.txt](./query_2.txt)：Hunyuan Research、ZAI Research/docs、Seed，日期同义如上，空搜索结果只能限制搜索，不证明官网无事件。
 - [query_3.txt](./query_3.txt)：ERNIE Blog、MiMo官网/GitHub、MiniMax英/中文Blog，日期同义如上。ERNIE结果01/15、01/29等为窗外；MiMo重复自定义指令等普通issue不当技术发布。
 - [query_4.txt](./query_4.txt)：arXiv `Tue, 20 Jan 2026`/`Wed, 21 Jan 2026`+language model/transformer/agent/inference及world model/diffusion/vision language/GPU，首屏空，不能作零公告证据。
-- [recovery_0.txt](./recovery_0.txt)：arXiv status/blog Jan19/MLK/holiday及历史list日期线索；Cornell主站一度502，迁移后从官方 https://blog.arxiv.org/2026/01/ 列表点击原文恢复。
+- [recovery_0.txt](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260121/recovery_0.txt)：arXiv status/blog Jan19/MLK/holiday及历史list日期线索；Cornell主站一度502，迁移后从官方 https://blog.arxiv.org/2026/01/ 列表点击原文恢复。
 - [recovery_1.txt](./recovery_1.txt)：精确OpenAI index Jan20、Anthropic Jan20/21、DeepMind20 January检索，恢复下面5项关闭事件。社区帖子只是检索噪声，不作为原源。
 - [recovery_2.txt](./recovery_2.txt)：Google Blog、Meta、Qwen新站、Kimi精确日期首屏空；另做Seed Jan20、Hunyuan2026-01-20、Qwen January2026 20、Meta publications Jan20日期查漏，返回2025/2022旧条目，不挪日期入窗。
 

@@ -19,7 +19,7 @@
 
 ## 3. 新来源局部实际核验：OpenAI RSS
 
-实际解析 [SUP_OPENAI_RSS.raw](SUP_OPENAI_RSS.raw) 全部 1287 个返回 item 的发布日期，按 UTC/GMT 转北京时间，仅保留 Sep23 自然日，得到两个对象：Stargate（Sep23 14:00 GMT → Sep23 22:00 BJT）及 [CNA](https://openai.com/index/cna-walter-fernandez)（Sep22 17:17 GMT → Sep23 01:17 BJT）。[原请求](SUP_OPENAI_RSS.request.json) 为本日实际 GET、200、784414 bytes，长度与 SHA256 独立匹配。此层仅授该返回数组的日期筛片，不授 Research 历史全集或核心/Evidence。
+实际解析 [SUP_OPENAI_RSS.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250924/SUP_OPENAI_RSS.raw) 全部 1287 个返回 item 的发布日期，按 UTC/GMT 转北京时间，仅保留 Sep23 自然日，得到两个对象：Stargate（Sep23 14:00 GMT → Sep23 22:00 BJT）及 [CNA](https://openai.com/index/cna-walter-fernandez)（Sep22 17:17 GMT → Sep23 01:17 BJT）。[原请求](SUP_OPENAI_RSS.request.json) 为本日实际 GET、200、784414 bytes，长度与 SHA256 独立匹配。此层仅授该返回数组的日期筛片，不授 Research 历史全集或核心/Evidence。
 
 CNA 是旧小时窗未纳入的普通可执行增量，已通知作者获取官方核心判具体贡献；不能按 newsroom/domain 题名直接关闭。Stargate 可在身份、采用命题与当前轻核匹配后复用旧官方核心贡献关闭，但新响应/当前说明尚待核。其余来源尚未完成本轮独核，不授日级覆盖或 DAY。
 

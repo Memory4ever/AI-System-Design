@@ -8,7 +8,7 @@
 
 实际核 `SUP_THIRD_DATE_MANIFEST_RESULT.json` 中对应九个DataCite GET200 URL，原GET为2026-10-09T12:53:36–40Z；九OAI为2026-10-10T04:13:13–16Z GET200，metadataPrefix=arXivRaw，request与identifier均为对应精确2603.ID。没有将OAI网络读取时刻当原公开时刻。
 
-另实际读取CVF/project/forum原raw身份/日期相关可见正文、meta与BibTeX（并核文本缓存）：[COT-FM CVF](./SUP_ROOT_COT_CVF.raw)、[作者项目](./SUP_ROOT_COT_PROJECT.raw)、[SERUM forum返回原件](./SUP_ROOT_SERUM_FORUM.raw)。SERUM API403由实际结果记录，不编造note内容。既有正常公告与不可预分配ID规则有效复用，不能从无日级分组的月导航或有界检索无结果推断九件日期。
+另实际读取CVF/project/forum原raw身份/日期相关可见正文、meta与BibTeX（并核文本缓存）：[COT-FM CVF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ROOT_COT_CVF.raw)、[作者项目](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ROOT_COT_PROJECT.raw)、[SERUM forum返回原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ROOT_SERUM_FORUM.raw)。SERUM API403由实际结果记录，不编造note内容。既有正常公告与不可预分配ID规则有效复用，不能从无日级分组的月导航或有界检索无结果推断九件日期。
 
 ## 九项逐件日期裁决
 

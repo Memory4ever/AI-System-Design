@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [2501.01005v1](https://arxiv.org/abs/2501.01005v1) FlashInfer: Efficient and Customizable Attention Engine for LLM Inference Serving | 2025-01-03 | 早发 FlashInfer 正文，题摘同引擎核心，不能用 6 月仓库或会议再入选。 |
 | [2506.06006v1](https://arxiv.org/abs/2506.06006v1) Bootstrapping World Models from Dynamics Models in Multimodal Foundation Models | 2025-06-09 | 补检入选，精确 v1 及设计边界在正本 §4。 |
-| [2506.06105v1](https://arxiv.org/abs/2506.06105v1) Text-to-LoRA | 2025-06-09 | [精确 DOI](./TEXT_TO_LORA_DATACITE.json.gz) findable/arxiv.content，06-06T14:11:27Z 唯一 v1 提交 → 最早 06-09T00:00Z → 06-09T01:51:44Z 登记；06-12 [作者页](https://sakana.ai/text-to-lora/)与本地 demo 为同一技术家族。 |
+| [2506.06105v1](https://arxiv.org/abs/2506.06105v1) Text-to-LoRA | 2025-06-09 | [精确 DOI](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/weekly/2025-W24/_sources/TEXT_TO_LORA_DATACITE.json.gz) findable/arxiv.content，06-06T14:11:27Z 唯一 v1 提交 → 最早 06-09T00:00Z → 06-09T01:51:44Z 登记；06-12 [作者页](https://sakana.ai/text-to-lora/)与本地 demo 为同一技术家族。 |
 | [2506.06266v1](https://arxiv.org/abs/2506.06266v1) Cartridges: Lightweight and general-purpose long context representations via self-study | 2025-06-09 | 补检入选，精确 v1 及设计边界在正本 §4。 |
 | [2506.06444v1](https://arxiv.org/abs/2506.06444v1) Saffron-1: Towards an Inference Scaling Paradigm for LLM Safety Assurance | 2025-06-10 | 补检入选，精确 v1 及设计边界在正本 §4。 |
 | [2506.07309v1](https://arxiv.org/abs/2506.07309v1) ConfQA: Answer Only If You Are Confident | 2025-06-10 | 补检入选，精确 v1 及设计边界在正本 §4。 |

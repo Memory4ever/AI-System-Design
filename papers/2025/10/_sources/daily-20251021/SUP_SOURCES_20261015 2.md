@@ -6,7 +6,7 @@
 
 原 qwen_research_recovery.raw 明确引用 `/0.0.85/js/969.js`，Research route 依赖亦有969；本轮实际取 [SUP_qwen969.js](./SUP_qwen969.js) HTTP200/10114 bytes。模块44467给 `/api/v2/article/retrieval` 和 `research.research-list`，39759给 page_config，25868给真实参数 `language`。不是重试旧猜测4467.js的404，也不靠他日成功签本日。
 
-实际两 GET 15秒/retry0：`https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US` HTTP200/4781799 bytes，[原件](./SUP_qwen_articles.json)40 article；`https://qwen.ai/api/page_config?code=research.research-list&language=zh-cn` HTTP200/72628 bytes，[原件](./SUP_qwen_config.json)60 config。原 API 返回嵌正文但本人只提取 path/title/extra.date，未读未来 body；config只读 id/title/date，未读 introduction。
+实际两 GET 15秒/retry0：`https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US` HTTP200/4781799 bytes，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251021/SUP_qwen_articles.json)40 article；`https://qwen.ai/api/page_config?code=research.research-list&language=zh-cn` HTTP200/72628 bytes，[原件](./SUP_qwen_config.json)60 config。原 API 返回嵌正文但本人只提取 path/title/extra.date，未读未来 body；config只读 id/title/date，未读 introduction。
 
 100 records/93目录身份/7同path overlap。60 config 最晚旧邻接 Sep24 Qwen3-Max，下一现可见 Nov13 DeepResearch；40 article extra.date 最早亦 Nov13。各日期保原 ISO 字段，不补 first-public，不把目录断层当全历史无 Oct20。未使用误 `lang` 参数。本轮不再取未来文章、全 bundle 或用壳200当历史目录。
 
@@ -18,7 +18,7 @@
 
 ## 3. Kimi changelog 差额
 
-`https://platform.kimi.com/blog/posts/changelog` 实际200/14815 bytes，15秒/retry0，原件 [SUP_kimi_changelog.raw](./SUP_kimi_changelog.raw)。实际读正文目标邻接：发布日期头2025-11-07不是所有条目事件日；正文 Nov6→Oct27→区间0916–1015→Sep5。Oct27为CLI/快速开始文档与促销结束等，区间含测评信息/cache列表下线；没有将该区间补出Oct20事件。不扩组织历史或全部文档，旧GitHub失败保留，不重旧失败请求。
+`https://platform.kimi.com/blog/posts/changelog` 实际200/14815 bytes，15秒/retry0，原件 [SUP_kimi_changelog.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251021/SUP_kimi_changelog.raw)。实际读正文目标邻接：发布日期头2025-11-07不是所有条目事件日；正文 Nov6→Oct27→区间0916–1015→Sep5。Oct27为CLI/快速开始文档与促销结束等，区间含测评信息/cache列表下线；没有将该区间补出Oct20事件。不扩组织历史或全部文档，旧GitHub失败保留，不重旧失败请求。
 
 ## 4. Google/Atlas 与本日旧来源有效层
 

@@ -4,7 +4,7 @@
 
 ## 原源、日期与采用边界
 
-[官方 Blog](https://openai.com/index/understanding-neural-networks-through-sparse-circuits/) 的实际核心存于 [raw-web-07](raw-web-07.json)，采用 L45–72 所披露的训练设计与局部评价。官方 [RSS raw](raw-openai-rss.xml) 原值 `Thu, 13 Nov 2025 10:00:00 GMT` 对应 BJT 2025-11-13 18:00，落在本窗；root 已核此事件权限。直接 HTML 请求403不作为文章元数据。
+[官方 Blog](https://openai.com/index/understanding-neural-networks-through-sparse-circuits/) 的实际核心存于 [raw-web-07](raw-web-07.json)，采用 L45–72 所披露的训练设计与局部评价。官方 [RSS raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251114/raw-openai-rss.xml) 原值 `Thu, 13 Nov 2025 10:00:00 GMT` 对应 BJT 2025-11-13 18:00，落在本窗；root 已核此事件权限。直接 HTML 请求403不作为文章元数据。
 
 当前链接的 [2511.13653v1](https://arxiv.org/abs/2511.13653v1) 是 Nov17 提交的后续原件，身份见 [raw-web-08](raw-web-08.json)。不把该稿倒填为 Nov13 原技术稿。当前采用的是发布方 Blog 中明示的有限命题，未认证博客此后完全未变，也未认证实现或复现实验。
 

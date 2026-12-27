@@ -54,7 +54,7 @@ actual exact-v1 §3–5/A1.3/A3/A10必要，中断前已真实读，不重第一
 
 ## 12463 Wug / 2+1+2=5
 
-HTML404后[exact-v1 PDF](REPAIR_PDF_12463.pdf)完整已恢复，bundled pypdf实际pp6–12必要：每语言30nonce复数题，160人/每语40，排未完成50%者；统一正确标签仍含拼写/重音失误，英语题自身有类似不规则stem，跨语言难度未完全配平。六模型经UI但BERT另Spyder，版本/解码/precision/hardware未齐，不补统一model身份；BERT全0被主分析排除，含它人机结论显著改变，排后p=.055不证明等价。四语言grammatical complexity含非形态维度/社区规模非实际训练token，Spanish>English与English社区更大也非单调；没有资源×复杂度独立控制，不能采data独因果或“language-blind”普遍机制。保有限资源人口/测量与人机表现分责，全部人招募/UI调用/标签与统计费；不采用图像像素/未看所有OSF数据或复现，标准必要足，actualowner待比较。
+HTML404后[exact-v1 PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/REPAIR_PDF_12463.pdf)完整已恢复，bundled pypdf实际pp6–12必要：每语言30nonce复数题，160人/每语40，排未完成50%者；统一正确标签仍含拼写/重音失误，英语题自身有类似不规则stem，跨语言难度未完全配平。六模型经UI但BERT另Spyder，版本/解码/precision/hardware未齐，不补统一model身份；BERT全0被主分析排除，含它人机结论显著改变，排后p=.055不证明等价。四语言grammatical complexity含非形态维度/社区规模非实际训练token，Spanish>English与English社区更大也非单调；没有资源×复杂度独立控制，不能采data独因果或“language-blind”普遍机制。保有限资源人口/测量与人机表现分责，全部人招募/UI调用/标签与统计费；不采用图像像素/未看所有OSF数据或复现，标准必要足，actualowner待比较。
 
 ## 12670 TerraCodec / 2+1+2=5
 

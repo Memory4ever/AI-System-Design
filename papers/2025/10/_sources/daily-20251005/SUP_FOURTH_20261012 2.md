@@ -25,7 +25,7 @@ Ptolemy实际读八份精确v1完整title/abstract/comments/history，raw abs-25
 
 ## 02463贡献C后的必要安全反侧
 
-root指出safe/robust/surpasshuman强信号不能以“以后披露再核”替实际局部，该旧提案措辞撤回。作者已获取[精确v1 core](supplement-20261012/core-2510.02463v1.raw)/[request](supplement-20261012/core-2510.02463v1.request.json)，200/exit0、251244bytes；实际完整读§3/4/6/7及D.1/D.2，不读全附件。作者暂维持C，待root实际安全层校准；没有把必要反侧读取当formal/Evidence。
+root指出safe/robust/surpasshuman强信号不能以“以后披露再核”替实际局部，该旧提案措辞撤回。作者已获取[精确v1 core](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/supplement-20261012/core-2510.02463v1.raw)/[request](supplement-20261012/core-2510.02463v1.request.json)，200/exit0、251244bytes；实际完整读§3/4/6/7及D.1/D.2，不读全附件。作者暂维持C，待root实际安全层校准；没有把必要反侧读取当formal/Evidence。
 
 §3/6：emergency Precision0.72/Recall0.49/F10.59，stakeholder将FPR压到0.02以限制每次alert的on-call physician/ambulance负载；standard red-flag问卷向全部用户显示，未验证其补救漏报效果，不表示系统识别了missedcases才转问卷。不能由Moderator F10.95或急诊7.4%占比接近统计概况证明安全/可靠。D.2为2114训练/682heldoutchats、每chat三医生标注、t0.11；D.1一万message不同人口任务，不合并两个模块F1。三parallelprompt/softt0.05 cascade还在开发，不当既有控制。
 

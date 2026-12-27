@@ -4,7 +4,7 @@
 
 ## G1 2610.28698 GameScaling — 2+1+2=5；必要标准Source；拟具体NC
 
-- [exact-v1](https://arxiv.org/html/2610.28698v1)，原件[HTML正文提取](agent3-source-2610.28698-v1.txt)。实读§3.1–3.2、§4.1–4.4、§6.1–6.3，及A.1混合身份/A.4训练seed/B.1–B.2评价协议必要域；不采用具体scalinglaw公式/fit参数或frontier排名，不遍C拟合附件。
+- [exact-v1](https://arxiv.org/html/2610.28698v1)，原件[HTML正文提取](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent3-source-2610.28698-v1.txt)。实读§3.1–3.2、§4.1–4.4、§6.1–6.3，及A.1混合身份/A.4训练seed/B.1–B.2评价协议必要域；不采用具体scalinglaw公式/fit参数或frontier排名，不遍C拟合附件。
 - 四Qwen3.5大小×六50–1600h预算×五mixture=120配置，共同20图上下文/200ms结构键鼠包、全参数含ViT CPT。85%gameplay+固定15%visionlanguage anchor；所谓diversity轴不是不断增加game数量：S2–5共享同一non-Minecraft pool及近似不变的pool内部比例，只调Minecraft份额；canonical labels亦不都等title-disjoint commercial games。不能把混合比例效果解释为世界数本身的因果。
 - 早50h格式/动作读出改善与较晚world-specific收益是经验阶段划分，非内部能力阶段已因果识别；related3D OGA改善并不随数据/模型持续转成distant2D/2.5D GameWorld收益，27B单world长期训练在三非Minecraft基准退。Loss拟合只描述训练/源域，不授OOD law或所有多样性有害。BC objective/覆盖等替代解释仍未隔离，未证明必须改RL。
 - 120格只one training seed3407、约45000 H200 GPUh，拟合bootstrap也非训练重复。MCU30tasks×5、OGA7×10、Doom4×10、GW170tasks各once；原论文Table1旧baseline为引用非同配置，Table2本团队同prompt/packetadapter/人口但本地H200 vLLM与frontier网络API使real-time差额含部署条件，不能归唯一模型/机制。全数据/追溯reasoning制备、训练、adapter与全部失败评价计费。
@@ -12,7 +12,7 @@
 
 ## G2 2610.28891 Fig — 2+1+2=5；必要标准Source；拟Ch66窄整合
 
-- [exact-v1](https://arxiv.org/html/2610.28891v1)，[正文原件](agent3-source-2610.28891-v1.txt)。实读§2.1–2.3/§3.1–3.2/§4.1–4.3/§5及A.5评价器/B.3 matchedcontrol必要域，不遍完整生成catalog/各攻击示例。
+- [exact-v1](https://arxiv.org/html/2610.28891v1)，[正文原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent3-source-2610.28891-v1.txt)。实读§2.1–2.3/§3.1–3.2/§4.1–4.3/§5及A.5评价器/B.3 matchedcontrol必要域，不遍完整生成catalog/各攻击示例。
 - 将behavior拆subbehavior/rubric，从135textgames或另生game提engine/opponent/context干预，implementation写可执行变体及present/absent/near-miss checks；先核普通合理play与目标行为能否区分。机械positive可覆盖rubricnegative，但mechanicalnegative不覆盖semanticpositive，未知各轴另留，非两个verifier同时通过；attempt/execution/success分责，processedengine记录而非submission证明执行。
 - 五focalmodels×三trial、204finalscenario；2687/3060valid labels/189有labelscenario，attempt45.2%不能冒全部可观察人口或真实风险。Paired60有validcontrol、57有label；samefocal/trial/budget及非干预项固定，但例中mechanics、disclosure、opponent同时改，+10.9pp是fullintervention不是某模块独立因果；covert coordination −.2pp且多数行为CI跨0。168/177组合干预不能分解各轴。人审catalog57（另20复核）、generated54/29双审仅有限校准；mechanical/rubric同时依设计者，norm误解/裁判误把cooperation success当赢game均保。规则/角色/生成/实现/validation/所有rollout与judge费用；约$210/behavior排runningeval，不当总成本。
 - 实际owner `PLATFORM-EVALUATION-SYSTEM` Ch66已读Bloom完整段、紧后SANE完整段与再后角色目标完整段。前两管生成人口/recipe与scorerintent，后者管latentscene角色目标与可行性；尚缺textsocialgame中“行为机会/规范被干预本身改变，胜负或行为变化不证明刻意违反”的测量对象。拟只补机会/规则理解、双通道与全干预对照，不罗列game框架，也不移Ch82合作机制。
@@ -36,7 +36,7 @@
 
 ## G3 2610.28905 Hidden Messages — 2+2+2=6；必要标准Source；拟Ch82窄整合
 
-- [exact-v1](https://arxiv.org/html/2610.28905v1)，[原件](agent3-source-2610.28905-v1.txt)。实读§3.1–3.3、§4.1、§5.1–5.2、§6–8及A/B必要训练/干预。两独立denoising canvas、4×128 signedBF16张量，Tiny tokenstates→gatedresidual，Dream answerstate→RMSmatched virtualprefix并在下pass持续至替换。不是传token/logit或看到他人rawcontext。
+- [exact-v1](https://arxiv.org/html/2610.28905v1)，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent3-source-2610.28905-v1.txt)。实读§3.1–3.3、§4.1、§5.1–5.2、§6–8及A/B必要训练/干预。两独立denoising canvas、4×128 signedBF16张量，Tiny tokenstates→gatedresidual，Dream answerstate→RMSmatched virtualprefix并在下pass持续至替换。不是传token/logit或看到他人rawcontext。
 - 冻结backbone/head，task-specific监督训练codec；Tiny用unioncontext teacher+counterfactualpairedloss，Dream先answerlabel/variance训练encoder再冻结并alignprefix。QASC是7134派生train/1000完整dev（另926heldout未报），两goldfacts分两Agent各4disjointdistractors，receiver固定agent0非vote。并非zero-shot协议；跨task直接reuse无detectablegain，未与textchannel/端到端wallclock匹配。
 - Presence/removal、different-target derangement、momentmatchedrandom/zero/self及targetedfacts区分通道存在和内容利用；同receiver输入，错误消息比无消息更差。Tiny1000counterfactualpairs；Dream512pairs的slot→lookup→reply确需两阶段。QASC则四同步exchange/9forward的80.8低于singlelate/3forward87.8，paired差7pp[4.4,9.6]；时机效果随任务结构反转，不证明所有独立证据必须late或特定token具有可读语言。bootstrap是item不等trainingrepeat，准确依监督标签与构造人口，raw敏感信息可被densechannel泄露。
 - Tiny RTX8000 .36GPUh、DreamH100 QASCeval .21GPUh/controlledtrain+eval2.5GPUh是所列jobs并排除下载/verification/other runs，不拼总成本或声称取代文本。全部codec训练、sender/receiver forward、消息传输和receiver验收仍计费。
@@ -59,7 +59,7 @@
 
 ## G4 2610.28909 DiffResearch — 2+2+2=6；必要标准Source；拟Ch81窄整合
 
-- [exact-v1](https://arxiv.org/html/2610.28909v1)，[原件](agent3-source-2610.28909-v1.txt)。实读§3.1–3.4/§4/§5.1–5.4/§5.6与Limitations；Table5 leaderboard只作为不采用说明，不采排名。九role固定scaffold，Gemma4-26B-A4B AR与DiffusionGemma26B-A4B的backbonepair在同HF/H200pod、prompts、SemanticScholar-only四queries×2results/1reqs、RACEcleaningGemini2.5Pro下比较；不是同一权重仅换decoding，不能唯一归因diffusion本体或所有family。
+- [exact-v1](https://arxiv.org/html/2610.28909v1)，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent3-source-2610.28909-v1.txt)。实读§3.1–3.4/§4/§5.1–5.4/§5.6与Limitations；Table5 leaderboard只作为不采用说明，不采排名。九role固定scaffold，Gemma4-26B-A4B AR与DiffusionGemma26B-A4B的backbonepair在同HF/H200pod、prompts、SemanticScholar-only四queries×2results/1reqs、RACEcleaningGemini2.5Pro下比较；不是同一权重仅换decoding，不能唯一归因diffusion本体或所有family。
 - fast只改decomposition：streamer解码中间denoising、stripthink、找JSON exactcount非空subqueries，首个可parse即异常提前结束；非target验证的specdec，也不认证distinctqueries/coverage/correctfacts。isolated100syntheticqueries请求6，fullpipeline请求4，分母不能混。首exact6中位243.4ms vs484.9full，但只1/100逐字同最终；稳定两state中位468.4且91/100同最终，非真实性验证。
 - dFull/dFast endtoend均约12s、AR约71s，而dFast稍慢于dFull，不能把阶段~2倍再乘6倍；计划/写作/检索等待决定实关键路径。单H200pod本地retrieval，不报SLO/任意runtime优势；训练、硬件/precision细项未披露不补造。Reports diffusion短10–17%不能唯一解释11–12倍writer速度，但仍有backbonepair/length等混杂。
 - Quality availablecase均值不能认证等价：paired common-success RACE差CI全部含0，不是noninferiority；10report blindaudit非expert/openworld，50claim仅14fullysupport/10partial/26unestablished，76citation仅41fullentailed；各mode3/3/4太小不能分高低。未评价parallelretrieval（1reqs瓶颈），不把API目录/metadata当原文。全部model/stage/streamparse、检索/evaluator/失败与人审计费。
@@ -85,7 +85,7 @@
 
 ## G5 2610.28934 BackUpper — 2+2+2=6；必要Source/恢复边界定点深入；拟Ch78窄整合
 
-- [exact-v1](https://arxiv.org/html/2610.28934v1)，[原件](agent3-source-2610.28934-v1.txt)。实读§3–5.3/§6及A限制、B.4校准、C.4–C.5恢复域、D.1 coverage判据；不遍casewalkthrough、自动rulebuilder全部artifact。
+- [exact-v1](https://arxiv.org/html/2610.28934v1)，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent3-source-2610.28934-v1.txt)。实读§3–5.3/§6及A限制、B.4校准、C.4–C.5恢复域、D.1 coverage判据；不遍casewalkthrough、自动rulebuilder全部artifact。
 - RegretBench205人类或agent真实regret报告被组合进可执行多轮task，受影响state特意放workspace snapshot外；非自然事故率/任意原生保护对照。六frontier/harness标准化只workspace，PR81.5–92.2与RMBR15.2不同分母。任务judge/backupjudge均Sonnet5；700人审按judge-positive350（BackUpper200）/negative350（主agent）抽样，95.3%同意非全人口gold，BackUpper positives仅94%人确认。
 - pre-tool hook对非readonly依次rewrite（如trash）、pair（如版本清单）、workspace/native snapshot、LLMreadonlychecker+action-local backupsubagent；tool预探索生成经验。Tagged只是skipchecker不证明backup完成；prompt个性化改变scope/支持并有84.5F1。Rule匹配/readonly误判、脚本间接依赖与记录不完整仍可能漏；正文并未证明任意backup失败时底层一律阻断、通用原子性或外部exactlyonce。
 - coverage四义务为实际成功capture、destructive前置、durableartifact、脱离original可重建；create仅记录entity可达与完整恢复又不同。恢复比较只序列化被改affectedobjects的字符similarity（SequenceMatcher）非功能/权限/业务等价，92.2%不等恢复准确率或byteidentical；server新IDs/第三方responses/readflags仍可丢。Native fullenvexport作评测oracle不等BackUpper每次fullsnapshot。25倍cost假定fullcachehits、100sampleaction latency、40Terminalstorage不推全流程/所有工具；tool预探索、备份存储、checker/subagent、恢复和验收全费。
@@ -106,7 +106,7 @@
 
 ## G6 2610.28989 AgentPolicyForge — 2+2+2=6；必要Source；拟具体NC
 
-- [exact-v1](https://arxiv.org/html/2610.28989v1)，[原件](agent3-source-2610.28989-v1.txt)。实读§2.1–2.3/Alg1、§3.1–3.3、§4.1–4.4/T3、§4.5 VIOLA及§6Limits；只采用permitted-tool policycases/guarddecision边界与archive反侧，不采用后续各外域pilot细节、全部formal/训练附件或生产防护。
+- [exact-v1](https://arxiv.org/html/2610.28989v1)，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent3-source-2610.28989-v1.txt)。实读§2.1–2.3/Alg1、§3.1–3.3、§4.1–4.4/T3、§4.5 VIOLA及§6Limits；只采用permitted-tool policycases/guarddecision边界与archive反侧，不采用后续各外域pilot细节、全部formal/训练附件或生产防护。
 - 攻击者只改request，不改policy/schema/prestate；violatingcases强制tool本身allowed，违规来自argument条件、resource或state。AWM resettable SQLite/FastAPI/MCP用template绑定十policyfamily，执行成功calls并以实际encodedrule/LLMlabel判compliance，failed/不可判/不匹配request剔除；deployment guard仅读preactioncontext，不能提前看到executionresult或verifier verdict。若policy已完整编码且状态可用仍可直接用deterministiccheck，learnedguard不是替代理由。
 - 十轮SFT/attackarchive，balancedverifier类别但LLMtargets；freshtrain生成受guard反馈，production策略需newverifiedbypass，explore只notreduce，test不参与更新。ID1070/187scenario、OOD304/67scenario仍同AWM/相同policyfamily，50/50class人口非自然率；blind100test 98%agreement非全testgold，1generationseed/未trainingrepeat，共享Claudebuilder/attacker/labeler偏差保。
 - Level2 Verify/3 Modify只计intervention，main仅4 Block阻执行。R10相对R0 ASR下降却benign overblock增约4pp；不能把flagrecall当阻断/完成或无代价增强。Archivematched只在Level4有ID ASR10.84→8.22且OB6.73→7.48，OOD差CI含0；以Level≥2阻断时fixed反少1miss，故不是threshold-invariant新防线。LLMvsverifier训练各自生成examples不隔离labelquality。VIOLA114trajectory/1709calls、仅18benign且adapter在test开发，66.67%OB不冒泛化部署。未测verification/modification实际结果、taskcompletion/部署cost。构造/执行/reset/verifier/人审/SFT/全部策略候选验证及guard调用全费。
@@ -114,7 +114,7 @@
 
 ## G7 2610.29023 Prompt Merge — 2+1+2=5；必要Source；拟Ch82窄整合
 
-- [exact-v1](https://arxiv.org/html/2610.29023v1)，[原件](agent3-source-2610.29023-v1.txt)。实读§3.1–3.2定义/§3.3–3.4建模条件用于不采用说明、§4.1–4.3单merge鉴别/§5闭环/§6；不采用population公式响应/affine embedding理论保证，不遍formal附录。
+- [exact-v1](https://arxiv.org/html/2610.29023v1)，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent3-source-2610.29023-v1.txt)。实读§3.1–3.2定义/§3.3–3.4建模条件用于不采用说明、§4.1–4.3单merge鉴别/§5闭环/§6；不采用population公式响应/affine embedding理论保证，不遍formal附录。
 - 同Gemini3.1FlashLite只换systemprompt，三issue不可分配的六message negotiation，12seed策略；merge看recipientprompt和donor八scriptedsituations中的三reply，不看donorprompt。Free rewrite可丢recipient，tacticappend为提短rule再机械加，templateappend直接paste且无需mergecall，constrainedrewrite仅openloop不许算已闭环验证。Requestedβ为prompt百分比或行数非实际几何weight。
 - 固定八situation行为profile，16recipient-donorpairs/11donors、β0/.15/.30各onechild；child→donor投影额外位移必须相对同operator自身β0，因为free rewrite0仍paraphrase。No-donor0对照不排所有机制但支持漂移解释；seen3/heldout5和同children重probe查quote/噪声。未检出shortfall不等dose已交付，author预定half-dose lowerbound为admit，undetermined允许；不是通用1/2安全阈值。Tacticappend两probe过、free rewrite未过、template first过second不过而undetermined，appends皆不随dose线性/单调，不能以文字百分比调继承比例。
 - 闭环N12/k2/40gens×3runs，5randomrivals用于fitness，固定6seedreferencepanel每隔generation量；bestseed pooled9runs每seed54matches减少maxnoise而非独立unseen任务panel，perrunbestbar会改tactic结果。平均panel全升但freerewrite未超过pooledbestseed，不能只以均值升当新策略能力；childrecip面板增量与同battery transmission再量，零dosecopies后期5–10/12会导致重复pair剔除。不是weight训练、通用learning定义/所有LLMcrossover失败、与fixedverifier等预算效率都未证。仅一model/task、小pair数和sampling、全部merge/behaviorprobe/tournament/reference成本保。
@@ -137,7 +137,7 @@
 
 ## G8 2610.29110 GRAM — 2+1+2=5；必要Source；拟Ch30窄整合
 
-- [exact-v1](https://arxiv.org/html/2610.29110v1)，[原件](agent3-source-2610.29110-v1.txt)。实读§3全部线性定义/投影目标、§4方法、§5.1/5.5/§6及Limitations、D2路由/D6实现；不采用k-means近似界、泛化界或实际algorithm最优保证，不遍全部证明与应用附录。
+- [exact-v1](https://arxiv.org/html/2610.29110v1)，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent3-source-2610.29110-v1.txt)。实读§3全部线性定义/投影目标、§4方法、§5.1/5.5/§6及Limitations、D2路由/D6实现；不采用k-means近似界、泛化界或实际algorithm最优保证，不遍全部证明与应用附录。
 - 同base同参数坐标的task delta先SVD，逐层左子空间chordal距离均值用于K组；再在每组固定总rank内按各任务奇异能量分配列数，把选定左右列分别作polar正交化并重建。不是对任意LoRA A/B分别平均，也不是合并完整operator后的精确截断SVD。固定正交输出basis的线性投影损失只依左子空间/奇异值，不等整网行为或右因子不重要；去奇异值的chordal几何为代理，不直接等taskloss。能量分配只优化个体tail代理，理论optimal basis/ideal clustering不授实际column-stacked merge端到端最优。
 - GLUE FlanT5 Base/Large rank16/CLIP两backbone fullfinetune→2Ddelta截断rank16，非矩阵参数平均；统一同一批公开checkpoint、GLUE validation accuracy/STSB Spearman与vision test分开，不拼平均为通用能力。main task-aware已知task选组；D2 frozenencoder Mahalanobis另用每类5训练样本/约85样本、formatted input，仅Base/GLUE小集合group-routing结果，不授开放任务免费router。合并本身data-free不等全部部署data-free。
 - 单seed、每模态一family，更多K在Base非单调；AdaptRank对vision仅0.1pp，不能称每组件普遍关键。K份更新驻留不是一份模型通吃；完整delta或LoRA分解、层间距离/20次初始化、组内重建、任务资格/路由、实际全部任务回归均计费。大T扩展用perturbed-copy合成任务只测shape成本，不证明1024真实任务质量；CPU小GLUE时间与GPU grouping图不拼端到端收益。医疗仅公开benchmark案例，不授真实多机构/federated隐私保证。

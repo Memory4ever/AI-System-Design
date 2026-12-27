@@ -33,7 +33,7 @@
 已实际读writer canonical §1–2，baseline SHA/保护范围、同sole角色及差额路由与R1一致。入口未超范围，不要求writer重复两旧C/已核字段或等待额外行政ready；本轮新来源与候选尚未准备，未预签。
 
 - MiniMax：本人实际完整读 [SUP_MINIMAX_INDEX](SUP_MINIMAX_INDEX_20261015.txt) 及其request（URL为官方`/docs/llms.txt`，GET200，8613bytes），再读 [Tech目录](SUP_MINIMAX_TECH_20261015.md)。索引确有三条Tech文章URL，与目录2026-10-08、09-22、09-19对应；无可见分页。旧README“一篇May13”不再代表该原件。这里只授当前索引内容检查，不授2025历史覆盖或零发布，不扩读未来文章/产品文档。
-- MiMo：本人实际核 [HTML](SUP_MIMO_20261015.html) 与 [index](SUP_MIMO_NATIVE_20261015.js)/[6159 chunk](SUP_MIMO_HOME_CHUNK_20261015.js) 三request身份及实际bytes 58220/22556/25477；HTML直接绑定index，index含6159映射。仅定点读Blog组件消费者及HTML `id=blog`子树，未审未来论文Methods。组件按`initialVisibleCount`/slice切分，`p.map`全量返回，按钮只toggle；实际SSR有15条Blog，初始8、隐藏more7（不计More按钮），hidden容器`data-expanded=false/aria-hidden=true`。所以实际返回数量与展开范围这一层现已核，不再要求猜另一网络分页；实际JS调用方参数未独立定位，不冒称已读该调用。HTML这15条没有可核日期，必要历史日期责任仍不闭合，不能由“本地More已核”推出本日无发布。
+- MiMo：本人实际核 [HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251123/SUP_MIMO_20261015.html) 与 [index](SUP_MIMO_NATIVE_20261015.js)/[6159 chunk](SUP_MIMO_HOME_CHUNK_20261015.js) 三request身份及实际bytes 58220/22556/25477；HTML直接绑定index，index含6159映射。仅定点读Blog组件消费者及HTML `id=blog`子树，未审未来论文Methods。组件按`initialVisibleCount`/slice切分，`p.map`全量返回，按钮只toggle；实际SSR有15条Blog，初始8、隐藏more7（不计More按钮），hidden容器`data-expanded=false/aria-hidden=true`。所以实际返回数量与展开范围这一层现已核，不再要求猜另一网络分页；实际JS调用方参数未独立定位，不冒称已读该调用。HTML这15条没有可核日期，必要历史日期责任仍不闭合，不能由“本地More已核”推出本日无发布。
 
 本地读取环境无node/bs4；改用Python标准HTMLParser定点结构读取，未安装依赖、未改原件。一次误以为有`__NEXT_DATA__`的解析没有数据，未把失败当空列表；后按实际Rspress HTML处理。初次通用单行搜索返回了部分未来内嵌摘要，未将自动附带片段当Evidence或root审批触发，未主动展开正式评价。只补既有原件实际缺层，不另建研究池或收据。
 

@@ -22,7 +22,7 @@
 
 root 已实际独读 batch1 全 12 条完整题摘，认可 24070/22822/24416 的窄潜力与 22771 必要 core 消歧；23602/22755 代表 EX 可按具体领域应用/成熟组合理由关闭。随后实际读前日 matrix/finite/triage 的具名裁决，认可 24647/24715/23553/23056 为同精确事件有效前关复用；不算新候选、也不冒称本次新 Source 审阅。
 
-新增主题题摘原件分别为 [模型 25](./SUP_TOPIC_MODEL_20261016.raw.xml)、[Agent 30](./SUP_TOPIC_AGENT_20261016.raw.xml)、[多模态 31](./SUP_TOPIC_MULTIMODAL_20261016.raw.xml)。作者已实际读全；具体增量/EX 理由已交 root 分批独立校准，仍不等证据完成。24357/24196 已从 initial API 返回的 v3/v4 恢复到精确 v1。23716 月列表标题与 exact-v1 不同，精确 v1 是 Information-Theoretic Measures in AI 的实用综述，不把后版标题的 Non-Stationarity 反证倒填本日。
+新增主题题摘原件分别为 [模型 25](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260429/SUP_TOPIC_MODEL_20261016.raw.xml)、[Agent 30](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260429/SUP_TOPIC_AGENT_20261016.raw.xml)、[多模态 31](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260429/SUP_TOPIC_MULTIMODAL_20261016.raw.xml)。作者已实际读全；具体增量/EX 理由已交 root 分批独立校准，仍不等证据完成。24357/24196 已从 initial API 返回的 v3/v4 恢复到精确 v1。23716 月列表标题与 exact-v1 不同，精确 v1 是 Information-Theoretic Measures in AI 的实用综述，不把后版标题的 Non-Stationarity 反证倒填本日。
 
 root 实际独读 model13 与 MM16 的完整题摘：23388/24357/24196/22951/23681/23862/22808/22823、23609/23586/23632/23996/24602/24380/23717/23536/23540/22851 各有窄潜力；理论/仿真只保本层，尤其 23681 纠错和 23536/23540 数学强保证须必要核心。24171/24182 机制差额未清，只做最小 core 后再决定准入；不是正式候选。代表 EX 23557/24114/24175/24313/23589、22853/23813/22884/23892 的具体理由获认可：现有多步骤组合、任务/数据增广、协议统一或 execute/validate 组合，未由完整题摘建立新可支持的选择/成立条件；不因非 LLM、小模型或负面结果拒绝。
 
@@ -56,7 +56,7 @@ Books 上下文：已读 PROJECT_CONTEXT、LEARNING_PHILOSOPHY、WRITING_GUIDE�
 
 ## A4 公告批日期合证与旧冻结接口
 
-本轮实际获取 [官方公告规则](./SUP_ARXIV_RULE_20261016.raw.html)、[四边界精确身份](./SUP_BOUNDARY_ABS_20261016.raw.xml) 和四条 DataCite 原始记录：22753 created=Apr27 01:45Z；22754=Apr28 03:07Z；24764=Apr28 03:55Z；24765=Apr29 01:49Z（文件名 SUP_DATE_<ID>_20261016.raw.json）。v1 的 submitted 分别是 Apr24 17:59:42Z、Feb19、Apr27 17:59:56Z、Apr4。official 明言 ID 在 announcement 时分配，周五14至周一14 ET的提交在周一20ET公布，即 Apr28 08北京；两个 hold 的早提交恰说明 submitted 不代公开。月列表身份+两侧公告槽+邻DOI **联合推断** 22754–24764 属 Apr28 公告批，不单凭任何一个字段签发首公开；每个拟候选仍检查明显更早正文/撤回/修订信号。
+本轮实际获取 [官方公告规则](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260429/SUP_ARXIV_RULE_20261016.raw.html)、[四边界精确身份](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260429/SUP_BOUNDARY_ABS_20261016.raw.xml) 和四条 DataCite 原始记录：22753 created=Apr27 01:45Z；22754=Apr28 03:07Z；24764=Apr28 03:55Z；24765=Apr29 01:49Z（文件名 SUP_DATE_<ID>_20261016.raw.json）。v1 的 submitted 分别是 Apr24 17:59:42Z、Feb19、Apr27 17:59:56Z、Apr4。official 明言 ID 在 announcement 时分配，周五14至周一14 ET的提交在周一20ET公布，即 Apr28 08北京；两个 hold 的早提交恰说明 submitted 不代公开。月列表身份+两侧公告槽+邻DOI **联合推断** 22754–24764 属 Apr28 公告批，不单凭任何一个字段签发首公开；每个拟候选仍检查明显更早正文/撤回/修订信号。
 
 README 已使用现有 validator 的 `冻结候选日期` 字段显式链接本日 baseline，保护63原行的旧公开时间；原窗口、原候选和正文均未移动。添加此字段后当前进行态V3机器校验通过，无脚本修改。该通过不授来源、证据或日级验收。
 
@@ -474,7 +474,7 @@ A23之后root实际非writer读24302/22779/23530三新正文、完整两侧及�
 
 README现已融入新增55行及55项§4：I27/Only19/中心争议9；旧63整行与连续原§4不改。普通仅22934/22843必要Source及A21两逐字PRE、写入与POST，以及报告日级整理/复核。V3结构检查已通过，不替代DAY。发现/准入57保持冻结。
 
-按root要求仅补最后24020/24661当前官方事件页与Comments轻检，原55不再遍历：保存[尾两项当前API](./SUP_CURRENT_TAIL_IDENTITY_20261016.raw.xml)、[24020官方abs](./SUP_CURRENT_ABS_24020_20261016.raw.html)、[24661官方abs](./SUP_CURRENT_ABS_24661_20261016.raw.html)。实际读Title/Abstract/Comments与版本区：24020当前v1、Comments为4页poster；24661当前v3改题为Agent-Centric Observation Adaptation for Robust Visual Control under Dynamic Perturbations，Comments仅code链接，摘要仍保reconstruction强桥。未见显式withdraw/erratum/retract/correct说明；版本变化本身不证明重要修订，也不保证没有全部外部更正。Apr28事件仍采用exactv1、受影响pixel-L1强桥继续隔离；v2 submitted Apr28/v3 May8不替公告公开日期，不作全版本diff。
+按root要求仅补最后24020/24661当前官方事件页与Comments轻检，原55不再遍历：保存[尾两项当前API](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260429/SUP_CURRENT_TAIL_IDENTITY_20261016.raw.xml)、[24020官方abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260429/SUP_CURRENT_ABS_24020_20261016.raw.html)、[24661官方abs](./SUP_CURRENT_ABS_24661_20261016.raw.html)。实际读Title/Abstract/Comments与版本区：24020当前v1、Comments为4页poster；24661当前v3改题为Agent-Centric Observation Adaptation for Robust Visual Control under Dynamic Perturbations，Comments仅code链接，摘要仍保reconstruction强桥。未见显式withdraw/erratum/retract/correct说明；版本变化本身不证明重要修订，也不保证没有全部外部更正。Apr28事件仍采用exactv1、受影响pixel-L1强桥继续隔离；v2 submitted Apr28/v3 May8不替公告公开日期，不作全版本diff。
 
 ## A25 实际I29与来源记录纠错，日级待核
 

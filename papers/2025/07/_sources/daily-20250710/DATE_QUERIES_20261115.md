@@ -4,7 +4,7 @@
 
 ## 发现晚登记身份的原始主题入口
 
-2026-11-14T20:07:34.914Z执行arXiv API：`submittedDate:[202507071800 TO 202507081800] AND (all:"large language" OR all:LLM OR all:transformer OR all:"mixture of experts" OR all:"foundation model" OR all:"world model" OR all:"vision language" OR all:"diffusion model" OR all:"diffusion policy" OR all:"GPU training" OR all:"neural compiler" OR all:"language agent")`，start0/max_results300，原始[Atom](./arxiv-api-topics.xml)保留self完整查询、totalResults220/startIndex0/itemsPerPage300，实际220entries，无第二页。SubmittedDate在这里只用于发现，不代替公告日，不使用catchup。
+2026-11-14T20:07:34.914Z执行arXiv API：`submittedDate:[202507071800 TO 202507081800] AND (all:"large language" OR all:LLM OR all:transformer OR all:"mixture of experts" OR all:"foundation model" OR all:"world model" OR all:"vision language" OR all:"diffusion model" OR all:"diffusion policy" OR all:"GPU training" OR all:"neural compiler" OR all:"language agent")`，start0/max_results300，原始[Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250710/arxiv-api-topics.xml)保留self完整查询、totalResults220/startIndex0/itemsPerPage300，实际220entries，无第二页。SubmittedDate在这里只用于发现，不代替公告日，不使用catchup。
 
 该原件已含06274、06282、06804、07061、07120、08017、08018、08020、08021、08838、08843、10446、13366、21105。后续同DOI逐个DataCite响应只核登记上界；其中四个明确不准入者停在题摘，其余十项跨BJT日留DATE_GAPS，不因搜索后来命中回填日期。
 
@@ -19,7 +19,7 @@
 
 ### 两个已返回primary形状入口的定点校正（07:24–07:26 BJT）
 
-上文把daoa0601仓库称“作者repo”不成立：实际取得[全部可见提交响应](./tokenshapley-commits.json)及[响应头](./tokenshapley-commits.headers)，per_page100只一项、无next，唯一commit e08fed713c05b1f5f33b891bd3ad9c8b7195ffeb为2026-01-28T16:02:56Z、message `Replication init`。其[初始README](./tokenshapley-initial-readme.md)明确为TokenShapley implementation/replication，不能确认是论文原作者，也不是2025旧core。题名相同不赋作者身份；此线索不限制2025首公开日期，不据此证明没有其他早稿。
+上文把daoa0601仓库称“作者repo”不成立：实际取得[全部可见提交响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250710/tokenshapley-commits.json)及[响应头](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250710/tokenshapley-commits.headers)，per_page100只一项、无next，唯一commit e08fed713c05b1f5f33b891bd3ad9c8b7195ffeb为2026-01-28T16:02:56Z、message `Replication init`。其[初始README](./tokenshapley-initial-readme.md)明确为TokenShapley implementation/replication，不能确认是论文原作者，也不是2025旧core。题名相同不赋作者身份；此线索不限制2025首公开日期，不据此证明没有其他早稿。
 
 Helix旧[CI API](./helix-ci-run.json)实际404，页面curl为9字节Not Found，浏览器检索工具直接open同URL也404。搜索标题里的短sha恢复为[完整commit原件](./helix-ci-commit.json)f91379b7e86b6d60c1c7de1f0267ec693599c524，2025-07-03T12:47:26Z，实际改tests列表、message `delete duplicate eagle3 and ngram tests (#5711)`，不是Helix机制core；不能将搜索标题挂到不符内容。精确补检`site:github.com/NVIDIA/TensorRT-LLM "5966" "Helix"`只回同失效CI，GitHub官方commit search（精确title、该repo、per_page10）[原返回](./helix-exact-commit-search.json)total_count0。TRTLLM-5966不能猜成PR号；实际[PR5966](./helix-pr5966.json)为Jul11修MoE benchmark，非该机制，未扩Methods。旧CI正文/其真实commit对应仍缺，可接受明确原run归档或同机制历史core；不拿不存在/不符身份的原件裁早公开，也不扩大整个repo/issue池。
 

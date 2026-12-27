@@ -4,11 +4,11 @@
 
 ## OpenAI
 
-本轮[Research原入口](SUP_WEB_FIRST_20261015.raw)142行仅当前精选。[fresh RSS](SUP_OPENAI_RSS_20261015.xml)/同名receipt HTTP200、787861bytes，XML实际结构解析1293项；仅按UTC Nov20 16Z至Nov21 16Z过滤返回0，不把该0说成Research历史全列或全渠道无事。原Help More images的具体UI关闭层按本日旧独核有效范围复用，不重复core/另追不影响关闭日期。仍需目标原Research历史切片，不扩Help全史/未来正文。
+本轮[Research原入口](SUP_WEB_FIRST_20261015.raw)142行仅当前精选。[fresh RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251122/SUP_OPENAI_RSS_20261015.xml)/同名receipt HTTP200、787861bytes，XML实际结构解析1293项；仅按UTC Nov20 16Z至Nov21 16Z过滤返回0，不把该0说成Research历史全列或全渠道无事。原Help More images的具体UI关闭层按本日旧独核有效范围复用，不重复core/另追不影响关闭日期。仍需目标原Research历史切片，不扩Help全史/未来正文。
 
 ## Anthropic
 
-[fresh Research HTML](SUP_ANTHROPIC_20261015.html)/receipt200、283753bytes，本轮复用本日已有结构parser仅把输入指向新响应，实际Flight JSON解码176身份（非旧172），只打印Nov20–22日期/身份字段。唯一目标题名/slug仍From shortcuts to sabotage/emergent-misalignment-reward-hacking、publishedOn=2025-11-21T14:32:00.000Z；这是本轮源字段成功，不是继承旧响应或176全题摘。原6分/必要安全深入/具体Ch31与Ch66 OnlyReport0已Aristotle真实独核，采用仍限定发表披露/局部transfer反侧，不重新求全PDF/owner或缺fingerprint当失效。字段/目录边界可供Ohm核，未自授当前日级完成。
+[fresh Research HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251122/SUP_ANTHROPIC_20261015.html)/receipt200、283753bytes，本轮复用本日已有结构parser仅把输入指向新响应，实际Flight JSON解码176身份（非旧172），只打印Nov20–22日期/身份字段。唯一目标题名/slug仍From shortcuts to sabotage/emergent-misalignment-reward-hacking、publishedOn=2025-11-21T14:32:00.000Z；这是本轮源字段成功，不是继承旧响应或176全题摘。原6分/必要安全深入/具体Ch31与Ch66 OnlyReport0已Aristotle真实独核，采用仍限定发表披露/局部transfer反侧，不重新求全PDF/owner或缺fingerprint当失效。字段/目录边界可供Ohm核，未自授当前日级完成。
 
 ## Google有限范围与新增EV判断
 

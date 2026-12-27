@@ -1,6 +1,6 @@
 # 02 有限机制补检与新增准入差额
 
-角色 sept12_15_author：原作者之外的非作者恢复者；新增判断另交root局部独立校准，不以本作者新增判断自授通过。旧首批18和DARLING有效准入独核复用。原宽Atom287库存题名已实际浏览，未把它们全量分类/全文化；按当前合同收窄为模型状态/优化、训练推理执行、多模态世界/VLA、Agent安全与校准的有限机制补检。本批具体25个精确v1完整題摘返回200/25，全部实际读完，原响应 [Atom](INDEPENDENT_SUPPLEMENT.atom) / [request](INDEPENDENT_SUPPLEMENT.request.json)。这不是所有287摘要读完或全学科召回。
+角色 sept12_15_author：原作者之外的非作者恢复者；新增判断另交root局部独立校准，不以本作者新增判断自授通过。旧首批18和DARLING有效准入独核复用。原宽Atom287库存题名已实际浏览，未把它们全量分类/全文化；按当前合同收窄为模型状态/优化、训练推理执行、多模态世界/VLA、Agent安全与校准的有限机制补检。本批具体25个精确v1完整題摘返回200/25，全部实际读完，原响应 [Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/INDEPENDENT_SUPPLEMENT.atom) / [request](INDEPENDENT_SUPPLEMENT.request.json)。这不是所有287摘要读完或全学科召回。
 
 ## 25题摘实际判断
 

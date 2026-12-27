@@ -10,7 +10,7 @@ root本日实际§3已通过机构Oct09自身研究披露/完整题摘/精确v1�
 
 ## 必要Source实际已读，供root独核
 
-本轮现实际读完精确v1§2/3.1–3.2、§4.1–4.3、§5/7及必要Appendix8/10；HTML本次HTTP200但exit28、176969/211074B partial，所需section真实可读，[raw](supplement-20261013/function-v1-html.raw)保持截断角色，不授整份成功或所有附件。Seed[原研究详情raw](supplement-20261013/function-seed-detail.raw)200/exit0保存。本篇暂无另一个具名先稿身份，不授absence-proof或继续全网考古。
+本轮现实际读完精确v1§2/3.1–3.2、§4.1–4.3、§5/7及必要Appendix8/10；HTML本次HTTP200但exit28、176969/211074B partial，所需section真实可读，[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251010/supplement-20261013/function-v1-html.raw)保持截断角色，不授整份成功或所有附件。Seed[原研究详情raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251010/supplement-20261013/function-seed-detail.raw)200/exit0保存。本篇暂无另一个具名先稿身份，不授absence-proof或继续全网考古。
 
 采用限三个证据层，不把假说升普遍因果：Gemma2-9B三层SAE token-feature图观察、高频分类与有限上下文steering、两训练模型的条件loss轨迹。122类function token由SlimPajama/LLaMA tokenizer累计40%频率近似定义；图对任意context一次激活就连边，高频token暴露更多context，累计覆盖不等频率匹配后的独立机制贡献。三trait/精选prompt的最后newline干预展示可改变输出，不证明同位置content token不能或普遍“最预测”特征；Appendix8用同20非trait集合选最佳层再评，选择偏差/缺独立held-out保持，未跑steering。
 

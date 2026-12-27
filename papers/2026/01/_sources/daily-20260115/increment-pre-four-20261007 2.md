@@ -2,7 +2,7 @@
 
 作者supp_jan15；原52与原证据不动。首批完整题摘及必要原源/actual owner已获root独立PRE。08379 actual Ch24:248/240–259及末注、08325 actual Ch26:71/65–84及末注、08773 actual Ch76:63/57–78及末注POST分别通过，三窄锁已释放；08273具体Ch48 Existing通过，无写入。新增日期使用root已核的正常公告下界＋正式ID/DOI已存在上界限定于BJT Jan14，不以Submitted、Updated或registered单独判公开。早artifact不是更早完整论文，未授整日完成。
 
-必要原件：[方法1](./increment-core-four-method1-20261007.txt)、[方法2](./increment-core-four-method2-20261007.txt)、[核心评价1](./increment-core-four-eval1-20261007.txt)、[核心评价2](./increment-core-four-eval2-20261007.txt)、[核心评价3](./increment-core-four-eval3-20261007.txt)、[必要限制](./increment-core-four-limits-20261007.txt)。不授代码实现或复现。
+必要原件：[方法1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260115/increment-core-four-method1-20261007.txt)、[方法2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260115/increment-core-four-method2-20261007.txt)、[核心评价1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260115/increment-core-four-eval1-20261007.txt)、[核心评价2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260115/increment-core-four-eval2-20261007.txt)、[核心评价3](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/01/_sources/daily-20260115/increment-core-four-eval3-20261007.txt)、[必要限制](./increment-core-four-limits-20261007.txt)。不授代码实现或复现。
 
 ## 2601.08379v1 MMD Guidance — 2+2+2=6；具体 gap 深入，拟 Ch24 窄整合
 

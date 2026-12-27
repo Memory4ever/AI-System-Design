@@ -4,7 +4,7 @@
 
 ## 日期与事件身份
 
-官方 [RSS](https://openai.com/news/rss.xml) 从官方页脚获得；web打开因text/xml不支持失败，实际下载成功。原始 [openai_rss.xml](openai_rss.xml) 与 [receipt](openai_rss.xml.receipt.json) 保留。只解析具名ID及本日相关时间段，不把整个feed变成其他月份研究队列。
+官方 [RSS](https://openai.com/news/rss.xml) 从官方页脚获得；web打开因text/xml不支持失败，实际下载成功。原始 [openai_rss.xml](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251120/openai_rss.xml) 与 [receipt](openai_rss.xml.receipt.json) 保留。只解析具名ID及本日相关时间段，不把整个feed变成其他月份研究队列。
 
 | 事件 | RSS pubDate 原值 | 本日意义 |
 | --- | --- | --- |

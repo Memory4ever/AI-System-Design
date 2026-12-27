@@ -4,7 +4,7 @@
 
 ## 1. Shopping Research：准入潜力，待独立校准
 
-[原公告](https://openai.com/index/chatgpt-shopping-research/)；[fresh RSS](raw-openai-rss.xml)字段`Mon, 24 Nov 2025 00:00:00 GMT`=BJT Nov24 08:00，落窗。原页web实际完整读取How it works/Transparency and trust/Limitations及交互反馈段，保存在[实际web原返回](raw-web-core.json)。直接GET为403，保存的是错误页，不当正文；可读web core已经恢复，不称普通必要正文受阻。
+[原公告](https://openai.com/index/chatgpt-shopping-research/)；[fresh RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251124/raw-openai-rss.xml)字段`Mon, 24 Nov 2025 00:00:00 GMT`=BJT Nov24 08:00，落窗。原页web实际完整读取How it works/Transparency and trust/Limitations及交互反馈段，保存在[实际web原返回](raw-web-core.json)。直接GET为403，保存的是错误页，不当正文；可读web core已经恢复，不称普通必要正文受阻。
 
 原约束/可能增量：普通回答不能直接替代多约束网页产品发现；公告明确GPT-5-Thinking-mini的购物任务RL后训练、研究过程中接收新偏好/约束反馈、定义按推荐产品满足要求的比例评价。**潜力在专用小模型后训练的局部质量/约束测量及反馈更新分支，不是泛“成熟RAG+RL组合”或“新产品上线”准入。** 原文并未披露新RL算法、状态一致性/constraint失效规则或同预算大模型替代。请核上述披露是否有足够新验证/设计增量，还是只有应用recipe/评价定义，应贡献关闭；不因尚无预算或实验细节直接关闭已清楚的潜力。作者目前不评分为确定候选、不授Evidence/Books。
 

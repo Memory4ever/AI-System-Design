@@ -8,15 +8,15 @@
 
 - 已完整重读本轮 `AGENTS.md`、当前研究合同、来源使用说明与每日/arXiv主题说明、Report V3、统一 Prompt、ROADMAP，并仅取 Learning State 的本轮路由；其他日期不作为本日候选池或验收依据。
 - 先检查作者实际查询、主题和停止范围，再校准实际题摘的 K/N；宽分类和 metadata 仅作导航，不变成题摘或 Methods 数量配额。
-- 独立打开 [arXiv availability](https://info.arxiv.org/help/availability.html)，并对保存的 [原件](./availability.html)核对：常规公告含首次公开、替换、撤回与 cross-list，Eastern 周五/周六无公告。BJT Oct31 为周六，本窗不含常规公告；这不证明无例外，也不替代机构来源检查。
-- 已看 [CL](./cl.html) 与 [AI](./ai.html) 原件：它们是 October 月页前 50 条，分别从 `2610.00007` / `2610.00010` 起，不能支持月末/本窗检查完成。已告作者保留实际月末官方日组或例外轻检、有界标题补检依据；不要求把整月列表逐条初筛。
+- 独立打开 [arXiv availability](https://info.arxiv.org/help/availability.html)，并对保存的 [原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261101/availability.html)核对：常规公告含首次公开、替换、撤回与 cross-list，Eastern 周五/周六无公告。BJT Oct31 为周六，本窗不含常规公告；这不证明无例外，也不替代机构来源检查。
+- 已看 [CL](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261101/cl.html) 与 [AI](./ai.html) 原件：它们是 October 月页前 50 条，分别从 `2610.00007` / `2610.00010` 起，不能支持月末/本窗检查完成。已告作者保留实际月末官方日组或例外轻检、有界标题补检依据；不要求把整月列表逐条初筛。
 - 当前尚无送审 K/N、必要证据或 Books 写入，未授日级通过或最终验收。
 
 ## R2 — 首批实际准入校准与公告例外
 
-- 已独立读取 [Speeding up planning decisions with AI](./dm-planning.html) 的完整核心正文。官方显示 Oct31，作者记录的原字段 `2026-10-31T09:00Z` 也落 BJT Oct31。首次实际 N 校准通过：本次增量是 PlanAssist 从三地 pilot 扩至另外十二个 councils 的 beta，以及作者报告的 householder 评估任务时间减少 58%、超过 70% 草稿无须编辑；文档/图纸验证、政策约束检查、可引用草稿与人工最终批准仅是流程描述，未增加可改变模型/Agent 设计选择的新机制、有效性条件或可比质量—资源边界。不能借 human-in-the-loop 或 citation 主题映射准入，也不把局部业务指标外推为可靠性保证。排除不基于“没有新模型”或“局部实验”本身；当前核心未见纠错、撤回或改变既有安全约束的信号。不评分、不计候选、不要求 Books 改动。
-- [CL 实际 recent](./cl-nov.html) 头部日组为 Nov4、Nov3、Nov2、Oct30、Oct28，共 705 条；未出现 Oct31。只取日组边界，不把 705 当作本日题摘/Methods 池，不复审无关日期。
-- 实际打开并独读 [Oct28 维护公告](./maintenance.html)：Oct28 停止公告，Oct29 20:00 EDT 恢复（BJT Oct30）。与常规周末规则及实际 recent 相容，没有据此成立的 Oct31 特殊公告。Blog 首页为有限例外轻检，当前 status 仍不作历史零事件证据。
+- 已独立读取 [Speeding up planning decisions with AI](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261101/dm-planning.html) 的完整核心正文。官方显示 Oct31，作者记录的原字段 `2026-10-31T09:00Z` 也落 BJT Oct31。首次实际 N 校准通过：本次增量是 PlanAssist 从三地 pilot 扩至另外十二个 councils 的 beta，以及作者报告的 householder 评估任务时间减少 58%、超过 70% 草稿无须编辑；文档/图纸验证、政策约束检查、可引用草稿与人工最终批准仅是流程描述，未增加可改变模型/Agent 设计选择的新机制、有效性条件或可比质量—资源边界。不能借 human-in-the-loop 或 citation 主题映射准入，也不把局部业务指标外推为可靠性保证。排除不基于“没有新模型”或“局部实验”本身；当前核心未见纠错、撤回或改变既有安全约束的信号。不评分、不计候选、不要求 Books 改动。
+- [CL 实际 recent](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261101/cl-nov.html) 头部日组为 Nov4、Nov3、Nov2、Oct30、Oct28，共 705 条；未出现 Oct31。只取日组边界，不把 705 当作本日题摘/Methods 池，不复审无关日期。
+- 实际打开并独读 [Oct28 维护公告](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261101/maintenance.html)：Oct28 停止公告，Oct29 20:00 EDT 恢复（BJT Oct30）。与常规周末规则及实际 recent 相容，没有据此成立的 Oct31 特殊公告。Blog 首页为有限例外轻检，当前 status 仍不作历史零事件证据。
 - 作者继续恢复其他动态目录/日期；本节仅复用上述已成层，未授 DAY/FINAL。
 
 ## R3 — 唯一 DAY：通过安全终态

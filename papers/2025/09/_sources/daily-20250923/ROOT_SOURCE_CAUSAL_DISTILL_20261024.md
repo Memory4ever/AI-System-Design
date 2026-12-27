@@ -4,7 +4,7 @@ Singer A242/A243及后续停点明确15406/15472首次必要域未开始、无GE
 
 ## Causal Fingerprints of AI Generative Models — 2509.15406v1
 
-[精确稿](https://arxiv.org/html/2509.15406v1)、[raw](ROOT_CORE_CAUSAL_15406_20261024.raw)/[请求](ROOT_CORE_CAUSAL_15406_20261024.request.json)：UTC2026-10-24T11:18:55.066303至11:18:57.163752，200/exit0，128099B/SHA256 `834936dec50738c31000136d05976f4f4dd768adca1166538600c8614b0e79a3`。
+[精确稿](https://arxiv.org/html/2509.15406v1)、[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/ROOT_CORE_CAUSAL_15406_20261024.raw)/[请求](ROOT_CORE_CAUSAL_15406_20261024.request.json)：UTC2026-10-24T11:18:55.066303至11:18:57.163752，200/exit0，128099B/SHA256 `834936dec50738c31000136d05976f4f4dd768adca1166538600c8614b0e79a3`。
 
 actual完整读§2.1–2.4/Eq1–9、§3.1–3.2/完整T1–2/必要F1–4 caption及§4；未图像素、代码/数据重制或实验复现，不执行文中扰动。局部机制/直接对照/关键反侧与全费已足，不因“causal”名称扩查全部因果/法证文献。
 
@@ -20,7 +20,7 @@ GM-GenImage来自BigGAN/ProGAN/Glide/SD各10k=40k生成图，是四已知类来�
 
 ## Efficient Multimodal Dataset Distillation via Generative Models — 2509.15472v1
 
-[精确稿](https://arxiv.org/html/2509.15472v1)、[raw](ROOT_CORE_DISTILL_15472_20261024.raw)/[请求](ROOT_CORE_DISTILL_15472_20261024.request.json)：UTC2026-10-24T11:20:19.759756至11:20:32.435977，200/exit0，221576B/SHA256 `9a210a663467a83cb538dc25ce838dc20b09dd3761ec37459b973d1b07d2ee33`。
+[精确稿](https://arxiv.org/html/2509.15472v1)、[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/ROOT_CORE_DISTILL_15472_20261024.raw)/[请求](ROOT_CORE_DISTILL_15472_20261024.request.json)：UTC2026-10-24T11:20:19.759756至11:20:32.435977，200/exit0，221576B/SHA256 `9a210a663467a83cb538dc25ce838dc20b09dd3761ec37459b973d1b07d2ee33`。
 
 actual完整读§3.1–3.4/Eq1–6、§4.1–4.5/完整T1–10与T12及T11必要文字caption、§5、A训练细节/B影响。未C全部qualitative图/像素、代码/数据/复现；文本引用若错指T12/T5，按真正caption/内容定位，不用引用数字替实际读表。
 

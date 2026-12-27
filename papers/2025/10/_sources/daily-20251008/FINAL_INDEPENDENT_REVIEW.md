@@ -7,7 +7,7 @@
 
 ## 1. 新发现的必要窄修
 
-**P2 / R-ARXIV：不能把错误百分号编码引起的坏日期过滤写成已穷尽原始入口的外部终态。** 本轮实际读[web_arxiv3.json](web_arxiv3.json)保存的工具原请求：上界写成`...202510060000%20TO%202510072359]`。标准URL解码结果为`submittedDate:[202510060000 TO 2510072359]`，第二个`%20`表示空格，余下上界只有10位，不是预期12位`202510072359`。这足以解释[arxiv_llm_atom.xml](arxiv_llm_atom.xml)与[arxiv_filter_retry.xml](arxiv_filter_retry.xml)自述的缺年份上界；本轮分别复现100/37757与20/74410返回，前者首项甚至2026，不能记为正确窗口过滤失败或服务无端重写年份。
+**P2 / R-ARXIV：不能把错误百分号编码引起的坏日期过滤写成已穷尽原始入口的外部终态。** 本轮实际读[web_arxiv3.json](web_arxiv3.json)保存的工具原请求：上界写成`...202510060000%20TO%202510072359]`。标准URL解码结果为`submittedDate:[202510060000 TO 2510072359]`，第二个`%20`表示空格，余下上界只有10位，不是预期12位`202510072359`。这足以解释[arxiv_llm_atom.xml](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251008/arxiv_llm_atom.xml)与[arxiv_filter_retry.xml](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251008/arxiv_filter_retry.xml)自述的缺年份上界；本轮分别复现100/37757与20/74410返回，前者首项甚至2026，不能记为正确窗口过滤失败或服务无端重写年份。
 
 请用结构化URL参数编码（如urlencode，而非手拼`%20`）对本日限定主题、12位日期上下界执行一次有界start0/max20请求；保留真实URL/响应范围，正确区分请求错误、真实访问失败与submitted发现线索。正常返回也不授first-public：仍需官方公告/完全落窗bounds，取不到就仅隔离这个必要日期事实。若正确请求确实失败，记精确失败与已尝试范围即可，不必翻完整cs.CL/月库存或重跑其余13源。同步日报、AUTHOR_CLOSEOUT/停点关于“API重写”的断言；作者未执行这项修复，本复核者没有代填已落实。
 
@@ -51,7 +51,7 @@ OpenAI跨日只定点复用本人FIRST的页面事件/必要命题裁决。本�
 
 ## 6. R-ARXIV写后窄复查：DAY通过
 
-2026-10-05本轮交接前，实际重读日报来源表/§5/§6、AUTHOR_CLOSEOUT、CURRENT_STOP与新落盘[请求记录](arxiv_corrected_request.json)、[原Atom](arxiv_corrected_max20.xml)。独立解析请求URL与response_url参数，均为12位`submittedDate:[202510060000 TO 202510072359]`、限定cs.CL/cs.LG transformer、start0/max20/ascending。实际XML解析核到total72、返回20及published范围`2025-10-06T01:08:34Z`至`2025-10-06T16:19:57Z`，与HTTP200记录一致；不是只接受作者已读标签或自填摘要。旧上界缺年份已明确归因为手拼百分号编码错误，不再称API无端重写，停点已同步有效FIRST与剩余窄复查。
+2026-10-05本轮交接前，实际重读日报来源表/§5/§6、AUTHOR_CLOSEOUT、CURRENT_STOP与新落盘[请求记录](arxiv_corrected_request.json)、[原Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251008/arxiv_corrected_max20.xml)。独立解析请求URL与response_url参数，均为12位`submittedDate:[202510060000 TO 202510072359]`、限定cs.CL/cs.LG transformer、start0/max20/ascending。实际XML解析核到total72、返回20及published范围`2025-10-06T01:08:34Z`至`2025-10-06T16:19:57Z`，与HTTP200记录一致；不是只接受作者已读标签或自填摘要。旧上界缺年份已明确归因为手拼百分号编码错误，不再称API无端重写，停点已同步有效FIRST与剩余窄复查。
 
 作者明确停止首20条，未把submitted字段、当前版本或截断响应当first-public/公开事件分母，也未扩出20篇全文队列。日报§5实际写明“本窗终态保留项”及具体重开条件；VecInfer/S2R日期、历史目录与历史接口/PDF字节仍隔离，不授正面Coverage/Evidence/Books、零事件或无遗漏。Gemini6分/必要安全Evidence/仅报告决定与OpenAI有限core关闭复用第2–4节有效实读，不重复附件或其余13源。
 

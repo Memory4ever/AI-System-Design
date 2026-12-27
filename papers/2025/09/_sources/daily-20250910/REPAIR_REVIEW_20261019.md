@@ -1964,7 +1964,7 @@ cross12保持原责任，精确重开仍需同稿当时公开原正文/作者公
 
 ## 159. Bacon实际Text4Seg++06321必要新旧增量/结构表示核，原六分/唯一Ch23具体已有覆盖通过（2026-10-21）
 
-实际完整读作者114，原P/同日日证/2+2+2=6复用。本人实际[current官方页](https://arxiv.org/abs/2509.06321)仅v1 Sep8 04:07:14UTC、Comments明示2410.09855 extended，未见具名纠错/撤回；不搬旧R-RLE/74%/3倍为本次首次增量，也不重日期层。实际核[作者所存精确v1](./REPAIR_CORE_06321v1_20261021.raw.html)422842B/headers HTTP200/精确v1身份，完整独立解析§1/§3全部方法、§4.1–4.2设置/数据/TI–V、§4.3全部主结果/TVI–X、§4.5全部消融/TXI及§5；未以HTTP或摘要替必要全文。未看4.4全部视觉示例/图像曲线像素、旧2410全稿、源码/真实数据与parser/模型运行复现，不冒历史samebytes或所有附件已验。
+实际完整读作者114，原P/同日日证/2+2+2=6复用。本人实际[current官方页](https://arxiv.org/abs/2509.06321)仅v1 Sep8 04:07:14UTC、Comments明示2410.09855 extended，未见具名纠错/撤回；不搬旧R-RLE/74%/3倍为本次首次增量，也不重日期层。实际核[作者所存精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250910/REPAIR_CORE_06321v1_20261021.raw.html)422842B/headers HTTP200/精确v1身份，完整独立解析§1/§3全部方法、§4.1–4.2设置/数据/TI–V、§4.3全部主结果/TVI–X、§4.5全部消融/TXI及§5；未以HTTP或摘要替必要全文。未看4.4全部视觉示例/图像曲线像素、旧2410全稿、源码/真实数据与parser/模型运行复现，不冒历史samebytes或所有附件已验。
 
 **原6有限必要Source通过。** 本次新差额为B-SD把ref或roiID/64bin box/seg分路，每instance引用一次语义，再用1–63长度的fg/bg共126专用bricks构成raster-scan AR mask；不是不用视觉encoder、无需监督或一次forward输出全mask。roiID只给区域地址，special tokens/embedding和读出适配仍是artifact变化，“无结构改造”不等词表/训练完全不动。描述可从box定位后复用run表示，但box局部/全图canvas、row/长run拆法、重叠/空目标/越界/总长与invalid修复未闭；不补完整decoder grammar或把合法token序列当正确像素。对选定离散mask的R-RLE无损也不保原图细边界/无量化损失。
 

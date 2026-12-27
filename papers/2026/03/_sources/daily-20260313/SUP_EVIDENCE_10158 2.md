@@ -4,9 +4,9 @@
 
 ## 原件、身份与采用范围
 
-Cross-Hand Latent Representation for Vision-Language-Action Models / XL-VLA；[完整v1题摘](./SUP_ABS3_10158.raw)与当前唯一v1/header无可见撤回纠错，Comments只指project网站、不含具名venue早稿。DATE3 Mar12正常公告批次下界+registered同日/ arxiv.content/findable上界日级夹证与准入§19有效复用，不以Submitted10或Updated定公开日；不授全网没有更早稿。
+Cross-Hand Latent Representation for Vision-Language-Action Models / XL-VLA；[完整v1题摘](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10158.raw)与当前唯一v1/header无可见撤回纠错，Comments只指project网站、不含具名venue早稿。DATE3 Mar12正常公告批次下界+registered同日/ arxiv.content/findable上界日级夹证与准入§19有效复用，不以Submitted10或Updated定公开日；不授全网没有更早稿。
 
-官方精确[原响应](./SUP_CORE_10158.raw)，URL https://arxiv.org/html/2603.10158v1，GET200/397533 bytes/2026-10-10T04:20:38.664175Z，见[manifest/result](./SUP_CORE_10158_MANIFEST_RESULT.json)。实际必要阅读完整§3.1–3.2.2/Eq1–4、§4.1–4.2完整T2–5及直接§5、Appendix6.2–6.4/完整T6；§1/2只核问题与对照边界。Figure4/5/6/7/17只读必要正文与caption，不认证尚未视觉曲线的每格成功率或动作视频，未读代码/复现/其他手型旧文献。
+官方精确[原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10158.raw)，URL https://arxiv.org/html/2603.10158v1，GET200/397533 bytes/2026-10-10T04:20:38.664175Z，见[manifest/result](./SUP_CORE_10158_MANIFEST_RESULT.json)。实际必要阅读完整§3.1–3.2.2/Eq1–4、§4.1–4.2完整T2–5及直接§5、Appendix6.2–6.4/完整T6；§1/2只核问题与对照边界。Figure4/5/6/7/17只读必要正文与caption，不认证尚未视觉曲线的每格成功率或动作视频，未读代码/复现/其他手型旧文献。
 
 原约束：不同手指数/自由度下把raw joint token直接拼给共享policy，容易混淆动作接口。新增：用本体关节范围随机姿态训练各手MLP encoder/decoder，以重构、FK拇指–手指pair距离/方向及KL塑形共享latent，再冻结codec交VLA输入/输出。需重新考虑的是先生产什么action接口、部署按哪一手型decoder消费，而不是共享code自动取得物理动作权限。
 

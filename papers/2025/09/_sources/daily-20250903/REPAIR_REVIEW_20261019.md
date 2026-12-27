@@ -22,7 +22,7 @@ root旧非作者精确层可分责复用：旧61AB/15必要core、Helpful受影�
 
 ## 3. 作者新三原件实际校准：普通下界下均跨Sep2–3，非单日成功
 
-已实际结构化读[三条DataCite原件](./REPAIR_DATE3_20261019.raw.json)全部record必要字段，meta total3/totalPages1/page1；精确record ID/DOI、arxiv.content、arXiv、findable及唯一Submitted/v1均相符。实际逐篇读本日已存`abs-2509.00388v1.raw`、00404v1、00544v1的完整title/AB/作者、DOI/Cite-v1与可见完整history。Metis当前FP4标题与原v1AdvancedLowBit分开；00544原三作者/ThinkingHard与当前五作者/WhenThinkingBackfires分开，唯一本v1时间与精确ID对应，不用后版题摘回填。旧root准入有效层复用，不第三读core/评分/Books。
+已实际结构化读[三条DataCite原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250903/REPAIR_DATE3_20261019.raw.json)全部record必要字段，meta total3/totalPages1/page1；精确record ID/DOI、arxiv.content、arXiv、findable及唯一Submitted/v1均相符。实际逐篇读本日已存`abs-2509.00388v1.raw`、00404v1、00544v1的完整title/AB/作者、DOI/Cite-v1与可见完整history。Metis当前FP4标题与原v1AdvancedLowBit分开；00544原三作者/ThinkingHard与当前五作者/WhenThinkingBackfires分开，唯一本v1时间与精确ID对应，不用后版题摘回填。旧root准入有效层复用，不第三读core/评分/Books。
 
 | 精确v1 | Submitted UTC | 纽约提交 | 常规保守L UTC | registered U UTC | 当前有限结论 |
 | --- | --- | --- | --- | --- | --- |

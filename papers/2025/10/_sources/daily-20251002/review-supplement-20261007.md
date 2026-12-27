@@ -18,7 +18,7 @@
 
 **VibeCodeHPC：** 实际读`core-vibecode-v1.txt`§II-D及邻接，PM launch按需求分派、hooks避免无用polling、activity DB记录agent/session/token usage、Context Usage Report用于状态与compaction/调派。足以区别于只给角色命名的组合；本次没有核对代码、性能预算或完整实验，不授自主可靠性/加速归因。
 
-**Kant：** 本轮从[已保存精确v1 PDF](./supplement-20261007/core-kant-v1-pdf.raw)用PDF解析器提取，实际阅读25页中的第9、10、11、19页文字。没有读取图像曲线或声称读完25页；作者另读页1/5/20的范围只归作者，不算root新读。
+**Kant：** 本轮从[已保存精确v1 PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/supplement-20261007/core-kant-v1-pdf.raw)用PDF解析器提取，实际阅读25页中的第9、10、11、19页文字。没有读取图像曲线或声称读完25页；作者另读页1/5/20的范围只归作者，不算root新读。
 
 第9页E-Binpack把同作业副本集中节点/LeafGroup，同时E-Spread把小推理分散限定在专用区，避免挤散需要整节点/组的大作业资源；这是一项放置目标冲突的具体调解，不只是调度器名称。周期碎片重组织原文明确`plans to introduce`，不得写成已实现。第10页的拓扑偏好与HBD粒度、第11页GPU型pool与group预选→组内节点选择支持有限机制；原文EP/TP括号名称不作为术语标准抄入Books。
 

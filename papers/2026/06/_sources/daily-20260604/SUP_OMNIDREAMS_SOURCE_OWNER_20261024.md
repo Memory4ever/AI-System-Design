@@ -2,7 +2,7 @@
 
 作者supp_20260604_author。R45完整exact-v1题摘/准入/Jun03联合日证/当前notice层复用，不第三；当前v3仅资源comments不自判实质修订。正式拟2+2+2=6：状态化sensor-generation的chunk时钟与policy/显式simulator交接跨模型/环境控制接口，属于可复用机制；不按NVIDIA/实时标题/WAM参数加分。因具体长期gap深入所采用域，待首次独核正式评分。
 
-[exact-v1 HTML](https://arxiv.org/html/2606.03159v1) HTMLfirst；[剥标保mathannotation完整TEXT](2606.03159v1.fulltext.txt)实际fetch exit0、123175字元原输出另保存末换行，不含tooltruncation。必要实际读§2.2/3.1/4.2–4.3/5.1–5.3/6完整/9.4完整。支持与直接反侧足即停；未读全部数据量/各perceptualscore、§7完整WAM、§8fixer、图像像素/代码或复现，不采WAM胜出/onefifth参数或完整训练recipe，不扩附件。
+[exact-v1 HTML](https://arxiv.org/html/2606.03159v1) HTMLfirst；[剥标保mathannotation完整TEXT](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260604/2606.03159v1.fulltext.txt)实际fetch exit0、123175字元原输出另保存末换行，不含tooltruncation。必要实际读§2.2/3.1/4.2–4.3/5.1–5.3/6完整/9.4完整。支持与直接反侧足即停；未读全部数据量/各perceptualscore、§7完整WAM、§8fixer、图像像素/代码或复现，不采WAM胜出/onefifth参数或完整训练recipe，不扩附件。
 
 ## 必要支持及关键反侧
 

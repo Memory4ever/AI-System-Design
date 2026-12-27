@@ -19,7 +19,7 @@
 - [baseline](baseline-before-supplement-20261007.md)与只读 `git show HEAD:papers/2025/05/01/README.md` **同为 79,802 字节且逐字节相同**，SHA256 `029608d49080f6b04c16c5141871fe444e1acb8b827ed8616c0161e58d059507`。保存的不只是摘要，而是旧完整报告及其证据/反证/处置记录。
 - 按旧候选表的 22 个 `SF-*` / exact-v1 ID 逐项匹配当前表：均唯一存在；22 行日期仍 May1，三维与总分不变，18 行深入、4 行标准审阅的处置不变，owner 与已有覆盖决定保留，每个旧家族在当前 §4 明示复用并指向 baseline。当前表 23 行，没有重复增加 Prover-V2。这里是**机械保留核验**，不是重新证明旧公开日或旧实验。
 - 当前日历范围 Apr30～May1 展示旧精确窗口触及的日期；原 `Apr30 09:00～May1 09:00 BJT` 左闭右开仍明写，新增只用 Apr30 完整自然日。它没有授权新增 May1 材料。
-- [RSS 原件](supplement-20261007/openai-rss.raw)标准 XML 解析为 1251 项；初报 `Tue, 29 Apr 2025 18:00:00 GMT` 转为 BJT **Apr30 02:00**，官网显示 Apr29 的原口径保留。合同不要求新追秒级时刻，但不能丢掉已提供的 GMT。RSS SHA256 `11e5d81c046452a2d42154552386fa8cf1ead86a6bd8317356d868d48339739d`。
+- [RSS 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/openai-rss.raw)标准 XML 解析为 1251 项；初报 `Tue, 29 Apr 2025 18:00:00 GMT` 转为 BJT **Apr30 02:00**，官网显示 Apr29 的原口径保留。合同不要求新追秒级时刻，但不能丢掉已提供的 GMT。RSS SHA256 `11e5d81c046452a2d42154552386fa8cf1ead86a6bd8317356d868d48339739d`。
 - May2 后续说明 RSS 为 `Fri, 02 May 2025 08:00:00 GMT` / BJT May2 16:00。它与初报是同一事故家族的不同公开解释事件；05-03 旧日期/评分不移，不把其 memory、reward、A/B 细节回填初报，不在跨日汇总中相加为两个独立事故家族。
 
 ## 3. 新初报允许命题与 Books 边界
@@ -32,7 +32,7 @@
 
 ## 4. 8 项完整题摘独立校准
 
-逐项读取 [systems API 原件](supplement-20261007/arxiv-topic-systems.raw)的完整 Atom title/summary 与版本身份。以下均**保留贡献潜力、首公开日期待证**；不因日期、已有 Books 原理、局部 kernel 优化或实验未核而关闭。不是 8 项已入选/已深入审阅，不评分、不采用其性能数字，不提前判 Books。
+逐项读取 [systems API 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/arxiv-topic-systems.raw)的完整 Atom title/summary 与版本身份。以下均**保留贡献潜力、首公开日期待证**；不因日期、已有 Books 原理、局部 kernel 优化或实验未核而关闭。不是 8 项已入选/已深入审阅，不评分、不采用其性能数字，不提前判 Books。
 
 | 实际读取身份 | 原约束 → 潜在差额 → 需要重考的选择 | 后续局部路由与必要反侧 |
 | --- | --- | --- |
@@ -67,7 +67,7 @@
 | MiniMax | EN12/CN13 当前可见项及 CollectionPage，旧目录缺段 | 当前有限页不能当四月全目录或零发布；先核实际 More/分页，不凭自造 page 参数宣布终页。 |
 | arXiv | 同日 Advanced 200 实际日期表单错误；相邻日响应仅 807449/952285 字节、1～200/2979、Announced 仅 Apr2025；月表 CL April 尾100/May头50、DC April首100 | 退化宽入口有界停止合理；不关闭2979、不授Apr30日窗。API 四主题 `submittedDate:[202504280000 TO202504302359]` 返回100/225、22/22、100/202、95/95，共317行/241当前版本ID，仅邻近提交线索；不授全量初筛。 |
 
-新增 [catchup headers](supplement-20261007/arxiv-catchup-correct.headers)/[raw](supplement-20261007/arxiv-catchup-correct.raw)独立读取：官方表单 GET `subject=cs.CL&date=2025-04-30&include_abs=True`，301 到 `/catchup/cs.CL/2025-04-30?abs=True`，最终 **HTTP400 / Catchup only allowed for past 90 days**，headers 时间 07:47:25 UTC。不是错误参数、零条目或单凭路径猜测；这个当前入口不能恢复该历史日。
+新增 [catchup headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/arxiv-catchup-correct.headers)/[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/arxiv-catchup-correct.raw)独立读取：官方表单 GET `subject=cs.CL&date=2025-04-30&include_abs=True`，301 到 `/catchup/cs.CL/2025-04-30?abs=True`，最终 **HTTP400 / Catchup only allowed for past 90 days**，headers 时间 07:47:25 UTC。不是错误参数、零条目或单凭路径猜测；这个当前入口不能恢复该历史日。
 
 另定点解码旧 April/May recovery gzip 的 `authority_boundary`：DataCite Updated:v1 映射公告日程、部分相邻 ID reconciliation，非独立官方日批次快照。旧375=22+353及旧完成标签仅存档，不能授新材料日归属，也不据此改冻结旧候选。
 

@@ -289,7 +289,7 @@ Google 两旧缺口已恢复：252981是 [Gram](https://deepmind.google/research
 
 ### 2605.28534v1 GUI-CIDER 决定门
 
-原件 [core](supp-core-2605.28534v1.txt)，只为决定准入读§3.2/3.3/4.1/5.1/6.2。causal saliency实际既有关键词count的tanh，KNN/global距离比与minmax作densityproxy，混合成保留概率，后仍普通全tokenLM；w/wo-reselection仅两个8/4B模型，无同量随机/算量或f×d组件对照，不由关键词出现证明causalinternalization。当前未识别超出合成知识＋密度/关键词筛选组合的长期新机制/有效性条件，作者拟贡献前EX；不因GUI域或causal词自动收拒，待root定点门校准，不评分、不扩全文。
+原件 [core](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260529/supp-core-2605.28534v1.txt)，只为决定准入读§3.2/3.3/4.1/5.1/6.2。causal saliency实际既有关键词count的tanh，KNN/global距离比与minmax作densityproxy，混合成保留概率，后仍普通全tokenLM；w/wo-reselection仅两个8/4B模型，无同量随机/算量或f×d组件对照，不由关键词出现证明causalinternalization。当前未识别超出合成知识＋密度/关键词筛选组合的长期新机制/有效性条件，作者拟贡献前EX；不因GUI域或causal词自动收拒，待root定点门校准，不评分、不扩全文。
 
 ## A9. 另五项必要 Source / 具体 owner（待 root）
 

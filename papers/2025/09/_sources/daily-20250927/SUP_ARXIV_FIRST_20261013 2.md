@@ -4,7 +4,7 @@
 
 只补Sep26完整BJT自然日，四主题初API失败后同一主题/UTC submitted窗改arxiv.org官方同query恢复，start0/max100：Agents88/88、Model100/124、Multimodal100/114、Systems59/59，共347出现/258唯一身份，54与旧134发现重叠。请求和SHA/原件保持；[解析](SUP_arxiv_recovery_20261013.json)只日期发现/身份。完整标题实际浏览仅为主题收窄，不把宽分类/命中全部变标准/深入队列；Model24/Multimodal14未返回尾段不称已检全，领域医学/气候/分子应用不由LLM关键词进入主线。
 
-先实际完整读新首12当前AB，发现current-v2/v3与历史v1角色差额，随后独立请求`id_list=<这12个id>v1`/max12，官方Atom200/exit0、29593bytes，**实际返回12精确v1**（返回顺序不同按id归并），全部完整v1题摘实际再读，仅第一层校准/必要身份，不称完整正文。原件[请求](SUP_curl-arxiv-first12-v1_20261013.request.json)/[Atom](SUP_curl-arxiv-first12-v1_20261013.raw)。准备12即给reader，不等其余204新身份/未知日全文；旧54只复用未变有效层，非统一重读。
+先实际完整读新首12当前AB，发现current-v2/v3与历史v1角色差额，随后独立请求`id_list=<这12个id>v1`/max12，官方Atom200/exit0、29593bytes，**实际返回12精确v1**（返回顺序不同按id归并），全部完整v1题摘实际再读，仅第一层校准/必要身份，不称完整正文。原件[请求](SUP_curl-arxiv-first12-v1_20261013.request.json)/[Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250927/SUP_curl-arxiv-first12-v1_20261013.raw)。准备12即给reader，不等其余204新身份/未知日全文；旧54只复用未变有效层，非统一重读。
 
 ## 2. 首12具体准入提案（9窄P/1具体R/2范围O，待独核）
 
@@ -37,7 +37,7 @@ P只潜力、未正式评分/当日candidate/Source或Books。两个O不推全�
 
 ## 5. 两个有限短尾与下一相关24精确v1准备
 
-本日仅原同主题查询offset100/max100，两短尾实际model24/124、multimodal14/114取得，连同首批385次出现/287唯一身份，其中63与旧134发现重叠；[归并](SUP_arxiv_with_tail_20261013.json)保所有原summary/current-version权限，尾条目只题名/身份查漏、不扩分类/整月。必要主题阅读从这些标题中选择具体模型更新/训练推理/生成世界模型/VLA/评价可靠性问题，未把287自动变逐项标准/深审队列或全公开日分母。首次12之外另选24具名主线/反侧，官方`id_list=v1`200/exit0、58972bytes、**实际24精确v1返回/完整题摘均读**；[请求](SUP_curl-arxiv-related24-v1_20261013.request.json)/[原Atom](SUP_curl-arxiv-related24-v1_20261013.raw)。不使用返回顺序/当前版AB代历史v1。
+本日仅原同主题查询offset100/max100，两短尾实际model24/124、multimodal14/114取得，连同首批385次出现/287唯一身份，其中63与旧134发现重叠；[归并](SUP_arxiv_with_tail_20261013.json)保所有原summary/current-version权限，尾条目只题名/身份查漏、不扩分类/整月。必要主题阅读从这些标题中选择具体模型更新/训练推理/生成世界模型/VLA/评价可靠性问题，未把287自动变逐项标准/深审队列或全公开日分母。首次12之外另选24具名主线/反侧，官方`id_list=v1`200/exit0、58972bytes、**实际24精确v1返回/完整题摘均读**；[请求](SUP_curl-arxiv-related24-v1_20261013.request.json)/[原Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250927/SUP_curl-arxiv-related24-v1_20261013.raw)。不使用返回顺序/当前版AB代历史v1。
 
 ## 6. 相关24具体窄P提案（均未评分/未当日formal，待独核）
 

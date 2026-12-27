@@ -82,7 +82,7 @@ P=作者保留有限贡献潜力/拟准入，U=决定准入的具体事实仍待
 
 VibeCodeHPC局部：本轮另GET精确v1 HTML200/624398 bytes，10:05:25.766035～10:05:27.712965 UTC；只为准入疑点读§II-D及邻接列项。PM launch script、hooks避免polling agent idle、session/agent IDs及token usage进入activity DB、周期Context Usage Report反馈compaction/调派决策。仅这些具体状态/分配机制足够保留潜力，未读实验、代码或全附录，不授性能归因/自主安全。
 
-Kant局部：另GET[精确v1 PDF原件](./supplement-20261007/core-kant-v1-pdf.raw)，10:19:31.145438～10:19:34.020930 UTC，HTTP200/1834310 bytes/25页。为定位E-Binpack机械提取全PDF，**实际读页1、5、9、10、11、19、20的文字**，不是读完25页；页20只读图注，没有看图像或读出曲线数字。页5 §3.2.1给Gang作业级/非Gang pod级准入、GPU型quota后动态资源准入、借用/隔离边界；页9 §3.3.3～4给node/LeafGroup E-Binpack与E-Spread专用区设计，周期碎片rescheduling明确仅计划；页10 §3.3.5给拓扑层级与HBD粒度；页11 §3.4.1～2给GPU型pool筛选、group预选再组内节点选择。页19 §5.1.3文字报告GFR 8.5%→低于1%、SOR/GAR中位增益4.1%/4.6%，**JTTED为估计训练时长，2048 GPU例外**，不是实测全任务训练加速或独立验证。足够解决有限准入，完整算法/实验配置/消融/代码尚未读，owner仅提案`PLATFORM-GPU-SCHEDULER`/Ch63，不在日期不明时推进Books。其余19论文只读题摘/事件页；两份必要局部均不算正面候选Evidence完成。
+Kant局部：另GET[精确v1 PDF原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/supplement-20261007/core-kant-v1-pdf.raw)，10:19:31.145438～10:19:34.020930 UTC，HTTP200/1834310 bytes/25页。为定位E-Binpack机械提取全PDF，**实际读页1、5、9、10、11、19、20的文字**，不是读完25页；页20只读图注，没有看图像或读出曲线数字。页5 §3.2.1给Gang作业级/非Gang pod级准入、GPU型quota后动态资源准入、借用/隔离边界；页9 §3.3.3～4给node/LeafGroup E-Binpack与E-Spread专用区设计，周期碎片rescheduling明确仅计划；页10 §3.3.5给拓扑层级与HBD粒度；页11 §3.4.1～2给GPU型pool筛选、group预选再组内节点选择。页19 §5.1.3文字报告GFR 8.5%→低于1%、SOR/GAR中位增益4.1%/4.6%，**JTTED为估计训练时长，2048 GPU例外**，不是实测全任务训练加速或独立验证。足够解决有限准入，完整算法/实验配置/消融/代码尚未读，owner仅提案`PLATFORM-GPU-SCHEDULER`/Ch63，不在日期不明时推进Books。其余19论文只读题摘/事件页；两份必要局部均不算正面候选Evidence完成。
 
 ## 3. Google落窗差额、OpenAI去重与root提案
 

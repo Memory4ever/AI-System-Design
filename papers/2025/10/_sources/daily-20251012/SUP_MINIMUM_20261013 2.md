@@ -6,7 +6,7 @@
 
 ## 08750 隐私必要反侧
 
-[2510.08750v1 HTML原件](SUP_CORE_2510.08750_20261013.raw)真实200/exit0，实际读完整§2/§3.1–3.3、Limitations、AppD.1/E.3/H.2及完整Table17；不是全附件/所有结果复现。
+[2510.08750v1 HTML原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251012/SUP_CORE_2510.08750_20261013.raw)真实200/exit0，实际读完整§2/§3.1–3.3、Limitations、AppD.1/E.3/H.2及完整Table17；不是全附件/所有结果复现。
 
 - definition3.1以client j的prefix引出client k某suffix且判别器F返回True，j=k为harm-exposed、j≠k为inter-client harmful；前者需他人知道prefix才可能越客户隐私。两者不能统称同种真实泄露权限。
 - evaluator实际已给各client suffix集合，sample n=4K，再对生成文本Elasticsearch top10检索suffix、PAN2014三granularity判别；这是访问真实suffix的离线测量消费者，不是证明现实attacker无需后者数据即可靠识别泄露。verbatim/paraphrase/idea不合并成逐字secret恢复。

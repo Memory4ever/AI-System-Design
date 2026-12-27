@@ -6,7 +6,7 @@
 
 ## 1. 2509.00388v1 — GraphKV: Breaking the Static Selection Paradigm with Graph-Based KV Cache Eviction
 
-官方：[精确版本](https://arxiv.org/abs/2509.00388v1)；实际原件：[resume2-2509.00388v1.html](supplement-20261007/resume2-2509.00388v1.html)；[执行收据](supplement-20261007/resume2-2509.00388v1.html.receipt.json)。
+官方：[精确版本](https://arxiv.org/abs/2509.00388v1)；实际原件：[resume2-2509.00388v1.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/resume2-2509.00388v1.html)；[执行收据](supplement-20261007/resume2-2509.00388v1.html.receipt.json)。
 
 作者（本精确版）：Li, Xuelin; Jin, Xiangqi; Zhang, Linfeng。citation_date=2025/08/30、citation_online_date=2025/08/30，仅版本metadata；首次公开日未核，不填当窗日期。
 
@@ -20,7 +20,7 @@ Efficient Key-Value (KV) cache management is essential for processing long text 
 
 ## 2. 2509.00461v1 — TECP: Token-Entropy Conformal Prediction for LLMs
 
-官方：[精确版本](https://arxiv.org/abs/2509.00461v1)；实际原件：[resume2-2509.00461v1.html](supplement-20261007/resume2-2509.00461v1.html)；[执行收据](supplement-20261007/resume2-2509.00461v1.html.receipt.json)。
+官方：[精确版本](https://arxiv.org/abs/2509.00461v1)；实际原件：[resume2-2509.00461v1.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/resume2-2509.00461v1.html)；[执行收据](supplement-20261007/resume2-2509.00461v1.html.receipt.json)。
 
 作者（本精确版）：Xu, Beining。citation_date=2025/08/30、citation_online_date=2025/08/30，仅版本metadata；首次公开日未核，不填当窗日期。
 
@@ -34,7 +34,7 @@ Uncertainty quantification (UQ) for open-ended language generation remains a cri
 
 ## 3. 2509.00391v1 — The Resurgence of GCG Adversarial Attacks on Large Language Models
 
-官方：[精确版本](https://arxiv.org/abs/2509.00391v1)；实际原件：[resume2-2509.00391v1.html](supplement-20261007/resume2-2509.00391v1.html)；[执行收据](supplement-20261007/resume2-2509.00391v1.html.receipt.json)。
+官方：[精确版本](https://arxiv.org/abs/2509.00391v1)；实际原件：[resume2-2509.00391v1.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/resume2-2509.00391v1.html)；[执行收据](supplement-20261007/resume2-2509.00391v1.html.receipt.json)。
 
 作者（本精确版）：Tan, Yuting; Li, Xuying; Li, Zhuo; Shu, Huizhen; Hu, Peikang。citation_date=2025/08/30、citation_online_date=2025/08/30，仅版本metadata；首次公开日未核，不填当窗日期。
 
@@ -76,7 +76,7 @@ Quantization is an effective technique to reduce the deployment cost of large la
 
 ## 6. 2509.00579v1 — KVComp: A High-Performance, LLM-Aware, Lossy Compression Framework for KV Cache
 
-官方：[精确版本](https://arxiv.org/abs/2509.00579v1)；实际原件：[resume2-2509.00579v1.html](supplement-20261007/resume2-2509.00579v1.html)；[执行收据](supplement-20261007/resume2-2509.00579v1.html.receipt.json)。
+官方：[精确版本](https://arxiv.org/abs/2509.00579v1)；实际原件：[resume2-2509.00579v1.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/resume2-2509.00579v1.html)；[执行收据](supplement-20261007/resume2-2509.00579v1.html.receipt.json)。
 
 作者（本精确版）：Jiang, Bo; Yang, Taolue; Liu, Youyuan; Zhang, Chengming; He, Xubin; Jin, Sian。citation_date=2025/08/30、citation_online_date=2025/08/30，仅版本metadata；首次公开日未核，不填当窗日期。
 
@@ -90,7 +90,7 @@ Transformer-based large language models (LLMs) demonstrate impressive potential 
 
 ## 7. 2509.00642v1 — HADIS: Hybrid Adaptive Diffusion Model Serving for Efficient Text-to-Image Generation
 
-官方：[精确版本](https://arxiv.org/abs/2509.00642v1)；实际原件：[resume2-2509.00642v1.html](supplement-20261007/resume2-2509.00642v1.html)；[执行收据](supplement-20261007/resume2-2509.00642v1.html.receipt.json)。
+官方：[精确版本](https://arxiv.org/abs/2509.00642v1)；实际原件：[resume2-2509.00642v1.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/resume2-2509.00642v1.html)；[执行收据](supplement-20261007/resume2-2509.00642v1.html.receipt.json)。
 
 作者（本精确版）：Yang, Qizheng; Chen, Tung-I; Zhao, Siyu; Sitaraman, Ramesh K.; Guan, Hui。citation_date=2025/08/31、citation_online_date=2025/08/31，仅版本metadata；首次公开日未核，不填当窗日期。
 
@@ -104,7 +104,7 @@ Text-to-image diffusion models have achieved remarkable visual quality but incur
 
 ## 8. 2509.03018v1 — Mycroft: Tracing Dependencies in Collective Communication Towards Reliable LLM Training
 
-官方：[精确版本](https://arxiv.org/abs/2509.03018v1)；实际原件：[resume2-2509.03018v1.html](supplement-20261007/resume2-2509.03018v1.html)；[执行收据](supplement-20261007/resume2-2509.03018v1.html.receipt.json)。
+官方：[精确版本](https://arxiv.org/abs/2509.03018v1)；实际原件：[resume2-2509.03018v1.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/supplement-20261007/resume2-2509.03018v1.html)；[执行收据](supplement-20261007/resume2-2509.03018v1.html.receipt.json)。
 
 作者（本精确版）：Deng, Yangtao; Zhang, Lei; Wang, Qinlong; Zhi, Xiaoyun; Zhang, Xinlei; Jiang, Zhuo; Xu, Haohan; Wang, Lei; Song, Zuquan; Liu, Gaohong; Bai, Yang; Wang, Shuguang; Xiao, Wencong; Ye, Jianxi; Yu, Minlan; Xu, Hong。citation_date=2025/09/03、citation_online_date=2025/09/03，仅版本metadata；首次公开日未核，不填当窗日期。
 

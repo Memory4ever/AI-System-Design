@@ -120,7 +120,7 @@ root为本轮非作者，Bernoulli为本轮作者。已fresh重读AGENTS、Resea
 
 ## 8. 余55联合日期与发现查询实际核验；MODEL首次正控未成立
 
-root实际逐项读取[余55精确DOI原件](REPAIR_DATE_REMAIN55_20261021.raw)/[请求](REPAIR_DATE_REMAIN55_20261021.request.json)：200/240215B/24.721156834s/exit0，55唯一/total55/1页、无next。所求55与实际55完全相同，合7首三为58唯一；与SCREEN原40中去10651/19322、恢复10860所得39，以及补充19明确P精确集合相同，无缺多或交集重复。逐项精确DOI/publisher arXiv/client arxiv.content/findable、唯一Submitted-v1、registered已读，58原S全部与本日本来的Atom v1-published字段匹配；current后版不替v1。计算只复算已读原字段与日程，不把helper当独立来源。
+root实际逐项读取[余55精确DOI原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250914/REPAIR_DATE_REMAIN55_20261021.raw)/[请求](REPAIR_DATE_REMAIN55_20261021.request.json)：200/240215B/24.721156834s/exit0，55唯一/total55/1页、无next。所求55与实际55完全相同，合7首三为58唯一；与SCREEN原40中去10651/19322、恢复10860所得39，以及补充19明确P精确集合相同，无缺多或交集重复。逐项精确DOI/publisher arXiv/client arxiv.content/findable、唯一Submitted-v1、registered已读，58原S全部与本日本来的Atom v1-published字段匹配；current后版不替v1。计算只复算已读原字段与日程，不把helper当独立来源。
 
 按适用2025日程/纽约夏令，合58中16个L=Sep15 00Z且U同Sep15 BJT；38个L=Sep16 00Z且U同Sep16 BJT；另外四个12263/12267/13347/14260均L=Sep16 00Z，U分别Sep17 01:36:27/32Z、Sep18 17:33:15Z、Sep19 01:27:53Z，跨较晚日。四跨界不截取某日，但**全部58对应arxiv-v1事件的最早可能公告已经晚于目标Sep13**，不是58日期不可算或58当窗论文。无需为不改变本日处置的四个确切晚日再发无限日期请求；具名早正文/重要修订仍另责，不认证全family全球first/历史same-bytes，亦不改旧报告日期或去写其真实归属日报。
 
@@ -134,10 +134,10 @@ root实际逐项读取[余55精确DOI原件](REPAIR_DATE_REMAIN55_20261021.raw)/
 
 | 条件（均另含精确10446/同登记窗） | 实际结果 | 原件 |
 | --- | --- | --- |
-| 不加主题词 | 1个精确10446 | [BASE](REPAIR_ROOT_TERM_BASE_20261021.raw) |
-| `LLM` / `LLMs` | 0 / 1个精确10446 | [单数](REPAIR_ROOT_TERM_LLM_20261021.raw) / [复数](REPAIR_ROOT_TERM_LLMS_20261021.raw) |
-| `agent` / `agents` | 0 / 1个精确10446 | [单数](REPAIR_ROOT_TERM_AGENT_20261021.raw) / [复数](REPAIR_ROOT_TERM_AGENTS_20261021.raw) |
-| `"language model"` / `"language models"` | 0 / 1个精确10446 | [单数](REPAIR_ROOT_TERM_LANGUAGE_MODEL_20261021.raw) / [复数](REPAIR_ROOT_TERM_LANGUAGE_MODELS_20261021.raw) |
+| 不加主题词 | 1个精确10446 | [BASE](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250914/REPAIR_ROOT_TERM_BASE_20261021.raw) |
+| `LLM` / `LLMs` | 0 / 1个精确10446 | [单数](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250914/REPAIR_ROOT_TERM_LLM_20261021.raw) / [复数](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250914/REPAIR_ROOT_TERM_LLMS_20261021.raw) |
+| `agent` / `agents` | 0 / 1个精确10446 | [单数](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250914/REPAIR_ROOT_TERM_AGENT_20261021.raw) / [复数](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250914/REPAIR_ROOT_TERM_AGENTS_20261021.raw) |
+| `"language model"` / `"language models"` | 0 / 1个精确10446 | [单数](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250914/REPAIR_ROOT_TERM_LANGUAGE_MODEL_20261021.raw) / [复数](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250914/REPAIR_ROOT_TERM_LANGUAGE_MODELS_20261021.raw) |
 
 七次正常请求session42590均真实200/exit0且已结束；按表顺序bytes4926/307/4962/309/4964/324/4979，秒1.377918292/1.220364834/.987727583/1.249791875/1.356186625/1.110248542/1.213389875。相同stem的request.json保实际URL/执行时间/headers与SHA；root逐项原meta/data/无next及bytes/SHA匹配已核。所有total1仅所求DOI，不扩邻日研究。七件均来自arxiv.content/findable原身份，不把DataCite索引当研究收益证据。
 
@@ -163,7 +163,7 @@ root本次实际接HANDOFF2/4具名分工，不将之前交接当完成。仅本
 
 **Seed。** 实读本日已存Publications当前页面及`window._ROUTER_DATA`对应两份同一loader数组，layout/page均18项/total246/has_moretrue，是当前2026页，不冒2025覆盖。当前runtime原文明确Publication=1、`/api/get_article_list_v2`、publish_year/query/page_token/count和Publication请求`x-tt-locale: US`；旧type1分页原件和失败继续保留，不盲猜新端点。一次无header的[当前同年对照](REPAIR_ROOT_SEED_V2_2025_P0_20261021.raw)/[请求](REPAIR_ROOT_SEED_V2_2025_P0_20261021.request.json)200/105B仍只有total94/has_moretrue/next20，没有数组；这是一次有限重核，不重复旧5页空响应。
 
-按实际runtime显式US头后的[新原件](REPAIR_ROOT_SEED_V2_US_2025_P0_20261021.raw)/[请求](REPAIR_ROOT_SEED_V2_US_2025_P0_20261021.request.json)真实200/49453B/.716074834s，SHA `7500d7cc588a518d5c0110fe1a27766f77c7299112bbf1568b51dfa5d8cab1f3`，sub_article_list实际18项、total94/has_moretrue/next20。请求头和URL已记录，root逐条完整读18个title/PublishDate/IsPinned/原始外链：非pin主序列Oct22 Seed3D→Oct21量子嵌入→Sep22 ByteWrist/MEF→Sep2 PXDesign→Sep1 Robix→Aug13多模态memory→Jul31/10→Jun27/26；Dec15/Dec2/Oct9/Aug4/Jul24/21/4的pins另列。PublishDate按原毫秒字段转BJT日期，不由午夜显示补造真实公开时刻。**本日所需有序邻段已跨过Sep13，可停止本页，不扫余下全年94项或窗外Methods；当前可见邻段无Sep13条目，不证明删项/全机构零。** 原“本次仍无数组”需要局部更正；旧Blog切片及其他source不因此重开。
+按实际runtime显式US头后的[新原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250914/REPAIR_ROOT_SEED_V2_US_2025_P0_20261021.raw)/[请求](REPAIR_ROOT_SEED_V2_US_2025_P0_20261021.request.json)真实200/49453B/.716074834s，SHA `7500d7cc588a518d5c0110fe1a27766f77c7299112bbf1568b51dfa5d8cab1f3`，sub_article_list实际18项、total94/has_moretrue/next20。请求头和URL已记录，root逐条完整读18个title/PublishDate/IsPinned/原始外链：非pin主序列Oct22 Seed3D→Oct21量子嵌入→Sep22 ByteWrist/MEF→Sep2 PXDesign→Sep1 Robix→Aug13多模态memory→Jul31/10→Jun27/26；Dec15/Dec2/Oct9/Aug4/Jul24/21/4的pins另列。PublishDate按原毫秒字段转BJT日期，不由午夜显示补造真实公开时刻。**本日所需有序邻段已跨过Sep13，可停止本页，不扫余下全年94项或窗外Methods；当前可见邻段无Sep13条目，不证明删项/全机构零。** 原“本次仍无数组”需要局部更正；旧Blog切片及其他source不因此重开。
 
 **SAFE-T2107。** 原fork raw404保留；root实际尝试同原repo GitHub contents API也404/127B（[原件](REPAIR_ROOT_SAFE_ORIGINAL_CONTENT_20261021.raw)/[请求](REPAIR_ROOT_SAFE_ORIGINAL_CONTENT_20261021.request.json)），不把404改成撤回或读取成功。但[原GitHub blob页面](https://github.com/eeee2345/safe-mcp/blob/main/techniques/SAFE-T2107/README.md)通过web实际可读518行，原文Version1.0/Last Updated/First Observed自报Sep13 2025；实际读概要、攻击/训练准入链、检测/限制及全部引用的题名/身份。这是站点页面读取，不伪造本地raw/HTTP状态或精确commit首公开日。原时间字符串/示例timestamp并不单独证明本窗发布；若需入选仍须真实日期。但以下明确贡献关闭不再为了不影响处置的日期追全Git史。
 

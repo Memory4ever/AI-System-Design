@@ -6,7 +6,7 @@
 
 Research动态入口与浏览器此前有限恢复未能取得历史全列表；本日先GET错误host路径404（不是无事件），再按官方具体接口实际POST `https://api.hunyuan.tencent.com/api/blog/publicList`，JSON `{"pageNum":1,"pageSize":20,"renderType":0}`，Content-Type application/json、Accept-Language zh-CN，200/code0。
 
-[原始完整响应](V3_hunyuan_publicList_page1.json) totalNum9且list9；实际读九条title/publicAt/displayPublishTime。最早CL-bench publicAt1770112927=02/03 10:02:07Z，GradLoc1770971763=02/13 08:36:03Z；之后display日期跳04/23（其publicAt实际07/06）及04/30，再到7～9月。所有publicAt/display字段均未本窗命中。停止page1已返回9/9，不继续历史。此结论只覆盖该publicList发布目录，不能把Research全部论文/未归档事件称无遗漏；独立arXiv主题切片仍有效。
+[原始完整响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260219/V3_hunyuan_publicList_page1.json) totalNum9且list9；实际读九条title/publicAt/displayPublishTime。最早CL-bench publicAt1770112927=02/03 10:02:07Z，GradLoc1770971763=02/13 08:36:03Z；之后display日期跳04/23（其publicAt实际07/06）及04/30，再到7～9月。所有publicAt/display字段均未本窗命中。停止page1已返回9/9，不继续历史。此结论只覆盖该publicList发布目录，不能把Research全部论文/未归档事件称无遗漏；独立arXiv主题切片仍有效。
 
 ## SRC-BYTEDANCE-SEED
 

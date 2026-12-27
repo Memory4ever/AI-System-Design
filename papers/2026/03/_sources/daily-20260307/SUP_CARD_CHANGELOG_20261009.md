@@ -1,6 +1,6 @@
 # BrowseComp 受影响纠错证据（只读本次受影响范围）
 
-实际取得并读取官方当前 Opus 4.6 / Sonnet 4.6 PDF 的 p2 changelog 全页；当前字节含后续版本，不声称3月原始快照。来源：[Opus](https://www-cdn.anthropic.com/6a5fa276ac68b9aeb0c8b6af5fa36326e0e166dd.pdf)，[Sonnet](https://www-cdn.anthropic.com/bbd8ef16d70b7a1665f14f306ee88b53f686aa75/Claude%20Sonnet%204.6%20System%20Card.pdf)。保留原始 [Opus PDF](SUP_CARD_OPUS.raw) / [Sonnet PDF](SUP_CARD_SONNET.raw)，抓取回执 [cards](SUP_FETCH_cards.json)。没有把同家族两卡重计成新模型事件，也未扩读全卡。
+实际取得并读取官方当前 Opus 4.6 / Sonnet 4.6 PDF 的 p2 changelog 全页；当前字节含后续版本，不声称3月原始快照。来源：[Opus](https://www-cdn.anthropic.com/6a5fa276ac68b9aeb0c8b6af5fa36326e0e166dd.pdf)，[Sonnet](https://www-cdn.anthropic.com/bbd8ef16d70b7a1665f14f306ee88b53f686aa75/Claude%20Sonnet%204.6%20System%20Card.pdf)。保留原始 [Opus PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260307/SUP_CARD_OPUS.raw) / [Sonnet PDF](SUP_CARD_SONNET.raw)，抓取回执 [cards](SUP_FETCH_cards.json)。没有把同家族两卡重计成新模型事件，也未扩读全卡。
 
 两页均明确本项纠错公开日期 March 6, 2026，足以进入用户授权的Mar06自然日补窗；不是假设00Z或Submitted。
 

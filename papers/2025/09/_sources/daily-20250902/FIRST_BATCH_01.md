@@ -10,9 +10,9 @@
 
 | 原件 | 实际范围/返回/停点 |
 | --- | --- |
-| [language head](language-recovery.atom)、[tail](language-tail.atom) | CL/LG/AI/IR/MA + language model/transformer/LLM/foundation model；start0返回200、start200返回57，total257，两页身份交0，无剩余页 |
-| [systems](systems-recovery.atom) | DC/PF/AR/LG + GPU/inference/distributed/compiler + 模型词；start0返回35/total35 |
-| [multimodal](multimodal-recovery.atom) | CV/RO/SD/AI + vision-language/world model/foundation/diffusion-transformer/VLA/multimodal-large；start0返回52/total52 |
+| [language head](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/language-recovery.atom)、[tail](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/language-tail.atom) | CL/LG/AI/IR/MA + language model/transformer/LLM/foundation model；start0返回200、start200返回57，total257，两页身份交0，无剩余页 |
+| [systems](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/systems-recovery.atom) | DC/PF/AR/LG + GPU/inference/distributed/compiler + 模型词；start0返回35/total35 |
+| [multimodal](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/multimodal-recovery.atom) | CV/RO/SD/AI + vision-language/world model/foundation/diffusion-transformer/VLA/multimodal-large；start0返回52/total52 |
 
 三个主题组去版本后分别257/35/52，pair intersections为33/24/5，三组共同5，**并集287**。原请求实际提交发现区间为UTC `2025-08-29T18:00` 至 `2025-09-01T18:00`，较日报窗口宽；不是287个本窗首次公开事件。request.json保留执行时间/URL/status/bytes，API字段只作发现/身份。
 
@@ -53,7 +53,7 @@
 
 ## 精确版本、日期与实际读到哪里
 
-17个arXiv初读题摘来自本日四Atom对应entry；current versions为v1/v2/v3等，只作discovery。此前06:04:08Z工具返回未落盘，原记录不能由本日文件复查，撤回将其作为可复查原件的表述。现于2026-10-06T06:26:07.816589Z重新定点请求 [exact-v1 API](https://export.arxiv.org/api/query?id_list=2509.01322v1%2C2509.05316v1%2C2509.00192v1%2C2509.00221v1%2C2509.02615v1&max_results=10)，保存[实际原响应](exact-v1-five-recapture.raw)及[实际请求记录](exact-v1-five-recapture.request.json)：HTTP200/23220bytes，SHA256 `9a5f4166d2a3601a57b6df7362f4e0477e9ef611dc54c248c932a9ea030c13ff`。重新解析返回五个v1并实际重读完整题摘，API published/updated原值分别为：
+17个arXiv初读题摘来自本日四Atom对应entry；current versions为v1/v2/v3等，只作discovery。此前06:04:08Z工具返回未落盘，原记录不能由本日文件复查，撤回将其作为可复查原件的表述。现于2026-10-06T06:26:07.816589Z重新定点请求 [exact-v1 API](https://export.arxiv.org/api/query?id_list=2509.01322v1%2C2509.05316v1%2C2509.00192v1%2C2509.00221v1%2C2509.02615v1&max_results=10)，保存[实际原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250902/exact-v1-five-recapture.raw)及[实际请求记录](exact-v1-five-recapture.request.json)：HTTP200/23220bytes，SHA256 `9a5f4166d2a3601a57b6df7362f4e0477e9ef611dc54c248c932a9ea030c13ff`。重新解析返回五个v1并实际重读完整题摘，API published/updated原值分别为：
 
 - 01322v1 `2025-09-01T10:05:45Z`。
 - 05316v1 `2025-08-29T19:25:52Z`。

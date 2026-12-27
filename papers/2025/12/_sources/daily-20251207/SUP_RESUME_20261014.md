@@ -36,7 +36,7 @@ Feynman§3的新RSS1288/Anthropic179post occurrences176slugs170date-values/Qwen4
 - §9 00249仅同作者旧稿hybrid子core重复关闭；00351不同MDP/game，reader实际ICLR2024 publisher精确题名/四作者/完整AB匹配并复用Dec03独核§19，现为原2024发表O，不再仅待归属澄清，不称抄袭/withdrawal。不重理论证明。
 - §10 Anthropic全slug181出现/178唯一与publishedOn-bearing179出现/176唯一dated slug/170date-values分责；作者SOURCE§1已按post179/176/170纠正，原raw未改。SOURCE§2 locale/机构尾范围尚待具体独核，不称全14 Source通过。
 
-旧24有界current请求已实际结束并保存[Atom](SUP_old_current_atom_20261014.xml)：HTTP200/59642bytes、标准XML24entries。当前完整summary/comment差额已读：02474v2、03807v2（明确两typos corrected）、07841v2、04588v3、03025v3、00968v2、01372v3、00679v2；另16仍v1。随后仅这些八项原精确v1 AB/comment/version最小比较实际打开读完（arxiv/abs/2512.IDv1），未读新版全文/代码或全版本史。AB核心大体匹配、会议/出版字段分责，03807 typo影响具体命题尚未决定；不得据版本号或AB相似声称所有方法/实现无变，更不从updated/published授Dec06公开日。这一层尚未独立复核/作者正式归并，恢复只处理具体差额，不重旧21 core。
+旧24有界current请求已实际结束并保存[Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251207/SUP_old_current_atom_20261014.xml)：HTTP200/59642bytes、标准XML24entries。当前完整summary/comment差额已读：02474v2、03807v2（明确两typos corrected）、07841v2、04588v3、03025v3、00968v2、01372v3、00679v2；另16仍v1。随后仅这些八项原精确v1 AB/comment/version最小比较实际打开读完（arxiv/abs/2512.IDv1），未读新版全文/代码或全版本史。AB核心大体匹配、会议/出版字段分责，03807 typo影响具体命题尚未决定；不得据版本号或AB相似声称所有方法/实现无变，更不从updated/published授Dec06公开日。这一层尚未独立复核/作者正式归并，恢复只处理具体差额，不重旧21 core。
 
 恢复后精确普通待办（现在全部暂停，不改external hold）：先归并reader§6–10上述三决定差额/真实分母与Plantain fallback；保存旧24 current最小比较及03807两typo对未采用域的准确边界供reader；原GLM与当前新9P/旧21P必要日门只作有界官方日期出口，真正Dec07/08 date-only事件仅该事件窗后、paper更早first另责；最终14源自包含/§1/2/5/6归并和six真实DAY。仍未评分/新formal/正面采用/Books写入，本日无PRE/POST/DAY/FINAL，不预签未来结果。
 

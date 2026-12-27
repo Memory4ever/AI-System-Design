@@ -2,7 +2,7 @@
 
 root本日§11已actual原v1必要方法/表与官方GSPO原式比较，具体C提案通过；不重此读域/理论全附件，不传日期/完整Evidence。
 
-作者Kierkegaard。TITLE十题摘中的唯一N，精确[09369v1原HTML](https://arxiv.org/html/2510.09369v1)/[328445bytes](SUP_CORE_2510.09369_20261014.raw)真实200/exit0。实际完整§3.1–3.3/Algo1、4.1–4.3/T2与Limitations；图像只caption不采曲线像素、未执行代码。
+作者Kierkegaard。TITLE十题摘中的唯一N，精确[09369v1原HTML](https://arxiv.org/html/2510.09369v1)/[328445bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.09369_20261014.raw)真实200/exit0。实际完整§3.1–3.3/Algo1、4.1–4.3/T2与Limitations；图像只caption不采曲线像素、未执行代码。
 
 N→具体C提案：原“Markov Likelihood”核心是whole-sequence likelihood ratio的长度几何平均＋sequence clip，普通backprop经每token probability chainrule；同样核心已在原作者引用的Zheng2025 GSPO中。为决定事实，本日实际打开[Qwen原GSPO July27,2025方法段](https://qwenlm.github.io/blog/gspo/)，sequence objective/length-normalized ratio完整公式与clip明确相同。这里只作已有方法比较，不继承该日Source/扩扫七月或book已有覆盖为关闭理由。
 

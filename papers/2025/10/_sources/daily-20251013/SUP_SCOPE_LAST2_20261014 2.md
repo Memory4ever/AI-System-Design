@@ -10,7 +10,7 @@ root本日§11已actual两完整AB与LAMI最低原域通过，最终1P1C限定�
 
 ## 2510.15961v1 LAMI：最低原域后窄P提案
 
-题摘的specialized graph-layer事实含糊，随后只实际[原v1方法](https://arxiv.org/html/2510.15961v1)/[230547bytes](SUP_CORE_2510.15961_20261014.raw)3.1–3.3/4.3/T3/6有限门，200/exit0，不读全survey/伦理/病例/附件或运行模型。
+题摘的specialized graph-layer事实含糊，随后只实际[原v1方法](https://arxiv.org/html/2510.15961v1)/[230547bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.15961_20261014.raw)3.1–3.3/4.3/T3/6有限门，200/exit0，不读全survey/伦理/病例/附件或运行模型。
 
 窄P仅通用关系表示/训练泄漏边界：masked user-question edge预训，明确禁其他question经userhub传入目标，迫使跨question learned edge消费；RGCN learned relation-matrix的平均向量调制cross-question relation，再gated message、graph软prefix与frozenLLM双目标。不是BERT+RGCN+LLM泛组合/药物风险分类绩效准入，实际有具名信息路由/表示算子和消费者资格。Sparse adjacencytopk与后面的relation-conditioned messages不同对象；hardmask/score gradient通过方式未闭合，不补straight-through具体recipe。
 

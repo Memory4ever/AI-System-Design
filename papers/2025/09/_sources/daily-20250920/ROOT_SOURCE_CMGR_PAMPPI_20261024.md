@@ -4,8 +4,8 @@
 
 ## 原件和实际读域
 
-- [CMGR exact-v1](https://arxiv.org/html/2509.14958v1)：[raw](ROOT_CORE_CMGR_14958_20261024.raw)/[request](ROOT_CORE_CMGR_14958_20261024.request.json)，GET 2026-10-24T06:24:03.002839Z～06:24:05.820603Z，200/exit0，379847B/SHA256 `a5b45d4d9ac2c1b474b511b087d7a449ab25a79d2236ead10858686120b7b3e5`。实际完整§3/式1–9、§4.1–4.4/整T1–3/F3–6必要文字caption、§5。未核附加supp/图像素、实现或复现；图只采用明确文字，不当三维几何或因果证明。
-- [PA-MPPI exact-v1](https://arxiv.org/html/2509.14978v1)：[raw](ROOT_CORE_PAMPPI_14978_20261024.raw)/[request](ROOT_CORE_PAMPPI_14978_20261024.request.json)，GET 2026-10-24T06:24:55.702476Z～06:24:57.536265Z，200/exit0，207466B/SHA256 `2e5051e467466d38a1e433f33e9ee3645c27c121ae189873d172601db518857b`。实际完整III–VII/式1–2、整TI–II及必要F2–9文字caption/实验说明，不冒像素、视频、实际飞行/代码或复现。
+- [CMGR exact-v1](https://arxiv.org/html/2509.14958v1)：[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250920/ROOT_CORE_CMGR_14958_20261024.raw)/[request](ROOT_CORE_CMGR_14958_20261024.request.json)，GET 2026-10-24T06:24:03.002839Z～06:24:05.820603Z，200/exit0，379847B/SHA256 `a5b45d4d9ac2c1b474b511b087d7a449ab25a79d2236ead10858686120b7b3e5`。实际完整§3/式1–9、§4.1–4.4/整T1–3/F3–6必要文字caption、§5。未核附加supp/图像素、实现或复现；图只采用明确文字，不当三维几何或因果证明。
+- [PA-MPPI exact-v1](https://arxiv.org/html/2509.14978v1)：[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250920/ROOT_CORE_PAMPPI_14978_20261024.raw)/[request](ROOT_CORE_PAMPPI_14978_20261024.request.json)，GET 2026-10-24T06:24:55.702476Z～06:24:57.536265Z，200/exit0，207466B/SHA256 `2e5051e467466d38a1e433f33e9ee3645c27c121ae189873d172601db518857b`。实际完整III–VII/式1–2、整TI–II及必要F2–9文字caption/实验说明，不冒像素、视频、实际飞行/代码或复现。
 
 ## CMGR14958：中层跨模态接口与增量分类分路
 

@@ -1,6 +1,6 @@
 # Oct12 runtime / multimodal 六个具名题摘
 
-作者Kierkegaard。fresh runtime6/6与multimodal19/19题名实际浏览后，只选择这六个旧66之外的相关/含糊身份完整精确v1题摘：[原Atom](SUP_ARXIV_SECOND6_20261013.raw)实际HTTP200/exit0、6/6显式v1的完整title/summary/comment已读；没有将25出现自动变25完整AB或全文。仅submitted线索，不授Oct11公开。
+作者Kierkegaard。fresh runtime6/6与multimodal19/19题名实际浏览后，只选择这六个旧66之外的相关/含糊身份完整精确v1题摘：[原Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251012/SUP_ARXIV_SECOND6_20261013.raw)实际HTTP200/exit0、6/6显式v1的完整title/summary/comment已读；没有将25出现自动变25完整AB或全文。仅submitted线索，不授Oct11公开。
 
 | 身份 | 原问题 → 具体潜力或关闭事实 → 提案 |
 | --- | --- | --- |

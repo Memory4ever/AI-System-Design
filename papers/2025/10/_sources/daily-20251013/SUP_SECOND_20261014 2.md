@@ -2,7 +2,7 @@
 
 最新root独核§6完整12 v1题摘及两个最低原域通过，当前7P5C。下表/末段6P2N4C是初始阶段，不再普通N。10072/10102已见本日旧reader题摘层，当前仅v1/未决域恢复，不计全新家族，不以v1C改旧current-v2潜力/日期/冻结§4。
 
-作者Kierkegaard。只本日五主题真实returned题名中相关/含糊差额，非107身份全部题摘/全文队列。实际[原Atom](SUP_ARXIV_SECOND12_20261014.raw)12/12 exact-v1完整title/summary/comment/journal，HTTP200/exit0/body29758bytes，两组六条完整显示读取。当前发现v2/v3标题不填v1：10528v1原题是Black-box Adversarial Prompting，当前v3变Persuasive，仅版本身份变化尚不授实质修订/日期。
+作者Kierkegaard。只本日五主题真实returned题名中相关/含糊差额，非107身份全部题摘/全文队列。实际[原Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_ARXIV_SECOND12_20261014.raw)12/12 exact-v1完整title/summary/comment/journal，HTTP200/exit0/body29758bytes，两组六条完整显示读取。当前发现v2/v3标题不填v1：10528v1原题是Black-box Adversarial Prompting，当前v3变Persuasive，仅版本身份变化尚不授实质修订/日期。
 
 | 身份 | 准入提案 | 旧约束→原文实际增量→待核选择与限制 |
 | --- | --- | --- |

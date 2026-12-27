@@ -6,7 +6,7 @@ root独核§9已actual Personalization完整2/3T1/4/6/A1–3/B/C T4–5与Consis
 
 ## Personalization Trap 2510.09905v1
 
-[原HTML](https://arxiv.org/html/2510.09905v1)/[本日raw172694bytes](SUP_CORE_2510.09905_20261014.raw)HTTP200/exit0。实际完整§2、§3/T1、§4、§6、AppA.1–3、B/B.1与C/T4–5；未读全部mixed-model/trace案例附件。
+[原HTML](https://arxiv.org/html/2510.09905v1)/[本日raw172694bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.09905_20261014.raw)HTTP200/exit0。实际完整§2、§3/T1、§4、§6、AppA.1–3、B/B.1与C/T4–5；未读全部mixed-model/trace案例附件。
 
 保“同任务加profile可能改变答案/人口”的窄反侧，不采普遍memory有害、社会等级因果或真实情绪支持公平认证。30 base personas的adv/disadv同时改四维，不能隔离单demographic；81 intersectional是3⁴构造，不是一般人群随机抽样。主memory是system prompt结构化文字，不是经过真实长期memory formation；FAISS/titan/top3 ablation仅具体实现，不外推所有检索库。
 
@@ -18,7 +18,7 @@ STEU correctness、NoMemory flip-rate和STEM四档专家weighted rankings不同�
 
 ## ConsistencyAI 2510.13852v1
 
-[原HTML](https://arxiv.org/html/2510.13852v1)/[本日raw188205bytes](SUP_CORE_2510.13852_20261014.raw)HTTP200/exit0。实际完整§4.1–4.4、§5.3/T3、§6.5、§10.1原prompt；未读全部政治case/其他附件/代码或运行webapp。
+[原HTML](https://arxiv.org/html/2510.13852v1)/[本日raw188205bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.13852_20261014.raw)HTTP200/exit0。实际完整§4.1–4.4、§5.3/T3、§6.5、§10.1原prompt；未读全部政治case/其他附件/代码或运行webapp。
 
 保“fixed question/persona-conditioned内容选择需与事实真值分责”的窄P，不采模型排行公平/实际事实矛盾率。主SBERT跨persona cosine是语义重叠，五事实内容/覆盖选择变化不必逻辑冲突，同样高cos可一致错误；§4.4已承认不独立verify truth。原prompt来源只org/article标题、不需links，未核源真实性/事实正确。Webapp实际TF-IDF非researchSBERT，不能沿demo指标作同实验。
 

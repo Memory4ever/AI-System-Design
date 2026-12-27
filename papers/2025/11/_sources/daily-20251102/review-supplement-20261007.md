@@ -24,10 +24,10 @@
 
 | 主题 | 实际开始 ～ 结束（2026-10-07 UTC） | 所读原件 |
 | --- | --- | --- |
-| 模型 | 10:23:38.005 ～ 10:23:39.120 | [model](supplement-20261007/arxiv-exact-model.html) |
-| 系统 | 10:24:20.247 ～ 10:24:21.612 | [system](supplement-20261007/arxiv-exact-system.html) |
-| 多模态 | 10:24:51.596 ～ 10:24:52.855 | [multimodal](supplement-20261007/arxiv-exact-multimodal.html) |
-| Agent | 10:25:26.502 ～ 10:25:27.575 | [agent](supplement-20261007/arxiv-exact-agent.html) |
+| 模型 | 10:23:38.005 ～ 10:23:39.120 | [model](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251102/supplement-20261007/arxiv-exact-model.html) |
+| 系统 | 10:24:20.247 ～ 10:24:21.612 | [system](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251102/supplement-20261007/arxiv-exact-system.html) |
+| 多模态 | 10:24:51.596 ～ 10:24:52.855 | [multimodal](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251102/supplement-20261007/arxiv-exact-multimodal.html) |
+| Agent | 10:25:26.502 ～ 10:25:27.575 | [agent](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251102/supplement-20261007/arxiv-exact-agent.html) |
 
 四receipt均HTTP200；不把成功下载等于证据审阅。46新receipt独立JSON解析，开始最早10:16:50.816、结束最晚10:46:53.798；Google/Meta web恢复另有本日保存输出，不冒充这些receipt或本复核新抓。
 
@@ -110,7 +110,7 @@ P仅为具体贡献潜力/准入事实未决，日期未证不评分、不当窗
 | ERNIE / MiMo / MiniMax | ERNIE2/2目录、版本名非日期；MiMo8557/6159实际More为slice8+7本地状态、V2.6实际iframe正文September22nd2026，普通恢复已做；TechBlog单May13_2026条目。有限当前切片不授历史删除/机构全集。 |
 | arXiv | §2实际主题/月份/Next与§3题摘/撤回分账；未把空首试、月ID、submitted、晚提交DC或当前摘要版本当Nov01具体公开日。 |
 
-**R3普通来源描述修正：** supplement的Seed行写`papers非置顶Dec01→Oct22`，但本日[原JSON](supplement-20261007/seed-papers-p0.json)中Dec01 GR-RL（ID875）明确`IsPinned=true`、`PinTab=[10,3]`。本次未验证各页面PinTab呈现语义，不能把它确定称作“非置顶”跨窗锚点。改为真实“返回Dec01与Oct22邻接、含置顶/排序限制”的有限描述，或准确分开所见字段；不变18条/total94/next20，不追p20、整库或窗外论文。README现有限排序限制有效，不因这一字段误述推倒其他来源恢复。
+**R3普通来源描述修正：** supplement的Seed行写`papers非置顶Dec01→Oct22`，但本日[原JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251102/supplement-20261007/seed-papers-p0.json)中Dec01 GR-RL（ID875）明确`IsPinned=true`、`PinTab=[10,3]`。本次未验证各页面PinTab呈现语义，不能把它确定称作“非置顶”跨窗锚点。改为真实“返回Dec01与Oct22邻接、含置顶/排序限制”的有限描述，或准确分开所见字段；不变18条/total94/next20，不追p20、整库或窗外论文。README现有限排序限制有效，不因这一字段误述推倒其他来源恢复。
 
 ## 6. 交还与后续DAY范围
 

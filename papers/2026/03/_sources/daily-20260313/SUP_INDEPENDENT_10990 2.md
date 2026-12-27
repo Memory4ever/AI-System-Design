@@ -4,7 +4,7 @@
 
 ## 身份与实际原件
 
-实际读[准备包](./SUP_EVIDENCE_10990.md)、[完整v1题摘/history](./SUP_ABS3_10990.txt)、[精确v1原响应](./SUP_CORE_10990.raw)、[manifest结果](./SUP_CORE_10990_MANIFEST_RESULT.json)及具名[CVF单篇原响应](./SUP_VENUE_10990_CVF.raw)。arXiv URL `https://arxiv.org/html/2603.10990v1`，GET200/238409B/2026-10-10T04:06:24.305872Z；Too Vivid to Be Real? Benchmarking and Calibrating Generative Color Fidelity、八作者对应。CVF同题/八作者/pp37258–37267、链接2603.10990，Bib June2026只支持该会议身份，不当first-public或否认更早稿；所恢复单篇无具名早dated original release。既有准入与DATE3 Mar12日级arXiv夹证有效复用，Submitted/Updated不作公开日，当前题摘唯一v1无可见撤回/纠错。没有扫会议库/作者史。
+实际读[准备包](./SUP_EVIDENCE_10990.md)、[完整v1题摘/history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10990.txt)、[精确v1原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10990.raw)、[manifest结果](./SUP_CORE_10990_MANIFEST_RESULT.json)及具名[CVF单篇原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_VENUE_10990_CVF.raw)。arXiv URL `https://arxiv.org/html/2603.10990v1`，GET200/238409B/2026-10-10T04:06:24.305872Z；Too Vivid to Be Real? Benchmarking and Calibrating Generative Color Fidelity、八作者对应。CVF同题/八作者/pp37258–37267、链接2603.10990，Bib June2026只支持该会议身份，不当first-public或否认更早稿；所恢复单篇无具名早dated original release。既有准入与DATE3 Mar12日级arXiv夹证有效复用，Submitted/Updated不作公开日，当前题摘唯一v1无可见撤回/纠错。没有扫会议库/作者史。
 
 实际必要原件§1定向probe论证、§3数据/人工锚点、§4 Eq2–7、§5 Eq8–12、§6/完整Tables1–5、§7、Supplement A（完整Tables6/7与pair人口）、C、D及Limitations。只读相关正文/caption，没有图像像素、代码复现或全部图库/旧版diff。
 

@@ -2,7 +2,7 @@
 
 最新root独核§8已actual第四12版本完整AB/fields、EA4LLM C/Objective窄P最低、SASER必要安全及Long Exposure原SC24 title/八作者/完整AB匹配；第四11家族为5P5C1O，不授全稿同bytes/精确firstday。15969v1C与当前v2重大修订另事件，新的实际域已在SUP_LINEARIZE_REVISION_20261014准备供root核；不重本包AB/最低/安全/出版原件。
 
-作者Kierkegaard；[原Atom](SUP_ARXIV_FOURTH12_20261014.raw)真实12/12 exactversion完整title/AB/comments/journal/DOI，分两组六条实际读，200/exit0/28997bytes；含15969v1/v2同family只计一，不用v2替v1。当前11身份提案5P2N4C，非正式候选/评分/Source/Books。
+作者Kierkegaard；[原Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_ARXIV_FOURTH12_20261014.raw)真实12/12 exactversion完整title/AB/comments/journal/DOI，分两组六条实际读，200/exit0/28997bytes；含15969v1/v2同family只计一，不用v2替v1。当前11身份提案5P2N4C，非正式候选/评分/Source/Books。
 
 | 身份 | 提案 | 原具体增量与限制 |
 | --- | --- | --- |

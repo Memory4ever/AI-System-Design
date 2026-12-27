@@ -1,6 +1,6 @@
 # 2025-W27 的具名日期恢复
 
-当前窗口为北京时间 2025-06-29～07-05。只用 [旧稿](LEGACY_2040758.txt)作为身份和错位线索；原文件在 2040758 的 blob 为 `bfeb45e475fd1dadff22417799d97c24e54155a1`。旧稿称 06-30～07-06。本次按 [已验收 Daily](DAILY_REUSE.md) 的 exact ID 核去重后，21 个旧稿 ID 用于定点筛选或归属核对（含四个窗外 ID）。[直接原始请求](EXACT_SOURCE_INDEX.json)、[精确 DataCite](EXACT_DATACITE.json.gz)。
+当前窗口为北京时间 2025-06-29～07-05。只用 [旧稿](LEGACY_2040758.txt)作为身份和错位线索；原文件在 2040758 的 blob 为 `bfeb45e475fd1dadff22417799d97c24e54155a1`。旧稿称 06-30～07-06。本次按 [已验收 Daily](DAILY_REUSE.md) 的 exact ID 核去重后，21 个旧稿 ID 用于定点筛选或归属核对（含四个窗外 ID）。[直接原始请求](EXACT_SOURCE_INDEX.json)、[精确 DataCite](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/weekly/2025-W27/_sources/EXACT_DATACITE.json.gz)。
 
 ## 精确 v1 日期字段
 

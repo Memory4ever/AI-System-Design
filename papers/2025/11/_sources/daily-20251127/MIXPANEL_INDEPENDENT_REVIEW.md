@@ -6,7 +6,7 @@
 
 结论：单项日期、准入、必要受影响安全证据与具体已有覆盖通过；不授27日级完成。
 
-独立解析[本日原RSS](./openai-rss.xml)1245项，缺pubDate0，本窗唯一事件原字段`Wed, 26 Nov 2025 19:00:00 GMT`与原OpenAI URL匹配，BJT2025-11-27T03:00:00+08:00完全落窗。Nov9 aware/Nov25数据交付是调查节点，不改本窗公告日期。
+独立解析[本日原RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251127/openai-rss.xml)1245项，缺pubDate0，本窗唯一事件原字段`Wed, 26 Nov 2025 19:00:00 GMT`与原OpenAI URL匹配，BJT2025-11-27T03:00:00+08:00完全落窗。Nov9 aware/Nov25数据交付是调查节点，不改本窗公告日期。
 
 实际读[原OpenAI正文](./raw-security-boundary2.json)首个原公告段L19–60与FAQ64–105，以及[Mixpanel原对照](./raw-primary-counterpart7.json)L269–287。主API未被攻破的厂商声明和第三方frontend analytics账号关联数据导出可同时成立，支持“主要服务未攻破不推出所有账号数据链路无暴露”的局部反证。拟2+2+2=6合理；安全/当前更正信号触发深入受影响核心，当前读取足以支持窄命题，不借成熟MFA提醒或一般安全原则为事件贡献加分。
 

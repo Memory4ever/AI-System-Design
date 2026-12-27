@@ -4,7 +4,7 @@
 
 首轮停点保留供追溯；后续对具名 11 项的处理、确版对照与机构补证见[作者续审交接](AUTHOR-RESUME.md)。
 
-[Wayback 同期实物](https://web.archive.org/web/20231027105404id_/https://arxiv.org/list/cs/new)实返 HTTP 200，存档原响应时间 10-27 10:54:04Z、Last-Modified 01:04:32Z。净 HTML 1,254,057 bytes，SHA-256 `c61ff53d8d88fdfa5817ee5755d75ae8ec1080719b814901e32bb8875cf986b5`，[压缩原件](raw/arxiv-cs-20231027105404.html.gz)。New #1–346、Cross #347–384、Replace #385–659 的三个标题均为 Fri, 27 Oct 23，dt/dd 各 659，闭合页尾且按原编号。同期按 [arXiv 历史公告规则](https://github.com/arXiv/arxiv-docs/blob/f5ae15ba6afd7151d45e950355595a2fc0875458/source/help/availability.md#L10-L51)，纽约 10-26 20:00 EDT 对应北京 10-27 08:00；实际标题绑定发布批次，不用提交时间代首公开。
+[Wayback 同期实物](https://web.archive.org/web/20231027105404id_/https://arxiv.org/list/cs/new)实返 HTTP 200，存档原响应时间 10-27 10:54:04Z、Last-Modified 01:04:32Z。净 HTML 1,254,057 bytes，SHA-256 `c61ff53d8d88fdfa5817ee5755d75ae8ec1080719b814901e32bb8875cf986b5`，[压缩原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2023/10/_sources/daily-20231028/raw/arxiv-cs-20231027105404.html.gz)。New #1–346、Cross #347–384、Replace #385–659 的三个标题均为 Fri, 27 Oct 23，dt/dd 各 659，闭合页尾且按原编号。同期按 [arXiv 历史公告规则](https://github.com/arXiv/arxiv-docs/blob/f5ae15ba6afd7151d45e950355595a2fc0875458/source/help/availability.md#L10-L51)，纽约 10-26 20:00 EDT 对应北京 10-27 08:00；实际标题绑定发布批次，不用提交时间代首公开。
 
 主题：CL/LG/AI 的语言模型训练、上下文、机制、评价；CV/RO 的多模态表示、生成、受控视觉与机器人；DC/AR/OS/PF/PL 的矩阵核、边缘运行、并行与内存；IR/MA 的检索和协调。题名/分类为发现，相关项读题摘与真正改变判断的正文，普通领域应用按范围关闭。首批是 #14、#25、#236 的确版报告与下列代表排除。
 

@@ -16,7 +16,7 @@ GLM旧Research createAt/迁移createdAt/当前card不是原公开日或冻结art
 
 ## 3. 本日独立新RSS与两实际原结构切片
 
-本人单次GET [OpenAI RSS](https://openai.com/news/rss.xml)成功，必要原件[SUP_READER_openai_20261014.xml](SUP_READER_openai_20261014.xml)785022bytes/标准XML1288items；与Carson本日新SUP_openai原件字节相同，本轮仍实际独立取得而非拿昨日成功代。Dec03三对象→Dec05 Australia03BJT→Dec08 Virgin08/enterprise12/Instacart14，**Dec06全天该feed实际0条**；不重窗外Australia核心、不宣全机构零事件。原1243是旧观察数量不能当本次1288。
+本人单次GET [OpenAI RSS](https://openai.com/news/rss.xml)成功，必要原件[SUP_READER_openai_20261014.xml](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251207/SUP_READER_openai_20261014.xml)785022bytes/标准XML1288items；与Carson本日新SUP_openai原件字节相同，本轮仍实际独立取得而非拿昨日成功代。Dec03三对象→Dec05 Australia03BJT→Dec08 Virgin08/enterprise12/Instacart14，**Dec06全天该feed实际0条**；不重窗外Australia核心、不宣全机构零事件。原1243是旧观察数量不能当本次1288。
 
 本日作者SUP_anthropic_20261014.html实际283795bytes，标准HTMLParser提取Nextflight push payload、JSON decoder解析27个可解顶层记录，递归字段179publishedOn出现/176唯一slug/170非空唯一date-values。首轮slug为对象时未归一导致TypeError，不计成功；按slug.current修正后actual得到完整上述对象集合与日期。仅本日目录结构/邻接：work Dec02 18:58Z→Dec03BJT、Interviewer Dec04 17Z→Dec05BJT、Vend2 Dec18，**Dec06字段无对象**；解析frame数不充文章数/Method全文，不称完整机构召回。来源原件虽相似，实际新读取和日期判定独立于Dec06 Source。
 

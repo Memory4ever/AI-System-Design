@@ -4,8 +4,8 @@
 
 ## 原件与实际范围
 
-- [QuizRank exact-v1](https://arxiv.org/html/2509.15059v1)：[raw](ROOT_CORE_QUIZRANK_15059_20261024.raw)/[request](ROOT_CORE_QUIZRANK_15059_20261024.request.json)，GET 2026-10-24T07:23:55.055433Z～07:23:57.869073Z/200/exit0，274527B，SHA256 `328de843bc80869f56f1770fddfaf52a66c864d08eddb59278ee921d74f1a4f2`。实际完整Design全部四步、Evaluation全部六组/整T1/F2–6文字caption、Discussion/Limitations/Conclusions与A三份必要prompt。未读全部relatedwork、B模型长推理case或图像素/代码/复现，不以解释文本认证内部推理忠实。
-- [AutoEdit exact-v1](https://arxiv.org/html/2509.15031v1)：[raw](ROOT_CORE_AUTOEDIT_15031_20261024.raw)/[request](ROOT_CORE_AUTOEDIT_15031_20261024.request.json)，GET 2026-10-24T07:25:09.007179Z～07:25:13.853678Z/200/exit0，356902B，SHA256 `815a564023cd83241e72a5a0673d2917ba7bc9e752d80b9e7896ab9141dd0475`。实际完整§3.2/式1–4与四子节、§4.1–4.4/整T1–6/F3–5文字caption，A完整离散超参与prior、B整T7/随附T8、D指标、F两完整算法、G限制与H人评。未核全部样例/图像素、C/E/I完整扩展、实现或复现；不因可选附件未读造必要外阻。
+- [QuizRank exact-v1](https://arxiv.org/html/2509.15059v1)：[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250920/ROOT_CORE_QUIZRANK_15059_20261024.raw)/[request](ROOT_CORE_QUIZRANK_15059_20261024.request.json)，GET 2026-10-24T07:23:55.055433Z～07:23:57.869073Z/200/exit0，274527B，SHA256 `328de843bc80869f56f1770fddfaf52a66c864d08eddb59278ee921d74f1a4f2`。实际完整Design全部四步、Evaluation全部六组/整T1/F2–6文字caption、Discussion/Limitations/Conclusions与A三份必要prompt。未读全部relatedwork、B模型长推理case或图像素/代码/复现，不以解释文本认证内部推理忠实。
+- [AutoEdit exact-v1](https://arxiv.org/html/2509.15031v1)：[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250920/ROOT_CORE_AUTOEDIT_15031_20261024.raw)/[request](ROOT_CORE_AUTOEDIT_15031_20261024.request.json)，GET 2026-10-24T07:25:09.007179Z～07:25:13.853678Z/200/exit0，356902B，SHA256 `815a564023cd83241e72a5a0673d2917ba7bc9e752d80b9e7896ab9141dd0475`。实际完整§3.2/式1–4与四子节、§4.1–4.4/整T1–6/F3–5文字caption，A完整离散超参与prior、B整T7/随附T8、D指标、F两完整算法、G限制与H人评。未核全部样例/图像素、C/E/I完整扩展、实现或复现；不因可选附件未读造必要外阻。
 
 ## QuizRank15059：把整体图像判断拆成可回答性，不等于测出了学习增益
 

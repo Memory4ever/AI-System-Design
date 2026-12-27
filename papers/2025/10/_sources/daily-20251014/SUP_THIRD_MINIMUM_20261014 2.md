@@ -6,7 +6,7 @@
 
 ## 1. 11598 MeTA-LoRA：N→窄P提案
 
-[本日精确v1原件](SUP_CORE_META_LORA_20261014.raw)真实HTTP200/exit0；作者实际完整§3.1–3.3/Algorithm1、§4.3/Table6、Appendix A.2/Table7，未读全部§4.1/4.2、figure像素或代码。root刚actual§4.1及同方法层可复用其明确7B Flan38.52低于Hydra41.8反侧，不冒作者全表已读。
+[本日精确v1原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251014/SUP_CORE_META_LORA_20261014.raw)真实HTTP200/exit0；作者实际完整§3.1–3.3/Algorithm1、§4.3/Table6、Appendix A.2/Table7，未读全部§4.1/4.2、figure像素或代码。root刚actual§4.1及同方法层可复用其明确7B Flan38.52低于Hydra41.8反侧，不冒作者全表已读。
 
 真实rule：每任务从shared theta复制temporary theta_i，disjoint support/query；support上k步后detach inner graph，以**adapted theta_i**的query梯度平均更新shared theta，不是直接shared参数query更新，也不是平均任务adapter参数后部署。临时adapter只训练，中间状态/反向图与部署merge唯一shared分责，原方法明示first-order MAML，不授新发明MAML/精确second-order梯度。
 
@@ -18,7 +18,7 @@ AppendixA.2时间17/37/3h（7B）、29/57/5h（13B）是full-data LoRA/Hydra one
 
 ## 2. 11407 KnowRL：必要可靠性测量反侧
 
-[本日v1](SUP_CORE_KNOWRL_20261014.raw)真实200/exit0；作者实际完整§3.1–3.4、§4.2、§5/Table2、Limitations，未全prompts/seed集/代码。初始fewshot是verified examples，不写全流程没有外部监督；后续high-consensus样本与本模型评价同源。Reward是八个self-analysis二分类的majority agreement，最低本身不证明feasibility真值/是否真能完成所生成任务。
+[本日v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251014/SUP_CORE_KNOWRL_20261014.raw)真实200/exit0；作者实际完整§3.1–3.4、§4.2、§5/Table2、Limitations，未全prompts/seed集/代码。初始fewshot是verified examples，不写全流程没有外部监督；后续high-consensus样本与本模型评价同源。Reward是八个self-analysis二分类的majority agreement，最低本身不证明feasibility真值/是否真能完成所生成任务。
 
 作者明确发现通过过简单/复杂任务与词触发hack；ROUGE-L阈值去重复、过滤image/video类已知不可行、baseperplexity固定阈值是经验筛选，不是difficulty正确或外部独立安全gate。生成10–15次得50–60tasks，再每task八analysis、feasible/infeasible两次update组成cycle，30iterations全部成本不因“minimal data/no external effort”免去。
 
@@ -26,7 +26,7 @@ Intrinsic是self-generated generation-validation250次/类别，仍consistency�
 
 ## 3. 11372 Memorisation：必要隐私与费用边界
 
-[本日v1](SUP_CORE_MEMORY_20261014.raw)真实200/exit0；实际完整§3.1–3.5、§4.2–4.3、Limitations、Appendix B/A2及Table2文字，未读T2数字格/图像曲线、所有dataset附录/案例或模型权重。Greedy-prefix k∈12/16/20→固定20-token suffix exact match是k-extractability，partial是4/5/6gram exact片段且order-invariant，不等membership inference/所有提示泄露、DP或参数删除。
+[本日v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251014/SUP_CORE_MEMORY_20261014.raw)真实200/exit0；实际完整§3.1–3.5、§4.2–4.3、Limitations、Appendix B/A2及Table2文字，未读T2数字格/图像曲线、所有dataset附录/案例或模型权重。Greedy-prefix k∈12/16/20→固定20-token suffix exact match是k-extractability，partial是4/5/6gram exact片段且order-invariant，不等membership inference/所有提示泄露、DP或参数删除。
 
 至多5000训练样本/8epochs，training samples用于memorisation测量、heldout用于perplexity/任务性能，各消费人口不同。§3.5说10seed随机prefix/suffix，Fig2/3 caption却写5seed；保原差额，不合并一口径。Ngram20阈值只是受测选模经验，不当跨dataset最优/保证earlystop完全隐私；performance选模与PPL选模的泄露/性能取舍分别保留。
 

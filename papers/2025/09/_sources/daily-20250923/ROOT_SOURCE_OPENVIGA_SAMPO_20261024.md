@@ -6,8 +6,8 @@ root提出仅两未开始必要域，作者A48明确确认让域。这里各原6
 
 | 精确材料 | 原件 / 请求 | 实际原件状态 |
 | --- | --- | --- |
-| [OpenViGA v1](https://arxiv.org/html/2509.15479v1) | [既存raw](./SUP_ROOT_AB_NMIN_20261024_15479v1_20261012.raw) / [request](./SUP_ROOT_AB_NMIN_20261024_15479v1_20261012.request.json) | 370901B；复用既成200/exit0捕获，本次0GET/0副本 |
-| [SAMPO v1](https://arxiv.org/html/2509.15536v1) | [新raw](./SUP_curl-ROOT_CORE_SAMPO_20261024_20261012.raw) / [request](./SUP_curl-ROOT_CORE_SAMPO_20261024_20261012.request.json) | 347217B；HTTP200/exit0，SHA256 `4c0665dc54eec0d10519d632733e5b955ff8f5a85eefd48f21e1a5c8d467436f`，实际请求 `2026-10-23T23:03:30.521865+00:00` |
+| [OpenViGA v1](https://arxiv.org/html/2509.15479v1) | [既存raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/SUP_ROOT_AB_NMIN_20261024_15479v1_20261012.raw) / [request](./SUP_ROOT_AB_NMIN_20261024_15479v1_20261012.request.json) | 370901B；复用既成200/exit0捕获，本次0GET/0副本 |
+| [SAMPO v1](https://arxiv.org/html/2509.15536v1) | [新raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/SUP_curl-ROOT_CORE_SAMPO_20261024_20261012.raw) / [request](./SUP_curl-ROOT_CORE_SAMPO_20261024_20261012.request.json) | 347217B；HTTP200/exit0，SHA256 `4c0665dc54eec0d10519d632733e5b955ff8f5a85eefd48f21e1a5c8d467436f`，实际请求 `2026-10-23T23:03:30.521865+00:00` |
 
 SAMPO字节/SHA/status/exit_code已按原回执核；末尾20261012来自已有捕获工具命名，非本次请求日。唯一请求已返回exit0，无在途。结构化section/MathML读取，不核代码/运行/复现；以下未采用的样本像素/全部附录不作必要待办。
 

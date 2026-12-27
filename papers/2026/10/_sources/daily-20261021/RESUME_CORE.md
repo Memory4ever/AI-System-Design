@@ -398,7 +398,7 @@ R49已消费：Source/事件/owner与收窄PRE通过；PSNR消融不写成独立
 
 ## A2 — 2610.26844 AnyGoal
 
-current abs唯一v1（Mon19 17:59:05UTC），无withdrawal/更早正文或实质修订comments线索；AI Tue20段精确身份成立，事件2026-10-20 BJT。[abs](./resume-core-abs-2610.26844.raw.html)、[exact-v1](./resume-core-2610.26844v1.raw.html)。准入沿原：训练内预测准不等新goal组合能规划；新增实测controlled goal-shift与oracle/action干预，3+1+2=6。D3对“训练内/单因素覆盖足够”的具体反证，不给一般OOD提醒借Durability3。
+current abs唯一v1（Mon19 17:59:05UTC），无withdrawal/更早正文或实质修订comments线索；AI Tue20段精确身份成立，事件2026-10-20 BJT。[abs](./resume-core-abs-2610.26844.raw.html)、[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261021/resume-core-2610.26844v1.raw.html)。准入沿原：训练内预测准不等新goal组合能规划；新增实测controlled goal-shift与oracle/action干预，3+1+2=6。D3对“训练内/单因素覆盖足够”的具体反证，不给一般OOD提醒借Durability3。
 
 实际必要Source：§3.1–4.2、5.2–5.4、C.3/I.2。state factors/action边缘support采用range、Mahalanobis0.99、KDE0.01、后两者至少95%通过的有限统计协议；并非证明整个真实support严格包含。八variants只测试，模型只训base；每seed0/1/2采100episodes，native-space rollout MSE（5/25steps、frameskip5），相同CEM MPC 25step后整段执行再plan。故latent/pixel MSE不能跨模型直接比较。Oracle state仍在contact-rich variants明显退化，free-space可不降或变好；因此不支持所有组合一定失败或只是encoder失败。§5.3/I.2明确factor-wise支持不等rendered observation joint支持；§5.4固定state换action的低敏感与behavior bias相关，但低敏感本身不必然预测错，不强称唯一因果解释。无代码/复现结论，不采用图上未逐项读取的绝对分数。
 
@@ -424,7 +424,7 @@ current abs唯一v1（Mon19 17:59:05UTC），无withdrawal/更早正文或实质
 
 ## A3 — 2610.26837 SpecKCast
 
-current唯一v1 Mon19 17:58:04UTC，CV Tue20精确ID；current轻检无撤回/纠错/具体早稿。2+1+2=5：新增band-specific time coordinate与uncertainty调度，不给“缓存降低成本”成熟意义借分。采用[exact-v1](./resume-core-2610.26837v1.raw.html)§4.1–4.3、5setup/5.3、B.4/D.1–D.2必要校准段，标准完成（owner差额下补必要细节）。DCT分7bands，每coefficient均值/导数state、每band共享covariance；按noise schedule与bandpower校准的sigmoid time warp，不改变diffusion过程。另error sidecar校准forecast实际误差，非meanfilter自身processnoise；epsilon在不参与测试的prompts上匹配平均NFE，warmup/final exact/maxskip safeguards，不是每prompt硬预算或真实语义error界。FLUX/Qwen/Hunyuan/Wan、50step reference、H100；14NFE消融里Kalman和Taylor相近，主要frequency/time-warp和schedule都有效，不能独归Kalman。主PSNR对完整计算reference，非真实数据正确性；不采用up-to6倍为全链承诺，离线band校准/DCT/状态/全部刷新仍付费。未核code/复现。
+current唯一v1 Mon19 17:58:04UTC，CV Tue20精确ID；current轻检无撤回/纠错/具体早稿。2+1+2=5：新增band-specific time coordinate与uncertainty调度，不给“缓存降低成本”成熟意义借分。采用[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261021/resume-core-2610.26837v1.raw.html)§4.1–4.3、5setup/5.3、B.4/D.1–D.2必要校准段，标准完成（owner差额下补必要细节）。DCT分7bands，每coefficient均值/导数state、每band共享covariance；按noise schedule与bandpower校准的sigmoid time warp，不改变diffusion过程。另error sidecar校准forecast实际误差，非meanfilter自身processnoise；epsilon在不参与测试的prompts上匹配平均NFE，warmup/final exact/maxskip safeguards，不是每prompt硬预算或真实语义error界。FLUX/Qwen/Hunyuan/Wan、50step reference、H100；14NFE消融里Kalman和Taylor相近，主要frequency/time-warp和schedule都有效，不能独归Kalman。主PSNR对完整计算reference，非真实数据正确性；不采用up-to6倍为全链承诺，离线band校准/DCT/状态/全部刷新仍付费。未核code/复现。
 
 Ch24 `MULTIMODAL-GENERATIVE-PARADIGMS`已实际读Cache误差整节及前后velocity段：现有fixed singular subspace的EMA/orthogonal hold与sample/timestep control，但没有频带各自noise-time和实测误差sidecar。最小PRE位于现“同一个feature内部也未必适合使用同一种时间估计…”段后：
 
@@ -436,7 +436,7 @@ Ch24 `MULTIMODAL-GENERATIVE-PARADIGMS`已实际读Cache误差整节及前后velo
 
 ## A4 — 2610.26828 WildAWM
 
-current唯一v1 Mon19 17:55:35UTC、AI/LG Tue20；无withdrawal/具体早稿/重要修订cue。R42准入core直接复用，2+1+2=5，只新增同rollout错误outcome claim的anti-flip gate，不借三接口/模型数加Reach。实际读[exact-v1](./resume-core-2610.26828v1.raw.html)§3.2、5.1–5.2/Table6–7及A4 counterfactual prompt必要部分。六rollouts半hint，verifier/LLM/active-agent judge一致还不等独立真值；保initialunsat、至少一解与非全无hint成功。反向claim要求复查后坚持原V，它检查稳健性而不认证原V正确。100随机rollouts与judge多数95%agreement不是人工groundtruth。leave-one-gate-out同Qwen3.5-4B训练setting里移CF probe平均31.86→27.91，但OSV17.17→24.09反升；gate改变接纳数据分布，不能签单项普遍提高或独立测得防reward-hacking。median2轮/mean2.5构造、重试和多judge高token开销均存在，未核code/复现。
+current唯一v1 Mon19 17:55:35UTC、AI/LG Tue20；无withdrawal/具体早稿/重要修订cue。R42准入core直接复用，2+1+2=5，只新增同rollout错误outcome claim的anti-flip gate，不借三接口/模型数加Reach。实际读[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261021/resume-core-2610.26828v1.raw.html)§3.2、5.1–5.2/Table6–7及A4 counterfactual prompt必要部分。六rollouts半hint，verifier/LLM/active-agent judge一致还不等独立真值；保initialunsat、至少一解与非全无hint成功。反向claim要求复查后坚持原V，它检查稳健性而不认证原V正确。100随机rollouts与judge多数95%agreement不是人工groundtruth。leave-one-gate-out同Qwen3.5-4B训练setting里移CF probe平均31.86→27.91，但OSV17.17→24.09反升；gate改变接纳数据分布，不能签单项普遍提高或独立测得防reward-hacking。median2轮/mean2.5构造、重试和多judge高token开销均存在，未核code/复现。
 
 唯一`TRAIN-DATA` Ch27：实读开篇/Part IV交接、Synthetic env§616–637、stateful repository任务至sweetspot§699–768、Verifier-backed双权威§850–864及章末交接。既有独立验证/起始fail-referencepass与共享ontology风险，不含“固定同rollout只改错误结果声明”的具体训练门控。最小PRE在§“可验证环境可以组合，但组合器不拥有正确性”末、下节curriculum前：
 
@@ -476,7 +476,7 @@ R68纠正已消费：正文§4.3背景升与Table4 Bg .6166→.6014冲突；以�
 
 ## A7 — 2610.26487 SPAR
 
-日证/current唯一v1已在C核，2+1+2=5；实际必要方法、§IV/TableI–VI与limitation已读[exact-v1](./resume-core-2610.26487v1.raw.html)。hidden维跨residual/attention/FFN需协调，intermediate只改FFN扩展，两套retention+softmask/count/entropy正则后真实删channel；SFT总30k（6k mask+24k finetune）batch256，然后PPO/RLinf sparse成功reward、128env/8A800、max200epochs，训练action expert+valuehead而冻结pruned backbone。不是RL重新长回删掉参数。LIBERO0.09Bbackbone从84.55→93.45仍低于unprunedRL97.70；LIBEROPlus56.81 vs84.45，nominal近恢复不等robustness恢复。真实6task×20trials只测intermediate剪枝，不能把最激进双维+RL结果搬到真机。Orin/TensorRT fullpolicy median295.04→148.71ms未给完整sensor/control tail、precision口径NotDisclosed于采用段；不采用净实时倍数。未核code/复现。
+日证/current唯一v1已在C核，2+1+2=5；实际必要方法、§IV/TableI–VI与limitation已读[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261021/resume-core-2610.26487v1.raw.html)。hidden维跨residual/attention/FFN需协调，intermediate只改FFN扩展，两套retention+softmask/count/entropy正则后真实删channel；SFT总30k（6k mask+24k finetune）batch256，然后PPO/RLinf sparse成功reward、128env/8A800、max200epochs，训练action expert+valuehead而冻结pruned backbone。不是RL重新长回删掉参数。LIBERO0.09Bbackbone从84.55→93.45仍低于unprunedRL97.70；LIBEROPlus56.81 vs84.45，nominal近恢复不等robustness恢复。真实6task×20trials只测intermediate剪枝，不能把最激进双维+RL结果搬到真机。Orin/TensorRT fullpolicy median295.04→148.71ms未给完整sensor/control tail、precision口径NotDisclosed于采用段；不采用净实时倍数。未核code/复现。
 
 唯一Ch26 `MULTIMODAL-EMBODIED-VLA`，实读Latency/Quantization-Placement-Frequency整节及前后actionrepresentation、后续one-step交接。既有token量化/placement与闭环预算，不含永久width剪枝后的名义/扰动恢复差。PRE在Quantization首两段后、现网络split段前：
 
@@ -488,7 +488,7 @@ R70必要Source/actual owner/完整PRE原样通过；root条件授精确位后�
 
 ## A8 — 2610.26244 RECAP
 
-日证/current唯一v1已在C核，5分。实际读[exact-v1](./resume-core-2610.26244v1.raw.html)§3.1–3.4、4.1–4.3/Table3。dense-minus-sparse tail residual/logmass按head/layer缓存，用fresh sparse coarse statistics校正aging权重，同一weight混合value/mass；corrected sparse outputs还更新wholeprediction的anchor/rate，dense刷新独立处理两level。经验并非“组合误差必爆炸”：103/104组合error低于standalone误差vector和，只说明source改准仍有价值；erroralignment是在matched dense inputs测的，不证明任意自产trajectory。same-refreshlocation与matched-runtime对照分开，frozen-state大幅退化支持fresh估计必要；不把各省算倍率相乘。50step，CogVideoX/Wan4090、HunyuanA800，FA2/BlockSparse/customTriton并用；offline budget/tolerance选择与全部刷新/外推有成本，未核code/复现或生产并发。
+日证/current唯一v1已在C核，5分。实际读[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261021/resume-core-2610.26244v1.raw.html)§3.1–3.4、4.1–4.3/Table3。dense-minus-sparse tail residual/logmass按head/layer缓存，用fresh sparse coarse statistics校正aging权重，同一weight混合value/mass；corrected sparse outputs还更新wholeprediction的anchor/rate，dense刷新独立处理两level。经验并非“组合误差必爆炸”：103/104组合error低于standalone误差vector和，只说明source改准仍有价值；erroralignment是在matched dense inputs测的，不证明任意自产trajectory。same-refreshlocation与matched-runtime对照分开，frozen-state大幅退化支持fresh估计必要；不把各省算倍率相乘。50step，CogVideoX/Wan4090、HunyuanA800，FA2/BlockSparse/customTriton并用；offline budget/tolerance选择与全部刷新/外推有成本，未核code/复现或生产并发。
 
 唯一Ch24 cache节：实读完整Cache误差论证/邻接；现文已有trajectory-calibration、probe与corrector/policy分离，不含“稀疏结果本身成为下一cache来源”及两个cache level的不同renewal。PRE在该节第一来源marker后、现headroom段前：
 
@@ -500,7 +500,7 @@ R70必要Source/actual owner/完整PRE原样通过；root条件授精确位后�
 
 ## A9 — 2610.26216 RoAR-VAE
 
-日证/current唯一v1已在C核，3+1+2=6。实际深入[exact-v1](./resume-core-2610.26216v1.raw.html)§3.1–3.4/Table1、4.1/4.3/Table4–5；只核纠正“joint diffusion objective必需”的受影响域。REPA-E flowloss本就detach encoder，只有semanticloss通过corrupted latent给encoder梯度；去fullgenerator/flowloss后aux predictor仍回cleanDINOfeatures，另aux decoder从noisylatent重建cleanpixel（独立原decoder，训后丢弃）。sameVAE/下游模型/数据的32kstep GenEval60.60±0.90 vs60.89±0.46（四samplingseeds，不是四独立训练），支持局部可替代不证明统计等价/普遍不需联合训练。主实验84M32channel VAE：200k warmup+250krefine；下游独立冻codec 0.8BMMDiT同sequence长度/LAION，FLUX2tokenizer数据不披露排除正式baseline。Noisy vs cleanaux、两目标分项消融与简单MLP差支持恢复路径的容量重要，不将PCA或higher-variance描述当唯一因果/普遍理论。制备DINO/aux训练成本仍付，未核code/复现。
+日证/current唯一v1已在C核，3+1+2=6。实际深入[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261021/resume-core-2610.26216v1.raw.html)§3.1–3.4/Table1、4.1/4.3/Table4–5；只核纠正“joint diffusion objective必需”的受影响域。REPA-E flowloss本就detach encoder，只有semanticloss通过corrupted latent给encoder梯度；去fullgenerator/flowloss后aux predictor仍回cleanDINOfeatures，另aux decoder从noisylatent重建cleanpixel（独立原decoder，训后丢弃）。sameVAE/下游模型/数据的32kstep GenEval60.60±0.90 vs60.89±0.46（四samplingseeds，不是四独立训练），支持局部可替代不证明统计等价/普遍不需联合训练。主实验84M32channel VAE：200k warmup+250krefine；下游独立冻codec 0.8BMMDiT同sequence长度/LAION，FLUX2tokenizer数据不披露排除正式baseline。Noisy vs cleanaux、两目标分项消融与简单MLP差支持恢复路径的容量重要，不将PCA或higher-variance描述当唯一因果/普遍理论。制备DINO/aux训练成本仍付，未核code/复现。
 
 唯一Ch23 `MULTIMODAL-REPRESENTATION`，已读开篇/统一tokenizer/Rate-distortion下游容量整节及artifactcontract和Ch24交接。既有reconstruction/semantic责任和codec–prior联合成本，不含“corruptedlatent可恢复信息而非jointdiffusion必需”的受控拆解。PRE在Rate-distortion开头四项关系图之后、现inputtoken预算段前：
 

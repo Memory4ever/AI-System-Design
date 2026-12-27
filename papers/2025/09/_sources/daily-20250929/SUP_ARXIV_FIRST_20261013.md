@@ -4,7 +4,7 @@
 
 Sep28 BJT新四主题API全部200/exit0，Model69/69、Systems25/25、Agents49/49、Multimodal73/73，216出现/165身份、无尾页。四个current Atom题名/已有comment/journal轻查已实际发生，只主线收窄，不把165转全文/逐项关闭队列；原SafeSearch身份单独复用必要层，未继承Sep27池。[派生发现](SUP_arxiv_discovery_20261013.json)完整保current版本、comment/journal、提交角色与主题交集，不丢这些字段后假装无纠错。
 
-首12新相关身份独立id_list请求精确v1，实际200/exit0、29908bytes/12entries，完整题名/AB/作者/comments逐项读，以ID归并而非返回顺序。原[请求](SUP_curl-arxiv-first12-v1_20261013.request.json)/[Atom](SUP_curl-arxiv-first12-v1_20261013.raw)。另外两个代表范围项精确v1 200/exit0、4992bytes，完整AB实际读，见[原件](SUP_curl-arxiv-first-range2-v1_20261013.raw)。以下12窄P/2范围O均仅准入提案，未日证/正式评分/必要Source/Books通过，不等全部165。
+首12新相关身份独立id_list请求精确v1，实际200/exit0、29908bytes/12entries，完整题名/AB/作者/comments逐项读，以ID归并而非返回顺序。原[请求](SUP_curl-arxiv-first12-v1_20261013.request.json)/[Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250929/SUP_curl-arxiv-first12-v1_20261013.raw)。另外两个代表范围项精确v1 200/exit0、4992bytes，完整AB实际读，见[原件](SUP_curl-arxiv-first-range2-v1_20261013.raw)。以下12窄P/2范围O均仅准入提案，未日证/正式评分/必要Source/Books通过，不等全部165。
 
 ## 2. 首12窄P及反侧提案
 
@@ -51,7 +51,7 @@ HTML原code link是EvolvingLMMs-Lab/LLaVA-OneVision-1.5，原URL本日web失败�
 
 ## 8. 相关24精确v1完整题摘小批（准备即交）
 
-原[请求](SUP_curl-arxiv-related24-v1_20261013.request.json)/[Atom](SUP_curl-arxiv-related24-v1_20261013.raw)实际200/exit0、59542bytes、24精确v1，完整题名/AB/作者/comments逐项已读；session44738实际exit0结束。以下24窄P是贡献潜力提案，不授日证/评分/正式家族/完整Source或Books；与已核首12/范围2不重复。current比较只本日已有字段，见§10，不称全部版史已核。
+原[请求](SUP_curl-arxiv-related24-v1_20261013.request.json)/[Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250929/SUP_curl-arxiv-related24-v1_20261013.raw)实际200/exit0、59542bytes、24精确v1，完整题名/AB/作者/comments逐项已读；session44738实际exit0结束。以下24窄P是贡献潜力提案，不授日证/评分/正式家族/完整Source或Books；与已核首12/范围2不重复。current比较只本日已有字段，见§10，不称全部版史已核。
 
 | 精确v1 | 原约束→实际增量→潜在选择与反侧 |
 | --- | --- |

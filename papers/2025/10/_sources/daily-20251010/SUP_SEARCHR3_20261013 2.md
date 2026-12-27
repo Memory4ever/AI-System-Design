@@ -1,10 +1,10 @@
 # Oct10单篇：Search-R3 Oct09原研究与model事件
 
-只处理本日旧潜力2510.07048，不继承前日池。2026-10-13本次实际打开[官方README](https://github.com/ytgui/Search-R3)Release Status：Oct08是repo创建，Oct09是所链2510.07048 preprint及Search-R3.0-Small model可用。原件[searchr3.raw](supplement-20261013/searchr3.raw)200/exit0；作者原研究明确日名支持Oct09事件，无需小时bounds。只这一作者自发布事件，不否定可能更早自发稿或把模型可用说成实际加载。
+只处理本日旧潜力2510.07048，不继承前日池。2026-10-13本次实际打开[官方README](https://github.com/ytgui/Search-R3)Release Status：Oct08是repo创建，Oct09是所链2510.07048 preprint及Search-R3.0-Small model可用。原件[searchr3.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251010/supplement-20261013/searchr3.raw)200/exit0；作者原研究明确日名支持Oct09事件，无需小时bounds。只这一作者自发布事件，不否定可能更早自发稿或把模型可用说成实际加载。
 
 本次实际完整读[精确v1 AB/history](https://arxiv.org/abs/2510.07048v1)，title/两作者Yuntao Gui、James Cheng匹配同家族；v1提交Oct08 UTC14:16:20只提交，current v2 Apr09/2026，不回填。AB潜力仍是推理后生成embedding及训练中表示变化下的有限刷新。当前具体纠错沿前日已实际独核的同身份v1/v2§4.2/5及[SIGNAL](../daily-20251009/SUP_SIGNAL_20261013.md)限定复用，不沿其Source/DAY：reward scope、负例集合/embedding domain/unused query差额不追认v1正确实现。
 
-本次实际读[原v1 HTML](https://arxiv.org/html/2510.07048v1)§3/4.1与完整§6.1–6.4（Table1–4）；curl200/exit28实际335474/358901B的partial，不称整稿成功，保存[原件](supplement-20261013/searchr3-v1-html.raw)，所需评价section可完整解析。§4.1 token位置hidden state与复合loss是原方法，Eq5 cosine正负方向与文字距离意图不直接同一，不静默修公式。必要§4.2/5的有效反侧不重读。
+本次实际读[原v1 HTML](https://arxiv.org/html/2510.07048v1)§3/4.1与完整§6.1–6.4（Table1–4）；curl200/exit28实际335474/358901B的partial，不称整稿成功，保存[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251010/supplement-20261013/searchr3-v1-html.raw)，所需评价section可完整解析。§4.1 token位置hidden state与复合loss是原方法，Eq5 cosine正负方向与文字距离意图不直接同一，不静默修公式。必要§4.2/5的有效反侧不重读。
 
 拟窄准入：全量刷新成本→正/负样本HNSW邻域局部刷新提案→需分别验证训练reward所见索引与最终检索器的一致性、刷新代价/陈旧误差，而非把“免全库重编码”当质量保证。拟2+2+2=6，ROADMAP唯一owner为AGENT-RAG Ch76检索表示与索引生命周期，尚须具体正文差额比较，不预判Books；有中心公式/当前纠错信号，必要反侧不受6分限制。只拟层，待root独核，不写正式候选/Books。
 

@@ -20,7 +20,7 @@ root 非准备者实际打开 exact-v1 官方 HTML，读 §3.1–3.4/Eq5–9/Alg
 - `SUP_ABS_10123.raw`、`10126`、`10165`、`10245`、`10391`、`10577`、`10749`、`10785`、`10899`、`11025`：直接从精确 v1 官方 HTML 读取完整标题/摘要、Comments、Subjects 和提交历史，未以当前 v2 摘要替换 v1。
 - 八份 `SUP_DATE_10123.raw`、`10126`、`10165`、`10391`、`10577`、`10749`、`10785`、`10899`：直接读取 DataCite JSON 的 DOI/标题/URL/状态及日期字段。
 - [固定查询](SUP_DISCOVERY_FIXED_MANIFEST.json)、[执行原值](SUP_DISCOVERY_FIXED_MANIFEST_RESULT.json)与四份 `SUP_FIXED_*.raw`：实际核总量、全部返回题名和提交日期。四源 totalResults 分别为 Model 69、System 2、Multimodal 35、Agent 51，均 start=0/max=150 且返回数等于总量；这证明本次查询返回停止，不证明首公开日全覆盖或全学科召回。
-- [官方公告机制原件](SUP_ARXIV_AVAILABILITY.raw)，并独立在线核 [arXiv availability](https://info.arxiv.org/help/availability.html) 的 Announcement Schedule 和 arXiv-id assignments；独开 [LookaheadKV forum](https://openreview.net/forum?id=RVLMGPXt2i)返回浏览器 challenge，未获得日期正文。
+- [官方公告机制原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ARXIV_AVAILABILITY.raw)，并独立在线核 [arXiv availability](https://info.arxiv.org/help/availability.html) 的 Announcement Schedule 和 arXiv-id assignments；独开 [LookaheadKV forum](https://openreview.net/forum?id=RVLMGPXt2i)返回浏览器 challenge，未获得日期正文。
 
 ## 2. 查询与日期独立判断
 
@@ -72,7 +72,7 @@ root 非准备者实际打开 exact-v1 官方 HTML，读 §3.1–3.4/Eq5–9/Alg
 
 结论：**本项必要 Source 与受限争议终态独核通过**。维持 `2+1+3=6`，因影响位置退化因果解释的反证信号定点深入；候选保留，审阅结果 `争议`、Books `暂缓`，新写0。不是因为访问受阻、费时或已有章节而缩池，不授中心理论/行为强断言。
 
-实际先读[作者必要证据](SUP_EVIDENCE_10123.md)，再直接读[精确 v1 HTML](SUP_CORE_10123.raw)的 S1 Scope、S3.1–3.2/Eq1–4、S5–7、Appendix E.1–4/Eq45–52、F/Eq53–61 与 G 完整人口/训练/评价协议；TXT只辅助定位，未以笔记替换正文。200响应的精确 URL/时间见[实际获取](SUP_CORE_FIRST_MANIFEST_RESULT.json)。没有重建全部 Cesàro 证明、读取无关附录/代码或复现实验。
+实际先读[作者必要证据](SUP_EVIDENCE_10123.md)，再直接读[精确 v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10123.raw)的 S1 Scope、S3.1–3.2/Eq1–4、S5–7、Appendix E.1–4/Eq45–52、F/Eq53–61 与 G 完整人口/训练/评价协议；TXT只辅助定位，未以笔记替换正文。200响应的精确 URL/时间见[实际获取](SUP_CORE_FIRST_MANIFEST_RESULT.json)。没有重建全部 Cesàro 证明、读取无关附录/代码或复现实验。
 
 ### 中心转接断点：本复核的推理
 

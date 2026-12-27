@@ -4,9 +4,9 @@ root§14已实际SIDE3P/12159P及returned有效层通过。下面五受影响tit
 
 | 精确v1身份 | 覆盖原title止的具体裁决 |
 | --- | --- |
-| [12267 SpineBench](SUP_ABS_12267_V1.raw) | 完整AB C：64,878问/40,263图的新脊柱任务、视觉近似hardnegative与12model排行，未建立具体可迁移失败条件；不是医学名/title关闭 |
-| [12444 longitudinalreport](SUP_ABS_12444_V1.raw) | 完整AB C：既有longitudinal信息/架构/消融与五限制的归纳，未给新机制/通用反证；不按survey体裁排 |
-| [12749 SPORTS](SUP_ABS_12749_V1.raw) | 窄P：pose/depth/flow attention随decoderstage融合，VPS/flow改变VO动态confidence，稀疏点→neuralfield跨consumer接口；不只是urban场景组合，不采整sim/正确geometry/安全 |
+| [12267 SpineBench](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_12267_V1.raw) | 完整AB C：64,878问/40,263图的新脊柱任务、视觉近似hardnegative与12model排行，未建立具体可迁移失败条件；不是医学名/title关闭 |
+| [12444 longitudinalreport](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_12444_V1.raw) | 完整AB C：既有longitudinal信息/架构/消融与五限制的归纳，未给新机制/通用反证；不按survey体裁排 |
+| [12749 SPORTS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_12749_V1.raw) | 窄P：pose/depth/flow attention随decoderstage融合，VPS/flow改变VO动态confidence，稀疏点→neuralfield跨consumer接口；不只是urban场景组合，不采整sim/正确geometry/安全 |
 | 13364 LanguageAsLabel（原arxiv-agent-60.xml显式v1） | 窄P：same285图/三prompt级，MetaCLIP/OpenCLIP细化prompt退而SigLip部分类改善，是model-conditioned prompt消费反侧；不授小样本全模型因果/普遍最优prompt |
 | 16017 InfraGPT（原arxiv-agent-60.xml显式v1） | 完整AB C：YOLO detections→VLM JSON actionplan的earlyprototype，无新语义验证/执行条件，coherent摘要不等真工具/授权安全 |
 
@@ -14,7 +14,7 @@ root§14已实际SIDE3P/12159P及returned有效层通过。下面五受影响tit
 
 作者Kierkegaard。本日Advanced五首片125出现108ID只是发现，不是固定AB/全文quota。实际完整title及Comment/Journal轻读后，19原暂title角色中12200同v1/HackWorld原有效P定点复用；12724跨embodiment graphdiffusion、14058 OpticalComputation-in-Communication、12245 instance-specificLoRA标题含糊/可能真改算子，已实际恢复完整exactv1 AB并另小包，不用机器人/医学/分子名直接关闭。这不是扩大整月或全部Science重研。
 
-最新一次只重开受影响12159：题名Spatial-Conditioned/Diffusion Prototype含糊，不能因medical名称直接title关。已本日精确v1 ABS HTTP200/exit0/44541B完整AB/title/comment/history实际读，[原件](SUP_ABS_12159_V1.raw)明确以probabilistic prototype variants代deterministic support-average、feature-statistics spatial condition及同train/infer增强/保守融合消费接口。作者窄P提案，仅表示/少样本prototype资格，不采用临床效果或以新state-of-art准入；不是分子/医疗全部重开。日期未知、不score/全methods/Books，待root完整AB校准。
+最新一次只重开受影响12159：题名Spatial-Conditioned/Diffusion Prototype含糊，不能因medical名称直接title关。已本日精确v1 ABS HTTP200/exit0/44541B完整AB/title/comment/history实际读，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251016/SUP_ABS_12159_V1.raw)明确以probabilistic prototype variants代deterministic support-average、feature-statistics spatial condition及同train/infer增强/保守融合消费接口。作者窄P提案，仅表示/少样本prototype资格，不采用临床效果或以新state-of-art准入；不是分子/医疗全部重开。日期未知、不score/全methods/Books，待root完整AB校准。
 
 余九项只标题范围止，非完整AB/C准入判断/正式潜力；当前可见字段无具名withdraw/安全纠错/实质修订信号。不因会议信息推first日、不用省阅读费改已通过P。
 

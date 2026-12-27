@@ -14,13 +14,13 @@ Meta注册[Research](https://ai.meta.com/research/)0正文；旧本日原p4 Dec0
 
 ## 2. 其余机构有限元数据实际出口，不继承数量
 
-Qwen本日Hugo最新Sep23、真link新Research0正文；[本日JSON](SUP_qwen_20261014.json)success/40articles实际只解析path/title/extra.date：Nov13 DeepResearch→Dec05 SAPO04BJT/TTS00:00:04BJT，Omni路径20251201而dateDec09；无Dec04字段不等完整历史，data无total/next。2025未收录段仅历史缺口，不读2026研究/普通repo，不拿API现date倒证产品最早。
+Qwen本日Hugo最新Sep23、真link新Research0正文；[本日JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251205/SUP_qwen_20261014.json)success/40articles实际只解析path/title/extra.date：Nov13 DeepResearch→Dec05 SAPO04BJT/TTS00:00:04BJT，Omni路径20251201而dateDec09；无Dec04字段不等完整历史，data无total/next。2025未收录段仅历史缺口，不读2026研究/普通repo，不拿API现date倒证产品最早。
 
-DeepSeek本日webtimeout后GET200/21604bytes保存[原HTML](SUP_deepseek_20261014.html)，HTMLParser实际sidebar Dec01,2025release/下一Apr24,2026/原Sep29邻接，无Dec04该入口新条目后停止，不重Dec01全文或所有版本/commits。Kimi实际Overview26最新Nov07与真clickchangelog Nov06→Oct27→Sep05，限两入口不扩GitHub全集。
+DeepSeek本日webtimeout后GET200/21604bytes保存[原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251205/SUP_deepseek_20261014.html)，HTMLParser实际sidebar Dec01,2025release/下一Apr24,2026/原Sep29邻接，无Dec04该入口新条目后停止，不重Dec01全文或所有版本/commits。Kimi实际Overview26最新Nov07与真clickchangelog Nov06→Oct27→Sep05，限两入口不扩GitHub全集。
 
-HunyuanResearch0正文，实际本日publicList POST page1/size20/renderType0→code0/total9/list9，见[本日JSON](SUP_hunyuan_20261014.json)。独立按秒字段解析publ/display/public/update均2026/最早Feb03，不用updatedAt/后公开时间当2025事件；不把旧11充新9、不读2026body，2025未收录段隔离。
+HunyuanResearch0正文，实际本日publicList POST page1/size20/renderType0→code0/total9/list9，见[本日JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251205/SUP_hunyuan_20261014.json)。独立按秒字段解析publ/display/public/update均2026/最早Feb03，不用updatedAt/后公开时间当2025事件；不把旧11充新9、不读2026body，2025未收录段隔离。
 
-Zai本日web失败后GET200/1397496bytes保存[原HTML](SUP_zai_20261014.html)，HTMLParser实际All18到Dec07/没有更多：Dec21/10/09/08/07；未执行真实分页控制或将页参数当成功翻页，早2025未收录不授Dec04零事件。ERNIE首页Dec09→Nov21、真click2/2 Nov11/07→Jun30/上一1/2，两页读到末端，不从1203型号授日期或扩全机构。
+Zai本日web失败后GET200/1397496bytes保存[原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251205/SUP_zai_20261014.html)，HTMLParser实际All18到Dec07/没有更多：Dec21/10/09/08/07；未执行真实分页控制或将页参数当成功翻页，早2025未收录不授Dec04零事件。ERNIE首页Dec09→Nov21、真click2/2 Nov11/07→Jun30/上一1/2，两页读到末端，不从1203型号授日期或扩全机构。
 
 MiMo当前首页Paper8最晚2025Oct21/Sep19、Blog15无date/More无可读link；必要/blog实际单篇Dec16Flash并非目录，只读身份/日期后停止，不采用窗外正文/性能。旧本日HSSDec19/SafetyDec18路由元数据有效，只具体2025历史缺段隔离，不要求全文或零事件。MiniMax本日EN12/CN13（原minimaxi重定向minimax.cn）Dec23→Oct27→Jan15，AgentTech真三条2026Oct08/Sep22/Sep19，仅元数据、不读正文/llmsindex；无本窗目录项后停止，非全机构保证。
 
@@ -30,7 +30,7 @@ Meta精确原p4本机单次exit35/connectionreset/http000/0bytes；原本日p4 D
 
 ## 3. Seed必要协议已真实恢复；本日arxiv查询/首段权限
 
-从本日public_papers真实网页script地址取得当前main.5ad9b7d1.js，仅检查get_article_list_v2和请求locale的必要域，原函数ce对article_type1显式`headers:{"x-tt-locale":"US"}`，非猜接口或继承前日返回。按该原协议本日两type/2025/count20/token0 GET：Paper200/49453bytes，[US原JSON](SUP_seed_papers_us_20261014.json)18of94；Blog200/41802bytes，[US原JSON](SUP_seed_blog_us_20261014.json)18of45，均next20/has_moretrue。无header原105bytes/15of49响应保留、不覆盖或当同权限；只本日metadata解析，未读全部文章。
+从本日public_papers真实网页script地址取得当前main.5ad9b7d1.js，仅检查get_article_list_v2和请求locale的必要域，原函数ce对article_type1显式`headers:{"x-tt-locale":"US"}`，非猜接口或继承前日返回。按该原协议本日两type/2025/count20/token0 GET：Paper200/49453bytes，[US原JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251205/SUP_seed_papers_us_20261014.json)18of94；Blog200/41802bytes，[US原JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251205/SUP_seed_blog_us_20261014.json)18of45，均next20/has_moretrue。无header原105bytes/15of49响应保留、不覆盖或当同权限；只本日metadata解析，未读全部文章。
 
 实际PublishDate转BJT日编码且pin/update分责：Paper Dec15→Dec02GRRL(ID875/pinned)→Oct22，Blog Dec24/18/16→Dec02GRRL(ID1504/pinned)→Nov27。两GRRL同Dec02事件仅定点去重，不重已验正文/Books，也不授2025全未收录历史/全年94/45，无Dec04条目只限真实首片。pin排序非完整单调历史，实际有限停止不靠下一页全库。
 

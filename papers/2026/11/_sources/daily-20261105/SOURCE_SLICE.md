@@ -587,7 +587,7 @@ root续本日普通队列、作者确认无人开必要后，`nov05_source_slice
 
 ## S41 — 05280 YANAMI首次必要Source
 
-sole角色亲读[精确v1](https://arxiv.org/html/2611.05280v1) §3–5、A.5标注构造、B全部评价合同、C训练配置/D.4条件gap表/G限制。复用root R15已独核all-model同一DSU正确pair集合准入决定，不把它重算为首次全必要；本次补完机制、对照/评价与反侧。原件复用作者既存[html-2611.05280v1.raw](./html-2611.05280v1.raw)，未改其原文件或另抓重复raw。保1+2+2=5。abs唯一v1 Tue Nov3 17:59:36 UTC仅提交身份，沿已核本窗官方公告；project-only comments无具名更早正文/纠错撤回，不补全球first。
+sole角色亲读[精确v1](https://arxiv.org/html/2611.05280v1) §3–5、A.5标注构造、B全部评价合同、C训练配置/D.4条件gap表/G限制。复用root R15已独核all-model同一DSU正确pair集合准入决定，不把它重算为首次全必要；本次补完机制、对照/评价与反侧。原件复用作者既存[html-2611.05280v1.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261105/html-2611.05280v1.raw)，未改其原文件或另抓重复raw。保1+2+2=5。abs唯一v1 Tue Nov3 17:59:36 UTC仅提交身份，沿已核本窗官方公告；project-only comments无具名更早正文/纠错撤回，不补全球first。
 
 - **具体测量 §3/B：** 400dialogues四scenario各100；1600 DSU题覆盖reference/context/constraint/correction四类，8467visual atomic checks由LLM提议、每sample三STEM annotators核完整对话/visual/QA/criteria并修正。理解题按reference全部语义正确才记1，生成SC按独立property的全部required conditions可见满足才记1，VQ另0–10。不是读出内部state真值、直接动力学仿真或执行安全。train402639dialogues/2047236images/2643291turns，sourceassets重组+模型生成修复；train/bench SHA256无exact图重复只排字节重复，不能排所有语义/预训污染。
 - **GT/Self合同 B.4–5：** 主评GT-History在每target turn保原text/user references，把早先assistant图换GT，target本身不入context，隔开视觉自产误差；Self-History才回填该model先前生成图、text不变，只选多于一次generation的dialogues。first-v-last也在该资格与GT条件，不能说差额已独立识别纯turn-length因果。模型输入接口有nativeinterleaved/front/grid/Janus生成不读referenceimages，采样steps/CFG与native输出分辨率亦不同；同dialogues不是同信息/算力或架构因果控制。
@@ -701,7 +701,7 @@ sole角色按作者/root续队列亲读[精确v1](https://arxiv.org/html/2611.04
 
 ## S52 — 04390 spoken transfer首次必要Source
 
-唯一非writer亲读[精确v1](https://arxiv.org/html/2611.04390v1) §2–3/5、A.1–4/A.7–8控制、C构造/D judge/E limits及A.6关键配对定义；原件[source-2611.04390v1.html](./source-2611.04390v1.html)。保3+2+2=7；abs唯一v1 Tue Nov3 06:22:53 UTC、无comments，仅身份不替公开日，沿本日官方新片有效层；现有notice无撤回/勘误或具名更早body。未核全附表/完整代码/音频或复现。
+唯一非writer亲读[精确v1](https://arxiv.org/html/2611.04390v1) §2–3/5、A.1–4/A.7–8控制、C构造/D judge/E limits及A.6关键配对定义；原件[source-2611.04390v1.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261105/source-2611.04390v1.html)。保3+2+2=7；abs唯一v1 Tue Nov3 06:22:53 UTC、无comments，仅身份不替公开日，沿本日官方新片有效层；现有notice无撤回/勘误或具名更早body。未核全附表/完整代码/音频或复现。
 
 - **构造与对象 §2/C：** Omnilingua-AudioMC由English AudioMC扩为354对话/1827userturns/1404rubrics的十语言对齐人口，IM82/IR95/SC77/VE100；EN主条件人录音，另有EN-TTS控制，九非EN由同TTS系统合成。保retracted值/犹豫/自修正顺序而非只译最终意思；语言相关rubric无法合法迁移时跨所有平行条件删，排背景音题，故不是任意音频事件任务。452源经91+7对话平行排除至354；16,438合成turns的五ASR最低CER筛查再语义/人工审查不是无误证书。521flag/191确认/176修复；修复影响实例分≤.15pp，50对话/语言人审为有限抽样。共同voice preset并不与源EN speaker性别匹配，也不证明跨语言合成声学等价。
 - **主协议 §2/3/A.1：** 固定历史上下文，只生成designated target response；历史assistant始终TEXT，不是自生在线多轮/真实误差累积。Rubric逐项binary，由o4mini判；instance须一conversation所有已判rubrics通过。Rubric success在语言内汇总items，**不同于上游AudioMC先逐conversation均分**；总体非四能力百分比平均。主六API模型，十语言等权macro含ENhuman，ENTTS不是第十一语言；另四local模型人口不齐只描述，不借主配对推断。

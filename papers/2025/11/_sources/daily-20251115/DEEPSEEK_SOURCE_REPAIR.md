@@ -4,7 +4,7 @@
 
 ## 实际入口与执行
 
-此前raw-web-02仅API Updates/主页有限正文，不能替Research组。2026-10-04T12:32:42.978677+00:00本轮GET [官方主页](https://www.deepseek.com/)，[raw](raw-deepseek-home.html)/[原请求](raw-deepseek-home.html.request.json)，HTTP200/115583bytes。实际HTMLParser核Research“更多”href `/news/`，不是从其他日继承覆盖。沿该原链接2026-10-04T12:33:02.221020+00:00 GET [研究与动态](https://www.deepseek.com/news/)，[raw](raw-deepseek-research-news.html)/[原请求](raw-deepseek-research-news.html.request.json)，HTTP200/113863bytes；User-Agent HistoricalDailyResearch/1.0、timeout25秒、两次均一次成功。Last-Modified原值2026-09-29仅当前网页修改，不当历史事件日期。
+此前raw-web-02仅API Updates/主页有限正文，不能替Research组。2026-10-04T12:32:42.978677+00:00本轮GET [官方主页](https://www.deepseek.com/)，[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251115/raw-deepseek-home.html)/[原请求](raw-deepseek-home.html.request.json)，HTTP200/115583bytes。实际HTMLParser核Research“更多”href `/news/`，不是从其他日继承覆盖。沿该原链接2026-10-04T12:33:02.221020+00:00 GET [研究与动态](https://www.deepseek.com/news/)，[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251115/raw-deepseek-research-news.html)/[原请求](raw-deepseek-research-news.html.request.json)，HTTP200/113863bytes；User-Agent HistoricalDailyResearch/1.0、timeout25秒、两次均一次成功。Last-Modified原值2026-09-29仅当前网页修改，不当历史事件日期。
 
 ## 实际范围与停止
 

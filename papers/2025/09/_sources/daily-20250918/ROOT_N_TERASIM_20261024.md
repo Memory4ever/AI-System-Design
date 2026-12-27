@@ -4,7 +4,7 @@
 
 ## 原件和实际范围
 
-[Exact-v1](https://arxiv.org/html/2509.13164v1)的[raw](ROOT_NCORE_TERASIM_13164_20261024.raw)/[request](ROOT_NCORE_TERASIM_13164_20261024.request.json)，GET 2026-10-24T07:51:57.777370Z～07:51:58.782645Z，200/exit0，109987B，SHA256 `9d196e02e7b0847ed4e2f8f6a7daf79b968b7ab4e90951bd2ea5ab472e5bd9b6`。首次实际完整读III/IV-A–C/TI/F2–3必要文字、V-A–C/整TII/直接F4–6文字caption和VI，决定事实已足。不看曲线/视频像素，不核代码、外部TeraSim/Cosmos论文全部方法或实际仿真/复现；本次材料边界只这份稿。
+[Exact-v1](https://arxiv.org/html/2509.13164v1)的[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/ROOT_NCORE_TERASIM_13164_20261024.raw)/[request](ROOT_NCORE_TERASIM_13164_20261024.request.json)，GET 2026-10-24T07:51:57.777370Z～07:51:58.782645Z，200/exit0，109987B，SHA256 `9d196e02e7b0847ed4e2f8f6a7daf79b968b7ab4e90951bd2ea5ab472e5bd9b6`。首次实际完整读III/IV-A–C/TI/F2–3必要文字、V-A–C/整TII/直接F4–6文字caption和VI，决定事实已足。不看曲线/视频像素，不核代码、外部TeraSim/Cosmos论文全部方法或实际仿真/复现；本次材料边界只这份稿。
 
 ## 不是只有平台名称串接
 

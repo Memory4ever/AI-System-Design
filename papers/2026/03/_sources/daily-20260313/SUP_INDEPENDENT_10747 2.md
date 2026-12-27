@@ -6,7 +6,7 @@
 
 启动恢复实际重读 AGENTS、当前 Research / Report / Sources 使用说明与 Daily、arXiv 范围、统一 Prompt、ROADMAP、本日报开头及 LEARNING_STATE 最新相关路由。日报仍进行中，原窗口、原候选与连续 §4 不搬移。有效本 ID 准入与日级 arXiv 日期夹证复用，不重新追公开时分秒。
 
-实际读准备包 [SUP_EVIDENCE_10747.md](./SUP_EVIDENCE_10747.md)，然后独立回官方精确 v1 原件 [SUP_CORE_10747.raw](./SUP_CORE_10747.raw)：完整 §3–5、完整 §6–7（含两张完整 Table 1 / 2），使用原 HTML 的正文/表格与 math alttext 投影，不照包裁决。读取完整题摘 [SUP_ABS3_10747.txt](./SUP_ABS3_10747.txt) 与原件首页身份。原件 [manifest](./SUP_CORE_10747_MANIFEST_RESULT.json) 指向 https://arxiv.org/html/2603.10747v1，GET 200、342051 bytes、2026-10-10T03:17:30.056885Z，未发生版本替换。
+实际读准备包 [SUP_EVIDENCE_10747.md](./SUP_EVIDENCE_10747.md)，然后独立回官方精确 v1 原件 [SUP_CORE_10747.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10747.raw)：完整 §3–5、完整 §6–7（含两张完整 Table 1 / 2），使用原 HTML 的正文/表格与 math alttext 投影，不照包裁决。读取完整题摘 [SUP_ABS3_10747.txt](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10747.txt) 与原件首页身份。原件 [manifest](./SUP_CORE_10747_MANIFEST_RESULT.json) 指向 https://arxiv.org/html/2603.10747v1，GET 200、342051 bytes、2026-10-10T03:17:30.056885Z，未发生版本替换。
 
 题摘与 HTML 正文题名不同，但同 ID / 四作者 / 完整摘要对应；分别保留题摘的 “A Relational Reification Mechanism to Align AI Agents with Human Work over Relational Data” 与正文的 “Relational Reification of Information Needs for Agentic Data Discovery and Preparation”。可见题摘仅 v1，无 Comments、撤回或纠错说明；正文 PVLDB 14(1)、2020、XXX / doi XX 是未填模板，不授真实早公开日期。未打开旧 Pneuma 全历史、代码、其他版本、图像像素或全引用。Figure 2–6 只读原文解释 / caption，不采用未视觉核验的 bars 或精确 Pareto 坐标。
 

@@ -1,6 +1,6 @@
 # 2023-10-28 Daily：剩余具名项作者交接
 
-接手标记 `DAILY-20231028-PASCAL-AUTHOR`。仅[本日正本](../../28/README.md)与同日来源。原作者证据段和非作者首批回执不重审、不改；原摘要记 17，但 §3/§4 实数均为 18，续审后为 26 个家族。续审按[同期原榜](raw/arxiv-cs-20231027105404.html.gz)原号，共五 Cross、六 Replace；解压 SHA-256 重得 `c61ff53d8d88fdfa5817ee5755d75ae8ec1080719b814901e32bb8875cf986b5`。三个区块标题均为 Fri, 27 Oct 23；提交记录只配版本，不重定公告或全球首发。
+接手标记 `DAILY-20231028-PASCAL-AUTHOR`。仅[本日正本](../../28/README.md)与同日来源。原作者证据段和非作者首批回执不重审、不改；原摘要记 17，但 §3/§4 实数均为 18，续审后为 26 个家族。续审按[同期原榜](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2023/10/_sources/daily-20231028/raw/arxiv-cs-20231027105404.html.gz)原号，共五 Cross、六 Replace；解压 SHA-256 重得 `c61ff53d8d88fdfa5817ee5755d75ae8ec1080719b814901e32bb8875cf986b5`。三个区块标题均为 Fri, 27 Oct 23；提交记录只配版本，不重定公告或全球首发。
 
 ## Cross 与 Replace
 

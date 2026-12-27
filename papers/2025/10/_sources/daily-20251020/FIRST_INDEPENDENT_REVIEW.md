@@ -11,7 +11,7 @@
 | [Celeris](https://arxiv.org/abs/2510.16606v1) | 将可靠有序传输的职责从 NIC 移到受约束训练管线；摘要性能数字没有独立验证，也不能迁移到任意 NCCL 工作负载。 |
 | [MeCeFO](https://arxiv.org/abs/2510.16415v1) | 接管失败计算包含省略反向与低秩近似，可能改变更新语义；收敛率必须保留其假设，不等于精确恢复。 |
 | [More with Less](https://arxiv.org/abs/2510.16786v1) | 固定、无限与动态预算之间存在任务依赖的成本/成功率权衡；现已核 v1，不能继续把当前 v2 题摘当作唯一证据。 |
-| [Visual Autoregressive Models](https://arxiv.org/abs/2510.16751v1) | 离散搜索的早剪枝与计算复用是机制线索，不是仅凭模型参数量排名准入。web 首查失败后实际下载并读回精确 v1 原页题摘及历史，原件为 [ROOT-2510.16751v1.html](ROOT-2510.16751v1.html)。 |
+| [Visual Autoregressive Models](https://arxiv.org/abs/2510.16751v1) | 离散搜索的早剪枝与计算复用是机制线索，不是仅凭模型参数量排名准入。web 首查失败后实际下载并读回精确 v1 原页题摘及历史，原件为 [ROOT-2510.16751v1.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251020/ROOT-2510.16751v1.html)。 |
 | [Facts in Stats](https://arxiv.org/abs/2510.16096v1) | 控制语境结构、多样性与训练时长，区分事实召回和统计泛化；合成小模型结果不是自然语言大模型的普遍规律。 |
 | [CodeCRDT](https://arxiv.org/abs/2510.18893v1) | 确定性文本收敛与语义正确性应分开评价，任务相关加速和减速均是必要反侧；不能以零 merge failure 替代零语义冲突。 |
 

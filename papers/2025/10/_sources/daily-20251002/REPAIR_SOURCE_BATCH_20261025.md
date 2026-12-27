@@ -10,7 +10,7 @@
 
 ## B2. 25911v1 Mem-alpha首必要包：已准备，待Helmholtz一次实际采用
 
-原件[REPAIR_BATCH_CORE_25911v1_20261025.raw](./REPAIR_BATCH_CORE_25911v1_20261025.raw)、[request](./REPAIR_BATCH_CORE_25911v1_20261025.request.json)：精确`https://arxiv.org/html/2509.25911v1`，真实200/exit0，419027B，SHA256 `dbb084b5ed3cb0a9d83efb20e0a4bb67f4bd8c1f1b2812ce1bc6ff100470711e`。只为必要证据，不作日期新证。实际读§3–5、T1–5与直接caption，另A.1/T6–7的数据/切分说明、C.2完整baseline配置；未读代码/全部prompts、曲线像素或复现。原R2/R3日门/6不重。
+原件[REPAIR_BATCH_CORE_25911v1_20261025.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_BATCH_CORE_25911v1_20261025.raw)、[request](./REPAIR_BATCH_CORE_25911v1_20261025.request.json)：精确`https://arxiv.org/html/2509.25911v1`，真实200/exit0，419027B，SHA256 `dbb084b5ed3cb0a9d83efb20e0a4bb67f4bd8c1f1b2812ce1bc6ff100470711e`。只为必要证据，不作日期新证。实际读§3–5、T1–5与直接caption，另A.1/T6–7的数据/切分说明、C.2完整baseline配置；未读代码/全部prompts、曲线像素或复现。原R2/R3日门/6不重。
 
 **拟采用有限命题与机制。** memory构建本身可作为写policy训练对象：逐chunk观察当前memory，调用insert/update/delete；core仅整体update且最多512tokens，semantic/episodic是可扩展条目池。终态QA正确r1与压缩r3为全序列共享奖励，调用格式/成功r2及Qwen3-32B判语义r4为局部奖励，`r_t=r1+r2,t+βr3+γr4,t`；GRPO组归一且去KL。读出固定BM25 top-k与frozen generator，仅训练写policy。执行成功/模型判语义不等真实记忆正确、权限或冲突解决；训练明确排除Conflict Resolution。§3.1.1转移下标印a_(t-1)，而段落动作是a_t；不照录该下标作为已核实现recipe，未据此判断代码错误。
 
@@ -20,7 +20,7 @@
 
 ## B3. 25401v1 FlashOmni首必要包：已准备，待一次实际采用
 
-原件[REPAIR_BATCH_CORE_25401v1_20261025.raw](./REPAIR_BATCH_CORE_25401v1_20261025.raw)、[request](./REPAIR_BATCH_CORE_25401v1_20261025.request.json)：精确v1 HTML/200/exit0，355632B，SHA256 `f558aefe3a61ed80d67904dfc937430826be5fadf8847e657ca3a11bc6c69d43`。实际读§3–5/Alg1/Eq1–4/T1–3/F4–8必要caption、A.1.1配置/T4、A.1.2/Eq5的摊销定义与A.1.3暖步说明。没有代码、图像像素/可视化判质、全部附录或复现。原R2/R3日门/6保持。
+原件[REPAIR_BATCH_CORE_25401v1_20261025.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_BATCH_CORE_25401v1_20261025.raw)、[request](./REPAIR_BATCH_CORE_25401v1_20261025.request.json)：精确v1 HTML/200/exit0，355632B，SHA256 `f558aefe3a61ed80d67904dfc937430826be5fadf8847e657ca3a11bc6c69d43`。实际读§3–5/Alg1/Eq1–4/T1–3/F4–8必要caption、A.1.1配置/T4、A.1.2/Eq5的摊销定义与A.1.3暖步说明。没有代码、图像像素/可视化判质、全部附录或复现。原R2/R3日门/6保持。
 
 **拟采用命题。** 将block feature-cache与QK/PV跳块统一为8-bit符号，Update用新Q/K、压缩attention与完整attention更新符号/缓存，Dispatch按符号选择重算、复用/预测、跳块；它是表示/执行接口，不自行证明稀疏策略质量。GEMM-Q可跳过不用新attention输出的query投影（其RMSNorm/RoPE逐token），K/V仍须供其它query消费，不能扩为全部QKV都省。GEMM-O把所选head的投影贡献预累成cache bias，保留其余head现算与归并；Update完整开销及两次kernel不能抹掉。
 
@@ -34,7 +34,7 @@ T1/2对FLUX-dev4.5K/50steps、Hunyuan33K及不同稀疏/缓存策略；T3提高N
 
 ## B4. 25853v1 SAIL首必要包：已准备，待一次实际采用
 
-原件[REPAIR_BATCH_CORE_25853v1_20261025.raw](./REPAIR_BATCH_CORE_25853v1_20261025.raw)、[request](./REPAIR_BATCH_CORE_25853v1_20261025.request.json)：精确v1 HTML/200/exit0，281317B，SHA256 `0f77ae07dc33188387e0a11ad16090f2fde4c095ddd2c0b94f3941cd65bdf3a2`。实际读II-C/D、III-A–E/Alg1、IV-A–D及V-A–J的直接实验/表I–V与必要caption、VI。这些域对应LUT/调度/类型转换、控制/模拟与成本，并非额外全图配额；未读曲线像素、RTL/代码或复现。原R2/R3日门/6保持。
+原件[REPAIR_BATCH_CORE_25853v1_20261025.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_BATCH_CORE_25853v1_20261025.raw)、[request](./REPAIR_BATCH_CORE_25853v1_20261025.request.json)：精确v1 HTML/200/exit0，281317B，SHA256 `0f77ae07dc33188387e0a11ad16090f2fde4c095ddd2c0b94f3941cd65bdf3a2`。实际读II-C/D、III-A–E/Alg1、IV-A–D及V-A–J的直接实验/表I–V与必要caption、VI。这些域对应LUT/调度/类型转换、控制/模拟与成本，并非额外全图配额；未读曲线像素、RTL/代码或复现。原R2/R3日门/6保持。
 
 **拟采用命题。** 将NBW个weight的子集和建成2^NBW LUT，activation bit-plane查表/shift-add，在线建表并跨batch摊销；layer/tensor级跨请求调度与LLC ping-pong交叠DRAM搬运/C-SRAM计算。不是模型全部常驻cache或DRAM搬运消失。Pattern reuse用32-entry PRT缓存activation-pattern哈希/结果，原局部报告13.8% cycles下降；合法复用仍需同LUT/weight与精度身份及更新失效，正文未给完整跨LUT invalidation/collision recipe，不自补为已验证安全。模型/GEMV的1024tile、hasher/DFM/NoC/transpose与新指令均需改硬件/软件，不是现有CPU仅装软件即可。
 
@@ -48,7 +48,7 @@ GPU TIII仅decode512tokens、SAIL16threads/batch8/context4K；A100 512context的
 
 ## B5. 25454v1 DeepSearch首必要包：已准备，待一次实际采用
 
-原件[REPAIR_BATCH_CORE_25454v1_20261025.raw](./REPAIR_BATCH_CORE_25454v1_20261025.raw)、[request](./REPAIR_BATCH_CORE_25454v1_20261025.request.json)：精确v1 HTML/200/exit0，314723B，SHA256 `99e642b3491667fc89a3d52eeb34e92638ea00828eaa41cfb8d9ea86c68bcd48`。实际读§2–5/Eq1–18/T1–4，必要B.1–5配置与C/Alg1及Limitations，未读代码/曲线像素或复现。补B/C是为精确搜索/credit/cache与预算协议，不扩大附件任务。原R2/R3日门/6保持。
+原件[REPAIR_BATCH_CORE_25454v1_20261025.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_BATCH_CORE_25454v1_20261025.raw)、[request](./REPAIR_BATCH_CORE_25454v1_20261025.request.json)：精确v1 HTML/200/exit0，314723B，SHA256 `99e642b3491667fc89a3d52eeb34e92638ea00828eaa41cfb8d9ea86c68bcd48`。实际读§2–5/Eq1–18/T1–4，必要B.1–5配置与C/Alg1及Limitations，未读代码/曲线像素或复现。补B/C是为精确搜索/credit/cache与预算协议，不扩大附件任务。原R2/R3日门/6保持。
 
 **拟采用机制。** 训练时树搜索，siblings局部UCT与全frontier质量/entropy/depth优先级分责；无正确叶时取低trajectory-entropy负例backup，正确叶则保正路径，启发式q经tanh限幅作step credit。失败/未完成终态由数学verifier给−1、正确+1，不是外部teacher提供每步正确标签。K=4直接rollout成功率低于.25的hard子集递归筛选；已找到但仍低成功率者缓存正确轨迹，下轮cache+少量当前direct rollout，未缓存才完整MCTS。缓存含旧policy数据，不能由Eq17当前/old比值自行断言已校正所有历史行为分布；未列cache-age/完整behavior记录与相应校正。
 
@@ -62,7 +62,7 @@ T3 1.2K极难题global相对UCT迭代209.6→187.7、每树1179.6→1087.7秒，
 
 ## B6. 25343v1 ToMNN首必要包：已准备，待一次实际采用
 
-原件[REPAIR_BATCH_CORE_25343v1_20261025.raw](./REPAIR_BATCH_CORE_25343v1_20261025.raw)、[request](./REPAIR_BATCH_CORE_25343v1_20261025.request.json)：精确v1 HTML/200/exit0，506927B，SHA256 `d04ddb43afa16c7f23f0f907d033717a846d094d58c116396acfb95b6f50035c`。实际读§4.1–6任务/生成/切分/训练与数据公式、§2.1–4/T1/F3–4完整caption及§3讨论；T2文本答案及caption已读，但图形边的像素未核，不冒27图逐项truth复现。未读代码/全部附例或跑训练；R2/R3日门/5不重。
+原件[REPAIR_BATCH_CORE_25343v1_20261025.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_BATCH_CORE_25343v1_20261025.raw)、[request](./REPAIR_BATCH_CORE_25343v1_20261025.request.json)：精确v1 HTML/200/exit0，506927B，SHA256 `d04ddb43afa16c7f23f0f907d033717a846d094d58c116396acfb95b6f50035c`。实际读§4.1–6任务/生成/切分/训练与数据公式、§2.1–4/T1/F3–4完整caption及§3讨论；T2文本答案及caption已读，但图形边的像素未核，不冒27图逐项truth复现。未读代码/全部附例或跑训练；R2/R3日门/5不重。
 
 **拟采用有限命题。** 从随机初始化训练的decoder-only Transformer只接一阶Sally–Anne监督，在同封闭任务族二/三阶查询出现高于均匀猜测的局部迁移。scene用角色出入/物体放置的belief DAG，query是互异角色链；n4/5/6、m固定若干、q3/4，k训练1/测2–3。无重入/单物体、封闭12角色/10容器/4对象语义池，room-closure筛结构，模板语义实例化，算法生成answer；不是任意自然语言/现实ToM或LLM已具人类心智机制。一阶训练没有显式高阶label，不等“未获得任何高级技能”：架构归纳偏置、百万级监督及隐式组合技能未作独立消融。
 
@@ -224,8 +224,8 @@ DeepSearch的local UCT＋global frontier/tanh-parent/depth/entropy具体分数�
 
 | 当前官方实际调用/分页位置 | 本日原件/回执 | 实际响应 |
 | --- | --- | --- |
-| `https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US`；无page/start参数，唯一返回数组1–40 | [EN raw](./REPAIR_QWEN_RESEARCH_EN_20261025.raw) / [request](./REPAIR_QWEN_RESEARCH_EN_20261025.request.json) | 200/exit0，4781799B/SHA256 `48ef46f0c74ab6aacad3163bda4e9885b39f8eab3348f1041af627718adecf51`；`success:true`，data只有articles |
-| `https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=zh-CN`；无page/start参数，唯一返回数组1–40 | [ZH raw](./REPAIR_QWEN_RESEARCH_ZH_20261025.raw) / [request](./REPAIR_QWEN_RESEARCH_ZH_20261025.request.json) | 200/exit0，5062807B/SHA256 `ad9d17957e8d7d7ced174f5d31c6ebd26082c6113e431b5d885ed2aa07acb7ff`；`success:true`，data只有articles |
+| `https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US`；无page/start参数，唯一返回数组1–40 | [EN raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_QWEN_RESEARCH_EN_20261025.raw) / [request](./REPAIR_QWEN_RESEARCH_EN_20261025.request.json) | 200/exit0，4781799B/SHA256 `48ef46f0c74ab6aacad3163bda4e9885b39f8eab3348f1041af627718adecf51`；`success:true`，data只有articles |
+| `https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=zh-CN`；无page/start参数，唯一返回数组1–40 | [ZH raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_QWEN_RESEARCH_ZH_20261025.raw) / [request](./REPAIR_QWEN_RESEARCH_ZH_20261025.request.json) | 200/exit0，5062807B/SHA256 `ad9d17957e8d7d7ced174f5d31c6ebd26082c6113e431b5d885ed2aa07acb7ff`；`success:true`，data只有articles |
 
 **实际检查与停止。** 逐项解析两数组的id/type/language/path/title/extra.date，共80出现，按path为同一40身份；所有type为qwen_ai，两语言值各与请求相合，path集合及各path显示日期逐一相同，顺序不同且非严格时间排序。响应虽附content，本轮不把40项正文当新审阅队列。两数组最早`qwen-deepresearch / 2025-11-13T04:59:26+08:00`，次早日期`2025-12-05`含`sapo`和`qwen3-tts-1128`；实际数组第40/自然返回尾均`qwen-image-2.1 / 2026-09-20T20:00:00+08:00`。这只用来定位历史覆盖边界，不研究2026条目。
 
@@ -239,7 +239,7 @@ DeepSearch的local UCT＋global frontier/tanh-parent/depth/entropy具体分数�
 
 ## B21. 25380v1 TREC首次必要包，待Helm一次实际采用
 
-复用[root exact-v1 raw](./REPAIR_TITLE_CORE_25380v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25380v1_20261026.request.json)，200/exit0、736453B/SHA256 `00256e6bf2015d48bfd59633621a71a7240811a253f787348d928eff875c7d00`实算相合。实际读§2–5/Eq1–4/T1/必要F2–10caption、A完整限制、C模型/调参/T2–4及C.1–2、I.1/T7配置、G.1拟合筛选。未读J完整理论证明/全附图像素/代码或复现；本次不采用普遍定理，以上支持/反侧已足。A23/R41–42原5/AB/day复用。
+复用[root exact-v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_TITLE_CORE_25380v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25380v1_20261026.request.json)，200/exit0、736453B/SHA256 `00256e6bf2015d48bfd59633621a71a7240811a253f787348d928eff875c7d00`实算相合。实际读§2–5/Eq1–4/T1/必要F2–10caption、A完整限制、C模型/调参/T2–4及C.1–2、I.1/T7配置、G.1拟合筛选。未读J完整理论证明/全附图像素/代码或复现；本次不采用普遍定理，以上支持/反侧已足。A23/R41–42原5/AB/day复用。
 
 **有限拟命题。** TREC是最终θ_T对当时训练batch B_t的再评价loss，不是在线训练loss。AdamW衰减使旧update在最终参数中的系数含`η_i λ Π_(j>i)(1−η_j λ)`，以实际参数化调整后LR、weightdecay和总tokens/batch定义归一timescale；再拟`1−c(t)^p t^m`的归一曲线形状，p固定.5、m按TPP/timescale拟powerlaw。该系数仍不包含全部update方向/曲率与后续参数路径，低loss也不等某batch的唯一因果贡献、精确substring记忆或所有任务质量。m含schedule依赖，不能只按τ相同认证不同LR历史等价；其他无同样EMA结构的优化器不直接继承预测。
 
@@ -251,7 +251,7 @@ DeepSearch的local UCT＋global frontier/tanh-parent/depth/entropy具体分数�
 
 ## B22. 25562v1 IRIS首次必要包：中心符号解释待独核，不自行改分
 
-复用[精确v1 raw](./REPAIR_TITLE_CORE_25562v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25562v1_20261026.request.json)，200/exit0、310919B/SHA256 `b314620ff19a53ba4a8baa5b7fa8215cc783cc5c404568c184daa8beb0290f3e`实算相合。实际§3.1–2定义/目标、§4.1–4.4直接配置/T1a–c/消融与F3–8完整caption、§5/复现边界、B.1–2必要配置；不读全部子类/视觉例图像素、代码或复现。A23/R41–42原5/AB/day保持。
+复用[精确v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_TITLE_CORE_25562v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25562v1_20261026.request.json)，200/exit0、310919B/SHA256 `b314620ff19a53ba4a8baa5b7fa8215cc783cc5c404568c184daa8beb0290f3e`实算相合。实际§3.1–2定义/目标、§4.1–4.4直接配置/T1a–c/消融与F3–8完整caption、§5/复现边界、B.1–2必要配置；不读全部子类/视觉例图像素、代码或复现。A23/R41–42原5/AB/day保持。
 
 **拟命题与关键矛盾。** Janus-Pro先生成semantic text CoT再AR image，8组text各接1image，reward来自每位置distribution的intrinsic统计并汇总成sequence u、组归一广播到tokens，另β=.01参考KL。这不提供外部图像真值或局部因果credit。Eq2明确`SC=−KL(U||π)`/`NSC=−SC=+KL(U||π)`、目标最大化NSC，却将其解释为降低confidence/增加uncertainty；按标准KL字面，P=(.5,.5)、(.9,.1)、(.99,.01)的NSC分别0/.5108256/1.6144631，而熵.6931472/.3250830/.0560015递减。故最大化该正KL并不等增加熵，接近零概率还能使它无界；不能将“远离uniform”称为通用self-uncertainty。§4.3的另一reward印`−KL(π||U)=H(π)−log|U|`，最大化反而趋uniform，与Eq2正KL方向不同，不能靠forward/backward命名消掉符号责任。这里只按原式实算，不静默换sign、不推断实际代码必错/图表虚构。
 
@@ -265,7 +265,7 @@ u=Σ_t NSC未按序列长度归一，而GRPO loss内按|o|归一不是奖励长�
 
 ## B23. 25666v1 NuRL首次必要包，待一次实际采用
 
-复用[精确v1 raw](./REPAIR_TITLE_CORE_25666v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25666v1_20261026.request.json)，200/exit0、225040B/SHA256 `0b73124e3eab62232b6483425cc66209658e073b92ef73f184c3d57816172fc1`实算相合。实际§3–6/Eq1/T1–2/F3–6完整caption、B/T3–4配置与D完整两轮hint prompt；未读全部案例/曲线像素、代码或复现。A23/R41–42原5/准入/day复用。
+复用[精确v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_TITLE_CORE_25666v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25666v1_20261026.request.json)，200/exit0、225040B/SHA256 `0b73124e3eab62232b6483425cc66209658e073b92ef73f184c3d57816172fc1`实算相合。实际§3–6/Eq1/T1–2/F3–6完整caption、B/T3–4配置与D完整两轮hint prompt；未读全部案例/曲线像素、代码或复现。A23/R41–42原5/准入/day复用。
 
 **有限机制。** 先常规GRPO至reward/validation连续10steps无改善，再对有限全错组追加hint重采；重采G−1条读q+h、另1条只读q，推理只读q。Hint离线先用q+gold生成正确答案解释，再用q+gold+解释生成抽象cue，每题准备8候选随机使用；不因提示中要求“勿泄漏答案”就认证无答案信息/shortcut。self指hint生成模型，不是监督全由自己无外援：原10K题的gold来自DeepSeek-R1 boxed答案，并用o4-mini每题8CoT多数一致筛到8316，仍是有特权gold/teacher过滤的人口。抽象hint可扩大当前可生成解路径，但有限G全错只表示本次没采到成功，不证明真实不可学/能力上限。
 
@@ -277,7 +277,7 @@ u=Σ_t NSC未按序列长度归一，而GRPO loss内按|o|归一不是奖励长�
 
 ## B24. 26226v1 TFPI首次必要包，待一次实际采用
 
-复用[精确v1 raw](./REPAIR_TITLE_CORE_26226v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_26226v1_20261026.request.json)，200/exit0、392662B/SHA256 `5b20c23d3e0a1f3eb0428d7945bf1be0e96f626c6b328d3a581db186521d233e`实算相合。实际完整§2–5/主T1–3及必要caption、B.2、C.1–3/T5–6、C.4跨报告口径和D verification测量说明；未遍E全结果/图像素、代码或复现。A23/R41–42原5/AB/day保持。
+复用[精确v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_TITLE_CORE_26226v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_26226v1_20261026.request.json)，200/exit0、392662B/SHA256 `5b20c23d3e0a1f3eb0428d7945bf1be0e96f626c6b328d3a581db186521d233e`实算相合。实际完整§2–5/主T1–3及必要caption、B.2、C.1–3/T5–6、C.4跨报告口径和D verification测量说明；未遍E全结果/图像素、代码或复现。A23/R41–42原5/AB/day保持。
 
 **有限拟命题。** ThinkingFree在assistant前缀补空`<think>\n\n</think>`，使输出在answer span内；system仍要求逐步推理，不是移除所有推理计算。先用该修改输入x′做短输出DAPO初始化，再可接正常thinking-mode长CoT RL；比值current/old都须条件在x′，并非同一prompt分布不变。DS1.5B/7B按2K→4K→8K，Qwen3-4B按4K→8K→16K；其后正常thinking推理是训练/推理模式迁移的局部结果，不是模型内部不再推理或任意RLVR都已验证（实际只有DAPO）。
 
@@ -291,7 +291,7 @@ T3 thinkingfree初始DS1.5B平均8.0/3.6Ktokens，thinking初始19.4/14.3K；TFP
 
 ## B25. 26045v1 TEA首次必要包，待一次实际采用
 
-复用[精确v1 raw](./REPAIR_TITLE_CORE_26045v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_26045v1_20261026.request.json)，200/exit0、558627B/SHA256 `519dd4fb7fd08731bb14c7a3cb6af36bf6af04d68deaa1de08d2fa4fc4f4714c`实算相合。实际§3–6/Eq1–6/T1–10/必要caption、A.1域定义/A.2配置/A.3直接消融、B适用规模说明/T15、C.2–4局部近似与C.6假设/两条有限lemma；不遍C.5推导/D全结果、图像素/代码或复现。A23/R41–42原5/AB/day保持。
+复用[精确v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_TITLE_CORE_26045v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_26045v1_20261026.request.json)，200/exit0、558627B/SHA256 `519dd4fb7fd08731bb14c7a3cb6af36bf6af04d68deaa1de08d2fa4fc4f4714c`实算相合。实际§3–6/Eq1–6/T1–10/必要caption、A.1域定义/A.2配置/A.3直接消融、B适用规模说明/T15、C.2–4局部近似与C.6假设/两条有限lemma；不遍C.5推导/D全结果、图像素/代码或复现。A23/R41–42原5/AB/day保持。
 
 **有限拟命题。** 在平滑时间漂移/相同架构且可访问各已见域的设定，先所有source ERM得base；再最近→最早逐域SI约束微调、冻结normalization，每域5个checkpoint均值得expert。对expert−base做PCA、各坐标独立ARIMA(1,1,1)外推目标时间位置，再按`alpha_i ∝ (dmax−di)^r`非负归一配权，合并成单一模型；不是样本级router/输出ensemble、也不是预测出未来真实最优参数。CDGTD明确放宽仅顺序访问约束，保存各旧域10%数据buffer供反向微调，不能称无旧数据/无回放在线方法。
 
@@ -309,7 +309,7 @@ T4完整TEA75.76高于只temporal expert74.61/只adaptive74.67，但OnlyAdaptive
 
 ## B27. 25818v1 VELA首次必要包，待Helm一次采用
 
-复用[exact-v1 raw](./REPAIR_TITLE_CORE_25818v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25818v1_20261026.request.json)，200/exit0、342616B/SHA256 `6b82b385cb6aec29e4ca9c6afd689061e41ca401b90130ef99ae823eab1ef294`实算相合。实际§3–7/T1–2/必要caption、B标注/划分、C训练配置、E错误定义与F/G直接fusion/reference消融；不遍其余prompt/短caption实验/全图像素、代码或复现。R46决定点可复用但以上必要原域已实际读，原5/R42日门不重。
+复用[exact-v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_TITLE_CORE_25818v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25818v1_20261026.request.json)，200/exit0、342616B/SHA256 `6b82b385cb6aec29e4ca9c6afd689061e41ca401b90130ef99ae823eab1ef294`实算相合。实际§3–7/T1–2/必要caption、B标注/划分、C训练配置、E错误定义与F/G直接fusion/reference消融；不遍其余prompt/短caption实验/全图像素、代码或复现。R46决定点可复用但以上必要原域已实际读，原5/R42日门不重。
 
 **有限机制/采用边界。** reference+candidate构成Qwen2.5-3B输入，不做AR续写的LLM前向取hidden-state mean及last；不是证明双向encoder/无语言模型前向。Long-CLIP独立编码image/candidate，绝对差与乘积同文本特征late-fusion，三sigmoid头用MSE拟人类五级归一均分。它把视觉融合/输出生成成本与标签读出分开，但三分不是事件概率calibration、grounding真值或可替所有人审。需hiddenstates，闭源API不能直接替换；reference缺错/小而重要对象正是失败域，生成模型知识不能补作可靠证据。
 
@@ -321,7 +321,7 @@ T4完整TEA75.76高于只temporal expert74.61/只adaptive74.67，但OnlyAdaptive
 
 ## B28. 25922v1 DeepJSONEval首次必要包，待一次采用
 
-复用[exact-v1 raw](./REPAIR_TITLE_CORE_25922v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25922v1_20261026.request.json)，200/exit0、214771B/SHA256 `747e2d22ce1f835fcefba18360a72b362e435c31ca24f6cb396bf269212a1159`相合。实际Method四阶段/Alg1/Eq1–7、Data Statistics、全部主实验/T2–3/必要F3–8caption、A实际三criterion/B关联分数/D完整QC；不读全案例图像素、代码/构造复现。R46准入原5/R42日门保持，不因统计边界降分/重筛。
+复用[exact-v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_TITLE_CORE_25922v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25922v1_20261026.request.json)，200/exit0、214771B/SHA256 `747e2d22ce1f835fcefba18360a72b362e435c31ca24f6cb396bf269212a1159`相合。实际Method四阶段/Alg1/Eq1–7、Data Statistics、全部主实验/T2–3/必要F3–8caption、A实际三criterion/B关联分数/D完整QC；不读全案例图像素、代码/构造复现。R46准入原5/R42日门保持，不因统计边界降分/重筛。
 
 **有限拟命题。** 多网页先经DeepSeek-R1汇总重写（要求≥1500words），域知识property tree经受深度/大小约束的path扩展生成schema，逐步按node关联/深度大小window/feasibility更新，再专家映射GT。它制造带原文的嵌套抽取任务，不是只检验无内容schema生成。A的Syntax严格为valid(output) AND match(output,schema)的一个binary分，不能声称已分别量化parse/schema；key为hierarchical path集合Jaccard、strict为完整JSON等价。原文称四criterion实际只列三条；不补第四。Key公式本身没有给每value语义对齐、array顺序/浮点容差/空值缺key等规范，不能把“detailed score高”直接叫所有字段值正确/下游可执行。
 
@@ -335,7 +335,7 @@ T4完整TEA75.76高于只temporal expert74.61/只adaptive74.67，但OnlyAdaptive
 
 ## B29. 26346v1 EditReward首次必要包，中心识别边界待独核
 
-复用[exact-v1 raw](./REPAIR_TITLE_CORE_26346v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_26346v1_20261026.request.json)，200/exit0、285875B/SHA256 `1bc6a5f62a7c99dec44a19b352539a4e05dca261ed7c03f822ebd2174520143b`相合。实际§2–4/Eq1–6/T1–5及A.2–8标注、训练、评价、选样和直接tie消融/T7–8/必要caption；不全案例/图像素、代码或复现。原R46最小N/原5/R42日门复用，必要原域已真实读，不把既成N冒完整Evidence。
+复用[exact-v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_TITLE_CORE_26346v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_26346v1_20261026.request.json)，200/exit0、285875B/SHA256 `1bc6a5f62a7c99dec44a19b352539a4e05dca261ed7c03f822ebd2174520143b`相合。实际§2–4/Eq1–6/T1–5及A.2–8标注、训练、评价、选样和直接tie消融/T7–8/必要caption；不全案例/图像素、代码或复现。原R46最小N/原5/R42日门复用，必要原域已真实读，不把既成N冒完整Evidence。
 
 **有限机制与中心边界。** VLM读source image/instruction/edited image，双head各预测Gaussian均值/方差；以min/mean/sum聚合均值作pair preference或以总均值回归总分。输出两head不自动表示两维已被识别：Eq5只惩罚均值之和，`mu1+c, mu2−c`保持同损失，sigma也不由该MSE直接校准；独立Gaussian是建模假设非已测维度独立。pair聚合后方差的具体组合/概率数值稳定接口未完整给出，不能把min(mu)当随机变量min的精确分布或补成可执行recipe。
 
@@ -349,7 +349,7 @@ T2 MiMo版GenAI65.72/AURORA63.62高于其base57.89/30.43，有限支持监督rew
 
 ## B30. 26300v1 Tuning the Tuner首次必要包，待一次采用
 
-复用[exact-v1 raw](./REPAIR_TITLE_CORE_26300v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_26300v1_20261026.request.json)，200/exit0、198421B/SHA256 `f790725e0c06a9858550c9dad8874f524e762b2ea2477f6bf4837b4fe05c2670`相合。实际完整III-A–E/Eq1–4/T2及IV-A–E/T3–4/必要F1–9caption、V限制；无附件/代码或复现。R46决定点原5/R42日门保持。
+复用[exact-v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_TITLE_CORE_26300v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_26300v1_20261026.request.json)，200/exit0、198421B/SHA256 `f790725e0c06a9858550c9dad8874f524e762b2ea2477f6bf4837b4fe05c2670`相合。实际完整III-A–E/Eq1–4/T2及IV-A–E/T3–4/必要F1–9caption、V限制；无附件/代码或复现。R46决定点原5/R42日门保持。
 
 **有限机制。** 优化器超参是外层HPO对象，内层搜索各kernel/hardware/input合法配置。每空间以已知optimum和random baseline定义逐时间归一best-so-far score，再按指定95% cutoff预算和等距时间点/空间均值作外层目标；这是调优过程的质量/耗时综合量，不是单kernel speedup或总throughput。仿真从穷举cache回放objective及compile/execute/framework/optimizer分段trace，stopping计simulated time；使既知空间上多次比较可摊销，而非无需原硬件测量或推知未测配置性能。
 
@@ -363,7 +363,7 @@ IV-B最优相对“分数最接近均值”的配置平均score增94.8%，extend
 
 ## B31. 25670v1 LTA-L2S首次必要包，待一次采用
 
-复用[exact-v1 raw](./REPAIR_TITLE_CORE_25670v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25670v1_20261026.request.json)，200/exit0、125687B/SHA256 `fe9ae137ac881756e981369ea12875cebb29b0bc3fbdbc2afd1417730bf99b7f`相合。实际完整§2–5/Eq1–5/T1–4/必要Fig1说明，已足本拟命题，无附录/代码/音频试听或复现。R46决定点/原5及R42日门保持；不把读取标准层当owner/Books授权。
+复用[exact-v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_TITLE_CORE_25670v1_20261026.raw)/[request](./REPAIR_TITLE_CORE_25670v1_20261026.request.json)，200/exit0、125687B/SHA256 `fe9ae137ac881756e981369ea12875cebb29b0bc3fbdbc2afd1417730bf99b7f`相合。实际完整§2–5/Eq1–5/T1–4/必要Fig1说明，已足本拟命题，无附录/代码/音频试听或复现。R46决定点/原5及R42日门保持；不把读取标准层当owner/Books授权。
 
 **有限机制/teacher边界。** 1759h English预训AV-HuBERT Base初始化视觉encoder，再用Mandarin微调；Conformer从lip特征预测ASR-finetuned w2v2第9层kmeans2000units，训练用音频teacher target而非推理可直接获得。YAAPT从训练rawaudio提连续F0/UV；visual+unit+speaker条件下DiT flow生成F0再UVmask，mel decoder读上述特征与pitch生成coarse mel，第二阶段冻结主网单训flow postnet。该分责能学条件先验/声学生成，不证明视觉含所有真实tone信息、从lip唯一恢复不可见声调/说话人音色。speaker embedding来自预训verification模型，但推理具体enrollment/referenceaudio来源及与unseen-speaker协议的可见信息未写清，不能冒纯无任何音频辅助的身份恢复或断言泄漏。训练throughout teacherforcing，推理units/F0改用预测，误差传播/与teacher可见性不由损失分解自动消除。
 
@@ -379,7 +379,7 @@ T3去postnet DNSMOS降到2.942而CER61.0/TER40.7反优完整61.2/40.9，说明�
 
 ## B33. 26037 CoLLM-NAS最小N首备：建议P，待一次校准
 
-复用[精确v1 raw](./REPAIR_CORE_26037v1_20261026.raw)/[request](./REPAIR_CORE_26037v1_20261026.request.json)，200/exit0、325625B/SHA256 `8d54de99948f0db2f27ab4e5442a2000894521c34bd678140fdd9e1f10c47090`相合。本次只实际§3.1–2/Alg1、§4.1实验控制、§4.4状态消融/F4caption；不读主结果全表/全部prompt附录/代码。只决定贡献，不评分/补日门或冒必要完成。
+复用[精确v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_CORE_26037v1_20261026.raw)/[request](./REPAIR_CORE_26037v1_20261026.request.json)，200/exit0、325625B/SHA256 `8d54de99948f0db2f27ab4e5442a2000894521c34bd678140fdd9e1f10c47090`相合。本次只实际§3.1–2/Alg1、§4.1实验控制、§4.4状态消融/F4caption；不读主结果全表/全部prompt附录/代码。只决定贡献，不评分/补日门或冒必要完成。
 
 **建议N→P，不维持“仅roles”C。** 增量不是Navigator/Generator/Coordinator命名，而是将战略反馈history与候选生成上下文分离：Navigator保存已评策略/结果，Generator不保历史，Coordinator显式过滤非法/已访架构并保存best；4.4在相同NAS场景比较single-LLM及N/G各自保史配置，给出简单数据不保史亦佳、复杂数据N保/G不保佳、G保史伴非法候选累积的直接状态边界。它具体检验“所有角色堆更多history更好”何时不成立，值得进入有限必要，而非只把现有检索/反馈拼接当贡献。
 
@@ -387,7 +387,7 @@ T3去postnet DNSMOS降到2.942而CER61.0/TER40.7反优完整61.2/40.9，说明�
 
 ## B34. 25721 APEX最小N首备：建议P，待一次校准
 
-复用[精确v1 raw](./REPAIR_CORE_25721v1_20261026.raw)/[request](./REPAIR_CORE_25721v1_20261026.request.json)，200/exit0、392229B/SHA256 `a6ae4ef77c2855c15991f1b3ef1c82b811ca0a72a4a0b240c3cdc980ab4a06e7`相合。本次只实际§2专家/rubric构造、§3输出/聚合协议、§4完整judge校准、§7限制；不读全domain案例/所有模型配置或benchmark排名解释，不作完整必要。
+复用[精确v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_CORE_25721v1_20261026.raw)/[request](./REPAIR_CORE_25721v1_20261026.request.json)，200/exit0、392229B/SHA256 `a6ae4ef77c2855c15991f1b3ef1c82b811ca0a72a4a0b240c3cdc980ab4a06e7`相合。本次只实际§2专家/rubric构造、§3输出/聚合协议、§4完整judge校准、§7限制；不读全domain案例/所有模型配置或benchmark排名解释，不作完整必要。
 
 **建议N→P，而非凭新行业榜单准入。** 200case/5818个binarycriterion经专家制作/审核，23model每题3次取median；三judge对每criterion独立判定再majority。实际区分同judge重判一致性（只Grok4输出上约99.4–99.6%）、三judge互同81.16%、self与其他judge偏差是否仅为总体宽严偏差、对人类grade一致89%（只Gemini2.5Pro一种输出人口，且人评未二次审）；分域84.3–94.5%，明确一致≠正确/单人口资格不授跨人口。这是可复查的评价资格/聚合接口与直接audit，不仅新增四domain均值。
 
@@ -395,7 +395,7 @@ T3去postnet DNSMOS降到2.942而CER61.0/TER40.7反优完整61.2/40.9，说明�
 
 ## B35. 25374纵向saliency最小N首备：建议受限P，待一次校准
 
-本域首次单次取得[exact-v1 HTML raw](./REPAIR_N_CORE_25374v1_20261026.raw)/[request](./REPAIR_N_CORE_25374v1_20261026.request.json)，200/exit0、94102B/SHA256 `5d293678c0f829b9230cc751eb259846e991ef128893f2df9f353d95f43a5ad3`。真实执行UTC Oct25T20:43:35–37/BJT Oct26，不以抓取时间作公开日。本次只实际§2.2–2.3、排版在§2.4后的Inference完整段、§3主表/解释及§4限制中决定点；不补日期/评分/完整必要、无追加GET/代码/复现。既有完整Atom AB层复用。
+本域首次单次取得[exact-v1 HTML raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_N_CORE_25374v1_20261026.raw)/[request](./REPAIR_N_CORE_25374v1_20261026.request.json)，200/exit0、94102B/SHA256 `5d293678c0f829b9230cc751eb259846e991ef128893f2df9f353d95f43a5ad3`。真实执行UTC Oct25T20:43:35–37/BJT Oct26，不以抓取时间作公开日。本次只实际§2.2–2.3、排版在§2.4后的Inference完整段、§3主表/解释及§4限制中决定点；不补日期/评分/完整必要、无追加GET/代码/复现。既有完整Atom AB层复用。
 
 **建议P的有限增量。** 不是将ResNet/GPT2或医学指标提高本身准入；其可核设计是把事后语言关键词Grad-CAM变成下一次真实输入的共享mask：near-identity affine只对main预对齐，main/ref CAM逐点max形成同一mask同时作用两时点，避免各图关注域不一致；训练关键词来自GT answer，推理明确先不mask生成preliminary answer→抽词→两图CAM→mask→再生成。它改变解释图的consumer与训练/推理可见信息、把一次answer生成变为有反馈依赖的二遍推理，值得核验这种共享感知条件是否能形成一致证据，而不是仅贴新模块名。只在该条件化多模态机制上保潜力，不授新医学知识/临床应用有效性，也不把“像EM”当收敛定理。
 
@@ -403,7 +403,7 @@ T3去postnet DNSMOS降到2.942而CER61.0/TER40.7反优完整61.2/40.9，说明�
 
 ## B36. 25889层次3D projection最小N首备：建议受限P，待一次校准
 
-本域首次单次取得[exact-v1 HTML raw](./REPAIR_N_CORE_25889v1_20261026.raw)/[request](./REPAIR_N_CORE_25889v1_20261026.request.json)，200/exit0、283152B/SHA256 `400859bda2b882fdc64157374f4005a73d11b35ba491b5634b86c7770bba6b41`，UTC Oct25T20:43:37–38已结束，无请求在途。既有完整Atom AB复用，不重筛。实际§3.1/Eq1及§3.2监督来源、§4.2可训练/可见性与§4.4直接消融解释/T3–4；不全clinical验证/数据案例附录、主榜可信度审阅或代码，不冒完整必要。
+本域首次单次取得[exact-v1 HTML raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_N_CORE_25889v1_20261026.raw)/[request](./REPAIR_N_CORE_25889v1_20261026.request.json)，200/exit0、283152B/SHA256 `400859bda2b882fdc64157374f4005a73d11b35ba491b5634b86c7770bba6b41`，UTC Oct25T20:43:37–38已结束，无请求在途。既有完整Atom AB复用，不重筛。实际§3.1/Eq1及§3.2监督来源、§4.2可训练/可见性与§4.4直接消融解释/T3–4；不全clinical验证/数据案例附录、主榜可信度审阅或代码，不冒完整必要。
 
 **建议N→P，不以MRI/新数据本身为理由。** 原文不只是把普通MoE用于诊断分类：冻结3D视觉encoder后，将多模态3D token投影到LLM空间的单shared projection替为两层条件接口。高层取text prompt的LLM hiddenstate，以softmax选择模态级/位置token级granularity；低层看全模态CLS或对应位置token，以sigmoid在各模态私有线性projection与跨模态shared projection之间互补配权，再融合成soft prompt给LLM。它改变“固定视觉projector独立于当前任务”的融合选择，具体区分任务提示先验与视觉内容路由，直接属于多模态LLM表示/融合主线，不靠医学owner类比绕范围。不是稀疏top-k节省算力或动态专家执行已经证明。
 
@@ -567,7 +567,7 @@ VELA B47已真实交POST后，实际消费root新授B45独立原三项/Ch49具�
 
 ## B49. 26037v1 CoLLM-NAS准入后首次有限必要包
 
-复用[原exact-v1 HTML](./REPAIR_CORE_26037v1_20261026.raw)/[request](./REPAIR_CORE_26037v1_20261026.request.json)，325625B/SHA `8d54de99948f0db2f27ab4e5442a2000894521c34bd678140fdd9e1f10c47090`/200exit0。B33→R67已成§3/Alg1/4.1/4.4/F4最小N原域复用，本次首次补§4.2–4.3/T1–3、A/T6可比性、E predictor直接对照；R80 day/原5不重，未GET/读v2/全部prompt、图像素/代码或复现。不因“标准”全查所有架构。
+复用[原exact-v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_CORE_26037v1_20261026.raw)/[request](./REPAIR_CORE_26037v1_20261026.request.json)，325625B/SHA `8d54de99948f0db2f27ab4e5442a2000894521c34bd678140fdd9e1f10c47090`/200exit0。B33→R67已成§3/Alg1/4.1/4.4/F4最小N原域复用，本次首次补§4.2–4.3/T1–3、A/T6可比性、E predictor直接对照；R80 day/原5不重，未GET/读v2/全部prompt、图像素/代码或复现。不因“标准”全查所有架构。
 
 **有限拟采用。** Navigator持策略+评估history，Generator只消费当前策略，Coordinator独立非法/重复过滤、评价与归档，是反馈状态分责的具体替代路径；N保/G不保在复杂任务的局部效果、G保史累积非法候选只按作者10run消融及caption保受限观察，不补非法率分母/全预算因果。简单数据双方不保史也可最好，不授越长memory越好或双LLM普遍强于单LLM。隐含architecture知识与10sample/40trial排名相关不是无污染、未知空间理解或搜索全局最优证明；tSNE聚簇只是可视化，不认证内部学得真实landscape。
 
@@ -581,7 +581,7 @@ E对OFA predictor的直接诊断是400MFLOPs下15个elite/三次排序，tau .41
 
 ## B50. 25721v1 APEX准入后首次有限必要包
 
-复用[原exact-v1 HTML](./REPAIR_CORE_25721v1_20261026.raw)/[request](./REPAIR_CORE_25721v1_20261026.request.json)，392229B/SHA `a6ae4ef77c2855c15991f1b3ef1c82b811ca0a72a4a0b240c3cdc980ab4a06e7`/200exit0。B34→R68已成§2–4/7最小N及audit/局限原域有效复用；本次首次实际补B完整judge实现/prompt、实际浮置T4 access/config、§5.5长度直接控制与5.6外榜人口边界。未读所有行业case/专家workflow、代码或复现；R80 day/原5/已读AB不第三，0GET。
+复用[原exact-v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_CORE_25721v1_20261026.raw)/[request](./REPAIR_CORE_25721v1_20261026.request.json)，392229B/SHA `a6ae4ef77c2855c15991f1b3ef1c82b811ca0a72a4a0b240c3cdc980ab4a06e7`/200exit0。B34→R68已成§2–4/7最小N及audit/局限原域有效复用；本次首次实际补B完整judge实现/prompt、实际浮置T4 access/config、§5.5长度直接控制与5.6外榜人口边界。未读所有行业case/专家workflow、代码或复现；R80 day/原5/已读AB不第三，0GET。
 
 **有限拟采用。** binarycriterion逐项三judge→majority→criterion通过比例，再对同prompt三response的得分取median；这些是不同聚合层。重判99.4–99.6只在Grok4输出、互同81.16%/相关.72–.80、人类一致89%只GeminiPro输出，不能互证真正正确、独立错误或跨输出人口资格；人类这组5818label未review，分域84.3–94.5不授整群体一致校准。Selfgap与总体宽严bias接近是有限诊断，不证明完全无selfpreference。R68这些已核反侧保持，不补人的真值/强证明。
 
@@ -593,7 +593,7 @@ E对OFA predictor的直接诊断是400MFLOPs下15个elite/三次排序，tau .41
 
 ## B51. 25374v1共享saliency准入后首次有限必要包
 
-复用[原exact-v1 HTML](./REPAIR_N_CORE_25374v1_20261026.raw)/[request](./REPAIR_N_CORE_25374v1_20261026.request.json)，94102B/SHA `5d293678c0f829b9230cc751eb259846e991ef128893f2df9f353d95f43a5ad3`/200exit0。B35→R72已成架构/训练/Inference/主表/限制原域有效复用；本次首次实际补§2.1数据分母、§2.4判分/模型选择与部署消费者完整段，必要支持已足。R80 day/原5不第三，0GET/病例扩池/代码或复现；不将小论文没有附录当外部阻碍。
+复用[原exact-v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_N_CORE_25374v1_20261026.raw)/[request](./REPAIR_N_CORE_25374v1_20261026.request.json)，94102B/SHA `5d293678c0f829b9230cc751eb259846e991ef128893f2df9f353d95f43a5ad3`/200exit0。B35→R72已成架构/训练/Inference/主表/限制原域有效复用；本次首次实际补§2.1数据分母、§2.4判分/模型选择与部署消费者完整段，必要支持已足。R80 day/原5不第三，0GET/病例扩池/代码或复现；不将小论文没有附录当外部阻碍。
 
 **有限拟采用/可见性。** 只共享mask被真实再次消费的接口：main近identity affine对齐后，两图keyword-CAM max同mask、乘两图再生成；训练GT答案词，推理先无mask答→Llama3-70B取词→CAM→二遍生成，不把监督词当部署已知或把自我关键词当新增视觉事实。GradCAM具体目标scalar/层及decoder词到视觉梯度的完整实现未给，不补成可执行recipe；shared mask能让两图接受同选区，不证明所选为真实对应/病变、CAM因果faithfulness或解释完整。nearidentity Frobenius/det/translation惩罚是软项，不保证不抹真变化或大姿态配准；minmax可置零非salient内容。
 
@@ -605,7 +605,7 @@ T1本法BLEU1 .628/BLEU4 .341、ROUGEL .627/CIDEr1.263、METEOR.651，许多base
 
 ## B52. 25889v1层次3D投影准入后首次有限必要包
 
-复用[原exact-v1 HTML](./REPAIR_N_CORE_25889v1_20261026.raw)/[request](./REPAIR_N_CORE_25889v1_20261026.request.json)，283152B/SHA `400859bda2b882fdc64157374f4005a73d11b35ba491b5634b86c7770bba6b41`/200exit0。B36→R76已成§3.1/Eq1/3.2/4.2/4.4/T3–4原N支持有效复用；本次首次补4.1具体人口/主文10case校验、4.3/T2结果/实际memory消费者、C说明及浮置T12–14直接router消融。未遍全部临床附录/病例/LLMusage或代码/复现；R80精确v1 day/原5不第三，无GET/后版内容回填。
+复用[原exact-v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251002/REPAIR_N_CORE_25889v1_20261026.raw)/[request](./REPAIR_N_CORE_25889v1_20261026.request.json)，283152B/SHA `400859bda2b882fdc64157374f4005a73d11b35ba491b5634b86c7770bba6b41`/200exit0。B36→R76已成§3.1/Eq1/3.2/4.2/4.4/T3–4原N支持有效复用；本次首次补4.1具体人口/主文10case校验、4.3/T2结果/实际memory消费者、C说明及浮置T12–14直接router消融。未遍全部临床附录/病例/LLMusage或代码/复现；R80精确v1 day/原5不第三，无GET/后版内容回填。
 
 **有限机制。** 固定共注册T1/T1Gd/T2/FLAIR的3Dencoder输出先pool，再以prompt hidden决定高层granularity混合、视觉CLS/位置token决定低层private/shared互补线性projection，融合为一组softprompt进入Phi3；不是稀疏topk执行，也不因softmax/sigmoid保证专家语义正交、缺模态鲁棒或真实病理发现。高层prompt表示需实际取得，额外前向/缓存和时序未披，不自行签一次完整LLM前向。GLI选择16expert是validation选型非理论labels×tasks必需；GT来自已标segmask规则量化，GPT4o只扰动任务措辞/保持label-answer，不把mask答案算推理输入。
 

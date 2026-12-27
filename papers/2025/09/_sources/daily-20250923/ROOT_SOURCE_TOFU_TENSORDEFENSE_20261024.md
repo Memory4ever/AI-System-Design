@@ -4,8 +4,8 @@ Singer A162明确两必要域未开始且无CORE/请求在途，root本轮明确
 
 ## 原件与实际范围
 
-- [ToFU exact-v1](https://arxiv.org/html/2509.15861v1)：[raw](REPAIR_20261024_ROOT_CORE_TOFU_15861.raw)/[request](REPAIR_20261024_ROOT_CORE_TOFU_15861.request.json)，GET 2026-10-24T05:43:19.417451Z～05:43:20.338985Z，200/exit0，361996B，SHA256 `2a0d482d6751d00919276b08377c2de19dfc82c9fc5c27c1d2973525a64b62d4`。实际结构化完整读§2–4、§5.1含整T1–2、§5.2含T3、§5.3含T4/直接F3–5文字caption、§7、A.1/A.2证明、C整配置/指标/T5/Alg2、D、E1–2整T6–7与F讨论/caption。未核全部背景、B曲线像素、实现或复现，不以全文件下载冒全文核验。
-- [Tensor Defense exact-v1](https://arxiv.org/html/2509.16163v1)：[raw](REPAIR_20261024_ROOT_CORE_TENSORDEFENSE_16163.raw)/[request](REPAIR_20261024_ROOT_CORE_TENSORDEFENSE_16163.request.json)，GET 2026-10-24T05:43:59.149187Z～05:43:59.877751Z，200/exit0，103788B，SHA256 `1f03c6c3a731b14a78f3d38c64a3c795bfdeb4998fa99278427ea154ef67b2ca`。实际完整读§3–7、整T1与F2–5文字caption；未读图像素、核实现或复现实验，不把其他攻击或架构列为必须扩展配额。
+- [ToFU exact-v1](https://arxiv.org/html/2509.15861v1)：[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/REPAIR_20261024_ROOT_CORE_TOFU_15861.raw)/[request](REPAIR_20261024_ROOT_CORE_TOFU_15861.request.json)，GET 2026-10-24T05:43:19.417451Z～05:43:20.338985Z，200/exit0，361996B，SHA256 `2a0d482d6751d00919276b08377c2de19dfc82c9fc5c27c1d2973525a64b62d4`。实际结构化完整读§2–4、§5.1含整T1–2、§5.2含T3、§5.3含T4/直接F3–5文字caption、§7、A.1/A.2证明、C整配置/指标/T5/Alg2、D、E1–2整T6–7与F讨论/caption。未核全部背景、B曲线像素、实现或复现，不以全文件下载冒全文核验。
+- [Tensor Defense exact-v1](https://arxiv.org/html/2509.16163v1)：[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/REPAIR_20261024_ROOT_CORE_TENSORDEFENSE_16163.raw)/[request](REPAIR_20261024_ROOT_CORE_TENSORDEFENSE_16163.request.json)，GET 2026-10-24T05:43:59.149187Z～05:43:59.877751Z，200/exit0，103788B，SHA256 `1f03c6c3a731b14a78f3d38c64a3c795bfdeb4998fa99278427ea154ef67b2ca`。实际完整读§3–7、整T1与F2–5文字caption；未读图像素、核实现或复现实验，不把其他攻击或架构列为必须扩展配额。
 
 ## ToFU 15861：把可遗忘性前移，不等价于已经证明删除
 

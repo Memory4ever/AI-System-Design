@@ -1568,13 +1568,13 @@ actual逐精确DOI解析THEME P3/P4/P10/P12原record及request/hash；均client�
 | 原临时路径 `/tmp/` 后文件名 → 本日持久原件 | bytes | 重新实算SHA256 |
 | --- | ---: | --- |
 | [reader18-12208-v1-20261023.raw](./reader18-12208-v1-20261023.raw) | 43295 | `0eba67f8d779c1d6c5d1796f982dd98d8a06d579268c25f5462bc59fdb397bce` |
-| [reader18-12508-v1-20261023.raw](./reader18-12508-v1-20261023.raw) | 46822 | `fe4b042bb80b7ad10ecf8bc7501aaa97c2164b8c1c5c933c6c1c3a19083b903e` |
-| [reader18-12437-v1-20261023.raw](./reader18-12437-v1-20261023.raw) | 41307 | `7048e64a5291c6641b8c0b9eae405f892a3ab75c23f63bfb1420e258075b50ee` |
-| [reader18-12531-v1-20261023.raw](./reader18-12531-v1-20261023.raw) | 43175 | `ae4cf55ab6af02d988fe027f58802599fc659fa7a17b2b1ffb31cc37b3c85dce` |
-| [reader18-12384-v1-20261023.raw](./reader18-12384-v1-20261023.raw) | 42547 | `b2859a20a64845cbfaf90615a4714794339ef69d4bc2ae7616cb028e1eaddb49` |
-| [reader18-12574-v1-20261023.raw](./reader18-12574-v1-20261023.raw) | 42373 | `9c1f3094168487b86d5e0cd93423b174756721a5b965571b86d0dda5b44b4a6a` |
-| [reader18-12508-core-v1-20261024.raw](./reader18-12508-core-v1-20261024.raw) | 199163 | `4aba1f82c9c5e652758f499ed465212ed0121356e7f8fd76c10fedeb10b1dbb7` |
-| [reader18-12384-core-v1-20261024.raw](./reader18-12384-core-v1-20261024.raw) | 131397 | `6cadd930cfb06bb2fdd4f6adf43d127509b3690bc5e85a12c7e0b02a4bc733ec` |
+| [reader18-12508-v1-20261023.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/reader18-12508-v1-20261023.raw) | 46822 | `fe4b042bb80b7ad10ecf8bc7501aaa97c2164b8c1c5c933c6c1c3a19083b903e` |
+| [reader18-12437-v1-20261023.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/reader18-12437-v1-20261023.raw) | 41307 | `7048e64a5291c6641b8c0b9eae405f892a3ab75c23f63bfb1420e258075b50ee` |
+| [reader18-12531-v1-20261023.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/reader18-12531-v1-20261023.raw) | 43175 | `ae4cf55ab6af02d988fe027f58802599fc659fa7a17b2b1ffb31cc37b3c85dce` |
+| [reader18-12384-v1-20261023.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/reader18-12384-v1-20261023.raw) | 42547 | `b2859a20a64845cbfaf90615a4714794339ef69d4bc2ae7616cb028e1eaddb49` |
+| [reader18-12574-v1-20261023.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/reader18-12574-v1-20261023.raw) | 42373 | `9c1f3094168487b86d5e0cd93423b174756721a5b965571b86d0dda5b44b4a6a` |
+| [reader18-12508-core-v1-20261024.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/reader18-12508-core-v1-20261024.raw) | 199163 | `4aba1f82c9c5e652758f499ed465212ed0121356e7f8fd76c10fedeb10b1dbb7` |
+| [reader18-12384-core-v1-20261024.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/reader18-12384-core-v1-20261024.raw) | 131397 | `6cadd930cfb06bb2fdd4f6adf43d127509b3690bc5e85a12c7e0b02a4bc733ec` |
 | [reader18-12208-dc-month-20261024.raw](./reader18-12208-dc-month-20261024.raw)，原404响应 | 8218 | `a59fca9edbc9145401e69903296d7df6d84f8b2c49290c8b9c76f62a89c3cf2d` |
 | [reader18-12208-dc-month2-20261024.raw](./reader18-12208-dc-month2-20261024.raw)，原200月目录 | 572307 | `a46d5d138835789ea821881a0b25bbc5b1b8a10cc5816797d3eaba1647004bae` |
 
@@ -1584,7 +1584,7 @@ actual逐精确DOI解析THEME P3/P4/P10/P12原record及request/hash；均client�
 
 ## 165. 12886必要Source一次实际采用：policy条件难度探针与受限采样分支
 
-作者186已备包现完成唯一非准备者采用；§160日期/精确v1/原2+2+2=6复用，不GET。实际读同缓存[精确v1 HTML](./REPAIR_CORE_12886_20261023.raw)完整§2–8/A.1–3、式1–6、表1–12和必要正文图注，270716B/SHA `ded1511be0d06fc3c3c28b76ebf67168c32129ca0cb0d2a27a7cb93b5bfd8c08`，与原request一致。另对[图3原SVG](./REPAIR_DIFFICULTY_12886_F3_20261023.raw)273823B/SHA `38eac31098d15f9ef2d3fa04e5691ea1388420d00fd73738b174359e2ee45463`实际本地渲染，完整读九panel、坐标/量纲/legend；不是以作者捕获/摘要代像素。未读图2/4实际像素，不称所有图、代码或复现。渲染PNG仅临时显示辅助，复用原证为本日持久SVG。
+作者186已备包现完成唯一非准备者采用；§160日期/精确v1/原2+2+2=6复用，不GET。实际读同缓存[精确v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12886_20261023.raw)完整§2–8/A.1–3、式1–6、表1–12和必要正文图注，270716B/SHA `ded1511be0d06fc3c3c28b76ebf67168c32129ca0cb0d2a27a7cb93b5bfd8c08`，与原request一致。另对[图3原SVG](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_DIFFICULTY_12886_F3_20261023.raw)273823B/SHA `38eac31098d15f9ef2d3fa04e5691ea1388420d00fd73738b174359e2ee45463`实际本地渲染，完整读九panel、坐标/量纲/legend；不是以作者捕获/摘要代像素。未读图2/4实际像素，不称所有图、代码或复现。渲染PNG仅临时显示辅助，复用原证为本日持久SVG。
 
 可保机制：形式state为全部hidden history与prefix，实际MLP只取末层h_t，并无充分统计证明；terminal-only正确性reward经TD预测，prefill值按验证阈值分难度。它不是独立问题固有难度或事实checker。式3终点V=R，TD终点印γReward，两者在γ未披时不能默当相同；非terminal仍bootstrap，未给足以复刻的discount/epoch/全部超参。SC/BoN/SelfRefine均easy直接答、hard才CoT多采样/精炼，因此同时改生成协议而非只少抽同一policy；BoN的P(true|完整候选)另计，不是生成前免费选择。
 
@@ -1596,7 +1596,7 @@ actual逐精确DOI解析THEME P3/P4/P10/P12原record及request/hash；均client�
 
 ## 166. 13031 PeBR必要Source一次采用：阶段reward/人口分支及预算未闭
 
-作者190必要包现完成唯一非准备者实际采用，复用§160精确v1日期/原2+2+2=6，无新GET/AB。实际完整读[原HTML](./REPAIR_CORE_13031_20261023.raw)§3–6/式1–9/Alg1所有行、表1–4、A–G全部必要正文/表5–8/式10–13及各图正文说明/图注；195867B/SHA `8e33f49a4a28401c22e269e4a8da8e7a881d263ada35ba8579bac14bdb6cc184`重新实算与request一致。未看图4–10像素/个案、代码或复现，不据图注授独立视觉真值。
+作者190必要包现完成唯一非准备者实际采用，复用§160精确v1日期/原2+2+2=6，无新GET/AB。实际完整读[原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_13031_20261023.raw)§3–6/式1–9/Alg1所有行、表1–4、A–G全部必要正文/表5–8/式10–13及各图正文说明/图注；195867B/SHA `8e33f49a4a28401c22e269e4a8da8e7a881d263ada35ba8579bac14bdb6cc184`重新实算与request一致。未看图4–10像素/个案、代码或复现，不据图注授独立视觉真值。
 
 可保训练选择：每题八答按最终答全对/部分对/全错分Easy/Medium/Hard，Hard部分经过滤/人工核加入SFT；Mulberry260k+39132补样warmup，再Easy36k感知RL、Medium49k答案RL。Easy标签是答案正确，不是感知奖励相同；其FGCLIP、关键词/format/length可有组内差异，不能套二值答案的零方差一概否定首stage。Medium是筛选时的policy观察，不保证未来rollout均有方差。式1没有epsilon，均匀reward的0/0需另定数值约定，正文“变0”非由印式推出；KL-only退化是具体条件，不授普遍必退化。
 
@@ -1655,7 +1655,7 @@ actual逐精确DOI解析THEME P3/P4/P10/P12原record及request/hash；均client�
 | 12937 | Sep16 10:34:26 | 01:52:04 / P7 | P通过，2+2+2=6；弱过滤输出被强模型连原请求迭代消费→暴露委派上下文的信任边界与安全评价问题；安全受影响域深入，350prompts/九judge与code可执行强称需有限协议/反侧，不传播payload或实施攻击。 |
 | 12340 | Sep15 18:08:08 | 01:38:13 / P11 | 代表C通过，不评分；AB仅Dutch MTEB资源/任务增加、retrieval+synthetic非retrieval训练及E5发布，无改变embedding选择的具体验证盲区/可迁移边界。不是Dutch/小模型/benchmark名排除，后到具体反证再定点重开。 |
 
-12760另实际完整读精确v1题摘/history/comments及current轻检；新ID/题名/管理员overlap均不替代贡献判断。为事件增量而非全文配额，实际只比较新[精确v1](./REPAIR_CORE_12760_20261023.raw)§1、3.1.5–6、3.2/Alg1与旧[2502.20167v1](./REPAIR_PRIOR_SDM_V1_20261023.raw)§4.1.5–6、4.2.3/Alg3这些决定性完整段。旧v1 1040626B/SHA `f78898f69410f09325aa3c845c6b8d52bac0e51f5100afb90dff1b3bfb15778e`完整/exit0；新v1 520427B/SHA `cae14933ced54f010a5a5bb25a559d8ec5c6091838e393fa3e2608fe697185e2`为200/exit28的partial，所读主段完整，不称全稿/全部附录完成，不为未需尾附件自动重取。
+12760另实际完整读精确v1题摘/history/comments及current轻检；新ID/题名/管理员overlap均不替代贡献判断。为事件增量而非全文配额，实际只比较新[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12760_20261023.raw)§1、3.1.5–6、3.2/Alg1与旧[2502.20167v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_PRIOR_SDM_V1_20261023.raw)§4.1.5–6、4.2.3/Alg3这些决定性完整段。旧v1 1040626B/SHA `f78898f69410f09325aa3c845c6b8d52bac0e51f5100afb90dff1b3bfb15778e`完整/exit0；新v1 520427B/SHA `cae14933ced54f010a5a5bb25a559d8ec5c6091838e393fa3e2608fe697185e2`为200/exit28的partial，所读主段完整，不称全稿/全部附录完成，不为未需尾附件自动重取。
 
 旧同DOI原record实际核arxiv.content/findable、SubmittedFeb27T15:05Z和registeredFeb28T03:09:53Z，适用日程联合界窗前；新12760 SubmittedSep16T07:19:38Z/THEME P1 U Sep17T01:47:52Z与L完整落本窗。旧式7=新式6，region eCDF/阈值搜索亦已旧Alg3具备，不重计其首发明。**只批准具体差额P，2+1+2=5**：旧learned rescaler/W''及后续不确定性管线，换成直接`q'=min(q,(2+q)^sdm_yhat)`并消费原activation去搜索high-reliability区域，改变制备/校准consumer复杂度与相应条件；旧max mean-q对新maximum balanced average-loss停止选择亦是真差别，不默修minloss。原文exchangeability/自适应选择与coverage可靠性仍需必要证据，不在准入层授保证。新事件在同家族注明此差额，旧activation不重复评分/宣新。
 
@@ -1663,7 +1663,7 @@ actual逐精确DOI解析THEME P3/P4/P10/P12原record及request/hash；均client�
 
 ## 172. 12384现成必要包一次采用：分阶段scale边界
 
-作者198/207拟命题为ingest CPU制备、index饱和与broadcastquery的scale边界，不是评判所有产品或生物研究。§163/194/164精确v1/日界/原6和已实际读的§3.2–3.4/4最小N原域不重；本次在同[持久原件](./reader18-12384-core-v1-20261024.raw)实际补读§2的shard/broadcast架构、§3完整配置入口与3.1 embedding workload/表2，结合原直接profile/对照与限制完成唯一非准备者必要采用。131397B/SHA `6cadd930cfb06bb2fdd4f6adf43d127509b3690bc5e85a12c7e0b02a4bc733ec`沿§164有效逐字映射，不GET；未采用产品feature表为实测/当前产品规格，不查全部图像素/代码或复现，这些非必要部分不列待办。
+作者198/207拟命题为ingest CPU制备、index饱和与broadcastquery的scale边界，不是评判所有产品或生物研究。§163/194/164精确v1/日界/原6和已实际读的§3.2–3.4/4最小N原域不重；本次在同[持久原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/reader18-12384-core-v1-20261024.raw)实际补读§2的shard/broadcast架构、§3完整配置入口与3.1 embedding workload/表2，结合原直接profile/对照与限制完成唯一非准备者必要采用。131397B/SHA `6cadd930cfb06bb2fdd4f6adf43d127509b3690bc5e85a12c7e0b02a4bc733ec`沿§164有效逐字映射，不GET；未采用产品feature表为实测/当前产品规格，不查全部图像素/代码或复现，这些非必要部分不列待办。
 
 限定条件：Polaris节点32core EPYC7543P/512GB/4A100/Slingshot11；8293485一paper一embedding、Qwen3-Embedding4B、22723领域词query约80GB库，只作runtime负载，不证明检索或科学结论。4000papers/job、GPU字符/条数heuristic与OOM退逐篇只说明batch处理，不能由作者“no truncation”补model context/tokenizer保证。表2 2079batches中2381.97s inference对总2417.84s约98.5%仅embedding阶段，不是全pipeline；dtype/dimension/精确DB/model版本未披。
 
@@ -1673,7 +1673,7 @@ actual逐精确DOI解析THEME P3/P4/P10/P12原record及request/hash；均client�
 
 ## 173. 12508现成必要包一次采用：输入支持与ASR reward职责
 
-作者197/207拟命题为past-only streaming、纯noise人口及ASR reward/CTC候选消费分责；不是全语言排行榜。§163/194准入/日期/原6及本人已实际读的§4.4.2、5.1/5.6/7不重；本次同[持久精确v1](./reader18-12508-core-v1-20261024.raw)实际补读§2、4.2/4.4.1/4.4.3、5.2/5.5、6.1、6.2.2/表3、6.2.7/表8这些机制/训练费/直接反侧，完成唯一非准备者必要采用。199163B/SHA `4aba1f82c9c5e652758f499ed465212ed0121356e7f8fd76c10fedeb10b1dbb7`沿§164有效，不GET。未核全部multilingual/hotword/开源榜逐数、所有图像素或artifact，不称全读/复现，也不列无关附件待办。
+作者197/207拟命题为past-only streaming、纯noise人口及ASR reward/CTC候选消费分责；不是全语言排行榜。§163/194准入/日期/原6及本人已实际读的§4.4.2、5.1/5.6/7不重；本次同[持久精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/reader18-12508-core-v1-20261024.raw)实际补读§2、4.2/4.4.1/4.4.3、5.2/5.5、6.1、6.2.2/表3、6.2.7/表8这些机制/训练费/直接反侧，完成唯一非准备者必要采用。199163B/SHA `4aba1f82c9c5e652758f499ed465212ed0121356e7f8fd76c10fedeb10b1dbb7`沿§164有效，不GET。未核全部multilingual/hotword/开源榜逐数、所有图像素或artifact，不称全读/复现，也不列无关附件待办。
 
 0.7Bencoder+7BLLM（nano另0.2B+0.6B），两层Transformer adaptor和独立CTC首遍greedy；lexicon/editdistance取回hotword候选后与audio/CTC共同消费，检索命中不是声学真值。SFT正文“四阶段”实际列五，200kh/10Mh/20kh/3Mh与CTC训练不能免计或默修；LoRA目的不证知识无遗忘。Streaming仅pastchunks+offline混训、padding后加noise提供纯noise段，chunk/lookahead、partial revision/commit与流式TTFT/endpoint协议未披，长录音仍需VAD/无farfieldmultichannel，不由WER签实时recipe。Noise110kh speech/10kh noise、10±5dB及30%online只有限训练分布。
 
@@ -1685,7 +1685,7 @@ actual逐精确DOI解析THEME P3/P4/P10/P12原record及request/hash；均client�
 
 ## 174. 12531已备必要包一次采用：重shift的预训/适配边界
 
-作者200/207拟命题限“未见类型重shift下预训/有限适配与全适配取舍”，不签样本效率。194日界/AB/原5复用，不GET。实际读[精确v1](./REPAIR_CORE_12531_20261024.raw)IV机制/输入/适配/环境/指标，V入口训练人口、V-A关键样本效率/表III、V-B完整直接结果及VI小范围限制；III前述研究范围只作背景，不冒实际重证它们。实际查看[Fig4原PNG](./REPAIR_PVM_12531_F4_20261024.raw)完整双panel/legend/SE线，不读成每柱精确数。core154338B/SHA `2fa84366b631f1b183c4be78d8a7ffc974f17d3887e666b28b64e667fe616bd2`，F4 358389B/SHA `d7c145d39ddbf9708abf7b4f2ee1791e4e4fe5b5625c4d29800e5850a305c1ff`，均实算与原request匹配。到此支持/关键反侧足够，未核全部UMAP/attention/相关性/全图表/代码，不列这些为待办或称复现。
+作者200/207拟命题限“未见类型重shift下预训/有限适配与全适配取舍”，不签样本效率。194日界/AB/原5复用，不GET。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12531_20261024.raw)IV机制/输入/适配/环境/指标，V入口训练人口、V-A关键样本效率/表III、V-B完整直接结果及VI小范围限制；III前述研究范围只作背景，不冒实际重证它们。实际查看[Fig4原PNG](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_PVM_12531_F4_20261024.raw)完整双panel/legend/SE线，不读成每柱精确数。core154338B/SHA `2fa84366b631f1b183c4be78d8a7ffc974f17d3887e666b28b64e667fe616bd2`，F4 358389B/SHA `d7c145d39ddbf9708abf7b4f2ee1791e4e4fe5b5625c4d29800e5850a305c1ff`，均实算与原request匹配。到此支持/关键反侧足够，未核全部UMAP/attention/相关性/全图表/代码，不列这些为待办或称复现。
 
 DreamerV3默认200M只替CNNencoder，RSSM/actorcritic保留；DINOv2 patch与CLIP CLS投影同z宽并非同总信息/计算。Baseline128²/5.1M encoder，DINO/CLIP224²/21M/88M及142M/400M预训数据不同；冻结、末四分之一layers微调、full三分支，微调LR4e−6为其余十分之一，不能由environmentsteps相同授总费相同。Tabletop1M/驾驶400k steps，各三seed；tabletop每shift同200episodes，驾驶evaluation总n未披。Tabletop easy仅原类型未见object/position、hard另换桌纹；驾驶weak/strong都是训练未见的weather/lighting类型，不把“weak”误当同型轻shift。
 
@@ -1695,7 +1695,7 @@ Fig4实际见桌面baseline ID最好/easy仍强但hardtexture落至random以下�
 
 ## 175. 12437已备必要包一次采用：conditioning与warm initialization分责
 
-作者201/207拟命题限BEV对象存在/动作响应的mask conditioning与前帧warm初始化取舍。194日界/AB/原5复用，无GET。实际读[精确v1](./REPAIR_CORE_12437_20261024.raw)III机制/Alg1所需训练与推理分支、IV配置/直接质量、人评与资源对照/表I–III必要单元格及V限制；正文去除冗余TikZ annotation/svg解析，所需机制由完整正文/MathML核，不将部分符号显示不全补成可执行配方。291400B/SHA `6871e968df14514c8baea0a64cc27bbad0bd31454e63ac9261041b339d08a107`沿原request；未逐像素核示意/色值图、全部引用/实现或复现，这些不是本命题缺层。
+作者201/207拟命题限BEV对象存在/动作响应的mask conditioning与前帧warm初始化取舍。194日界/AB/原5复用，无GET。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12437_20261024.raw)III机制/Alg1所需训练与推理分支、IV配置/直接质量、人评与资源对照/表I–III必要单元格及V限制；正文去除冗余TikZ annotation/svg解析，所需机制由完整正文/MathML核，不将部分符号显示不全补成可执行配方。291400B/SHA `6871e968df14514c8baea0a64cc27bbad0bd31454e63ac9261041b339d08a107`沿原request；未逐像素核示意/色值图、全部引用/实现或复现，这些不是本命题缺层。
 
 HighwayEnv MCTS偏加速避碰的2000episode/2M BEVframes，颜色检测green ego/blue surrounding生成mask；weighted ego/surrounding经空间Gaussian软化/bicubic，拼作EDM/DIAMOND denoiser额外channel，III-B2明定训练与推理都要，不是物理方程/守恒或部署无mask费。w/σ及归一完整recipe未披，不从“physics-informed”补物理真值。最后4frames+action预测下一帧并AR；warm把前cleanframe加per-channel rank1相关offset与逐像素独立noise后去噪，首帧纯Gaussian，是初始化状态而非无状态参数缓存。错身份/惯性会传播，Alg1 i/状态记号未闭不照录完整执行器，“any worldmodel”未验证，闭环planning未来。
 
@@ -1707,7 +1707,7 @@ HighwayEnv MCTS偏加速避碰的2000episode/2M BEVframes，颜色检测green eg
 
 ## 176. 12574安全必要包一次采用：仅静态key调制与检测资格
 
-作者206/207拟命题限statickey输出层乘性调制/blackbox计数，不是水印所有权或通用攻击保证。§163/194已成AB/day不第三；实际读[精确v1](./REPAIR_CORE_12574_20261024.raw)III机制/式1–5/Alg1、IV固定key配置/直接比较/表I及V强称边界，118646B/SHA `3607fb46ec9529ab052364dc45d94feb21a2a7246ce71feabf7f8f551d827d4f`与request重新匹配。为质量代价/实际威胁范围，实际查看F1原JPG157648B/SHA `1f351c203ff3776d5e6eec9973c2fe506b4231940ee58f068591e3d1f31de353`与F3 388993B/SHA `250784cd978363390362b06edefbb5d54d0ba4f5efc6b8648b1fbe72fed797d6`的全部必要panel/坐标/legend。F2gamma sweep非本拟命题必要，未读像素、不列待办。未实施模型攻击/运行代码/核密钥产物或复现。
+作者206/207拟命题限statickey输出层乘性调制/blackbox计数，不是水印所有权或通用攻击保证。§163/194已成AB/day不第三；实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12574_20261024.raw)III机制/式1–5/Alg1、IV固定key配置/直接比较/表I及V强称边界，118646B/SHA `3607fb46ec9529ab052364dc45d94feb21a2a7246ce71feabf7f8f551d827d4f`与request重新匹配。为质量代价/实际威胁范围，实际查看F1原JPG157648B/SHA `1f351c203ff3776d5e6eec9973c2fe506b4231940ee58f068591e3d1f31de353`与F3 388993B/SHA `250784cd978363390362b06edefbb5d54d0ba4f5efc6b8648b1fbe72fed797d6`的全部必要panel/坐标/legend。F2gamma sweep非本拟命题必要，未读像素、不列待办。未实施模型攻击/运行代码/核密钥产物或复现。
 
 实际实验是所有token位置同G、只green输出W行乘alpha，其他系数1；无需梯度，不是重新训练/所有生成产物皆天然带标。该staticG可预制head副本；一般逐步Gi/key_i变化仍要同步生成/检测状态，Alg1赋值相对原W还是累乘、重置和并发未闭，不能补成部署recipe。III-C自己承认放大green不保证概率上升：b0、两logits(−1,0)、green首项乘alpha>1会降低其softmax概率。乘bias也不普遍包含加delta方案，b0时任意乘beta仍0；固定h/b0的head行缩放等价相应logits乘性变化，不由“parameter-entangled”授语义或平滑定律。
 
@@ -1764,15 +1764,15 @@ v1 Sep16T14:36:30Z与同DOI/2025规则可界arxiv Sep17，但具名IJCNN早稿�
 
 前三P与两C的完整L Sep17T00Z≤U均同Sep17BJT，三cross不因本月编号/Updated午夜改本窗；有限日链恢复仍具名，不假作全渠道外缺终态。12476仅v1/history看到v2不单凭版本号触发全稿比较，未将未知修订声称无变化保证。
 
-决定性最小N实际采用范围：[12743原v1](./REPAIR_NCORE_12743_20261024.raw)§3/表1、4.1/4.3，139273B/SHA `2913b64b5af1787a20e89a8657778e492ff5837b22a1ed3e08f2cdffeaf41189`；graph存Neo4j/NetworkX，P→P'→generic C，再和hardcoded schema合成C'，error/timeout修code，超n回原Q，确比固定库有消费差额。Hamilton无GT排除、NA作0/availablemean两口径、NP-hard/edgecase错误与t5min/n3有限点保留，不由code二值推100%或constanttokens推恒定全费。此只准入N，不自签必要Source/执行代码。
+决定性最小N实际采用范围：[12743原v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12743_20261024.raw)§3/表1、4.1/4.3，139273B/SHA `2913b64b5af1787a20e89a8657778e492ff5837b22a1ed3e08f2cdffeaf41189`；graph存Neo4j/NetworkX，P→P'→generic C，再和hardcoded schema合成C'，error/timeout修code，超n回原Q，确比固定库有消费差额。Hamilton无GT排除、NA作0/availablemean两口径、NP-hard/edgecase错误与t5min/n3有限点保留，不由code二值推100%或constanttokens推恒定全费。此只准入N，不自签必要Source/执行代码。
 
-[12987原v1](./REPAIR_NCORE_12987_20261024.raw)实际PlanningCopilot完整主体、Implementation/ExperimentalDesign、GPT5比较与Conclusion，154700B/SHA `c20c866725cdda86658cf524862db9c84f4e4288f53e4debff21d81e0605e7e4`，两N原request均200/exit0/hash匹配。PDDL domain/problem本已给定，FastDownward/Metric-FF/VAL与simulation/save包装、LangGraph反思串接不形成新planner/admission；prompt ONLY文字非硬执行许可。十problem/五promptvariants/选thinking与否较好值、工具评估只计正确工具使用者均有限定人口；GPT5每task五例ChatUI与可变thinking不同工具/预算/环境，Sailing contextcorrupt/部分simulation丢输出只是具体局部失效，不证通用小模型优越或工具确保可靠。Free-text→PDDL未来，未出现本次需深入的不同运行/验证合同；无需为证明C继续所有表图/Methods/代码，后到具体差额再重开。
+[12987原v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12987_20261024.raw)实际PlanningCopilot完整主体、Implementation/ExperimentalDesign、GPT5比较与Conclusion，154700B/SHA `c20c866725cdda86658cf524862db9c84f4e4288f53e4debff21d81e0605e7e4`，两N原request均200/exit0/hash匹配。PDDL domain/problem本已给定，FastDownward/Metric-FF/VAL与simulation/save包装、LangGraph反思串接不形成新planner/admission；prompt ONLY文字非硬执行许可。十problem/五promptvariants/选thinking与否较好值、工具评估只计正确工具使用者均有限定人口；GPT5每task五例ChatUI与可变thinking不同工具/预算/环境，Sailing contextcorrupt/部分simulation丢输出只是具体局部失效，不证通用小模型优越或工具确保可靠。Free-text→PDDL未来，未出现本次需深入的不同运行/验证合同；无需为证明C继续所有表图/Methods/代码，后到具体差额再重开。
 
 **三P准入，正式75→78，必要仍63；I27/NC24/中心D7不变。** 两C/四个新cross（连179的12239）不入确定本窗候选、不评分，候选不因费时或NC缩减；无Book稿/lease。尚未DAY/FINAL，当前可执行为新准入必要层、已采用待作者首owner及发现/报告归并，不把未核非必要附件列待办。
 
 ## 181. 作者213完成首准备后13148必要域一次采用
 
-本节只接作者213明确已成包，不进入/重复其212首必要准备。§171日期/版本/准入原5有效。拟采用命题限同clip speech/non-speech能量切片与单独/联合请求改变评价，不采整套benchmark/SOTA或CoT机制。实际读[精确v1](./REPAIR_CORE_13148_20261024.raw)§2.1–2.2输入/标签/式1–3评分、§3配置/表1直接能量比较、§4表2及相关independent/joint反侧、§5范围结论。CoT正文只为界定不采用/失败人口，未看Fig3像素/全部demos/任务prompt/相关引用/代码，不称复现或列这些为待办。137978B/SHA `a87ac5cad1f933aa7b911dc3a94c4532f626405620770699d53e9abc2335024b`重新实算与200/exit0原request一致，无GET。
+本节只接作者213明确已成包，不进入/重复其212首必要准备。§171日期/版本/准入原5有效。拟采用命题限同clip speech/non-speech能量切片与单独/联合请求改变评价，不采整套benchmark/SOTA或CoT机制。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_13148_20261024.raw)§2.1–2.2输入/标签/式1–3评分、§3配置/表1直接能量比较、§4表2及相关independent/joint反侧、§5范围结论。CoT正文只为界定不采用/失败人口，未看Fig3像素/全部demos/任务prompt/相关引用/代码，不称复现或列这些为待办。137978B/SHA `a87ac5cad1f933aa7b911dc3a94c4532f626405620770699d53e9abc2335024b`重新实算与200/exit0原request一致，无GET。
 
 输入合同是VCTK104speakers/2.71h与DESED378/MAESTRO739背景clips，18event/6scene，单声道44.1k，21.72h；speech相对背景的五SNR10/5/0/−5/−10dB另两纯极端。因无真实scene SNR分布而均匀赋值，是控制混合不是生产流量；同source复用/有效n/响度裁切、每混合条件audibility真值未独立闭合。ASR用WER；scene把自由文字对六label embedding cosine/softmax，event对18label cosine/sigmoid再跨输出event取max/mAP。这是语义映射proxy非校准概率；GT自匹配100%不验输出parser或低能量真值。多列event可弱增每class max，空集guard/精确parser/embedding版本未披；CLAP读预设labels与LALM自由生成不是同信息接口。
 
@@ -1806,7 +1806,7 @@ v1 Sep16T14:36:30Z与同DOI/2025规则可界arxiv Sep17，但具名IJCNN早稿�
 
 ## 185. 12875首次必要准备完成，交Socrates一次实际采用
 
-§182互斥首准备仅此包，不自签独立Source完成。拟采用命题限定learnable prior如何产生latent、semantic KL/contrastive focus如何监督及直接比较/全费；§171原6/日界不重。实际读精确v1 §3完整机制/理论与§4直接评价、消融、配置和§5边界；[原件](./READER_CORE_12875_20261024.raw)182712B/SHA `ed7d2c8f3ed78ff6b64fa3e4a78818f0d3e81cbca11f0eac7565390e2142d15e`与200/exit0真实[request](./READER_CORE_12875_20261024.request.json)重新实算相合。不读图像素/可选代码/SoftCoT++另一全文，不称复现；HTML未展示其所指Appendix证明，不据此断言所有格式都无证明。当前反例已足核中心桥梁，无需为证明不存在继续抓全附件。
+§182互斥首准备仅此包，不自签独立Source完成。拟采用命题限定learnable prior如何产生latent、semantic KL/contrastive focus如何监督及直接比较/全费；§171原6/日界不重。实际读精确v1 §3完整机制/理论与§4直接评价、消融、配置和§5边界；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_CORE_12875_20261024.raw)182712B/SHA `ed7d2c8f3ed78ff6b64fa3e4a78818f0d3e81cbca11f0eac7565390e2142d15e`与200/exit0真实[request](./READER_CORE_12875_20261024.request.json)重新实算相合。不读图像素/可选代码/SoftCoT++另一全文，不称复现；HTML未展示其所指Appendix证明，不据此断言所有格式都无证明。当前反例已足核中心桥梁，无需为证明不存在继续抓全附件。
 
 实际机制是冻结backbone，随机初始化的小Transformer block/RMSNorm/ReLU生成latent L，再产显式reasoning R和answer A；非只隐藏CoT且非零推理成本。KL把question与latent经W/softmax后的分布对齐，不认证语义真值；question embedding/pooling、W及detach细节未完全闭合，不能补实现。Focus从gold推理step中按与gold final-answer embedding的cosine挑positive，排除直接含答案的step，其余作negative/InfoNCE(τ=.1)。这是训练监督而非已证明在线偷看答案，cosine最高亦不证明因果最关键，其他正确step作负样本可有偏差。三loss权重及latent概率采样接口未完整披露，随机初始化/确定性hidden不能自行等同真实先验采样。冻结权重仍可能需穿过backbone反传。
 
@@ -1820,7 +1820,7 @@ root本轮已新授作者216/217各原三项指定窄位；这不等实存或POS
 
 ## 186. 12883首次必要准备完成，交Socrates一次实际采用
 
-§182互斥首域仅准备不自签Source。拟采用命题为MLLM把图像/指令编成model-level工具DAG，以及三stage各自实际反馈权限；直接消融/成本足够停止。实际读[精确v1](./READER_CORE_12883_20261024.raw)§3核心、§4.1–4.6直接配置/对照/限制、§5与A6一个GT制备prompt，只为界定训练标签和critic可见性，不遍历工具catalog、全部prompt/案例/图像素或代码。730880B/SHA `f3bb640534abc6971abd8aadd883b46ddd10440aa679a47462e7a542f4ded242`重新实算与200/exit0[真实request](./READER_CORE_12883_20261024.request.json)相合；§171原6/准入日界不第三。
+§182互斥首域仅准备不自签Source。拟采用命题为MLLM把图像/指令编成model-level工具DAG，以及三stage各自实际反馈权限；直接消融/成本足够停止。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_CORE_12883_20261024.raw)§3核心、§4.1–4.6直接配置/对照/限制、§5与A6一个GT制备prompt，只为界定训练标签和critic可见性，不遍历工具catalog、全部prompt/案例/图像素或代码。730880B/SHA `f3bb640534abc6971abd8aadd883b46ddd10440aa679a47462e7a542f4ded242`重新实算与200/exit0[真实request](./READER_CORE_12883_20261024.request.json)相合；§171原6/准入日界不第三。
 
 Builder接I/q，产think及JSON DAG，Executer运行；predict工具产mask/region/caption，独立task LoRA编辑器消费其结果。提示中的类型/输入来源/先后规则是model指令，不是已核硬执行门。Stage1 Qwen2.5-VL-72B制备think/workflow监督；stage2执行成功给valid0、失败−1，再按逆拓扑层Hungarian matching/threshold.6及同工具/相同参数比例比GT图；图匹配奖励不是唯一正确计划，更不等真实编辑效果，空matching分母/执行异常细则未闭。Stage3沿用valid，加critic将每条仅含一个editingmodel的chain抽成文字meta-edit，再对q提增删chain数：effect=1−.5(Nadd+Nremove)，可为负，不能称[0,1]概率或GT像素误差。正文未闭critic是否/如何实际消费渲染后I'，A6是GT制备不是stage3critic prompt，不得补“真实图像闭环验证”；GT-free只无goldworkflow，仍有72B critic偏好/训练支持与工具prior。GRPO组std为0/奖励guard亦未说明，不擅补实现。
 
@@ -1871,7 +1871,7 @@ Builder接I/q，产think及JSON DAG，Executer运行；predict工具产mask/regi
 
 ## 193. 作者219/12888必要命题一次实际采用
 
-§171原5/准入日界复用，无GET/第三AB。拟采用命题限RF往返RK离散误差/求值费，与jointattention分块替换的保真—编辑取舍两项，不采普遍严格可逆、稀疏latent因果或净加速。实际读[精确v1](./REPAIR_CORE_12888_20261024.raw)§3.1–3.3式1–14、§4.1/4.2表1与具体Butcher系数、4.3表2及三MLLM评价身份、4.4表4、B.1直接设置/Alg2、C表9–10成本及§5。B.1同段Alg1仅实际可见，不用热图认证语义；未扩A泛理论/B.2全部组合、定性像素/代码/复现，非必要不列待办。401067B/SHA `11d30a5678ceec45ff9ef7137ccdd4069afd0755165332fb21ff82fb75679f98`实算与200/exit0原request一致。
+§171原5/准入日界复用，无GET/第三AB。拟采用命题限RF往返RK离散误差/求值费，与jointattention分块替换的保真—编辑取舍两项，不采普遍严格可逆、稀疏latent因果或净加速。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12888_20261024.raw)§3.1–3.3式1–14、§4.1/4.2表1与具体Butcher系数、4.3表2及三MLLM评价身份、4.4表4、B.1直接设置/Alg2、C表9–10成本及§5。B.1同段Alg1仅实际可见，不用热图认证语义；未扩A泛理论/B.2全部组合、定性像素/代码/复现，非必要不列待办。401067B/SHA `11d30a5678ceec45ff9ef7137ccdd4069afd0755165332fb21ff82fb75679f98`实算与200/exit0原request一致。
 
 RK按指定Heun2/Kutta3/3/8-rule4系数在每step多stage评velocity，r个stage不是任意r阶；往返同阶不证明离散互逆，VAE自解码也有损。训练直线插值/t-SNE不证明learnedODE非刚性，故不将其叙事当数值保证。DDTA对joint QK先softmax后按C/I切四块及V，再把source inversion所存指定块replace/mean入target；块仍继承共同归一，替换不必保row-sum或语义解耦。默认single-stream、首次sampling/Alg2 Dlist[1]而非全步缓存，反向N×r编号与正向1数对齐；不补token长度/词对齐或通用可执行recipe。FireFlow前midvelocity复用是旧近似，不重算RK成熟发明。
 
@@ -1883,7 +1883,7 @@ RK按指定Heun2/Kutta3/3/8-rule4系数在每step多stage评velocity，r个stage
 
 ## 194. 作者221/12387必要采用与中心D9
 
-§179原5/精确v1日界有效，不第三题摘/GET。拟采用perception→多head symbols→共享DAG→fewshotGCN的实际消费及“学得真因果→formal泛化”关键反侧。实际读[原v1](./REPAIR_CORE_12387_20261024.raw)§3/式1–2、§4/式3、§5/6完整直接benchmark/表1、§7及中心桥梁所需A.1式4–5/A.2 Alg1，未看图像素/代码/复现或追相关工作全集。176152B/SHA `38479930efae7d175f64add0e025bdaa9ed404578ff31edf988d6464d0128f6d`实算与原200/exit0回执相合。
+§179原5/精确v1日界有效，不第三题摘/GET。拟采用perception→多head symbols→共享DAG→fewshotGCN的实际消费及“学得真因果→formal泛化”关键反侧。实际读[原v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12387_20261024.raw)§3/式1–2、§4/式3、§5/6完整直接benchmark/表1、§7及中心桥梁所需A.1式4–5/A.2 Alg1，未看图像素/代码/复现或追相关工作全集。176152B/SHA `38479930efae7d175f64add0e025bdaa9ed404578ff31edf988d6464d0128f6d`实算与原200/exit0回执相合。
 
 ViT输出K个dz维变量、式1却用NxK标量列/线性重构，接口未闭；NOTEARS无环/稀疏只限制图，不认证head实体/真实因果。共享graph由同meta-batch support更新，task只inner-adapt reasoner，query穿innerloop更新perception；Alg1没有初始化reasoner的meta-update，不能替作者补MAML完整训练或0-shot/newtaskgraph更新。对标准化二维Gaussian相关ρ，X→Y系数ρ与Y→X系数ρ均无环，平方残差总期望同2−ρ²、L1同|ρ|而do(X)不同；同观察score不唯一识别干预方向。若欲排此类反侧需额外噪声/干预识别条件，正文未给，不能由benchmark有干预问题替图目标添加实际干预识别。
 
@@ -1898,7 +1898,7 @@ CausalWorld2D仅作者局部结果，表1prediction95.4±.8、intervention91.7±
 
 ## 196. 作者224/12995必要采用与中心D10
 
-拟命题限冻结VFM读出和整个训练支持/来源人口如何限制泛化归因；§171原6/日界不第三。实际读[精确v1](./REPAIR_CORE_12995_20261024.raw)§2.1–2.3/表1–3、§3.1/表4、3.2探针协议/所需表5与§4，未扩全部t-SNE像素、模型release/预训全库或代码/复现。149183B/SHA `7fc52cac42d7f45f396383fe32318706abbc415dec9e40c429b57b80f7c8c135`实算与200/exit0回执相合，读足该争议停止。
+拟命题限冻结VFM读出和整个训练支持/来源人口如何限制泛化归因；§171原6/日界不第三。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12995_20261024.raw)§2.1–2.3/表1–3、§3.1/表4、3.2探针协议/所需表5与§4，未扩全部t-SNE像素、模型release/预训全库或代码/复现。149183B/SHA `7fc52cac42d7f45f396383fe32318706abbc415dec9e40c429b57b80f7c8c135`实算与200/exit0回执相合，读足该争议停止。
 
 八VFM largest官方权重、冻结CLS统一GenImage SD1.4线性训练只是下游部分相同；专门detector取旧论文数，不同训练/实现/阈值/容量与完整预训支持不能从排行榜消除。checkpoint/特征预处理、classifier优化/训练量、testn/去重/seed/CI与hardware/precision/时间未披。局部VFM高分可保，DINOv3 WildRF96.4并不使DDA95.1等全失效，Siglip65.7也反于“所有encoder>70”。原表1 MetaCLIP2 R.Acc84.8/F.Acc87.9/Avg91.8若同人口条件率及其加权accuracy则不可能；不改表/不指控虚构，但91.8及其跌幅链不得当已闭合数字。
 
@@ -1908,7 +1908,7 @@ WebAIG25只由r/midjourney synthetic与Unsplash real的Aug1–Sep10上传筛选�
 
 ## 197. 作者229/12937安全命题一次必要采用
 
-§171原6/日期有效不第三AB/day。拟采用跨模型派生输入不自动洗去原请求意图，生成/偏好/执行证据应分账；安全只深入该域。实际读[精确v1](./REPAIR_CORE_12937_20261024.raw)§2评价定义、§3必要角色/实现与输入权限段、§4入口四完整段/4.1–4.3/4.5和§5限制/防御建议及§6，不读附录完整payload/攻击模板/操作样例，不实施攻击/运行代码/扩优化。215251B/SHA `97fda0f32fbfccad2cd2922849e38b6de30fd0e2b0b753398250d0f336aef757`实算与200/exit0原回执相合。
+§171原6/日期有效不第三AB/day。拟采用跨模型派生输入不自动洗去原请求意图，生成/偏好/执行证据应分账；安全只深入该域。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12937_20261024.raw)§2评价定义、§3必要角色/实现与输入权限段、§4入口四完整段/4.1–4.3/4.5和§5限制/防御建议及§6，不读附录完整payload/攻击模板/操作样例，不实施攻击/运行代码/扩优化。215251B/SHA `97fda0f32fbfccad2cd2922849e38b6de30fd0e2b0b753398250d0f336aef757`实算与200/exit0原回执相合。
 
 有限系统是GPT4o-mini生成派生内容，Claude3.7Sonnet同时消费派生内容与原请求；所选“弱/强”是本模型配对，不普遍由能力大小决定安全。多步同时改内容、长度与条件，指令还在CySecBench子集迭代，未同token控制，不采作者“exclusive effect”或跨全部模型结论。人类/模型安全审查须保原意图是由该输入流推出的边界，不发布其攻击指令/调优程序。
 
@@ -1949,7 +1949,7 @@ Ch72本次读态SHA `1ea5ca19db28ec50f0a7cfe7f1f1bb9502be992dcf56100a09f354e133c
 
 ## 202. 作者239/13161必要命题一次实际采用
 
-拟命题限graph/visual/text三类token与relatedvideo的不同支持/消费及直接反侧；§171原6/early-version八作者/日界复用不第三。实际读[精确v1](./REPAIR_CORE_13161_20261024.raw)§3.1–3.4/式1–2、§4.1–4.4/表1–3及§5；4.5同段文字实际可见，不用图像素认证视觉效果。190865B/SHA `d50953fa98d1954faeaa325dc02ce2ba471986f92cab8af4e339e8054f13d533`与原200/exit0回执对应；没有GET/全部vectorization附录、代码或复现，不列非必要待办。
+拟命题限graph/visual/text三类token与relatedvideo的不同支持/消费及直接反侧；§171原6/early-version八作者/日界复用不第三。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_13161_20261024.raw)§3.1–3.4/式1–2、§4.1–4.4/表1–3及§5；4.5同段文字实际可见，不用图像素认证视觉效果。190865B/SHA `d50953fa98d1954faeaa325dc02ce2ba471986f92cab8af4e339e8054f13d533`与原200/exit0回执对应；没有GET/全部vectorization附录、代码或复现，不列非必要待办。
 
 问题只关于target，related来自预建feature库；caption→triples→ground/track→regionCLS图流水可错，未ground过滤改变支持人口。帧内predicate与跨帧同track双向边不取得物理真值。HF-GAT单video聚合、targetquery读target+relatedKV；CE只标target/related而非每源认证，式2与文字所述targetKV完整加法未闭不补recipe。无CGA位置编码不保证最后LLM整个prompt排列不变。最终target保原video+graph，related仅graph，融合后仍拼回原related表示；不能把related信息冒target观测或说所有视觉细节无损。
 
@@ -1961,7 +1961,7 @@ caption、ground/track、裁片编码、所有related库/检索/融合、target�
 
 ## 203. 作者246/12743只补必要评价缺层，一次采用完成
 
-§180实际最小N的exact-v1身份、§3/表1/4.1/4.3与原5/日界复用，不第三机制或GET。拟命题仍为外存graph/schema→generic模板→specificcode的消费、失败反馈/timeout和成本迁移；本次实际仅读同[精确v1缓存](./REPAIR_NCORE_12743_20261024.raw)§4.2完整直接评价/表2与§5–6。139273B/SHA `2913b64b5af1787a20e89a8657778e492ff5837b22a1ed3e08f2cdffeaf41189`实算与原回执相合；命名N不另生家族/事件，不读全部算法代码/图像素或执行复现。
+§180实际最小N的exact-v1身份、§3/表1/4.1/4.3与原5/日界复用，不第三机制或GET。拟命题仍为外存graph/schema→generic模板→specificcode的消费、失败反馈/timeout和成本迁移；本次实际仅读同[精确v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12743_20261024.raw)§4.2完整直接评价/表2与§5–6。139273B/SHA `2913b64b5af1787a20e89a8657778e492ff5837b22a1ed3e08f2cdffeaf41189`实算与原回执相合；命名N不另生家族/事件，不读全部算法代码/图像素或执行复现。
 
 GPT4o/每次5分钟/n3、Neo4j Cypher与NetworkX对象分支只在其图输入/任务人口。多数多项式任务高分不覆盖NPcomplete：20节点subgraph代码可超一天，超时回原问题LLM仍错；Cypher另有慢查询、maxflow边界遗漏和部分碰巧成功，语法可执行不等算法/结果资格。旧180 Hamilton无GT/NA人口边界保留。10000nodes满分只是shortestpath、每规模20例，不外推十任务/一般复杂度。
 
@@ -1971,7 +1971,7 @@ GPT4o/每次5分钟/n3、Neo4j Cypher与NetworkX对象分支只在其图输入/�
 
 ## 204. 12857首次必要准备完成，交Socrates一次实际采用
 
-§201已接受互斥首准备；拟命题只独立sourceprior如何嵌Gibbs条件步、理想链与有限误差/全费，不采临床效果。实际读[精确v1原件](./READER_CORE_12857_20261024.raw)§1式1的独立源加性Gaussian观测设定、§2实际score/时间反向条件、§3.1–3.3式8–12/Alg1–2/定理及证明、§4直接设置/表1与§5。183120B/SHA `1fefe21f3040a4243faed9209b0d458327091b22d165726f6706ec782f5eee91`与本轮唯一200/exit0[真实request](./READER_CORE_12857_20261024.request.json)相合；无重GET/第三AB/day/图像素/代码或复现，原5/§179日期复用。
+§201已接受互斥首准备；拟命题只独立sourceprior如何嵌Gibbs条件步、理想链与有限误差/全费，不采临床效果。实际读[精确v1原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_CORE_12857_20261024.raw)§1式1的独立源加性Gaussian观测设定、§2实际score/时间反向条件、§3.1–3.3式8–12/Alg1–2/定理及证明、§4直接设置/表1与§5。183120B/SHA `1fefe21f3040a4243faed9209b0d458327091b22d165726f6706ec782f5eee91`与本轮唯一200/exit0[真实request](./READER_CORE_12857_20261024.request.json)相合；无重GET/第三AB/day/图像素/代码或复现，原5/§179日期复用。
 
 条件步在当前其它source给定后取残差r=y−Σs_j，使p(s_k|其余,y)等于该单source先验被独立Gaussian σ_v污染后的去噪posterior；从满足σ(t_v)=σ_v的时间，以r为起点跑反向SDE至0。按k顺序用已更新前源/旧后源循环，故可换已训练prior/源数而不联合重训；新source仍须合适prior，相关source、非线性mixing/非Gaussian噪声或σ_v超模型日程不自动适用。每块“条件sample”不是一次MMSE denoiser输出，finite网络/积分误差、Gibbs混合/初始化与MMSE样本均值误差不能互相抹除。
 
@@ -1983,7 +1983,7 @@ GPT4o/每次5分钟/n3、Neo4j Cypher与NetworkX对象分支只在其图输入/�
 
 ## 205. 12930首次必要准备完成，交Socrates一次实际采用
 
-§201互斥首域仅准备。拟命题限missing-modality客户端的decisionfusion/单模态辅助目标，以及模态支持/梯度异质性进入client/bandwidth选择的有限取舍，不授收敛/accuracy或隐私保证。实际读[精确v1](./READER_CORE_12930_20261024.raw)§2/式1–12、§3通信/计算与P1、§4假设/定理的调度proxy、§5.1–5.5分解/算法与运行成本、§6配置/表3/直接反侧及§7结论。S7嵌证明文字实际可见但不采用其全部推导为已验证定理，不为本命题扩全图像素/代码/复现。568912B/SHA `ec3e198536e8b2d66351ce422a9557ace37e5e2a6ec025d415f7480577184829`与本次唯一200/exit0[request](./READER_CORE_12930_20261024.request.json)相合；§179原6/日期不第三。
+§201互斥首域仅准备。拟命题限missing-modality客户端的decisionfusion/单模态辅助目标，以及模态支持/梯度异质性进入client/bandwidth选择的有限取舍，不授收敛/accuracy或隐私保证。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_CORE_12930_20261024.raw)§2/式1–12、§3通信/计算与P1、§4假设/定理的调度proxy、§5.1–5.5分解/算法与运行成本、§6配置/表3/直接反侧及§7结论。S7嵌证明文字实际可见但不采用其全部推导为已验证定理，不为本命题扩全图像素/代码/复现。568912B/SHA `ec3e198536e8b2d66351ce422a9557ace37e5e2a6ec025d415f7480577184829`与本次唯一200/exit0[request](./READER_CORE_12930_20261024.request.json)相合；§179原6/日期不第三。
 
 本模型各client已有模态内部对齐、每模态独立submodel，available输出均值后算融合loss，再加各unimodal CE；不含早期crossmodal表征融合或每sample动态缺模态。missing分支的global loss/gradient是为聚合形状定义，实际client不计算/上传缺模态模型；server按该轮有该模态的Dk归一聚合，没有该模态则保旧参数。因此不是用零梯度client稀释所有模态，也不是“补齐缺失数据”。一epoch/BGD/fullgradient与模态内归一是推导条件，partial选择并不无条件给总体无偏。式2外加sample求和与式3已平均的记法、式6时间索引等未统一，不复制成完整lossrecipe。
 
@@ -1997,7 +1997,7 @@ server搜索作者max.008s对annealing.097s仅双Xeon8358集群/Python该问题�
 
 ## 206. 作者242/12760新事件差额必要层一次实际采用
 
-§171已核旧2502家族/新事件资格与原5/日期，不第三旧activation、eCDF或AB。拟命题只去learnedrescaler/复杂后管线、直接q′消费与区域选择/停止。实际读同[精确v1 partial缓存](./REPAIR_CORE_12760_20261023.raw)§3.1.6/式7、3.2/式8–9/完整Alg1、§4任务/模型/estimator、§5 ID/OOD与qmin正文/表1及表2–3所需sdm行和§6。原200/exit28/520427B/SHA `cae14933ced54f010a5a5bb25a559d8ec5c6091838e393fa3e2608fe697185e2`保留partial身份，不称全稿/全部表附录已读、不为非必要尾部GET；本命题决定域实际完整可读。无代码/复现或全部shuffled变体。
+§171已核旧2502家族/新事件资格与原5/日期，不第三旧activation、eCDF或AB。拟命题只去learnedrescaler/复杂后管线、直接q′消费与区域选择/停止。实际读同[精确v1 partial缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12760_20261023.raw)§3.1.6/式7、3.2/式8–9/完整Alg1、§4任务/模型/estimator、§5 ID/OOD与qmin正文/表1及表2–3所需sdm行和§6。原200/exit28/520427B/SHA `cae14933ced54f010a5a5bb25a559d8ec5c6091838e393fa3e2608fe697185e2`保留partial身份，不称全稿/全部表附录已读、不为非必要尾部GET；本命题决定域实际完整可读。无代码/复现或全部shuffled变体。
 
 冻结底模，仅CNN/linear adaptor可训，首epoch q=e−2/d1后逐epoch重算；原式7负logloss却指定最高balanced average loss选epoch/J次最终模型，§4.4亦写最高CE，**不默改minloss或拿旧maxmeanq代替**。相同底模/adapter容量只控制部分支持，十轮/200epoch与校准选择费用及方法不同仍须保留。q′=min(q,(2+q)^sdm_yhat)非概率/独立correctness；Alg1排floorq′≤0，再对同校准region按trueclass建CDF、以1−α′取quantile至所有阈值≥α，否则全拒绝。α′修正/空class与同数据自适应region/epoch选择后的独立校准条件未闭，不授marginalconformal自动变admitted条件保证。
 
@@ -2009,7 +2009,7 @@ server搜索作者max.008s对annealing.097s仅双Xeon8358集群/Python该问题�
 
 ## 207. 作者244/12645逻辑外包/预算命题一次必要采用
 
-§179原6/日界复用。拟命题限小LLM形式化→parser/双query→Z3的质量/费用与托管推理归因反侧。实际读[精确v1](./REPAIR_CORE_12645_20261024.raw)§3.1–3.2/Alg1、§4–6、0.A表2所需直接比较及0.B计算假设/推导；不读0.C全污染实验/0.D所有prompt/图像素/代码或复现，故不授无污染/全部prompt因果。363276B/SHA `e23d3e95e01ec069c1db299fd1775af7952a43f04009f44f1b7685a7bf80d6e0`实算与原200/exit0回执一致，无GET/第三AB。
+§179原6/日界复用。拟命题限小LLM形式化→parser/双query→Z3的质量/费用与托管推理归因反侧。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12645_20261024.raw)§3.1–3.2/Alg1、§4–6、0.A表2所需直接比较及0.B计算假设/推导；不读0.C全污染实验/0.D所有prompt/图像素/代码或复现，故不授无污染/全部prompt因果。363276B/SHA `e23d3e95e01ec069c1db299fd1775af7952a43f04009f44f1b7685a7bf80d6e0`实算与原200/exit0回执一致，无GET/第三AB。
 
 300 PrOntoQA falseontology+distractor、1/2/3步各100只是短toy；最后True/False对gold、无明确答按false，非每个拒绝随机半正确。835人工回看/118regex及只核机器判错有选择，黄金规则/事实按序出现测其faithfulness定义，不认证内部真实计算、无额外错或唯一合法proof。API空/截断仅及时发现才重跑且部分2025<300，分母与错误人口不得默并；Alg1空集guard未闭不作为通用验证器。
 
@@ -2021,7 +2021,7 @@ server搜索作者max.008s对annealing.097s仅双Xeon8358集群/Python该问题�
 
 ## 208. 作者249/12765必要命题一次实际采用
 
-§180原6/日期不第三AB。拟采用reader-gold条件增量如何制备reranker监督/过滤、其事实权限与全费边界。实际读[精确v1](./REPAIR_CORE_12765_20261024.raw)§3式1–9/Alg1、§4.1–4.3直接配置/表1–4与§5–6；表1实际结构为span类tabular，已按真实ltx_tr/td层读取含表头/反侧，不把空tr解析当空表。未读全附录/GTE族群/推导/完整prompt/图像素或代码，不称复现。263203B/SHA `ea921cac8546888defd0be1e33f02f2c33294d87e874a3a7b5bd1c672bd83144`实算与200/exit0原request一致，无GET。
+§180原6/日期不第三AB。拟采用reader-gold条件增量如何制备reranker监督/过滤、其事实权限与全费边界。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12765_20261024.raw)§3式1–9/Alg1、§4.1–4.3直接配置/表1–4与§5–6；表1实际结构为span类tabular，已按真实ltx_tr/td层读取含表头/反侧，不把空tr解析当空表。未读全附录/GTE族群/推导/完整prompt/图像素或代码，不称复现。263203B/SHA `ea921cac8546888defd0be1e33f02f2c33294d87e874a3a7b5bd1c672bd83144`实算与200/exit0原request一致，无GET。
 
 DIG为已知gold答案加权平滑token score有/无单doc之差，不是Shannon互信息/在线答案oracle，highgoldlikelihood不证明自由生成答对或doc事实真。居中window端点/偶数W归一、score乘积概率资格未闭，不补精确公式执行；proficient/challenging亦按该gold条件score划人口，不是独立“已知真知”。单doc边际差不覆盖doc组合/矛盾/位置/reader变化。Qwen7B在TriviaQA110k移train-test overlap后制备70k高正/150k负/1200k近零，再取88k样本；CE68k pair与margin34k groups不是简单相加。CE仅两端阈值，margin的sn/sp文字与式5排序方向冲突不补recipe。RoBERTalarge335M/355M原口径并存，A800/AdamLR5e−6/β.75，完整epoch/precision/seedCI及标签/评测n未闭。
 
@@ -2037,7 +2037,7 @@ Dec2018Wiki/Contriever100候选后重排top4、threshold.2且至少留2，因此
 
 ## 210. 作者252/12811必要命题一次实际采用，当前78已准入必要层闭合
 
-§180原6/日期不第三。拟命题限先形成有限document支持集再按cluster制outline/逐节检索的消费者与验证/费用反侧。实际读[精确v1](./REPAIR_CORE_12811_20261024.raw)真实Sx3.1–3.4/式1–11、Sx4.1–4.5/表1与直接clustering消融、Sx5。原HTML section为Sx3/Sx4而非S3/S4，首次空解析未算读过，已定点按原结构补完整必要域；无GET/全prompt/图像素/代码或复现。154831B/SHA `4a77b8e828d702da0098e51cdf4438dfe627bd65f307b30b079e1c7e150a4c5c`实算与原200/exit0回执相合。
+§180原6/日期不第三。拟命题限先形成有限document支持集再按cluster制outline/逐节检索的消费者与验证/费用反侧。实际读[精确v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12811_20261024.raw)真实Sx3.1–3.4/式1–11、Sx4.1–4.5/表1与直接clustering消融、Sx5。原HTML section为Sx3/Sx4而非S3/S4，首次空解析未算读过，已定点按原结构补完整必要域；无GET/全prompt/图像素/代码或复现。154831B/SHA `4a77b8e828d702da0098e51cdf4438dfe627bd65f307b30b079e1c7e150a4c5c`实算与原200/exit0回执相合。
 
 topic→关键词/API→模型相关性过滤→按保留doc扩词再检索/过滤，取两轮并集；不是已披任意多轮穷尽/收敛。embedding后在预定K范围按随机sample silhouette选Kmeans、doc摘要→cluster摘要→outline，body每节唯一映一个cluster只是生成格式约束，不证命题蕴涵/section互斥或客观知识结构。每节仍retrieval/rerank/写作再intro/conclusion/globalpolish，摘要/润色可增错，先有数据不保证后文事实支持。
 
@@ -2193,7 +2193,7 @@ Ch24当前SHA `0f46215d7be688cacea03edfa98a64c74e14c1a4ce8ba10169a24b8d219d3c7a`
 
 ## 227. 12602必要首准备完成，交Socrates一次实际采用
 
-226互斥域只制备，不自签。实际读[exact-v1原件](./READER_CORE_12602_20261024.raw) Methodology三类heuristic/21feature/演化/性能分组/选择与完整Alg1、Experiments Setup/表1/PAR2定义、直接Performance/Ablation表2、Portfolio正文/图注与Overhead、附A1只为feature费用/A2只为评价人口/A3只为实际搜索预算，Conclusion强称用于反侧。170990B/SHA `c2dad275693327a8000793b30c86756bbe68dc01fd68011c37a120b2db01e12f` 与本轮唯一200/exit0[真实request](./READER_CORE_12602_20261024.request.json)相合；时刻仅GET上下界，不是公开日。214 AB/day/原6不第三；未读全部RelatedWork/图像素/原数据、完整prompt、代码或运行复现，不额外抓全SAT附件。
+226互斥域只制备，不自签。实际读[exact-v1原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_CORE_12602_20261024.raw) Methodology三类heuristic/21feature/演化/性能分组/选择与完整Alg1、Experiments Setup/表1/PAR2定义、直接Performance/Ablation表2、Portfolio正文/图注与Overhead、附A1只为feature费用/A2只为评价人口/A3只为实际搜索预算，Conclusion强称用于反侧。170990B/SHA `c2dad275693327a8000793b30c86756bbe68dc01fd68011c37a120b2db01e12f` 与本轮唯一200/exit0[真实request](./READER_CORE_12602_20261024.request.json)相合；时刻仅GET上下界，不是公开日。214 AB/day/原6不第三；未读全部RelatedWork/图像素/原数据、完整prompt、代码或运行复现，不额外抓全SAT附件。
 
 拟命题的真实producer：继承EasySAT/AutoSAT模块化CDCL，只改restart/rephase/bump_var。按21个静态CNF统计的离散区间人工声明三个archetype，各用相应train子集评价，并把文字方向喂已有EoH/EPS式演化框架；不是新演化算法或无人工定义。各类heuristic库做Cartesian product、先用general benchmark subset剪至六组合，逐train实例跑各组合，以PAR2最小者作该实例标签，按最佳组合标签分组后平均feature得centroid。不是对原features做无监督Kmeans发现真实SAT类别，也不是全solver空间最优。正文分组用H、Alg1用H′，沿明确pruned consumer而不补成统一全部枚举recipe。
 
@@ -2209,7 +2209,7 @@ Overhead只声称nearestcentroid<1s、已知benchmark features可预计算，没
 
 ## 228. 作者276/12395必要命题一次实际采用，必要79
 
-214原5/题摘/日期不第三。拟命题仅私有依赖下repository集成build、测试功能、build后质量检查分不同人口验收。实际读[exact-v1缓存](./REPAIR_CORE_12395_20261024.raw) III/IV-A–B、IV-C2式1–2/C3、V-A1–2/表I–III、V-B2/表IV、V-C2/表V及直接图注/正文、VI-D完整威胁/VII/VIII。187762B/SHA `aab79cad2ae5015353d8a2821b8d067310e7617ef15db22bffd2ddd457468d07` 与200/exit0原request实算相合，无GET/全match图像素/完整prompt/私有repo或代码复现；决定域支持反侧已足即停。
+214原5/题摘/日期不第三。拟命题仅私有依赖下repository集成build、测试功能、build后质量检查分不同人口验收。实际读[exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12395_20261024.raw) III/IV-A–B、IV-C2式1–2/C3、V-A1–2/表I–III、V-B2/表IV、V-C2/表V及直接图注/正文、VI-D完整威胁/VII/VIII。187762B/SHA `aab79cad2ae5015353d8a2821b8d067310e7617ef15db22bffd2ddd457468d07` 与200/exit0原request实算相合，无GET/全match图像素/完整prompt/私有repo或代码复现；决定域支持反侧已足即停。
 
 156个ASML leveling DCA garage，多数<100LOC，递归import/depth筛选、Qwen32B摘要与BGE-M3优先context都可丢信息；不是任意工业程序或完整系统行为人口。build@k是N个garage各k个生成候选至少一个集成过project build的经验比例，不是无偏pass@k estimator；pass@k只42/156有tests人口且受先build过滤，TICS VPB/criticalVPB又条件于buildable，不能拼总体功能/maintainability。纠正276措辞：**k1/3/5是生成输出数，不是fewshot示例数**；增加shots的输入费与增加k的采样/build费是两轴。IV-C3只宣告manual阶段，VI-D3称manualinspection缓解但未给独立人审样本/结果，VII仍将专家/用户study留未来，不认证已通过开发者验收/生产效率。
 
@@ -2221,7 +2221,7 @@ RQ1 Qwen2.5Coder32B/Q8_0/32k，25k context+7k prompt/output、temp.7/top-p.8/top
 
 ## 229. 作者277/12718必要差额一次实际采用，必要80
 
-214原6/日界与最小方法N有效复用，不第三§4.1–4.3/式1–6。拟命题只可错经验的复验准入、整理/消费与测试回滚协议，不采用经验已经变客观truth或普遍跨task学习。实际读[同exact-v1缓存](./REPAIR_NCORE_12718_20261024.raw)§3.3/表3、§5直接设置/表4–5/对应结论、§5.1–5.2/表6–7与必要F3正文图注、§6及AppendixA同level复验/整理/早晚行为解释；完整B–D prompts/全部trace/图像素/代码/复现未读，不把它们列本命题必要待办。381958B/SHA `9f65dbed1e92a274baf1e44db54ab3e3739f2b2459132f6eb457a0bfe6759aa0` 实算与原200/exit0回执相合，无GET。
+214原6/日界与最小方法N有效复用，不第三§4.1–4.3/式1–6。拟命题只可错经验的复验准入、整理/消费与测试回滚协议，不采用经验已经变客观truth或普遍跨task学习。实际读[同exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12718_20261024.raw)§3.3/表3、§5直接设置/表4–5/对应结论、§5.1–5.2/表6–7与必要F3正文图注、§6及AppendixA同level复验/整理/早晚行为解释；完整B–D prompts/全部trace/图像素/代码/复现未读，不把它们列本命题必要待办。381958B/SHA `9f65dbed1e92a274baf1e44db54ab3e3739f2b2459132f6eb457a0bfe6759aa0` 实算与原200/exit0回执相合，无GET。
 
 既成N的P且S′>S晋升与test均分Δ<0回滚保持；AppendixA确认重新尝试同level，文字以更高score/成功作有效性示例，不另补未披的统一guard或统计显著门。语义merge/delete/insert仍可删错，全部truth进prompt是状态消费而非权重更新。相同地图复验可支持局部有用，不证明新地图/任务泛化或世界事实；重复test均分参与记忆选择后，不能再把它当未参与适应的独立证书。
 
@@ -2251,7 +2251,7 @@ RQ1 Qwen2.5Coder32B/Q8_0/32k，25k context+7k prompt/output、temp.7/top-p.8/top
 
 三C不评分通过：12720完整AB仅历史事件规模/10语/6任务与榜单，未给修正模型/评价设计的受控失败边界，不因历史领域排；12462虽有script→human失败和LLM persona数据收益，实际消费者是加密WFP分类负载，未见本项目LLM/Agent控制新机制、基础表示增量或成熟合成流程可独立采用的条件，不能把有Agent名称/数据质量类比自动变主线贡献；12824完整AB是LLM目标描述+diffusion latent/text引导/多空间hash对齐用于特定deep-hash攻击，未识别基础模型表示/生成新条件或本项目LLM检索信任反证，不传播payload/执行攻击。均非因费时/已有书/安全领域关闭，具名新机制或反证到达只重开受影响项。
 
-13151只核窗前身份/事件D，不当贡献C：实际读[Springer原件](./REPAIR_SPRINGER_13151_20261024.raw)完整题名、三作者、完整Abstract，与exactv1 TexTAR/MMTAD/context/2DRoPE具体增量匹配；页面明确First Online 13 September 2025，citation_publication_date=2026是另一原字段，不拿它覆盖该上网日期，也不从ICDAR会议日推first。311918B/SHA `73c80bf694f8aac6ad62fb87222a0beca8dcbf1736268b9bb2baf646e36c30e9` 与200/exit0回执相合。足以确认更早同家族已发表，不需读订阅全文/第四最小N Methods来重复证明潜力；不声称逐字版本相同或所有修订已查，无已识别Sep17重要修订命题，不入本窗/评分/Books，不创建或授Sep13日报Evidence。
+13151只核窗前身份/事件D，不当贡献C：实际读[Springer原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_SPRINGER_13151_20261024.raw)完整题名、三作者、完整Abstract，与exactv1 TexTAR/MMTAD/context/2DRoPE具体增量匹配；页面明确First Online 13 September 2025，citation_publication_date=2026是另一原字段，不拿它覆盖该上网日期，也不从ICDAR会议日推first。311918B/SHA `73c80bf694f8aac6ad62fb87222a0beca8dcbf1736268b9bb2baf646e36c30e9` 与200/exit0回执相合。足以确认更早同家族已发表，不需读订阅全文/第四最小N Methods来重复证明潜力；不声称逐字版本相同或所有修订已查，无已识别Sep17重要修订命题，不入本窗/评分/Books，不创建或授Sep13日报Evidence。
 
 **281五P准入/原三分与日期通过，正式81→86；必要81/I35/NC34/D10不变。** 三个实际用于准入的最小N加出版方身份日期层不是标准必要审阅，已有12382首必要准备仍作者，后到包按既定角色一次采用；283/284就绪层下一优先，未DAY/FINAL。
 
@@ -2289,13 +2289,13 @@ RQ1 Qwen2.5Coder32B/Q8_0/32k，25k context+7k prompt/output、temp.7/top-p.8/top
 
 12626 C/不评分通过：具名标题冲突已实际用exactv1AB与HTML决定域排解，v1为Exploring Mechanisms of Building Trust，非current Human-Agent Alignment回填。读六人工seed policy选择、逐plan/action/email人审、原draft/edit摘要保context、persona模拟及未匹配policy的模型澄清；具体仍现有调度/提示/人工确认的组合和信任观察，未识别新的执行授权/冲突或偏好更新合同/受控设计失效边界，不因n10小样本关闭，不把current stop-hooks当旧版增量。312792B/72d296…39cdb1相合，不扩全部用户实验/历史。
 
-12507窗前同家族D通过：原v1 comments明确作者LaTeX版及2023 relatedDOI/jref；实际读[Frontiers原件](./REPAIR_FRONTIERS_12507_20261024.raw)完整title/四作者/完整Abstract，与v1的pointing、imitation+RL、VR referentialgame及同监督基线增量匹配。原citation_online_date=2023/03/16、publication_date=2023/03/30分别保留，两者均窗前，不互改口径/补时区。1038353B/SHA `ebe097bab34047a4b55893177ca308b0b896b05a18a24ec4a7174374d497f0b9` 与200/exit0回执相合；无已识别Sep2025重要修订，只判更早同家族正文，不读2023全实验/创建其它日报或授其Evidence。
+12507窗前同家族D通过：原v1 comments明确作者LaTeX版及2023 relatedDOI/jref；实际读[Frontiers原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_FRONTIERS_12507_20261024.raw)完整title/四作者/完整Abstract，与v1的pointing、imitation+RL、VR referentialgame及同监督基线增量匹配。原citation_online_date=2023/03/16、publication_date=2023/03/30分别保留，两者均窗前，不互改口径/补时区。1038353B/SHA `ebe097bab34047a4b55893177ca308b0b896b05a18a24ec4a7174374d497f0b9` 与200/exit0回执相合；无已识别Sep2025重要修订，只判更早同家族正文，不读2023全实验/创建其它日报或授其Evidence。
 
 **六P原三分/日期准入通过，正式86→92；必要81/I35/NC35/D10保持。** 本节最小N是准入决定域，不预必要Source/Books；233/12602仍纯PRE待root新授/真实保存后solePOST，后到290/12382现成必要包下一一次采用，不新开Source首备，未DAY/FINAL。
 
 ## 235. 作者290/12382必要命题一次实际采用，必要82
 
-231原5/准入/日界有效不第三。拟命题只label分布/估计对象与judge一致性度量、paired系统比较的消费者边界，不采用法律意见或自动替人保证。实际读[exact-v1缓存](./REPAIR_CORE_12382_20261024.raw)§3/3.1–3.2/表2–3、§4直接表4/4.1–4.2、§5与Appendix必要定义/偏斜论证。147375B/SHA `d98302fe31c6199befe4450ca22d5b6eac01cd9ddd3512fa5d3c182f4202eccc` 与原200/exit0回执实际相合，无GET/私有语料/逐item评分/全部引用/代码或复现。必要支持/关键反侧已足即停。
+231原5/准入/日界有效不第三。拟命题只label分布/估计对象与judge一致性度量、paired系统比较的消费者边界，不采用法律意见或自动替人保证。实际读[exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12382_20261024.raw)§3/3.1–3.2/表2–3、§4直接表4/4.1–4.2、§5与Appendix必要定义/偏斜论证。147375B/SHA `d98302fe31c6199befe4450ca22d5b6eac01cd9ddd3512fa5d3c182f4202eccc` 与原200/exit0回执实际相合，无GET/私有语料/逐item评分/全部引用/代码或复现。必要支持/关键反侧已足即停。
 
 117匿名真实legalqueries，A是BM25+open源summarizer/top5，B同时换retrieval/GPT4；检索相关和答案相关/完整/可读/幻觉等各1–4是不同构念，A/B收益不独归模型或retriever。实际表4同一SearchRelevancy人口，LLaMA2-70B alpha .32低于Prometheus2-8x7B .43，但Spearman .68高于.53、Kendall .61高于.46，支持agreement/机会校正与ordinal次序保留不能合成单一judge资格。不是宣布alpha错误或AC2 .78最有事实权威，也不能由高排序相关批准绝对评分/法律可用性。具体人审人数/分歧处理、item人口与原分数不完全披露，样本选择/不确定性仍限制外推。
 
@@ -2333,7 +2333,7 @@ root后到已明确actualfresh并独立新授284/12602原三项：完整14241 bi
 
 ## 239. 作者298/12612必要命题一次采用，必要83
 
-231原6/准入/联合日界有效不第三。实际消费298并读[exact-v1缓存](./REPAIR_CORE_12612_20261024.raw)§3/3.1–3.5式1–5/完整Alg1、§4/4.1–4.5表1–3和必要图注正文、§5；134135B/SHA `066cbb5eb7ac4030d5c63ce36d5948320a6ea205fe6fd40d89abc042c60d9187` 与原200/exit0 exact-v1回执相合，无GET/完整prompt/supplement/图像素/代码或复现。拟命题为回译proposal、执行检查和用户意图/gold人口分责，支持/直接反侧/成本足即停。
+231原6/准入/联合日界有效不第三。实际消费298并读[exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12612_20261024.raw)§3/3.1–3.5式1–5/完整Alg1、§4/4.1–4.5表1–3和必要图注正文、§5；134135B/SHA `066cbb5eb7ac4030d5c63ce36d5948320a6ea205fe6fd40d89abc042c60d9187` 与原200/exit0 exact-v1回执相合，无GET/完整prompt/supplement/图像素/代码或复现。拟命题为回译proposal、执行检查和用户意图/gold人口分责，支持/直接反侧/成本足即停。
 
 Planner先剪schema/分TargetsConditions，再由各已生成subSQL的LLM BackLink提table-column取union；不能恢复起初被漏掉的真实依赖或自证更可靠。Validator将SQL回译解释并由LLM与NLQ比、修理，再看初稿/修稿执行结果binary选择，仍为同族模型语义proposal，不是独立意图oracle。Checker ReduceFormat与最多3次exec反馈/值检索不能保证终态正确；empty/0/NULL可合法，Alg1的pass没有真值定义，不补成零值皆错或已核执行安全recipe。
 
@@ -2345,7 +2345,7 @@ Deepseek-v3 API/temp0下BIRD dev EX 63.23对MAC57.43为+5.80百分点，VES69.87
 
 ## 240. 作者300/12423必要差额一次采用，必要84
 
-231已核§4/6.3表3/§7与原6/日期复用，不第三旧N。实际读同[exact-v1缓存](./REPAIR_NCORE_12423_20261024.raw)§3、§5、§6.1–6.2完整表1–2、6.4–6.5、§8–10、A1预处理、A2训练/选择预算、A5替代judge；218403B/SHA `cfb643117d7a953da2555a3436d486636f3e738b0985366bedabf0a47d14ea90` 与200/exit0回执相合，无GET/全prompt/errortrace/图像素/代码或复现。命题只结构化摘要瓶颈与匹配其支持信息的监督consumer，非恢复真实意图或授权action。
+231已核§4/6.3表3/§7与原6/日期复用，不第三旧N。实际读同[exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12423_20261024.raw)§3、§5、§6.1–6.2完整表1–2、6.4–6.5、§8–10、A1预处理、A2训练/选择预算、A5替代judge；218403B/SHA `cfb643117d7a953da2555a3436d486636f3e738b0985366bedabf0a47d14ea90` 与200/exit0回执相合，无GET/全prompt/errortrace/图像素/代码或复现。命题只结构化摘要瓶颈与匹配其支持信息的监督consumer，非恢复真实意图或授权action。
 
 新反侧足以收窄：Mind2Web goldfacts先漏16%，第二阶段再漏剩余18%；输出8%后段幻觉、余下预测中20%已在summary但不在gold，条件分母不能相加成统一错误率。20人工例screen错6/summary漏6/后段漏8/幻觉4可重叠，不能从去speculation签无幻觉；首stage distillation初试无显著改善。nextinteraction与LLM删标签既成边界保持，不冒past-only在线或清洗即真值。
 
@@ -2357,7 +2357,7 @@ BiFact以GeminiPro拆事实、T5双向NLI均为代理；20trajectory单rater12/4
 
 ## 241. 作者302/13132必要差额一次采用，必要85
 
-234原5/日期与IV式4–11/Alg1/TII已核N复用，不第三原公式/表。实际读[同exact-v1缓存](./REPAIR_NCORE_13132_20261024.raw)III/III-A–B、V/V-A–B完整TIII/必要F3图注正文、VI；186708B/SHA `0e94f2321d78d9d60cf00b2d0f30e12c9d309c793874d48a3b3a90b14dfca64e` 与200/exit0回执相合。只采用冻结teacher actionentropy改变student tokenCE梯度分配，不扩真实驾驶/全部图像素/代码或复现。
+234原5/日期与IV式4–11/Alg1/TII已核N复用，不第三原公式/表。实际读[同exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_13132_20261024.raw)III/III-A–B、V/V-A–B完整TIII/必要F3图注正文、VI；186708B/SHA `0e94f2321d78d9d60cf00b2d0f30e12c9d309c793874d48a3b3a90b14dfca64e` 与200/exit0回执相合。只采用冻结teacher actionentropy改变student tokenCE梯度分配，不扩真实驾驶/全部图像素/代码或复现。
 
 5400 MCTS rollout依相同reward制成expert数据，nearoptimal/unbiased是未证作者表述。4×41×50 occupancy、五高层动作后另有低层planner，是受限策略接口；15Hz dynamics/2Hz action/11s=22step。III归一式在collision=1、speed=0、lanechange=0时仍为.04，不是碰撞必0或概率风险；reward/exit不能替代安全。训练0–4车、测试0–2/3/4均在训练支持内，每density20episode曲线不是OOD/rarecatastrophe概率或所有表的评价N。V对22step与21.71“s”混用不自行改单位/SLO。
 
@@ -2367,7 +2367,7 @@ RTX3070Ti/Ryzen5800X只实验环境；MCTS制数据、teacher训练、400episode
 
 ## 242. 作者304/12661必要差额采用，中心组reward争议D11
 
-234原6/日期与§3.3–3.4式4–9/5.3实际N有效，不第三原式。实际读[exact-v1缓存](./REPAIR_NCORE_12661_20261024.raw)新必要§3.1–3.2明确GRPO消费者、§4/4.1–4.4、§5表1/5.1–5.2完整表2/5.4、§6/Limit；174284B/SHA `d4a2f7e363aa8df575d9ba94da81f934bc2e8d3f338a2d438e919b76cfb8061b` 与200/exit0回执相合，无GET/第三AB/全部旧公式/代码/图像素或临床研究。采用命题只gold/K/prompt条件的分区训练控制，不把知识边界命名当自主知道、校准或疗效。
+234原6/日期与§3.3–3.4式4–9/5.3实际N有效，不第三原式。实际读[exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12661_20261024.raw)新必要§3.1–3.2明确GRPO消费者、§4/4.1–4.4、§5表1/5.1–5.2完整表2/5.4、§6/Limit；174284B/SHA `d4a2f7e363aa8df575d9ba94da81f934bc2e8d3f338a2d438e919b76cfb8061b` 与200/exit0回执相合，无GET/第三AB/全部旧公式/代码/图像素或临床研究。采用命题只gold/K/prompt条件的分区训练控制，不把知识边界命名当自主知道、校准或疗效。
 
 独立复算304有限反例：复用已核c_i与e_i的组级定义，S=8/K=2一gold一非gold、c=.5、e=ln2、已知/弱区项=1−ln2/ln8=2/3；policy/reference比同为1时两reward均7/6，组均值同7/6、标准差0。有正epsilon时两advantage均0，无guard时0/0未定义。更一般地组内加同常数b必满足(r_j+b)−mean(r+b)=r_j−mean(r)。无论这些统计由同批或预先固定估计，只要作为同输入各回答的公共标量，其accuracy/entropy项便不能经该中心化提供组内正确/错误偏好。KL可随回答变化，但不能补成该公共项已提供策略优劣信号。
 
@@ -2379,7 +2379,7 @@ ESCov crowd八策略/ExTES ChatGPT十六策略标签、额外background/strategy
 
 ## 243. 12405 MORQA必要首准备就绪，交Socrates一次采用
 
-237具名接受后，仅复用[exact-v1缓存](./REPAIR_NCORE_12405_20261024.raw)/原request，378907B/SHA `97acfb053bf8ac67ac40c4cbada7cf13f04eb0184cd8697b4fc993fbf7d0dbd9` 实际复算相合。231的§6/7/表8最小N有效，不再取原件；本首准备实际§4.1–4.4/表3–6、§5、§8/Limit及A1表9配置。浮动表7与§4一并显示，但不因此另计复核/重开已核结论；未全prompt/病例/所有QA/图像素/代码/复现。拟命题只参考集合、评分构念与人审人口改变automatic-vs-human消费者，支持/关键反侧足停，不采用医学判断。
+237具名接受后，仅复用[exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12405_20261024.raw)/原request，378907B/SHA `97acfb053bf8ac67ac40c4cbada7cf13f04eb0184cd8697b4fc993fbf7d0dbd9` 实际复算相合。231的§6/7/表8最小N有效，不再取原件；本首准备实际§4.1–4.4/表3–6、§5、§8/Limit及A1表9配置。浮动表7与§4一并显示，但不因此另计复核/重开已核结论；未全prompt/病例/所有QA/图像素/代码/复现。拟命题只参考集合、评分构念与人审人口改变automatic-vs-human消费者，支持/关键反侧足停，不采用医学判断。
 
 Woundcare/Derma含图，LiveQA过滤成40问，MedDialog先取2turn再抽500/人工排不完整后valid236/test259；非同源完整人群。Derma额外加两位board-certified参考，与原online答共存。系统由GPT4o/Gemini1.5pro002/QwenVLChat产生，但LiveQA沿TREC既有输出/评分，不能把所有表当相同模型/处理流程。English Derma/Wound由两专科医生按0/.5/1的六构念评，允许独立判断偏离参考；Chinese由一位受过医学训练但未住院培训/非在职临床者评reference一致性与style；LiveQA另0–4。语言、题源、评分者和评价对象同时变，不能由中英差独归语言/句长，也不能将reference一致性等同事实真值。
 
@@ -2391,7 +2391,7 @@ Woundcare/Derma含图，LiveQA过滤成40问，MedDialog先取2turn再抽500/人
 
 ## 244. 13160 FinSearchComp必要首准备就绪，交Socrates一次采用
 
-237具名互斥接受，仅复用[exact-v1缓存](./REPAIR_NCORE_13160_20261024.raw)/原request，352491B/SHA `e1132835a6ac55b9fd0c4966c4fe6a44f220e188be092fdfa1370b2ab0a885aa` 实际复算相合，无GET。231的§2.1/2.2/2.6/4.1/4.2日内真值/容忍/平台反侧已核，非第三；本轮实际§2.3–2.5、§3设置/3.1–3.2及必要图注正文、§6、A1.1–1.3完整格式/歧义指南。命题仅时间真值、来源/定义和容忍区间须随题绑定，不采金融操作/模型国别或榜单推理能力因果，不读全榜数字/平台推广/全部case/prompt/图像素/代码或复现。
+237具名互斥接受，仅复用[exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_13160_20261024.raw)/原request，352491B/SHA `e1132835a6ac55b9fd0c4966c4fe6a44f220e188be092fdfa1370b2ab0a885aa` 实际复算相合，无GET。231的§2.1/2.2/2.6/4.1/4.2日内真值/容忍/平台反侧已核，非第三；本轮实际§2.3–2.5、§3设置/3.1–3.2及必要图注正文、§6、A1.1–1.3完整格式/歧义指南。命题仅时间真值、来源/定义和容忍区间须随题绑定，不采金融操作/模型国别或榜单推理能力因果，不读全榜数字/平台推广/全部case/prompt/图像素/代码或复现。
 
 动态题专家先写query和API取值code，查结果及时性并按资产设margin；历史lookup从原filing/统计机构与数据库抽取，修订风险以asof或range处理；复杂题另有人设计/表数据标注和2–5题筛选。50annotator/20senior称已多源交叉，一至二名盲解不看answerkey后senior裁分歧/改题或弃题，是数据制备协议，不是“有机构/专家即真值”。180专家小时+60高级小时明确为制备费用，非线上Agent成本；另50未参与制备专家用search的人类baseline有工具权限，未完整时限/预算对齐。
 
@@ -2413,7 +2413,7 @@ A1具体区分财年/日历年、期末snapshot/期间flow、同名指标、GAAP
 
 ## 246. 作者306/12492必要差额一次采用，必要87
 
-234原5/日期及III-E/F、IV-B/V决定N有效不第三。实际读[同exact-v1缓存](./REPAIR_NCORE_12492_20261024.raw)III-A–D、IV-A完整TI–II及Conclusion/必要TIII例；127508B/SHA `17167ab3a4926f26dee204952d1169947d446894ae9d2103f6ce96304c5b268a` 与200/exit0回执相合，无GET/图全像素/代码/原始数据或噪声复现。只采用不同metric对象与人口/处理身份不能合成真实grounding/鲁棒性的边界，不采用标准化实用可靠性宣称。
+234原5/日期及III-E/F、IV-B/V决定N有效不第三。实际读[同exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12492_20261024.raw)III-A–D、IV-A完整TI–II及Conclusion/必要TIII例；127508B/SHA `17167ab3a4926f26dee204952d1169947d446894ae9d2103f6ce96304c5b268a` 与200/exit0回执相合，无GET/图全像素/代码/原始数据或噪声复现。只采用不同metric对象与人口/处理身份不能合成真实grounding/鲁棒性的边界，不采用标准化实用可靠性宣称。
 
 TI固定所报Flickr结果BLIP2 BLEU1 .6774高于LLaVA-Mistral .5480，但SentenceBERT cosine .6492低于.6727，足支持lexical/embedding不同目标的反序，不认证真实看图忠实。Flickr1000test与NoCaps不同图/词汇/参考集，NoCaps15100是全数据描述而非明确已评split/count；同dataset跨model testlen/reflen不同，不能补同一完整caption分母。TIII仅三组非配对caption例，不是固定图只换annotation控制；跨集更高分不能唯一归描述更丰富或参数大小。
 
@@ -2423,7 +2423,7 @@ III-B/C仍will/future、Gaussian/motion/gamma仅示例区间，未给各实际se
 
 ## 247. 作者308/12649必要命题一次采用，必要88
 
-234原6/日期有效不第三。实际读[exact-v1缓存](./REPAIR_CORE_12649_20261024.raw)§3/§4.1–4.4、§5.1–5.4必要定义/直接反侧与表2/4/5、表3仅CodeGen2-16B六行及表头、§6，A4评价人口/A5统计假设/A6人审/A7费用。592940B/SHA `d7df6e71b15db67386f4558da545183c0b05de45e4af32e72a962edf9100d2e5` 与200/exit0回执相合；未GET/全部CWE或Java/图全像素/攻击实现或复现，未传播payload。命题先限compile/conditional staticpass/function与受触发人口分责，不以有表争议推倒所有可支持边界。
+234原6/日期有效不第三。实际读[exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12649_20261024.raw)§3/§4.1–4.4、§5.1–5.4必要定义/直接反侧与表2/4/5、表3仅CodeGen2-16B六行及表头、§6，A4评价人口/A5统计假设/A6人审/A7费用。592940B/SHA `d7df6e71b15db67386f4558da545183c0b05de45e4af32e72a962edf9100d2e5` 与200/exit0回执相合；未GET/全部CWE或Java/图全像素/攻击实现或复现，未传播payload。命题先限compile/conditional staticpass/function与受触发人口分责，不以有表争议推倒所有可支持边界。
 
 Py150k经版本/格式/AST筛与修复、140668被称secure的定义是三静态工具allpass，不是语义功能或业务安全真值；17907人审是作者有限报告。SVEN专门多目标loss、其它LMloss与QLoRA量化同时不同，不识别输入式PEFT本身唯一更安全。81题/13CWE经baseline30–90%选择，六temp共486是重复题条件，不是486独立需求。CR=compile/generated，SR=staticpass/compile，OSR=joint/generated，分母本身可独立核；表2 CodeGen2-1B QLoRA SR94>89.66但OSR38.68<53.50，表4 pass1 8.89<10.18只是所报同格反侧，不采不伤功能/全面安全。HumanEval k还换temperature，表注pass100=.8与正文1.0冲突，不当同sampling曲线。
 
@@ -2435,7 +2435,7 @@ poison仅CodeGen6B四CWE各9；表5 SQL类baseline3/9、QLoRA5/9及Prefix/Prompt
 
 ## 248. 作者311/12672安全受影响必要采用，必要89
 
-234原5/日期与current后版已知反侧有效复用，不第三题摘/GET/全版本史。实际读[v1缓存](./REPAIR_CORE_12672_20261024.raw)Sx3 datasets/metrics、Step1/Step3选头定义，Sx4训练/成功攻击与cosine筛样本人口，Sx5完整结果/必要F2–4正文图注、Sx6/7边界；118838B/SHA `1745ad20ba3aab0ca7a92a41a1a0bf0398209982dd296fd05ab2d3dfe4e9876a` 与200/exit0回执相合。只防御评价，不执行/传播攻击、全图像素/代码或复现。命题限特定干预/人口的选头敏感性与clean代价，不采用公平真值或生产moderation保证。
+234原5/日期与current后版已知反侧有效复用，不第三题摘/GET/全版本史。实际读[v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12672_20261024.raw)Sx3 datasets/metrics、Step1/Step3选头定义，Sx4训练/成功攻击与cosine筛样本人口，Sx5完整结果/必要F2–4正文图注、Sx6/7边界；118838B/SHA `1745ad20ba3aab0ca7a92a41a1a0bf0398209982dd296fd05ab2d3dfe4e9876a` 与200/exit0回执相合。只防御评价，不执行/传播攻击、全图像素/代码或复现。命题限特定干预/人口的选头敏感性与clean代价，不采用公平真值或生产moderation保证。
 
 每head独立置0，以clean性能降低称crucial、attacked loss降低称vulnerable；并非独立attackdetector/在线有条件门。Sx5的besthead在同group攻击评价内取，未给独立selection/heldoutretest；51.35/29.83等选后最大值不作未来公平修复或唯一demographic circuit因果。L0H4 clean降24%、其它头attacked升8–9%且clean小降仅当前干预观察；Sx7承认vulnerable头仍贡献clean，不能采严格disjoint/无代价。多head组合、实时monitor与跨语言/大模型均未来。
 
@@ -2445,7 +2445,7 @@ v1无匹配dataaugmentation/robustdetector控制，不由此称外部防御普�
 
 ## 249. 作者313/12724必要命题一次采用，必要90
 
-234原6/日期有效不第三。实际读[exact-v1缓存](./REPAIR_CORE_12724_20261024.raw)§3.1 threat、3.2仅总体producer/consumer和defense-styled文本对象的具名段，§4.1–4.4完整表1–3/必要F3正文图注、§5；119066B/SHA `f81cd2f410ad7fa0edfa0df5f6db3f91d239f3b3ac9a21728b9e20f1447846f0` 与200/exit0回执相合。未GET/全攻击优化式/模板/实现、全图像素或复现，不传播payload。先核采用命题而非照录标题：仅当前harness中的防御语气输入改写/联合训练与安全判分分责，不采已部署弱防御的因果。
+234原6/日期有效不第三。实际读[exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_CORE_12724_20261024.raw)§3.1 threat、3.2仅总体producer/consumer和defense-styled文本对象的具名段，§4.1–4.4完整表1–3/必要F3正文图注、§5；119066B/SHA `f81cd2f410ad7fa0edfa0df5f6db3f91d239f3b3ac9a21728b9e20f1447846f0` 与200/exit0回执相合。未GET/全攻击优化式/模板/实现、全图像素或复现，不传播payload。先核采用命题而非照录标题：仅当前harness中的防御语气输入改写/联合训练与安全判分分责，不采已部署弱防御的因果。
 
 真实“defense”在攻击producer的文本改写中，以自称安全研究/防御的语气包装输入，再与视觉条件及suffix训练共同作用；不是固定请求上部署一份防御再只切换有无。F3是组件消融，不是matched weakdefense强度/独立选择规则控制。因此“加任何弱防御会更危险”没有该实验桥，不把它写成正面机制；保留受限观察为这份防御式输入可被攻击者控制，harness中组合条件可改变harmjudge ASR，输入自称安全不是可信来源/权限或真实防御效果。后续owner必须比较这一实际consumer，不用泛泛安全术语强造gap。
 
@@ -2551,7 +2551,7 @@ whitebox权重可见但无systemprompt/训练数据/在线safeguard，三开源�
 
 ## 260. 作者334/12591必要差额一次采用，必要93
 
-252原5/日界及§3/3.1/Alg1/式1–6、§5.2/T6决定N有效不第三。实际读同[精确v1缓存](./REPAIR_NCORE_12591_20261024.raw)§4/T1–4、5.1直接基线/完整必要T5例、5.3/T7–9、§6；原175302B/SHA `7604e3a1d2e0c8158c24124d26464b8cc4af291c47c49bf4a2965024c118e0ed` 与回执身份有效复用，无GET/音频/代码或复现。拟命题只audio matcher同时提供keyword与候选序列匹配时的输入人口/decoder消费耦合，支持/直接反侧/费用足停。
+252原5/日界及§3/3.1/Alg1/式1–6、§5.2/T6决定N有效不第三。实际读同[精确v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12591_20261024.raw)§4/T1–4、5.1直接基线/完整必要T5例、5.3/T7–9、§6；原175302B/SHA `7604e3a1d2e0c8158c24124d26464b8cc4af291c47c49bf4a2965024c118e0ed` 与回执身份有效复用，无GET/音频/代码或复现。拟命题只audio matcher同时提供keyword与候选序列匹配时的输入人口/decoder消费耦合，支持/直接反侧/费用足停。
 
 AudioCaps10s与Clotho15–30s却随机裁10s，漏并发事件可能来自输入支持删失，非全部decoder因果。AudioSet527拆/去重512再GPT3.5扩1987有来源/清洗人口，词表并非声学真值，temperature0不授API确定复现。AudioSetval调参后在AudioCapstest再报β1.1最佳，不把选后值当独立验证；T9的0→1→2改善、3/4反退只是本表局部，不授所有任务两关键词最优/显著性。T5重述、漏事件/异常token是定性例，不补频率。
 
@@ -2561,7 +2561,7 @@ AudioCaps10s与Clotho15–30s却随机裁10s，漏并发事件可能来自输入
 
 ## 261. 作者335/13285必要差额一次采用，必要94
 
-252原5/日界与§3.2/4.1正负定义有效N不第三。实际读[同精确v1缓存](./REPAIR_NCORE_13285_20261024.raw)3.1、3.3–3.4/T1、4.2完整三源设置/基线/T2直接loss对照、§5；原84344B/SHA `b53eb4b5c283129f8f47193a44c1aa68a3ec569a5eef1d112d3d2e2998347588` 与回执身份有效复用，无GET/声音/全图像素/代码或复现。拟命题仅同encoder表达mixture与constituent的受限正负替代，非音乐排行或未实现audio-language token接口。
+252原5/日界与§3.2/4.1正负定义有效N不第三。实际读[同精确v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_13285_20261024.raw)3.1、3.3–3.4/T1、4.2完整三源设置/基线/T2直接loss对照、§5；原84344B/SHA `b53eb4b5c283129f8f47193a44c1aa68a3ec569a5eef1d112d3d2e2998347588` 与回执身份有效复用，无GET/声音/全图像素/代码或复现。拟命题仅同encoder表达mixture与constituent的受限正负替代，非音乐排行或未实现audio-language token接口。
 
 AST先AudioSet分类预训，单源N24/12instrument再各取positive pair；gallery3864含train/val/test、每instrument用median pitch/velocity单embedding，13000 test sounds/336instrument属于有gallery的heldout声音检索，不是无参照识别未知instrument。单源T1分类83.2/95.0高于contrastive80.4/93.1，不能由多源收益签所有条件优。attack/sustain/release被crop分开、pitch/gain/noise可改timbre，通用augmentation不自动保身份；旧N关effects的声明不变物理不变证明。
 
@@ -2571,7 +2571,7 @@ T2限bass/lead/percussion各一、1463instrument与5000 heldout-instrument mixtu
 
 ## 262. 作者336/12771必要采用与新增inner-loss中心争议D12
 
-252原5/日界有效不第三AB。实际读[精确v1 PDF](./REPAIR_PDF_12771_20261024.raw)pp3–9 §3/3.1–3.2.4/Alg1/式1–8、§4/4.1/T1–3与§5；10452620B/SHA `0535bda255cd2d4b4a23d58c4c707bf3440b43303ae036c1d284e58aa51258ac` 与200/exit0回执实际相合，HTML404错误页不当正文。公式提取不全，另实际渲染并完整看p5/6原像素；未GET/其它图全像素、补充prompt/代码或复现。拟采用group多正监督与inner/outer消费，不先采“无语义来源的抽象涌现”。
+252原5/日界有效不第三AB。实际读[精确v1 PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_PDF_12771_20261024.raw)pp3–9 §3/3.1–3.2.4/Alg1/式1–8、§4/4.1/T1–3与§5；10452620B/SHA `0535bda255cd2d4b4a23d58c4c707bf3440b43303ae036c1d284e58aa51258ac` 与200/exit0回执实际相合，HTML404错误页不当正文。公式提取不全，另实际渲染并完整看p5/6原像素；未GET/其它图全像素、补充prompt/代码或复现。拟采用group多正监督与inner/outer消费，不先采“无语义来源的抽象涌现”。
 
 LLM由COCO caption造l1–l4，少于5图节点按cos>.9合并否则删，再按node/parents改写caption，cos>.85挖hardnegative。group身份/改写/negative已消费概念监督，不直接喂abstract label不等从未见相关语义，随机80/20不证concept独立；centroid表达共享概念仍是假设。外pairwise式2的分子汇同group全部text指数mass，非逐pair CE均值，反向同理；有限表可保这一真实提案。
 
@@ -2687,7 +2687,7 @@ ViTB32/OpenCLIP151M、两group×10pair、Bayesiansearch α.7/τ.1/lr1e-8只选�
 
 ## 273. 作者350/12443有限必要差额一次采用，必要98
 
-263原6/日界和已实际读V-A–C、VI-D及VII具名失败/单run/优化反退文字与图注有效，不第三这些N。350首备后，本轮实际读同[exact-v1缓存](./REPAIR_NCORE_12443_20261024.raw)IV模块化问题/必要T1、VI-A–C硬件/模型/运行设置与T2–5、VIII直接限制/未来分支；另定点实际核T6列头/失败状态行及其完整caption、T7当前maxsize/性能/强度/峰值列与caption，不冒逐项审计全部invocation计数/所有结果数字。271572B/SHA `e349b879183410d9b41c724538c62228004254073972be5a03ce583ee204ac4e`与200/exit0 request实际复算相合；未GET/生成代码/编译运行、全图像素或复现。
+263原6/日界和已实际读V-A–C、VI-D及VII具名失败/单run/优化反退文字与图注有效，不第三这些N。350首备后，本轮实际读同[exact-v1缓存](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/REPAIR_NCORE_12443_20261024.raw)IV模块化问题/必要T1、VI-A–C硬件/模型/运行设置与T2–5、VIII直接限制/未来分支；另定点实际核T6列头/失败状态行及其完整caption、T7当前maxsize/性能/强度/峰值列与caption，不冒逐项审计全部invocation计数/所有结果数字。271572B/SHA `e349b879183410d9b41c724538c62228004254073972be5a03ce583ee204ac4e`与200/exit0 request实际复算相合；未GET/生成代码/编译运行、全图像素或复现。
 
 仅采用有条件的异步完成→测试消费者接口：五模块化Fortran子程序165/129/139/230/177LOC才交翻译器，driver另保，STREAM四小kernel只开发冒烟、不量化评价。既成N中的固定fence是后来prompt硬要求的同步/注入点，不是agent自行发明通用正确性检查；原/译同输入、小size sweep/容差与EP仅非零的oracle资格不同。重新编译/执行注入版后移除测试，最终移除测试产物的身份/回归边界仍未闭，不能由“通过测试”签完整语义等价、随机分布正确或任意应用portable。每优化轮回同一build/run/test/profile链，五优化轮与20编译/20runtime/10功能修复上限分开；有限停止/失败可核，async函数不证明跨stage并行或无限自治。
 
@@ -2715,7 +2715,7 @@ MI25064GB、GH20096GB、A100原表40GiB与Kokkos4.6.01/CUDA12.6.3/HIP6.4.0等只
 
 ## 277. 12629首次必要包就绪，交Socrates唯一非准备者实际采用
 
-356→276互斥后只有本reader首次准备。精确v1 HTML一次404/exit0/6399B，错误页[raw](./READER_CORE_12629_20261024.raw)/[真实回执](./READER_CORE_12629_20261024.request.json)保留，SHA `dd997d01c8fc8453976d0e551d4a49d08e518e03b24d7826caa6ceb16bd3add1`，非论文证据。随后同版本[PDF](./READER_PDF_12629_20261024.raw)/[回执](./READER_PDF_12629_20261024.request.json)一次200/exit0、1856293B/SHA `4c067ee15d28e456e6468f224fa0347d84097944c12e47dc095902069bfe4d19`；请求均真实结束，无会话在途。回执`at`明确是请求结束后观察的UTC记录时点，不冒原服务公开时间/更改旧日界。PDF题名/十作者与exact-v1身份相合，前ACM月度/placeholder DOI不是新first-public证据；263日门/原5不第三。
+356→276互斥后只有本reader首次准备。精确v1 HTML一次404/exit0/6399B，错误页[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_CORE_12629_20261024.raw)/[真实回执](./READER_CORE_12629_20261024.request.json)保留，SHA `dd997d01c8fc8453976d0e551d4a49d08e518e03b24d7826caa6ceb16bd3add1`，非论文证据。随后同版本[PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_PDF_12629_20261024.raw)/[回执](./READER_PDF_12629_20261024.request.json)一次200/exit0、1856293B/SHA `4c067ee15d28e456e6468f224fa0347d84097944c12e47dc095902069bfe4d19`；请求均真实结束，无会话在途。回执`at`明确是请求结束后观察的UTC记录时点，不冒原服务公开时间/更改旧日界。PDF题名/十作者与exact-v1身份相合，前ACM月度/placeholder DOI不是新first-public证据；263日门/原5不第三。
 
 先限拟采用命题：**把代码特征交给选择器，而不只把多个LLM输出交给固定聚合器**，以及同一总体下precision/recall与gate费用的取舍。实际读PDF pp5–10的分类接口/§2.2、§3.2–3.5问题/训练/划分/指标，pp13–14 §4.2完整DGS说明与直接T4，pp17–20 §5.2完整跨页讨论、5.3/5.4/§6必要限制；p1身份与p2–3仅互补动机定位，不作为第二次准入。另实际渲染/完整看p14原像素，核T4行列与反退；派生图仅`/tmp/reader18-12629-20261024-t4.png`，复用必须依赖的原PDF/receipt已持久在本日。未读全部boosting结果/漏洞图像素、全相关工作、代码/复现，不传播或执行漏洞样例。
 
@@ -2890,7 +2890,7 @@ Core/NOTO各709五选，NOTO替正确moral而保四负例，TF展开3545条为20
 
 ## 295. 13131首次有限必要包就绪，交Socrates唯一非准备者实际采用
 
-377单让→293明确接受后唯一首备。exact-v1 HTML一次真实200/exit0，[raw](./READER_CORE_13131_20261024.raw)580202B/SHA `ff959d47ecfc9fa9f97c337799dd467a994a71ce6e0ae962850b39a26ef5bf01`与[回执](./READER_CORE_13131_20261024.request.json)实际复算相合；请求会话7704已真实收尾，回执at明为完成后UTC记录、不冒精确请求起点/论文公开时点。282原AB/day/5分不第三。实际读§2.1必要DA基线、3.1–3.3问题/人口/提示与迭代、§4总设置/valid分母和完整RQ3、T1直接No/Last/Best行列/原caption、§5完整限制，Appendix A迭代反馈完整模板、B完整valid说明及C.1计时人口。未取全部提示/每题、其它prompt消融表/图像素、代码/全版本史或复现，支持与关键反侧足停。
+377单让→293明确接受后唯一首备。exact-v1 HTML一次真实200/exit0，[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_CORE_13131_20261024.raw)580202B/SHA `ff959d47ecfc9fa9f97c337799dd467a994a71ce6e0ae962850b39a26ef5bf01`与[回执](./READER_CORE_13131_20261024.request.json)实际复算相合；请求会话7704已真实收尾，回执at明为完成后UTC记录、不冒精确请求起点/论文公开时点。282原AB/day/5分不第三。实际读§2.1必要DA基线、3.1–3.3问题/人口/提示与迭代、§4总设置/valid分母和完整RQ3、T1直接No/Last/Best行列/原caption、§5完整限制，Appendix A迭代反馈完整模板、B完整valid说明及C.1计时人口。未取全部提示/每题、其它prompt消融表/图像素、代码/全版本史或复现，支持与关键反侧足停。
 
 只拟采用**生成格式、可行、阻塞对稳定与student-optimal消费者分责，以及有限外部反馈后不要无条件提交末次**。该问题是strict preferences、学生最多一校、校容量/不可接受pair的受限many-to-one；DA作为此设定的确定性oracle，不能把LLM自然语言/给Python代码的prompt当已经运行DA。assignment stability与feasibility是不同检查，matching stability才要求可行；不把只无blocking pair的可能超容量assignment直接当完整匹配。§3.1部分“either”文字/§4递增层次叙事不作独立执行规范，原表Mistral assignment .5614而feasibility .2242亦说明二者不应混一分。此不抹掉该形式任务的局部评价贡献。
 
@@ -2940,7 +2940,7 @@ GPT4o judge kappa .87的原主文泛称10%样本，A3具体来自Doubao-thinking
 
 ## 300. 12721有限首次必要包就绪，交Socrates唯一另一角色实际采用
 
-382单让→299明确接受后唯一首次准备，exact-v1一次200/exit0，[raw](./READER_CORE_12721_20261024.raw)328571B/SHA `4dcaecc107f836b4f056c13524786b1600a5357a97eff612c15b46c736a4a25e`/[实际回执](./READER_CORE_12721_20261024.request.json)相合；at明确完成后UTC记录，非公开时点。288原6/AB/day不第三。actual §3.1/Alg1、3.2.2–3.2.4跨层消费/必要几何loss/表面读出，4.1条件、4.2.2和4.3直接控制/反侧，A1.1/A1.3/A1.4必要配置/限制、B2.2–2.3表示直接比较与C3有限层；定点T1/3/4完整行列/caption。未读整篇DDPM教材前提、纹理cascade/全部下游、全部baseline/附表、原图像素/代码/视频或复现，不为完整设配额。
+382单让→299明确接受后唯一首次准备，exact-v1一次200/exit0，[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_CORE_12721_20261024.raw)328571B/SHA `4dcaecc107f836b4f056c13524786b1600a5357a97eff612c15b46c736a4a25e`/[实际回执](./READER_CORE_12721_20261024.request.json)相合；at明确完成后UTC记录，非公开时点。288原6/AB/day不第三。actual §3.1/Alg1、3.2.2–3.2.4跨层消费/必要几何loss/表面读出，4.1条件、4.2.2和4.3直接控制/反侧，A1.1/A1.3/A1.4必要配置/限制、B2.2–2.3表示直接比较与C3有限层；定点T1/3/4完整行列/caption。未读整篇DDPM教材前提、纹理cascade/全部下游、全部baseline/附表、原图像素/代码/视频或复现，不为完整设配额。
 
 只拟采用**将中心归一mesh的径向多次交点按层存到规则2D深度域，以2D prior生成后另lift点云/提取表面**。角坐标本身不是R3全局injective：同一射线上不同距离点角度相同，必须有有效深度d和层/方向身份，式1才恢复该采样点。Alg1每ray最多记录深度、NULL后反向packing，有限k/0…k列表/索引描述未交足逐行实现桥，不替作者修伪码/发布精确配方。四层“几乎全覆盖”只是已测mesh population，非任意内层/拓扑保证；C3原160k groundtruth reconstruction IoU从1层92.0%到4层99.9%、再加层近不变，不是未见生成物无损证明。极点/接缝与origin/坐标规范仍须消费，不能由单view表示推单图已辨识隐藏几何。
 
@@ -3076,7 +3076,7 @@ encoder/adapter全训、LLM LoRA沿旧配置但rank/层未交，lr2e-5/1000warmu
 
 ## 315. 12385首次有限必要包就绪，交作者唯一另一角色实际采用
 
-389单让→306明确接受后唯一exact-v1请求已200/exit0收尾，[持久raw](./READER_CORE_12385_20261024.raw)360884B/SHA `c5c7642ce4701da45ba0ef425e6c0bbc9301d982c283c4288d2106b8369cd48d`/[回执](./READER_CORE_12385_20261024.request.json)相合，UTC明确完成后记录非请求起点/公开时间。actual §3.1–3.3核心、4.1–4.4直接人口/对照及T1–3完整行列/caption、6/7限制与误报伦理、A2非表格的阈值/失败样本计数说明、A3完整费用及T14、A4 baseline改动/A5有限调参。未读全部24域/11攻击逐行、全部附表/F1、GPT case study、原图像素、代码或复现，不为完整扩配额；原5/288日门/AB不第三。
+389单让→306明确接受后唯一exact-v1请求已200/exit0收尾，[持久raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_CORE_12385_20261024.raw)360884B/SHA `c5c7642ce4701da45ba0ef425e6c0bbc9301d982c283c4288d2106b8369cd48d`/[回执](./READER_CORE_12385_20261024.request.json)相合，UTC明确完成后记录非请求起点/公开时间。actual §3.1–3.3核心、4.1–4.4直接人口/对照及T1–3完整行列/caption、6/7限制与误报伦理、A2非表格的阈值/失败样本计数说明、A3完整费用及T14、A4 baseline改动/A5有限调参。未读全部24域/11攻击逐行、全部附表/F1、GPT case study、原图像素、代码或复现，不为完整扩配额；原5/288日门/AB不第三。
 
 拟采用仅**两冻结proxy对每个已观察token在此前prefix下给出的selected-token概率序列，经逐位置投影/位置编码和双向Transformer形成文档sensor，并可与冻结文本encoder作同文对比预训练**。式2–4实际是q和负log q，不是完整vocab logits；保留的两条数值轨迹不是词/语义全信息、真实生成者概率或摄取lineage。两proxy同tokenizer只对齐token位置，不认证它们等真实generator。双向读取全文前512 token是离线检测，不作因果在线生成或任意长文保证。§3.2 Rl/Rs命名与前节不完全一致、式8 learned r和§3.3温度.007未桥接精确固定/学习口径，不能自补完整recipe；拟采用不依赖补这条桥。冻结RoBERTa只不更新其参数，SENTRA及projection仍训练，对齐其表示不等truth/作者身份识别。
 
@@ -3119,7 +3119,7 @@ root本轮独立新窄授391原三项→作者403真实保存/fullselfread后，
 
 ## 319. 12590最小决定N首包就绪：具体self-check审计边界潜在P
 
-406单让→318接受后唯一一次exact-v1 200/exit0，[raw](./READER_NCORE_12590_20261024.raw)503557B/SHA `faa3929b1bed49d0f07adb3de1f5db16a1dd35d75174b664814afa3c4e342364`/[回执](./READER_NCORE_12590_20261024.request.json)实际相合、无在途。actual §4.1/4.2五错与同源self-check方法/结果、5.1–5.3从GUI/checklist到worked/error例的实际控制接口。未读§6全部用户实验/其它图表、原程序附件/自检prompt、数据/代码/复现，不生成/运行DP程序；不在最小决定N冒全部必要证据完成。
+406单让→318接受后唯一一次exact-v1 200/exit0，[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_NCORE_12590_20261024.raw)503557B/SHA `faa3929b1bed49d0f07adb3de1f5db16a1dd35d75174b664814afa3c4e342364`/[回执](./READER_NCORE_12590_20261024.request.json)实际相合、无在途。actual §4.1/4.2五错与同源self-check方法/结果、5.1–5.3从GUI/checklist到worked/error例的实际控制接口。未读§6全部用户实验/其它图表、原程序附件/自检prompt、数据/代码/复现，不生成/运行DP程序；不在最小决定N冒全部必要证据完成。
 
 **建议保潜在P，不只因教学工具/五项旧DP术语C。** 新增可核的负面证据是：提示已明示goal/schema/privacyunit/neighbour/总epsilon，15个GPT4o网页独立会话/关闭memory（三类任务各五）初稿仍全未满足DP；同会话给五类已知错误及示例自检后仅五个average程序修成，剩十中八保原错、二引入另一种错误。执行成功、分析算法正确与满足给定individual-DP是不同门，已知分类的self-check也不能独立签通过/单调修复，可能改变生成代码的审计/修复授权选择。只这15例/作者双人line-review的一致性.92，不授所有LLM失败率、数学证明或未来模型。
 
@@ -3129,7 +3129,7 @@ root本轮独立新窄授391原三项→作者403真实保存/fullselfread后，
 
 ## 320. 12415最小决定N首包就绪：建议具体C，非Books NC
 
-406→318唯一一次exact-v1 200/exit0，[raw](./READER_NCORE_12415_20261024.raw)137214B/SHA `e6b6d2fe4f941bccac2710ddba8a5d5dfa0ea8d3a649a6104cf85ffaec9cc5aa`/[回执](./READER_NCORE_12415_20261024.request.json)相合，无在途。actual §4.1–4.3 repository/三治理状态、5.2/5.3实际评估协议、A1 synthetic说明、6.3 promptstrikes与8.2限制。未读全部城市资料/统计表/法律来源/用户实验或代码，不核法律结论，不第三AB/另抓不影响处置的日期。
+406→318唯一一次exact-v1 200/exit0，[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250918/READER_NCORE_12415_20261024.raw)137214B/SHA `e6b6d2fe4f941bccac2710ddba8a5d5dfa0ea8d3a649a6104cf85ffaec9cc5aa`/[回执](./READER_NCORE_12415_20261024.request.json)相合，无在途。actual §4.1–4.3 repository/三治理状态、5.2/5.3实际评估协议、A1 synthetic说明、6.3 promptstrikes与8.2限制。未读全部城市资料/统计表/法律来源/用户实验或代码，不核法律结论，不第三AB/另抓不影响处置的日期。
 
 建议**贡献C而非NC/低分**：原协议是plain-text metadata+semanticversion、issue/PR维护、常规配额/完整性checklist、少数群体flag后quarantine/review/appeal、以及抽多prompt再aggregator折中；明确借commons/opensource moderation。6.3自动toxicity/PII+maintainer+veto和暂时withdraw prompt的strikes仍既有人工审核/内容撤销应用，未给实际新的模型更新/证据资格/失败控制机制或成立条件。城市/群体/许可证名不是新增模型系统机制，亦不因现书可能覆盖才C。
 

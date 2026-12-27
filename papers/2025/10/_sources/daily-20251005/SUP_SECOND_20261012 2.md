@@ -42,7 +42,7 @@
 
 root指出原AIforScience关闭理由把实验题材当成贡献范围；仅重开03185，不重审其余20。原表C和16P5C是历史提案，当前作者第二批改为**17P4C/N0**，含FIRST合33=28P5C，待root实际差额独核，不预授日期/Evidence。
 
-[精确v1必要正文](supplement-20261012/core-2510.03185v1.raw)及[实际请求](supplement-20261012/core-2510.03185v1.request.json)：HTTP200、exit0、1049546bytes。作者实际读完整§3/4/5、§6.1/6.4及AppendixF；没有声称全文、证明附录或实现已核。
+[精确v1必要正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251005/supplement-20261012/core-2510.03185v1.raw)及[实际请求](supplement-20261012/core-2510.03185v1.request.json)：HTTP200、exit0、1049546bytes。作者实际读完整§3/4/5、§6.1/6.4及AppendixF；没有声称全文、证明附录或实现已核。
 
 最终答案与线性prefix/逐步匹配不足表达中间依赖 → 将reference公式编码DAG，匹配节点只向其ancestor闭包回授credit，常量/单位归一及随机解集比较作equivalence代理 → 可核LLM过程评价的credit传播选择及符号/上下文边界。原文目标是LLM评价而非物理科学发现，故保留窄P，不因physics关掉模型评价机制。
 

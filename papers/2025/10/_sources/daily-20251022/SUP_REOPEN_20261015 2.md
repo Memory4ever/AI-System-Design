@@ -6,7 +6,7 @@ root 通过内部协调确认，持久记录见本日 [SUP_INDEPENDENT §1](SUP_
 
 ## 2. 2510.18615 树蒸馏：minimum 后拟 C→窄 P
 
-原件 [精确 v1 HTML](SUP_2510.18615v1.html)（[headers](SUP_2510.18615v1.headers)），官方 URL https://arxiv.org/html/2510.18615v1 。current https://arxiv.org/abs/2510.18615 实际完整 AB/history：唯一 v1 Submitted 2025-10-21 13:14:04 UTC，comments 29 pages；无可见修订/撤回说明。提交落 BJT Oct21 不等首次公开，日期另保留。
+原件 [精确 v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_2510.18615v1.html)（[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_2510.18615v1.headers)），官方 URL https://arxiv.org/html/2510.18615v1 。current https://arxiv.org/abs/2510.18615 实际完整 AB/history：唯一 v1 Submitted 2025-10-21 13:14:04 UTC，comments 29 pages；无可见修订/撤回说明。提交落 BJT Oct21 不等首次公开，日期另保留。
 
 作者实际读完整 §2、§3、§4/Algorithm1 及 §5.1；未读 Appendix proofs 或全 §5.2，不采未读速度/总体效果。原旧理由“非 foundation”撤销。具体增量：初始学生树 I 不重训；遇 I(x)≠P(x)，从教师 boosted tree P 取覆盖 x 且由 P 蕴含的 abductive explanation t，形成 t⇒y/¬y。正规则把学生正域作 OR、负规则作 AND NOT，只改覆盖前提且标签冲突的路径，利用 domain theory 简化。相同教师蕴含规则不冲突，作者命题给师生分歧集合严格缩小；这是有构造的局部纠正/部分蒸馏接口，不只是借用 distillation 名称。
 
@@ -16,7 +16,7 @@ root 通过内部协调确认，持久记录见本日 [SUP_INDEPENDENT §1](SUP_
 
 ## 3. 2510.21820 HAIN：minimum 后拟具体 C
 
-原件 [精确 v1 HTML](SUP_2510.21820v1.html)（[headers](SUP_2510.21820v1.headers)），官方 URL https://arxiv.org/html/2510.21820v1 。current https://arxiv.org/abs/2510.21820 实际完整 AB/history：唯一 v1 Submitted 2025-10-21 20:08:50 UTC（BJT Oct22），无 comments 或可见纠错/撤回。提交不是公开日；如具体 C 通过，不为不影响处置的日期另发请求。
+原件 [精确 v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_2510.21820v1.html)（[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251022/SUP_2510.21820v1.headers)），官方 URL https://arxiv.org/html/2510.21820v1 。current https://arxiv.org/abs/2510.21820 实际完整 AB/history：唯一 v1 Submitted 2025-10-21 20:08:50 UTC（BJT Oct22），无 comments 或可见纠错/撤回。提交不是公开日；如具体 C 通过，不为不影响处置的日期另发请求。
 
 作者实际完整读 §II-A–D（含三个算法/公式）及 §III-B、III-D，未全实验/科学发现深审。旧“生物医学即关闭”理由撤销，按实际机制判断：learnable embedding→local/global/cross attention，CE+entropy+L1+相邻层 Frobenius consistency；Alg1 Gumbel/percentile threshold，Alg2 alpha_i*abs(gradient_i) 后归一化，Alg3 k-means 初始化/邻居 centroid 与 embedding RBF similarity。这里已给具体构造，但看到的是既有选择/正则/归因/prototype 的并置；没有清楚的新消费契约、替代机制有效条件或改变设计的受控反证。§III-B 报不同模型分类/解释耗时，§III-D 以已知 biomarker 相关支持 plausibility，不能把相关即解释忠实/因果，也没有把该组合的新因果 delta 分离出来。因此拟在这个已读最小域关闭，而不是因领域/非LLM或仅实验可信度不足关闭。
 

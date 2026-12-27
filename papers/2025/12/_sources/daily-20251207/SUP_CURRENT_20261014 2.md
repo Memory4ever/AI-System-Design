@@ -2,7 +2,7 @@
 
 ## 1. 原件与实际读取范围
 
-本日[Atom原件](SUP_old_current_atom_20261014.xml)已于暂停前实际GET200/59642bytes，XML24entries只具名原Dec07对象，不是new发现/catchup/全IR或PF。标准XML当前完整summary/已有comments实际读；八current非v1对象另实际打开精确v1 AB/comment/version字段作最小对照，已读层恢复时复用，不重抓24或全稿。另AskSafely/AutoGuard/gpuFLOP及04009/03439/04790当前层由Feynman§4/6已独核，身份/原命题未变继续复用，不第三次原证。
+本日[Atom原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251207/SUP_old_current_atom_20261014.xml)已于暂停前实际GET200/59642bytes，XML24entries只具名原Dec07对象，不是new发现/catchup/全IR或PF。标准XML当前完整summary/已有comments实际读；八current非v1对象另实际打开精确v1 AB/comment/version字段作最小对照，已读层恢复时复用，不重抓24或全稿。另AskSafely/AutoGuard/gpuFLOP及04009/03439/04790当前层由Feynman§4/6已独核，身份/原命题未变继续复用，不第三次原证。
 
 ## 2. 八差额与必要权限，prepared即reader
 

@@ -6,7 +6,7 @@ root 不是本日报作者。仅接手从 May2 的旧有限发现中确定归属
 
 May2 [root 独核 §10](../daily-20250502/REPAIR_REVIEW_20261016.md)一次限定 50 个精确 DOI 的完整官方回应，已逐项核身份、arxiv.content/findable、唯一 v1 Submitted 与 registered；全部 v1 公告联合界在 Apr30。五个 20493/20752/20835/20922/20964 已在本日处理，另外 45 个是现在明确归到本日的遗漏线索，不是 45 个自动准入/评分或深入审阅任务。不能在已知这些可执行工作后提前签本日完成。
 
-root 一次 GET `https://export.arxiv.org/api/query`，`id_list` 为该 45 个精确 ID 加 v1，`max_results=50`；不查询 catchup、月前缀或全分类。HTTP200/exit0，完整 [Atom](ROOT_REVIEW_ABS45_20261016.raw) / [headers](ROOT_REVIEW_ABS45_20261016.headers.raw) 保存；45 entries/total45、45 唯一且逐项带 v1，恰等于上述50减五个已处理身份，摘要无缺失。SHA256 为 `0163ae619948a3573c3113b49c7b7ac34efb9d637f779b4b2d64fdf0517d46e9`。`published/updated` 与 v1 Submitted 相同，绝不改称公告日；公告日来自此前联合界，不来自 Atom 字段名。
+root 一次 GET `https://export.arxiv.org/api/query`，`id_list` 为该 45 个精确 ID 加 v1，`max_results=50`；不查询 catchup、月前缀或全分类。HTTP200/exit0，完整 [Atom](ROOT_REVIEW_ABS45_20261016.raw) / [headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/ROOT_REVIEW_ABS45_20261016.headers.raw) 保存；45 entries/total45、45 唯一且逐项带 v1，恰等于上述50减五个已处理身份，摘要无缺失。SHA256 为 `0163ae619948a3573c3113b49c7b7ac34efb9d637f779b4b2d64fdf0517d46e9`。`published/updated` 与 v1 Submitted 相同，绝不改称公告日；公告日来自此前联合界，不来自 Atom 字段名。
 
 45 个 ID 可以从该 Atom 完整重建；已分工 root 只审 20434/20437/20456/20459/20462，Godel 处理其余40。root 实际读这五份完整 v1 题摘/作者/comments，另单次取得各精确 v1 HTML 到 `/tmp/ai-system-{arcs,galore2,assd,sas,tamo}-<ID>v1.html`，五请求均 exit0。下文逐项说明必要阅读域，不以下载完成等同阅读。未核实现、跑实验或读未列附件。
 

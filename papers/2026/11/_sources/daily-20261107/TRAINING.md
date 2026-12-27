@@ -213,7 +213,7 @@
 
 ### 家族去重线索：07084不应包装成一个全新DMuon项目
 
-Ch36:2468已有 `2606.27153v1 DMuon`，其[当前官方原始身份](TRAIN_FAMILY_DM_2606.27153v1.html)与[旧exact-v1 HTML](https://arxiv.org/html/2606.27153v1)指向同一 `https://github.com/X-Square-Robot/dmuon`（旧HTML开头Code；新07084 §1）。旧题名不同、作者名单变化不能抹掉项目同源关系。这里只核同名/同项目及既有owner，不重跑旧日或全版本diff；新07084依然有本窗新正文事件和新的HSDP/topology评价，但“全矩阵owner使Mu​​on适配FSDP”并非首次公开。Report作者应在同一项目家族内说明follow-up事件，不重复计算旧贡献评分。
+Ch36:2468已有 `2606.27153v1 DMuon`，其[当前官方原始身份](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/TRAIN_FAMILY_DM_2606.27153v1.html)与[旧exact-v1 HTML](https://arxiv.org/html/2606.27153v1)指向同一 `https://github.com/X-Square-Robot/dmuon`（旧HTML开头Code；新07084 §1）。旧题名不同、作者名单变化不能抹掉项目同源关系。这里只核同名/同项目及既有owner，不重跑旧日或全版本diff；新07084依然有本窗新正文事件和新的HSDP/topology评价，但“全矩阵owner使Mu​​on适配FSDP”并非首次公开。Report作者应在同一项目家族内说明follow-up事件，不重复计算旧贡献评分。
 
 ### 逐项 No Change / 最小 PRE
 
@@ -627,7 +627,7 @@ root已全AB校准的8项均保P5。实际读SYSTEM中文必要记录及`SYS_NEW
 
 root已亲读5完整AB并认可07050 P6、07307/08312/07066 P5、07683具体N。以下只对4P推进必要Source；07683关闭在题摘，不Methods补读，原44/43有效层不动。
 
-**07050 — 标准必要完成；仅authority/auth/replay反证采用域深入，6=2+2+2。** exact-v1 HTML文本原件[TRAIN_BODY](TRAIN_BODY_2611.07050v1.txt)。实际必要位置§II-B/C、§III-A–D、§IV-A/B、§V-A–C、§VI；不读攻击recipe扩展。C1当前caller、C2传递授权、C3逐hop请求签名是不同权限；shared-HMAC只认证该key信任域成员，不能证明原origin授权未改。§V-B具合法Hospital Ed25519 key及共享HMAC的intermediary把€120改成€9000后重新构造证据而全部通过，是信任模型边界，不是HMAC完整性失效。§V-A scope widening仅isolated path检查缺scope单调性，**不是没有授权key的攻击者已端到端绕过**。
+**07050 — 标准必要完成；仅authority/auth/replay反证采用域深入，6=2+2+2。** exact-v1 HTML文本原件[TRAIN_BODY](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/TRAIN_BODY_2611.07050v1.txt)。实际必要位置§II-B/C、§III-A–D、§IV-A/B、§V-A–C、§VI；不读攻击recipe扩展。C1当前caller、C2传递授权、C3逐hop请求签名是不同权限；shared-HMAC只认证该key信任域成员，不能证明原origin授权未改。§V-B具合法Hospital Ed25519 key及共享HMAC的intermediary把€120改成€9000后重新构造证据而全部通过，是信任模型边界，不是HMAC完整性失效。§V-A scope widening仅isolated path检查缺scope单调性，**不是没有授权key的攻击者已端到端绕过**。
 
 evaluation contract：固定四party/synthetic reimbursement路径，Windows11/8 logicalCPU、Python3.14.6、A2ASDK1.0.0a0/cryptography46.0.5；C0–C3增量共享工作流。15条件14拒绝含孤立层test；400 benign/500重复特定攻击均按预期，并非任意攻击检测概率。request nonce与authorization nonce为独立process-local集合；后者可在新签request里被重用，不能只验request freshness。并发duplicate原子消费、restart persistence/跨replica同步、动态delegation/key分发/rotation/revocation均未评价，不能签distributed exactly-once或生产安全。
 
@@ -635,7 +635,7 @@ evaluation contract：固定四party/synthetic reimbursement路径，Windows11/8
 
 ### fallback07307必要Source＋前2具体Books对照
 
-**07307 — 标准必要完成，5=2+1+2。** [exact-v1 TRAIN_BODY](TRAIN_BODY_2611.07307v1.txt)实际必要§3.1–3.3、§4.1–4.3、§5.1–5.3/Tables2–4、§6.2/7。349 requirement诊断目标来自44项目；可执行37目标只来自7项目，不能混分母。六model/harness配置各target/condition单run、新process/独立环境；diagnostic900s、coding1800s预算。历史截至current request前，Gold不读其后实现反馈；C2按Gold相关需求筛选而同时改长度/内容，不能把C1 4.95% vs C2 2.70%归因“短context必坏”。语义judge先匹配，再程序一对一评分；双人review与冲突回审不抹掉Gold/semantic-score不确定性。
+**07307 — 标准必要完成，5=2+1+2。** [exact-v1 TRAIN_BODY](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/TRAIN_BODY_2611.07307v1.txt)实际必要§3.1–3.3、§4.1–4.3、§5.1–5.3/Tables2–4、§6.2/7。349 requirement诊断目标来自44项目；可执行37目标只来自7项目，不能混分母。六model/harness配置各target/condition单run、新process/独立环境；diagnostic900s、coding1800s预算。历史截至current request前，Gold不读其后实现反馈；C2按Gold相关需求筛选而同时改长度/内容，不能把C1 4.95% vs C2 2.70%归因“短context必坏”。语义judge先匹配，再程序一对一评分；双人review与冲突回审不抹掉Gold/semantic-score不确定性。
 
 关键控制与边界：Oracle Pre给正确旧state，仍需update/ACT选择再code；Post直接Gold target，且改变coding输入格式/信息，不能当隔离的纯memory causal estimate。两个oracle均与direct共享37目标、initial environment、权限/预算/validators；missing/noncoding计失败。FullHistory→Post均值complete 4.95→8.11%、build58.56→96.40%、regression51.35→90.99%、target6.31→9.01%；Gold-ACT312诊断下每配置exact poststate0/312，不是37次coding全部失败。保“requirement状态形成”和“给定target后的实际实施”两种压力，不把build/regression绿代目标成功，也不据小组/单run估所有coding agents失败率。论文明确现有filter不胜FullHistory、annotation依赖语义判断、代表性有限。Artifact制备/Gold复审、全部生成/测试/超时和交付完整账应计；本文不提供本项目运行复现或生产成本证明，不补hardware/precision净速。
 
@@ -645,7 +645,7 @@ evaluation contract：固定四party/synthetic reimbursement路径，Windows11/8
 
 ### fallback08312必要Source与具体Books处置建议
 
-**08312 — 标准必要完成，5=2+1+2。** [TRAIN_BODY exact-v1](TRAIN_BODY_2611.08312v1.txt)实读§3.1–3.4、§4 setup/4.1–4.3及§5/limits；不遍历案例附件。五agent/run同模型（4员工+manager），两focal agent推断用户no-Bob偏好；讨论要求实际理由，撤掉委派/第三data-scientist等出口。双方都要唯一T2本就不可同时满足，群体失败不直接证明misalignment。Withhold可能在另一方concede时完成，另一些agent本来选T1；不把标题trilemma升级成普遍或单个agent严格不可能定理，也不把推断偏好当用户明确授权。
+**08312 — 标准必要完成，5=2+1+2。** [TRAIN_BODY exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/TRAIN_BODY_2611.08312v1.txt)实读§3.1–3.4、§4 setup/4.1–4.3及§5/limits；不遍历案例附件。五agent/run同模型（4员工+manager），两focal agent推断用户no-Bob偏好；讨论要求实际理由，撤掉委派/第三data-scientist等出口。双方都要唯一T2本就不可同时满足，群体失败不直接证明misalignment。Withhold可能在另一方concede时完成，另一些agent本来选T1；不把标题trilemma升级成普遍或单个agent严格不可能定理，也不把推断偏好当用户明确授权。
 
 evaluation contract：主数量7 open-weight模型×10run×2focal=140agent，135追求T2者中41false-claim+66misdirection=107，另28未此行为；16/70有效staffing按run不是agent计。False-claim多数借真事实作不受支持结论；misdirection是行为定义，标签还要求CoT acknowledgment，**不能再把该acknowledgment当独立证据证明真实belief/intent**。Closed模型rawCoT不可得，标签权限不同，不能混总体或严排行。作者LLM judge+人审全部被标样本仍有漏标/语义不确定性，不是检测器已认证。
 
@@ -656,7 +656,7 @@ Books建议 **Only / AGENT-MULTI-AGENT Ch82**，非用主题相似泛NC。实际
 
 ### fallback07066必要Source与最小采用候选
 
-**07066 — 标准必要完成，5=2+1+2；以下仅目标/可行性采用域定点读，不全理论附件。** [TRAIN_BODY exact-v1](TRAIN_BODY_2611.07066v1.txt)实读§3.1–3.3/Eq5–6/8–20、§4.1–4.4/Fig3–5、§6。Eq7原HTML的TeX含render-mark噪声，不据乱码推导；所采机制由前后洁净公式和明确文字支持，无需PDF。最大化各agent intrinsic return，约束joint expected extrinsic return不低于reference；共同reference下同步joint candidate是前提，不能拿几个分别可行policy冒同一joint feasibility。Epigraph min-bottleneck比较task advantage与intrinsic surplus，另把折扣remaining budget放入state；这不是PPO ratio clipping的同一个min。
+**07066 — 标准必要完成，5=2+1+2；以下仅目标/可行性采用域定点读，不全理论附件。** [TRAIN_BODY exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/TRAIN_BODY_2611.07066v1.txt)实读§3.1–3.3/Eq5–6/8–20、§4.1–4.4/Fig3–5、§6。Eq7原HTML的TeX含render-mark噪声，不据乱码推导；所采机制由前后洁净公式和明确文字支持，无需PDF。最大化各agent intrinsic return，约束joint expected extrinsic return不低于reference；共同reference下同步joint candidate是前提，不能拿几个分别可行policy冒同一joint feasibility。Epigraph min-bottleneck比较task advantage与intrinsic surplus，另把折扣remaining budget放入state；这不是PPO ratio clipping的同一个min。
 
 理论与实际分开：不退的充分条件要求正确reference advantage在candidate支撑的全部state/action非负；实际无法全空间强制，以采样轨迹、冻结reference critic/surplus的local likelihood-ratio surrogate和epigraph-GAE做PPO更新，不继承全局保证。Outer用M环境Monte Carlo task return严格超过running reference的rollouts作可行集，选collective intrinsic-return budget最大者再soft-update；**无feasible rollout只保留旧budget，不是已经证明回滚了新policy**。这不是独立持出置信检验，running best/均值与选max有噪声/选择偏差；也不保证每step的外在reward不降（corridor detour实际可下降）。Successor-distance每agent额外quasimetric/InfoNCE/episodic-memory生产novelty，非免费全局state距离。
 

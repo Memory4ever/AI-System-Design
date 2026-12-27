@@ -10,7 +10,7 @@
 
 ## 实际回源与三修确认
 
-本次又实际解析 [exact-v1 原响应](./SUP_CORE_10712.raw) 的完整§3/Eq1–7、AppA1–2、AppA4及完整 Tables4/5/13；其余未变的已核反侧与身份复用，不展开图像、代码或旧版本。
+本次又实际解析 [exact-v1 原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10712.raw) 的完整§3/Eq1–7、AppA1–2、AppA4及完整 Tables4/5/13；其余未变的已核反侧与身份复用，不展开图像、代码或旧版本。
 
 1. 真正写入为“视觉组的重建目标是第一帧的 latent”，没有声称 visual 完全不接动作梯度；共享早期编码、训练期未来特权与“不证明因果解耦”同时在第一段。
 2. 真正写入为“分开重建与动作监督提高所测均值，再条件化进一步提高均值”。回源T5：62.5→仅多帧58.4→双监督65.6→加JVG71.9，双监督在没有JVG时已经高于基线；没有残留“必须gate才改善”的暗示。

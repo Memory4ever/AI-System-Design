@@ -6,7 +6,7 @@
 
 ## G1 2610.29135 LaVGuard — 2+1+2=5；必要Source；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.29135v1)，实读§3.1–4.5/式1–13、§5.1–5.5/表1–4、§6/Limitations，必要B3–B4费用/记录、F5重复单位定义、K3局部与完整响应estimand；[正文原件](agent4-source-2610.29135-v1.txt)。未核实现/复现，未遍全附录，不采用所有理论上界为现实保证。
+- [exact-v1](https://arxiv.org/html/2610.29135v1)，实读§3.1–4.5/式1–13、§5.1–5.5/表1–4、§6/Limitations，必要B3–B4费用/记录、F5重复单位定义、K3局部与完整响应estimand；[正文原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent4-source-2610.29135-v1.txt)。未核实现/复现，未遍全附录，不采用所有理论上界为现实保证。
 - 外部authorizedprofile是10维强度非概率simplex；冻结Qwen2.5-7B四层tap最后16visibleprefix位置probe，数字profile不进probe。当前估计减profile后的admissible residual GMM density只决定when，posterior residualmean平移/clip所得prototype决定where；prototype甚至可能不在density levelset内，不冒合法价值真值。
 - 越界且剩余双budget时，对原distribution top32候选各extendedprefix重forward，至prototype距离的有符号改善作logit方向，未评分tail置0但仍同受全vocabnormalizer，不能称只top32概率会变。nonconstant方向以固定direction作[0,1]scale KL二分，改变的是samplingkernel的位置数与实际conditionalKL；constant/零scale不花positionbudget，触发事后共同安全guard的采样仍保之前费用。所有编辑与base共用guard，taskcompatibility与contentsafety分开。
 - 理论tilt的localexpected surrogate进步不等humancompatibility、终局风险下降；KL链界还依共同guard/termination/真实kernel与有限horizon，不移植到不同temperature/top-p/guard支持。此处仅采用接口/费用，不照数值控制recipe。
@@ -31,7 +31,7 @@
 
 ## G8 2610.30041 Behavioral Localization — 2+1+2=5；标准Source；已有覆盖
 
-- [exact-v1](https://arxiv.org/html/2610.30041v1)，完整必要正文§3.1–3.2/式1–5、§4.1–4.2/表1及intro直接边界；[正文原件](agent4-source-2610.30041-v1.txt)。HTML正文到References无额外方法附录；未核代码/复现，不把少量配方缺项冒外部blocked。
+- [exact-v1](https://arxiv.org/html/2610.30041v1)，完整必要正文§3.1–3.2/式1–5、§4.1–4.2/表1及intro直接边界；[正文原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent4-source-2610.30041-v1.txt)。HTML正文到References无额外方法附录；未核代码/复现，不把少量配方缺项冒外部blocked。
 - 冻结Qwen3.6-35B-A3B，在同一GPT5.5 verified-success teacherprefix上比较有textskill/无skill两条件；goldtoken logprob差G乘全词表JS作位置proposal，topk%位置fullvocab KL拟合有skill分布，另在preservation位置锚无skill分布，只训8inputembeddings。式G有符号，不自补positiveclip、loss权重、具体preservation选法/optimizer/步数；这些Not Disclosed。不由冻结backbone断言未选状态不改变。
 - 图1是61successfultrainingtraces的teacherforced正goldlikelihoodgain集中度，top10%捕获96.12%不等因果必要性或实跑收益。共享280任务：103/280低于text118/280和OPCD107/280，虽高于fulltrajectory85/280；taskspecific61：35/61高于text32/61与OPCD30/61，但训练/评测taskoverlap及独立heldout协议未披露，不能断言leakage，也不能跨两个分母论证泛化。Textskill在此不是严格upperbound。
 - greedy、4096token上限、600s timeout，全部SpreadsheetBench检查才成功；未披露独立重复/CI，只有该模型/该任务域，不授其他Agent/安全或全部保能力。Teacher生成与验证、两条件全forward/fullvocab分布与JS、prompt训练和真实rollout全计费；8tokens不等总训练/运行省费。
@@ -42,7 +42,7 @@
 八项必要Source/actualowner作者层齐：G1/2/3/4/6/7六个最小PRE由reader非作者必要源/owner/PRE独核，root真实保存后亦由reader六项actualPOST齐；G5/G8两个具体NC非作者通过。root已具名确认全八入Report185/189，本注仅行政同步既成具名消息，不代DAY；不重读已有效层。无源扩扫/历史恢复，无Books/Report/State写入；转WORLD2非作者必要独核，不自签本批。
 ## G7 2610.29934 ToM2Vec — 2+2+2=6；必要Source；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.29934v1)，实际§2.1–2.4/式1、§3.1–3.4/表1–5、§4/表6–8及Limitations，必要A/B训练/数据与C统计+费用/Table14；[必要原件](agent4-source-2610.29934-v1.txt)。不遍falsebelief附加cases/全部prompts，不核code/复现。
+- [exact-v1](https://arxiv.org/html/2610.29934v1)，实际§2.1–2.4/式1、§3.1–3.4/表1–5、§4/表6–8及Limitations，必要A/B训练/数据与C统计+费用/Table14；[必要原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent4-source-2610.29934-v1.txt)。不遍falsebelief附加cases/全部prompts，不核code/复现。
 - 训练partner有私有context与实际generatedthought，按sentencechunks提K−2中心hidden+首末Ktargets；main只本地view自回归K连续lastlayerhidden回馈embedding，cosine逐位匹配，K10是配置。训练两方同model共享坐标是资格，不能把异构partnerhidden直接cosine。只用此ToMloss、非taskRL；目标是否detach/全部target优化实现未核，不补frozen-target完整recipe。
 - 部署不读partner真实thought/私有context，main自行预测10latent再condition自己的文字reason/action；这是privilegedtraining→localinference分责，不是运行期隐式读取他人隐私或真实mindreading。连续表示容量不证明同时覆盖多个真实hypotheses/概率校准；不能由作者abstraction叙述认证不确定性。
 - Qwen3-8B基座是posttrained非裸pretrain，Overcooked3layouts×30seeds/400steps，100negotiations、1000Decrypto、100Hanabi，Capture6/Escape12seeds很小；成功/turns分母不混且并非所有对照全指标严格胜，EscapeSRtie .92且SimToM7.80turns<ours8。训练randomagent采4000states，各域配置；Negotiation500setting/24turn后按samples80/20非明示session-disjoint，不能自证独立heldout或指控泄漏。
@@ -66,7 +66,7 @@
 > 把一组协作者当作一个有目标的Agent，还需要另一层建模资格，不能只因观察到合作就归一个共同utility。可先固定个体机制、聚合变量的映射与可执行干预，再检查“先在低层干预后聚合”的分布，是否与“映到高层后干预”一致；更强抽象还要求高层干预都有低层实现。[Collective Agency的受限形式化](https://arxiv.org/pdf/2605.00248v1)依赖所选rationality和因果模型，常量utility会让agency解释空泛，一步actor–critic构造及有限voting模拟也不识别真实LLM群体的隐藏目标。聚合、干预采集和surrogate拟合增加成本，学习中的nonstationarity会破坏静态模型；干预支持或预测不可靠时，保留逐Agent机制、个体/群体结果和外部权限审计，不由共识或一个拟合目标认证集体安全。<!-- source-family:SF-2026-ARXIV-2605-00248 -->
 ## G6 2610.29822 UserSWE — 2+1+2=5；必要Source；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.29822v1)，必要§4.1–4.3/Alg1、§5.1–5.3/表3–5、§6，C1–C3/Alg2完整environment/judge/settlement、D2统计/D3费用；[必要原件](agent4-source-2610.29822-v1.txt)。不遍全sessioncases/各任务，未核实现/复现。
+- [exact-v1](https://arxiv.org/html/2610.29822v1)，必要§4.1–4.3/Alg1、§5.1–5.3/表3–5、§6，C1–C3/Alg2完整environment/judge/settlement、D2统计/D3费用；[必要原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent4-source-2610.29822-v1.txt)。不遍全sessioncases/各任务，未核实现/复现。
 - 72tasks/42repos：22维护者明确相连双issue+50单issue改多轮，池由历史/goldpatch构造并机械/人工admit；完整pool/acceptance对evalinstrument可见而agent不可见，不由gold-derivedpool声明零泄漏。释放策略依本轮agent问答/执行结果选内容，persona链任务级预采并跨agent固定；固定what可能说与howvoice，不是固定每句回复或不同agent始终获同内容。
 - 20859内部开发session中13530codechange用于8格persona，clarity×causeveracity；opening-conditionedtransition不是globaloneMarkov，aggregate不天然真实全用户分布。Persona链冻结消掉一项随机instrument差，但simulator反应依agent，未锁定全部措辞；静态clearcorrectablation50单issue同任务配对，3/4降但Kimi反升，不称所有agent通规律。
 - 每turn真实测试、Judge写/不同familyReviewer inlinegate，可rewrite完整state/verdict/evidence/nextmsg；reviewunavailable停而非绕过。canonicalpass覆盖模型N，equivalenceY无validattestation还N，workspacefingerprint变更不准自报noedit，itemset不同failclosed。两个family/互换角色不等独立正确oracle，40.9%rewrite仅有变更并非gold正确率/误判率。
@@ -94,7 +94,7 @@
 
 ## G5 2610.29680 TraceForge — 1+2+2=5；标准Source；已有覆盖
 
-- 只[exact-v1](https://arxiv.org/html/2610.29680v1)，实读§2.1–2.4、§3.1–3.3/表1–2及§4/§5直接自限；[正文原件](agent4-source-2610.29680-v1.txt)。不混次日v2，不以当前较长版本替v1，不核artifact/复现；作者legal/terms判断不采用为本项目结论。
+- 只[exact-v1](https://arxiv.org/html/2610.29680v1)，实读§2.1–2.4、§3.1–3.3/表1–2及§4/§5直接自限；[正文原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent4-source-2610.29680-v1.txt)。不混次日v2，不以当前较长版本替v1，不核artifact/复现；作者legal/terms判断不采用为本项目结论。
 - 生成器读取system/user/**answer**/tools重建R，SFT仅Rloss，target来自学生Qwenfamily；critic用真实familyR与匹配generatedR辨真伪，5轮各5000online样本，骗过critic者回流critic、未骗过者成generatorDPOpreference，推断bestof4由critic选。它是答案已知的派生trace，不恢复teacherhidden computation，也不让authenticity成为stepcorrectness；critic至少generator大只是作者观察，不写普遍小模型不能judge大模型。
 - 独立judge authenticityreal .66/gen .68/best4 .82只测familyresemblance，不是任务准确率/无幻觉。主文小criticheldoutpair拟合shortcut给generator无效，保留judge/选择目标失配。Teacheranswer能错，generatedR也可posthoc rationalize。
 - 下游统一Qwen3.5-9B-Base，全参BF16/8H20TP4PP2/seqparallel/AdamW/no shuffle/seed42，约1600packedbatch步，单row<262144但packing长不同不等同tokenbudget。S1/S2同prompt+Fableanswers换trace，S4/S5同Solanswers换synthesizer；S3同时换answers+traces，不能当style独立ablation。**AB摘要写3500questions，正文setup明确5000pool，原内部口径冲突不替作者补解**；原语料confidential不可外部查训练数据，不阻塞论文限定的局部结果但不授provenanceclosed。
@@ -105,7 +105,7 @@
 
 ## G4 2610.29491 RubricOpt — 2+2+2=6；必要Source；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.29491v1)，实读§3.1–3.3/式1–9与Proposition1条件、§4.1–4.3/表1–3、Scope，必要C2完整五stage+deterministicgate及C3 matchedcontinuation；[必要原件](agent4-source-2610.29491-v1.txt)。不采用B完整proof/finiteupdate或retention保证，未核code/复现。
+- [exact-v1](https://arxiv.org/html/2610.29491v1)，实读§3.1–3.3/式1–9与Proposition1条件、§4.1–4.3/表1–3、Scope，必要C2完整五stage+deterministicgate及C3 matchedcontinuation；[必要原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent4-source-2610.29491-v1.txt)。不采用B完整proof/finiteupdate或retention保证，未核code/复现。
 - Pair/labels/length-normalizedDPOobjective固定，训练时给同pair两response、policy与frozenreference相同Prefer/Avoid语境，rubrictokens不进responseloss/分母。按pair独立随机暴露并逐步撤除，最终评测不带rubric。不是用rubricscore重标pairs/当reward，也不等数学目标sumDPO完全未变；固定的是本文两臂recipe。
 - 手定8factors，successful-vs-failed judgeordinalmeans差D仅关联；supply为同pair chosen−rejected factorcontrast频率，不是缺数据能力真值。Currentpolicy读自身无rubric输出的gold/外部judgefeedback，五stage诊断/综合/归因/最小改词/audit。已完整覆盖失败的条款应keep（未学会≠spec遗漏）；gate校canonical旧bytes、factor一一/PreferAvoidpair、anchor词/长度/证据eligibility；auditPASS是advisory，原f3 rewrite audit过却gate拒。Crossfactor词仅warning非必拒，deterministic不认证内容语义/安全/证据真。
 - Prop1只共享参数/reference下固定方向、有限prompt/response、positiveC1policy、小eta的一阶success差；semanticprojection residual也可决定符号。本文不采用全局收敛/优化保证，语义同轴不证明真实因果或全部能力保留。
@@ -129,7 +129,7 @@
 > 质量检查通过仍可能只剩少数常见回答时，可以在离线pair构造中恢复候选支持，而不改DPO目标：从同一base与instruct分别采样，用instruct改写base回答，再经安全与指令proxy过滤；只在指定reward接近的候选对中，以到其余候选的最近邻embedding距离选择更有边际多样性的一侧。[REDIPO的受限分支](https://arxiv.org/html/2605.30021v1#S2)因此匹配的是同一reward尺度，不是事实、安全或语义等价；改写也可能改变主题。按均值乘比例设阈值不对reward平移不变，均值为负时更不能把它解释为向下容差。Pair来源、过滤器、距离模型、复用上限与checkpoint选择应共同冻结，独立验收多样性、指令与行为切片；所测IFEval和MTBench仍有反退，不授无损恢复。所有base/instruct采样、改写、两两比较、judge、DPO及选点都付费；有效支持不足或质量回归时，保经审校的普通pairs与原reference，而不让自家filter替独立安全验收。<!-- source-family:SF-2026-ARXIV-2605-30021 -->
 ## G3 2610.29467 PreCoMem — 2+1+2=5；必要Source；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.29467v1)，实际§2.1–2.4/式1–10、§3.1–3.5/表1–2、§4与直接C.8检索漏失/校准/延迟/新主题、C.9读取与端到端时间；[必要原件](agent4-source-2610.29467-v1.txt)。不遍全appendix/theory/code，不采Bayesian/calibratedposterior解释或生产保证。
+- [exact-v1](https://arxiv.org/html/2610.29467v1)，实际§2.1–2.4/式1–10、§3.1–3.5/表1–2、§4与直接C.8检索漏失/校准/延迟/新主题、C.9读取与端到端时间；[必要原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent4-source-2610.29467-v1.txt)。不遍全appendix/theory/code，不采Bayesian/calibratedposterior解释或生产保证。
 - FACT/HYPO支持权重只operational分数，rawepisode来源指针另存，episodecache有固定容量eviction不等无限原件；TopK评分乘beliefconfidence。语义偏差+NLI矛盾得rawproxy，再乘TopK归一分数集中度ρ=1−entropy；ρ只能降低原分数，不测单项事实正确/独立支持，也可能把真实drift压到维持/等待区。LLM只提相关项和有界strength/severity等，但NLI、hypothesis内容与相关性仍是模型判断，不由deterministic更新签真值。
 - 双阈maintain加强支持、profile建立低置信猜测并等待反复支持、correct为新观察写FACT(.85)并按矛盾severity软衰旧项。并非所有新事实都须先等；旧FACT不降type、可低权仍物理保留。等待hypothesis的衰减含age每turn复乘，非普通一次exponentialTTL；explicit保护/晋升阈值是当前配置，不作为通用配方。
 - 3seedmean±sd、同适用backbone/embed、baseline各推荐配置；judge是gpt4.1mini+两不同prompt的Gemini2.5flash二元均值，不冒三独立真值。LoCoMo1540问题/10对话（问题非独立对话），LongMemEvalS500；分项存在反退，较大answer模型固定下memorybuilder变更只隔离对应对比。DiMo350turn×5persona/1000QA，XL1050×5/2100QA是合成drift/decoy压力，不是真实连续用户生产长期证据。
@@ -154,7 +154,7 @@
 > 批次写入还须区分验收单位：一个课程目标的完成评分，不能自动批准它积累的每条候选事实。[受限游戏 Agent 的负观察](https://arxiv.org/html/2603.17683v1#S6)中，judge 只读取目标、动态 rubric 与已有事实/候选文本，达到门限便把整批 figured-out 项晋升为 facts，供下一课程继承；错误视觉描述因内部一致而得到高分，课程流程完成却未解决任务。这里暴露的是 item-level completion 与 per-fact admission 的错配，而不证明只有感知层需要修复。应把评分实际消费的批次版本与每条证据绑定，课程推进和事实晋升分别受理，缺独立支持的项仍留 pending；这些是写入边界要求，不是原系统已实现的修复。逐项核验、原帧回读与多次模型调用增加费用，未匹配的课程完成次数不等正确学习或部署降本；证据不足时保留原观察和已有写入 Gate，而不让一个高分为整批内容签真值。<!-- source-family:SF-2026-ARXIV-2603-17683 -->
 ## G2 2610.29139 PAWM — 2+2+2=6；必要Source；拟整合
 
-- [exact-v1 PDF](https://arxiv.org/pdf/2610.29139v1)，HTML404后有限PDF恢复成功；实际必要§3.1–3.3/表1–3、§4.1–4.3、§5.1–5.2/表4–5、Limitations，附录D的WebArena预测接口/E完整环境与F完整训练/表7；[必要原件](agent4-source-2610.29139-v1.txt)。不采用科学任务知识，ScienceWorld仅作为作者规划算法对照环境，不扩AIforScience；未核代码/复现。
+- [exact-v1 PDF](https://arxiv.org/pdf/2610.29139v1)，HTML404后有限PDF恢复成功；实际必要§3.1–3.3/表1–3、§4.1–4.3、§5.1–5.2/表4–5、Limitations，附录D的WebArena预测接口/E完整环境与F完整训练/表7；[必要原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/agent4-source-2610.29139-v1.txt)。不采用科学任务知识，ScienceWorld仅作为作者规划算法对照环境，不扩AIforScience；未核代码/复现。
 - Actor先提tentative action，独立Qwen3.5-27B读当前真实history+该动作，输出pass则提交原提案；有pitfall预测才把guidance给冻结Sonnet4.5重新提action，最终执行后才收真实observation。每轮重建history、压缩旧observation并**移除先前guidance**，不是把预测留成事实；pass仍跑advisor，仅省actor再调用，不是该步零推理。Webprompt只中性后果预告，不生成browseraction/semanticID，actor仍可保原提案。
 - Pilot同一轨迹源/相同SFT配方比较nextobservation、subgoalbounded与fullremaining预测：full在WebAcc71.1低于N/A72.7，actionchange最高不等好。posthocpitfall-only gating仍先生成全部guidance+classifier，其较少actorcalls不等全成本低；changed/unchanged词/LLM标签关联非必要因果。主结果SubGoal数与pilot略异，分别保留不拼同一次。
 - 同任务三次T1采成功/失败，LLM后见对照定位pitfall；全成功仍标detour，全失败借GTguidance采成功。仅用prompt限制标签依当前可见信息，不保证无未来泄漏/teacherbias。pass下采样调发言prior，0.75Web等配置不作通用阈值。后续GRPO只更新advisor，actor冻结不等无训练或安全约束；公式有KL项但表7系数0，不写实际KLtrustregion。动态丢弃同reward组，Web先三次过滤去全成功train，余375。

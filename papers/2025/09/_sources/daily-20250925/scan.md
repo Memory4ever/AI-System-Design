@@ -44,7 +44,7 @@ Hunyuan首查publicList page1/size100/renderType0返回9/total9，public/display
 
 ## FIRST-GEMINI-25：交root局部准入
 
-[Gemini Robotics 1.5官方事件](https://deepmind.google/blog/gemini-robotics-15-brings-ai-agents-into-the-physical-world/)原HTML：[DEEPMIND_ROBOT.raw](DEEPMIND_ROBOT.raw)。本日实际完整主体已读：两模型角色/agentic配合、环境理解/15bench、Thinks before acting、Learns across embodiments、安全/ASIMOV、部署权限。视频未播放，图像未据像素实核，不声称动作实验或生产验证。
+[Gemini Robotics 1.5官方事件](https://deepmind.google/blog/gemini-robotics-15-brings-ai-agents-into-the-physical-world/)原HTML：[DEEPMIND_ROBOT.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250925/DEEPMIND_ROBOT.raw)。本日实际完整主体已读：两模型角色/agentic配合、环境理解/15bench、Thinks before acting、Learns across embodiments、安全/ASIMOV、部署权限。视频未播放，图像未据像素实核，不声称动作实验或生产验证。
 
 日期：原`article:published_time`与JSON-LD`datePublished`均`2025-09-25T00:00:00+00:00`→25日08BJT，落窗。不用修改时间2026-07-06反推首次公开，也不凭无证据CMS猜测取消。
 

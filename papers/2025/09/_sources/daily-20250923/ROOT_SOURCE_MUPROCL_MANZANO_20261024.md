@@ -4,7 +4,7 @@ Singer A200/A201确认两项只有题摘、准入和日门，无Methods首读、
 
 ## MuproCL — 2509.16011v1
 
-- 原件：[HTML](https://arxiv.org/html/2509.16011v1)、[raw](ROOT_CORE_MUPROCL_16011_20261024.raw)、[请求](ROOT_CORE_MUPROCL_16011_20261024.request.json)。GET UTC2026-10-24T08:21:24.991802至08:21:26.183707，200/exit0，246059B，SHA256 `7f026c2287b499d24ce80d6df9ee0a4255002b004312d67a34ef49f44dcc9851`。
+- 原件：[HTML](https://arxiv.org/html/2509.16011v1)、[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/ROOT_CORE_MUPROCL_16011_20261024.raw)、[请求](ROOT_CORE_MUPROCL_16011_20261024.request.json)。GET UTC2026-10-24T08:21:24.991802至08:21:26.183707，200/exit0，246059B，SHA256 `7f026c2287b499d24ce80d6df9ee0a4255002b004312d67a34ef49f44dcc9851`。
 - root实际完整读§2.1/2.2、式1–6，§3.1–3.4、完整表1–3/F2文字caption及§4；未看图像素、代码或运行实验。所需机制、直接单目标/模板对照、原型数反侧和费用已足，不以整份相关工作/附件为配额。
 
 **改变的接口。** 原有随机可训练classifier可随任务漂移，冻结PLM单语义目标提供稳定先验但一词多义或多视觉形态可能冲突。这里让Qwen2-7B-Instruct提出类别不同义项/视觉形态，再用同一CLIP-B/32文本encoder嵌入；去非视觉义项、cosine>.95去近重复，以farthest-point和覆盖增量阈值.2选至每类最多4个。语义向量保持冻结，视觉encoder训练；每类先对多个inner-product作LogSumExp，再跨类别计算原分类loss。它改变监督target集合及其读出，而不是检索真实类别定义、逐输入调用LLM或新增稀疏expert routing。
@@ -17,7 +17,7 @@ Singer A200/A201确认两项只有题摘、准入和日门，无Methods首读、
 
 ## MANZANO — 2509.16197v1
 
-- 原件：[HTML](https://arxiv.org/html/2509.16197v1)、[raw](ROOT_CORE_MANZANO_16197_20261024.raw)、[请求](ROOT_CORE_MANZANO_16197_20261024.request.json)。GET UTC2026-10-24T08:23:06.332135至08:23:06.958163，200/exit0，258151B，SHA256 `243a14576704a35de0c115eb41ff37392e8a820d3a94ad80dd2e79f642644011`。
+- 原件：[HTML](https://arxiv.org/html/2509.16197v1)、[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/ROOT_CORE_MANZANO_16197_20261024.raw)、[请求](ROOT_CORE_MANZANO_16197_20261024.request.json)。GET UTC2026-10-24T08:23:06.332135至08:23:06.958163，200/exit0，258151B，SHA256 `243a14576704a35de0c115eb41ff37392e8a820d3a94ad80dd2e79f642644011`。
 - root实际完整读§3.1/3.2、§4.1/4.2三阶段、F3/4文字caption，§5.1–5.3/表1及F5/6直接caption、§5.4.2/完整表3、§5.4.3及§6；§5.3所内置完整表2也实际读。未看曲线/质例像素、§5.5编辑专门实现、代码或复现，不将未核编辑扩展纳入本命题。
 
 **机制与状态。** 同一ViT后接两个adapter：STC3×3将42×42×1024重排为14×14×9216，再映到LLM宽度；连续支路供I2T，离散支路另经FSQ、64K码供T2I。共享encoder不等两表示数值相同或已无损对齐。Tokenizer阶段以300M decoder随机取一adapter作next-token训练，全参数可训，之后弃该小decoder。Unified LLM阶段冻结vision encoder与discrete adapter以固定图像词表，扩64K embedding；理解输入continuous、监督text，生成目标discrete ids、只对image token CE，text:image loss=1:.5。不得误写为全部tokenizer/continuous adapter永久冻结，也不把FSQ码直接当自然语言token。

@@ -14,7 +14,7 @@
 
 ## 2. Project Fetch：单项通过
 
-- 身份与日期通过。亲读 [官方正文](https://www.anthropic.com/research/project-fetch-robot-dog) 的实验、结果、限制与 footnote 3，并核 [原正文记录](./raw-web-16.json)。对 [保存的官方 Research HTML](./raw-anthropic.html) 和本次 live 官方 Research HTML，结构化解码 Next/RSC JSON 后，递归定位同一对象：`slug.current=project-fetch-robot-dog`、title 与 `publishedOn=2025-11-12T18:19:00.000Z`。不是邻近字符串拼接。换算 BJT 11/13 02:19，落在 11/12 09:00 至 11/13 09:00 窗口。
+- 身份与日期通过。亲读 [官方正文](https://www.anthropic.com/research/project-fetch-robot-dog) 的实验、结果、限制与 footnote 3，并核 [原正文记录](./raw-web-16.json)。对 [保存的官方 Research HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251113/raw-anthropic.html) 和本次 live 官方 Research HTML，结构化解码 Next/RSC JSON 后，递归定位同一对象：`slug.current=project-fetch-robot-dog`、title 与 `publishedOn=2025-11-12T18:19:00.000Z`。不是邻近字符串拼接。换算 BJT 11/13 02:19，落在 11/12 09:00 至 11/13 09:00 窗口。
 - 准入通过，采用命题与 1+2+2=5 相容：接入/编程辅助收益不能替代自主物理闭环成功。这是局部评价边界的实际证据，不因是机器人应用准入，也不因 Books 已有覆盖关闭贡献。
 - 必要证据通过。两组各四人、单日便利样本；7/8 与 6/8 是子任务数；约半耗时只针对双方都完成的任务。主要收益是连接与传感器接入，自主取球未完成。控制器不等价、对照获连接提示、视频接口不同、坐标/背景识别问题都限制归因。近碰撞来自人的速度/距离命令，不能归因为自主模型决定。正文与报告没有把此实验推成普遍 2x、生产安全或未来能力预测。未披露配置不补造；未核实现、未复现。
 - Books Existing 通过。[Ch26](../../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) 的开篇 proposal/controller 权限分离、`Evaluation ladder`（当前约 872 行）及其下真实机器人结果绑定项（约 894 行）具体覆盖局部进展、重复成功、恢复、安全/干预、部署证据的分层，以及 demo 只证 feasibility。定点读取相邻 Ch25/Ch27 与 owner 交接，不仅匹配章节标题。`MULTIMODAL-EMBODIED-VLA` 是 ROADMAP owner。无需添加 Project Fetch 名称或制造 Books diff；实际写书 0，没有 POST。

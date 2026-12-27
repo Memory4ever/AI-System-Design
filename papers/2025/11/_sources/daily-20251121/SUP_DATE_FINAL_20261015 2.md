@@ -32,7 +32,7 @@
 
 ## 3. LPLB独立artifact一份资格
 
-本日fresh原研究数组date=`2025-11`及README必要LP/token拓扑机制已读/Ohm8有层；本轮另沿原repo做[单次commit原请求](SUP_LPLB_COMMIT_20261015.json.receipt.json)、[原JSON](SUP_LPLB_COMMIT_20261015.json)：per_page=1所返default-tip SHA0490f79452f7ef277e814449600b1b1dd4c663b3、parents[]、Initial commit，author/committer均Nov19 07:19:47Z。只支持该对象为初始commit，不证明所有refs/全部仓库史。这是Git对象时间，不等repo可见/公开发布日，不能把私有创建/commit直接当首次public，也不据README当前内容倒填Nov20。到此有限原入口没有日级发布绑定，独立隔离；134P＋此artifact＝135份必要资格责任，不是135当窗家族/审阅完成。
+本日fresh原研究数组date=`2025-11`及README必要LP/token拓扑机制已读/Ohm8有层；本轮另沿原repo做[单次commit原请求](SUP_LPLB_COMMIT_20261015.json.receipt.json)、[原JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251121/SUP_LPLB_COMMIT_20261015.json)：per_page=1所返default-tip SHA0490f79452f7ef277e814449600b1b1dd4c663b3、parents[]、Initial commit，author/committer均Nov19 07:19:47Z。只支持该对象为初始commit，不证明所有refs/全部仓库史。这是Git对象时间，不等repo可见/公开发布日，不能把私有创建/commit直接当首次public，也不据README当前内容倒填Nov20。到此有限原入口没有日级发布绑定，独立隔离；134P＋此artifact＝135份必要资格责任，不是135当窗家族/审阅完成。
 
 不评分/采用/Books/性能保证；只在官方有日期的release/公告/可核公开快照到达重开LPLB身份，不追全组织/多月或重读LP全文。CVE已Ohm7 OnlyReport/root闭合、Nano旧5分有效层不在这些日期隔离内。
 

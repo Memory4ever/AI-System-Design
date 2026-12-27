@@ -4,7 +4,7 @@
 
 ## Super-Linear — 2509.15105v1
 
-[精确稿](https://arxiv.org/html/2509.15105v1)、[raw](ROOT_CORE_SUPERLINEAR_15105_20261024.raw)/[请求](ROOT_CORE_SUPERLINEAR_15105_20261024.request.json)：UTC2026-10-24T11:00:38.344538至11:01:29.210639，200/exit0，722083B/SHA256 `db36da0185529608e82d2367231053b5b2199b49b5efc52a0c0811b299797b57`。标题为 Super-Linear: A Lightweight Pretrained Mixture of Linear Experts for Time Series Forecasting。
+[精确稿](https://arxiv.org/html/2509.15105v1)、[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250920/ROOT_CORE_SUPERLINEAR_15105_20261024.raw)/[请求](ROOT_CORE_SUPERLINEAR_15105_20261024.request.json)：UTC2026-10-24T11:00:38.344538至11:01:29.210639，200/exit0，722083B/SHA256 `db36da0185529608e82d2367231053b5b2199b49b5efc52a0c0811b299797b57`。标题为 Super-Linear: A Lightweight Pretrained Mixture of Linear Experts for Time Series Forecasting。
 
 实际完整读§3/Eq1–6及内嵌T1，§4.1–4.3/T2–3、§5条件性界、C.3、F/T12–13、G限制、A.4/A.6整T8与A.7/Alg1。未读B完整证明、全部full-shot/TTM表、权重或图像素/代码，不复现。支持有限机制、直接控制、关键反侧与全费已足，不要求其它附件。
 
@@ -20,7 +20,7 @@
 
 ## Low-rank surrogate modeling and stochastic zero-order optimization — 2509.15113v1
 
-[精确稿](https://arxiv.org/html/2509.15113v1)、[raw](ROOT_CORE_LOWRANK_15113_20261024.raw)/[请求](ROOT_CORE_LOWRANK_15113_20261024.request.json)：UTC2026-10-24T11:04:42.399729至11:04:58.760743，200/exit0，286815B/SHA256 `cb68cab4daf90241d9623d86f29731456bd1544be1bf990cf2dd794fe5d83907`。
+[精确稿](https://arxiv.org/html/2509.15113v1)、[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250920/ROOT_CORE_LOWRANK_15113_20261024.raw)/[请求](ROOT_CORE_LOWRANK_15113_20261024.request.json)：UTC2026-10-24T11:04:42.399729至11:04:58.760743，200/exit0，286815B/SHA256 `cb68cab4daf90241d9623d86f29731456bd1544be1bf990cf2dd794fe5d83907`。
 
 actual完整读§2.1–2.3/Eq1–4/Alg1–2、§4全部模拟层资格、§5.1–5.3/T1–3及必要图caption、§6。误先按编号读取的§3是related work，不拿所引工作/宣传数字作已核原始结论；不扩其参考论文。未图像素/代码、真实光学硬件或训练复现。
 

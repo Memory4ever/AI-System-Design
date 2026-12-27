@@ -31,7 +31,7 @@
 
 四Advanced主题实际参数/原始URL由[发现下载器](./SUP_FETCH_20261015.py)保存：submitted_date_first的Dec15–17缓冲、size50/start0/ascending submitted，不是按Dec17公开查询。Language50/180、System8/8、Multimodal50/51、Agent29/29；137出现/128唯一ID。Language和Multimodal有Next，未展开的131条库存不是未逐项关闭的队列，不能用首页证明主题全召回；System/Agent无Next只对原查询成立。
 
-官方分类标题补检：`https://arxiv.org/list/cs.CL/2025-12?skip=0&show=2000`本轮curl40秒timeout/exit28，实际partial724916/2304256bytes，停在ID12337附近，不能称成功全月1302或已覆盖目标段。其后`skip=400&show=200`返回400无有效页；改用官方允许的`skip=400&show=100`一次200完整184k，原件[SLICE100](./RAW_ARXIV_CL_SLICE100_20261015.html)，实际标题总范围11509–14585、索引401–500。只语义浏览其中13000–14080的32标题，非全100/1302题摘或全文。月页无个体公开日字段，不能当真实每日公告，也不由当前order推公开。
+官方分类标题补检：`https://arxiv.org/list/cs.CL/2025-12?skip=0&show=2000`本轮curl40秒timeout/exit28，实际partial724916/2304256bytes，停在ID12337附近，不能称成功全月1302或已覆盖目标段。其后`skip=400&show=200`返回400无有效页；改用官方允许的`skip=400&show=100`一次200完整184k，原件[SLICE100](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251218/RAW_ARXIV_CL_SLICE100_20261015.html)，实际标题总范围11509–14585、索引401–500。只语义浏览其中13000–14080的32标题，非全100/1302题摘或全文。月页无个体公开日字段，不能当真实每日公告，也不由当前order推公开。
 
 四主题128与该32标题相交14，合计146唯一发现身份；这只是本次有界导航，不称146当天论文。Newton17在同集合原标题层补七个完整v1后，当前互斥分层为：**96个完整精确v1题摘、33个本日旧明确ID有效层、17个仅标题/既有范围或事件指针**。96＝writer原89＋reader新增网页7；writer88份本地RAW_AB、13040官方网页读取，另7是Newton网页实际审阅。具体贡献/限制在[ADMISSION§2–11](./SUP_ADMISSION_20261015.md)，不是96份local或96全文，未读全部方法、当前所有版本或代码。
 

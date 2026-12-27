@@ -8,10 +8,10 @@
 
 ## 2. 本日own Qwen当前字段恢复
 
-本日原 `qwen_new.raw` 确切引用 `https://g.alicdn.com/qwenweb/qwen-ai-fe/0.0.85/js/969.js`；本日已有main/Research route依赖44467与type=qwen_ai/language调用，未猜接口。本轮独立GET [969](SUP_QWEN969.js)/[headers](SUP_QWEN969.headers)200/10114，实际module44467明 `/api/v2/article/retrieval` 与 `research.research-list`、39759明page_config code：
+本日原 `qwen_new.raw` 确切引用 `https://g.alicdn.com/qwenweb/qwen-ai-fe/0.0.85/js/969.js`；本日已有main/Research route依赖44467与type=qwen_ai/language调用，未猜接口。本轮独立GET [969](SUP_QWEN969.js)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN969.headers)200/10114，实际module44467明 `/api/v2/article/retrieval` 与 `research.research-list`、39759明page_config code：
 
-- `https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US`：[原40](SUP_QWEN_ARTICLES.json)/[headers](SUP_QWEN_ARTICLES.headers)，200/4781799。
-- `https://qwen.ai/api/page_config?code=research.research-list`：[原60](SUP_QWEN_CONFIG.json)/[headers](SUP_QWEN_CONFIG.headers)，200/57428，本次默认英语title；不充中文配置或lang误请求。
+- `https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US`：[原40](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN_ARTICLES.json)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN_ARTICLES.headers)，200/4781799。
+- `https://qwen.ai/api/page_config?code=research.research-list`：[原60](SUP_QWEN_CONFIG.json)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_QWEN_CONFIG.headers)，200/57428，本次默认英语title；不充中文配置或lang误请求。
 
 实际全100 id/path/title/date白名单读取：CONFIG的id本身是slug，真实没有path字段，不将打印None当身份缺失；ARTICLES id为UUID/path为slug。按slug归并93身份/7重复：DeepResearch、SAPO、ImageEdit2511、ImageLayered、OmniFlash20251201、TTS1128、TTS-VC。UTC/BJT同一eventdate分责，2025目标邻接Sep24Max→Nov13DeepResearch，没有Oct24目录字段，不授全史零事件。
 
@@ -19,15 +19,15 @@
 
 ## 3. Hunyuan / Kimi / Z.ai独立有限尾段
 
-Hunyuan原本日EN9/全部2026有效。另own `https://api.hunyuan.tencent.com/api/blog/publicList` POST `pageNum=1,pageSize=200,renderType=0`、accept-language zh：[JSON](SUP_HY_ZH.json)/[headers](SUP_HY_ZH.headers)，200/442610、total11/list11。实际全id/title/customUrl及publicAt/publishedAt/displayPublishTime，转UTC均2026；id100061 Hy3preview显示Apr22UTC16=BJTApr23，publishedJun24/publicJul05，不互当created/updated。原EN九≠ZH十一，两者都不证明2025不存在；只字段不读futurebody，历史受阻。
+Hunyuan原本日EN9/全部2026有效。另own `https://api.hunyuan.tencent.com/api/blog/publicList` POST `pageNum=1,pageSize=200,renderType=0`、accept-language zh：[JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_HY_ZH.json)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_HY_ZH.headers)，200/442610、total11/list11。实际全id/title/customUrl及publicAt/publishedAt/displayPublishTime，转UTC均2026；id100061 Hy3preview显示Apr22UTC16=BJTApr23，publishedJun24/publicJul05，不互当created/updated。原EN九≠ZH十一，两者都不证明2025不存在；只字段不读futurebody，历史受阻。
 
-Kimi原本日26带日期入口=25文章+11/07聚合，org10of42当前非历史的有效层保持。own [native](SUP_KIMI_CHANGE.html)/[headers](SUP_KIMI_CHANGE.headers) `https://platform.kimi.com/blog/posts/changelog`200/14815，完整article实际读：页published2025Nov07、段Nov06/Oct27/Sep05/Aug01/Jul30/Jul17/Jul11/May20/May06/Apr07/Feb17/Jan13及更早2024；Oct27 CLI/docs/cache事项不是Oct24，0916–1015是活动区间不当原发布。止native，不开未来模型正文或追org旧commits；必要历史缺段受阻。
+Kimi原本日26带日期入口=25文章+11/07聚合，org10of42当前非历史的有效层保持。own [native](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_KIMI_CHANGE.html)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_KIMI_CHANGE.headers) `https://platform.kimi.com/blog/posts/changelog`200/14815，完整article实际读：页published2025Nov07、段Nov06/Oct27/Sep05/Aug01/Jul30/Jul17/Jul11/May20/May06/Apr07/Feb17/Jan13及更早2024；Oct27 CLI/docs/cache事项不是Oct24，0916–1015是活动区间不当原发布。止native，不开未来模型正文或追org旧commits；必要历史缺段受阻。
 
 Z.ai原本日page2累计18、hasMorefalse/next3/末Dec07有效。另本轮实际官方 [release目录](https://docs.z.ai/release-notes/new-released)八title/date：2026Aug26GLM5.3Flash、Aug18GLM5.3、Jun16GLM5.2、Apr07GLM5.1、Feb12GLM5、Jan14GLMImage，2025Dec22GLM4.7/Sep30GLM4.6。只读目录title/date，不采用页面未来摘要宣传/不点未来body或全Docs。目录不补October原缺段，仍受阻。
 
 ## 4. 独立MiniMax / 其余本日有限层
 
-MiniMax原EN12/CN13 title/date有限层有效，Agent原May13单项不当未变字段复用。本轮own一次 `https://agent.minimax.io/docs/techblog`：[main](SUP_MINI_AGENT.html)/[headers](SUP_MINI_AGENT.headers)200/225926；显式 `https://agent.minimax.io/docs/llms.txt`：[完整索引](SUP_MINI_LLM.txt)/[headers](SUP_MINI_LLM.headers)200/8404。实际可见main三日期/title/path：2026Oct08 Agent监工困境/coding-agent-workflow-and-skills、Sep22试验场/coding-agent-eval、Sep19Code开源/minimax-code-harness；canonical agent.minimaxi.com，modified2026Oct08另责。完整llms显式索引三Tech链接，不进入futurebody或全Docs；原main含script/style未作为文章研究内容。当前三项不授2025不存在，历史受阻。
+MiniMax原EN12/CN13 title/date有限层有效，Agent原May13单项不当未变字段复用。本轮own一次 `https://agent.minimax.io/docs/techblog`：[main](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_MINI_AGENT.html)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_MINI_AGENT.headers)200/225926；显式 `https://agent.minimax.io/docs/llms.txt`：[完整索引](SUP_MINI_LLM.txt)/[headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251025/SUP_MINI_LLM.headers)200/8404。实际可见main三日期/title/path：2026Oct08 Agent监工困境/coding-agent-workflow-and-skills、Sep22试验场/coding-agent-eval、Sep19Code开源/minimax-code-harness；canonical agent.minimaxi.com，modified2026Oct08另责。完整llms显式索引三Tech链接，不进入futurebody或全Docs；原main含script/style未作为文章研究内容。当前三项不授2025不存在，历史受阻。
 
 DeepSeek原本日own/news五News/十Research目标Nov01～Oct21，ERNIE page2六末条Nov07～Oct16，Seed US/type1/2各18/token0/total94与45/next20/hasMore目标PaperDec02～Oct22、BlogNov27～Oct23，均原本日有效字段和有限停止，不重抓/不把置顶当严格时间排序或全集。Seed已知Oct23独立Blog日不合本轮Oct24，只排该介绍事件，不排全部familyartifact；原论文潜力资格另责。
 

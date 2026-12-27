@@ -28,7 +28,7 @@
 
 ### R3 / P2：重开EQUISeg的贡献关闭
 
-[2509.24505](https://arxiv.org/abs/2509.24505)完整题摘见[CV/RO API](supplement-20261007/arxiv-multimodal.raw)。摘要明确提出优势模态退化时整体失效的问题，以equal encoding、四阶段CMTB及SGM mutual guidance调节模态贡献，并评价degraded conditions。这个“模态依赖失衡 → 互相引导/贡献调节 → 退化条件下融合选择”的链条属于`MULTIMODAL-REPRESENTATION`主线，不能只因segmentation任务或局部实验关闭为task-specific fusion。
+[2509.24505](https://arxiv.org/abs/2509.24505)完整题摘见[CV/RO API](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251001/supplement-20261007/arxiv-multimodal.raw)。摘要明确提出优势模态退化时整体失效的问题，以equal encoding、四阶段CMTB及SGM mutual guidance调节模态贡献，并评价degraded conditions。这个“模态依赖失衡 → 互相引导/贡献调节 → 退化条件下融合选择”的链条属于`MULTIMODAL-REPRESENTATION`主线，不能只因segmentation任务或局部实验关闭为task-specific fusion。
 
 **首批准入结论：保留机制潜力，未证明实验有效、普遍迁移或新颖性。** 仍需官方日归属；若落窗，读精确版本核心、balanced baseline/模块消融与退化协议，核等编码和SGM各自收益及额外代价。不要因Books已有融合主题取消这项，亦不把本复核的owner路由当长期采用。
 

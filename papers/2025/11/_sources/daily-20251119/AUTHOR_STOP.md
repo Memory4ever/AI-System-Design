@@ -10,7 +10,7 @@ root实际核本次两个RSS guid/pubDate Nov19 00GMT→BJT08落窗、publicatio
 
 [GEMINI_SINGLE_REVIEW.md](./GEMINI_SINGLE_REVIEW.md)是现在可交root的date + 实际机制 + 对照/反侧 + owner具体差额包。
 
-- 日期：[google_gemini3.html](./google_gemini3.html)文件L49–56，L55 `datePublished=2025-11-18T16:00:00+00:00`，BJT19日00:00；L56后改时间保留。当前linked docs不自动成为发布日版本。
+- 日期：[google_gemini3.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/google_gemini3.html)文件L49–56，L55 `datePublished=2025-11-18T16:00:00+00:00`，BJT19日00:00；L56后改时间保留。当前linked docs不自动成为发布日版本。
 - 实际增量：发布日更严格thought-signature validation改变多轮客户端兼容性要求；不是完整CoT、业务授权或内部签名算法。精确cookbook commit de43f20的low/high、默认high、旧budget仍支持已核；手动function-history保留原part但没有逐part signature细则。不以当前2026指南补历史协议。
 - 反侧：无API/SDK复现；client bash是proposal、hosted bash仅early partners非GA；tool/schema组合不保证检索事实或schema语义正确。
 - owner：已实际比较`AGENT-CONTEXT` Ch75执行状态保留与Ch74/76交接；一般原则覆盖，不冒称opaque协议已覆盖。Ch78 Proposal→validation→authorization链实际承载权限分离。**仅报告已获root非作者通过**，具体差额是版本兼容性事实，不强造长期缺口/SOTA整合；不请求Books写锁。
@@ -25,8 +25,8 @@ root实际核本次两个RSS guid/pubDate Nov19 00GMT→BJT08落窗、publicatio
 | --- | --- | --- |
 | SoCE | 同构checkpoint类别expert/非均匀平均及v1 PDF §7.1 | leaderboard参与选模型/权重；不授独立测试泛化。HTML/PDF身份差异不能混表 |
 | WebCoach | v1 §2.3 synchronous system-message hook；§4同actor正/负和延迟 | 7B .328→.311；没有选择性vs全部注入因子对照，memory组合不自动新增机理 |
-| KAN | v1视觉局部负侧与AppG | [CORE17](./WEB_CORE_17.txt)网页L518–525，`d_j<=D`在0<r<1时不能推出原上界；不采用该维度率推论，不整体抹掉实验 |
-| Donors | v1 §3/4/A.1及v3 §3/4.1/A.2中心差异已定点读 | [METHOD](./WEB_DONORS_V3_METHOD.txt)、[TARGETED20](./WEB_TARGETED_20.txt)实际模型/任务/对齐/seed/masking变化；决定版本隔离，不把v1普遍化或回填v3 |
+| KAN | v1视觉局部负侧与AppG | [CORE17](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/WEB_CORE_17.txt)网页L518–525，`d_j<=D`在0<r<1时不能推出原上界；不采用该维度率推论，不整体抹掉实验 |
+| Donors | v1 §3/4/A.1及v3 §3/4.1/A.2中心差异已定点读 | [METHOD](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/WEB_DONORS_V3_METHOD.txt)、[TARGETED20](./WEB_TARGETED_20.txt)实际模型/任务/对齐/seed/masking变化；决定版本隔离，不把v1普遍化或回填v3 |
 | STEP | v1 §5–7同优势/动作匹配reward/组件消融 | 不是逐步credit或环境验收；步时26.25min不快于GiGRPO24.59，评价含训练任务 |
 | UniMoE | v1 §2.3.2/4.5的shared/routed/null + top-p | null跳过不是删知识；activation分析不证明fixed-quality端到端加速 |
 | Visual Room | v1 §3/4 + AppE串联问答 | 感知全对子集不是因果干预；串联prompt改善及局部负侧不能证明认知独立 |
@@ -101,7 +101,7 @@ root已实际核Gemini单项范围，OnlyReport倾向接受，正式notes待回�
 
 ## 有限补检新增的潜在方向：交root准入校准
 
-不是新增全日检索，仅处理上面已经实际命中的 [GPT-5.1-Codex-Max System Card](https://deploymentsafety.openai.com/gpt-5-1-codex-max) §4.3.2.1，原core在 [WEB_OPENAI_TAIL](./WEB_OPENAI_TAIL.txt)网页L204–207，完整官方HTML在 [codex_max_card.html](./codex_max_card.html)。
+不是新增全日检索，仅处理上面已经实际命中的 [GPT-5.1-Codex-Max System Card](https://deploymentsafety.openai.com/gpt-5-1-codex-max) §4.3.2.1，原core在 [WEB_OPENAI_TAIL](./WEB_OPENAI_TAIL.txt)网页L204–207，完整官方HTML在 [codex_max_card.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/codex_max_card.html)。
 
 潜在增量：静态“不破坏用户改动”指令不足以训练并行协作行为 → 官方实际描述RL rollout内由user model制造冲突编辑，保持用户改动得到正reinforcement，并新建destructive-action评价 → 值得校准训练分布中外生编辑是否应成为协作策略的约束，而不只是推理时提醒。初步路由`TRAIN-RLHF`，不是把Ch78权限原则当创新；未比较owner具体正文、不声称长期缺口、不申请写锁。贡献通过后才评分/审阅必要对照，尚未评分。
 
@@ -123,7 +123,7 @@ root已实际核Gemini单项范围，OnlyReport倾向接受，正式notes待回�
 | 一般数据工具 | FLOWER13357（1） | exact-v1完整题摘，SQL关系/采样工具，LLM只是比较；若实际基础模型约束被漏读才重开 |
 | 一般GNN融合 | FuseSampleAgg13645（1） | v1完整题摘及当前v2；性能协议/题名变化隔离未采用，核共享机制是否直接支撑主线，不把LLM-assisted字样当准入 |
 
-Hope/NeuroLex/TDD当前官方abs已实际轻检，均单v1、无显式withdrawn/correction说明，见 [WEB_NEGATIVE_CURRENT_ABS](./WEB_NEGATIVE_CURRENT_ABS.txt)；无标记不认证没有错误，数字不采用。新Fuse修订信号已在增量包保留，不冒称纠错/撤回。
+Hope/NeuroLex/TDD当前官方abs已实际轻检，均单v1、无显式withdrawn/correction说明，见 [WEB_NEGATIVE_CURRENT_ABS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/WEB_NEGATIVE_CURRENT_ABS.txt)；无标记不认证没有错误，数字不采用。新Fuse修订信号已在增量包保留，不冒称纠错/撤回。
 
 本轮实际V3通过；8份作者Markdown的130处本地引用全部存在，限定diff-check无诊断，8份未跟踪Markdown的no-index检查均status1（新增差异）而无空白诊断；机器通过不等于日级语义完成。未stage、commit、push；所有手工修改只在19 README及daily-20251119，下载raw/receipt同日保存，不改root独立notes或Books/shared state/monthindex。19作者有限普通包已通知root，随后fresh20；独立反馈只定点回19。
 

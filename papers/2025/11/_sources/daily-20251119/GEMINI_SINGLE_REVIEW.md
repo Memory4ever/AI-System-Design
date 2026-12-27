@@ -4,10 +4,10 @@
 
 ## 日期、身份与版本
 
-- 官方发布：[Gemini 3](https://blog.google/products-and-platforms/products/gemini/gemini-3/)。实际raw [google_gemini3.html](./google_gemini3.html) L49–56：NewsArticle、mainEntityOfPage、headline完整对应，`datePublished=2025-11-18T16:00:00+00:00`，BJT `2025-11-19T00:00:00+08:00`，完全落本窗。
+- 官方发布：[Gemini 3](https://blog.google/products-and-platforms/products/gemini/gemini-3/)。实际raw [google_gemini3.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/google_gemini3.html) L49–56：NewsArticle、mainEntityOfPage、headline完整对应，`datePublished=2025-11-18T16:00:00+00:00`，BJT `2025-11-19T00:00:00+08:00`，完全落本窗。
 - 同raw L56 `dateModified=2026-03-19T17:52:32.737752+00:00`。日期元数据证明发布事件归属，不自动认证当前所有linked docs/model cards是发布日版本。本项不采用后来model card、3.1或Interactions协议。
 - 开发者公告：[Start building with Gemini 3](https://blog.google/innovation-and-ai/technology/developers-tools/gemini-3-developers/)，本日实际核心记录 [WEB_GEMINI_DEVELOPER.txt](./WEB_GEMINI_DEVELOPER.txt) 文件L154–155/L183–184（其中网页定位L262–263/L292–293；网页当前行号已发生两行漂移，不用行号替代内容身份）。这是官方版本变更说明，不是客户端行为复现。
-- 官方cookbook精确提交 `de43f20bf165b1be8a71ed769c4cee08034e96c6`，commit message `Gemini 3 (#1037)`；[有限5条提交查询raw](./gemini_cookbook_thinking_commits.json)和receipt保留 `until=2025-11-19T01:00:00Z`、`per_page=5`。提交时间 `2025-11-18T16:00:28Z`仅用于版本定位，不当作public push证据或替代发布事件时间。
+- 官方cookbook精确提交 `de43f20bf165b1be8a71ed769c4cee08034e96c6`，commit message `Gemini 3 (#1037)`；[有限5条提交查询raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/gemini_cookbook_thinking_commits.json)和receipt保留 `until=2025-11-19T01:00:00Z`、`per_page=5`。提交时间 `2025-11-18T16:00:28Z`仅用于版本定位，不当作public push证据或替代发布事件时间。
 - 精确源 [Get_started_thinking.ipynb](https://github.com/google-gemini/cookbook/blob/de43f20bf165b1be8a71ed769c4cee08034e96c6/quickstarts/Get_started_thinking.ipynb) 的GitHub Contents原始响应保存在 [gemini_thinking_contents_de43f20.json](./gemini_thinking_contents_de43f20.json)；base64 notebook的 `Thinking level for Gemini 3` / `Migrating from thinking_budget to thinking_level` markdown及对应代码已实际读取。raw.githubusercontent一次连接reset，改用Contents API成功；不重试失败路径。
 
 ## 实际增量与采用边界

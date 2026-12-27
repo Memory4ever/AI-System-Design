@@ -1,6 +1,6 @@
 # Qift 02823 必要Source / actualowner / 最小两段PRE
 
-作者supp_20260604_author；R27题摘/准入/Jun03联合日证与2+1+2=5复用，不第三AB/date。exact-v1 [HTML](https://arxiv.org/html/2606.02823v1) HTMLfirst完整剥标/保mathannotation原TEXT72253字符实存[原件](2606.02823v1.fulltext.txt)，无工具truncation。必要实际读§3全部/Eq5–18、§4.1–4.2/T3、§4.3/T5、§4.4 layerheuristic与同method差额相关段、§4.5.1–4/T13–15及§4.6/5。止于支持/直接关键反侧，未核所有下游taskcell、图像素、代码、量化产物或实机复现，不把整表/refs强制队列。
+作者supp_20260604_author；R27题摘/准入/Jun03联合日证与2+1+2=5复用，不第三AB/date。exact-v1 [HTML](https://arxiv.org/html/2606.02823v1) HTMLfirst完整剥标/保mathannotation原TEXT72253字符实存[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260604/2606.02823v1.fulltext.txt)，无工具truncation。必要实际读§3全部/Eq5–18、§4.1–4.2/T3、§4.3/T5、§4.4 layerheuristic与同method差额相关段、§4.5.1–4/T13–15及§4.6/5。止于支持/直接关键反侧，未核所有下游taskcell、图像素、代码、量化产物或实机复现，不把整表/refs强制队列。
 
 ## 必要机制、对照和关键反侧
 

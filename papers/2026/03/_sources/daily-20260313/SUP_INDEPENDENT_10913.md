@@ -4,9 +4,9 @@
 
 ## 实际原证范围
 
-实际读 [准备包及逐字两段 PRE](./SUP_EVIDENCE_10913.md)，回 [官方精确 v1 raw](./SUP_CORE_10913.raw)及[manifest](./SUP_CORE_10913_MANIFEST_RESULT.json)：https://arxiv.org/html/2603.10913v1，GET200449744 bytes，2026-10-10T03:49:24.098567Z。从 raw 顺读完整 §3、§4.1–4.5/完整 T1–2、§5/完整 T3–4、§6、§8 当前/未来边界；AppA 仅实际训练参数及 MTEB-Lite 定义/Table6。数学直读 alttext。图只读文字/caption，不采用坐标；没有全读其他附录、代码、未来 latent-chain 实现或全部版本差分，未复现。
+实际读 [准备包及逐字两段 PRE](./SUP_EVIDENCE_10913.md)，回 [官方精确 v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10913.raw)及[manifest](./SUP_CORE_10913_MANIFEST_RESULT.json)：https://arxiv.org/html/2603.10913v1，GET200449744 bytes，2026-10-10T03:49:24.098567Z。从 raw 顺读完整 §3、§4.1–4.5/完整 T1–2、§5/完整 T3–4、§6、§8 当前/未来边界；AppA 仅实际训练参数及 MTEB-Lite 定义/Table6。数学直读 alttext。图只读文字/caption，不采用坐标；没有全读其他附录、代码、未来 latent-chain 实现或全部版本差分，未复现。
 
-[实际完整 v1 题摘/history](./SUP_ABS3_10913.txt)显示六作者、v2 Apr2/v3 Jul29，未显示 Comments 勘误/撤回信号。精确采用仍为 v1；版本编号本身不证明重要修订。不把成熟 LLM2Vec/HyDE 引文当同稿去重，也不以 Submitted 代替公开日；本 ID 既有 §23 日级夹证复用。
+[实际完整 v1 题摘/history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10913.txt)显示六作者、v2 Apr2/v3 Jul29，未显示 Comments 勘误/撤回信号。精确采用仍为 v1；版本编号本身不证明重要修订。不把成熟 LLM2Vec/HyDE 引文当同稿去重，也不以 Submitted 代替公开日；本 ID 既有 §23 日级夹证复用。
 
 ## 必要机制、评价与直接反侧
 

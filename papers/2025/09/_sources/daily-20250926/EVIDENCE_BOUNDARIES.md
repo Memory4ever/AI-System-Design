@@ -23,10 +23,10 @@
 
 ## 表外必要机制
 
-[LMSYS GB200 PartII](https://lmsys.org/blog/2025-09-25-gb200-part-2/) 的 Methods、Experiments、precision comparison、Future Work 已实际读，原文见 [lmsys.html](./lmsys.html)，可读抽取见 [lmsys.html.text.json](./lmsys.html.text.json)。FP8 KV与NVFP4 weights/dispatch共同改变memory/batch/EP规模，host offload在紧耦合CPU-GPU带宽下可缩小prefill EP；combine overlap还涉及TMA store wait与release signaling。它不是仅把H100换GB200的倍率贡献。
+[LMSYS GB200 PartII](https://lmsys.org/blog/2025-09-25-gb200-part-2/) 的 Methods、Experiments、precision comparison、Future Work 已实际读，原文见 [lmsys.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250926/lmsys.html)，可读抽取见 [lmsys.html.text.json](./lmsys.html.text.json)。FP8 KV与NVFP4 weights/dispatch共同改变memory/batch/EP规模，host offload在紧耦合CPU-GPU带宽下可缩小prefill EP；combine overlap还涉及TMA store wait与release signaling。它不是仅把H100换GB200的倍率贡献。
 
 但端到端对照的kernel/strategy、EP balance、batch均不同，作者明示非纯precision ablation；4k ISL batch768、2k batch1408，后者降到768约慢10%。early-access CuTe DSL bugfix当时未公开，MTP overlap仍是未来工作。本文不授实现核验、可复现性或通用SLO。原Blog只有 `September 25, 2025` 无时区，日期依赖仍隔离。
 
 ## 日期与权限
 
-以上 arXiv 精确v1不因提交字段而获得first-public。官方availability页实际读到moderation可延迟1–4天或更长，因此不能把deadline schedule套成逐篇公开日期；原页保存在 [arxiv-availability.html](./arxiv-availability.html)。恢复逐篇官方公告或原作者公开正文的完全落窗边界后，只重开该家族。上述必要反侧即使暂不进入候选也保留，不通过降分、删反证或改名关闭潜力。
+以上 arXiv 精确v1不因提交字段而获得first-public。官方availability页实际读到moderation可延迟1–4天或更长，因此不能把deadline schedule套成逐篇公开日期；原页保存在 [arxiv-availability.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250926/arxiv-availability.html)。恢复逐篇官方公告或原作者公开正文的完全落窗边界后，只重开该家族。上述必要反侧即使暂不进入候选也保留，不通过降分、删反证或改名关闭潜力。

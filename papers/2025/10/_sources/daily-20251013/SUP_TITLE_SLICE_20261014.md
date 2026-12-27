@@ -4,7 +4,7 @@ root本日§11已actual十完整v1AB、两个限定复用与TEPO最低通过，�
 
 作者Kierkegaard。官方本日month CL701–800/100标题已实际浏览，只有月级导航/身份、不授Oct12日级公告。为补主题query未覆盖的新命名，只选表示读出、低秩推理、训练动态评价与token信用等具体切片；宽页其余是发现层，不称逐篇已关闭/潜力或强制全文。
 
-[本日精确请求](SUP_ARXIV_TITLE12_20261014.raw)真实12/12/HTTP200/exit0/25953bytes。09424/09722两个same-v1已有实际有效层，逐ID与原保存Atom四字段完全一致，只点读旧准入/最低范围而不重AB/core。其余十个exact-v1完整title/AB/comment/journal分两组实际读；部分原已有current版本题摘，不将本次v1读取记全新家族或覆盖current潜力。
+[本日精确请求](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_ARXIV_TITLE12_20261014.raw)真实12/12/HTTP200/exit0/25953bytes。09424/09722两个same-v1已有实际有效层，逐ID与原保存Atom四字段完全一致，只点读旧准入/最低范围而不重AB/core。其余十个exact-v1完整title/AB/comment/journal分两组实际读；部分原已有current版本题摘，不将本次v1读取记全新家族或覆盖current潜力。
 
 | exact-v1 | 作者提案 | 具体采用潜力/限制 |
 | --- | --- | --- |

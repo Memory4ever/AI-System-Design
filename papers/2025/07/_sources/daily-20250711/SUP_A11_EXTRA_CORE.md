@@ -4,19 +4,19 @@ root 作者实际读取，2026-10-11。对应 Ptolemy 在完整精确 v1 题摘�
 
 ## [FedPhD — 2507.06449v1](https://arxiv.org/html/2507.06449v1)
 
-实际读取 §IV-A/B/C/D、Eq16–25、Algorithm1及 §V-C/D 的剪枝/通信反侧；[精确原文](SUP_A11_EXTRA_2507.06449v1.html)、[提取](SUP_A11_EXTRA_2507.06449v1.txt)。层次式 diffusion 训练中，单按样本量/固定边缘节点聚合会保留 non-IID 失配；本文以客户端/边缘累积标签分布与目标分布的距离形成 SH，并同时改变聚合权重及客户端选边缘节点概率（后者兼顾累积负载），同时把结构化剪枝置于云端共同模型而非任意客户端独立删不同形状。具体潜力是 **训练数据分布、参与者 placement 与聚合权重不能当作互不相关的系统选择**，路由 `TRAIN-DISTRIBUTED-TRAINING`；不是因为 diffusion+FL+pruning 名称组合而准入。
+实际读取 §IV-A/B/C/D、Eq16–25、Algorithm1及 §V-C/D 的剪枝/通信反侧；[精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_EXTRA_2507.06449v1.html)、[提取](SUP_A11_EXTRA_2507.06449v1.txt)。层次式 diffusion 训练中，单按样本量/固定边缘节点聚合会保留 non-IID 失配；本文以客户端/边缘累积标签分布与目标分布的距离形成 SH，并同时改变聚合权重及客户端选边缘节点概率（后者兼顾累积负载），同时把结构化剪枝置于云端共同模型而非任意客户端独立删不同形状。具体潜力是 **训练数据分布、参与者 placement 与聚合权重不能当作互不相关的系统选择**，路由 `TRAIN-DISTRIBUTED-TRAINING`；不是因为 diffusion+FL+pruning 名称组合而准入。
 
 保留必要反侧：Eq19 将 q_e 称为 distribution，但分子旧 q_e 没显式乘旧样本量，不能静默修正为正确累计概率；Eq22/24/25 的 ReLU 归一化需要非零分母，正文没有为所有超参/负载给成立保证。标签分布上传不是 privacy guarantee，§IV-D 明确 DP/MPC 尚未实现。§V 的通信成本是距离×数据量模型，不是大模型集群端到端网络 benchmark；44%到61%/74%剪枝后质量退化不支持任意压缩比例无损。上述没有被验证的普遍保证不采用，局部选择规则已足以保留贡献潜力，不将其记为必要证据已完成。
 
 ## [Speech Tokenizer — 2507.06802v1](https://arxiv.org/html/2507.06802v1)
 
-实际读取 §2/Eq1–7、§3.2–3.4/Table2–4；[精确原文](SUP_A11_EXTRA_2507.06802v1.html)、[提取](SUP_A11_EXTRA_2507.06802v1.txt)。不是泛称 speech+semantic/acoustic：RVQ 首分量由 HuBERT semantic guidance 约束，下一残差分量引入 ECAPA-TDNN acoustic guidance/attention alignment，解码时可以换第二分量保留第一分量，形成可检验的表示取舍。作者 token-swap/情绪任务更好但相同 50token/s 下 Qwen2-1.5B ASR WER 0.290 对 SpeechTokenizer 0.253 更差，**保留声学信息与最大化语义识别不是同一个目标**；路由 `MULTIMODAL-REPRESENTATION`。这里只判断该 trade-off 值得核验，不把单指标宣传计为普遍提升。
+实际读取 §2/Eq1–7、§3.2–3.4/Table2–4；[精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_EXTRA_2507.06802v1.html)、[提取](SUP_A11_EXTRA_2507.06802v1.txt)。不是泛称 speech+semantic/acoustic：RVQ 首分量由 HuBERT semantic guidance 约束，下一残差分量引入 ECAPA-TDNN acoustic guidance/attention alignment，解码时可以换第二分量保留第一分量，形成可检验的表示取舍。作者 token-swap/情绪任务更好但相同 50token/s 下 Qwen2-1.5B ASR WER 0.290 对 SpeechTokenizer 0.253 更差，**保留声学信息与最大化语义识别不是同一个目标**；路由 `MULTIMODAL-REPRESENTATION`。这里只判断该 trade-off 值得核验，不把单指标宣传计为普遍提升。
 
 Eq5 以残差量化输出与 acoustic 表示写 KL，但正文未清楚建立二者归一化概率域，不能猜测代码用了 softmax；该目标数学适用性保留待核。SER 的 tokenizer 未情绪微调不等于 classifier 无训练（BERT 训练30epoch），ASR 也训练3epoch/LibriSpeech500h。未采用无训练泛化、完全解耦或全成本优势；所有数字只作原文必要反侧，不授复现或可靠性能结论。
 
 ## [SEAT — 2507.06829v1](https://arxiv.org/html/2507.06829v1)
 
-实际读取 §2.1–2.3/Eq1–4、§3.1及§3.4的 collapse 个例；[精确原文](SUP_A11_EXTRA_2507.06829v1.html)、[提取](SUP_A11_EXTRA_2507.06829v1.txt)。每轮 N 条独立输出，下一轮将上轮答案共同写进 prompt；固定模式用校准语义熵阈值，adaptive 模式用第一轮 SE 作基线，遇到更低 SE 停止。具体潜力不是“多生成即可更好”，而是 **复用上一轮答案形成相关共识后，低熵不必表示正确；停止规则必须面对 diversity collapse**，路由 `MODEL-SAMPLING`。§3.4 R7B/N8 单例从12.5%→37.5%→0，熵却持续下降，支持保留停止信号的局部失效反侧；不是总体因果证明。
+实际读取 §2.1–2.3/Eq1–4、§3.1及§3.4的 collapse 个例；[精确原文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_EXTRA_2507.06829v1.html)、[提取](SUP_A11_EXTRA_2507.06829v1.txt)。每轮 N 条独立输出，下一轮将上轮答案共同写进 prompt；固定模式用校准语义熵阈值，adaptive 模式用第一轮 SE 作基线，遇到更低 SE 停止。具体潜力不是“多生成即可更好”，而是 **复用上一轮答案形成相关共识后，低熵不必表示正确；停止规则必须面对 diversity collapse**，路由 `MODEL-SAMPLING`。§3.4 R7B/N8 单例从12.5%→37.5%→0，熵却持续下降，支持保留停止信号的局部失效反侧；不是总体因果证明。
 
 Eq3/4 基于回答片段概率估计簇质量，作者脚注明确可能出现负 SE，未校正；不要直接当标准概率分布的 Shannon entropy。Secretary problem 是启发，跨轮答案条件化不满足未说明的随机次序/独立候选假设，不能移植全局最优保证。固定阈值 §2.2 用1000问题，§3.1用10000且剔5%尾点，这个校准口径差异保留；实验完整执行最多8轮以分析结果，不能据选定停止轮直接认领实测端到端节省。必要决定事实已明确，性能证据和校准适用性并未关闭。
 

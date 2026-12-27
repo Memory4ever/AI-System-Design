@@ -4,9 +4,9 @@
 
 ## 身份与原件
 
-[完整exact-v1题摘/history](./SUP_ABS3_10978.txt)：GroundCount: Grounding Vision-Language Models with Object Detection for Mitigating Counting Hallucinations，Boyuan Chen/Minghao Shao/Siddharth Garg/Ramesh Karri/Muhammad Shafique；唯一显示v1、无Comments撤回/纠错/具名先稿信号。DATE3已核created/registered Mar12T02:14:25、arxiv.content/findable与正常公告批次，可复用主独核§23日级，不用Updated身份推日期。
+[完整exact-v1题摘/history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10978.txt)：GroundCount: Grounding Vision-Language Models with Object Detection for Mitigating Counting Hallucinations，Boyuan Chen/Minghao Shao/Siddharth Garg/Ramesh Karri/Muhammad Shafique；唯一显示v1、无Comments撤回/纠错/具名先稿信号。DATE3已核created/registered Mar12T02:14:25、arxiv.content/findable与正常公告批次，可复用主独核§23日级，不用Updated身份推日期。
 
-[官方精确v1 HTML原响应](./SUP_CORE_10978.raw)、[请求](./SUP_CORE_10978_MANIFEST.json)和[结果](./SUP_CORE_10978_MANIFEST_RESULT.json)：https://arxiv.org/html/2603.10978v1，GET200，212260 bytes，2026-10-10T03:53:30.161436Z。实际顺读§III-A–C/完整T1、§IV-A–D、§V-A–E/完整T2与§VI，§I/II核实际recipe与已有设计对照。图1–4只读正文/caption，不认证Fig4每格数字；未读取图片像素、运行代码/复现、或扩其他论文。
+[官方精确v1 HTML原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10978.raw)、[请求](./SUP_CORE_10978_MANIFEST.json)和[结果](./SUP_CORE_10978_MANIFEST_RESULT.json)：https://arxiv.org/html/2603.10978v1，GET200，212260 bytes，2026-10-10T03:53:30.161436Z。实际顺读§III-A–C/完整T1、§IV-A–D、§V-A–E/完整T2与§VI，§I/II核实际recipe与已有设计对照。图1–4只读正文/caption，不认证Fig4每格数字；未读取图片像素、运行代码/复现、或扩其他论文。
 
 ## 实际增量和最低评分
 

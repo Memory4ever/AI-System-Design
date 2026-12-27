@@ -45,7 +45,7 @@ reader R3已实际通过16205/15792/15394/15676的贡献准入，以及16194/152
 
 [exact-v1](https://arxiv.org/html/2605.16205v1)，2+2+2=6；因反驳“更多层级思考可叠加收益”的具体设计判断，深入相关证据而非机械停标准。实际读§2、§3.1–3.4、§4、§5.1–5.4/Table3/4、§6及§8。有限采用：deterministic observation/state压缩与bounded delegation必须和deliberation分开做组合实验；固定三层级内把question/critique/improve同时开启可能累计不确定性，且token成本与负return同时变坏。证据是CAGE-2 scripted nonadaptive attacker、13hosts、30step POMDP，6模型/5家族12配置3475episodes、greedy，fresh step状态与修复calls全部计token；Table3 hier-base/hier-delib是同模型/同anchor下对照，并非跨模型价格比较。§5.2.3 matched trace提供passivity amplification例，但不是普遍因果机制证明。单体思考部分模型有益，Llama层级本身更差，G2.5FL大多失败；§8说明无单独tool activation、selective placement、多拓扑或frontier验证。token只代理成本，硬件/precision/batch/concurrency/SLO Not Disclosed或对API研究不适用，不能说端到端latency已证明。可复用的是受限组合反证，不是“层级/反思永远无效”。
 
-日期原件[SUP_DC_2605.16205_20261019.json](SUP_DC_2605.16205_20261019.json)确认唯一v1 Submitted May15 17:23:08Z、client arxiv.content、findable、registered May18 02:07:25Z；规则最早May18 08北京，最晚10:07:25北京，整界同May18。reader R5本人核当前abs无警告，并对metadata暴露ACM DOI10.1145/3786335.3813149作具体Crossref恢复，publisher-deposited published May26/createdMay22，不是已知更早正文。只限定arXiv此次公开日，不证明全球first。
+日期原件[SUP_DC_2605.16205_20261019.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260519/SUP_DC_2605.16205_20261019.json)确认唯一v1 Submitted May15 17:23:08Z、client arxiv.content、findable、registered May18 02:07:25Z；规则最早May18 08北京，最晚10:07:25北京，整界同May18。reader R5本人核当前abs无警告，并对metadata暴露ACM DOI10.1145/3786335.3813149作具体Crossref恢复，publisher-deposited published May26/createdMay22，不是已知更早正文。只限定arXiv此次公开日，不证明全球first。
 
 Source/日期独核后才继续具体Books比较；当前未写Books。
 
@@ -69,7 +69,7 @@ R6已实际Source通过，采用其限定；本人已读取Books适用的PROJECT
 
 当前不能采用作者“全部辅助无统计显著改进”的全局结论：摘要/§I称none survives Bonf/Holm，但TableIII T3-Local paired p=.003；IV-A写alpha=.10、family-wise alpha/k，若只22项则阈值.00455，表值似仍通过。实际family、选参/比较数量或表述可能另有条件，尚待必要段核与reader，不能把一般geometry≠accuracy原则当此中心结论已证。现保留争议并继续可执行必要核验，不为省事删候选/降分；Books正面采用暂不开始。
 
-日期原件[SUP_DC_2605.15394_20261019.json](SUP_DC_2605.15394_20261019.json)唯一v1 May14 20:27:32Z、arxiv.content/findable、registered May18 01:48:19Z，联合界May18 08–09:48:19北京同日，reader R5实核通过。
+日期原件[SUP_DC_2605.15394_20261019.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260519/SUP_DC_2605.15394_20261019.json)唯一v1 May14 20:27:32Z、arxiv.content/findable、registered May18 01:48:19Z，联合界May18 08–09:48:19北京同日，reader R5实核通过。
 
 reader已本人必要核§V-B更明确的五个JFR-family rows：p=.003即使按alpha=.10/5=.02仍通过，和作者“not robust”解释冲突。现在有TableIII、IV-A、V-B的具体中心冲突，停止无界找K；本项确定入选、评分5保持、争议/暂缓，不把所有auxiliary校正后均null写进Books。可接受重开材料为作者勘误或明确test-family/选择过程与原seed统计；n5 DV-JEPA局部null不绕过中心争议另写一般证明。
 

@@ -4,9 +4,9 @@
 
 ## 原件与实际检查范围
 
-实际读[准备包](./SUP_EVIDENCE_10806.md)、[精确 v1 官方原响应](./SUP_CORE_10806.raw)及[GET manifest](./SUP_CORE_10806_MANIFEST_RESULT.json)：`https://arxiv.org/html/2603.10806v1`，GET200、1018699 bytes，2026-10-10T03:35:20.868527Z。直接从 raw HTML 提取并顺读 **完整 §4、§5.1–5.2（Eq1、权重干预及完整 Table1）、§6.1–6.3、§8、§9、App0.F**，数学读 alttext，不以作者笔记代原件。§9 有关 adversarial experiments 的讨论文字读过，但没有审 §7 的攻击实验实现，因此不采用其效果或因果结论。只读图 2–4/7/14–16 的正文与 caption，不认证图像坐标或全部网格检出率；未读无关附录、旧版、代码或攻击操作，未复现。
+实际读[准备包](./SUP_EVIDENCE_10806.md)、[精确 v1 官方原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10806.raw)及[GET manifest](./SUP_CORE_10806_MANIFEST_RESULT.json)：`https://arxiv.org/html/2603.10806v1`，GET200、1018699 bytes，2026-10-10T03:35:20.868527Z。直接从 raw HTML 提取并顺读 **完整 §4、§5.1–5.2（Eq1、权重干预及完整 Table1）、§6.1–6.3、§8、§9、App0.F**，数学读 alttext，不以作者笔记代原件。§9 有关 adversarial experiments 的讨论文字读过，但没有审 §7 的攻击实验实现，因此不采用其效果或因果结论。只读图 2–4/7/14–16 的正文与 caption，不认证图像坐标或全部网格检出率；未读无关附录、旧版、代码或攻击操作，未复现。
 
-[完整 v1 题摘/history](./SUP_ABS3_10806.txt)实际回读：标题 Backdoor Directions in Vision Transformers，四作者 Sengim Karayalcin / Marina Krcek / Pin-Yu Chen / Stjepan Picek，唯一显示 v1；Comments 31 pages/16 figures，无显示撤回、纠错或具名早稿信号。本篇既有准入及主独核 §23 的 Mar12 arXiv 日级夹证复用，不把 Mar11 Submitted 当公开日，不重新证明全网无早稿。
+[完整 v1 题摘/history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10806.txt)实际回读：标题 Backdoor Directions in Vision Transformers，四作者 Sengim Karayalcin / Marina Krcek / Pin-Yu Chen / Stjepan Picek，唯一显示 v1；Comments 31 pages/16 figures，无显示撤回、纠错或具名早稿信号。本篇既有准入及主独核 §23 的 Mar12 arXiv 日级夹证复用，不把 Mar11 Submitted 当公开日，不重新证明全网无早稿。
 
 ## 独立必要 Source 裁决
 

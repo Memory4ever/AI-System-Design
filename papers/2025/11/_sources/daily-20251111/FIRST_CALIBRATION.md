@@ -14,7 +14,7 @@
 
 ## 代表性排除
 
-- [Free ChatGPT for transitioning U.S. servicemembers and veterans](https://openai.com/index/chatgpt-for-veterans/)：本日官方RSS原`Mon,10 Nov2025 02:00:00 GMT`即BJT10:00落窗；核心是退役/转业12个月内免费一年Plus与SheerID资格验证，没有新增模型/训练/推理/Agent系统机制。项目范围关闭，不评分，不请求Books。[原核心](./nov11-first-core.txt)、[本日RSS](./nov11-native-openai.xml)。订阅权益不是AI System机制，只存在使用场景关联不足以准入。
+- [Free ChatGPT for transitioning U.S. servicemembers and veterans](https://openai.com/index/chatgpt-for-veterans/)：本日官方RSS原`Mon,10 Nov2025 02:00:00 GMT`即BJT10:00落窗；核心是退役/转业12个月内免费一年Plus与SheerID资格验证，没有新增模型/训练/推理/Agent系统机制。项目范围关闭，不评分，不请求Books。[原核心](./nov11-first-core.txt)、[本日RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251111/nov11-native-openai.xml)。订阅权益不是AI System机制，只存在使用场景关联不足以准入。
 - 官方月表标题`TCM-Eval`、`Voice-Interactive Surgical Agent for Multimodal Patient Data Control`、`Large Language Models for Scientific Idea Generation: A Creativity-Centered Survey`分别明确中医评价、患者控制应用、暂缓科学研究综述。仅用于标题层范围侧写，不宣称已读摘要/无全部贡献，且该切片首项实际submitted Nov10，不能当目标Sunday公告批次。见[原50标题](./arxiv-month50.html)。不把这些标题或整月1527条变逐篇全文队列。
 
 root请独立校准上述可扩展表示/适配方向与权益排除理由，日期不授予；本日机构尾项和有限arXiv原列表恢复仍由作者继续。

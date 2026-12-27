@@ -4,9 +4,9 @@
 
 ## 请求与原件
 
-- [第一次DataCite回应](ROOT_DATE18_20261016.raw.json)及[头](ROOT_DATE18_20261016.headers.raw)：HTTP200/935bytes/exit0，但将client-id写入query字段导致0条。这是查询构造错误，无论文缺失或窗外权限。
+- [第一次DataCite回应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250503/ROOT_DATE18_20261016.raw.json)及[头](ROOT_DATE18_20261016.headers.raw)：HTTP200/935bytes/exit0，但将client-id写入query字段导致0条。这是查询构造错误，无论文缺失或窗外权限。
 - 对照本轮已成功的50 DOI请求，只将client-id改为独立filter，精确18 DOI OR及page[size]=25一次GET：[正确原件](ROOT_DATE18_CORRECT_20261016.raw.json)及[头](ROOT_DATE18_CORRECT_20261016.headers.raw)。HTTP200/82835bytes/exit0；meta.total18、page1/totalPages1，无next，精确身份集合一致。完整query保存在links.self。
-- [arxiv.org API入口](ROOT_CURRENT18_20261016.raw.xml)及[头](ROOT_CURRENT18_20261016.headers.raw)实际302指向export，不是论文内容。按同一精确查询访问HTTPS export：[当前Atom](ROOT_CURRENT18_EXPORT_20261016.raw.xml)及[头](ROOT_CURRENT18_EXPORT_20261016.headers.raw)，HTTP200/45480bytes/exit0，total18/start0/18唯一entry。未重试失败查询或使用catchup，所有请求均已结束。
+- [arxiv.org API入口](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250503/ROOT_CURRENT18_20261016.raw.xml)及[头](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250503/ROOT_CURRENT18_20261016.headers.raw)实际302指向export，不是论文内容。按同一精确查询访问HTTPS export：[当前Atom](ROOT_CURRENT18_EXPORT_20261016.raw.xml)及[头](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250503/ROOT_CURRENT18_EXPORT_20261016.headers.raw)，HTTP200/45480bytes/exit0，total18/start0/18唯一entry。未重试失败查询或使用catchup，所有请求均已结束。
 
 ## 逐项字段与联合界
 
@@ -45,7 +45,7 @@ root实际完整读18个Atom的题名/作者/完整摘要、comments、published
 
 ## 下一18：仅作者修复记录§39的精确身份
 
-2026-10-16 07:47:54 UTC开始，两次有限GET均已exit0：[DataCite原件](ROOT_DATE_NEXT18_20261016.raw.json)/[响应头](ROOT_DATE_NEXT18_20261016.headers.raw)，HTTP200/76434bytes/5.735202s；[当前Atom](ROOT_CURRENT_NEXT18_20261016.raw.xml)/[响应头](ROOT_CURRENT_NEXT18_20261016.headers.raw)，HTTP200/41655bytes/1.515307s。DataCite精确DOI OR、独立client-id filter及page[size]=25，query可在links.self复查，meta.total18/page1/totalPages1无next；Atom精确id_list/max_results25返回total18/start0/18个entry。逐项集合与作者指定18完全相同，无新发现池或catchup。
+2026-10-16 07:47:54 UTC开始，两次有限GET均已exit0：[DataCite原件](ROOT_DATE_NEXT18_20261016.raw.json)/[响应头](ROOT_DATE_NEXT18_20261016.headers.raw)，HTTP200/76434bytes/5.735202s；[当前Atom](ROOT_CURRENT_NEXT18_20261016.raw.xml)/[响应头](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250503/ROOT_CURRENT_NEXT18_20261016.headers.raw)，HTTP200/41655bytes/1.515307s。DataCite精确DOI OR、独立client-id filter及page[size]=25，query可在links.self复查，meta.total18/page1/totalPages1无next；Atom精确id_list/max_results25返回total18/start0/18个entry。逐项集合与作者指定18完全相同，无新发现池或catchup。
 
 root实际结构读全18的resource.id/doi、完整题名/全部作者、arXiv publisher、arxiv.content client/findable、created/registered、全部Submitted/Updated/版本及relatedIdentifiers；再读全18 Atom当前身份/全部作者、published/updated、comments/DOI/journal。当前题摘未作新Source或v1重筛，后版不回填。唯一v1 Submitted均为May1 13:00:56–15:47:03Z，属于Wed14EDT后/Thu14EDT前，最早公告界May2 00:00Z/BJT08:00；每个registered给同日条件最晚界：
 
@@ -117,7 +117,7 @@ root实际结构读全18的resource.id/doi、完整题名/全部作者、arXiv p
 
 ## 2026-10-18：最后十四个既有身份的日期与当前事件
 
-范围仅作者 §62 的十四身份，无月份/分类扩池。一次精确 DOI OR 查询，独立 `client-id=arxiv.content` 与 page[size]=25：[DataCite 原件](ROOT_DATE_LAST14_20261018.raw.json)/[头](ROOT_DATE_LAST14_20261018.headers.raw)，HTTP200、61056 bytes、1.812413秒、exit0，meta.total14/page1/totalPages1、无 next。一次 HTTPS export 精确 id_list/max_results25：[当前 Atom](ROOT_CURRENT_LAST14_20261018.raw.xml)/[头](ROOT_CURRENT_LAST14_20261018.headers.raw)，HTTP200、33698 bytes、0.887235秒、exit0、total14。两集合与指定十四身份一致，没有 catchup。
+范围仅作者 §62 的十四身份，无月份/分类扩池。一次精确 DOI OR 查询，独立 `client-id=arxiv.content` 与 page[size]=25：[DataCite 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250503/ROOT_DATE_LAST14_20261018.raw.json)/[头](ROOT_DATE_LAST14_20261018.headers.raw)，HTTP200、61056 bytes、1.812413秒、exit0，meta.total14/page1/totalPages1、无 next。一次 HTTPS export 精确 id_list/max_results25：[当前 Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250503/ROOT_CURRENT_LAST14_20261018.raw.xml)/[头](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250503/ROOT_CURRENT_LAST14_20261018.headers.raw)，HTTP200、33698 bytes、0.887235秒、exit0、total14。两集合与指定十四身份一致，没有 catchup。
 
 root 实际核全部精确 DOI/题名/作者、arXiv publisher、arxiv.content client、findable、唯一 Submitted-v1/registered/其他日期角色与关联 DOI，并核当前题名/作者、published/updated、comments/出版关系。首次大输出中段被截断，随后单独打印并完整读十四项紧凑身份/原字段和全部当前说明。不是下载成功即审阅完成。按 2025 EDT 日程，全部 Submitted-v1 均严格在 Apr30 18Z 后、May1 18Z 前，条件下界为 May2 00Z/BJT08；registered 仅作条件上界，不改名公告时刻：
 

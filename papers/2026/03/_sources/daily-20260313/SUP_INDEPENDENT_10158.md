@@ -4,7 +4,7 @@
 
 ## 精确原件与实际阅读
 
-实际回 [作者准备包](./SUP_EVIDENCE_10158.md)，不是将其摘要代原证。核 [原响应](./SUP_CORE_10158.raw)、[提取文本](./SUP_CORE_10158.txt)、[manifest/result](./SUP_CORE_10158_MANIFEST_RESULT.json)：官方 `https://arxiv.org/html/2603.10158v1`、GET200、397533 bytes、2026-10-10T04:20:38.664175Z；标题 Cross-Hand Latent Representation for Vision-Language-Action Models。实际核本日 [ABS](./SUP_ABS3_10158.raw) 精确 v1/项目 Comments/history，无当前可见撤回或纠错信号；不是全版本无标记保证。
+实际回 [作者准备包](./SUP_EVIDENCE_10158.md)，不是将其摘要代原证。核 [原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10158.raw)、[提取文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10158.txt)、[manifest/result](./SUP_CORE_10158_MANIFEST_RESULT.json)：官方 `https://arxiv.org/html/2603.10158v1`、GET200、397533 bytes、2026-10-10T04:20:38.664175Z；标题 Cross-Hand Latent Representation for Vision-Language-Action Models。实际核本日 [ABS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10158.raw) 精确 v1/项目 Comments/history，无当前可见撤回或纠错信号；不是全版本无标记保证。
 
 必要原文实际读 §3.1–3.2.2 全机制与 Eq1–4（另从 raw 按 section/数学 alttext 定点回读）、§4 问题/数据/训练配置、§4.1–4.2 全文字、完整 Tables2–5、§5，以及 Appendix6.2–6.4 / 完整 Table6。T5 从 raw 表格逐行核；图4/5/6/7/17只用已读正文/caption，不认证未视觉曲线/格数字。未读全部图库/视频/代码、未运行 artifact 或复现。
 

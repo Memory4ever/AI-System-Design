@@ -512,7 +512,7 @@ SYSTEM43本人Source完成与交接元数据已全部交唯一writer，另一人
 
 检查时间2026-11-07 10:18 +08:00。只接root在cs.AR/PL/OS/PF/MA Nov06官方new标题回补中指派的6项；既成SYSTEM43 Source/POST与TRAINING44独核/报告投影层复用，不扩其他类别/日期。已读6个exact-v1官方abs完整题名/摘要与submission history，并对该页withdrawn/withdrawal/erratum/corrigendum/retracted说明作轻检查，均未见当前相关标记；没有遍历版本历史/代码或Methods。当前6页history各仅v1，Comments专栏未单独恢复不补为“无Comments”。
 
-已实际读取root保存的5份官方原始列表日期头：均Showing new listings for Friday, 6 November 2026；只提取这6个精确身份所在New/Cross段，不把53条（16+5+1+6+25，含cross/replacements，非新论文数）当本helper逐项队列。[cs.AR](ROOT_LIST_csAR_20261107.html)/[cs.PL](ROOT_LIST_csPL_20261107.html)/[cs.OS](ROOT_LIST_csOS_20261107.html)/[cs.PF](ROOT_LIST_csPF_20261107.html)/[cs.MA](ROOT_LIST_csMA_20261107.html)。5页有界身份检查中本6未见于PF/MA，不推其全类无相关贡献。公开日依据是这些官方Nov06 new/cross段的精确ID＋唯一v1，不以submission day代替，不补精确公开时刻。
+已实际读取root保存的5份官方原始列表日期头：均Showing new listings for Friday, 6 November 2026；只提取这6个精确身份所在New/Cross段，不把53条（16+5+1+6+25，含cross/replacements，非新论文数）当本helper逐项队列。[cs.AR](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csAR_20261107.html)/[cs.PL](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csPL_20261107.html)/[cs.OS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csOS_20261107.html)/[cs.PF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csPF_20261107.html)/[cs.MA](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csMA_20261107.html)。5页有界身份检查中本6未见于PF/MA，不推其全类无相关贡献。公开日依据是这些官方Nov06 new/cross段的精确ID＋唯一v1，不以submission day代替，不补精确公开时刻。
 
 以下P/N是实际完整AB后的准入初判，先交root独立校准；4P不是已证机制，也不是Source完成，均未最终评分。2N不评分，不为补数量扩正文。
 
@@ -520,7 +520,7 @@ SYSTEM43本人Source完成与交接元数据已全部交唯一writer，另一人
 
 身份：2611.06924v1；官方submission原字段：Submission history From: Yohei Nakajima [ view email ] [v1] Sat, 29 Aug 2026 18:11:10 UTC (34 KB)。
 
-本窗日期证据：[cs.PL官方new](ROOT_LIST_csPL_20261107.html)，New submissions 3条中的第1条，精确ID约原件102行。 该页v1提交为Aug29，异常早submission不等早公开；联合官方Nov06 New submission确认本次事件，不假造其被延迟原因，也不声称已排除所有全球早稿。 该身份不是本页Replacements事件。
+本窗日期证据：[cs.PL官方new](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csPL_20261107.html)，New submissions 3条中的第1条，精确ID约原件102行。 该页v1提交为Aug29，异常早submission不等早公开；联合官方Nov06 New submission确认本次事件，不假造其被延迟原因，也不声称已排除所有全球早稿。 该身份不是本页Replacements事件。
 
 完整摘要（原文）：
 
@@ -532,7 +532,7 @@ SYSTEM43本人Source完成与交接元数据已全部交唯一writer，另一人
 
 身份：2611.07324v1；官方submission原字段：Submission history From: Xianjing Zhu [ view email ] [v1] Thu, 5 Nov 2026 02:09:44 UTC (1,662 KB)。
 
-本窗日期证据：[cs.AR官方new](ROOT_LIST_csAR_20261107.html)，New submissions（6/6），精确ID约原件102行。 该身份不是本页Replacements事件。
+本窗日期证据：[cs.AR官方new](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csAR_20261107.html)，New submissions（6/6），精确ID约原件102行。 该身份不是本页Replacements事件。
 
 完整摘要（原文）：
 
@@ -544,7 +544,7 @@ SYSTEM43本人Source完成与交接元数据已全部交唯一writer，另一人
 
 身份：2611.07506v1；官方submission原字段：Submission history From: Chun Deng [ view email ] [v1] Thu, 5 Nov 2026 06:10:55 UTC (301 KB)。
 
-本窗日期证据：[cs.OS官方new](ROOT_LIST_csOS_20261107.html)，New submissions（1/1），精确ID约100行；[cs.AR](ROOT_LIST_csAR_20261107.html) Cross submissions约303行相同ID。 该身份不是本页Replacements事件。
+本窗日期证据：[cs.OS官方new](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csOS_20261107.html)，New submissions（1/1），精确ID约100行；[cs.AR](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csAR_20261107.html) Cross submissions约303行相同ID。 该身份不是本页Replacements事件。
 
 完整摘要（原文）：
 
@@ -556,7 +556,7 @@ SYSTEM43本人Source完成与交接元数据已全部交唯一writer，另一人
 
 身份：2611.07559v1；官方submission原字段：Submission history From: Mingheng Mi [ view email ] [v1] Thu, 5 Nov 2026 07:05:56 UTC (838 KB)。
 
-本窗日期证据：[cs.AR官方new](ROOT_LIST_csAR_20261107.html)，New submissions（6/6），精确ID约160行。 该身份不是本页Replacements事件。
+本窗日期证据：[cs.AR官方new](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csAR_20261107.html)，New submissions（6/6），精确ID约160行。 该身份不是本页Replacements事件。
 
 完整摘要（原文）：
 
@@ -568,7 +568,7 @@ SYSTEM43本人Source完成与交接元数据已全部交唯一writer，另一人
 
 身份：2611.08299v1；官方submission原字段：Submission history From: Ramyad Hadidi [ view email ] [v1] Thu, 5 Nov 2026 17:02:06 UTC (1,086 KB)。
 
-本窗日期证据：[cs.AR官方new](ROOT_LIST_csAR_20261107.html)，New submissions（6/6），精确ID约215行。 该身份不是本页Replacements事件。
+本窗日期证据：[cs.AR官方new](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csAR_20261107.html)，New submissions（6/6），精确ID约215行。 该身份不是本页Replacements事件。
 
 完整摘要（原文）：
 
@@ -580,7 +580,7 @@ SYSTEM43本人Source完成与交接元数据已全部交唯一writer，另一人
 
 身份：2611.08399v1；官方submission原字段：Submission history From: Yuxin Ren [ view email ] [v1] Thu, 5 Nov 2026 18:11:00 UTC (318 KB)。
 
-本窗日期证据：[cs.AR官方new](ROOT_LIST_csAR_20261107.html)，New submissions（6/6），精确ID约241行。 该身份不是本页Replacements事件。
+本窗日期证据：[cs.AR官方new](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/11/_sources/daily-20261107/ROOT_LIST_csAR_20261107.html)，New submissions（6/6），精确ID约241行。 该身份不是本页Replacements事件。
 
 完整摘要（原文）：
 

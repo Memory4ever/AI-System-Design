@@ -1,6 +1,6 @@
 # Oct15 Advanced有限系统/测量八精确v1题摘
 
-作者Kierkegaard。实际完整读八项精确v1 ABS题摘、作者和history；MoBiLE web CacheMiss后一次本日curl恢复[原件](SUP_MOBILE_v1_ABS.raw)，exit0/200/43012字节并实际结构化完整AB，不把失败当空题摘。其余七项web原v1页已实际读。原7P1N已由[root§10](SUP_INDEPENDENT_20261014.md)实际核为8窄P/noN，无日门/score/完整Source/Books，不把GPU10/10当所有系统论文。
+作者Kierkegaard。实际完整读八项精确v1 ABS题摘、作者和history；MoBiLE web CacheMiss后一次本日curl恢复[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251015/SUP_MOBILE_v1_ABS.raw)，exit0/200/43012字节并实际结构化完整AB，不把失败当空题摘。其余七项web原v1页已实际读。原7P1N已由[root§10](SUP_INDEPENDENT_20261014.md)实际核为8窄P/noN，无日门/score/完整Source/Books，不把GPU10/10当所有系统论文。
 
 | 精确v1身份 | 具体增量/提案 | 采用边界与当前角色 |
 | --- | --- | --- |

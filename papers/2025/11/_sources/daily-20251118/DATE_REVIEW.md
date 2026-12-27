@@ -5,13 +5,13 @@
 ## 已核日期与权限
 
 - [OpenAI原RSS](openai-rss.xml)1245items、missing pubDate0。本窗UTC `[2025-11-17T01:00:00Z,2025-11-18T01:00:00Z)`只有Gartner公告1事件，`Mon, 17 Nov 2025 10:00:00 GMT`完全落窗。厂商公告证其publication，不证Gartner评价为独立实验事实。核心拟关闭见[FIRST](FIRST_CALIBRATION_READY.md)。
-- [Gemini3本日官方页](google-gemini3.html)JSON-LD `datePublished=2025-11-18T16:00:00+00:00`，BJT19日00:00，窗外；`dateModified=2026-03-19T17:52:32.737752+00:00`非本窗新事件。
+- [Gemini3本日官方页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251118/google-gemini3.html)JSON-LD `datePublished=2025-11-18T16:00:00+00:00`，BJT19日00:00，窗外；`dateModified=2026-03-19T17:52:32.737752+00:00`非本窗新事件。
 - [DeepMind原日期恢复](web-deepmind-dates.json)、[补定位](web-date-recovery.json)：SIMA2 Nov13，TeachingAI Nov11，NorthernIreland teachers Nov10，nature Nov5。日期虽未逐一给时区，但与目标Nov17/18边界相距足够，非本窗首次公告；不将现行Research置顶当新发布，不展开旧report附件。
 - [Antigravity原核心](web-date-recovery-last.json)只有`Nov 18, 2025`、没有timezone或clock。不能用Gemini3的16Z时间赋给它；若非作者能核原publication时刻/完全落窗上下界则解hold。当前为第27个potential（26论文+1公告），不正面采用。
 
 ## arXiv边界
 
-[本日官方availability](arxiv-availability.html)实际读到moderation可能延迟、identifier在announcement时分配且不能backdate、Sun–Thu20ET/FriSat无公告。DST结束后EST：Sun Nov16 20ET换算BJTNov17 09正好18含起点；Mon Nov17 20ET=BJTNov18 09恰终点排除。**该schedule不能证明某论文真实公告精确时刻**。本日查询的submitted邻域只是发现，不能全批授首公开。
+[本日官方availability](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251118/arxiv-availability.html)实际读到moderation可能延迟、identifier在announcement时分配且不能backdate、Sun–Thu20ET/FriSat无公告。DST结束后EST：Sun Nov16 20ET换算BJTNov17 09正好18含起点；Mon Nov17 20ET=BJTNov18 09恰终点排除。**该schedule不能证明某论文真实公告精确时刻**。本日查询的submitted邻域只是发现，不能全批授首公开。
 
 26原JSON中的v1 Submitted/Updated/Available、created与后续版本均保留。含新增Conformal的24项v1 Updated在Nov17 `01:02:54Z～02:01:55Z`、created在Nov17 `02:38:18Z～02:56:37Z`，字段名未注明首公开，不能仅靠二者建立完全落窗下界；这不是说它们必定窗外。若官方历史announcement/作者可核首公开时刻或已知未公开下界+首次可取正文上界完全在窗内，即可采用。
 
@@ -25,7 +25,7 @@
 
 ### Conformal最小日期恢复
 
-root独立AB反馈撤销11472范围关闭后，作者仅定点读回[exact-v1原历史](abs-2511.11472v1.html)与新增[DataCite原JSON](datacite-2511.11472.json)：v1 Submitted `2025-11-14T16:42:42Z`、Updated `2025-11-17T01:56:07Z`、Available `2025-11`；created `2025-11-17T02:54:45.000Z`、registered `2025-11-17T02:54:46.000Z`。v2 Submitted `2025-11-17T03:21:34Z`、Updated `2025-11-18T02:20:59Z`不代v1；citation_date/online_date为Nov14日精度且与提交日期一致，也不构成首公开证明。无relatedIdentifiers可恢复原发布。
+root独立AB反馈撤销11472范围关闭后，作者仅定点读回[exact-v1原历史](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251118/abs-2511.11472v1.html)与新增[DataCite原JSON](datacite-2511.11472.json)：v1 Submitted `2025-11-14T16:42:42Z`、Updated `2025-11-17T01:56:07Z`、Available `2025-11`；created `2025-11-17T02:54:45.000Z`、registered `2025-11-17T02:54:46.000Z`。v2 Submitted `2025-11-17T03:21:34Z`、Updated `2025-11-18T02:20:59Z`不代v1；citation_date/online_date为Nov14日精度且与提交日期一致，也不构成首公开证明。无relatedIdentifiers可恢复原发布。
 
 [具名原日期补检](web-conformal-date-recovery.json)实际只查arxiv公告ID和作者所属/主页域的精确题名，返回空，无可采用原announcement或完全落窗上下界；不把空搜索称零事件。现public hold，缺该ID原首公开公告/可核作者原发布或完全落窗首公开界；按该ID恢复，不读全文实验/理论/owner，不将医学结果采用为临床结论。
 

@@ -1,6 +1,6 @@
 # Oct14十三具名v1题摘差额
 
-作者Kierkegaard；仅当前返回题名的相关/含糊十二metadata角色与一个current typo原v1绑定等必要差额，不按336 ID次序补全。精确v1批请求初DNS6/000无raw，同一13一次retry1实际200/exit0/13完整entry，全13 title/AB/comments/journal已读：[原件](SUP_ARXIV_EXTRA_V1_RETRY1_20261014.raw)。传输失败不冒完整正文；retry恢复后不保环境externalhold。新53/139/121池没有被继承。
+作者Kierkegaard；仅当前返回题名的相关/含糊十二metadata角色与一个current typo原v1绑定等必要差额，不按336 ID次序补全。精确v1批请求初DNS6/000无raw，同一13一次retry1实际200/exit0/13完整entry，全13 title/AB/comments/journal已读：[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251014/SUP_ARXIV_EXTRA_V1_RETRY1_20261014.raw)。传输失败不冒完整正文；retry恢复后不保环境externalhold。新53/139/121池没有被继承。
 
 SPG POST5、Source有限4、SYSTEM4P2C6、THIRD12P/必要反侧7已实际通过；本包只新准入提案，不授日期/正式Score/Source/Books。当前route69/13263待不含Oct14，旧67快照历史保持。
 

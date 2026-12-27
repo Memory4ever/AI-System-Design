@@ -6,7 +6,7 @@
 
 ## 1. 真实发现边界与收窄
 
-本日actual HTTP200/exit0官方`/list/cs.CL/2025-10?skip=1000&show=50`50标题（1001–1050/2666）与`/list/cs.AR/2025-10?skip=50&show=25`25标题（51–75/130），原件[CL](SUP_ARXIV_CL_MONTH.raw)/[AR](SUP_ARXIV_AR_MONTH.raw)分别96841/50889 saved-body字节，curl压缩传输15170/9517。**只有月标题/条目，无日级公告字段**；月份目录混首次与后版，不能由位置/ID排序猜Oct14或补五主题全Coverage。已完整看两片title，宽出目标窗口/一般硬件及领域任务后不逐项建AB/全文队列；止两片，没有all/catchup/尾翻。
+本日actual HTTP200/exit0官方`/list/cs.CL/2025-10?skip=1000&show=50`50标题（1001–1050/2666）与`/list/cs.AR/2025-10?skip=50&show=25`25标题（51–75/130），原件[CL](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251015/SUP_ARXIV_CL_MONTH.raw)/[AR](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251015/SUP_ARXIV_AR_MONTH.raw)分别96841/50889 saved-body字节，curl压缩传输15170/9517。**只有月标题/条目，无日级公告字段**；月份目录混首次与后版，不能由位置/ID排序猜Oct14或补五主题全Coverage。已完整看两片title，宽出目标窗口/一般硬件及领域任务后不逐项建AB/全文队列；止两片，没有all/catchup/尾翻。
 
 本次收窄为与推理预算/attention执行直接相关的四具名增量，actual web精确v1 ABS完整title/AB/作者/history读取后准备如下。其余71标题只发现人口，不称已贡献关闭/完整AB；范围明确者如Greek sayings、colexification、German tumor coding、microelectronics timing/convolution/traffic signals可止范围线索，含糊者不捏造C。没有把相关标题名称自动P或以深审费缩潜力；后续具体新日证/相关强signal到达才开受影响身份，不恢复整片或全部134/336。
 

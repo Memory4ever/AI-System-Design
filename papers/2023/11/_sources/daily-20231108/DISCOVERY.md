@@ -1,7 +1,7 @@
 # 2023-11-08 Daily 来源发现与首批准入交接
 
 - 窗口：北京时间 2023-11-07 00:00:00–23:59:59，即 UTC 2023-11-06 16:00:00–2023-11-07 15:59:59。本文件是作者发现记录，不是独立回执或 §6 验收。
-- [同期 arXiv CS New 原榜](https://web.archive.org/web/20231107152953id_/https://arxiv.org/list/cs/new) 实见 HTTP 200 存档，见 [CDX 返回](raw/arxiv-cs-cdx.json)和 [压缩原件](raw/arxiv-cs-20231107152953.html.gz)。解压长 2,073,333 bytes，SHA-256 `0814872320ccff1f38ff819a9c066d5d763f2e3abc688fe6e5a666632e0c0553`，榜首和页脚均报 1,068 项。分界：New #1–558、Cross #559–638、Replace #639–1068，三个标题同为 Tue, 7 Nov 23。
+- [同期 arXiv CS New 原榜](https://web.archive.org/web/20231107152953id_/https://arxiv.org/list/cs/new) 实见 HTTP 200 存档，见 [CDX 返回](raw/arxiv-cs-cdx.json)和 [压缩原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2023/11/_sources/daily-20231108/raw/arxiv-cs-20231107152953.html.gz)。解压长 2,073,333 bytes，SHA-256 `0814872320ccff1f38ff819a9c066d5d763f2e3abc688fe6e5a666632e0c0553`，榜首和页脚均报 1,068 项。分界：New #1–558、Cross #559–638、Replace #639–1068，三个标题同为 Tue, 7 Nov 23。
 - [同期官方发布时钟](https://raw.githubusercontent.com/arXiv/arxiv-docs/5f9f48f0258fb8d961674381e3e532062b1c6ea4/source/help/availability.md) 的周一批 20:00 ET 当时已切 EST，换算 11-07 01:00 UTC/09:00 北京。时钟只印证批次，单篇由原榜榜位和确版关联；arXiv 页提交时刻不是公开时刻。未用 Catchup。以下先按 serving/显存/并行、训练监督、检索、评估、多模态和工具边界的题名与真实全文摘要筛选；不是全部拟准入和排除。
 - 本轮续作者仅写 11-08 README 及同日来源说明；原 13 个候选、日期与分批独立回执保留，不写共享文件、不恢复暂停来源。续轮实解压核三段榜位和题摘，对 Replace 用原本批次与精确提交版本史交叉确定版本；并不以当前最后一版代表该日。
 

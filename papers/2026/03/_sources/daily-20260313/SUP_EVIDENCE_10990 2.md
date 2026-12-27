@@ -4,9 +4,9 @@
 
 ## 身份、日期及原件
 
-Too Vivid to Be Real? Benchmarking and Calibrating Generative Color Fidelity；Zhengyao Fang、Zexi Jia、Yijia Zhong、Pengcheng Luo、Jinchao Zhang、Guangming Lu、Jun Yu、Wenjie Pei。现有完整题摘/history [SUP_ABS3_10990.raw](./SUP_ABS3_10990.raw)仅v1、Comments accepted CVPR2026；未见轻量当前header中的撤回/纠错说明。准入§19具体目标混杂/色彩定向校准有效复用，不由文章主题或版本号准入。
+Too Vivid to Be Real? Benchmarking and Calibrating Generative Color Fidelity；Zhengyao Fang、Zexi Jia、Yijia Zhong、Pengcheng Luo、Jinchao Zhang、Guangming Lu、Jun Yu、Wenjie Pei。现有完整题摘/history [SUP_ABS3_10990.raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10990.raw)仅v1、Comments accepted CVPR2026；未见轻量当前header中的撤回/纠错说明。准入§19具体目标混杂/色彩定向校准有效复用，不由文章主题或版本号准入。
 
-DATE3原字段registered Mar12T02:14:42、created前一秒/arxiv.content/findable及正常Mar12 BJT公告批次夹证支持此arXiv日级事件；Submitted11T17:18:12与Updated12T01:04:40本身不是公开日期依据。具名CVPR先稿信号只定点恢复[官方单篇原响应](./SUP_VENUE_10990_CVF.raw)：同题八作者、pp37258–37267、明确链接2603.10990，Bib month June2026；不含本篇更早dated original release。后会议接受不推早公开，不声称排除全网未见早稿。请求与原件见[manifest/result](./SUP_CORE_10990_MANIFEST_RESULT.json)：exact-v1 https://arxiv.org/html/2603.10990v1 GET200/238409 bytes/2026-10-10T04:06:24.305872Z；CVF指定单篇GET200/6632 bytes/下一毫秒。没有扫全会议库或读异日候选。
+DATE3原字段registered Mar12T02:14:42、created前一秒/arxiv.content/findable及正常Mar12 BJT公告批次夹证支持此arXiv日级事件；Submitted11T17:18:12与Updated12T01:04:40本身不是公开日期依据。具名CVPR先稿信号只定点恢复[官方单篇原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_VENUE_10990_CVF.raw)：同题八作者、pp37258–37267、明确链接2603.10990，Bib month June2026；不含本篇更早dated original release。后会议接受不推早公开，不声称排除全网未见早稿。请求与原件见[manifest/result](./SUP_CORE_10990_MANIFEST_RESULT.json)：exact-v1 https://arxiv.org/html/2603.10990v1 GET200/238409 bytes/2026-10-10T04:06:24.305872Z；CVF指定单篇GET200/6632 bytes/下一毫秒。没有扫全会议库或读异日候选。
 
 ## 实际必要Source与采用边界
 

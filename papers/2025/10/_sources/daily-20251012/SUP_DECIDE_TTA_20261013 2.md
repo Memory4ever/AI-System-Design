@@ -1,6 +1,6 @@
 # SyTTA 最低事实门与直接反侧
 
-作者Kierkegaard；只2510.10223v1必要[HTML](SUP_CORE_2510.10223_20261013.raw)，HTTP200/exit28，668421/预期1099138bytes部分body，不称全稿；实际完整读取§4.1–4.3/Algo1/Table1和§6.1–6.4主文节点，未依赖截断尾/完整附件。
+作者Kierkegaard；只2510.10223v1必要[HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251012/SUP_CORE_2510.10223_20261013.raw)，HTTP200/exit28，668421/预期1099138bytes部分body，不称全稿；实际完整读取§4.1–4.3/Algo1/Table1和§6.1–6.4主文节点，未依赖截断尾/完整附件。
 
 **作者最低N→窄P提案**：参数θ'从θ初始化并按minibatch unlabeled questions的NLL/生成prefix entropy/base-reference KL更新；k=4是生成prefix长度而非四可训练token/部署总增费。Static-Ref把base prefix及logits缓存后适配，用固定producer证据；Dynamic-Ref希望适配模型生成prefix再以base同context logits作reference。固定记录与在线自产context是不同消费资格/漂移反馈，并非只PPL+entropy两个成熟名字，足以保留窄潜力。
 

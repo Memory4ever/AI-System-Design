@@ -12,7 +12,7 @@
 
 以 [FIRST_CALIBRATION_READY](./FIRST_CALIBRATION_READY.md) 为请求，亲读 [两篇官方核心原记录](./RAW_FIRST_CORE.json)、[三篇精确 v1 完整题摘与版本历史](./RAW_THREE_FULL_AB_DATE.json)，并定点打开对应五个 primary 原页核身份与当前说明。不是只读作者摘要。官方网页 native 获取 403 的两次不当缺失证明；web 原页可读，保留此传输差异。
 
-结构化解析 [保存的官方 RSS](./openai-rss.xml) 1245 items，并本次 live GET 同一官方 RSS 得到 HTTP200、1245 items，核 title/link/guid/pubDate 对应对象；只判这两个指定事件，没有把 RSS 库存变题摘队列。收到的 RSS 时刻不是午夜占位值，也不是 submitted 或一般 schedule。其权限是官方事件发布字段，不额外宣称完整历史删除/版本追踪已证明。
+结构化解析 [保存的官方 RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251104/openai-rss.xml) 1245 items，并本次 live GET 同一官方 RSS 得到 HTTP200、1245 items，核 title/link/guid/pubDate 对应对象；只判这两个指定事件，没有把 RSS 库存变题摘队列。收到的 RSS 时刻不是午夜占位值，也不是 submitted 或一般 schedule。其权限是官方事件发布字段，不额外宣称完整历史删除/版本追踪已证明。
 
 ## 2. IndQA：准入与日期通过
 

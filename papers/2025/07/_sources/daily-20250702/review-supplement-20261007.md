@@ -132,7 +132,7 @@ Books路径只作ROADMAP路由：MoE/Attention/KV、VLA/表示、后训练、Age
 | [2507.00246](supplement-20261007/abs-2507.00246v1.txt) | P PASS：跨语言reasoning/回译下的token-accuracy取舍；模型多语能力、tokenizer/翻译总成本待核，不能由回译单独证内部推理机制变化或普遍更省。 |
 | [2507.00322](supplement-20261007/abs-2507.00322v1.txt) | 设计反侧P PASS：局部可靠组件可被其他贡献压过，ranking/steering提供修正路径；非整体缺能力或完整因果circuit已证，通用无退化不采用。 |
 | [2507.00355](supplement-20261007/abs-2507.00355v1.txt) | Q→受限P PASS：单query可能缺互补证据，原query＋分解query联合检索、rerank的四配置及分账反侧可改变覆盖/精度/成本选择；非仅因模块组合或提高F1入选。 |
-| [2507.00439](supplement-20261007/abs-2507.00439v1.txt) | P PASS：群体response-distribution监督对比sociodemographic prompting、群体分层而非只均值的评价增量；仅题摘，不采用人口代表性/社会真实性、公平或未读细分收益。 |
+| [2507.00439](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250702/supplement-20261007/abs-2507.00439v1.txt) | P PASS：群体response-distribution监督对比sociodemographic prompting、群体分层而非只均值的评价增量；仅题摘，不采用人口代表性/社会真实性、公平或未读细分收益。 |
 | [2507.00606](supplement-20261007/abs-2507.00606v1.txt) | Q→受限P PASS：教师按样本在候选模板中选择、正确性筛选后作SFT，改变只在推理时手工固定策略的训练选择；潜力不等已证学生自主router/策略因果收益，保留直接反侧。 |
 
 ### R4：新增四份必要core与采用禁止须实际写回

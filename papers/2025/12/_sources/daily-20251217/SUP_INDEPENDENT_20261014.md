@@ -30,7 +30,7 @@ Seedance原Blog1817 Dec16事件/6分行、v1来源限制和仅报告决定按本
 
 ## 3. 新保存 Alignment 原件的必要身份/事件差额 actual 核
 
-作者新增本日 [RAW_ALIGNMENT_20261014.html](RAW_ALIGNMENT_20261014.html) 已可读，reader直接从保存原件接，不等整包。187268 bytes，SHA256 `8764fc936d21c5ac0b11515dc3c504e6a33917cdfb9180ad0055a67e4b7b652e`；标准HTMLParser只取正文，actual完整读header/具名作者/Dec16,2025/完整Abstract及Introduction，不另发请求或重复旧必要方法全文。
+作者新增本日 [RAW_ALIGNMENT_20261014.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251217/RAW_ALIGNMENT_20261014.html) 已可读，reader直接从保存原件接，不等整包。187268 bytes，SHA256 `8764fc936d21c5ac0b11515dc3c504e6a33917cdfb9180ad0055a67e4b7b652e`；标准HTMLParser只取正文，actual完整读header/具名作者/Dec16,2025/完整Abstract及Introduction，不另发请求或重复旧必要方法全文。
 
 原件明确全作者Anthropic，向Greenblatt2024背景引入新model organisms与三类干预；不是仅引用旧稿的目录更新。日期与§2原事件身份匹配，**Dec16原研究披露日门/窄潜力继续通过**。AB保留interrogation可训练撒谎、过程监督可能使监控失效及setting仅起点；Introduction还明确原Opus3/Sonnet3.5在该setup基线不保留gap、新构造organisms才比较，不能合并成所有模型普遍隐瞒。mask外监督依赖/AFR与gap/15及30步/人工设定等旧有效Source继续精确复用，不为日期已过重全文，也不凭本次AB签完整实验/当前Books覆盖。
 
@@ -134,7 +134,7 @@ MiMo本日RAW_MIMO_ENTRY HTML58220B/SHA256 `2b11eed85ce8edcc55aea3049dd6c0a4e46d
 
 ## 14. DeepSeek 新保存 SSR 首页/研究动态的有限实际读域
 
-writer新保存 RAW_DEEPSEEK_HOME_20261015 / [RAW_DEEPSEEK_NEWS_20261015](RAW_DEEPSEEK_NEWS_20261015.html)两HTML已到，本人标准HTMLParser排除script/style后完整读取可见正文，并独立解析news页各anchor的文字/href；news SHA256 `146c91ce4668056024a54970c48cf9f241bb270082c8364ce0ce2c7e5c4ae442`。不是旧Change Log或空commit响应，也没有对2026各条启动研究。
+writer新保存 RAW_DEEPSEEK_HOME_20261015 / [RAW_DEEPSEEK_NEWS_20261015](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251217/RAW_DEEPSEEK_NEWS_20261015.html)两HTML已到，本人标准HTMLParser排除script/style后完整读取可见正文，并独立解析news页各anchor的文字/href；news SHA256 `146c91ce4668056024a54970c48cf9f241bb270082c8364ce0ce2c7e5c4ae442`。不是旧Change Log或空commit响应，也没有对2026各条启动研究。
 
 首页只有研究导航及“更多”；news SSR实见动态5条、研究索引10条。动态相邻2026Apr24→2025Dec1，研究相邻2025Dec31 mHC→Dec2 V3.2→Nov27 Math-V2，本可见切片没有Dec16日期字段。**仅此具体可见切片/字段层通过**，不能称新首页已全量覆盖历史或本日零论文；两个“查看全部”文字在可见正文存在，但本次anchor解析没有对应链接，不以此推断加载完成/无分页。作者须将后续实际展开/停止或未恢复边界写入Source表；本节不签整源Coverage、未知日期或日级完成。现2025Nov1 LPLB只是当前目录字段，不撤销他日既有身份/日期争议，也不展开跨日研究。
 

@@ -4,7 +4,7 @@
 
 ## X1 2610.29692 FlowVLA — 2+1+2=5；必要Source；拟整合
 
-- [v1](https://arxiv.org/html/2610.29692v1)，实读III-A–D、IV-A–C/表I–III、V；[原件](vla2-source-2610.29692-v1.txt)。
+- [v1](https://arxiv.org/html/2610.29692v1)，实读III-A–D、IV-A–C/表I–III、V；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla2-source-2610.29692-v1.txt)。
 - 图像/关节相似时持续流动物理量仍变。冻结GRU observer从快32样本/.25s与低通32样本/1s及joint产生8维belief；目标只给pour prompt/比较器，不给估计器。shared π.5分approach/pour/return；阶段边界action-loss mask与完整return anchor分开，不照抄训练配方。四head completion估计结合flow hardgate、积分及受限mass修正/monotone max；tail GRU预测固定return造成的剩余流量，Mhat+That对goal触发return，无足够历史则仅Mhat，stall一次重试后失败退出，切stage废旧chunk。
 - 608/75/75主数据分割共758，scale10Hz仅离线label/验收，不线上读取；1453data-scale额外695仅π.5控制。20k训练/b32；重量身份仅load baseline校准前95.6g后19.9g，运动/晃动使wrist不可直接当电子秤。13.15g是79个完成mass试验的goal-balanced MacroMAE，不是123attempt全体；84抓住，端到端完成64.2%，±10%在完成中83.5%，全attempt联合53.7%。无gate的端到端66.0%高于full64.2%，不宣称全指标增强；固定.2s尾巴15.79g、只current19.06g有限支持tail预测。heldout goals仍同主模型；其他容器/液体分别训练，不是零样本转移。传感/离线scale标签、observer/tail、主policy、ensemble及实机失败全部付费。
 - actual owner Ch26 `MULTIMODAL-EMBODIED-VLA` GoalVLA两段已管stage/target-padding与runtime stale suffix不同，但未管“观测近似不变而累计量继续变、撤回仍有尾流”的停止条件。只补累计量/停止后效，不新增pouring框架分支。
@@ -16,14 +16,14 @@
 
 ## X2 2610.29702 CausGround — 1+2+2=5；必要Source；具体NC
 
-- [v1](https://arxiv.org/html/2610.29702v1)，实读§3.1–3.3、§4.1–4.6/表1–3、§5；[原件](vla2-source-2610.29702-v1.txt)。
+- [v1](https://arxiv.org/html/2610.29702v1)，实读§3.1–3.3、§4.1–4.6/表1–3、§5；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla2-source-2610.29702-v1.txt)。
 - 冻结MLLM提取对象属性/关系，从受控前置变化及成功失败经验提generic/instance preconditions/effects；goal backward effects检索与semantic检索并集合Ktask，初始建一次，planner每步仍读更新state。名称causal不证明SCM识别/完整物理guard，正文未给“稳定区分”的充分样本/阈值实现。
 - VirtualHome用AI编辑render修正状态不一致；RoboCasa是atomic annotated skill高层阶段，不等原始motor policy部署；SWITCH四类是识别检验，bread/microwave真机定性不是全试验与SLO。samebackbone/input/action/frozen不等全部检索/context调用等预算；full62.7 vs仅knowledge53.3不足以证明现实state正确。抽取、受控经验、检索与新增context全部计费，真实条件失配仍独立取证。
 - actual owner `AGENT-PLANNING` Ch79已实读开篇typed plan/precondition/expectedstate、partial observation与2603.17831完整两段：召回相关性、当前state相容、规则冲突和行动授权分责已具备。本文factorized符号表示与经验抽取是该producer的组件实现，没有建立更强因果/物理资格，不为框架名新增同义段。新有限实证留报告，NC不改分/删候选。
 
 ## X3 2610.29716 SpatialDex — 2+1+2=5；必要Source；具体NC
 
-- [v1](https://arxiv.org/html/2610.29716v1)，实读III-A–C、IV-A–C/表I–III、V；[原件](vla2-source-2610.29716-v1.txt)。
+- [v1](https://arxiv.org/html/2610.29716v1)，实读III-A–C、IV-A–C/表I–III、V；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla2-source-2610.29716-v1.txt)。
 - 人视频HaWoR/MANO近似metric手尺寸+VGGT-Omega depth/pose；跨整段/双手拟合共同scale、每帧刚体变换，再将未来wrist/geometry变到当前camera，finger保局部。scale不是深度/手尺寸真值。RGBD/intrinsics将valid patch lift为未归一metric点，Sonata联合几何编码再均值回patch，dual-gated residual经20k warmup；初始化/残差不保证训练后保原VLM。辅助future Chamfer目标来自这份估计，finger head消费预测wrist；robot仍适配actionheads并需RGBD部署，不是RGB-only。
 - 1M视频、32A100/72h/b256，5步去噪16action/执行8/5Hz。sim9task×3seed×50，real6×10、每task50demo；sim76.3vs59.8但bucket79.3<84，real49/60vs26/60不授production。
 - 强matched控制是六任务同视频/target/compute且同RGBD finetune接口；motiononly58.9→full73.1同时增加geometry输入与target，14.2pp不能归单一组件。per-frame63.8→sharedscale73.1支持当前配置跨帧标定，但估计噪声、geometry/forward目标与wrist条件各有局限。预处理、teacher/深度、全预训练/适配和闭环回归计费。
@@ -31,7 +31,7 @@
 
 ## X4 2610.29730 Kernel variance — 2+1+2=5；任务覆盖/within-rank反证定点深入；拟整合
 
-- [v1](https://arxiv.org/html/2610.29730v1)，实读§3.1–3.4、§4.1–4.6/表1–6、§5.1–5.8、§6；[原件](vla2-source-2610.29730-v1.txt)。仅必要域深入，不遍附录。
+- [v1](https://arxiv.org/html/2610.29730v1)，实读§3.1–3.4、§4.1–4.6/表1–6、§5.1–5.8、§6；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla2-source-2610.29730-v1.txt)。仅必要域深入，不遍附录。
 - frozen SmolVLA embedding上的GP conditional variance，无回归输出label；support标准化/PCA/whiten后核几何score，不是真failure概率。policy更新后重新embed/refit。Ctx一次prefix forward，Dec第9/10 denoise hidden需九步；exactCholesky的立方拟合/平方存储保留，>10k近似未验证。raw modality选择性部分由输入构造决定，fused错语言/scene交互不能当完整OOD认识。
 - 3seeds，1437 demos含30其他任务和target0–2；15轮每轮5query/4kupdate，candidate包括已取过数据。75新demo vsRandom46.3等包含去重收益，非纯选择精度。全局calibration/referral在共同Random臂round0/10、10tasks×50init×3执行，paired supervisor哈希输入；任务计数null可匹配/胜learned scores。round0 variance约71–76%任务间、仅3–7%同任务内；round10同task增但44%执行随机性。
 - global nAUC约.50/.51 vsVFD.48且差CI含零；within-task最佳Dec.11±.03、Ctx.05/VFD.07。reference任务计数并非可部署uncertainty；nAUC是相对random/带符号supervisor gain oracle，不是risk概率。跨重复hindsight一run预测另两run也仅.27，不应以完美oracle1判断全是模型失败。
@@ -46,7 +46,7 @@
 
 ## X5 2610.29866 GeoMem-VLA — 2+1+2=5；必要Source；具体NC
 
-- [v1](https://arxiv.org/html/2610.29866v1)，实读§3.1–3.3、§4.1–4.5/表1–4、§5/Ethics；[原件](vla2-source-2610.29866-v1.txt)。
+- [v1](https://arxiv.org/html/2610.29866v1)，实读§3.1–3.3、§4.1–4.5/表1–4、§5/Ethics；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla2-source-2610.29866-v1.txt)。
 - Qwen3VL4B/GR00T生成GeoPlan tokens，训练VGGT pointmap confidenceweighted目标与demo EEF未来轨迹共同规范到VGGT frame。辅助scene/EEF flow与原actionflow分开，非直接nativefeature向量对齐，但梯度仍可能改VLM，不称冻结。部署teacher/辅助decode移除，latent构造/检索/gate/consolidation还在。
 - visual tokens/finalstate及geotokens双bank；currentquery仅读prior、读后写入detachedhistory；容量满时最相似相邻pair均值merge/取较晚timestamp，不是真事件边界识别或完整provenance，也不保无限事实。几何branch消融同时删目标/tokens/bank/gate，不隔离“间接优于直接对齐”因果；memory消融删全部历史但保当前geometry。
 - LIBERO98.9vs无geo97.9/无mem98.2、RT91.17vs89.71/90.18；跨已发表方法协议不同，不纯同预算排序。16frame demonstration memory诊断非真实闭环，EEF mm与归一pointRMSE非同单位。两平台5tasks各60demo/10trial、平均78%不证泛化；horizon8/50与自适应执行需按场景记录。geometry标签、全模型训练、状态/检索与实机回归计费。
@@ -54,7 +54,7 @@
 
 ## X6 2610.30097 AtomicRL — 2+1+2=5；必要Source；拟整合
 
-- [v1](https://arxiv.org/html/2610.30097v1)，实读§3.1–3.5/式1–10、§4.1–4.4/表1–5、§5；[原件](vla2-source-2610.30097-v1.txt)。
+- [v1](https://arxiv.org/html/2610.30097v1)，实读§3.1–3.5/式1–10、§4.1–4.4/表1–5、§5；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla2-source-2610.30097-v1.txt)。
 - PCC估计semantic boundary，不是envdone。一步TD residual仍含Vnextbootstrap；GAE product只在semantic跨界乘gate，后续atom成功κ=1/失败κ<1，局部trace并非全删；依赖事后subtaskoutcome、value target也随V+gatedA改变，不是线上预知未来或无偏信用保证。
 - BATE依atom成功EMA调全task采样（仍有baseline1覆盖）及bounded withinatom entropy，不是独立均匀抽atom；optional shaping又加auxreward。PCC从150trajectories VLM标记+人修，500eval片段95.92准确/89.2 recall非安全证书；42.4ms未硬件/endpoint全闭合。边界错分会错传播，N连续完成判据也非physicalgold。
 - 200优化轮不是已匹配全wallclock；LIBEROLong10×50、两骨干+3.6/+4pp vsPPO，CALVIN1000seq五步80.1vs70.6与avglen4.56vs4.36不同指标。real3×25trial、100expert/task加real2sim构建与辅助观测，69.3vsPPO61.3/SFT48，+21.3pp相对SFT不是PPO。弱fewshot初始化的累加ablation非fullfactor，dense SAPO89.0还低于SubR89.4。9task×methodcells simreal相关不认证真实动力学。标注/PCC、全部sim rollout/失败与训练、域构建及真实验证全付费。
@@ -67,7 +67,7 @@
 
 ## X7 2610.30105 ASTEROID — 2+1+2=5；必要Source；拟整合
 
-- [v1](https://arxiv.org/html/2610.30105v1)，实读§3–5.3/算法1–2、§6.1–6.9、§7；[原件](vla2-source-2610.30105-v1.txt)。未审全部formal appendix，不采用误差界/Bayes-optimal保证。
+- [v1](https://arxiv.org/html/2610.30105v1)，实读§3–5.3/算法1–2、§6.1–6.9、§7；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla2-source-2610.30105-v1.txt)。未审全部formal appendix，不采用误差界/Bayes-optimal保证。
 - 固定隐任务z跨Kepisodes的BAMDP与一般POMDP分开。student先部分可观测onpolicy context；同z另取expert trajectory，给history+expertprefix条件监督expertactions，并非对student每步动作逐个DAgger重标。一般POMDP需在student访问状态某t接管采expert剩余suffix。测试只历史/实际观测，长于训练用滑窗；特权专家不需要探索，student可从条件下动作分布学信息收集。
 - 本文informal posterior近似仍有compliance（contextsource与监督label独立）、自身历史coverage/误差等条件；posteriorpolicy本身不等Bayesoptimal，缺expert action支持的探测动作学不到，探索可不安全。不由定性理论给真实探测权限。
 - 11env多数3seed，Habitat1/一wristRL2，特定testbudget/heldoutgoals。100×是环境步数，不含privileged专家RL/domainrandomization/全部label与拟合费用；真实仅proprio joint/gripper、10trial，不是vision/tactile通用部署。ClaudeOpus5.5 codeagent另含demo/perception/prompt预算，非全frontier不能探索；offline context对照也改数据/多样性，不能独占归因。未采用无法从主文文本精确恢复的figure逐项数值。
@@ -80,7 +80,7 @@
 
 ## X8 2610.30117 CW-WAM — 2+2+2=6；必要Source；具体NC
 
-- [v1](https://arxiv.org/html/2610.30117v1)，实读III-A–C、IV-A–B、V-A–G/表I–II、VI；[原件](vla2-source-2610.30117-v1.txt)。
+- [v1](https://arxiv.org/html/2610.30117v1)，实读III-A–C、IV-A–B、V-A–G/表I–II、VI；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla2-source-2610.30117-v1.txt)。
 - 运动10D由观测TCP delta变base绝对pose；6D wrench是bias/toolgravity compensated且在对应预测TCPframe/绕TCPorigin。历史24interval/1.6s每段至多16wrench样本/timestamps/validmask；150interval/10s long memory，与recent重叠止于current。PC mask [Ai,Wi]下三角Wi可见Ai而非反之，所有future仍共同denoise，不证明真实物理因果。video/action/wrench有效通道分别归一、λ=1，frozenVAE+50ksteps，4Euler产24pairs/1.6s，不decodevideoRGB控制。
 - 20Hz外admittance用同nominal TCP frame与origin下预测/真实wrench误差，taskmask/gains手调；半隐式积分有加速度/速度/位移限与积分antiwindup，并非物理全安全界。progress按真实TCP沿nominalmotion匹配，单调且不超scheduled，非真实contactphaseoracle；0.5s quintic/50msreplan供1kHzimpedance。RTX5090 query .5–.6s含预处理/后处理不含network；等待保持末nominalpose+contactfeedback，C2bridge不等最坏deadline证明。
 - 450demos/8H20，22testepisodes的373windows openloop按episode/task分母、训练模型固定bootstrap；PC isolate在noLTM，LTM保PC，full位置/朝向略差于noLTM，非全指标最优。validnormalization独立控制只openloop，real WAM+wrench用padded，不能把real SR差全归架构。真实每contacttask20、每load10，都示教分布附近；peg25→70%/adapter40→95%与wrenchinput/模型变化相关。admittance pegRMSE4.8→2.7N/wiping2.0→1.3N是成功人口，SR不变；adapter full接触力更高反侧保留。wiping simple全20/20，complex85.9%是另6selectedpatterns。C2与一频率不能代端到端SLO；一般新物体/任务未测。

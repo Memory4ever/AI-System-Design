@@ -33,7 +33,7 @@ Advanced共同实际参数：`advanced=1`, `classification-computer_science=y`, 
 
 API辅助实际`search_query=(all:"language model") AND submittedDate:[202504290000 TO 202504302359]`、`start=0/max_results=100/sortBy=submittedDate/sortOrder=ascending`（以[原请求](supplement-20261007/arxiv-api-model.request.json)编码为准）；total187，首100仅作辅助恢复，不全筛、不请求剩余87。该API没有CS分类约束，不与Advanced110混算。
 
-官方月表cs.DC `https://arxiv.org/list/cs.DC/2025-05?skip=0&show=25`总302，只读标题到#8，不分页，不将302送入队列。#3 Distributed RAG只核身份对本日旧候选2505.00443去重；#7 CaGR-RAG定点[abstract当前页](supplement-20261007/arxiv-cagrrag.txt)读完，原文cluster query grouping/opportunistic prefetch有潜力，但[v1]提交May2，不冒充May1首公开，作为窗外线索暂不扩查。cs.CL `.../2025-04?skip=1500&show=100`总1613，header和前6标题到#1506，仅月目录线索，不读100完整题摘；早期skip2200/1800越界空响应不证明无命中。月编号/announcement year-month一律不当具体日。
+官方月表cs.DC `https://arxiv.org/list/cs.DC/2025-05?skip=0&show=25`总302，只读标题到#8，不分页，不将302送入队列。#3 Distributed RAG只核身份对本日旧候选2505.00443去重；#7 CaGR-RAG定点[abstract当前页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/supplement-20261007/arxiv-cagrrag.txt)读完，原文cluster query grouping/opportunistic prefetch有潜力，但[v1]提交May2，不冒充May1首公开，作为窗外线索暂不扩查。cs.CL `.../2025-04?skip=1500&show=100`总1613，header和前6标题到#1506，仅月目录线索，不读100完整题摘；早期skip2200/1800越界空响应不证明无命中。月编号/announcement year-month一律不当具体日。
 
 Seed实际GET `/api/get_article_list_v2?article_type=1&publish_year=2025&order_desc=true&count=20&page_token=0/20/40`，header `x-tt-locale:US`；papers total94，页18/20/19条（localization使列表数与count不同），停止token40不取60。Blog type2 total49，token0/20/40回15/18/8条；token20已经穿过May1，token40为检查前已经并发发送的多取页，只有日期导航读到末尾，无正文队列，`has_more=false`。此前type0或type1无locale返回空列表无历史阴性权限。门户的publishDate和原论文首公开分开。
 

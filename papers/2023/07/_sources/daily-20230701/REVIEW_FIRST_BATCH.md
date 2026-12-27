@@ -4,7 +4,7 @@
 
 ## 公告与抽样范围
 
-独立取回 [2023-06-30 01:02:30Z 的官方 CS new 榜回放](https://web.archive.org/web/20230630010230id_/https://arxiv.org/list/cs/new)。首尾页界均为 1–475，New 在 1–276，Cross 在 277–315，Replacements 在 316–475。抓取时点在北京时间本窗。与[日末官方清单回放原件](ARXIV_CS_NEW_20230630235847.html.gz)比对，475 个序号与 arXiv ID 顺序一致。日末回放时刻已跨北京日期，此处用早回放确认窗内公告。宽表只作发现线索，复核按基础模型系统主题、可采用增量和代表性范围外理由抽样。
+独立取回 [2023-06-30 01:02:30Z 的官方 CS new 榜回放](https://web.archive.org/web/20230630010230id_/https://arxiv.org/list/cs/new)。首尾页界均为 1–475，New 在 1–276，Cross 在 277–315，Replacements 在 316–475。抓取时点在北京时间本窗。与[日末官方清单回放原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2023/07/_sources/daily-20230701/ARXIV_CS_NEW_20230630235847.html.gz)比对，475 个序号与 arXiv ID 顺序一致。日末回放时刻已跨北京日期，此处用早回放确认窗内公告。宽表只作发现线索，复核按基础模型系统主题、可采用增量和代表性范围外理由抽样。
 
 - **New 54，CPU 稀疏推理。** 准入。作者把 4×1 静态权重块和 INT8 VNNI 四元素累加组对齐，JIT 固化索引、在线重排 dense input，并在图层融合后处理。§4.3 的吞吐指标用每模型代理延迟约束，部分配置无法满足代理延迟时改按全核最优延迟报告。§5.2 表 6 对照 DeepSparse 1.1.0，在同 Xeon 的 DistilBERT、BERT-Base、BERT-Large 上给出 1.3–1.4× 几何均值，BERT-Large 采用不同稀疏布局，BERT-Mini 未进入该对照。§5.3 的小模型角落形状存在多线程负扩展。可保留块粒度与目标 ISA 共同设计的证据，吞吐数字绑定所测编码器、AWS Ice Lake、INT8 配置及代理时延。建议 Books owner `INFER-TENSORRT-LLM`，对读 Ch49 的执行计划、逻辑稀疏与硬件数据流小节。 [精确 v1](https://arxiv.org/html/2306.16601v1)
 - **New 190，OSP 两阶段同步。** 准入。§3.1、§4.1–4.2 的 RS 先同步重要梯度，ICS 将其他梯度移入下一轮计算期。算法用按层的前一轮参数与梯度乘积排名确定优先级，worker 用本地值临时推进，全局梯度到达后按 Eq. 7 置换。Eq. 6 对延迟部分印的是全局梯度，与相邻文字及 Eq. 7 冲突。可以保留调度思路与实测边界，具体权重更新须用实现或作者勘误核实。§5 的 8 个 T4 worker、1 个参数服务器、同机架 10GbE 试验覆盖图像模型及 BERT-base 的 SQuAD 1.1 微调。BERT 吞吐接近 ASP，服务器同置试验报告约 3–8% 的额外 batch 计算开销，EMA 变体增加了成本且没有额外准确率收益。该证据支持局部性能权衡。建议 owner `TRAIN-DISTRIBUTED-TRAINING`，对读 Ch36 的异步训练小节。 [精确 v1](https://arxiv.org/html/2306.16926v1)

@@ -6,7 +6,7 @@
 
 ## 实际必要原证与边界
 
-实际读 [准备包](./SUP_EVIDENCE_10712.md) 后回到 [exact-v1 原响应](./SUP_CORE_10712.raw)，独立解析实际 §3.1–3.2 / Eq1–7、AppA1 架构、§4.1 与完整主 Tables1–3、§4.3 与完整 Tables4–5、AppA2 预算、完整 Tables7/10/12/13、AppA4 limitations 与 A6 实机设置。另实际读对应精确文本 Table13 后的 reconstruction-target 解释，核“strictly necessary”的越界位置。图只用正文/caption，不核曲线/像素/精确图加速或物理相关性；Table6/8/9/11/14/15、额外定性样本、代码和旧模型不展开，不依其数字支撑采用。
+实际读 [准备包](./SUP_EVIDENCE_10712.md) 后回到 [exact-v1 原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10712.raw)，独立解析实际 §3.1–3.2 / Eq1–7、AppA1 架构、§4.1 与完整主 Tables1–3、§4.3 与完整 Tables4–5、AppA2 预算、完整 Tables7/10/12/13、AppA4 limitations 与 A6 实机设置。另实际读对应精确文本 Table13 后的 reconstruction-target 解释，核“strictly necessary”的越界位置。图只用正文/caption，不核曲线/像素/精确图加速或物理相关性；Table6/8/9/11/14/15、额外定性样本、代码和旧模型不展开，不依其数字支撑采用。
 
 [Manifest](./SUP_CORE_10712_MANIFEST_RESULT.json) 实际 final URL 为 `https://arxiv.org/html/2603.10712v1`，GET200、377346 bytes、2026-10-10T03:09:11.810752Z，身份一致。支持与关键反侧已足，两段采用不要求所有 world-model 附件。
 

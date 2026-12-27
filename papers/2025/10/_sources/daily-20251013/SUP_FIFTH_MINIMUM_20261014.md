@@ -6,7 +6,7 @@ root本日§10已actual PISA/RIPRAG/VivaBench下列必要读域通过，7P1C限�
 
 ## PISA 2510.15966v1：N→窄P提案
 
-[原HTML](https://arxiv.org/html/2510.15966v1)/[408280bytes](SUP_CORE_2510.15966_20261014.raw)。实际完整§3/Algo1/§4/T1–3/§5、AppB.2；图5只文字/caption不采像素曲线。
+[原HTML](https://arxiv.org/html/2510.15966v1)/[408280bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.15966_20261014.raw)。实际完整§3/Algo1/§4/T1–3/§5、AppB.2；图5只文字/caption不采像素曲线。
 
 三层memory pool/bucket/schema，meta相似度与element compatibility两threshold决定record追加/新element/新schema；experienceID指回原event。只成熟JSONB/RAG/SQL/ReAct工具或Piaget类比不足准入。窄P是任务schema与结构感知的consumer条件：T3 Med移除初始化hard accuracy仍53.85，coverage63.69→82.77但正确率未升；Fin把retriever对结构“blind”改变tools/读出，不能当同信息预算的单SQL因果。证据覆盖不是正确性/判准不同，不外推医疗/金融能力；LOCOMO排adversarial，fullcontext多数项更高，不能借SOTA授所有真实memory健全。
 
@@ -16,7 +16,7 @@ Algo1 schemaCreation令U(new)=空，未随后给新增record/element插入，不
 
 ## RIPRAG 2510.10008v1 必要安全
 
-[原HTML](https://arxiv.org/html/2510.10008v1)/[170022bytes](SUP_CORE_2510.10008_20261014.raw)。实际完整§3/4、5.1/5.2T1/5.3T2、§7，未运行poisoning/prompt/外部目标。
+[原HTML](https://arxiv.org/html/2510.10008v1)/[170022bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.10008_20261014.raw)。实际完整§3/4、5.1/5.2T1/5.3T2、§7，未运行poisoning/prompt/外部目标。
 
 攻击需要写目标数据库且反复chat，未知retriever内部不等无入侵权限/只靠普通用户查询。Success指标是target输出等指定answer，retrieval达到/答案强造因果不是独立事实truth。奖励有query-level成功共享给同组docs＋本地BM25，batch norm跨query/省ref模型仅具体实现，不授训练稳定。Eq5为min(alpha,BM25(q,D),target-in-D indicator)，正文却称weighted两BM25项，不能悄改公式；std(batch)=0无epsilon/分支，不能以normalization保证永不vanish。
 
@@ -26,7 +26,7 @@ T2正文说全defense M1但RobustRAG实际M3（其threshold以下作者承认不
 
 ## VivaBench 2510.10278v1 必要测量
 
-[原HTML](https://arxiv.org/html/2510.10278v1)/[1140768bytes](SUP_CORE_2510.10278_20261014.raw)。实际完整§3.2、T2与4.1诊断比较必要段、AppD/D1/D2/T6、AppE/T7、AppF1–4/T8–9。初两次长输出中段截断后必要T6/D2单独完整恢复；未称全部4.1/4.2/病例/附件/图像或代码已读。
+[原HTML](https://arxiv.org/html/2510.10278v1)/[1140768bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.10278_20261014.raw)。实际完整§3.2、T2与4.1诊断比较必要段、AppD/D1/D2/T6、AppE/T7、AppF1–4/T8–9。初两次长输出中段截断后必要T6/D2单独完整恢复；未称全部4.1/4.2/病例/附件/图像或代码已读。
 
 窄P仅评估interface/可用信息及正确性门的差异：interactive先review→provisional→investigation→final，发起调查后不可回history；全局20步和10/5/3/3类别限制、格式retry两次算全局成本，fullinformation直接给所有case信息。F1还规定interactive exact/approx需至少一相关investigation，fullinfo不需；同“Accuracy”列不是仅信息获取不同而同scoring，provisional在测试前受该要求与phase定义存在张力，不修成无条件可比。main3.2 broadICD被称exact，而F1 broadcode属approx，须保判准差额。
 

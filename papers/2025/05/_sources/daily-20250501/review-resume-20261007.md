@@ -21,7 +21,7 @@
 
 | 修正 | 实际检查及裁决 | 不扩大到 |
 | --- | --- | --- |
-| Bullet PREFILL/DECODE | 从 [systems Atom 原件](supplement-20261007/arxiv-topic-systems.raw)标准 XML 解析并完整读取 `2504.19516v4` 的题摘；确为 prefill/decode 空间时间并发、动态资源分配和 SLO-aware 调度。作者补查表已去掉“在线离线任务”误读，修正通过。 | v4 不回填 v1；摘要宣传数字不授 matched 实验、首公开日、实现或 Books 通过。其余7项未在本轮重读，复用此前题摘校准。 |
+| Bullet PREFILL/DECODE | 从 [systems Atom 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/arxiv-topic-systems.raw)标准 XML 解析并完整读取 `2504.19516v4` 的题摘；确为 prefill/decode 空间时间并发、动态资源分配和 SLO-aware 调度。作者补查表已去掉“在线离线任务”误读，修正通过。 | v4 不回填 v1；摘要宣传数字不授 matched 实验、首公开日、实现或 Books 通过。其余7项未在本轮重读，复用此前题摘校准。 |
 | ERNIE Jun30 | 读取两页现存原件/显示文本，页1十项、页2六项，尾项“ERNIE 4.5 模型系列正式开源”日期为2025-06-30，页2回链页1。当前 Report/来源表不再混写 May9，修正通过。 | 当前 Blog 终页不证明 Apr30 无发布或全部仓库覆盖；未扩大为年度论文审核。 |
 | Seed locale 合并 | 标准 JSON 解析默认 Blog p0/20/40为15+18+8=41，US为18+18+4=40，去重 ID 合并46。US新5 ID为1504/2171/672/2156/702，对应BJT Dec2/Feb25/Jan23/Jan20/Jan6，均非Apr30。论文US五页18+20+19+15+13=85，终页 `has_more=false`，total94。合并与返回切片阴性通过，差额权限见§3。 | 不宣称未知条目均窗外，不以 PublishDate 代替论文首次公告日，不授全年题摘/正文筛选完成。 |
 | Seed 合法客户端 | 实读 [client](supplement-20261007/seed-client.raw)实际 `get_article_list_v2` 参数构造与 `ce` 调用：`article_type=1`强制US header，offset转page_token，读取has_more/total，短数组且has_more=true时继续offset。CN p40确实只有total94/next60，无数组。 | 代码未证明total过滤含义；不能猜造p100补齐库存，也不把CN空数组称全局不可取。 |
@@ -57,9 +57,9 @@ root交付后，仅定点读取其声明的新来源材料与Report差额：核�
 
 主任务已交付 [Advanced 新批次](advanced-resume-20261007.md)，本节起是后续增量，取代§3～5有关“尚未交付/未解析”的当时停点，保留原记录而不倒写历史。重新加载当前适用合同及本日停点；Seed 的 `49−46` 数值差措辞已在来源记录与 Report §2 修正，§3第1项普通措辞问题关闭。仍不把未知身份数或日期猜造出来。
 
-独立解析 [主题响应](supplement-20261007/advanced-resume-inference.raw)及 headers：HTTP200，262841字节与Content-Length一致，完整HTML结尾，实际50个结果、显示1～50/446。SHA256为`cb4895f1b726a808481e27d421c04dc768eaf9ff3b389eec89ed6f156fa17134`。复核者也按每批10项读完全部50份题名、完整展开摘要及可见Comments/日期字段；不是以作者“已读”替代独立读取。实际查询是全分类的 `language model AND inference`、`announced_date_first`、Apr～May月范围、size50，不是Apr30日公告或仅cs分类。其余396结果未逐项读取，不纳入关闭分母，不扩大为全月队列；不以这一个查询证明全部主题召回。
+独立解析 [主题响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/advanced-resume-inference.raw)及 headers：HTTP200，262841字节与Content-Length一致，完整HTML结尾，实际50个结果、显示1～50/446。SHA256为`cb4895f1b726a808481e27d421c04dc768eaf9ff3b389eec89ed6f156fa17134`。复核者也按每批10项读完全部50份题名、完整展开摘要及可见Comments/日期字段；不是以作者“已读”替代独立读取。实际查询是全分类的 `language model AND inference`、`announced_date_first`、Apr～May月范围、size50，不是Apr30日公告或仅cs分类。其余396结果未逐项读取，不纳入关闭分母，不扩大为全月队列；不以这一个查询证明全部主题召回。
 
-两份日粒度响应分别HTTP200、12106/12204字节，均与各自Content-Length一致，正文确为零结果提示；与月范围结果不一致，仅作入口/日期粒度异常。[官方表单原件](supplement-20261007/advanced-resume-form.raw)明确说明announcement只支持年/月，且区分最近提交、原始提交和announcement。没有阴性权限，也没有据此证明内部日期计算实现。全50行的v1提交范围实际包含旧重复WebEvolver的Apr22；“Apr30～Apr23”只适用于去掉旧6重复后的新44行，不适用于整屏50行，建议作者限定该句。
+两份日粒度响应分别HTTP200、12106/12204字节，均与各自Content-Length一致，正文确为零结果提示；与月范围结果不一致，仅作入口/日期粒度异常。[官方表单原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/advanced-resume-form.raw)明确说明announcement只支持年/月，且区分最近提交、原始提交和announcement。没有阴性权限，也没有据此证明内部日期计算实现。全50行的v1提交范围实际包含旧重复WebEvolver的Apr22；“Apr30～Apr23”只适用于去掉旧6重复后的新44行，不适用于整屏50行，建议作者限定该句。
 
 独立按材料家族核6个旧重复：21668、21463、21318、21303、21036、21024；不重计分、不改冻结日期、不以后版替换旧精确v1审阅。其余44行均读完整题摘：全部34潜在/待判逐项校准；原10拟关闭也全部读题摘，覆盖一般逻辑/程序理论、认知建模、医疗与科学应用、综述、新闻与截图评价各层。方法定点补读仅针对下节具名含糊项及两项评价负侧。**50题摘全读、44准入判断完成，不等于44方法/实验/附件全审。**
 
@@ -153,7 +153,7 @@ root交付后，仅定点读取其声明的新来源材料与Report差额：核�
 
 ## 11. CS 探测参数权限纠正
 
-收到主任务补充后，定点核对已更正的[Advanced记录](advanced-resume-20261007.md)、[表单原件](supplement-20261007/advanced-resume-form.raw)与[CS-probe原件](supplement-20261007/advanced-resume-april-cs-inference.raw)：表单CS勾选实际为`classification-computer_science=y`；探测URL附加的是`classification-computer_science_archives=all`，未证明其分类过滤生效。文件名中的`cs`不授成功CS检查，不能由响应推断未知参数被忽略或网站内部实现。作者已明确修正该权限，认可此项纠正。
+收到主任务补充后，定点核对已更正的[Advanced记录](advanced-resume-20261007.md)、[表单原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/advanced-resume-form.raw)与[CS-probe原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250501/supplement-20261007/advanced-resume-april-cs-inference.raw)：表单CS勾选实际为`classification-computer_science=y`；探测URL附加的是`classification-computer_science_archives=all`，未证明其分类过滤生效。文件名中的`cs`不授成功CS检查，不能由响应推断未知参数被忽略或网站内部实现。作者已明确修正该权限，认可此项纠正。
 
 主50行查询原本就是全分类主题搜索，未宣称CS过滤；其完整题摘与首批35/9准入校准权限不变。两个零响应仍仅保留实际HTTP/正文和入口异常，不授当日/月内阴性，不作分类覆盖或实现结论。无需为诊断该未知参数另发查询、扩大结果池或重审首50；本轮没有执行这些动作。§10指纹是纠正前读取快照，不代表此后作者文件不变；本节仅追加review，不改变既有DAY等待最终差额验收的停点。
 

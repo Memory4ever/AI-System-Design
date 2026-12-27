@@ -624,7 +624,7 @@ Writer请求只读locator，本人实际读Ch24:731完整reference→adapter段�
 
 ## B61 — 2606.27163v1 Learning to Fold，5分，首次必要标准完成
 
-[官方v1](https://arxiv.org/html/2606.27163v1)/[原件](SUP_BODY_2606.27163v1_20261106.html)，实际读§2.1–2.6、§4.3、§5–6/§7.1–7.4、§8/§9.1/9.5/9.10–9.12与§10主要反侧；只sharedpolicy/value consumer与实际转移边界，不展开所有attention/augmentation/bandit/图/代码。原2+1+2=5与Jun26有效层复用，竞赛名次只作者case结果不是独立机制贡献证据。
+[官方v1](https://arxiv.org/html/2606.27163v1)/[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260627/SUP_BODY_2606.27163v1_20261106.html)，实际读§2.1–2.6、§4.3、§5–6/§7.1–7.4、§8/§9.1/9.5/9.10–9.12与§10主要反侧；只sharedpolicy/value consumer与实际转移边界，不展开所有attention/augmentation/bandit/图/代码。原2+1+2=5与Jun26有效层复用，竞赛名次只作者case结果不是独立机制贡献证据。
 
 **构造/最小结论。** pi0.5base/20kBCwarmup后异步HFHub trainer/rollout/manualDAgger，无barrier，训练旧多source；success/completion的image-onlyquery共享VLMforward和backbone梯度，futureFMquery另读actionchunk预测Δsuccess与特权keypointfuture，前者用于GAE/失败监测、后者Best-of-N。AWR权重expclip(A,−2,2)由sampler消费，actionplainFM-MSE；auxheads另inverse-sampling/episodelength权重，对应其数据目标而不是部署概率已校准。RECAP-styleadvantage正时随机启用/负时neutral，另CFG并非只换loss；freeformflowregression+CFG也不保证永不离开有效动作manifold。
 

@@ -20,7 +20,7 @@ root已存Books8篇均不是replacement：28895 CL New#13/LG Cross#159；29348 L
 
 ### S1 — 2610.29378 OnQ；2+1+2=5；建议Books No Change
 
-原件：[exact-v1必要文本](./arxiv-standard-source-2610.29378.txt)，官方[HTML](https://arxiv.org/html/2610.29378v1)。实际读§3.1–3.2方法、§4评价/§5主结果、§6.2控制及A.2–A.7必要协议；没有核实现或复现。
+原件：[exact-v1必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.29378.txt)，官方[HTML](https://arxiv.org/html/2610.29378v1)。实际读§3.1–3.2方法、§4评价/§5主结果、§6.2控制及A.2–A.7必要协议；没有核实现或复现。
 
 旧约束→增量→选择：固定teacher轨迹不覆盖低比特student自身错误前缀；OnQ让冻结BF16 teacher在量化student自己的rollout上给下一token分布，更新latent权重/scales、固定zero，使低比特恢复可以选择student-induced state distribution，而不是只增加固定离线teacher样本。DKL借自Jung2025，不是本文新散度理论；top20 teacher/student并集加保留梯度的residual mass，不是裁词表后简单重归一。
 
@@ -30,7 +30,7 @@ actualowner：实读Ch31 `TRAIN-RLHF`“后训练分支本质差异StateDistribu
 
 ### S2 — 2610.29498 RoCo；2+1+2=5；有限gap提案
 
-原件：[exact-v1必要文本](./arxiv-standard-source-2610.29498.txt)，官方[HTML](https://arxiv.org/html/2610.29498v1)。实读§3–4方法、§5.1–5.2直接评价、§6.1–6.4、B.1–B.3、C.1–C.2、E.1–E.3与F的相同backbone控制；其余表/附件不冒全读。
+原件：[exact-v1必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.29498.txt)，官方[HTML](https://arxiv.org/html/2610.29498v1)。实读§3–4方法、§5.1–5.2直接评价、§6.1–6.4、B.1–B.3、C.1–C.2、E.1–E.3与F的相同backbone控制；其余表/附件不冒全读。
 
 旧约束→增量→选择：process labels常需人标/MC/auxiliary verifier；本文把MoE native selected-expert probability mass汇为token信号，轨迹内归一后的overall/head/variation组成C=M+H−D，定位最低分step并重生suffix；也用强MoE轨迹C作前缀回归标签，训练可供dense模型使用的PRM。这改变可用process-supervision producer，而非router affinity自动等于正确率。
 
@@ -49,7 +49,7 @@ S2精确插点（作者实际顺读当前完整邻接）：Ch80以下完整上�
 
 ### S3 — 2610.29545 PACE；2+1+2=5；有限gap提案
 
-原件：[exact-v1必要文本](./arxiv-standard-source-2610.29545.txt)，官方[HTML](https://arxiv.org/html/2610.29545v1)。实读§3误差模型、§4通道干预、§5.1–5.3、§6评价、§7.1及§7.3–7.5/§8；未核实现/全附录/复现。
+原件：[exact-v1必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.29545.txt)，官方[HTML](https://arxiv.org/html/2610.29545v1)。实读§3误差模型、§4通道干预、§5.1–5.3、§6评价、§7.1及§7.3–7.5/§8；未核实现/全附录/复现。
 
 旧约束→增量→选择：recurrent state每token写回低比特会反复舍入；PACE以少量token decode buffer延长state rounding周期，再按key-axis分组并按head分配位宽，选择的已不只是bitwidth，而是“何时舍入/哪些轴共享scale/哪些head保高位/buffer精度”联合配置。独立舍入误差/归一key/近似平均衰减下的Eq5只解释重复误差积累，不是所有GDN长序列质量保证。
 
@@ -68,7 +68,7 @@ S3精确插点（作者实际完整顺读Ch49该局部）：在“粒度与校�
 
 ### R1 — 2610.28714 TAG真实纠错线索定点闭合（不计10项；维持贡献排除，不评分）
 
-原件：[exact-v1必要文本](./arxiv-standard-source-2610.28714.txt)，官方[HTML](https://arxiv.org/html/2610.28714v1)。实际读§3.1–3.5协议、§4必要对照、§5全部风险、§6–7与AppendixD精确pins/代码行线索。未亲核remote代码或运行released code；paper自身也以代码取证而非运行证明。
+原件：[exact-v1必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.28714.txt)，官方[HTML](https://arxiv.org/html/2610.28714v1)。实际读§3.1–3.5协议、§4必要对照、§5全部风险、§6–7与AppendixD精确pins/代码行线索。未亲核remote代码或运行released code；paper自身也以代码取证而非运行证明。
 
 真实风险不是“TAG应用”标签：released CLEGR @72acb02 Cora loader把cora.content行序text和PyG Planetoid位置label混接，作者重建2692节点/五seed60-20-20，misaligned TFIDF29.1±1.5与aligned80.9±1.2，支持该代码路径身份错误。不能证明该released path生成了原28.7–29.7公开行；不据此宣布全部Cora结构充分结论被推翻。GNNasJudge测试mask进入agreement/SFT目标的代码线索同样不证明发布行实际走该路径。test-gridbest选择、重复baseline表、同split不同features/settings解释了比较混杂；12/22可检验LLMreference仍显著更好，non-significant不是equivalent，固定maskseed方差不含重采图/节点人口方差。
 
@@ -76,7 +76,7 @@ S3精确插点（作者实际完整顺读Ch49该局部）：在“粒度与校�
 
 ### S4 — 2610.29671 Uni-Mem；2+2+2=6；Ch77有限gap提案
 
-原件：[exact-v1必要文本](./arxiv-standard-source-2610.29671.txt)，[HTML](https://arxiv.org/html/2610.29671v1)。实读§3–4、§5.1及5.3–5.5/Limitations、C.1必要coldstart/selection、F.1同harness控制；未核实现/全附件/复现。
+原件：[exact-v1必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.29671.txt)，[HTML](https://arxiv.org/html/2610.29671v1)。实读§3–4、§5.1及5.3–5.5/Limitations、C.1必要coldstart/selection、F.1同harness控制；未核实现/全附件/复现。
 
 旧约束→增量→选择：终局QA失败混合bank未保存与reader未找到；Uni-Mem训练时用annotated evidence-chunk索引当前record，冻结answerer绕过learnedretrieval估存储充分性，construction同dialogue从空bank多rollout、retrieval共用同一snapshot建的bank，交替更新共享manager。失败retrieval仅在bank proxy支持正确答案时得0，否则⊥排除；按triggering chunk/query对齐event而非按toolcalls位置，每event内全部calls共advantage，later update/delete lineage扩充write credit。由此可选择分阶段条件控制，而不是把两个stage共变的最终QA reward广播。
 
@@ -95,7 +95,7 @@ S4精确锚（作者已完整读）：Ch77现有Video-EMem完整段及其SF2610-
 
 ### S5 — 2610.29832 S-EDL；2+1+2=5；训练语义校准有限gap提案
 
-原件：[方法/评价](./arxiv-standard-source-2610.29832.txt)、[必要B.1–B.5](./arxiv-standard-source-2610.29832-B1-B5.txt)、[结论/限制](./arxiv-standard-source-2610.29832-conclusion.txt)，[HTML](https://arxiv.org/html/2610.29832v1)。实际读§3–4、§5.1、§5.4–5.6、§6限制及B.1–B.5，不冒全表/证明；只采用接口，不采收敛/普遍校准定理。
+原件：[方法/评价](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.29832.txt)、[必要B.1–B.5](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.29832-B1-B5.txt)、[结论/限制](./arxiv-standard-source-2610.29832-conclusion.txt)，[HTML](https://arxiv.org/html/2610.29832v1)。实际读§3–4、§5.1、§5.4–5.6、§6限制及B.1–B.5，不冒全表/证明；只采用接口，不采收敛/普遍校准定理。
 
 旧约束→增量→选择：固定类别head不能覆盖prompt-specific semantic classes，sample histogram又无直接likelihood梯度；S-EDL将生成likelihood的p^(β−1)按可核等价类加总归一，形成e_s=Nπhatβ(s)、α=e+1的Dirichlet-MSE辅助SFT。选择的是直接调整generator的语义class marginal，而非只训练独立confidencehead或把多数票一致当真值。总strength=N+类别数由预算固定，不是学得的epistemic evidence。
 
@@ -114,7 +114,7 @@ S5精确锚（作者已完整读）：Ch33数值confidence双reward段及其下�
 
 ### S6 — 2610.29933 ThreadRAG；2+1+2=5；建议Books No Change
 
-原件：[exact-v1必要文本](./arxiv-standard-source-2610.29933.txt)，[HTML](https://arxiv.org/html/2610.29933v1)。实读§3.1–3.3、§4.1–4.4/限制、D segmentation与E.1–E.3必要对照。非核代码/全附录/复现。
+原件：[exact-v1必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.29933.txt)，[HTML](https://arxiv.org/html/2610.29933v1)。实读§3.1–3.3、§4.1–4.4/限制、D segmentation与E.1–E.3必要对照。非核代码/全附录/复现。
 
 旧约束→增量→选择：symbolic triples/生成rewriting可能丢上下文；source以保留docID/字符span的原文节点加narrative/semantic/lexical边，anchorPPR/prune+BFS可达后按docrelevance与文内offset确定性linearize，最多三轮sufficiency/缺项检索。改变图用于选择、原文用于reader消费的representation接口，不是PPR路径自动成正确解释或全部原文不失。
 
@@ -124,7 +124,7 @@ actualowner：实读Ch76 ingestion原始span/结构补全与图导航、GraphRAG
 
 ### S7 — 2610.28770 ReAPO；2+1+2=5；Ch33有限gap提案
 
-原件：[exact-v1必要文本](./arxiv-standard-source-2610.28770.txt)，[HTML](https://arxiv.org/html/2610.28770v1)。实读§3.1–3.3、§4.1–4.5及限制；不采需全证明支持的无偏/优化保证，未核代码/全附件/复现。
+原件：[exact-v1必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.28770.txt)，[HTML](https://arxiv.org/html/2610.28770v1)。实读§3.1–3.3、§4.1–4.5及限制；不采需全证明支持的无偏/优化保证，未核代码/全附件/复现。
 
 旧约束→增量→选择：独立同题rollouts会重复失败；ReAPO只在verifier失败后把旧答案+固定反馈续入context，再生成下一attempt，按全部实际attempt rewards pooled mean/std，但每个attempt的advantage只更新该attempt生成tokens。成功retry不把早先失败重标成功。这同时改变failure-conditioned探索人口和attempt-level信用，不只是部署时多次重试。
 
@@ -137,7 +137,7 @@ actualowner：实读Ch33 failure corrective LIFO branch完整段及其前后、u
 
 ### S8 — 2610.28871 Looped TBPTT；2+1+2=5；Ch28负面边界gap提案
 
-原件：[exact-v1必要文本](./arxiv-standard-source-2610.28871.txt)，[HTML](https://arxiv.org/html/2610.28871v1)。实读§2 exactmeasurement/protocol、§3必要trainedmodel设置、§4–5全部直接成本反证与§7限制/takeaways。不采用全附录几何界，未核实现/复现。
+原件：[exact-v1必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.28871.txt)，[HTML](https://arxiv.org/html/2610.28871v1)。实读§2 exactmeasurement/protocol、§3必要trainedmodel设置、§4–5全部直接成本反证与§7限制/takeaways。不采用全附录几何界，未核实现/复现。
 
 旧约束→增量→选择：反传窗口k需在显存/费用与credit损失间选择；source给每loop共享权重贡献与exact g−gk测量，并直接反证“冻结checkpoint上的丢梯度比例能预测实际训练质量代价”的充分性。persequence normratio median不等expectedgradient relativebias、clippedbatch update或loop-onlyratio；数值还随文本、probe、checkpoint改变。测量是诊断当前截断移除了什么，不自动成为优化k的控制器。
 
@@ -150,7 +150,7 @@ actualowner：实读Ch28 GradientHorizon section完整上下段，现有blockloc
 
 ### S9 — 2610.29427 EMPO；2+1+2=5；Ch33 ratio接口gap提案
 
-原件：[exact-v1必要文本](./arxiv-standard-source-2610.29427.txt)，[HTML](https://arxiv.org/html/2610.29427v1)。实读§4.1–4.3、§5.1–5.5、B限制、C.1局部factorization/实际tokenweighted式、D.1–D.3必要协议。未核代码/全附录/复现，不采一般effect-policy无偏梯度或单调改进。
+原件：[exact-v1必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.29427.txt)，[HTML](https://arxiv.org/html/2610.29427v1)。实读§4.1–4.3、§5.1–5.5、B限制、C.1局部factorization/实际tokenweighted式、D.1–D.3必要协议。未核代码/全附录/复现，不采一般effect-policy无偏梯度或单调改进。
 
 旧约束→增量→选择：不同text response可执行同一action，但各自advantage×各自text方向可能相互干扰；EMPO保留baseGRPO/GiGPO advantage，只把valid/nontruncated、同contextkey与canonicaleffect且size≥2的cell中response长度归一几何ratio先平均，再让members共享ratio。改变的是policy-update coupling而非另估credit、另加reward或把动作同名当state相同。
 
@@ -163,7 +163,7 @@ actualowner：实读Ch33 hierarchy-ofgroups完整两段、状态图/知识bitset
 
 ### S10 — 2610.29965 CORD；2+1+2=5；建议Books No Change
 
-原件：[exact-v1必要文本](./arxiv-standard-source-2610.29965.txt)，[HTML](https://arxiv.org/html/2610.29965v1)。实读§3.1–3.4全部投影/证明/费用、§4.1/RQ1必要设置、§4.3选择gate与方向/反侧、§4.4及§5；未核代码/全部附录/复现。
+原件：[exact-v1必要文本](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-standard-source-2610.29965.txt)，[HTML](https://arxiv.org/html/2610.29965v1)。实读§3.1–3.4全部投影/证明/费用、§4.1/RQ1必要设置、§4.3选择gate与方向/反侧、§4.4及§5；未核代码/全部附录/复现。
 
 旧约束→增量→选择：RL+OPD naive sum会相抵；source在明确protected objective后，只投影另一当前objective梯度、选择conflict-only或alwaysgate，再交optimizer。沿用A-GEM单约束几何，不是新projection原理；带来joint-agent配置的明确优先级/gate/λ与aggregation选择。保护teacher不等teacher更真，梯度正交不保证另objective下降。
 

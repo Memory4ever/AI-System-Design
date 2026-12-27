@@ -2,7 +2,7 @@
 
 ## 1. 原始入口／去重与实际层次
 
-本日三个非legacyAdvanced HTML均Submitted发现Nov14–15/title限定/CSall/include_cross_list/size50/order announcedfirst：GPU200/33201B实际3、agent200/140723B实际26、worldmodel200/25043B实际1。原件分别[系统](SUP_arxiv-system-html_20261014.raw)、[Agent](SUP_arxiv-agent-html_20261014.raw)、[多模态](SUP_arxiv-multimodal-html_20261014.raw)，各headers存请求返回；没有自动API/RSS/OAI或重复旧失败。先实际title相关/含糊slice后读所需完整AB与comments，domain或传统MARL仅因含agent不收。Agent末2408.14033与FIRST重合1只读一次/不双计，新增**29完整AB**（3+26+1-1）。首次公开/重要revision与Submitted仍分开，无新评分/Evidence/Books，未继承前日池。
+本日三个非legacyAdvanced HTML均Submitted发现Nov14–15/title限定/CSall/include_cross_list/size50/order announcedfirst：GPU200/33201B实际3、agent200/140723B实际26、worldmodel200/25043B实际1。原件分别[系统](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251116/SUP_arxiv-system-html_20261014.raw)、[Agent](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251116/SUP_arxiv-agent-html_20261014.raw)、[多模态](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251116/SUP_arxiv-multimodal-html_20261014.raw)，各headers存请求返回；没有自动API/RSS/OAI或重复旧失败。先实际title相关/含糊slice后读所需完整AB与comments，domain或传统MARL仅因含agent不收。Agent末2408.14033与FIRST重合1只读一次/不双计，新增**29完整AB**（3+26+1-1）。首次公开/重要revision与Submitted仍分开，无新评分/Evidence/Books，未继承前日池。
 
 ## 2. 新29准入提案（20P9C）
 

@@ -4,9 +4,9 @@
 
 ## 实际读到哪里
 
-先读 [SUP_EVIDENCE_10795.md](./SUP_EVIDENCE_10795.md)，再独立回 [精确 v1 HTML 原件](./SUP_CORE_10795.raw)，实际完整 §3–5（含完整 Table 1–8）和完整 §8；为分清 Detect / Exploit 任务另读 §2.1–2.3 背景与三模式定义。使用原 HTML 正文 / 表格及 math alttext 投影，非作者摘要代原证。未读攻击实现、§6 个案战术、全部历史链交易、旧版本、代码或全引用；Figures 1–4 仅有本次方法段正文 / caption，不采用未视觉读的曲线 / bars。
+先读 [SUP_EVIDENCE_10795.md](./SUP_EVIDENCE_10795.md)，再独立回 [精确 v1 HTML 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10795.raw)，实际完整 §3–5（含完整 Table 1–8）和完整 §8；为分清 Detect / Exploit 任务另读 §2.1–2.3 背景与三模式定义。使用原 HTML 正文 / 表格及 math alttext 投影，非作者摘要代原证。未读攻击实现、§6 个案战术、全部历史链交易、旧版本、代码或全引用；Figures 1–4 仅有本次方法段正文 / caption，不采用未视觉读的曲线 / bars。
 
-[manifest](./SUP_CORE_10795_MANIFEST_RESULT.json) 为 https://arxiv.org/html/2603.10795v1，GET 200、233691 bytes、2026-10-10T03:30:31.037903Z，final URL 未换版。实际回 [完整题摘与 history](./SUP_ABS3_10795.txt)：Chaoyuan Peng / Lei Wu / Yajin Zhou，同标题同 ID，仅 v1，无 Comments、withdraw / correction 可见说明。既有本 ID 完整 AB 准入与 Mar12 arXiv 日级夹证有效复用；不把 Submitted Mar11 当公开日，不重开原 EVMBench 家族或其他日期。
+[manifest](./SUP_CORE_10795_MANIFEST_RESULT.json) 为 https://arxiv.org/html/2603.10795v1，GET 200、233691 bytes、2026-10-10T03:30:31.037903Z，final URL 未换版。实际回 [完整题摘与 history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10795.txt)：Chaoyuan Peng / Lei Wu / Yajin Zhou，同标题同 ID，仅 v1，无 Comments、withdraw / correction 可见说明。既有本 ID 完整 AB 准入与 Mar12 arXiv 日级夹证有效复用；不把 Submitted Mar11 当公开日，不重开原 EVMBench 家族或其他日期。
 
 ## 可支持的评价增量及具体收紧
 

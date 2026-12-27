@@ -2,7 +2,7 @@
 
 北京时间 2023-11-09 全天，UTC [2023-11-08T16:00:00Z, 2023-11-09T16:00:00Z)。2026-12-11 执行；非独立校准。
 
-[同期原榜](https://web.archive.org/web/20231109155650id_/https://arxiv.org/list/cs/new)、[CDX](raw/arxiv-cs-cdx.json)、[gzip 原件](raw/arxiv-cs-20231109155650.html.gz)。HTTP 200 完整 1,008,760 bytes，SHA-256 `6ab60a8b6f4a9311609c165e37281315a5af346998dcd860ac87ac150420d202`；三个段同写 Thu, 9 Nov 23，519 条，New #1–267、Cross #268–314、Replace #315–519，页脚和闭合 HTML 复核。按 [同期官方时钟](https://raw.githubusercontent.com/arXiv/arxiv-docs/5f9f48f0258fb8d961674381e3e532062b1c6ea4/source/help/availability.md)，周三 20:00 EST 对应北京周四 09:00；实物榜位标公告，不替全球首发，未用 Catchup。
+[同期原榜](https://web.archive.org/web/20231109155650id_/https://arxiv.org/list/cs/new)、[CDX](raw/arxiv-cs-cdx.json)、[gzip 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2023/11/_sources/daily-20231110/raw/arxiv-cs-20231109155650.html.gz)。HTTP 200 完整 1,008,760 bytes，SHA-256 `6ab60a8b6f4a9311609c165e37281315a5af346998dcd860ac87ac150420d202`；三个段同写 Thu, 9 Nov 23，519 条，New #1–267、Cross #268–314、Replace #315–519，页脚和闭合 HTML 复核。按 [同期官方时钟](https://raw.githubusercontent.com/arXiv/arxiv-docs/5f9f48f0258fb8d961674381e3e532062b1c6ea4/source/help/availability.md)，周三 20:00 EST 对应北京周四 09:00；实物榜位标公告，不替全球首发，未用 Catchup。
 
 ## 首批完整题摘
 

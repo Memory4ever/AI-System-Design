@@ -4,7 +4,7 @@
 
 ## Q1 — 2610.30103 P2NPCBench；2+1+2=5；Ch66 小 gap
 
-原证：[exact-v1](https://arxiv.org/html/2610.30103v1)、[原件](./source-model5-2610.30103.txt)。实读§2.1–2.4/§3.1–3.2/§4.1.2–4.4/§5/Limitations，必要标准域；不逐个证明12family复杂度理论/不核artifact或复现。日证 cs.CL New[86]。
+原证：[exact-v1](https://arxiv.org/html/2610.30103v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model5-2610.30103.txt)。实读§2.1–2.4/§3.1–3.2/§4.1.2–4.4/§5/Limitations，必要标准域；不逐个证明12family复杂度理论/不核artifact或复现。日证 cs.CL New[86]。
 
 旧约束→增量→选择：同一问题设置可用单个结构条件形成 P/NPC twin，再在各自 class/answer 不变约束下改写熟悉措辞，分开任务结构与textbook辨认；错误程序/崩溃和正确但慢另统计，不把延长程序wallclock当增加模型reasoningbudget。AgentGAN明确adapt既有multiagentpipeline，名称不是新机制。
 
@@ -27,7 +27,7 @@ actualowner：实际读Ch66关系难度arity/operand/length两完整段、rule-g
 
 ## Q2 — 2610.30132 LongZero；2+1+2=5；Ch27 小 gap
 
-原证：[exact-v1](https://arxiv.org/html/2610.30132v1)、[原件](./source-model5-2610.30132.txt)。实读§3.1–3.2/§4.1–4.2/§5与A.1全部生成/过滤/训练/评价/费用；不遍长prompt/生成例，不核artifact或复现。日证 cs.CL New[89]/cs.LG Cross[240]。
+原证：[exact-v1](https://arxiv.org/html/2610.30132v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model5-2610.30132.txt)。实读§3.1–3.2/§4.1–4.2/§5与A.1全部生成/过滤/训练/评价/费用；不遍长prompt/生成例，不核artifact或复现。日证 cs.CL New[89]/cs.LG Cross[240]。
 
 旧约束→增量→选择：先由同一policy写compact fictionalworld JSON，固定Q/A/多跳support/distractors，再单独plan分配facts并expand多genre文档；相比先写长文再judgebased造问答，减少长context中答案制备负担，但自然语言展开仍可能破坏链。Retrieval分支程序按已自产responses的needle序号决定答案，两类label来源不混为共同绝对正确保证。
 
@@ -55,7 +55,7 @@ Evidence-first 路线先执行真实工具形成可追溯 evidence set，再反�
 
 ## Q3 — 2610.29999 EPIC；2+1+3=6；Ch32 小 gap
 
-身份/日证复用：exact-v1；Oct22 cs.LG New[125]。必要原件：[HTML文字](source-model5-2610.29999.txt)，[官方 exact-v1](https://arxiv.org/html/2610.29999v1)。实际读 §2/§3.1–3.3、Prop1 全证明、§4.1–4.4、§7.1–7.3 全推导、§8.1–8.2、§9.1–9.5 与 §10.4，未核代码/复现实验，未遍历其余无关附件。
+身份/日证复用：exact-v1；Oct22 cs.LG New[125]。必要原件：[HTML文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model5-2610.29999.txt)，[官方 exact-v1](https://arxiv.org/html/2610.29999v1)。实际读 §2/§3.1–3.3、Prop1 全证明、§4.1–4.4、§7.1–7.3 全推导、§8.1–8.2、§9.1–9.5 与 §10.4，未核代码/复现实验，未遍历其余无关附件。
 
 旧约束→增量→选择：token ratio不校正prefix人口；在有限H、共同支持、bounded reward、终点吸收补齐与exact A_mu下，累计至当前token的prefix ratio给精确performance-difference恒等式。取非负KL penalty且真正优化不低于旧policy的bound才有条件单调改进；实践用group-relative outcome advantage、几何prefix ratio与current-token-only straight-through gradient，不能继承exact A_mu恒等式或单调保证。
 
@@ -84,7 +84,7 @@ actualowner：完整读 Ch32“为什么需要旧策略概率”及prefix/positi
 
 ## Q4 — 2610.30009 Mitigating Model Collapse through Dreaming Learning；2+1+3=6；Ch27 小 gap
 
-身份/日证复用：exact-v1；Oct22 cs.LG New[126]。必要原件：[HTML文字](source-model5-2610.30009.txt)，[exact-v1](https://arxiv.org/html/2610.30009v1)。实际完整读 §2–6、A 与 B 必要配置/选择；未核代码/复现。Dreaming Learning明确来自2024，**本稿不是新发明regularizer**；采用新温度×递归反侧和有限谱诊断。
+身份/日证复用：exact-v1；Oct22 cs.LG New[126]。必要原件：[HTML文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model5-2610.30009.txt)，[exact-v1](https://arxiv.org/html/2610.30009v1)。实际完整读 §2–6、A 与 B 必要配置/选择；未核代码/复现。Dreaming Learning明确来自2024，**本稿不是新发明regularizer**；采用新温度×递归反侧和有限谱诊断。
 
 旧约束→增量→选择：保真实anchor/累积语料不自动消除低于单位温度的重复sharpening；应把synthetic采样温度与训练时高温dream loss的温度、loss系数分账，并联合检查分布保真，不能只验稳定。高温自产数据仍不是新的真实观测。
 
@@ -113,7 +113,7 @@ actualowner：Ch27完整读 corpus-vs-parameter recursion、supplier/human-ancho
 
 ## Q5 — 2610.30014 Agent Behavior Maps；2+1+2=5；Ch66 小 gap
 
-身份/日证复用：exact-v1；Oct22 cs.LG New[127] / cs.CL Cross[135] / cs.AI Cross[194]。必要原件：[HTML文字](source-model5-2610.30014.txt)，[exact-v1](https://arxiv.org/html/2610.30014v1)。实际读 §2.1–2.4、§3.1–3.3文字/关键表反侧、§4.1–4.2、Limitations、A.1/A.2含lemma/theorem全证明、B.1必要人口/计费；未遍历其余邻居/所有附表，未核实现/复现。5分不采用精确常数或把定理用作可执行Gate。
+身份/日证复用：exact-v1；Oct22 cs.LG New[127] / cs.CL Cross[135] / cs.AI Cross[194]。必要原件：[HTML文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model5-2610.30014.txt)，[exact-v1](https://arxiv.org/html/2610.30014v1)。实际读 §2.1–2.4、§3.1–3.3文字/关键表反侧、§4.1–4.2、Limitations、A.1/A.2含lemma/theorem全证明、B.1必要人口/计费；未遍历其余邻居/所有附表，未核实现/复现。5分不采用精确常数或把定理用作可执行Gate。
 
 旧约束→增量→选择：不想为每个LLM×harness重新跑环境时，可让各自harness重建同一externalhistory，对固定reference动作teacher-force logprob，逐agent中心化为坐标，给待验证的近邻/候选排序；forward评分不是新目标rollout，也不是实际执行成功率/血缘识别。
 
@@ -139,7 +139,7 @@ actualowner：完整读Ch66 subject identity、行为指纹两段、通用Agent 
 
 ## Q6 — 2610.30068 Loopholing All the Way (LAW)；2+1+2=5；Ch24 小 gap
 
-身份/日证复用：exact-v1；Oct22 cs.LG New[129]。必要原件：[HTML文字](source-model5-2610.30068.txt)，[exact-v1](https://arxiv.org/html/2610.30068v1)。实际读 §2.1–3.2、§4.2–4.4/相关反侧、§5–6、A.4/A.5、B.1、C.1必要架构/sampling、D.7/D.8；Sudoku仅主设置不授全部表格，未核代码/复现。HTML转换部分公式索引/上下标丢失（如Eq12温度区间），不采用精确温度recipe或照录NELBO实现。
+身份/日证复用：exact-v1；Oct22 cs.LG New[129]。必要原件：[HTML文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model5-2610.30068.txt)，[exact-v1](https://arxiv.org/html/2610.30068v1)。实际读 §2.1–3.2、§4.2–4.4/相关反侧、§5–6、A.4/A.5、B.1、C.1必要架构/sampling、D.7/D.8；Sudoku仅主设置不授全部表格，未核代码/复现。HTML转换部分公式索引/上下标丢失（如Eq12温度区间），不采用精确温度recipe或照录NELBO实现。
 
 旧约束→增量→选择：离散UDM每步抽token会丢剩余posterior信息，旧LDDM把连续SC作tokenembedding的辅助。LAW中间步仅传词表预测概率×embedding表的expected embedding，最终才decode；这是UDM corruption训练下的纯SC递推，不是Gaussian flow/ODE solver，且conditional prompt位置始终固定cleanembedding。
 
@@ -165,7 +165,7 @@ actualowner：Ch24完整读连续文本路径失配、SC、LangFlow expectedembe
 
 ## Q7 — 2610.30076 Circuits of LLM Classifiers / LMCircuit；2+1+3=6；Ch62 小 gap
 
-身份/日证复用：exact-v1；Oct22 cs.LG New[131]。必要原件：[HTML文字](source-model5-2610.30076.txt)，[exact-v1](https://arxiv.org/html/2610.30076v1)。实际读 §2–3.2、§4.1及Prop1/2/4全proof、§4.2各严格假设/结论、§5–6、C.1–C.2与C.4.1–C.4.2。**不采用asymptotic scaling定理**，未读其B.1/B.2完整证明，不授实际solver满足该保证；未核代码/复现。
+身份/日证复用：exact-v1；Oct22 cs.LG New[131]。必要原件：[HTML文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model5-2610.30076.txt)，[exact-v1](https://arxiv.org/html/2610.30076v1)。实际读 §2–3.2、§4.1及Prop1/2/4全proof、§4.2各严格假设/结论、§5–6、C.1–C.2与C.4.1–C.4.2。**不采用asymptotic scaling定理**，未读其B.1/B.2完整证明，不授实际solver满足该保证；未核代码/复现。
 
 旧约束→增量→选择：固定最强/固定cascade只给定一条路线；有限binary instrument pool可把已观测(labelled prompt, queried measurements)作为state，估计标签posterior与未问instrument输出law，再在“现在预测”与“付费再问谁”之间DP选择。不是神经网络内部电路，也不是一般生成/行动系统通用最优。
 
@@ -196,7 +196,7 @@ actualowner：完整读Ch62 quality/operational evidence schema、TRouter二段�
 
 ## Q8 — 2610.30107 Velocity Ambiguity Profiles；2+1+3=6；Ch24 小 gap
 
-身份/日证复用：exact-v1；Oct22 cs.LG New[135]。必要原件：[HTML文字](source-model5-2610.30107.txt)，[exact-v1](https://arxiv.org/html/2610.30107v1)。该原件为工具长输出，中段B.3有具名截断痕迹，**不称完整论文已读**；采用必要§3.1–3.4/4前提与scope/5.2–5.4/7/Limitations、A.1、A.2全orthogonality证明、D.7方法/选择与直接反侧均在未截断范围实际读。没有采用Theorem4/5 sample-complexity率或归一collapse定理，未读其完整proof；未核实现/复现。
+身份/日证复用：exact-v1；Oct22 cs.LG New[135]。必要原件：[HTML文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model5-2610.30107.txt)，[exact-v1](https://arxiv.org/html/2610.30107v1)。该原件为工具长输出，中段B.3有具名截断痕迹，**不称完整论文已读**；采用必要§3.1–3.4/4前提与scope/5.2–5.4/7/Limitations、A.1、A.2全orthogonality证明、D.7方法/选择与直接反侧均在未截断范围实际读。没有采用Theorem4/5 sample-complexity率或归一collapse定理，未读其完整proof；未核实现/复现。
 
 旧约束→增量→选择：同一flow time上总velocity MSE含条件配对方差的Bayesfloor，不能全部当可由更多训练修掉；与同人口较大预算reference比较可抵消共同floor、看相对excessgap，但reference仍有自身excess，不能宣称绝对不可约误差已测出。这改变训练时间预算依据，而非推理solver自动最优。
 

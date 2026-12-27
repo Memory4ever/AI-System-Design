@@ -25,7 +25,7 @@
 
 ## 3. SCL v4具体最低判断
 
-[当前原PDF](SUP_SCL_CURRENT_PDF_20261014.raw)§3.2把LLM proposal、rule-based control、runtime、external structured memory与meta-prompt norms分责。Regulation通过每轮meta-prompt和control enforce起作用，作者revision所指是governing constraint，不是额外执行节点。Control的precondition/dedup/conditional/termination/retry，runtime schema/handler/result normalization，memory observe/propose/approve/pending/status/version记录均有具体说明，但没有新增验证/执行算子或受控反证来改变既有成熟proposal-versus-execution判断，不能仅靠“五节点”术语视作机制突破。
+[当前原PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251014/SUP_SCL_CURRENT_PDF_20261014.raw)§3.2把LLM proposal、rule-based control、runtime、external structured memory与meta-prompt norms分责。Regulation通过每轮meta-prompt和control enforce起作用，作者revision所指是governing constraint，不是额外执行节点。Control的precondition/dedup/conditional/termination/retry，runtime schema/handler/result normalization，memory observe/propose/approve/pending/status/version记录均有具体说明，但没有新增验证/执行算子或受控反证来改变既有成熟proposal-versus-execution判断，不能仅靠“五节点”术语视作机制突破。
 
 尤其同参工具调用原声称idempotency/atomicity及整轮提交atomic，不给副作用恢复/事务实现或外部系统边界，不能由schema验证/日志自动推得。pp11–14的叙述不证明消除hallucinated action、causal tracing或race conditions；p25自己明确不能保证normative soundness，复杂开放任务仍未来。性能/controlled agent结果指向未读取的companion technical study，不作为本文实际Evidence。因此本次具体C，不因哲学/标题/无量化或组合本身自动排除；若原件到达可验证的新执行规则或匹配条件，只重开该域，不把架构修辞当新增Books。
 

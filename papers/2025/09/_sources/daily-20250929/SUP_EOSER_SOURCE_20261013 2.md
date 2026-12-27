@@ -12,7 +12,7 @@
 
 Feynman§12事件/5分与必要v1/当前采样反侧已actual读回，直接复用。为避免把current实现投回当日，仅官方repo commits API以Sep28BJT末界为until、per_page3取得三条README提交，未遍历历史。选最晚返回commit [549e094ed5ef5924fa20c24614d29e4ad1ec71b3](https://github.com/yjyddq/EOSER-ASS-RL/commit/549e094ed5ef5924fa20c24614d29e4ad1ec71b3)，author/committer均Sep27T17:38:49Z＝Sep28BJT；**commit时间只选artifact，日门仍以原作者发布声明，非repo创建/提交日期自动当公开。** [请求](SUP_curl-eoser-release-commits_20261013.request.json)200/exit0、9556bytes。
 
-精确commit [README](https://github.com/yjyddq/EOSER-ASS-RL/blob/549e094ed5ef5924fa20c24614d29e4ad1ec71b3/README.md)实际4436bytes，已有Sep28发布code、paper仍TBD；根tree只读README/cj-grpo/eval身份，未下载dataset/权重或别后端。[原README](SUP_curl-eoser-release-readme_20261013.raw)、[根tree](SUP_curl-eoser-release-tree_20261013.raw)、[CJ目录tree](SUP_curl-eoser-release-cj-tree_20261013.raw)均200/exit0。具体两个发布版文件eval/generate.py 22688bytes、cj-grpo/cj_grpo_trainer_eoser_ass.py 38826bytes取得200/exit0，只下述必要函数/接口实际读，未声称全部代码审计/运行。
+精确commit [README](https://github.com/yjyddq/EOSER-ASS-RL/blob/549e094ed5ef5924fa20c24614d29e4ad1ec71b3/README.md)实际4436bytes，已有Sep28发布code、paper仍TBD；根tree只读README/cj-grpo/eval身份，未下载dataset/权重或别后端。[原README](SUP_curl-eoser-release-readme_20261013.raw)、[根tree](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250929/SUP_curl-eoser-release-tree_20261013.raw)、[CJ目录tree](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250929/SUP_curl-eoser-release-cj-tree_20261013.raw)均200/exit0。具体两个发布版文件eval/generate.py 22688bytes、cj-grpo/cj_grpo_trainer_eoser_ass.py 38826bytes取得200/exit0，只下述必要函数/接口实际读，未声称全部代码审计/运行。
 
 ## 3. 受影响机制/兼容域
 

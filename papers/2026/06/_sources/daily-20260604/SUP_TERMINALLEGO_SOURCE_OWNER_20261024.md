@@ -1,6 +1,6 @@
 # Terminal-Lego 03461 必要Source / actualowner / 最小两段PRE
 
-作者supp_20260604_author；R27完整题摘/准入与Jun03联合日证、2+1+2=5复用，不第三AB/date。仅本日必要层。exact-v1 [HTML](https://arxiv.org/html/2606.03461v1) HTMLfirst；当前完整剥标/保mathannotation TEXT88217字符保存为[原件](2606.03461v1.fulltext.txt)，无工具truncation标记。实际必要读§2–5.1/5.3、Limitations、A4–5/B、D1–2/D4；§3及A3.6数据验证核心读，非完整prompts附件逐项审计。支持与直接关键反侧足，止于此，不把未采用的全部附录/代码变为额度；未核图像像素、实现、数据或训练复现。
+作者supp_20260604_author；R27完整题摘/准入与Jun03联合日证、2+1+2=5复用，不第三AB/date。仅本日必要层。exact-v1 [HTML](https://arxiv.org/html/2606.03461v1) HTMLfirst；当前完整剥标/保mathannotation TEXT88217字符保存为[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260604/2606.03461v1.fulltext.txt)，无工具truncation标记。实际必要读§2–5.1/5.3、Limitations、A4–5/B、D1–2/D4；§3及A3.6数据验证核心读，非完整prompts附件逐项审计。支持与直接关键反侧足，止于此，不把未采用的全部附录/代码变为额度；未核图像像素、实现、数据或训练复现。
 
 ## 必要证据与反侧
 

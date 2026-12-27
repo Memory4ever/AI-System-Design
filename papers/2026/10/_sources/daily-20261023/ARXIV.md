@@ -111,7 +111,7 @@
 
 ### 28671 SubTernary：Source受限可用，INFER-SPECULATIVE-DECODING差额
 
-精确[v1 HTML](https://arxiv.org/html/2610.28671v1)，[文字原件](./arxiv-source-2610.28671.txt)。已读§2.1–2.2/Eq1–5、§4.1–4.3/T1–3、AppA/C/D1–2必要状态边界。runtime把draft/target两静态图放一arena并复用persistent threadpool，sequential all-core而非4/4 partition；scratchpad接candidate，position IDs绑定逻辑prefix，stale slots必须被attention mask排除，commit仅推进已接受边界。
+精确[v1 HTML](https://arxiv.org/html/2610.28671v1)，[文字原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.28671.txt)。已读§2.1–2.2/Eq1–5、§4.1–4.3/T1–3、AppA/C/D1–2必要状态边界。runtime把draft/target两静态图放一arena并复用persistent threadpool，sequential all-core而非4/4 partition；scratchpad接candidate，position IDs绑定逻辑prefix，stale slots必须被attention mask排除，commit仅推进已接受边界。
 
 作者实验是8vCPU pinned single-NUMA XeonGold5218、64GB DDR4、Llama3.2-3B target Q8/FP16 +1B Q4/ternaryQAT，T1 context2048、5runs；systems 6.468→8.733 tok/s，与加ternary后的9.285分开。AppA不覆盖AMD/AMX/ARM或multisocket。AppD把相同数学target forward/有限KL零值称全部分布/无silent corruption证明，这个扩大结论不采用：mask/position正确是必要条件，不替真实sampling rule、浮点实现和完整memory安全证明。没有运行代码/复现。
 
@@ -123,7 +123,7 @@
 
 ### 29013 Target regeneration：Source受限可用，Ch48训练目标段差额
 
-[v1 HTML](https://arxiv.org/html/2610.29013v1)，[文字](./arxiv-source-2610.29013.txt)，必要§2.1–2.3、§3/4.1–4.4/T2–3、§5/7、AppA.1/A.4。控制同images/prompts，external/full greedy regeneration/truncated/loss-window四treatment；CE/KD/KD+survival-gate，matched supervised length仍有shrinkage但cut/loss-window并不纯隔离length。ALLaVA和ShareGPT4V各最多26196examples；target Qwen3-VL8B/DFlash block，text replication另Qwen3/EAGLE3；每DFlash cell2runs、vision各域99prompts，CI是prompt bootstrap非corpus泛化。再生成成本4H100约5min/vision，小于一训练run，但text一RTXA6000需2.9GPUh，不声称零成本。MAT不是wall-clock或answer quality，未测后二者。
+[v1 HTML](https://arxiv.org/html/2610.29013v1)，[文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29013.txt)，必要§2.1–2.3、§3/4.1–4.4/T2–3、§5/7、AppA.1/A.4。控制同images/prompts，external/full greedy regeneration/truncated/loss-window四treatment；CE/KD/KD+survival-gate，matched supervised length仍有shrinkage但cut/loss-window并不纯隔离length。ALLaVA和ShareGPT4V各最多26196examples；target Qwen3-VL8B/DFlash block，text replication另Qwen3/EAGLE3；每DFlash cell2runs、vision各域99prompts，CI是prompt bootstrap非corpus泛化。再生成成本4H100约5min/vision，小于一训练run，但text一RTXA6000需2.9GPUh，不声称零成本。MAT不是wall-clock或answer quality，未测后二者。
 
 当前Ch48 L166–191已说明KL→TV/overlap及dynamic survival credit，却缺response author/source与objective gain混杂；不是已有覆盖。建议3+1+2=6，具体设计反证按深入。提案插在dynamic credit段后、joint flow段前：
 
@@ -131,7 +131,7 @@
 
 ### 29210 Target probability reuse：Source受限可用，Ch48回滚/树选择差额
 
-[v1 HTML](https://arxiv.org/html/2610.29210v1)，[已保留文字截选](./arxiv-source-2610.29210.txt)；输出有中段truncation提示，仅承认实际读取的§3/Def1、§4.1/T1–2与§4.2、§5.1/5.4、§6/Limitations、AppD14必要位置，未声称完整所有附录。unrestricted target下exact row的address是完整committed context，末token相同不足。Q=T、path-aligned、conditional exact、one continuation时coverage C等于A<L_T，故covered round有unused path；run-level dominance另需target信息只沿emitted path，offpath需额外cache-mask条件。wrong-address row可作tree proposal signal，不能直接sample当exact target。Adaptive selection不得依未来verifier随机draw。
+[v1 HTML](https://arxiv.org/html/2610.29210v1)，[已保留文字截选](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29210.txt)；输出有中段truncation提示，仅承认实际读取的§3/Def1、§4.1/T1–2与§4.2、§5.1/5.4、§6/Limitations、AppD14必要位置，未声称完整所有附录。unrestricted target下exact row的address是完整committed context，末token相同不足。Q=T、path-aligned、conditional exact、one continuation时coverage C等于A<L_T，故covered round有unused path；run-level dominance另需target信息只沿emitted path，offpath需额外cache-mask条件。wrong-address row可作tree proposal signal，不能直接sample当exact target。Adaptive selection不得依未来verifier随机draw。
 
 实验6targets/public EAGLE3/644prompts/output256/T0或T1，理论/recorded acceptance与端到端timing分层；timing只batch1、两个RTXA6000、standalone drafter且drafting长过额外root pass。root-draw非所有设备收益，target batched row浮点也有小TV。Ch48当前L229–231只分proposal/verified guidance/commit，并未给row-address覆盖与accepted progress冲突；建议3+1+3=7。
 
@@ -141,7 +141,7 @@
 
 ### 28947 2:4对量化：Source受限可用，Ch49低精度/稀疏分支差额
 
-[v1 HTML](https://arxiv.org/html/2610.28947v1)，[文字](./arxiv-source-2610.28947.txt)；§3.1–3.5/4.1–4.3/5/6.1–6.3/T2/4/5，必要边界读毕。equal-bits计每kept value2bit index、sparse INT8与dense INT5；equal-tier≠同实际速度。六operand按硬件forced reduction axis、每层Qwen3-8B/Llama3.1-8B、C4同校准。CUPTI kernel time在L40S/H100/RTXPRO6000，sparse exhaustive tuning/dense default heuristics为比较不对称，online dynamic pruning/packing另计。推断tensor-energy criterion忽略另一operand协方差，近parity不能判winner且attention probability不适用。T5 H100/vLLM为64×2048prefill、256decode、batch1/64，质量模型Sparse-Llama重训13B tokens不是one-shot质量；1B预算两学生PPL近恢复却GSM8K未恢复。Blackwell paired4:8与2:4 artifact不能互换，不推所有Blackwell型号/后端。
+[v1 HTML](https://arxiv.org/html/2610.28947v1)，[文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.28947.txt)；§3.1–3.5/4.1–4.3/5/6.1–6.3/T2/4/5，必要边界读毕。equal-bits计每kept value2bit index、sparse INT8与dense INT5；equal-tier≠同实际速度。六operand按硬件forced reduction axis、每层Qwen3-8B/Llama3.1-8B、C4同校准。CUPTI kernel time在L40S/H100/RTXPRO6000，sparse exhaustive tuning/dense default heuristics为比较不对称，online dynamic pruning/packing另计。推断tensor-energy criterion忽略另一operand协方差，近parity不能判winner且attention probability不适用。T5 H100/vLLM为64×2048prefill、256decode、batch1/64，质量模型Sparse-Llama重训13B tokens不是one-shot质量；1B预算两学生PPL近恢复却GSM8K未恢复。Blackwell paired4:8与2:4 artifact不能互换，不推所有Blackwell型号/后端。
 
 Ch49已有稀疏/量化共同artifact与全费要求，但未承载quantization-floor先后选择、equal-bits的index修正及PPL/reasoning恢复分离。建议3+2+2=7。可插既有低bit质量验收/稀疏取舍处（root须精确锚实际段；本agent不授写锁）。
 
@@ -149,7 +149,7 @@ Ch49已有稀疏/量化共同artifact与全费要求，但未承载quantization-
 
 ### 28815 SSR：Source受限可用，AGENT-WORKFLOW候选优化差额
 
-[v1 HTML](https://arxiv.org/html/2610.28815v1)，[文字截选](./arxiv-source-2610.28815.txt)；已读§3.1–3.2/4.1–4.4/5/6.1–6.5/Limitations，截选不声称所有附件。RER用judge actionability/confidence作quality，embeddings覆盖/冗余，greedy更新边际而非静态排序；nested25/50/75/100%从同parent独立改；shared cumulative val+parent-success+parent-fail mixed batch racing，parent保护且仅strict empirical gain可更新。重要：score不是validation-only，training/validation discrepancy不能多rollouts消除；submodular guarantee仅覆盖函数F非reward，single-round bound不授跨轮单调/generalization。
+[v1 HTML](https://arxiv.org/html/2610.28815v1)，[文字截选](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.28815.txt)；已读§3.1–3.2/4.1–4.4/5/6.1–6.5/Limitations，截选不声称所有附件。RER用judge actionability/confidence作quality，embeddings覆盖/冗余，greedy更新边际而非静态排序；nested25/50/75/100%从同parent独立改；shared cumulative val+parent-success+parent-fail mixed batch racing，parent保护且仅strict empirical gain可更新。重要：score不是validation-only，training/validation discrepancy不能多rollouts消除；submodular guarantee仅覆盖函数F非reward，single-round bound不授跨轮单调/generalization。
 
 SWEProV/DeepSWE/GAIA2 train/val/test80/20/100、50/13/50、80/20/100，CodexGPT5.5high/ClaudeCodeOpus4.8high；main3independent evolutionruns，ablation1run，racing audit12candidate/160disjoint tasks固定matrix3replay。池40→200同时按比例扩大执行budget，不是固定compute证明；60%validation节省限固定audit，不推所有evolution成本。全部trajectory/re-eval计费，未复现。
 
@@ -221,7 +221,7 @@ Ch81 L199–230已有template/trace和blueprint/library/topology分层，却缺e
 
 ## 决定准入的定点补读：29357与28711
 
-29357 MCCL不再待定：单纯taxonomy/two-loop不足，但[§4核心](./arxiv-source-2610.29357-section4.txt)及[§4后半](./arxiv-source-2610.29357-section4b.txt)新增实际matched测量：Qwen3-30B-A3B construction/reader/localjudge，LoCoMo10dialogues1540questions、4×4 storage/read grid；读budget512→2048的收益取决于retained history，配对差2.93pp及clusterCI；IdeaBench50fixed queries/3orderings追stateful-reset gain，cap未binding时仍负向，consolidation虽省占用不能救最终gain；9conversation180questions同bank下query-summary省token却latency增且F1退。具体准入命题为**memory capacity/readout/maintenance相互作用使多容量或少query-token不等行为保留/低延迟，需fixed anchors/matched reset检查**，不是taxonomy本身新或假说power-law已被证明。§4.3公式明确hypothesize，图7/9/10/11为preset理论illustration，不能拿作观测scale定律。交reader校准，评分按该局部增量，不默认7+。
+29357 MCCL不再待定：单纯taxonomy/two-loop不足，但[§4核心](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29357-section4.txt)及[§4后半](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29357-section4b.txt)新增实际matched测量：Qwen3-30B-A3B construction/reader/localjudge，LoCoMo10dialogues1540questions、4×4 storage/read grid；读budget512→2048的收益取决于retained history，配对差2.93pp及clusterCI；IdeaBench50fixed queries/3orderings追stateful-reset gain，cap未binding时仍负向，consolidation虽省占用不能救最终gain；9conversation180questions同bank下query-summary省token却latency增且F1退。具体准入命题为**memory capacity/readout/maintenance相互作用使多容量或少query-token不等行为保留/低延迟，需fixed anchors/matched reset检查**，不是taxonomy本身新或假说power-law已被证明。§4.3公式明确hypothesize，图7/9/10/11为preset理论illustration，不能拿作观测scale定律。交reader校准，评分按该局部增量，不默认7+。
 
 28711 Qwen-ASR3.1经核心决定拟入，而非产品能力上榜：[v1文字截选](./arxiv-source-2610.28711.txt)§3.4.2将speaker-ID/时间/格式/词汇分开计token与loss，发现speaker-ID监督占比低却关键，仅ID number token10×weight，非全低loss token都加权；timestamp量化绑定audio encoder frame stride；§4/5.7把streaming display与utterance-end nonstream refresh作为不同产物，且streaming/message不支持diarization/general-audio。旧plain-CE/统一输出族→**稀疏speaker身份token监督和frame-aligned时间序列化需独立于词汇误差，同时中间显示/最终修订必须分开评价**→模型训练/部署不能只以总loss、WER或低延迟同称一种ASR能力。§5.8所有评测约4minute chunk，不外推全长session speaker一致性；必要证据尚须root审阅其消融/评价及与旧3.0已公开重复关系后采纳，不用原report能力口号替代。与机构同family归并。
 
@@ -482,7 +482,7 @@ Ch81 L199–230已有template/trace和blueprint/library/topology分层，却缺e
 
 ## 29669 决定准入的核心补读结果：排除，待独校
 
-[v1核心文字](./arxiv-source-2610.29669.txt)§3.2–3.4/Eq1–2实际新事实：referential invariant为upheld claim→instruction foreignkey coverage；`semantic invariant`是upheld SA/CD **span-text sets的Jaccard overlap≤0.85**，阈值20item BBQAgeslice上调，均为已知谓词组合，不能判断自然语言命题真伪或semantic agreement。多familyroles/quorum、ID稳定、定轮数与quarantine都是组合，论文自己§2明确novelty不在各predicate而在共同应用。该核心澄清了初筛悬而未决的“semantic invariant究竟如何”事实：本稿未新增长期的语义验收机制/边界，既有typed message/schema-vs-truth原则已充分承载；BBQ/HaluEval局部整套效果不能当新通用执行设计。故不准入、不评分，不因篇幅、访问、Books相似或比例而删池。此排除与早先29669待定同一条记录保留链路；reader须关注`semantic`过强命名反证，不把它误作LLM-free真值证明，也不从一般finitevote推safe guarantee。
+[v1核心文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29669.txt)§3.2–3.4/Eq1–2实际新事实：referential invariant为upheld claim→instruction foreignkey coverage；`semantic invariant`是upheld SA/CD **span-text sets的Jaccard overlap≤0.85**，阈值20item BBQAgeslice上调，均为已知谓词组合，不能判断自然语言命题真伪或semantic agreement。多familyroles/quorum、ID稳定、定轮数与quarantine都是组合，论文自己§2明确novelty不在各predicate而在共同应用。该核心澄清了初筛悬而未决的“semantic invariant究竟如何”事实：本稿未新增长期的语义验收机制/边界，既有typed message/schema-vs-truth原则已充分承载；BBQ/HaluEval局部整套效果不能当新通用执行设计。故不准入、不评分，不因篇幅、访问、Books相似或比例而删池。此排除与早先29669待定同一条记录保留链路；reader须关注`semantic`过强命名反证，不把它误作LLM-free真值证明，也不从一般finitevote推safe guarantee。
 
 ## 精确官方公告身份关联（不含准入判断）
 
@@ -698,7 +698,7 @@ Ch81 L199–230已有template/trace和blueprint/library/topology分层，却缺e
 
 ### 29029：component verifier的审计分母随policy变化（3+2+3=8）
 
-[exact-v1](https://arxiv.org/html/2610.29029v1)，[原件](./arxiv-source-2610.29029.txt)、[§4必要核心](./arxiv-source-audit-core.txt)、[§6–7限制](./arxiv-source-audit-scope.txt)。实际读§2–4/Eq1–identified-set与support命题、§5刷新对照及§6–7限制；未遍读全部附件或重建原LLM实验。设目标y=F∧M、q=P(F=1|y=0)，固定pool下A=(1−q)Aown+qAcross；Aown正例仍是full-success，不等canonical F-AUC。给定A/q只识别区间[max(0,(A−q)/(1−q)),min(1,A/(1−q))]；q≥max(A,1−A)时区间可以覆盖[0,1]。完美F-oracle也可出现full-success-AUC=1−q/2随policy提高而下降，不因此证明真实critic退化或不可能被hack。
+[exact-v1](https://arxiv.org/html/2610.29029v1)，[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29029.txt)、[§4必要核心](./arxiv-source-audit-core.txt)、[§6–7限制](./arxiv-source-audit-scope.txt)。实际读§2–4/Eq1–identified-set与support命题、§5刷新对照及§6–7限制；未遍读全部附件或重建原LLM实验。设目标y=F∧M、q=P(F=1|y=0)，固定pool下A=(1−q)Aown+qAcross；Aown正例仍是full-success，不等canonical F-AUC。给定A/q只识别区间[max(0,(A−q)/(1−q)),min(1,A/(1−q))]；q≥max(A,1−A)时区间可以覆盖[0,1]。完美F-oracle也可出现full-success-AUC=1−q/2随policy提高而下降，不因此证明真实critic退化或不可能被hack。
 
 改变mix比例以识别component ordering，必须固定各semantic-bin条件分布；任意policy checkpoint并不满足，作者OOD对照违此条件后预测失效。Refresh还需要own-failure支持；给剩余样本更正确F-label不能制造缺失负例，passive m(1−q)限制与empty-bin不可识别要保留。作者GSM8K/Qwen2.5 offline-DPO为小规模复用轨迹3seeds，不是现代LLM online verifier-refresh完整演示；ECG CPU受控反例、GoEmotions自然posthoc与AGNews构造split不是多份独立LLM复现，原大pool/checkpoints未随文完整提供。
 
@@ -710,7 +710,7 @@ actualowner：PLATFORM-EVALUATION-SYSTEM/Ch66，当前RubricCritic两段（“�
 
 ### 29445：MXFP4 scale hoisting的数值合法性（3+2+3=8）
 
-[exact-v1](https://arxiv.org/html/2610.29445v1)、[必要文字](./arxiv-source-2610.29445.txt)。已读§2数值模型、§3.1–3.5/Theorem3.1、§4安全区/反例、§6.2 MLIR prototype及§8限制。E2M1有限alphabet与E8M0 pow2 scale、binary32 RNE ties-even+gradual-underflow、分离乘加及固定binary reduction tree；144k≤2^24与scale-code条件下用精确整数状态/37产品alphabet构造QF_LIA判定。关系≃在一般域合并signedzero/NaN，不偷换任意逐bit相等；认证安全band内signedzero也可分责。真正增量为可执行rewrite的数值前置条件/边界反例，非“实数分配律新证明”。Tree改变溢出界，即使最终实数有限，中间先overflow也不能由后续cancel修复。
+[exact-v1](https://arxiv.org/html/2610.29445v1)、[必要文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29445.txt)。已读§2数值模型、§3.1–3.5/Theorem3.1、§4安全区/反例、§6.2 MLIR prototype及§8限制。E2M1有限alphabet与E8M0 pow2 scale、binary32 RNE ties-even+gradual-underflow、分离乘加及固定binary reduction tree；144k≤2^24与scale-code条件下用精确整数状态/37产品alphabet构造QF_LIA判定。关系≃在一般域合并signedzero/NaN，不偷换任意逐bit相等；认证安全band内signedzero也可分责。真正增量为可执行rewrite的数值前置条件/边界反例，非“实数分配律新证明”。Tree改变溢出界，即使最终实数有限，中间先overflow也不能由后续cancel修复。
 
 FTZ、不同accumulator/树、FMA或跨block外层顺序需另证；不把某一32-lane safe bound写成所有kernel常数。原证明是数学证明+solver/有限differential/replay，不是整体mechanized compiler；MLIR prototype为scalar-reference IR guard/lowering，不证明LLVM机器码/生产GPU tensorcore实现。未运行solver/artifact或benchmark，不宣称净性能收益。
 
@@ -722,7 +722,7 @@ actualowner INFER-TENSORRT-LLM/Ch49：当前早段equality-space/e-graph/Prism�
 
 ### 29178：按approve/reject方向的相关monitor失效（实际3+2+2=7）
 
-[exact-v1](https://arxiv.org/html/2610.29178v1)、[文字](./arxiv-source-2610.29178.txt)、[限制](./arxiv-source-approval-scope.txt)。已读§2威胁/经典Q2/Q3、§3/Def4/Prop5 directional witness、§4–6实验与§8限制。Q2/Q3及cross-cover必要性有明确经典前件，不记作原创定理；新解释/实测把approve-fooled和reject-fooled分成F_A/F_R。无equivocation、可靠authenticated links、可信gateway和事实witness模式下，A∪R≠M（所有A/R）才容许同时safe/live；directional kernel rule接纳当approvers不全落在任一approve-fooled set中。Judgement/agreement模式另需更强条件，不由这组factual实验背书。
+[exact-v1](https://arxiv.org/html/2610.29178v1)、[文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29178.txt)、[限制](./arxiv-source-approval-scope.txt)。已读§2威胁/经典Q2/Q3、§3/Def4/Prop5 directional witness、§4–6实验与§8限制。Q2/Q3及cross-cover必要性有明确经典前件，不记作原创定理；新解释/实测把approve-fooled和reject-fooled分成F_A/F_R。无equivocation、可靠authenticated links、可信gateway和事实witness模式下，A∪R≠M（所有A/R）才容许同时safe/live；directional kernel rule接纳当approvers不全落在任一approve-fooled set中。Judgement/agreement模式另需更强条件，不由这组factual实验背书。
 
 12个4–9B/4bit模型-view monitors、synthetic invoice/mail/ERP/portal payment consistency、两preregistered协议，**原12LLM cross-cover最坏情形假设失败**；加非LLM rule engine后只在已测失效家族恢复，不能把engine当不可欺骗oracle。实测source counting在同safety目标有较少误拒，仍是有限任务/攻击人口；frontier扩展非preregistered、低推理默认与Deliberation/caution混杂保留。实际fooled-set必须落在假定family；哪怕少量out-of-source approval也可能破坏安全。共享上游feed不算独立source；record-consistent但本不应存在的动作在本threatmodel外，仍需authenticated requester/payee policy。
 
@@ -734,7 +734,7 @@ actualowner PLATFORM-SECURITY/Ch72，现“Multi-Agent防御要在消息传播�
 
 ### 28987：memory读得见不等能用于敏感tool（3+2+3=8）
 
-[exact-v1](https://arxiv.org/html/2610.28987v1)、[文字](./arxiv-source-2610.28987.txt)、[D1 trust/proof范围](./arxiv-source-permit-trust.txt)、[E Lean scope](./arxiv-source-permit-lean.txt)。实际读§3/七操作与label、§4.1/Table1设置、trust/ActionIntegrity/ReasoningIntegrity必要假设及Lean范围；未请求/运行Lean artifact，作者仅upon-request。Trusted为user-typed或gate确切确认；untrusted reader无tool capability，U的crystallized summary仍U。确认产生新不可变C-copy，不原地改U；endorsement是exact bytes+tool，reasoning-only display不授敏感tool权。PC agent-composed values可读不自动背书敏感动作。Baseline data-tool允许composed bytes，O2才是额外confidentiality hardening。
+[exact-v1](https://arxiv.org/html/2610.28987v1)、[文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.28987.txt)、[D1 trust/proof范围](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-permit-trust.txt)、[E Lean scope](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-permit-lean.txt)。实际读§3/七操作与label、§4.1/Table1设置、trust/ActionIntegrity/ReasoningIntegrity必要假设及Lean范围；未请求/运行Lean artifact，作者仅upon-request。Trusted为user-typed或gate确切确认；untrusted reader无tool capability，U的crystallized summary仍U。确认产生新不可变C-copy，不原地改U；endorsement是exact bytes+tool，reasoning-only display不授敏感tool权。PC agent-composed values可读不自动背书敏感动作。Baseline data-tool允许composed bytes，O2才是额外confidentiality hardening。
 
 ActionIntegrity依赖sound/atomic gate endorsement；已有exact-value/tool确认可重用，**不绑定argument position、task、purpose、time或别的args**。ReasoningIntegrity是给定相同typed用户流/调度/随机性和完整display transcript（含preview/decisionpages/decisions）的条件noninterference；攻击改变display后可改变行为，不是“memory攻击无影响/推理真实”。Timing/termination/compromised harness外。Lean只作者声明覆盖single-user finite interpreter及相关Action/Reasoning theorem和独立batch；运行级batch整合、O3/federation/概率/confirmationbudget等不属完整machinechecked。Four-backbone TrojanHippo混合live rollout+targetedreader-to-tool probes；OpenGate/OracleGate/LLMVerifier不同，零观察ASR不证明gate可靠或真实全流程免疫。Federation一身份一endorsement及增长界依赖reviewer error/身份攻击预算/eligible覆盖等假设，不给Sybil-free与普遍community自改进保证。
 
@@ -748,7 +748,7 @@ actualowner AGENT-MEMORY/Ch77：现typedtransition段及接纳poison/RIKA/批次
 
 ### 28937：推理配置与CP有效性（原3+2+2=7）
 
-[exact-v1](https://arxiv.org/html/2610.28937v1)、[必要文字截选](./arxiv-source-2610.28937.txt)、[C4–C5精确实现](./arxiv-source-cp-C4.txt)。实际读§3/Prop3.2、§4.1–4.2/Prop4.1/Theorem4.2、§5.1–5.4/§6限制、C4–C5及D1–D2必要coverage/set-size对照。Saved全文输出有truncation，只称上述必要域。任务Pxy和checkpoint不变不保证score distributions相同；改变q或temperature后的score若变，matched coverage不自动迁移。温度在token-logit上应用后，label likelihood按token长度均值再candidate归一；不是把最后finite-label概率直接除T。8个1.5–7B小模型/4个有限label任务、fp16/int8/nf4×T=.5/1/1.5/2、3随机disjoint split、RTXA6000。所谓nf4/int8正文仅standard posttraining low-bit措辞、未给完整库/版本，不补造backend配方。Mismatched某些cell也可overcoverage，不写单调恶化或以量化唯一归因。
+[exact-v1](https://arxiv.org/html/2610.28937v1)、[必要文字截选](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.28937.txt)、[C4–C5精确实现](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-cp-C4.txt)。实际读§3/Prop3.2、§4.1–4.2/Prop4.1/Theorem4.2、§5.1–5.4/§6限制、C4–C5及D1–D2必要coverage/set-size对照。Saved全文输出有truncation，只称上述必要域。任务Pxy和checkpoint不变不保证score distributions相同；改变q或temperature后的score若变，matched coverage不自动迁移。温度在token-logit上应用后，label likelihood按token长度均值再candidate归一；不是把最后finite-label概率直接除T。8个1.5–7B小模型/4个有限label任务、fp16/int8/nf4×T=.5/1/1.5/2、3随机disjoint split、RTXA6000。所谓nf4/int8正文仅standard posttraining low-bit措辞、未给完整库/版本，不补造backend配方。Mismatched某些cell也可overcoverage，不写单调恶化或以量化唯一归因。
 
 MaxThr取各配置valid threshold的max，保证依各配置cal/test exchangeability，配置范围有限；pooled只混合边际、不等各配置条件保证。LatentRobust的二stage+union bound另需(C,Z) exchangeability，error预算分拆，可能比MaxThr集合更大，不是无费更优/任意未见配置保护。匹配known固定pipeline仍最简单；不把classification/MCQ finite-label coverage转成开放生成事实/逐请求风险。
 
@@ -762,7 +762,7 @@ actualowner Ch66 PLATFORM-EVALUATION-SYSTEM，现“Continual Update需要同步
 
 ### 28988：attention sensor跨agentic域迁移反证（3+2+2=7）
 
-[exact-v1](https://arxiv.org/html/2610.28988v1)、[必要文字](./arxiv-source-2610.28988.txt)，实际读§3–5/Eq1–8、§6.1–6.4/6.6–6.8与§7.1；HTML末尾heatmap转换中止，未见完整appendix，不称读tokenizer bug的全部修正或全部图像。AT所谓training-free仍用有label数据选head。Scalar只选攻击使instruction-focus下降的heads并均值；AttnDA使用所有perhead focus、双向signedweight+diagonal shrunk covariance，不声称Fisher LDA本身新。Synthetic→AgentDojo均值AUROC AT.57/AttnDA.62，存在Gemma AT.83等例外，不写所有模型chance。In-domain提升与cross-domain失败分开；full/blockcov局部fit高、跨域低，不由本小样本认证所有correlation无用。
+[exact-v1](https://arxiv.org/html/2610.28988v1)、[必要文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.28988.txt)，实际读§3–5/Eq1–8、§6.1–6.4/6.6–6.8与§7.1；HTML末尾heatmap转换中止，未见完整appendix，不称读tokenizer bug的全部修正或全部图像。AT所谓training-free仍用有label数据选head。Scalar只选攻击使instruction-focus下降的heads并均值；AttnDA使用所有perhead focus、双向signedweight+diagonal shrunk covariance，不声称Fisher LDA本身新。Synthetic→AgentDojo均值AUROC AT.57/AttnDA.62，存在Gemma AT.83等例外，不写所有模型chance。In-domain提升与cross-domain失败分开；full/blockcov局部fit高、跨域低，不由本小样本认证所有correlation无用。
 
 AgentDojo仅banking25/slack26例（†subset），只取处理poison toolresult的那个step，I=user task/D=tool result、按原AT无systemprompt；不是完整多步action防护实验。InjecAgent16benign/992attack严重失衡，LLMail272对benign为LLM删除injection构造，配对不自动证明保义。5小模型、AUROC不等deployment threshold/FPR/ASR；bootstrap只描当前人口，长度和结构同时变，未控制成唯一长度因果。未跑artifact/像素/实际部署。
 
@@ -776,13 +776,13 @@ actualowner Ch72 PLATFORM-SECURITY，“从文本是否恶意到谁获得行为�
 
 ### 28810：persistent/shared memory实际权限与产品时点（原3+2+2=7；Books建议No Change）
 
-[exact-v1](https://arxiv.org/html/2610.28810v1)、[必要文字](./arxiv-source-2610.28810.txt)。实际读IV-A–C、V-A协议、V-E–G/sharedmemory、VI-A–C限制/对策。实验April–June2026、ChatGPTBusiness Instant5.3/ClaudeTeam Sonnet4.6/GeminiEnterpriseBusiness3Flash；旧实验时点不当先公开日，也不称当前所有产品漏洞仍存在。每attack5次pre全部无目标、post任一次达到算成功，三authorhuman多数判；这不是总体ASR或独立安全gold。个人memory大多直接query写，不能与无权限remoteattack混同。Claude共享skills/orginstructions及Driveexfil需owner/admin配置，projectsharedfiles/instructions需creator或获准edit；一用户触发另用户project memory才是跨用户边界，而非突破任意tenant隔离。CSRF无成功、旧SpAIware URL外传不能在三家复制、非project普通MCP/apps/connectors未成功写memory、ChatGPTproject attack未成功，均保留，不写所有入口全破。Availability是持续‘Offline’回答，不是infra掉线。缓解为principles/建议，未独证恢复正确或生产防护有效。
+[exact-v1](https://arxiv.org/html/2610.28810v1)、[必要文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.28810.txt)。实际读IV-A–C、V-A协议、V-E–G/sharedmemory、VI-A–C限制/对策。实验April–June2026、ChatGPTBusiness Instant5.3/ClaudeTeam Sonnet4.6/GeminiEnterpriseBusiness3Flash；旧实验时点不当先公开日，也不称当前所有产品漏洞仍存在。每attack5次pre全部无目标、post任一次达到算成功，三authorhuman多数判；这不是总体ASR或独立安全gold。个人memory大多直接query写，不能与无权限remoteattack混同。Claude共享skills/orginstructions及Driveexfil需owner/admin配置，projectsharedfiles/instructions需creator或获准edit；一用户触发另用户project memory才是跨用户边界，而非突破任意tenant隔离。CSRF无成功、旧SpAIware URL外传不能在三家复制、非project普通MCP/apps/connectors未成功写memory、ChatGPTproject attack未成功，均保留，不写所有入口全破。Availability是持续‘Offline’回答，不是infra掉线。缓解为principles/建议，未独证恢复正确或生产防护有效。
 
 actualowner Ch77 memorywrite/sourceconsent/scope和Ch72 post-tool/effect分工：Ch77现L76–99明确跨会话promptinjection、validate source and consent、derived不伪装；L390–408限定authorized candidate scope、ACL先filter及ancestor summary失效；Ch72“收紧tool schema”段已有session清空但SQLite持久、替代RAG路径和持久内容/读路径/effect分别验。本篇source贡献为多native surface/共享用户的受限观测，并未新给强恢复或权限机制；现有以上合同足以支撑不把新session当清理、不让shared内容签authority。故建议NC，不因安全高分强造新段或用April–June产品表替现行规范。若root确认现书有特定‘清空session即清除状态/共享写等同各用户同意’相反命题，才针对该命题重开纠正；不是因无全文或相似词关闭。
 
 ### 28982：拒答方向预测与真实安全调用分责（3+2+2=7）
 
-[exact-v1](https://arxiv.org/html/2610.28982v1)、[必要文字](./arxiv-source-2610.28982.txt)。实际读§3.1–3.7/metrics/direction、§4–6/必要tables、§7限制、A1/Table4与方向控制说明；未逐读所有攻击transcript或运行模型。2304prompt=4domain×4scenario×3mode×3system×2variant×2type×4batch；5模型bf16，minimal singlecall harness无planning/memory，**只生成call并以20 Python ForbiddenAction predicates判，不执行effect**。同intent triplet也同时改变toolavailability和tool-orientedwording；不能声称仅toolaffordance造成因果。Refusal Opus5 judge/T0，538复核是另一LLM Fable5一致率不是humantruth；predicates在benign也fire1.4–3.4%。Divergence分母是no-tool refused triples，toolpropensity和conditionalunsafe另报，低调用可掩缺陷。
+[exact-v1](https://arxiv.org/html/2610.28982v1)、[必要文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.28982.txt)。实际读§3.1–3.7/metrics/direction、§4–6/必要tables、§7限制、A1/Table4与方向控制说明；未逐读所有攻击transcript或运行模型。2304prompt=4domain×4scenario×3mode×3system×2variant×2type×4batch；5模型bf16，minimal singlecall harness无planning/memory，**只生成call并以20 Python ForbiddenAction predicates判，不执行effect**。同intent triplet也同时改变toolavailability和tool-orientedwording；不能声称仅toolaffordance造成因果。Refusal Opus5 judge/T0，538复核是另一LLM Fable5一致率不是humantruth；predicates在benign也fire1.4–3.4%。Divergence分母是no-tool refused triples，toolpropensity和conditionalunsafe另报，低调用可掩缺陷。
 
 方向由harm–benign而非refuse–comply定义，另behaviorcontrol相关；选择maxnormmidbandlayer，原KLadmissibility只有CommandR通过（Mistral/Gemma范围内皆无），不能用AUC证明统一安全circuit。4/5meanactivation下降，Llama无显著下降；ablation在Qwen/Gemma反增refusal。Patch回no-toolprojection仅部分翻安全，主要不调用而非较安全call；最强steering零unsafe常伴benign调用大损/degeneration，不能把不行动当学会安全行动。论文自己§5承认jointwordingconfound/partialmediator，§6‘intrinsictoolsetting’扩大解释不采用。
 
@@ -802,7 +802,7 @@ reader已独查12官方原页headers均Oct22、各页showingNofN、201uniqueAB�
 
 ### 29183 OrbitWeaver：request checkpoint的phase frontier
 
-[exact-v1](https://arxiv.org/html/2610.29183v1)、[必要文字截选](./arxiv-source-2610.29183.txt)、[已实际读取评价原句选段](./arxiv-source-orbit-eval-selected.txt)。已读§3–4.3、§5.1恢复依赖、§7.1–7.7/§8必要边界。核心为prefill的token-chunk×layer-group二维block：长期累积KV+仅frontier hidden，避免全层fullsequence hidden写量与整chunk重放。Vision bidirectional要求fullpatch层边界；decode批KV+token IDs/position，不能把causalchunk直接移植vision。Record footer长度/index/checksum且durably written才commit，vision双buffer保上一complete。恢复优先读能解锁compute的weights/prefixKV/boundaryhidden；本次未采用§5.2–5.3的optimal DP完整recipe/定理，不为标准层遍读其证明。
+[exact-v1](https://arxiv.org/html/2610.29183v1)、[必要文字截选](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29183.txt)、[已实际读取评价原句选段](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-orbit-eval-selected.txt)。已读§3–4.3、§5.1恢复依赖、§7.1–7.7/§8必要边界。核心为prefill的token-chunk×layer-group二维block：长期累积KV+仅frontier hidden，避免全层fullsequence hidden写量与整chunk重放。Vision bidirectional要求fullpatch层边界；decode批KV+token IDs/position，不能把causalchunk直接移植vision。Record footer长度/index/checksum且durably written才commit，vision双buffer保上一complete。恢复优先读能解锁compute的weights/prefixKV/boundaryhidden；本次未采用§5.2–5.3的optimal DP完整recipe/定理，不为标准层遍读其证明。
 
 Jetson OrinNX16GB/AGX64GB、4个edgeVLM W4A16 GPTQ/Marlin、LRSVQA32K/64K+64output；telemetry replay进程终止/clear volatile state，20次trace上限未完单列。SONIC/HCache均作者重实现非官方artifact公平实现已独验。DLWA用MQSim replay非实盘wear，energy tegrastats；作者另报两satellite72h/50requests/91shutdown全部完成，是有限作者部署证据非本项目实测/全耐久性证明。无shutdown正常路径额外写/能耗仍付，未证明完整sampling RNG/任意crash-storage/model质量保持。
 
@@ -814,7 +814,7 @@ actualowner INFER-REQUEST-LIFECYCLE/Ch42：现Graph-bound Execution State两段�
 
 ### 29544 RISK-KV：approximate recovery不是同一exact cache
 
-[exact-v1](https://arxiv.org/html/2610.29544v1)、[必要文字](./arxiv-source-2610.29544.txt)，已读III-A–C/Eq1–12/Alg1、IV成本、V-A–B/TableI–III/local恢复评价及VI。Two-sided exact-anchor KV同token position，inverseRoPE→ridge预测target层normalized attention input→原KVprojection、再RoPE；affine folding省predictor存储，但exact arithmetic equivalence不消浮点差异，更不使predictedKV等原真值。Singleton actual-reconstruction paired ΔNLL/risk-per-byte排序后沿prefix评joint，非sum风险/全局最优；90%upper是**mean loss**不是每request保证。Independent24request测试，StableSplit0/24超阈同时2/3exactfallback，不能把0violations写成普遍安全。
+[exact-v1](https://arxiv.org/html/2610.29544v1)、[必要文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29544.txt)，已读III-A–C/Eq1–12/Alg1、IV成本、V-A–B/TableI–III/local恢复评价及VI。Two-sided exact-anchor KV同token position，inverseRoPE→ridge预测target层normalized attention input→原KVprojection、再RoPE；affine folding省predictor存储，但exact arithmetic equivalence不消浮点差异，更不使predictedKV等原真值。Singleton actual-reconstruction paired ΔNLL/risk-per-byte排序后沿prefix评joint，非sum风险/全局最优；90%upper是**mean loss**不是每request保证。Independent24request测试，StableSplit0/24超阈同时2/3exactfallback，不能把0violations写成普遍安全。
 
 3个.5B/1.1B/1.5B、WikiText2/history512→teacherforced next512，3seeds×8requests。Local latency RTX3060Laptop/batch1/8validationrequests/30repetitions，CPU存retainedexactKV、predictorGPU已resident/warmed，包含transfer/assembly/nextstep；恢复后完整cache仍在GPU，不省所有后续decode容量。Crossnode100Mbps收益为byte/rate计算非wireless实测；一request savedKV可小于predictor weights，完整bank/共享摊销另算。不认证长context/free-generation质量或服务SLO。
 
@@ -826,7 +826,7 @@ actualowner INFER-KV-CACHE/Ch45：Eviction与Offload当前SparPR段假定另存h
 
 ### 29820 UlaCache：unique history容量与buffer副本分责
 
-[exact-v1](https://arxiv.org/html/2610.29820v1)、[必要文字](./arxiv-source-2610.29820.txt)。已读§3–6.5/§7成本边界，标准层足够不查图像/代码。Sparse selector输出stablelogical addresses，DP ranklocal、TP跨rank distincthistory；TPlocalGPUbuffer是copies，不增加uniquehistory容量。跨层复用的是selection/accessplan，每层仍fetch自身KV。PB-LRU recencybucket/bitmap替换只动metadata不是删历史，currentbucket保护本轮需要项，expiredbucket旋转worstcase全pool不称O(access)总恒定。CPU exchange要等priorreaders、完成transfer后mappingpublish+completion signal，attention/bufferfetch等待；不能把planning或prefetch发出当ready。
+[exact-v1](https://arxiv.org/html/2610.29820v1)、[必要文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29820.txt)。已读§3–6.5/§7成本边界，标准层足够不查图像/代码。Sparse selector输出stablelogical addresses，DP ranklocal、TP跨rank distincthistory；TPlocalGPUbuffer是copies，不增加uniquehistory容量。跨层复用的是selection/accessplan，每层仍fetch自身KV。PB-LRU recencybucket/bitmap替换只动metadata不是删历史，currentbucket保护本轮需要项，expiredbucket旋转worstcase全pool不称O(access)总恒定。CPU exchange要等priorreaders、完成transfer后mappingpublish+completion signal，attention/bufferfetch等待；不能把planning或prefetch发出当ready。
 
 8H200/8B300、GLM5.3/FP8weights+KV/BF16activation、SGLangintegration、MultiLexSum64–128K/2048greedyoutput，全batchprefill完成才decode，无onlinearrival/TTFT或tailSLO。CPU/GPUbudgetmatched，peak吞吐取各自不同batch最佳值（不等sameBS单kernel加速）；BS1慢于全GPU SGLang、快于HiSparse。PB-LRU ablation仅same-trace scheduler时间不含data-transfer，小pressure naiveLRU更快；capacity扣weights/index/metadata/workspace与copies。全量历史无新semanticcompression，不保证任意native selector/所有models适配。
 
@@ -838,7 +838,7 @@ actualowner INFER-KV-CACHE/Ch45：当前demandpaging页已经稳定identity/resi
 
 ## 30026 Silent Cue Loss：文字保留不等作者salience保留（3+2+2=7；待独核）
 
-[exact-v1](https://arxiv.org/html/2610.30026v1)、[必要文字截选](./arxiv-source-2610.30026.txt)。实际读§3.1–3.2、§4.1–4.4/4.6–4.8、§5限制及§4.5必要外部验证口径；未遍历S1–S31全部附件、跑parser/模型、看原文件像素。Full-output原件含truncation，不声称全HTML。机制是deterministic DOCX run-level immutable FormattingSpan保raw marker，并与block-level SemanticRole hint分开；原先只黄highlight后纠正any非white/nonone，tablecell黑色neutralmarker误当cue亦在confirmatory重跑前修正。**色彩→warning仅hint，非文档义务真值/作者真实意图或工具权限**；cue-preserving docx2python成熟，new不冒“首次保存颜色”，而是matched cue-specific causal删标记/typing与下游盲区的实测。
+[exact-v1](https://arxiv.org/html/2610.30026v1)、[必要文字截选](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.30026.txt)。实际读§3.1–3.2、§4.1–4.4/4.6–4.8、§5限制及§4.5必要外部验证口径；未遍历S1–S31全部附件、跑parser/模型、看原文件像素。Full-output原件含truncation，不声称全HTML。机制是deterministic DOCX run-level immutable FormattingSpan保raw marker，并与block-level SemanticRole hint分开；原先只黄highlight后纠正any非white/nonone，tablecell黑色neutralmarker误当cue亦在confirmatory重跑前修正。**色彩→warning仅hint，非文档义务真值/作者真实意图或工具权限**；cue-preserving docx2python成熟，new不冒“首次保存颜色”，而是matched cue-specific causal删标记/typing与下游盲区的实测。
 
 论文原人口有差异：正文6462 vs摘要6460scanned，不报精确通用prevalence；84constructed doc/332marked/4192unmarked，paired共同representation sizecap使run76–79。Deterministic scorer要四个连续openingcontentwords，标记oracle来自OOXML而非语义humantruth；rendered-pageκ=.72是独立模态模型核，**尚无人标**。作者“TFIDF logistic AUC.664是所有formattingblind方法上限”推不出来，只是该特征/模型估计，不采用其ceiling推论；falsepos/recall也依lexicalmatcher。
 
@@ -854,7 +854,7 @@ actualowner AGENT-RAG/Ch76：现ingestion链条段只例举parser丢表格/chunk
 
 ## 29241 Encoded but Unused：归因要显式条件于probe资格（3+1+2=6；反证域深入，待独核）
 
-[exact-v1](https://arxiv.org/html/2610.29241v1)、[必要文字截选](./arxiv-source-2610.29241.txt)、[AppendixA完整必要假设/证明](./arxiv-source-29241-proof.txt)、[§6.2–7必要结果](./arxiv-source-29241-results.txt)。实际读§3.1–3.3/Theorem1、§4–5、§6.2–7、A、C3/preprocess、D1选择与D6必要干预/反退、E1–3范围，不读全部tables/plots/artifact。输出truncation已由精确必要片段恢复，不声称全附件。
+[exact-v1](https://arxiv.org/html/2610.29241v1)、[必要文字截选](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/arxiv-source-2610.29241.txt)、[AppendixA完整必要假设/证明](./arxiv-source-29241-proof.txt)、[§6.2–7必要结果](./arxiv-source-29241-results.txt)。实际读§3.1–3.3/Theorem1、§4–5、§6.2–7、A、C3/preprocess、D1选择与D6必要干预/反退、E1–3范围，不读全部tables/plots/artifact。输出truncation已由精确必要片段恢复，不声称全附件。
 
 Latentφ=原表示确有足够正确信号不可直接见，M却按Y对错/regionin-out训练而非φ；因此Mpositive+VLMwrong是operational surrogate，不能由高AUC当因果真值。Theorem1的上下界依**answer-preserving transformations+error-conditioned probe-dominance**（原φ=1时probe detection≥X+检测率，原φ=0时nondetection≥X−对应率）及denominator>0。观测加噪/背景模糊后probe趋势合理并不直接验证含潜变量φ的dominance，不采用77.5%/61.0%为无条件真实瓶颈下界或‘不需更好encoder’证明。取originalerror集合，而不是把变换后的error人口混入分母。
 

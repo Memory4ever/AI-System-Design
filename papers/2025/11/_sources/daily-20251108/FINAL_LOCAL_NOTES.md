@@ -4,9 +4,9 @@
 
 ## ThaiOCRBench纠错
 
-官方[当前abs](./thaioCR-current.html)注明corrected Table2/Gemma deletion；history v1=`Thu, 6 Nov 2025 15:57:39 UTC`、v2=`Fri, 7 Nov 2025 04:50:48 UTC`、v3=`Thu, 4 Dec 2025 10:03:25 UTC`，均为submitted，不授public。后来的修订信号必须约束原命题，但不变成08新release。
+官方[当前abs](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251108/thaioCR-current.html)注明corrected Table2/Gemma deletion；history v1=`Thu, 6 Nov 2025 15:57:39 UTC`、v2=`Fri, 7 Nov 2025 04:50:48 UTC`、v3=`Thu, 4 Dec 2025 10:03:25 UTC`，均为submitted，不授public。后来的修订信号必须约束原命题，但不变成08新release。
 
-必要[原v1 Table2/§5.2](./nov08-thai-v1-delta.txt)及[v3 Table2/§5.2](./nov08-tail-judge-thai-core.txt)已实际对照：v1表total G27 deletion61.69、Q32 28.17，但prose却把Q32值归G27并称最少；v3改total G27 42.38、Q32 28.57，主解释改为G27最高/omission更多。v3邻接Discussion仍称Gemma更少deletions，未完全消除正文与表格冲突。
+必要[原v1 Table2/§5.2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251108/nov08-thai-v1-delta.txt)及[v3 Table2/§5.2](./nov08-tail-judge-thai-core.txt)已实际对照：v1表total G27 deletion61.69、Q32 28.17，但prose却把Q32值归G27并称最少；v3改total G27 42.38、Q32 28.57，主解释改为G27最高/omission更多。v3邻接Discussion仍称Gemma更少deletions，未完全消除正文与表格冲突。
 
 因此不采用“Gemma遗漏最少/稳定保守”的定量/概括，不使用旧total，不由此授整个benchmark无效。其他结构与脚本评价潜力保留，但版本与日期明确隔离。最小重开为作者修正相冲突prose、明确哪组count支持拟用结论及精确首次公开/修订事件落窗；不重复索取整篇全部附件。
 

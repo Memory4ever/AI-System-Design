@@ -4,7 +4,7 @@
 
 ## Actual Date and Identity
 
-本次GET官方[RSS](https://openai.com/news/rss.xml)成功200、759641 bytes，[实际raw](codex_reopen_openai_rss.xml)及[receipt](codex_reopen_openai_rss.xml.receipt.json)保留。只解析两个精确guid，不把完整feed当新队列：
+本次GET官方[RSS](https://openai.com/news/rss.xml)成功200、759641 bytes，[实际raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251119/codex_reopen_openai_rss.xml)及[receipt](codex_reopen_openai_rss.xml.receipt.json)保留。只解析两个精确guid，不把完整feed当新队列：
 
 | title | guid/link | category | 原pubDate |
 | --- | --- | --- | --- |

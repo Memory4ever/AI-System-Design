@@ -25,7 +25,7 @@
 | SRC-TENCENT-HUNYUAN | [Research](https://hunyuan.tencent.com/research)、[HunyuanWorld-1.0](https://github.com/Tencent-Hunyuan/HunyuanWorld-1.0)；[壳](../../../07/05/_sources/source-hunyuan.html)、[README](hunyuan-world-readme.md)、[UI](BROWSER_OBSERVATIONS_20261115.md#腾讯混元) | 真实全部列表止Feb03 2026；正控World1.0 README News/模型表有Jul26旧发布，不是Aug02新增，当前额外cache/量化段不能回填历史。2025历史目录片缺失，有限官方替代恢复续记。 |
 | SRC-ZAI | [Research](https://www.zhipuai.cn/zh/research)、[官方release](https://docs.z.ai/release-notes/new-released)、[GLM4.5官方Blog](https://z.ai/blog/glm-4.5)；[目录](zai-research.html)、[release](zai-release.html)、[UI](BROWSER_OBSERVATIONS_20261115.md#智谱) | 查看更多实到没有更多，止Dec08 2025；GLM4.5 Blog网页无可读行，未写不存在。有限旧官方恢复续记。 |
 | SRC-BYTEDANCE-SEED | [Research/Blog](https://seed.bytedance.com/en/research)、[Papers](https://seed.bytedance.com/en/public_papers)；[Research](seed-research.html)、[初始Papers](seed-papers.html)、[2025筛选UI](BROWSER_OBSERVATIONS_20261115.md#bytedance-seed) | Year2025 Page1/5直接跨目标：Jul31 Seed-Prover→Aug04 Seed Diffusion；无Aug02项。94为全年导航总量，未作题摘/证据队列；Blog历史片续记。 |
-| SRC-BAIDU-ERNIE | [旧Blog](https://ernie.baidu.com/blog/zh/)、跳转[Research](https://ernie.baidu.com/research/)；[旧入口](ernie-blog.html)、[Research](../../../07/05/_sources/source-ernie.html) | 当前旧Blog已改主页；Research原件含Jun30 ERNIE4.5开源→Aug14 FastDeploy2.0，未见Aug02项。仅目录日期核查，不处理其窗外论文/工程内容。 |
+| SRC-BAIDU-ERNIE | [旧Blog](https://ernie.baidu.com/blog/zh/)、跳转[Research](https://ernie.baidu.com/research/)；[旧入口](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250803/ernie-blog.html)、[Research](../../../07/05/_sources/source-ernie.html) | 当前旧Blog已改主页；Research原件含Jun30 ERNIE4.5开源→Aug14 FastDeploy2.0，未见Aug02项。仅目录日期核查，不处理其窗外论文/工程内容。 |
 | SRC-XIAOMI-MIMO | [MiMo](https://mimo.xiaomi.com/)；[原件](../../02/_sources/mimo.html) | Paper日期Jun04 MiMo-VL→Sep19 MiMo-Audio，无Aug02论文；当前Blog只显15条无日期，More入口恢复续记，不拿Paper覆盖代替Blog。 |
 | SRC-MINIMAX | [EN Blog](https://www.minimax.io/blog)、[中文Blog](https://www.minimaxi.com/blog)、[Agent TechBlog](https://agent.minimax.io/docs/techblog)；[EN](minimax-blog.html)、[CN](minimax-cn-blog.html)、[Agent](../../../07/05/_sources/source-minimax-agent.html) | 中文当前目录Jan15 MiniMax01→Oct27 M2，中间无项但已知M1公开因此不能声称历史完整；Agent重定向当前Code research仅Sep19～Nov05 2026，不证明2025旧Agent段。官方旧研究定点恢复续记。 |
 
@@ -44,7 +44,7 @@
 | 材料 | 本日原始日期依据 | 本日处置 |
 | --- | --- | --- |
 | [Try Deep Think in the Gemini app](https://blog.google/products/gemini/gemini-2-5-deep-think/) | 官方页面Aug01，已读完整核心；parallel thinking/延长推理/RL说明及局限均可见 | 相关但窗外，不评分/不采用；不为本日复跑Aug01，不声称该日已处理。 |
-| [Persona vectors](https://www.anthropic.com/research/persona-vectors) | 本日真实Research目录及[原页](persona-vectors.html)均为Aug01 | 作为日期边界正控，不搬到Aug02，不把后来arXiv登记当本窗首公开。 |
+| [Persona vectors](https://www.anthropic.com/research/persona-vectors) | 本日真实Research目录及[原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250803/persona-vectors.html)均为Aug01 | 作为日期边界正控，不搬到Aug02，不把后来arXiv登记当本窗首公开。 |
 | [MLE-STAR](https://research.google/blog/mle-star-a-state-of-the-art-machine-learning-engineering-agent/) | Google Research 2025/08原目录Aug01 | 日期导航排除，不展开全文。 |
 | [HunyuanWorld1.0](https://github.com/Tencent-Hunyuan/HunyuanWorld-1.0) | 当前官方README模型表Jul26；News原文定点读取 | 窗前正控；不采用当前代码块回填历史事件。 |
 | Qwen GSPO / Qwen-Image | 本日原目录Jul27 / Aug04 | 窗外边界，不重新打开证据域。 |

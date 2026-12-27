@@ -1220,7 +1220,7 @@ actual读Ch24开篇、SDE-GRPO credit完整两段、relay→SDE-consistent→met
 | [2604.27914v1](https://arxiv.org/abs/2604.27914v1) | 开放生成nonconformity难算→confidence驱动拒答与表征几何校准→参与率/条件正确率保证及其假设 | 准入；理论假设和75%所指协议待必要原证 |
 | [2604.28142v1](https://arxiv.org/abs/2604.28142v1) | multivector聚类偏频繁token且训练昂贵→token-aware centroid allocation、graph index与PQ布局→晚交互检索构建/在线成本取舍 | 准入；247×/9.8×不先当同质量普遍收益 |
 
-[Anthropic personal-guidance](https://www.anthropic.com/research/claude-personal-guidance) 已独立实读全文正文，且定点核 [官方嵌入原件](../../../04/_sources/daily-20260429/SUP_ANTHROPIC_20261016.raw) 中该slug的 `publishedOn=2026-04-30T16:35:00.000Z`，即May1北京时间。不是只按页面显示Apr30排除。其具体贡献为从真实pushback失效形态构造synthetic关系指导对照回答并按constitution评分，以及用既往sycophantic对话prefill作压力评价；属于训练/评价链候选。全文明确多代模型同时变化、无反事实，不能归因改善于这一批训练数据；转录记录也不能证明真实用户行为收益。必要附录/owner待后续，不在此预授Books。
+[Anthropic personal-guidance](https://www.anthropic.com/research/claude-personal-guidance) 已独立实读全文正文，且定点核 [官方嵌入原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260429/SUP_ANTHROPIC_20261016.raw) 中该slug的 `publishedOn=2026-04-30T16:35:00.000Z`，即May1北京时间。不是只按页面显示Apr30排除。其具体贡献为从真实pushback失效形态构造synthetic关系指导对照回答并按constitution评分，以及用既往sycophantic对话prefill作压力评价；属于训练/评价链候选。全文明确多代模型同时变化、无反事实，不能归因改善于这一批训练数据；转录记录也不能证明真实用户行为收益。必要附录/owner待后续，不在此预授Books。
 
 本批共同错误仅为泛owner/不改serving或Transformer即排除，重开其具体受影响层；不扩大所有April月表为逐篇全文队列。Hunyuan9/6是renderType0全部/1研究的scope差异，尚无不同语种结论；记录可见slice与历史限制，不新增语言Gate。
 
@@ -1278,8 +1278,8 @@ root授权作者写后，reader（非writer）实际读回Ch76现行382～413局
 
 机构原始slice独核（不借旧报告完成标签）：
 
-- [OpenAI RSS原件](../../../04/_sources/daily-20260429/SUP_OPENAI_20261016.raw)实际解析相关pubDate：Goblins Apr29 20:00Z、account-security Apr30 00:00Z均是BJT Apr30；不是May1新增。RSS缺项不证全站零。
-- [Hunyuan type0](../daily-20260501/SUP_HUNYUAN_ZH_ALL_20261016.raw.json)/[type1](../daily-20260501/SUP_HUNYUAN_ZH_RESEARCH_20261016.raw.json)实际读total/list计数9/9和6/6以及各卡ID/title/date；均`lang=en`。100039 publicAt/updatedAt=1777554399，display=1777532400，publishedAt=1777227059，字段职责不能混用；100061 publicAt=1783313906而display=1776873600，当前卡显示Apr23不能证明当时已公开。只支持该可见slice，不证明全语种/删除历史。
+- [OpenAI RSS原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260429/SUP_OPENAI_20261016.raw)实际解析相关pubDate：Goblins Apr29 20:00Z、account-security Apr30 00:00Z均是BJT Apr30；不是May1新增。RSS缺项不证全站零。
+- [Hunyuan type0](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260501/SUP_HUNYUAN_ZH_ALL_20261016.raw.json)/[type1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/05/_sources/daily-20260501/SUP_HUNYUAN_ZH_RESEARCH_20261016.raw.json)实际读total/list计数9/9和6/6以及各卡ID/title/date；均`lang=en`。100039 publicAt/updatedAt=1777554399，display=1777532400，publishedAt=1777227059，字段职责不能混用；100061 publicAt=1783313906而display=1776873600，当前卡显示Apr23不能证明当时已公开。只支持该可见slice，不证明全语种/删除历史。
 - [Seed P20完整20卡原件](../../../04/_sources/daily-20260429/SUP_SEED_P20_OK_20261016.raw.json)实际读ID、PublishDate、title和pinned：1665 CARD与1654 End-to-End AR Image均`1777564800000=Apr30 16:00Z=May1 00:00BJT`，必须在本May1补窗具名处置，不能沿显示Apr30静默遗漏。CARD仍可按AI for Science暂缓范围关闭；1654指向arXiv2605.00503的首次可读正文资格仍需有限恢复，目录日期不单独证明该版本正文当时已公开。相邻非pinned是May4 Video Predictive Latents/Apr30 Verifier Image Editing；pinned Charon/MegaScale/Seed3D等不当排序邻日停止点。
 
 这些只是本节实核的日期/发现scope；其余机构的实际有限入口与停止记录仍待作者给出，不在此授完整Coverage或DAY。

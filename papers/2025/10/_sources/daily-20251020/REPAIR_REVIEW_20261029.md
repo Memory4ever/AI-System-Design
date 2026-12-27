@@ -32,7 +32,7 @@
 
 ### Hunyuan 本日真实中文全部
 
-reader 新请求 `POST https://api.hunyuan.tencent.com/api/blog/publicList`，header `accept-language: zh`、JSON `{"pageNum":1,"pageSize":100,"renderType":0}`。原始 [headers](./READER_HUNYUAN_ZH_ALL_20261029.headers) 与 [JSON](./READER_HUNYUAN_ZH_ALL_20261029.json) 均实存；HTTP200、code=0、data 只有 totalNum/list，totalNum=11、list.length=11，全部 lang=zh。本日旧 API chunk 实际是 `/api/blog/publicList`，list chunk 的全部页签 renderType=0、翻页参数 pageNum/pageSize 与响应 data.list 形状已核。总量已读完，停止 page1，不虚构 hasMore 字段。与本日旧 ZH_UI 原件的 id/lang/title/三时间字段逐项比较相等，不借别日目录分母。
+reader 新请求 `POST https://api.hunyuan.tencent.com/api/blog/publicList`，header `accept-language: zh`、JSON `{"pageNum":1,"pageSize":100,"renderType":0}`。原始 [headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251020/READER_HUNYUAN_ZH_ALL_20261029.headers) 与 [JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251020/READER_HUNYUAN_ZH_ALL_20261029.json) 均实存；HTTP200、code=0、data 只有 totalNum/list，totalNum=11、list.length=11，全部 lang=zh。本日旧 API chunk 实际是 `/api/blog/publicList`，list chunk 的全部页签 renderType=0、翻页参数 pageNum/pageSize 与响应 data.list 形状已核。总量已读完，停止 page1，不虚构 hasMore 字段。与本日旧 ZH_UI 原件的 id/lang/title/三时间字段逐项比较相等，不借别日目录分母。
 
 全部十一项标题与展示日 (BJT)：
 

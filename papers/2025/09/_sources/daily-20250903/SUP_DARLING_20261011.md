@@ -2,7 +2,7 @@
 
 ## 1. 身份与日期，待root定点裁决
 
-旧02534题摘潜力与旧日期字段不改。新请求[Meta官方出版页](https://ai.meta.com/research/publications/jointly-reinforcing-diversity-and-quality-in-language-model-generations/)实际全题摘/作者/日期为September2,2025；results6具名邻接Sep08→Sep02→Aug22。由本页真实Download the Paper链接取到[官方PDF](supplement-20261011/meta-darling-paper.raw)，29页，物理p1同题同作者、Date September2,2025、官方darling repo，属同02534家族，不另计家族。
+旧02534题摘潜力与旧日期字段不改。新请求[Meta官方出版页](https://ai.meta.com/research/publications/jointly-reinforcing-diversity-and-quality-in-language-model-generations/)实际全题摘/作者/日期为September2,2025；results6具名邻接Sep08→Sep02→Aug22。由本页真实Download the Paper链接取到[官方PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250903/supplement-20261011/meta-darling-paper.raw)，29页，物理p1同题同作者、Date September2,2025、官方darling repo，属同02534家族，不另计家族。
 
 官方日级标记可以支持其Sep02论文公布事件；不使用页面抓取日、arXiv submitted或PDF CreationDate倒授首次公开。当前页没有另披露本地时区，不能新增公开时刻；PDF metadata CreationDate是生成时间不是发布。拟按用户新完整自然日门单独追加resolution，不能重算冻结旧行；究竟足以认定本次官方正文公开日由root独核，不先写正式入选。本日原51日期hold仍是历史数量而非此处已解决的现状。
 

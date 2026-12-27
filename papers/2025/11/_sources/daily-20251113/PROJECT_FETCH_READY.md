@@ -4,7 +4,7 @@
 
 ## 日期与身份
 
-原源：[Project Fetch: Can Claude train a robot dog?](https://www.anthropic.com/research/project-fetch-robot-dog)。官方 Research HTML 的 Next hydration 中，同一个 post 对象包含 title、slug.current=`project-fetch-robot-dog`、publishedOn=`2025-11-12T18:19:00.000Z`。本次恢复用 HTMLParser 提取 script、JSON 解析 payload 后按 slug 定点核对象，未用整页字符串邻近猜绑定。实际原始页是 [raw-anthropic.html](./raw-anthropic.html)，正文是 [raw-web-16.json](./raw-web-16.json)。
+原源：[Project Fetch: Can Claude train a robot dog?](https://www.anthropic.com/research/project-fetch-robot-dog)。官方 Research HTML 的 Next hydration 中，同一个 post 对象包含 title、slug.current=`project-fetch-robot-dog`、publishedOn=`2025-11-12T18:19:00.000Z`。本次恢复用 HTMLParser 提取 script、JSON 解析 payload 后按 slug 定点核对象，未用整页字符串邻近猜绑定。实际原始页是 [raw-anthropic.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251113/raw-anthropic.html)，正文是 [raw-web-16.json](./raw-web-16.json)。
 
 原字段 UTC 精确到毫秒，换算 BJT `2025-11-13T02:19:00+08:00`，完全落在 BJT [11/12 09:00,11/13 09:00)。这是官方发布字段授予的日期判断，不是 submitted、RSS midnight、一般 schedule 或 DataCite。当前页面未见撤回/纠错提示；只检查该事件页，不承诺历史页面从未变更。
 

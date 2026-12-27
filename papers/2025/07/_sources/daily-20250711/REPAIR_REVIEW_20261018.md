@@ -297,7 +297,7 @@ D.3为单3090、4096context/1000生成，**Table9 FullKV22.16→Spindle18.39 tok
 
 ## 23. PDL06396必要Source与调用表面分责差额
 
-日期与准入复用本日§6及旧独核§9的有效层：精确Submitted Jul8 21:03:22Z，L Jul10 BJT08:00/U09:29:19，条件arXiv日成立；workshop标签本身不反证为窗前，也不证明全球first。本人实际读[精确v1正文](SUP_A11_NCORE_2507.06396v1.html)的既存同源定位文本§2（result/context与typed output、parser、控制流）、§3完整case与Figures2–4的caption/文字分析、§4–5及Impact；未看图像像素、实现/复现或所有prompt/测试样本。不是由旧AB直接升级Evidence。
+日期与准入复用本日§6及旧独核§9的有效层：精确Submitted Jul8 21:03:22Z，L Jul10 BJT08:00/U09:29:19，条件arXiv日成立；workshop标签本身不反证为窗前，也不证明全球first。本人实际读[精确v1正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_NCORE_2507.06396v1.html)的既存同源定位文本§2（result/context与typed output、parser、控制流）、§3完整case与Figures2–4的caption/文字分析、§4–5及Impact；未看图像像素、实现/复现或所有prompt/测试样本。不是由旧AB直接升级Evidence。
 
 可支持的具体路径：块的result与累积context分别消费，Think1自然语言提议与Think2结构化ActionSpec分成两调用，再用模型特定response parser处理`name`/`tool_name`等接口差异；因此语义提议、调用格式与真实工具执行需要独立评价。原文也明言两调用后仍有特定格式失败，不能宣拆分就正确、PDL独有可实现能力、YAML带来安全或constrained decoding能校验语义。
 
@@ -323,7 +323,7 @@ D.3为单3090、4096context/1000生成，**Table9 FullKV22.16→Spindle18.39 tok
 
 ## 25. SEAT06829必要Source、5分及Ch20具体NoChange通过
 
-实际读作者REPAIR§15完整提案；本人实际读[exact-v1](SUP_A11_EXTRA_2507.06829v1.html)§2.1–2.3/Eq1–4/脚注2、3.1及3.4完整文字，并实际看到随页面在§2.2/2.3之间出现的Tables1–2。日期与贡献准入复用§6及旧有效层，不重AB/current或新版；未看图像像素、代码/复现、全部Appendix，未读取危险payload。
+实际读作者REPAIR§15完整提案；本人实际读[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_EXTRA_2507.06829v1.html)§2.1–2.3/Eq1–4/脚注2、3.1及3.4完整文字，并实际看到随页面在§2.2/2.3之间出现的Tables1–2。日期与贡献准入复用§6及旧有效层，不重AB/current或新版；未看图像像素、代码/复现、全部Appendix，未读取危险payload。
 
 作者范围判断准确：上一轮N答案进入每条下一轮prompt，候选条件与错误相关；terminal-round候选才供最终三种selector，不是跨轮独立采样。answer-only likelihood的cluster量脚注明确可负SE而未修，不能当规范Shannon熵/校准真值；秘书问题只启发T=1规则，不授依赖轮次的最优停止证明。§2.2使用1000题、§3.1另10000题/去约5%tail后20th-percentile取整，不能抹成同一校准人口或免重校。§3.1实际跑满M8再分析停止点，因此不授实测在线提前停止或wall-clock优势。§3.4单例R7B/N8的SE63.04→.14而准确率12.5→37.5→0，是具体错误共识反侧，不是全小模型定律。表中亦有取最小SE不如Adaptive的切片，不选最佳oracle替真实stop。
 
@@ -345,7 +345,7 @@ D.3为单3090、4096context/1000生成，**Table9 FullKV22.16→Spindle18.39 tok
 
 ## 27. WAC06335受限必要Source与具体已有覆盖
 
-复用本日§6已核Jul10联合日期和旧必要准入层，不重题摘；本人实际读[exact-v1](SUP_A11_NCORE_2507.06335v1.html)§3.2及3.2.1全部task/procedure/metrics/results/Table1、§4/5完整文字。未读全部认知/形式语义综述、早年引用论文、图像像素、代码/复现，也不把作者转述的2021结果当本论文新实验。
+复用本日§6已核Jul10联合日期和旧必要准入层，不重题摘；本人实际读[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_NCORE_2507.06335v1.html)§3.2及3.2.1全部task/procedure/metrics/results/Table1、§4/5完整文字。未读全部认知/形式语义综述、早年引用论文、图像像素、代码/复现，也不把作者转述的2021结果当本论文新实验。
 
 真实已做的实验是ELECTRA-small随机初始化、openwebtext子集、作者称标准训练参数；每词CLIP图像特征训练binary logistic classifier（100positive/300randomnegative），提取128维系数并冻结，和可学习文本embedding作add/concat/elementwise-mult。这里部署输入可只是text，不是在每次预测重新取得当前图片；‘视觉来源系数’也不等实际指物真值。Table1 baseline MRPC .78/WNLI .49；concat .78/.43、add .68/.45、mult .81/.56，方向有实际反例。concat还改变超参，训练数据子集/步数/完整lr、下游训练配置、参数/算力匹配、seed/CI、hardware/precision与端到端费用未齐；caption的“significantly”没有据此给统计检验，不能宣乘法普优或将优化几何猜测当已控因果。
 
@@ -368,7 +368,7 @@ root内部已明确协调§24两精确单段/独立marker/本人注；本人见�
 
 ## 29. Speech Tokenizer06802必要Source与具体已有覆盖
 
-不新GET、不扩speech论文池；日期/准入复用本日§6与旧EXTRA/Ptolemy有效层。本人实际读[exact-v1](SUP_A11_EXTRA_2507.06802v1.html)§2/2.1–2.3/Eq1–7、§3.1–3.4/Tables1–4、§4；未看图像像素、代码/复现、原引用SpeechTokenizer的全文。采用不依赖后版recipe。
+不新GET、不扩speech论文池；日期/准入复用本日§6与旧EXTRA/Ptolemy有效层。本人实际读[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_EXTRA_2507.06802v1.html)§2/2.1–2.3/Eq1–7、§3.1–3.4/Tables1–4、§4；未看图像像素、代码/复现、原引用SpeechTokenizer的全文。采用不依赖后版recipe。
 
 可支持：首量化表示以HuBERT语义目标约束，下一残差量化表示另受ECAPA-TDNN/8head align支路的声学目标约束，统一重构decoder消费多层；token-swap把source首分量与target第二分量共同交decoder，只说明特定表示/读出的局部可控性，不证明完全内容/声纹解耦。Eq5把quantized residual直接写入KL且未清楚建立非负归一概率域，不能默补softmax/可执行loss或宣所有分量可互换；0.5/0.5是作者经验权重不是通用配方。
 
@@ -410,7 +410,7 @@ UniConv的ACL标签触发单篇有限身份入口：一次精确title搜索只�
 
 ## 32. DACP06795固定预算replay比例的必要Source/具体NoChange
 
-复用本日§6日证和旧NCORE/Ptolemy有效准入，不重新扫Telco/金融应用。本人实际读[exact-v1](SUP_A11_NCORE_2507.06795v1.html)§3、5.2.1及浮动Table5、7、AppendixA完整及Tables7–8/Fig6caption、B训练设置。未看图像像素、全部domain benchmark/完整pipeline/附录、代码或复现；不采用产业部署/客户总结/金融收益。
+复用本日§6日证和旧NCORE/Ptolemy有效准入，不重新扫Telco/金融应用。本人实际读[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_NCORE_2507.06795v1.html)§3、5.2.1及浮动Table5、7、AppendixA完整及Tables7–8/Fig6caption、B训练设置。未看图像像素、全部domain benchmark/完整pipeline/附录、代码或复现；不采用产业部署/客户总结/金融收益。
 
 可支持的窄判断：原预训数据未知时，以公开语料组成pseudo-replay，而非真正重新取样原分布；固定约3B token的Exaone3.5-2.4B实验，replay份额5/10/25/50/75%变化既改变旧经验支持，也挤占同预算的domain token。Table7 General均值50.14/50.68/50.76/53.80/54.07，仍均低于base54.44；Table8 domain均值60.91/60.52/59.86/55.65/48.67，Chat CLS在50%为7.50低于base14.50，更不支持50%保全能力或所有任务同时最优。Figure6caption称domain25%以后下降，作者选择50%只是其聚合取舍，不当通用阈值。
 
@@ -430,7 +430,7 @@ UniConv的ACL标签触发单篇有限身份入口：一次精确title搜索只�
 
 ## 34. SAE触发输入补充06427必要Source与最小采用域
 
-复用本日§6精确Jul10日证和旧NCORE/Ptolemy有效准入；本人实际读[exact-v1](SUP_A11_NCORE_2507.06427v1.html)§3.1–3.3、§4.1–4.3、§5.1–5.3及Tables1–5、§6/Limitations/Ethics、AppendixA/Table6。未读全部引用的SAE训练文献、图像像素、代码/复现或AppendixB完整prompt；不声明完整训练recipe已核。
+复用本日§6精确Jul10日证和旧NCORE/Ptolemy有效准入；本人实际读[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_NCORE_2507.06427v1.html)§3.1–3.3、§4.1–4.3、§5.1–5.3及Tables1–5、§6/Limitations/Ethics、AppendixA/Table6。未读全部引用的SAE训练文献、图像像素、代码/复现或AppendixB完整prompt；不声明完整训练recipe已核。
 
 可支持的实际路径：先训练/解释SAE，把token的高激活features与curated数学类别或辅助模型的语义判断比较，提议是否有歧义；数学分支由GPT4解释符号并改写整题，Gemini1.0-Pro判等价/不通过再改；metaphor分支由GPT3.5-turbo判是否可能误解，再让GPT4补目标词说明，不改整句。这里修改的是**输入提示**，不是latent patching、权重更新或取得新的独立事实。外部解释标签不是真实feature identity，‘等价judge通过’亦非数学等价证明；原文只给重生循环，没有可核有限上界，不认证自动always-terminating。
 
@@ -444,7 +444,7 @@ Table4/5局部得分只支持采用后输出变化，不能反推模型原来确
 
 ## 35. FedPhD06449必要Source/6分/逐字PRE通过
 
-实际读作者REPAIR§22完整Source/逐字稿/本人注；本人实际读[exact-v1](SUP_A11_EXTRA_2507.06449v1.html)IV-B/C/D/Eq18–25/Alg1、V-A/B/C/D及TablesII–IV、VI。日期按§6有效层，旧EXTRA的决定性反侧不是全文完成；本次已补足拟采用命题必要范围，未看图像像素、完整pruning/收敛证明、代码/复现或全部Appendix。另实际读作者所存current原页title/完整comments/唯一v1 history，Jul8 23:24:07Z，journal underreview不是已正式出版；未见具名撤回/纠错说明，不把提交/版本数当公开日或全网无notice。
+实际读作者REPAIR§22完整Source/逐字稿/本人注；本人实际读[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_EXTRA_2507.06449v1.html)IV-B/C/D/Eq18–25/Alg1、V-A/B/C/D及TablesII–IV、VI。日期按§6有效层，旧EXTRA的决定性反侧不是全文完成；本次已补足拟采用命题必要范围，未看图像像素、完整pruning/收敛证明、代码/复现或全部Appendix。另实际读作者所存current原页title/完整comments/唯一v1 history，Jul8 23:24:07Z，journal underreview不是已正式出版；未见具名撤回/纠错说明，不把提交/版本数当公开日或全网无notice。
 
 可支持的有限接口：client label统计和edge累积统计相对目标分布的距离，同时影响client选择哪个edge及client/edge聚合权重，故分组与聚合目标不能看成纯transport选择。target可不uniform，SH高也不是独立质量/原全局目标无偏证明。Eq19称q_e为分布而旧项未乘n_e、Alg1先更新n_e再代入的时点、ReLU归一化分母为零的出口未闭；不默修成合法通用概率recipe，也不从这些歧义直接断言未核实现bug。IV-C分布共享更隐私与IV-D明言DP/MPC尚未实现须一起保留，统计仍可能泄漏，‘不传raw’不足授权/隐私。
 
@@ -456,7 +456,7 @@ Table4/5局部得分只支持采用后输出变化，不能反推模型原来确
 
 ## 36. SPEAR06554固定比较池的必要Source与评价差额
 
-日期/准入复用本日§6与旧NCORE有效层；本人实际读[exact-v1](SUP_A11_NCORE_2507.06554v1.html)§2.1–2.3、§3.1/3.2、§6及AppendixA/Eq2–23。未看图像像素、全部AppendixB–E的配置/完整结果、代码或复现；不采用所选conan/POI过滤器的普遍优势，也不把作者内部应用说明当独立生产验收。
+日期/准入复用本日§6与旧NCORE有效层；本人实际读[exact-v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_NCORE_2507.06554v1.html)§2.1–2.3、§3.1/3.2、§6及AppendixA/Eq2–23。未看图像像素、全部AppendixB–E的配置/完整结果、代码或复现；不采用所选conan/POI过滤器的普遍优势，也不把作者内部应用说明当独立生产验收。
 
 AppendixA的有限代数在声明条件下成立：固定同一query/事实全集，所有比较retriever输出的并集均入标注池，相关性标签正确，则每个retriever的TP/FP不变，共同遗漏的相关项FN_res从所有人的召回分母同时扣除。若P与P-FN_res均为正，pseudo-recall=TP/(P-FN_res)、真实recall=TP/P，相差同一正因子，故池内相对recall排序保持、precision不变。这不估计绝对recall，不认证池外新retriever，也不能把某一Top-K的池拿来覆盖未入池的全部阈值输出；比较池或语义事实身份变更后需重新构造/核标签。这里是本人对公式条件的显式化，不冒称论文逐项实现了这些治理要求。
 
@@ -470,7 +470,7 @@ AppendixA的有限代数在声明条件下成立：固定同一query/事实全�
 
 ## 37. FuDoBa06622必要Source与分来源压缩的有限差额
 
-复用§6精确Jul10日证和旧NCORE必要准入；本人实际读[exact-v1](SUP_A11_NCORE_2507.06622v1.html)§3.1–3.4/Algorithm1、§4.1/4.2、§5.1–5.3及Tables2–4、§6、§8、§9配置，另定点读§10/Table5的extractor比较。未读全部Appendix11搜索图、图像像素、代码/复现；§9附带prompt与价格附表虽在提取输出可见，不作当前价格、实现已核或完整成本证据，不据此另追价格网站。
+复用§6精确Jul10日证和旧NCORE必要准入；本人实际读[exact-v1](https://arxiv.org/html/2507.06622v1)§3.1–3.4/Algorithm1、§4.1/4.2、§5.1–5.3及Tables2–4、§6、§8、§9配置，另定点读§10/Table5的extractor比较。未读全部Appendix11搜索图、图像像素、代码/复现；§9附带prompt与价格附表虽在提取输出可见，不作当前价格、实现已核或完整成本证据，不据此另追价格网站。
 
 可支持的接口差额是：文本、外部KG和本地抽取KG各自先归一并用SVD压缩，再按各自alpha缩放、concat后再归一，联合搜索每路维数和可为零的权重；不是先拼接后作一个统一投影，也不代表权重是因果模态重要性或实体/关系真值。SVD保方差不保分类充分信息，局部抽取图更有覆盖也不认证事实正确；alpha为零只是本次任务/搜索预算下的选择，不等该来源在其他任务无用。
 
@@ -484,7 +484,7 @@ FuDoBa每来源候选16/32/64、alpha0到1，concat-then-project对照却固定�
 
 ## 38. CE-Judge06774必要Source与信息可见性差额
 
-复用§6日证及旧NCORE必要准入；本人实际读[exact-v1](SUP_A11_NCORE_2507.06774v1.html)§3.1–3.3、§4.1–4.4及Tables1–3、§5–7、AppendixA.1–A.3文字及Figures2–8的caption。原prompt在图内，未读图像像素，不认证完整prompt配方或可执行复现；本采用仅依赖§3明确披露的信息传递，不需要为泛边界遍历所有图。
+复用§6日证及旧NCORE必要准入；本人实际读[exact-v1](https://arxiv.org/html/2507.06774v1)§3.1–3.3、§4.1–4.4及Tables1–3、§5–7、AppendixA.1–A.3文字及Figures2–8的caption。原prompt在图内，未读图像像素，不认证完整prompt配方或可执行复现；本采用仅依赖§3明确披露的信息传递，不需要为泛边界遍历所有图。
 
 实际机制是两边各自抽concept，生成checklist时一方向只见instruction概念+翻译后的response全文，另一方向只见response概念+翻译后的instruction全文，随后合并；pairwise对各候选分别生成，最终judge仍见未翻译的原instruction/response。它不是一边完全盲，也不是独立人类标准：concept仍携另一边信息，同模型生成/翻译中介可继承错误，候选条件化标准可能迎合候选。最终只回答部分关键item、出feedback并自行总判，不是固定逐项勾选/加权的确定评分器。
 
@@ -511,7 +511,7 @@ root内部已协调§26/33/35四精确位；本次见真实保存后，分别实
 
 ## 40. SkyVLN06564必要Source与具体已有覆盖
 
-复用§6日证与旧NCORE准入，实际读[exact-v1](SUP_A11_NCORE_2507.06564v1.html)III-A/B/C、Eq1–6/Algorithm1、IV-A/B、V-A–D/TablesI–II、VI–VII。未看图像像素、全部指令图/代码、真实飞行或复现，不核NMPC/PANOC原引用完整证明；本采用不依赖其最优控制或安全保证。
+复用§6日证与旧NCORE准入，实际读[exact-v1](https://arxiv.org/html/2507.06564v1)III-A/B/C、Eq1–6/Algorithm1、IV-A/B、V-A–D/TablesI–II、VI–VII。未看图像像素、全部指令图/代码、真实飞行或复现，不核NMPC/PANOC原引用完整证明；本采用不依赖其最优控制或安全保证。
 
 实际有限接口：把粗前视方位进一步拆九sector、对landmark-query/view配对生成描述并排序；历史landmark节点和instruction边构图供路径回溯、给无landmark连续指令保历史参照，并可请求澄清。这改变输入里的空间/进度信息，不是仅由LLM更长推理创造定位。GroundingDINO检测/最高score选视图是producer，不是地标真值；图中的shortest path不自动可通行。前视RGB/depth/semantic输入与转身取全景并存；NMPC另消费AirSim直接给UAV/障碍state及预测轨迹，不能归因VLM已视觉感知所有动态障碍，生成action也不是电机直接安全提交。
 

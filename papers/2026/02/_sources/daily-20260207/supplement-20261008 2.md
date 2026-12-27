@@ -9,7 +9,7 @@
 - SRC-GOOGLE-AI：Google Research当前发表列表及DeepMind publications page3；后者本轮30个metadata从Sep16降到Feb12→Feb5→Jan9，夹窗停止，未审全部论文。news历史分页/first-public完整性仍缺。见 [official-tail](supplement-20261008-official-tail.txt)。
 - SRC-META-AI：Research正文0行，官方域Feb6/date+主题检索未恢复本窗事件；有限停止，不授零发布。[official-probe](supplement-20261008-official-probe.txt)、相关域查询见 [related-source](supplement-20261008-related-source.txt)。
 - SRC-QWEN：官方旧页redirect；native retrieval qwen_ai/en-US 40个日期metadata全部核，Feb3 CoderNext→Feb10 Image2夹窗，无Feb6字段；未审40正文。可复查 [native-0](supplement-20261008-native-0.txt)。早期大响应 [qwen-response](supplement-20261008-qwen-response.txt)被工具截断，仅诊断，不用于覆盖或正文证据。
-- SRC-DEEPSEEK：当前官网Research/More只近期型号，历史Feb6模型/训练主题域补检未恢复dated事件；不展开全站。[official-probe](supplement-20261008-official-probe.txt)及 [topic-search](supplement-20261008-topic-search.txt)。
+- SRC-DEEPSEEK：当前官网Research/More只近期型号，历史Feb6模型/训练主题域补检未恢复dated事件；不展开全站。[official-probe](supplement-20261008-official-probe.txt)及 [topic-search](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260207/supplement-20261008-topic-search.txt)。
 - SRC-MOONSHOT：Platform完整26标题止于2025；原Kimi1.9实际有效审阅保留（其原日期为Feb7，不移动进补充窗），未发现需定点恢复的新机制事件；当前目录非历史全量证据。[official-probe](supplement-20261008-official-probe.txt)。
 - SRC-TENCENT-HUNYUAN：web提取0行后，实际使用in-app browser进入research?page=1，已读“全部”11条标题/date：Sep22两条、Aug28、Aug11、Jul21、Jul6、May21、Apr30、Apr23、Feb13、Feb3；Feb13→Feb3夹窗，页尾无下一页。浏览器实际可用，不继承旧不可用状态；仍非不可变历史快照。
 - SRC-ZAI：官方Research当前15标题日期，Feb11→Feb2夹窗，未按GLM名称扩扫。[official-probe](supplement-20261008-official-probe.txt)。
@@ -17,7 +17,7 @@
 - SRC-BAIDU-ERNIE：Blog page1当前10项，Apr15→Feb6 ERNIE5→Jan29夹窗。Feb6官方Blog与更早04705家族同机制的有效去重结果复用，无新增修订信号，不改原日期。[official-probe](supplement-20261008-official-probe.txt)。
 - SRC-XIAOMI-MIMO：Paper8项June29→Mar13→Feb3→Jan8，Blog15标题无日期；只核metadata与本窗域搜索，未恢复历史dated Blog。[official-tail](supplement-20261008-official-tail.txt)。
 - SRC-MINIMAX：本轮EN目录成功，10项日期在Feb12→Jan27跨窗；CN13项在Feb12→Jan28跨窗，AgentTech原有限有效metadata复用，未产生具体新事件。修复的是本轮EN可访问性，不删旧访问失败事实、不授历史完整性。[official-tail](supplement-20261008-official-tail.txt)。
-- SRC-ARXIV：四有限主题（模型/优化、推理/GPU、世界模型/多模态、Agent/记忆）的Feb5/6相关术语检索与相关标题补检；原查询/返回见 [topic-search](supplement-20261008-topic-search.txt)、[related-source](supplement-20261008-related-source.txt)、[first-probe](supplement-20261008-first-probe.txt)。官方day列表 https://arxiv.org/list/cs.CL/2026-02-06?show=2000 与advanced日期主题页web cache miss；native API以Feb4–6 submission缓冲仅发现用途，Rate exceeded；native advanced无可用响应，浏览器advanced实际显示Rate exceeded。未调用catchup、未展开月宽页。不以提交日期或搜索索引替代公开日，不称无遗漏。
+- SRC-ARXIV：四有限主题（模型/优化、推理/GPU、世界模型/多模态、Agent/记忆）的Feb5/6相关术语检索与相关标题补检；原查询/返回见 [topic-search](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260207/supplement-20261008-topic-search.txt)、[related-source](supplement-20261008-related-source.txt)、[first-probe](supplement-20261008-first-probe.txt)。官方day列表 https://arxiv.org/list/cs.CL/2026-02-06?show=2000 与advanced日期主题页web cache miss；native API以Feb4–6 submission缓冲仅发现用途，Rate exceeded；native advanced无可用响应，浏览器advanced实际显示Rate exceeded。未调用catchup、未展开月宽页。不以提交日期或搜索索引替代公开日，不称无遗漏。
 
 ## 题摘贡献与隔离
 
@@ -42,6 +42,6 @@
 
 作者supplement_20260207已完成有限来源与普通研究处理；root前三AB及HotMess官方核心全文实际潜在准入校准通过，公开日/新事件仍不足，四项继续隔离。MiniMax EN本轮成功，覆盖表不以旧失败宣称当前受阻；arXiv新项必要公开日仍受阻，旧已检查不授新增Coverage。root已实际核完整六部分差额、14入口有界记录、具名关闭、Seed正确数组、Qwen40日期、DeepMind30、MiniMax恢复及原41/窗口/连续§4冻结和122refs；独立DAY语义通过。作者按该实际验收及具名修正写回完成态，普通待办0。不stage/commit/push，不接下一天。
 
-补检原查询：Meta/DeepSeek/Moonshot/MiMo明确官方域+Feb6日期定点搜索原响应见[domain-date-search](supplement-20261008-domain-date-search.txt)，有限无命中不证明0事件。HotMess实际Blog核心原件见[hotmess-blog](supplement-20261008-hotmess-blog.txt)，不是只用abs v2摘要校准。
+补检原查询：Meta/DeepSeek/Moonshot/MiMo明确官方域+Feb6日期定点搜索原响应见[domain-date-search](supplement-20261008-domain-date-search.txt)，有限无命中不证明0事件。HotMess实际Blog核心原件见[hotmess-blog](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/02/_sources/daily-20260207/supplement-20261008-hotmess-blog.txt)，不是只用abs v2摘要校准。
 
 作者本地核验：V3 single-report通过；原41候选行逐字保留、原窗口字段不变、原§4连续全文为当前正文连续子串；限定本日README/source的unstaged及cached diff-check均通过。来源语义与终态隔离已由root实际DAY通过，不由机器自批；完成态再次运行同一限定核验。

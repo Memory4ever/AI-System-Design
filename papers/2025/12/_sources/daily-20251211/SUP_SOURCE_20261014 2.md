@@ -2,7 +2,7 @@
 
 ## 1. 本日OpenAI原件与两个新core贡献前提案
 
-本日首Research只当前滚动组件，不代2025覆盖；一次官方news/rss.xml compressed/max60 GET实际200/exit0，133687传输bytes/[785022文件bytes](SUP_openai_20261014.xml)，标准XML1288items。全部原pubDate GMT转BJT，Dec10两对象：Scout24零点与cyber resilience20时；前界Dec09五对象，后界Dec11 08时GPT5.2/systemcard/tenyears/Disney/Podium及18时science。完整自然日含零点Scout24，不能沿旧09h门漏掉。只本日新raw解析，不继承Dec10同bytes/结果或读窗后研究。
+本日首Research只当前滚动组件，不代2025覆盖；一次官方news/rss.xml compressed/max60 GET实际200/exit0，133687传输bytes/[785022文件bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251211/SUP_openai_20261014.xml)，标准XML1288items。全部原pubDate GMT转BJT，Dec10两对象：Scout24零点与cyber resilience20时；前界Dec09五对象，后界Dec11 08时GPT5.2/systemcard/tenyears/Disney/Podium及18时science。完整自然日含零点Scout24，不能沿旧09h门漏掉。只本日新raw解析，不继承Dec10同bytes/结果或读窗后研究。
 
 actual完整读取[Strengthening cyber resilience as AI capabilities advance](https://openai.com/index/strengthening-cyber-resilience/)原core的开篇、Mitigating malicious uses、Trusted access/Aardvark/Frontier Risk Council/Threat models。**C贡献前关闭提案，尤其请reader安全反侧独核：** 防御纵深、访问/egress/monitoring、拒答/检测和降级/人工升级既有机制在此重新说明；未披露新的训练目标、检测算法、访问选择规则或可比失效实验，未来tiered access边界仍exploring/Council尚未成立，不能仅安全主题/CTF数字或未来措施当新系统机制。原文也明确单层不足/不能保证完全阻止滥用，不采CTF跨型号差为因果/真实侵入安全或声称保护已有效。Aardvark描述现private beta，但本篇未披露新artifact或重要实现变化，不扩其旧全文/所有link或未来program。本提案保具体安全/部署边界，不等独核通过、评分/Books/整日。
 
@@ -18,7 +18,7 @@ actual完整读[Scout24](https://openai.com/index/scout24/)Results/Inside rollou
 
 ## 3. 本日Qwen新40元字段与原GLM事件分责
 
-首旧站本日36行有限入口；公开retrieval一次max60 GET实际200/exit0，1058038传输/[4781799文件bytes](SUP_qwen_retrieval_20261014.json)，success/data.articles40、data无total/next。全部extra.date元字段标准JSON读，Dec05 SAPO/TTS→Dec09 Omni→Dec19 layered/Dec23两release→Dec31 image，无Dec10字段；型号/path不公众日期、40不是所有2025研究/40全文队列。仅本日显示字段，不复读原SAPO/TTS/Omni或继承已验日Source。
+首旧站本日36行有限入口；公开retrieval一次max60 GET实际200/exit0，1058038传输/[4781799文件bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251211/SUP_qwen_retrieval_20261014.json)，success/data.articles40、data无total/next。全部extra.date元字段标准JSON读，Dec05 SAPO/TTS→Dec09 Omni→Dec19 layered/Dec23两release→Dec31 image，无Dec10字段；型号/path不公众日期、40不是所有2025研究/40全文队列。仅本日显示字段，不复读原SAPO/TTS/Omni或继承已验日Source。
 
 本日Zai首Research可读175行，需择实际目标末端；必要en/research147首次timeout，release目录本次只有Dec22 GLM4.7→Sep30 GLM4.6且当前2026元项，不读窗后/2026body或沿前日旧4.6V对象。旧TTS精确原UTC Dec10T16Z→BJTDec11零点、早期40cf8f3/without-phoneme/实际POST有效，不因本次timeout推翻原证。当前本轮新增Dec10是否另有具名release仅有限入口责任，未给first/新评分或声称同family全部关闭。
 

@@ -71,7 +71,7 @@ reader与作者分别读首批完整AB。双方同意 2606.19349（dLLM query空
 
 首两批28潜力项复算原字段：仅19464、19475、19476的唯一v1提交分别 `Jun17 18:02:07Z / 18:10:23Z / 18:11:06Z`，registered分别 `Jun19 01:49:48Z / 01:50:03Z / 01:50:04Z`，合法联合界整段落BJTJun19。其他19344～19419中25个潜力项均跨日；不是全批日期故障。六主题union387中40跨日、347合法bounded；这只是日期层复算，不改变任何贡献判断。
 
-恢复实际查官方advanced form：[原件](SUP_ARXIV_SEARCH_FORM_20261029.html)明确announcement filter只有year/month粒度，不能拿日级form错误授零。定点`/list/cs.LG/2026-06-19?show=2000`真实400，未获得日公告原件。仍在有界恢复，未把一次失败改成终态。普通正文/日期层未做不称外缺。
+恢复实际查官方advanced form：[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260620/SUP_ARXIV_SEARCH_FORM_20261029.html)明确announcement filter只有year/month粒度，不能拿日级form错误授零。定点`/list/cs.LG/2026-06-19?show=2000`真实400，未获得日公告原件。仍在有界恢复，未把一次失败改成终态。普通正文/日期层未做不称外缺。
 
 ## 7. 后续AB第三/四/五批及作者校准
 

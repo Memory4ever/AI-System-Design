@@ -4,7 +4,7 @@
 
 ## V1 2610.28880 R2Sem2R — 2+1+2=5，必要标准 Source；具体 NC
 
-- [exact-v1](https://arxiv.org/html/2610.28880v1)，实读III-A–F、IV-A–E/表I–II、V限制；[原件](vla1-source-2610.28880-v1.txt)。
+- [exact-v1](https://arxiv.org/html/2610.28880v1)，实读III-A–F、IV-A–E/表I–II、V限制；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla1-source-2610.28880-v1.txt)。
 - 一个RGB示范仍需phone扫描、实物metricheight、静态tableplane、相机/robot初始化和cousin照片。DINO-distilled splat render-compare tracking，手遮挡mask；HaMeR经metricdepth对齐和depthoffset搜索，carry frames采100 grasp扰动并筛collision/antipodal。Wholeobject semanticICP后，VLM挑关键帧/region，feature相似扩展功能面并20倍加权ICP；把manipulated及target cousin共同映射，再转grasp/IK，不是任意新对象自动学真实接触。
 - IsaacSim kinematiccarry与MuJoCo contact两条分开；后者仅接受settled目标成功、前者更photoreal，主结果除指定对照均IsaacSim。2000保留episodes/约2h RTX5090包括生成失败，但另25min预处理、共同30minrobotsetup、policy训练都不能省略；生成训练58–93ksteps、teleop30k、类别coverage16mugs9machines vs4×4teleop，不把不同人时/步数当等预算因果。R2R2R+同pipeline/同2000/同源视频、仅无cousins，较适合限定semanticaugmentation。
 - 两robot四tasks各50rollout（drill40）、测试位置在训练spatialdistribution；tracking主实验maskIoU对同SAMmask非independentposegold，YCB初始化GT并首帧scale，不能泛称超真实depth FoundationPose（后者ADD-S95.8 vs本法51.4）。MuJoCo同2000数据xArm placement90→62%，不证明contactphysics无价值。Rigid-only、单目标functionregion、kinematicomit接触和失败仍保。
@@ -12,7 +12,7 @@
 
 ## V2 2610.28882 inr2action — 2+1+2=5，必要标准 Source；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.28882v1)，实读III-A–C、IV-A–C/表I–II、V限制；[原件](vla1-source-2610.28882-v1.txt)。
+- [exact-v1](https://arxiv.org/html/2610.28882v1)，实读III-A–C、IV-A–C/表I–II、V限制；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla1-source-2610.28882-v1.txt)。
 - 每episode从共同MAML origin拟合NeRV，用delta而非绝对参数作为episode object；7tensor groups各独立rowmap/pool8→56tokens，再给TinyLlama1.1B QA或另Pythia400M jointreadout。不是把机器人policy权重在线写入同一个流式memory；输入先拟合500 fullbatch Adam，当前实验是offline。1600sourceepisodes70/15/15、每源10randomcut→16000独立INR/config，64²，不能把100至100000frames fixedparameter结构当已验证长视频保真/恒定fitcost。
 - QA在closedchoices以有无weighttoken的NLL差读出、候选within-task，2seeds；47.2±2.6 vs34.6chance、taskgoal33 vs29.5，非freeform回答。MatchedGaussian noise掉11.4pp有限支持episodecontent依赖，不同randomorigin非一切commonorigin方案的普遍不可能。Action是cut末绝对jointcommand单点BC、8dimmeanR².51，非policy rollout；pooled7continuousR².53不同分母。无直接framesVLM/externalbaseline，无在线fit/TTT，仿真有限任务。INRmetatrain/percut500步、projector/两backbone微调、每candidate双NLL和全部存储计费，模型大小fixed不等信息/计算无限。
 - actual owner `AGENT-MEMORY` Ch77“External Procedure→Weight Update”目前讲经验混入planner参数后逐条删除不天然成立；这里是可独立寻址episode artifact的参数，不是更新basepolicy，故补反向边界，避免“凡weights必不能逐episode丢弃”的过宽解释。精确位：完整“一旦进入 weights，逐条 provenance、selective deletion 与 exact rollback 不再天然成立；必须冻结 training set...Memory Intelligence Agent...production-safe。”段后，完整“固化经验还有一条失败回退分支：先按 query 与派生规则...”段前。
@@ -24,7 +24,7 @@
 
 ## V3 2610.29161 SimPT — 2+2+2=6，必要标准 Source；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.29161v1)，实读III-A–D、IV-A–D/表I–II、V；[原件](vla1-source-2610.29161-v1.txt)。
+- [exact-v1](https://arxiv.org/html/2610.29161v1)，实读III-A–D、IV-A–D/表I–II、V；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla1-source-2610.29161-v1.txt)。
 - Task source/privileged state adapters→3 candidate progressgraphs/最多2修订→静态check/简约选择→expert replay校阈/动态修订，运行时graph固定免LLM。progress/regression可invalidate依赖stage，不把21/21静态通过当状态语义正确证明。保stage最新snapshot、失败后从较高级完整simstate恢复CuRoboexpert，失败回退更早/初态；成功suffix接policy prefix供完整纠错trajectory。并非真实机器人可撤销失败或在线runtime safety gate。
 - PG与naive同parent/240seeds/expert但独立rollouts，不是同失败episode逐个paired；attempt3781→945=-75%，perrecovery7.62→1.79=-76.5%，success93.4→98.9三分母分开。7RoboTwin/π.5、50demo起训、10kposttraining、40validation seeds/task；最终200expert-valid seeds/task=1400，bootstrap条件于已训policy，不代表多trainingseeds。PG改善RECAP等却FlowPRO76.07→71.86，不能推所有算法用其data必强。
 - CF-LPF另一个有限算法实例：5fold trajectory out-of-fold value、30Hz上的zero-phase Butterworth1Hz后50-stepadvantage，非在线因果filter/通用阈值；两项合用未单独全因子归因。heldout76.50→79.36，95%pairedseed CI .36–5.36pp，部分task退；真实25scenarios cable insertion18→24/25，使用1672真实HIL trajectories，并没有把privileged PG snapshot复原搬到真机。Graph/expertreplay/恢复失败/五valuemodels/全部policy训练和评估费用保留。
@@ -37,14 +37,14 @@
 
 ## V4 2610.29168 WAM priors — 2+1+2=5，必要标准 Source；仅报告 / NC
 
-- [exact-v1](https://arxiv.org/html/2610.29168v1)，实读§3.1–3.2、§4.1–4.2、§5.1–5.2、§6/限制及表1；[原件](vla1-source-2610.29168-v1.txt)。
+- [exact-v1](https://arxiv.org/html/2610.29168v1)，实读§3.1–3.2、§4.1–4.2、§5.1–5.2、§6/限制及表1；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla1-source-2610.29168-v1.txt)。
 - 本文是观察诊断不是新的policytraining算法：40clean observations估计中心化feature矩阵39个非零SVD方向，对1200同simstate visualshift pairs计算displacement落在该span外的能量比例，逐层/样本平均。所谓IDmanifold是有限样本线性span，不是真实流形/任务充分表示；降rank让orth分数自然升，不是质量变好。9backbones跨image/video及scratchFLUX，平均orth与LIBEROPlus性能有限同向，不是pretrainingobjective唯一因果或可直接部署的模型selection保证；初始模型/架构/tokenizer/data/已有不同policy配置均混杂。Camera shift也可能改可见性，不泛称任意nuisance真action-preserving。
 - postpolicy nuisance suppression是在每checkpoint分别拟合basis/variance后标准化的位移比，不要求raw位移缩小。ImageWAM IDvariance13.4×而两位移2.73/2.48×，不能写成所有视觉变化都被物理抹除；FastWAM4.42× vs5.63/3.18×，成分有未抑制。PCA各panel独立fit/scale不可直接横比距离，监督probe不等内部机制已因果识别。限定模拟visualshifts，不涵盖language/actioncomposition；全部pairedrender/SVD/层特征及多WAM训练评估计费。
 - actual owner Ch26“Future-to-Action...”中2609.24048完整段已解释frozen encoder时间prior可熟悉任务好却OOD脆、action通路/ID-OOD/梯度目标与outcome分开验；并未按image/video名称选择模型或宣称probe越好必robust。本文的有限样本orthogonality相关指标/事后归一位移不能替代这些验收，未改变现有设计因果解释。新经验关联保报告，NC不删其候选或把相关写成结构性不变性准则。
 
 ## V5 2610.29203 NavBind exact-v1 — 3+1+2=6，设计反证必要域深入；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.29203v1)，已实读§3.1–7.7/式1–9/表1–7、§8/限制；[原件](vla1-source-2610.29203-v1.txt)。只用v1，既成公告mapping/[v1身份](arxiv-ab-29203v1.json)有效，不混次日v2。
+- [exact-v1](https://arxiv.org/html/2610.29203v1)，已实读§3.1–7.7/式1–9/表1–7、§8/限制；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla1-source-2610.29203-v1.txt)。只用v1，既成公告mapping/[v1身份](arxiv-ab-29203v1.json)有效，不混次日v2。
 - 新反证是goal success不等语言条件有效：两源route须同directed segment到fork、非terminal且两branch可执行、edge-exact语言boundary；fixed同row history/prefix/pose/observation，只换剩余完整suffix；1648sourcepairs最终3252sharedcontexts，四步内reference在各native action scale均分歧。不是只换“left/right”造成不可能路线。跨row补充实验同时改history+prefix，不是纯prefix因果；recombination可能语言不自然，数据来源/筛选保有限条件。
 - 无teacherforcing生成SameSeq与fixedreference teacherforcedNLL分开；NLL用fullvocab、actiontokens平均，single-step policy按GT执行历史采样状态，独立memory；SKL另在4legalactions归一，不可等同PPL/target支持。Both+要求两reference各自正确suffix更高似然，25%只是独立50%符号假设，不是已校准chance或统计显著性。d=.0127→1.28%是跨token/target/context几何平均概率比例，不是完整trajectory likelihood、success或1.28pp。
 - Raw attention比较同target；gradient/attention×gradient比较各自matchingGT，所以同时换instruction和explainedaction，不授热图因果或相关region真值。IoU在原grid top25%，resize只展示；laterGTview分歧时single-step gradient只forkfirstaction。四models同contexts但native increments不同physichorizon、UniNaVid sampling vsStreamgreedy，SameSeq不可作绝对随机性控制后的排名；SR是官方RxRvalunseen而诊断混source，不是同run成功分组因果。更高SR者binding更弱是具体有限反例，不授通用语言无用或全导航失败。prefix长弱响应仅分桶相关，非长度唯一因果；attention/attribution/多targetteacherforcedscore与全部回放均付费。
@@ -57,7 +57,7 @@
 
 ## V6 2610.29246 DepState-JEPA — 2+1+2=5，必要标准 Source；具体 NC
 
-- [exact-v1](https://arxiv.org/html/2610.29246v1)，实读§3.1–3.5/式1–11、§4.1–4.5/表1–3和消融、§5；[原件](vla1-source-2610.29246-v1.txt)。
+- [exact-v1](https://arxiv.org/html/2610.29246v1)，实读§3.1–3.5/式1–11、§4.1–4.5/表1–3和消融、§5；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla1-source-2610.29246-v1.txt)。
 - registeredRGB/metricdepth/intrinsics把visiblepatch lift到camera3D并加PE，separate encoders→shared/privateMLPs；只有shared进入64×384 genericqueries state，private只decode。alignment/covariance/variance正则不证明纯因素分解。raydirection/timequery不用targetdepth，maskeddepth不进online lift；已知calibration不是自动恢复metricgeometry。transition输入command、q、qdot、真实Δt，预测state复用readout及固定initialprivate；outputrobotstate提供下一步条件，objectpose从suppliedinitialpose积分但不反馈state。FK只已知chain约束joint/TCP一致性，不证明动力学/接触。
 - 初始RGBD adaptation是非causalfeature任务，不冒机器人rollout。Table2特征forecast每步recordedproprio，control/internalablation则recursivepredictedproprio，不能拼表2优点认证闭环免漂移。sharedreference/probe完成/transfer不同消费者，score非真实像素/场景真值；cross-system比较训练/容量/适配不同。私有path删去L1 .340→.390但SR83.4→83.2近不变，说明visualdecode与action价值分开；separateddecoders .333更好且SR同83.4代价容量更大，不授shareddecoder必更优；FK删82.5 vs83.4有限效应。
 - DMC20/MW50同interaction/searchbudget，sim2real两task三seeds×30trial，60s仅robotexecution不含inference/search，不能称60s总延迟。没有真深度/固定calibration支持时不能照搬；双encoder/EMA/metricdata/objectlabels/FK、actorcritic或MPC/search与真实回归全费。
@@ -65,7 +65,7 @@
 
 ## V7 2610.29264 TIDE deployment — 2+2+2=6，必要标准 Source；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.29264v1)，实读III-A–B/式1–2、IV-A–B/全部Q1–4、V–VI；[原件](vla1-source-2610.29264-v1.txt)。
+- [exact-v1](https://arxiv.org/html/2610.29264v1)，实读III-A–B/式1–2、IV-A–B/全部Q1–4、V–VI；[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla1-source-2610.29264-v1.txt)。
 - critic/rewardmodel/actionscorer-free是provenance-conditioned SFT，不是无成功筛选或无人监督：只manualconfirmed successfulepisodes commit，其余fail/timeout/abort/stale/unrecovereddiscard。连续executedactions和sourceflags→50step全human标0/全policy标1、mixed整horizon排除、无额外交接exclusionwindow。source是生产者不是qualitylabel；全部自主rollouts固定humanmode0。offline/online两buffer以1/6、5/6选取，online human/policy再balance，非每条相同权重/全policyepisode当expert。mirror/timescale受taskpreserving前提约束。
 - client在HIL交接清空queuedchunks；server每rollout只用一个policygeneration，learner异步prefetch/publish但只episodeboundary adopts，不把“weights可用”当正在执行chunk能安全换权。全3B backbone/Qformer/action/sourceembeddings更新，textencoder/VAE冻，非低开销只训tinyhead。0.2optimizerstep/newcommitframe、每5commit发布是实验schedule不是通用配方/单调准入。humanmode是目标条件，不证明expertquality或策略校准。
 - 四UR5e bimanual tasks/同初态每method20no-takeover，milestonenormalized progress与binarycompletion k/20分开。FixedPolicy同collectionduration、同objective/filter/buffer/总optimizerbudget，TIDE final仅相近：bit/部分progress相同，binary后两towel多1rollout、chain多2，不授显著更佳最终质量。TIDE区别是部署中checkpoint availability，interventionratio下降混有session时序、选择成功人口，不是无监督性能量或learning唯一因果。单任务去provenance/onlyhuman支持有限局部差，不跨任务泛化。
@@ -79,7 +79,7 @@
 
 ## V8 2610.29282 Relational Geometry Forcing — 3+1+2=6，几何对齐设计反证必要域深入；拟整合
 
-- [exact-v1](https://arxiv.org/html/2610.29282v1)，实读§1诊断、§3.1–3.3/式1–10、§4.1–4.6/表1–5、§5限制，以及A.1–A.3/B.1–B.3必要pointwisecontrol/配对/计算域；[正文](vla1-source-2610.29282-v1.txt)、[A–B](vla1-source-2610.29282-v1-A-B.txt)。不遍历无关逐任务附件/rollout图。
+- [exact-v1](https://arxiv.org/html/2610.29282v1)，实读§1诊断、§3.1–3.3/式1–10、§4.1–4.6/表1–5、§5限制，以及A.1–A.3/B.1–B.3必要pointwisecontrol/配对/计算域；[正文](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla1-source-2610.29282-v1.txt)、[A–B](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/vla1-source-2610.29282-v1-A-B.txt)。不遍历无关逐任务附件/rollout图。
 - pointwise control视频patch bilinear重采teacher同位置cosine，对action则将projector reshape各view去拟合每步pool的VGGT scenevector（排camera tokens），视频/动作各weight.5；加action后LIBERO三variants相对各自baseline只-.05/-.15/-.05pp，没reportedtrainingseed区间，near-ceiling差极小，不能当统计显著/所有pointwise必伤action。与video-only-.35/-.40/-.45pp亦不唯一证明“dense内容过度约束”机制，auxgradstrength/投影任务等替代解释未全隔离。视频patch与compactaction不同consumer义务可据此质疑默认同target，不直接照录作者强因果解释。
 - 新替代是projectednormalizedfeatures的cosineGram relations，不同维仍可同shape。video同framepatchrelations+crossviewallpairs；action32steps与32真实连续observation pooledscene descriptors配对，独立于9video-frame subsampling，不做temporalinterpolation。selfrelation去diagonal/padding，allcrossentries，Huber各validentries平均；VGGT finalfeatures预缓存只训练targets，teacher/projection/relation推理移除。只保相对cos关系，不交metric尺度/真实contact或动作物理truth；语义似然关系不能成为actioncausalgraph。
 - 同Wan2.2-5B+1Bactionexpert Uncond/Joint/IDM和同protocol，fullRGF+1.05/.60/.55pp；table4 temporalalone-.15、intra+temporal-.25，all+1.05非各项独立有效，相互补偿未证明crossview唯一“stabilizer”。relationloss三equalweights总体.5与PW两个.5并非已证梯度预算匹配，DINOvsVGGT/formulation crosscondition不能分离全部supervision内容。不同系统主榜有pretrain/容量差，tiny .09pp不宣传普遍SOTA优势。

@@ -126,7 +126,7 @@ GLIP 实际写后已通过：root 非写入者顺读 Ch66 867～887 的完整 re
 
 ## 10. 旧 50 项 v1 窗口关系实际恢复，不再笼统未知
 
-root 从本日既有 `admission-calibration.md` 74P 身份中，仅选择旧投影 registered 落 Apr30 的 50 个 ID；未把前缀缓存其他条目送入研究队列。将这 50 个精确 DOI 以 OR 查询并限定 `client-id=arxiv.content`，一次 GET、无重试、max60。完整回应与头分别保存 [ROOT_REVIEW_BEFORE50_20261016.raw](ROOT_REVIEW_BEFORE50_20261016.raw) / [headers](ROOT_REVIEW_BEFORE50_20261016.headers.raw)；HTTP200、命令 exit0，meta.total=50/totalPages=1/page=1，无 next，`links.self` 保留全部实际 query。不是按 created 全月或新标题扩池。
+root 从本日既有 `admission-calibration.md` 74P 身份中，仅选择旧投影 registered 落 Apr30 的 50 个 ID；未把前缀缓存其他条目送入研究队列。将这 50 个精确 DOI 以 OR 查询并限定 `client-id=arxiv.content`，一次 GET、无重试、max60。完整回应与头分别保存 [ROOT_REVIEW_BEFORE50_20261016.raw](ROOT_REVIEW_BEFORE50_20261016.raw) / [headers](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250502/ROOT_REVIEW_BEFORE50_20261016.headers.raw)；HTTP200、命令 exit0，meta.total=50/totalPages=1/page=1，无 next，`links.self` 保留全部实际 query。不是按 created 全月或新标题扩池。
 
 实际逐项读取精确 DOI/URL、题名/作者、publisher、client、state、唯一 Submitted/v1、registered 与当前 version：50 项均对应官方 arxiv.content/findable/publisher arXiv；provider relationship 未返回，不伪称读到它，也不需要用它替代已明确 client。全部 v1 Submitted 从 Apr29 05:15:52Z 至17:59:48Z，均在 Apr28 18Z～Apr29 18Z 截止档内；2025 官方规则给最早公告界 Apr30 00Z/BJT08:00。各自 registered 从 Apr30 01:57:36Z 至02:11:11Z，是该精确 DOI 的条件最晚界；逐项 L≤U，整区间均在 Apr30 BJT。故这些 **v1 公告事件确定早于本日新增 May1 窗口**，无需逐篇再请求公告日或深审，不再一概标日期未知。登记字段本身仍不改名公开时刻，也不证明全球 first。
 

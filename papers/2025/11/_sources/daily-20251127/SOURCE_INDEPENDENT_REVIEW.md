@@ -4,9 +4,9 @@
 
 ## 已发现的普通修正
 
-1. **DeepSeek Research入口实际遗漏。** 本日原生[主页](./deepseek.html)页尾“研究/更多”href为`/news/`，updates是API changelog，不能代替Research。非作者实际打开[官方Research索引](https://www.deepseek.com/news/)：动态段5个当前条目；Research段10个题名，相关邻接Nov27 DeepSeekMath-V2、Nov1 LPLB、Oct21 OCR、May14 hardware。两个View all按钮仍存在，本次只读取当前返回10项、已跨目标段，不声称完整隐藏/删除历史。不能保留“当前目录无本窗项”的旧断言。
+1. **DeepSeek Research入口实际遗漏。** 本日原生[主页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251127/deepseek.html)页尾“研究/更多”href为`/news/`，updates是API changelog，不能代替Research。非作者实际打开[官方Research索引](https://www.deepseek.com/news/)：动态段5个当前条目；Research段10个题名，相关邻接Nov27 DeepSeekMath-V2、Nov1 LPLB、Oct21 OCR、May14 hardware。两个View all按钮仍存在，本次只读取当前返回10项、已跨目标段，不声称完整隐藏/删除历史。不能保留“当前目录无本窗项”的旧断言。
 2. **新增具名潜力而非确定当窗候选。** 上述官方Nov27日字段无时区，非作者继续实际读[DeepSeekMath-V2 exact-v1完整题摘](https://arxiv.org/abs/2511.22570v1)L16–19/history L27和[官方仓库Introduction](https://github.com/deepseek-ai/DeepSeek-Math-V2)L169–175。终答案正确不保证推导正确；准确/忠实verifier作为generator reward并鼓励自检自修，通过增加验证计算标注困难proof维持generation-verification gap，足以保留训练/验证机制潜力，不是数学科学应用名称收录。未核IMO/Putnam评分、训练预算、验证因果或全部method，未借宣称得分为正面证据。原v1 submitted `Thu,27 Nov 2025 16:01:22 UTC`在截止后，但**提交不是首次公开**；官方索引日期和当前仓库未给完整落窗first-public上下界，不能单凭submitted授窗外，也不能补造窗内。有限原恢复后具名日期隔离；作者应把原46改为47总潜力，并把这项放§5，不列§3/不评分/不进Books。重开只需原公告或作者首次发布上下界，届时只恢复本项。其题摘/引言未显示撤回，未遍历版本史。
-3. **MiMo More不是anchor。** 本日原生[mimo.html](./mimo.html)实际已返回15个Blog题名，包括折叠09–15；More为`button`，不是可分页anchor。当前无日期仍不足恢复2025 Blog历史，保留这一真正缺口；仅修正文与SOURCE_CHECK的界面/停止描述，不扩15题名全AB/全文队列、不授历史无遗漏。未声称完成本日浏览器点击或全部JS核查。
+3. **MiMo More不是anchor。** 本日原生[mimo.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251127/mimo.html)实际已返回15个Blog题名，包括折叠09–15；More为`button`，不是可分页anchor。当前无日期仍不足恢复2025 Blog历史，保留这一真正缺口；仅修正文与SOURCE_CHECK的界面/停止描述，不扩15题名全AB/全文队列、不授历史无遗漏。未声称完成本日浏览器点击或全部JS核查。
 
 非作者已完成上面最小材料恢复；作者所需只是README §1/2/5/6、SOURCE_CHECK及BOUNDED的局部事实同步。不是等待外部服务，也不是要求重新扫描其他13来源。日期真正保留与普通报告同步分开。
 

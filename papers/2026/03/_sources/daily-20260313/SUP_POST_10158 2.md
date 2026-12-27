@@ -6,7 +6,7 @@
 
 实际顺读 [Ch26](../../../../../books/part-03-multimodal-world-models/26-multimodal-embodied-vla.md) 当前83–139完整局部：geometry消费分支、归一化预校准两段、联合误差边界、canonical25两完整段、新增101/103两段、Privileged3D标题与完整teacher职责/限制段、相邻geometry输入分支和闭环入口。实际读本人family末注2170及其相邻末注，不凭提案或diff授实际通过。
 
-回对 [PRE准备包](./SUP_EVIDENCE_10158.md) 两完整段及 [独核](./SUP_INDEPENDENT_10158.md)，并回 [精确v1原件](./SUP_CORE_10158.raw) 必要§3的随机pose/self-cross-decode、FK/人工手指对应、冻结E/D/hand选择与history消费位置；T5几何反侧及§4/App人口/费用资格有效复用，未再读全部图/视频/代码。机械文本对照显示两个实际source-family段与已通过PRE逐字一致；这只辅助确认未漂移，不替上述顺读。
+回对 [PRE准备包](./SUP_EVIDENCE_10158.md) 两完整段及 [独核](./SUP_INDEPENDENT_10158.md)，并回 [精确v1原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10158.raw) 必要§3的随机pose/self-cross-decode、FK/人工手指对应、冻结E/D/hand选择与history消费位置；T5几何反侧及§4/App人口/费用资格有效复用，未再读全部图/视频/代码。机械文本对照显示两个实际source-family段与已通过PRE逐字一致；这只辅助确认未漂移，不替上述顺读。
 
 ## 事实、限制与章节衔接
 

@@ -4,7 +4,7 @@
 
 ## 1. 机构有限差额与停止
 
-- **DeepSeek**：从官方首页“更多”进入[研究与动态](https://www.deepseek.com/news/)，一次各保存[HOME](RAW_DEEPSEEK_HOME_20261015.html)115583B及[NEWS](RAW_DEEPSEEK_NEWS_20261015.html)113863B，均HTTP200/命令结束。标准HTMLParser实际完整读可见正文：动态5条，目标邻接2026Apr24→2025Dec1；研究索引10条，目标邻接2025Dec31→Dec2→Nov27，无Dec16字段。两个“查看全部”文字仍存在，未恢复展开部分，不把SSR首屏或旧Change Log说成完整历史零论文。Newton§14已独立核此具体原件/字段层。研究索引Nov1 LPLB只是显示字段，不展开/改他日争议。
+- **DeepSeek**：从官方首页“更多”进入[研究与动态](https://www.deepseek.com/news/)，一次各保存[HOME](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251217/RAW_DEEPSEEK_HOME_20261015.html)115583B及[NEWS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251217/RAW_DEEPSEEK_NEWS_20261015.html)113863B，均HTTP200/命令结束。标准HTMLParser实际完整读可见正文：动态5条，目标邻接2026Apr24→2025Dec1；研究索引10条，目标邻接2025Dec31→Dec2→Nov27，无Dec16字段。两个“查看全部”文字仍存在，未恢复展开部分，不把SSR首屏或旧Change Log说成完整历史零论文。Newton§14已独立核此具体原件/字段层。研究索引Nov1 LPLB只是显示字段，不展开/改他日争议。
 - **Moonshot**：本轮实际原Platform Blog 26条、无可见Next，与旧有效同入口/读域匹配，仍Nov7持续更新入口/Nov6 K2→2024May29。具名Dec16 [Kimi CLI0.65 release](https://github.com/MoonshotAI/kimi-cli/releases/tag/0.65)核心说明实际完整读：named sessions、丢弃empty sessions并当前优先、wire file近期turn重播、usage显示及bump，共五变更。它改变会话命名/呈现与历史展示，没有披露新trajectory提交、恢复副作用一致性、权限或可靠性语义；按本次可支持增量关闭，不把wire重播等同恢复环境状态。原PyPI0.65日期仅包发布线索，release原文支持该版本变更；不评分、不写Books。未逐项读五PR实现，不声称实现已核。raw CHANGELOG精确tag入口web cache miss，release正文已足关闭，不重试或另造必要材料请求。
 - **Hunyuan**：原Research本轮web返回空正文（0行）不是零条目；按合同一次hidden browser动态读取在63.963秒timeout并kernel reset，没有取得目录/DOM/截图，不把工具超时当站点不存在。本次不重试同请求、不借其读2026条目。原官方全部renderType0仅2026的有效11行/2025缺段保持，目标历史Research片段未恢复。HY-WorldPlay原Dec17声明在本补窗后，不以Dec16 commit搬入；Video1.5 all_gather backward→SUM reduce_scatter的正确性信号继续具名保留，commit非公开revision日。只需目标历史官方目录/具名公开revision记录到达定点重开，不做全repo历史。
 - **Z.ai**：旧Research第2页18条/无更多及Dec21→Dec10→Dec9→Dec7目标邻接仍有效。本轮同页web不可达不否定已存实际层，也不冒本次新抓取成功；未重复网络恢复或扩大release notes覆盖。当前有限源表分别写可复用读域与本轮失败。
@@ -18,7 +18,7 @@
 
 旧多模态查询实际只覆盖submitted `[Dec12,Dec15)`，而旧Dec15语言查询不必召回未称language-model的视频/世界模型；因此只补同义主题的Dec15提交缓冲一页，不重旧179/107/49/240/14/46全池。请求为官网Advanced HTML，不是legacy API/RSS/OAI：`submitted_date_first`、`2025-12-15`至`2025-12-16`、abstract包含`"multimodal model" OR "world model" OR "vision-language" OR "video generation" OR "audio generation" OR "vision-language-action"`、size50/start0。
 
-实际一次HTTP200/189121B，保存[完整原始页](RAW_ARXIV_MULTI_DEC15_20261015.html)，标题Showing1–35of35、实际35 li、无有效Next。标准HTMLParser完整读全部35题摘及日期/comments字段；这只是主题缓冲，不是Dec16官方new公告批次，也不是全分类逐项队列。当前精确v1未变者可由目录完整题摘作初筛；14个有较晚版本的潜力项只补精确v1题摘，不对照双版全文。已实际先补13177/13030/13043/13644；其中DexWM v1题名是World Models Can Leverage Human Videos for Dexterous Manipulation，不沿current改名作另一家族。余精确v1抓取正在普通收结，未预签完成；保存后另节补实际结果。
+实际一次HTTP200/189121B，保存[完整原始页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/12/_sources/daily-20251217/RAW_ARXIV_MULTI_DEC15_20261015.html)，标题Showing1–35of35、实际35 li、无有效Next。标准HTMLParser完整读全部35题摘及日期/comments字段；这只是主题缓冲，不是Dec16官方new公告批次，也不是全分类逐项队列。当前精确v1未变者可由目录完整题摘作初筛；14个有较晚版本的潜力项只补精确v1题摘，不对照双版全文。已实际先补13177/13030/13043/13644；其中DexWM v1题名是World Models Can Leverage Human Videos for Dexterous Manipulation，不沿current改名作另一家族。余精确v1抓取正在普通收结，未预签完成；保存后另节补实际结果。
 
 以下是当前潜力/关闭提案，不是正式候选或证据审阅完成；尚无个体官方公开日，不评分/进入Books。原日级API/日公告失败不重试；需要原始new/RSS pubDate/官方作者首次正文日才能解除具名日期限制，提交/月字段、会议接受或版本号均不代日期。
 

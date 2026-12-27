@@ -12,7 +12,7 @@
 
 ## A2 — 首批准入与代表负侧（待独核，不是证据完成）
 
-执行 2026-10-16 11:13～11:20 +08；原件 [题摘B1](LIVE_ADMISSION_B1_20261016.raw.txt)、[日期规则/负侧v1](LIVE_DATE_CALIBRATION_20261016.raw.txt)、[官方Thu15列表首50](LIVE_ARXIV_DAY_20261016.raw.txt)。仅浏览目标日相关标题，未把182项目录全转为队列；其余来源及主题尚普通。
+执行 2026-10-16 11:13～11:20 +08；原件 [题摘B1](LIVE_ADMISSION_B1_20261016.raw.txt)、[日期规则/负侧v1](LIVE_DATE_CALIBRATION_20261016.raw.txt)、[官方Thu15列表首50](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261016/LIVE_ARXIV_DAY_20261016.raw.txt)。仅浏览目标日相关标题，未把182项目录全转为队列；其余来源及主题尚普通。
 
 | 身份 | 具体判断 |
 | --- | --- |
@@ -32,7 +32,7 @@
 - Qwen：旧站明确跳到qwen.ai，后者抽取0行。正式API完整40项按`extra.date`逐项过滤，不按顺序提前停；最新09-20、无10-15。有效compact投影 [FINAL_0](LIVE_API_FINAL_0_20261016.json)。首轮原全文输出和第一投影被工具截断，仅作失败传输记录（API_0及PROJECTION_0），不能当有效原件/覆盖。
 - DeepSeek：首页研究最新V4.1 Flash原页09-10，已查本页所有研究导航与最新原页，无本窗事件；不沿所有历史型号扩大。
 - Moonshot：官方blog Overview完整25项最新2025-11-07，未见本窗；还需必要组织入口补检，不从旧目录推全站零命中。
-- Hunyuan：首查research页面timeout，首次浏览器65s超时/kernel reset，不反复长请求；正式publicList POST page1/pageSize100/renderType0实回total9/9 lang=en（即使lang=zh也回en）。publicAt/publishedAt/displayPublishTime均非10-15，最新09月；有效完整投影 [PROJECTION_1](LIVE_API_PROJECTION_1_20261016.json)与[CORRECT_2](LIVE_API_CORRECT_2_20261016.json)。仅确认该公开列表；lang覆盖限制明示。
+- Hunyuan：首查research页面timeout，首次浏览器65s超时/kernel reset，不反复长请求；正式publicList POST page1/pageSize100/renderType0实回total9/9 lang=en（即使lang=zh也回en）。publicAt/publishedAt/displayPublishTime均非10-15，最新09月；有效完整投影 [PROJECTION_1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261016/LIVE_API_PROJECTION_1_20261016.json)与[CORRECT_2](LIVE_API_CORRECT_2_20261016.json)。仅确认该公开列表；lang覆盖限制明示。
 - Z.ai：官方Research“全部/时间排序”首屏2026-08-26～2025-12-09无本窗，已到早于窗口边界，不向历史“查看更多”扩扫。
 - Seed：官方research/public_papers加正式API，type1论文首18条/总246、offset0→20，全部截至09-28；type2 Blog首15条/总96、offset0→20，首非pinned10-14招聘，pinned单看均更早。到本窗前停止，不把next_token当页号、不遍历历史；[CORRECT_0/1](LIVE_API_CORRECT_0_20261016.json)。最早一次空items投影是字段选错articles而非sub_article_list，FINAL_1/2不支撑零命中，已明确由CORRECT复算替换。
 - ERNIE：官方blog首10项最新05-09，早于窗口，不翻旧页。
@@ -41,7 +41,7 @@
 
 ## A4 — 首三项证据限定与具体 Books 判断 / ReaDy 窄 PRE
 
-作者实际读回三项v1当前题摘与历史及必要正文：Latent§3–4/A2，Manacá§4.2–4.5及限制，ReaDy§2–4.4/§6；[CORE_B1](LIVE_CORE_B1_20261016.raw.txt)、[B2](LIVE_CORE_B2_20261016.raw.txt)、[B3](LIVE_CORE_B3_20261016.raw.txt)保实际请求。独核R3有效，不重做附件或核代码。
+作者实际读回三项v1当前题摘与历史及必要正文：Latent§3–4/A2，Manacá§4.2–4.5及限制，ReaDy§2–4.4/§6；[CORE_B1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261016/LIVE_CORE_B1_20261016.raw.txt)、[B2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261016/LIVE_CORE_B2_20261016.raw.txt)、[B3](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261016/LIVE_CORE_B3_20261016.raw.txt)保实际请求。独核R3有效，不重做附件或核代码。
 
 - **Latent，7分深入完成，拟已有覆盖。** Ch45“Variable-rate Compression...”内连续合成KV段已经把小缓存定义为连续优化状态、绑定objective/query distribution/optimizer/source revision，明确offline/amortized成本与FullKV回退；下一段又具体拆block内output和拼接mass/bias，并保logical length/RoPE、query漂移与拟合费用。本篇preserver/anchor/diversifier初始化、先保持preserver拟合output/logZ再全项top20+tail KL+LM、teacher forcing的两阶段组合是研究级recipe差异，尚不改变上述稳定设计判断，不为recipe另造Books正文。报告保具体新验证与反侧：仅逻辑KV-pair预算，FP32cache/BF16compute，非HBM实测/加速；1000+1000更新/层与480泛prompt每篇付费。Table4自身不同baseline不用于architecture普遍归因。拟No Change，而不是主题同归即视为覆盖。
 - **Manacá，7分深入完成，拟已有覆盖。** Ch66固定anchors局部明确judge refusal剔除会改变有效coverage/各模型分母，Measurement Identity段绑定population/scale/missing-abstain policy/pooling/metric及excluded fraction；已承载拟采用的长期结论“判分过程拒评须与candidate拒答分开、明确有效人口”，其HTTP200/stop_reason/refusal检测位置为实现细节，仅报告。DPO#1/#2为上一代继承结果，#3本轮；训练margin与自由生成应分别验，局部负结果不证明普遍DPO失效。配比40–50%只single-seed16/34探索，最终218/184paired大N另列；不采用预训练因果归因。报告可交接TRAIN-DPO但不重复写机制。

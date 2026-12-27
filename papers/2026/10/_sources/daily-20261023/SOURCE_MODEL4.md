@@ -4,7 +4,7 @@
 
 ## U1 — 2610.29355 GaP-MoE；2+1+2=5；Ch21有限gap提案
 
-原证：[exact-v1 HTML](https://arxiv.org/html/2610.29355v1)、[必要原件](./source-model4-2610.29355.txt)。实读§3全部机制/受限分析、§4对照/§5限制、Alg1/AppA完整步进、AppB证明与C配置。未核实现/复现/全图，不授其形式化全训练专化保证。
+原证：[exact-v1 HTML](https://arxiv.org/html/2610.29355v1)、[必要原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model4-2610.29355.txt)。实读§3全部机制/受限分析、§4对照/§5限制、Alg1/AppA完整步进、AppB证明与C配置。未核实现/复现/全图，不授其形式化全训练专化保证。
 
 旧约束→增量→选择：router/auxiliaryloss并不隔离co-routed expert的相同更新；source以routing概率逐token采leader，保其taskgradient，follower用leader旧gradienthistory的正交补投影，再只以leader原始梯度更新有界FIFO正交基。改变peer间更新耦合，不换taskloss，也不等不改变实际optimizer方向/优化目标。
 
@@ -28,7 +28,7 @@ actualowner：完整读Ch21 SD-MoE common/unique梯度分责及前后shared-firs
 
 ## U2 — 2610.29385 PLRM；2+1+2=5；exact-v1；Ch29有限gap提案
 
-原证：[exact-v1](https://arxiv.org/html/2610.29385v1)、[正文原件](./source-model4-2610.29385.txt)，沿已核[精确v1 AB](./arxiv-ab-29385v1.json)。v2可见但不混本窗v1事件/内容。实读§3.1–3.4、§5设置/主结果/mixture反侧、A.1–A.3实际objective、B.2数据与TV定义。未核代码或复现，不读无关生成例。
+原证：[exact-v1](https://arxiv.org/html/2610.29385v1)、[正文原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model4-2610.29385.txt)，沿已核[精确v1 AB](./arxiv-ab-29385v1.json)。v2可见但不混本窗v1事件/内容。实读§3.1–3.4、§5设置/主结果/mixture反侧、A.1–A.3实际objective、B.2数据与TV定义。未核代码或复现，不读无关生成例。
 
 旧约束→增量→选择：自回归latent rollout训练逐步串行，单Gaussian prior会把不同trace模式拉平；source让posterior从已见CoT并行产生各步目标Gaussian，prior在posterior样本上teacher-force并行预测下一latent，联合答案/重构/分布对齐；多trace时trajectory级一次采strategy并固定，用strategy-conditioned prior mixture表达异质支路。不是部署latent解码也并行，更不等latent语义唯一。
 
@@ -52,7 +52,7 @@ actualowner：已读Ch8 latent recurrence/proposal/计算使用三个具体分�
 
 ## U3 — 2610.29426 BIRD-RL；2+2+2=6；建议具体No Change
 
-原证：[exact-v1](https://arxiv.org/html/2610.29426v1)、[必要原件](./source-model4-2610.29426.txt)。实读§2–4 trajectory/state机制、§5.1–3协议/IO、§5.6直接reward/课程反侧，B.1完整allocation/reset/release伪码、C.2实现设置及D.2完整IO推导/E限制。未核代码、隔离faultinjection/通用DB安全，不读无关prompt图。
+原证：[exact-v1](https://arxiv.org/html/2610.29426v1)、[必要原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model4-2610.29426.txt)。实读§2–4 trajectory/state机制、§5.1–3协议/IO、§5.6直接reward/课程反侧，B.1完整allocation/reset/release伪码、C.2实现设置及D.2完整IO推导/E限制。未核代码、隔离faultinjection/通用DB安全，不读无关prompt图。
 
 旧约束→增量→选择：container-per-rollout昂贵，但按toolcall复用会丢同trajectory state或漏前trajectory修改；source按worker划不重叠replicapool，用stabletrajectoryID→worker/DB registry保持整轨binding，到submit/timeout才release，dirty标记在下次allocation前lazyreset。实际执行以预建pool代动态创建，减少online materialization；状态是trajectory而非每次API请求的生命周期。
 
@@ -64,7 +64,7 @@ actualowner：实际顺读Ch84 Workspace整局部：longrun显式持有文件/�
 
 ## U4 — 2610.29458 Harness Scaling；2+2+2=6；Ch84有限gap提案
 
-原证：[exact-v1](https://arxiv.org/html/2610.29458v1)、[原件](./source-model4-2610.29458.txt)。实读§3全部机制、§4.1–3主对照/选择与repeatcontrol、§5分析/反侧、A五组件实际变体、C.1训练/segment与C.2评价。仅必要低阶design，不机械重证明经典orthogonalarray/Rao界；未核实现/复现/全trajectory图。
+原证：[exact-v1](https://arxiv.org/html/2610.29458v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model4-2610.29458.txt)。实读§3全部机制、§4.1–3主对照/选择与repeatcontrol、§5分析/反侧、A五组件实际变体、C.1训练/segment与C.2评价。仅必要低阶design，不机械重证明经典orthogonalarray/Rao界；未核实现/复现/全trajectory图。
 
 旧约束→增量→选择：单harness训练易专化；source把system/tool/observation/context/workflow因子化，5×3levels的243配置中取18个strength2训练设计，随机anchor+最近Hamming邻居为同task两次相邻steps分配，原PPO/GRPO目标在各实际harness下计算。区别于任意堆harness数或只版本化单model/harnesspair；低阶平衡不证明覆盖高阶交互或OOD保证。
 
@@ -88,7 +88,7 @@ actualowner：已实际读Ch84 model/harness共同演进两完整段与下接con
 
 ## U5 — 2610.29538 Stochastic DPO Graph Pruning；2+2+2=6；Ch34有限gap提案
 
-原证：[exact-v1](https://arxiv.org/html/2610.29538v1)、[原件](./source-model4-2610.29538.txt)。实读§3.1–3.5采样/目标/条件无偏、§4设置/归因/Full–Branch/限制，B.4直接证明、D.7匹配profile/训练条件。未遍历无关强凸optimum/全附表证明，不将它们授LLM收敛；未核实现/复现。
+原证：[exact-v1](https://arxiv.org/html/2610.29538v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model4-2610.29538.txt)。实读§3.1–3.5采样/目标/条件无偏、§4设置/归因/Full–Branch/限制，B.4直接证明、D.7匹配profile/训练条件。未遍历无关强凸optimum/全附表证明，不将它们授LLM收敛；未核实现/复现。
 
 旧约束→增量→选择：删监督不等省执行；source在相应操作前分别采position只省outputhead、prefix省suffixexecution、branch省一路backward。Position无偏mean不等非线性DPOloss/gradient无偏；prefix改变早晚token权重；独立正概率branch采样+逆概率只恢复当前已声明position/prefix目标的conditionalgradient。必须先区分sum/logprob与本文lengthnormalized mean；不能都叫“不改原DPO”。
 
@@ -110,7 +110,7 @@ actualowner：Ch34完整SequenceLogProb/sum/responsemask、两侧scoregradient�
 
 ## U6 — 2610.29734 Monitorability Is Trainable；2+2+2=6；Ch72有限gap提案
 
-原证：[official exact-v1 PDF](https://arxiv.org/pdf/2610.29734v1)，[HTML404原件](./source-model4-2610.29734.txt)已由PDF解除，非external。实读p1–10核心/直接实验/结论，p15/21/23–24/33–36必要协议/反侧与toy mechanism；[核心](./source-model4-2610.29734-p1-10.txt)、[必要附录文字](./source-model4-2610.29734-necessary-appendix.txt)。附录原件含p37但本次只读开头，未读完p37，不作全章签字；未核代码、复现、全40页图像。
+原证：[official exact-v1 PDF](https://arxiv.org/pdf/2610.29734v1)，[HTML404原件](./source-model4-2610.29734.txt)已由PDF解除，非external。实读p1–10核心/直接实验/结论，p15/21/23–24/33–36必要协议/反侧与toy mechanism；[核心](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model4-2610.29734-p1-10.txt)、[必要附录文字](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model4-2610.29734-necessary-appendix.txt)。附录原件含p37但本次只读开头，未读完p37，不作全章签字；未核代码、复现、全40页图像。
 
 旧约束→增量→选择：只避免CoT直接奖惩不足以保monitorability；source把已有CoT-output MI surrogate做独立post-training，在同prompt组的CoT×output likelihood矩阵上用lengthnormalized own-vs-mixture logratio，奖励cap在组内α=.75quantile再standardize以偏向低信息轨迹。新增conditionaloutput χ²软约束/νPIcontroller，惩给相同CoT重新编私人output含义，而不只锁marginaloutput；这一权限差异可以同时允许CoT分布和边缘行为改变。
 
@@ -136,7 +136,7 @@ actualowner：实际读Ch31 output/CoT reward分工、无需直接CoT奖也退�
 
 ## U7 — 2610.29927 Benchmark Difficulty Measure；2+1+3=6；Ch66有限gap提案
 
-原证：[exact-v1](https://arxiv.org/html/2610.29927v1)、[原件](./source-model4-2610.29927.txt)。实读§2测量/coverage理论、§3.1估计/诊断、§4.1–3生成机制/对照、A.2限制、B.1 Lipschitzcoupling证明/B.2全部maxgap证明、C.4–5定义/拟合比较开头/C.6后验不确定性、E.1与E.2直接验证。不冒所有表/图/IRT诊断原始响应全核；不核artifact/复现或将测量框架扩为science应用。
+原证：[exact-v1](https://arxiv.org/html/2610.29927v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model4-2610.29927.txt)。实读§2测量/coverage理论、§3.1估计/诊断、§4.1–3生成机制/对照、A.2限制、B.1 Lipschitzcoupling证明/B.2全部maxgap证明、C.4–5定义/拟合比较开头/C.6后验不确定性、E.1与E.2直接验证。不冒所有表/图/IRT诊断原始响应全核；不核artifact/复现或将测量框架扩为science应用。
 
 旧约束→增量→选择：均分隐含题目difficulty经验measure，既会偏离用途权重，也会完全不观察一个局部难度区间；source区分W1 mismatchedmeasure与最大相邻gap，在声明的难度轴/条件模型中给出分数失真与局部改善不可检测的边界，再以固定原panel能力给新题单独校准、targetmidpoint重写/人审插题。选择从“更多同题重复/更大总体均分”转为“先核目标人口与空缺区域，再决定补题/重复”。
 
@@ -161,7 +161,7 @@ actualowner：实际读Ch66 IRTposterior排序、forced-ceiling题审计、WILD�
 
 ## U8 — 2610.29932 FrontierCS2；2+1+2=5；建议具体No Change/报告保留
 
-原证：[exact-v1](https://arxiv.org/html/2610.29932v1)、[原件](./source-model4-2610.29932.txt)。实读§3构建/§4judge/§5.1–5.3协议及主结果口径、§6.3直接反例/§7总结、AppB资源说明；未审全部48任务原repo/patch或不相关cryptography/FPGA机制，不将这些case当项目新机制，不复现。
+原证：[exact-v1](https://arxiv.org/html/2610.29932v1)、[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261023/source-model4-2610.29932.txt)。实读§3构建/§4judge/§5.1–5.3协议及主结果口径、§6.3直接反例/§7总结、AppB资源说明；未审全部48任务原repo/patch或不相关cryptography/FPGA机制，不将这些case当项目新机制，不复现。
 
 旧约束→增量→选择：从作者workingrepo删contribution却保依赖，比一段problemstatement生成单program更接近集成研发；judge私有reference/evaluator/finalworkloads、Agent只能发允许文件patch，最终一份nomination按everymetric×everyheldoutworkload验收。给出meanfinalscore超过reference而仍因某quality/workloadfail的直接系统case，修正“平均更高等于R&D通过”的解释；不证明Agent创新或通过论文review。
 

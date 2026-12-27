@@ -6,7 +6,7 @@
 
 ## 2510.10179v1 MOJOFuzzer：N→窄P提案
 
-[原HTML](https://arxiv.org/html/2510.10179v1)、[saved196445bytes](SUP_CORE_2510.10179_20261014.raw)。实际IV开始/IV-A必要data和seed说明、IV-B完整含Algo2、V-C完整TIV、VI/VII。没有重述或执行代码/payload。
+[原HTML](https://arxiv.org/html/2510.10179v1)、[saved196445bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.10179_20261014.raw)。实际IV开始/IV-A必要data和seed说明、IV-B完整含Algo2、V-C完整TIV、VI/VII。没有重述或执行代码/payload。
 
 成熟prompt/seed bank＋two-stage syntax/bug SFT不是新名准入。原具体分支把code-level seed mutation与prompt-level再生成分责，模型生成“有效API/可执行语法/语义作用”三层不等；TIV FT-alone比HM-alone对hallucination减少明显更大，GPT4的mutation score相近但API常错，代码复杂度/调用数优先不是测试消费资格。这一反馈选择指标与生成能力的反侧可保窄P，而非13bugs/编译器名字。
 
@@ -14,7 +14,7 @@
 
 ## 2510.10241v1 ImCoref：N→窄P提案
 
-[原HTML](https://arxiv.org/html/2510.10241v1)、[saved467554bytes](SUP_CORE_2510.10241_20261014.raw)。实际完整3.1、4.3/T5、Limitations以及AppF完整T18，未阅所有附件。
+[原HTML](https://arxiv.org/html/2510.10241v1)、[saved467554bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.10241_20261014.raw)。实际完整3.1、4.3/T5、Limitations以及AppF完整T18，未阅所有附件。
 
 原相邻独立chunks直接拼接不能传前段信息，LBM用前段SEP hidden作为carrier，broadcast-concat→FC或MHA→residual+Norm调制后一chunk，left-to-right且只independent策略。具体跨段carrier/消费位置与quality-resource条件可保，而非Checker-Splitter泛RAG/agent组合。SEP瓶颈不等full-context/cache状态或所有长程关系完整；MHA两个参数未说明Q/K/V shape，不自行补实现。
 

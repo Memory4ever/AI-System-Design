@@ -249,9 +249,9 @@ MM当前 **24P/17C/2O，36AB/7title**。仍无新增arXiv确定当窗候选/评�
 
 | 身份 | 实际原件范围与独立裁决 |
 | --- | --- |
-| 2507.06449 FedPhD | [原件](SUP_A11_EXTRA_2507.06449v1.html)对应IV-A/B Eq16–25、IV-D、V-D剪枝反侧。**P**：label distribution联动placement/aggregation，不是diffusion/FL/pruning名词组合；Eq19旧distribution未乘旧样本量、ReLU归一化非零分母、DP/MPC明示未实现，不能静默补正确公式/隐私保证。云端共同pruning不外推任意客户端形状兼容。 |
-| 2507.06802 Speech Tokenizer | [原件](SUP_A11_EXTRA_2507.06802v1.html)对应§2/Eq1–7、§3.2 token-swap、§3.3–3.4/Table4。**P**：第一semantic分量与第二acoustic residual约束有明确干预/取舍；50token/s ASR WER 0.290反劣0.253。Eq5只称A(x)连续概率域，未清楚归一化quantized residual，不猜softmax；classifier训练30epoch与ASR训练3epoch，不认全无训练。 |
-| 2507.06829 SEAT | [原件](SUP_A11_EXTRA_2507.06829v1.html)对应§2.1/Eq2–4/§2.2–2.3、§3.1/§3.4。**P**：跨轮共享答案使低熵共识可错，12.5→37.5→0个例伴熵持续下降。负SE脚注明示未校正，不等标准Shannon概率熵；1000/10000校准口径与完整8轮执行不支持端到端实测节省，Secretary启发不授最优性。 |
+| 2507.06449 FedPhD | [原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_EXTRA_2507.06449v1.html)对应IV-A/B Eq16–25、IV-D、V-D剪枝反侧。**P**：label distribution联动placement/aggregation，不是diffusion/FL/pruning名词组合；Eq19旧distribution未乘旧样本量、ReLU归一化非零分母、DP/MPC明示未实现，不能静默补正确公式/隐私保证。云端共同pruning不外推任意客户端形状兼容。 |
+| 2507.06802 Speech Tokenizer | [原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_EXTRA_2507.06802v1.html)对应§2/Eq1–7、§3.2 token-swap、§3.3–3.4/Table4。**P**：第一semantic分量与第二acoustic residual约束有明确干预/取舍；50token/s ASR WER 0.290反劣0.253。Eq5只称A(x)连续概率域，未清楚归一化quantized residual，不猜softmax；classifier训练30epoch与ASR训练3epoch，不认全无训练。 |
+| 2507.06829 SEAT | [原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250711/SUP_A11_EXTRA_2507.06829v1.html)对应§2.1/Eq2–4/§2.2–2.3、§3.1/§3.4。**P**：跨轮共享答案使低熵共识可错，12.5→37.5→0个例伴熵持续下降。负SE脚注明示未校正，不等标准Shannon概率熵；1000/10000校准口径与完整8轮执行不支持端到端实测节省，Secretary启发不授最优性。 |
 | 2507.07030 UniConv | [原件](SUP_A11_EXTRA_2507.07030v1.html)对应§3.2–3.5/Eq1、§4.5–4.6/4.8/Limitations。**P**：EOS检索/生成共享参数时CII改善生成却损retrieval，DDM纠正passage/response监督对象错位；separated generator无CII，不能把差异因果归于shared architecture。分阶段只是future work，7B latency仍受限。 |
 
 4项均**窄P**，准入N关闭；不把中心数学/成本宣传采用为Evidence。结合§9，root96为 **73P/23C/0N**；MM另43为24P/17C/2O，合计139项处置为 **97P/40C/2O**（其中含MM的7题名C，不称139完整AB）。更精确的发现分层是154=132完整AB+22题名；处置总和另合root15题名C，得 **97P/55C/2O**。日期/同稿尚未证P不评分，不授正面Coverage。

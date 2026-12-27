@@ -16,7 +16,7 @@
 ## 2507.02002 Dynamic Strategy Adaptation
 
 - 完整题名精确搜索及`"Dynamic Strategy Adaptation in Multi-Agent Environments" July 2025`、同题`"Shaurya" github`；无更早正文项目入口。v1 HTML实际公开外链只有arxiv基础设施/参考，并无已声明project链接。
-- 作者本人[LinkedIn公告](https://www.linkedin.com/posts/shaurya-mallampati-4881652bb_dynamic-strategy-adaptation-in-multi-agent-activity-7347281108805332992-M9_s)可读，完整原件[author-post](date-2507.02002-author-post.html)中JSON-LD `datePublished=2025-07-05T15:12:02.196Z`。它是更晚作者公告，不证明arxiv早一天还是两天，不移动论文归属。未用opaque activity ID猜日期。
+- 作者本人[LinkedIn公告](https://www.linkedin.com/posts/shaurya-mallampati-4881652bb_dynamic-strategy-adaptation-in-multi-agent-activity-7347281108805332992-M9_s)可读，完整原件[author-post](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/05/_sources/date-2507.02002-author-post.html)中JSON-LD `datePublished=2025-07-05T15:12:02.196Z`。它是更晚作者公告，不证明arxiv早一天还是两天，不移动论文归属。未用opaque activity ID猜日期。
 - SciRate/aimodels辅助索引标Jul04且混当前v4，只作可能公告线索，不能替primary。官方月列表精确尝试`https://arxiv.org/list/cs.MA/2507?skip=0&show=200`返回400，纠正show100后404；web对应2025-07路径cache miss。没有有效列表原件，不称已看全部月列表/零条，也没有因此建立整类关闭队列。
 
 ## 当前处置与恢复点

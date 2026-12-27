@@ -4,9 +4,9 @@
 
 ## 身份与实际范围
 
-实际读 [root 准备包](./SUP_ROOT_EVIDENCE_10877.md)后回 [精确官方 v1 raw](./SUP_ROOT_CORE_10877.raw)、[manifest](./SUP_ROOT_10877_MANIFEST_RESULT.json)：`https://arxiv.org/html/2603.10877v1`，GET200、818243 bytes、2026-10-10T03:47:02.593605Z。实际从原 HTML 顺读完整 §3.1–3.3/Prop1–2/Eq1–7、§4、完整 Tables2–5（HTML IDs S4.T2/S5.T3–T5）、§5–6 必要正文及消融、完整 Table17、结论/Limitations；仅为成本边界追加实际 AppC 配置文字。数学直读 alttext，不采笔记 B 编号为原文页码。图只读正文/caption，不认证坐标；未扩无关全图/附录、旧版、代码或复现。
+实际读 [root 准备包](./SUP_ROOT_EVIDENCE_10877.md)后回 [精确官方 v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ROOT_CORE_10877.raw)、[manifest](./SUP_ROOT_10877_MANIFEST_RESULT.json)：`https://arxiv.org/html/2603.10877v1`，GET200、818243 bytes、2026-10-10T03:47:02.593605Z。实际从原 HTML 顺读完整 §3.1–3.3/Prop1–2/Eq1–7、§4、完整 Tables2–5（HTML IDs S4.T2/S5.T3–T5）、§5–6 必要正文及消融、完整 Table17、结论/Limitations；仅为成本边界追加实际 AppC 配置文字。数学直读 alttext，不采笔记 B 编号为原文页码。图只读正文/caption，不认证坐标；未扩无关全图/附录、旧版、代码或复现。
 
-[完整 v1 题摘及可见 history](./SUP_ABS3_10877.txt)已实际回读：四作者 Ayan Sengupta/Shantanu Dixit/Md Shad Akhtar/Tanmoy Chakraborty；标题 From Images to Words: Efficient Cross-Modal Knowledge Distillation to Language Models from Black-box Teachers，唯一显示 v1，无显示纠错/撤回或具名早稿说明。不由这一轻量检查证明完整版本史；Mar11 Submitted 不作公开日。
+[完整 v1 题摘及可见 history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10877.txt)已实际回读：四作者 Ayan Sengupta/Shantanu Dixit/Md Shad Akhtar/Tanmoy Chakraborty；标题 From Images to Words: Efficient Cross-Modal Knowledge Distillation to Language Models from Black-box Teachers，唯一显示 v1，无显示纠错/撤回或具名早稿说明。不由这一轻量检查证明完整版本史；Mar11 Submitted 不作公开日。
 
 ## 方法与理论：可支持与不可支持分别保留
 

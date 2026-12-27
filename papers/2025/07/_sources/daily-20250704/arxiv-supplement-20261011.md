@@ -13,13 +13,13 @@
 | agent AND LLM；相同scope | 20/20题名 | [查询](./supplement-20261011/advanced-agent.json) |
 | quoted vision-language OR world model OR video generation OR vision language action | 收窄后17/17题名 | [查询](./supplement-20261011/advanced-multimodal-narrow.json) |
 | quoted GPU kernel OR tensor parallel OR LLM runtime OR distributed training | 1/1题名，弥补旧硬件请求超时；非全部compiler/kernel术语覆盖 | [查询](./supplement-20261011/advanced-hardware-narrow.json) |
-| 官方cs.CL七月列表skip0/show25 | 实读25标题，页面总1672仅月份库存；没有日级公告栏目。旧web缓存1669与本次1672分开，不作当天数量 | [原件](./supplement-20261011/official-csCL-july-first25.html) |
+| 官方cs.CL七月列表skip0/show25 | 实读25标题，页面总1672仅月份库存；没有日级公告栏目。旧web缓存1669与本次1672分开，不作当天数量 | [原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/supplement-20261011/official-csCL-july-first25.html) |
 
 有效收窄查询181次题名、141去重身份。早期未加引号multimodal有90项，混入通用model/应用，保留响应但仅作宽标题线索；与有效主题合计177身份，非177待审论文。按相关机制/反证线索定点读72个新的精确v1完整题摘，最终来源回核再定点补3项，共75；旧8有效判断复用，不重算原7日期项。其余宽标题不宣称完整题摘阅读或全部贡献关闭。
 
 第一次model误用most-recent submission且未正确选择CS，不作为覆盖或公开日期证据。早期hardware空表单也未保留CS/日期选中，不能解释为零命中。有效查询以CS+cross-list+submitted_date_first响应为准；page2抽取一度混入list-title，已据同一raw机械修正title/id，未改来源。
 
-[日级公告probe](./supplement-20261011/advanced-announcement-probe.html)返回表单，明示Announcement date只支持year/month。Jul3输入不代表日级查询成功或零命中；月份列表也不提供独立公开日。停止重复已确认不支持的入口，保留必要公开日缺口，不由submission/ID/schedule推造。
+[日级公告probe](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/supplement-20261011/advanced-announcement-probe.html)返回表单，明示Announcement date只支持year/month。Jul3输入不代表日级查询成功或零命中；月份列表也不提供独立公开日。停止重复已确认不支持的入口，保留必要公开日缺口，不由submission/ID/schedule推造。
 
 ## 精确题摘与当前判断
 
@@ -133,4 +133,4 @@ root回核Advanced model page2实际响应时定点发现[2507.01645v1 — Adapt
 
 随后只搜索此精确标题/AMLDS身份，发现[作者机构公告](https://dcse.fmipa.ugm.ac.id/peneliti-dike-ugm-kaji-strategi-adaptasi-language-model-untuk-bahasa-bahasa-daerah-indonesia/)。已读完整正文：页面发布日期2025-07-02，正文June30为叙述日期，AMLDS July19–21为会议日期，均不能改写为本日公开。公告已经披露seen/related/unseen条件、MAD-X语言/任务adapter分工及tokenization不能单独解释迁移的同核心观察；[原响应](./supplement-20261011/01645-author-institution-announcement.html)保留身份与日期。公告披露日不直接证明论文完整正文首次公开日；是否另有本日新正文/实质增量事件仍由独核区分，不能仅新arXiv上传就再计新贡献。第三方索引仅恢复IEEE DOI/11159428身份，官方IEEE页面cache miss，不授正式发表日期或全篇读取；不扩会议历史。
 
-另外两项精确原件：[01543v1](./supplement-20261011/abs-2507.01543v1.html)、[01594v1](./supplement-20261011/abs-2507.01594v1.html)。root均另读完整题摘/comments/版本，Ptolemy已独核且为01594另读决定性局部：实际v1标题为Emotionally Intelligent Task-oriented Dialogue Systems，而不是Advanced最新版的All Learning Has an Emotional Basis。01543的外部上下文反证潜力与01594的多目标取舍潜力、版本边界和未检查范围见独核§9；共同扩查只这两个具名身份，不声称余下标题已全量关闭。原17决定core加01594局部为18项；root不自称读取后者core或完成候选证据。
+另外两项精确原件：[01543v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/supplement-20261011/abs-2507.01543v1.html)、[01594v1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250704/supplement-20261011/abs-2507.01594v1.html)。root均另读完整题摘/comments/版本，Ptolemy已独核且为01594另读决定性局部：实际v1标题为Emotionally Intelligent Task-oriented Dialogue Systems，而不是Advanced最新版的All Learning Has an Emotional Basis。01543的外部上下文反证潜力与01594的多目标取舍潜力、版本边界和未检查范围见独核§9；共同扩查只这两个具名身份，不声称余下标题已全量关闭。原17决定core加01594局部为18项；root不自称读取后者core或完成候选证据。

@@ -4,7 +4,7 @@
 
 ## 精确原件及实际读界
 
-HTMLfirst [exact-v1](https://arxiv.org/html/2606.02800v1)。沿用[完整S2方法切片](2606.02800v1.S2.methods.txt)，本轮只定点恢复[S4.2](2606.02800v1.S4.SS2.txt)、[E.4](2606.02800v1.A5.SS4.txt)、[E.5](2606.02800v1.A5.SS5.txt)及[S5.2](2606.02800v1.S5.SS2.txt)必要预算段，fetch实际exit0。大HTML2.95M不作全报告逐项队列；section匹配同时取得A3 synthetic dataset原件但未审、也不是必读。首次直接打印对象输出超过外层预算，随后从完整保存toolresult分段读所需证据，不以截断签足。
+HTMLfirst [exact-v1](https://arxiv.org/html/2606.02800v1)。沿用[完整S2方法切片](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260604/2606.02800v1.S2.methods.txt)，本轮只定点恢复[S4.2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260604/2606.02800v1.S4.SS2.txt)、[E.4](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260604/2606.02800v1.A5.SS4.txt)、[E.5](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260604/2606.02800v1.A5.SS5.txt)及[S5.2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260604/2606.02800v1.S5.SS2.txt)必要预算段，fetch实际exit0。大HTML2.95M不作全报告逐项队列；section匹配同时取得A3 synthetic dataset原件但未审、也不是必读。首次直接打印对象输出超过外层预算，随后从完整保存toolresult分段读所需证据，不以截断签足。
 
 实际读S2完整；S4.2开头与4.2.1/4.2.2、4.2.5 RobotPolicy完整；E.4/T31/E.5完整；S5.2仅开头训练stack/早段loader（尚非完整loader/CP证明/所有infra）。未读4.2.3/4.2.4全文、A3、全结果/全部benchmark、图像像素或代码/复现。拟采用命题不依赖未读部分，支持及直接关键反侧足即止。
 

@@ -4,7 +4,7 @@
 
 ## 原件与实际范围
 
-实际读[准备包](./SUP_MINIMUM_10978.md)、[完整v1题摘/history](./SUP_ABS3_10978.txt)、[官方精确v1原件](./SUP_CORE_10978.raw)及[GET结果](./SUP_CORE_10978_MANIFEST_RESULT.json)。身份GroundCount: Grounding Vision-Language Models with Object Detection for Mitigating Counting Hallucinations，五位作者与题摘对应；官方URL `https://arxiv.org/html/2603.10978v1`，GET200、212260 bytes、2026-10-10T03:53:30.161436Z。当前题摘仅显示v1，无可见Comments撤回/纠错或具名先稿信号；不据提交日或无信号推全网从无先稿。
+实际读[准备包](./SUP_MINIMUM_10978.md)、[完整v1题摘/history](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10978.txt)、[官方精确v1原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10978.raw)及[GET结果](./SUP_CORE_10978_MANIFEST_RESULT.json)。身份GroundCount: Grounding Vision-Language Models with Object Detection for Mitigating Counting Hallucinations，五位作者与题摘对应；官方URL `https://arxiv.org/html/2603.10978v1`，GET200、212260 bytes、2026-10-10T03:53:30.161436Z。当前题摘仅显示v1，无可见Comments撤回/纠错或具名先稿信号；不据提交日或无信号推全网从无先稿。
 
 实际原件必要范围为完整§III-A–C、Table I、§IV-A–D、§V-A–E、完整Table II及§VI，图只读正文/caption，不签图4未视觉核的每格数字。实际顺读[Ch23](../../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md)开头representation identity 16–43、readout/空间细节/grounding 93–119完整相关局部；没有读取无关旧论文/图像像素/实现、全附录或运行复现。
 

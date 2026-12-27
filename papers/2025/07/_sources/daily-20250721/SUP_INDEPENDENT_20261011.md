@@ -92,9 +92,9 @@
 四个原P必要窄段已实际读取：
 
 - LeanTree v1 §1/§3.2-3.4与Appendix B，见[本地原件](SUP_core-2507.14722v1_20261011.raw)。原REPL未kernel检查assignment的错误接受，与Apr10,2025全term检查遇syntactic branching的false-negative分开；作者增量检查及独立full Lean验证仍不证明任意verifier安全。作者已修FIRST/筛选/README，不再把分解概念充新贡献。
-- Docopilot v1 §5.5 Table6及§5.2/5.3 RAG对照，见[原件](SUP_core-2507.14675v1_20261011.raw)。不同文档来源改变局部Acc/F1，支撑recipe潜力，不授架构首创/端到端普遍成本或受控全组件归因。
-- FCRF v1 §IV-D，见[原件](SUP_core-2507.14975v1_20261011.raw)：task type/objects/interactions控制simple/in-depth，预算与object+interaction难度归一化挂钩；不是只给反思流程改名。
-- EduThink v1 §3及Table3 Note，见[原件](SUP_core-2507.15015v1_20261011.raw)：§/†分别来自Long2024/Liang2024文献，raw critique为本文结果，不能称同配置受控下降。作者已补model/prompt/evaluator/budget可比性限制。本复核未完整核Table4/6或所有实验，不能转为完整Evidence。
+- Docopilot v1 §5.5 Table6及§5.2/5.3 RAG对照，见[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_core-2507.14675v1_20261011.raw)。不同文档来源改变局部Acc/F1，支撑recipe潜力，不授架构首创/端到端普遍成本或受控全组件归因。
+- FCRF v1 §IV-D，见[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_core-2507.14975v1_20261011.raw)：task type/objects/interactions控制simple/in-depth，预算与object+interaction难度归一化挂钩；不是只给反思流程改名。
+- EduThink v1 §3及Table3 Note，见[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_core-2507.15015v1_20261011.raw)：§/†分别来自Long2024/Liang2024文献，raw critique为本文结果，不能称同配置受控下降。作者已补model/prompt/evaluator/budget可比性限制。本复核未完整核Table4/6或所有实验，不能转为完整Evidence。
 
 Flow等变误写任意time-warp已实际反馈并确认作者收窄到one-parameter Lie subgroup。上述窄段只消歧准入，不制造全51篇全文待办。
 
@@ -111,18 +111,18 @@ EX重点样本核定：ArabicReview为数据目录/文档/许可/采纳缺口，
 | 来源ID | 实际复核的切片、停止与保留 |
 | --- | --- |
 | SRC-OPENAI | [RSS raw](SUP_openai_20261011.raw)1287项，pubDate转BJT，目标Jul20无列示；邻接Jul18/21。限RSS登记事件，不移动旧hourwindow社会使命文章。 |
-| SRC-ANTHROPIC | [raw](SUP_anthropic_20261011.raw)内177个publishedOn含重复，168 unique timestamps；July邻接Jul15/下个Aug1。定点Subliminal [raw](SUP_subliminal-blog_20261011.raw)可见Jul22，不能代论文首次公开。 |
-| SRC-GOOGLE-AI | DeepMind真实[path page5](SUP_deepmind-page5_20261011.raw)/[page6](SUP_deepmind-page6_20261011.raw)各24 time，读至Apr/June；July七事件而非五。已有四篇原件datePublished为IMO/Backstory Jul21、FlashLite Jul22、T5Gemma Jul9；独立官方原页补核[AlphaEarth Jul30](https://deepmind.google/blog/alphaearth-foundations-helps-map-our-planet-in-unprecedented-detail/)、[Aeneas Jul23](https://deepmind.google/blog/aeneas-transforms-how-historians-connect-the-past/)、[MedGemma Jul9](https://research.google/blog/medgemma-our-most-capable-open-models-for-health-ai-development/)，仅日期，不读为新候选。Google [Publications raw](SUP_google-pubs_20261011.raw)年度/筛选form不能恢复目标公开日，缺口隔离不扫全年。 |
+| SRC-ANTHROPIC | [raw](SUP_anthropic_20261011.raw)内177个publishedOn含重复，168 unique timestamps；July邻接Jul15/下个Aug1。定点Subliminal [raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_subliminal-blog_20261011.raw)可见Jul22，不能代论文首次公开。 |
+| SRC-GOOGLE-AI | DeepMind真实[path page5](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_deepmind-page5_20261011.raw)/[page6](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_deepmind-page6_20261011.raw)各24 time，读至Apr/June；July七事件而非五。已有四篇原件datePublished为IMO/Backstory Jul21、FlashLite Jul22、T5Gemma Jul9；独立官方原页补核[AlphaEarth Jul30](https://deepmind.google/blog/alphaearth-foundations-helps-map-our-planet-in-unprecedented-detail/)、[Aeneas Jul23](https://deepmind.google/blog/aeneas-transforms-how-historians-connect-the-past/)、[MedGemma Jul9](https://research.google/blog/medgemma-our-most-capable-open-models-for-health-ai-development/)，仅日期，不读为新候选。Google [Publications raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_google-pubs_20261011.raw)年度/筛选form不能恢复目标公开日，缺口隔离不扫全年。 |
 | SRC-META-AI | Blog真实1-4页有不同卡片，page4 Jul21 startup/AWS→Jun27 Seamless→旧项且Jun4/17非单调；读整个目标页，不用反复featured2026区停止。Research overview无历史论文目录，不能授机构论文全覆盖。 |
-| SRC-QWEN | 首页及[page2 raw](SUP_qwen-page2_20261011.raw)：Jul22 coder→Jun27 TTS/Jun26 VLo，到旧条目停止。限官方Blog，不扩repo。 |
-| SRC-DEEPSEEK | [updates raw](SUP_deepseek_20261011.raw)May28→Aug21之间没有Jul20登记事件，限该changelog。 |
-| SRC-MOONSHOT | [raw](SUP_moonshot_20261011.raw)26个time，2024May29→2025Nov7，Jul17→Aug1；K2 Jul11不入新增日。 |
-| SRC-TENCENT-HUNYUAN | [publicList request](SUP_hunyuan-public_20261011.request.json)POST pageNum1/pageSize100/renderType0，[raw](SUP_hunyuan-public_20261011.raw)code0/total9/list9，仅2026日期；成功接口不足2025历史。动态壳未读完，作者两次浏览器失败仅继承观察，不称独立DOM复现；不读2026正文/私有接口。 |
-| SRC-ZAI | [page2](SUP_zai-page2_20261011.raw)/[page3](SUP_zai-page3_20261011.raw)实际18卡/date数组相同，末端Dec7,2025且没有更多。JS公开page路线已尝试，不再称More未试；目标July目录仍缺。 |
+| SRC-QWEN | 首页及[page2 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_qwen-page2_20261011.raw)：Jul22 coder→Jun27 TTS/Jun26 VLo，到旧条目停止。限官方Blog，不扩repo。 |
+| SRC-DEEPSEEK | [updates raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_deepseek_20261011.raw)May28→Aug21之间没有Jul20登记事件，限该changelog。 |
+| SRC-MOONSHOT | [raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_moonshot_20261011.raw)26个time，2024May29→2025Nov7，Jul17→Aug1；K2 Jul11不入新增日。 |
+| SRC-TENCENT-HUNYUAN | [publicList request](SUP_hunyuan-public_20261011.request.json)POST pageNum1/pageSize100/renderType0，[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_hunyuan-public_20261011.raw)code0/total9/list9，仅2026日期；成功接口不足2025历史。动态壳未读完，作者两次浏览器失败仅继承观察，不称独立DOM复现；不读2026正文/私有接口。 |
+| SRC-ZAI | [page2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_zai-page2_20261011.raw)/[page3](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_zai-page3_20261011.raw)实际18卡/date数组相同，末端Dec7,2025且没有更多。JS公开page路线已尝试，不再称More未试；目标July目录仍缺。 |
 | SRC-BYTEDANCE-SEED | [US request](SUP_seed-papers-US_20261011.request.json)真实x-tt-locale:US、type1/year2025/token0/count20；[raw](SUP_seed-papers-US_20261011.raw)18数组/total94/next20/has_more，Dec15→Jun26非单调，目标邻接GR3 Jul21、CoT Jul10。无header空payload已纠正，token0停止是有限切片非94全站；Blog type2 token0/20真实15/18条、total49、到Mar12，Jul22→Jul15。未代签论文公开日。 |
-| SRC-BAIDU-ERNIE | [真实page2](SUP_ernie-page2_20261011.raw)6条、1/2末页，Aug14→Jun30跨目标；不继续历年。 |
-| SRC-XIAOMI-MIMO | [home raw](SUP_mimo_20261011.raw)Paper8条：2025May12/Jun4/Sep19/Oct21及4个2026目录项，只核metadata。Blog15+More无日期；公开index/homechunk恢复route而/blog/实际单篇Dec16,2025，不是历史索引。Sep19遗漏已反馈修正；Blog目标缺口保留，不继承July11额外chunk观察。 |
-| SRC-MINIMAX | [EN raw](SUP_minimax_20261011.raw)12个日期卡最早Oct27,2025；[CN raw](SUP_minimax-cn_20261011.raw)13卡，多Jan15,2025 MiniMax01，其余最早Oct27。读可见页停止，不能证明未登记/移除历史没有发布，不复用无效query page2。 |
+| SRC-BAIDU-ERNIE | [真实page2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_ernie-page2_20261011.raw)6条、1/2末页，Aug14→Jun30跨目标；不继续历年。 |
+| SRC-XIAOMI-MIMO | [home raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_mimo_20261011.raw)Paper8条：2025May12/Jun4/Sep19/Oct21及4个2026目录项，只核metadata。Blog15+More无日期；公开index/homechunk恢复route而/blog/实际单篇Dec16,2025，不是历史索引。Sep19遗漏已反馈修正；Blog目标缺口保留，不继承July11额外chunk观察。 |
+| SRC-MINIMAX | [EN raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_minimax_20261011.raw)12个日期卡最早Oct27,2025；[CN raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_minimax-cn_20261011.raw)13卡，多Jan15,2025 MiniMax01，其余最早Oct27。读可见页停止，不能证明未登记/移除历史没有发布，不复用无效query page2。 |
 | SRC-ARXIV | 四份原Atom数与request一致，限提交日四主题，一页各足；公开announcement只支持年月不是精确日，[daylist请求](SUP_arxiv-daylist_20261011.request.json)HTTP400非零命中，availability通常日程非实际公开。公开日/先稿隔离，不以ID月份/提交/元数据更新补造。 |
 
 Meta/DeepMind/Seed/ERNIE已恢复切片不再继承旧“目录完全不可得”；Google Publications、Hunyuan、Z.ai、MiMo Blog、arXiv公开批次仍非正面Coverage。其余已检查仅限上述目录切片，不声称全站无遗漏。辅助搜索没有读到必要原件不等于零命中，也不把未采用space站点作primary evidence。
@@ -133,7 +133,7 @@ Meta/DeepMind/Seed/ERNIE已恢复切片不再继承旧“目录完全不可得�
 
 LeanTree论坛[pROVJwTb6w](https://openreview.net/forum?id=pROVJwTb6w)、Memorization论坛[c6nqmjfG1Y](https://openreview.net/forum?id=c6nqmjfG1Y)：本复核实际打开两forum及各自公开PDF端点，均challenge，未读到稿件；作者API请求403原件亦核。不能从forum ID代签同一家族/更早公开。只恢复这两个具名正文、identity对应与public-date语义，不扫整会议或绕challenge。
 
-Dr. Boot [v1](https://arxiv.org/abs/2507.15889v1) Comments明确2023 University of Amsterdam Master's thesis及[record54126](https://scripties.uba.uva.nl/search?id=record_54126)；本复核在线实际访问失败，随后作者恢复官方200响应。本复核实际读取[该raw](SUP_drboot-thesis_20261011.raw)，核题名、NJL van der Vleuten、Jaar2023及完整AB与v1内容对应，支持更早学位论文家族提示，但Jaar不自动证明公开日，未读2023全文或确认具体修订。作者应将其列为具体先稿门：核原正文及必要实质事件差额、可解释首次公开日期；不能把2025新ID当首次。取得后只路由真实归属，不在本日catchup。Subliminal Blog Jul22事件窗外，也不能决定最早manuscript date。
+Dr. Boot [v1](https://arxiv.org/abs/2507.15889v1) Comments明确2023 University of Amsterdam Master's thesis及[record54126](https://scripties.uba.uva.nl/search?id=record_54126)；本复核在线实际访问失败，随后作者恢复官方200响应。本复核实际读取[该raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_drboot-thesis_20261011.raw)，核题名、NJL van der Vleuten、Jaar2023及完整AB与v1内容对应，支持更早学位论文家族提示，但Jaar不自动证明公开日，未读2023全文或确认具体修订。作者应将其列为具体先稿门：核原正文及必要实质事件差额、可解释首次公开日期；不能把2025新ID当首次。取得后只路由真实归属，不在本日catchup。Subliminal Blog Jul22事件窗外，也不能决定最早manuscript date。
 
 当确证窗内事件后，才评分并按命题需要进入标准/深入审阅、独立证据复核、owner具体论点与Books差额比较；不得因本文件P校准直接采用。必要主张未变可复用现有题摘/窄段，不机械全读51篇。未做Books章节核对，故不声称已有覆盖；本轮不写书的原因是公开身份门未过，而非NoChange主题已覆盖。正式候选0、Evidence完成0、新Books采用/修改0，不是没有潜力。
 
@@ -153,7 +153,7 @@ Dr. Boot [v1](https://arxiv.org/abs/2507.15889v1) Comments明确2023 University 
 
 DrBoot闭合的是具名先稿处置，而非理论或全部实验完成：[bitstream](SUP_drboot-bitstream_20261011.raw)公开HAL的bundle链接、[bundle](SUP_drboot-bundle_20261011.raw)的item链接、[item](SUP_drboot-item_20261011.raw)均已实际读取，对应同一PDF/record54126。item同题名、作者及完整AB，`dc.date.available`/accessioned为原值2024-01-09T16:01:41Z（BJT日期2024-01-10）、issued=2023、inArchive/discoverable true、withdrawn false。没有拿issued、封面或lastModified作first-public。不能确定世界最早公开日，但官方available字段与同贡献正文足以排除其2025-07-20首次公开。
 
-实际只读[73页旧PDF](SUP_drboot-thesis-pdf_20261011.pdf)封面/目录、PDF第4页完整摘要及第45页§6结论（纸页41），另有引言短段，不通读全文。封面July26,2023仅论文日期；摘要/结论已经包括repair训练收益、推理repair不优于同量采样和APPS测试问题。本日潜力使用的这些具体命题已有更早稿，不能当2025新发现贡献；未作全篇逐字版本diff或声称没有任何其他修订。作者README正确将其单独排除并交root归属协调，其余50项日期隔离，未扩日/catchup。
+实际只读[73页旧PDF](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250721/SUP_drboot-thesis-pdf_20261011.pdf)封面/目录、PDF第4页完整摘要及第45页§6结论（纸页41），另有引言短段，不通读全文。封面July26,2023仅论文日期；摘要/结论已经包括repair训练收益、推理repair不优于同量采样和APPS测试问题。本日潜力使用的这些具体命题已有更早稿，不能当2025新发现贡献；未作全篇逐字版本diff或声称没有任何其他修订。作者README正确将其单独排除并交root归属协调，其余50项日期隔离，未扩日/catchup。
 
 此时全部51项具体准入/处置均已实际覆盖，没有以外部日期缺失掩盖未读准入。最后普通项仅为把独立已读的AlphaEarth/Aeneas/MedGemma三个窗外日期补入正式来源表，不要求作者重扫或扩读其正文；最终DAY在该文本到位后追加。
 

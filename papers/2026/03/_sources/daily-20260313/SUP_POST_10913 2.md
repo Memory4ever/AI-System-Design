@@ -6,7 +6,7 @@
 
 不是只匹配提案：实际顺读 [Ch76](../../../../../books/part-07-agent/76-rag.md) 当前 **73–99完整局部**（大输出后对91–99另行读完整），包括 document/query/answer职责引入、query variant完整两段、query-only完整83/85、新87/89、reader-utility完整91/93及后续多query verifier分支；实际读章末 **1730 root本人Review note**及相邻末注。旧query-only与reader-utility机制、限制和fallback未删除或覆盖，新段为不同训练侧选择，不暗示必须升级。
 
-回对[经独核的逐字PRE](./SUP_EVIDENCE_10913.md)和[独核Source记录](./SUP_INDEPENDENT_10913.md)，并重新直接读[精确v1 raw](./SUP_CORE_10913.raw)的§3双目标/训练与推理、完整§6解释边界、AppA训练参数。T1–3的既有实际完整原证复用，不扩无关附件/代码/旧版。
+回对[经独核的逐字PRE](./SUP_EVIDENCE_10913.md)和[独核Source记录](./SUP_INDEPENDENT_10913.md)，并重新直接读[精确v1 raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10913.raw)的§3双目标/训练与推理、完整§6解释边界、AppA训练参数。T1–3的既有实际完整原证复用，不扩无关附件/代码/旧版。
 
 ## 实际正文判定
 

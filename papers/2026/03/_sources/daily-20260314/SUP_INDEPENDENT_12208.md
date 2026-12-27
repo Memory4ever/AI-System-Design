@@ -6,7 +6,7 @@
 
 实际恢复 AGENTS、当前 Research / Report / Prompt、Sources 使用说明与 Daily / arXiv 切片、ROADMAP、本日 LEARNING_STATE 路由及 README 停点。原窗口、原候选及 §4 前缀不动；本 ID 已通过的完整题摘准入和 Mar13 日级归属复用，不由提交时刻重新决定公开日，不加载其他日期材料。
 
-先读 [准备包](./SUP_EVIDENCE_12208.md)，随后从 [精确 v1 原 HTML](./SUP_NECESSARY_12208.raw) 实际解析并顺读 §3 / Eq1–9、§4 完整 Tables1–6、Implementation、表后直接评价和 §5。解析保留 MathML 的原始 alttext，不只读取准备者归纳；没有扩读图像像素、代码、版本差异、全部参考或未提供的 supplement。
+先读 [准备包](./SUP_EVIDENCE_12208.md)，随后从 [精确 v1 原 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260314/SUP_NECESSARY_12208.raw) 实际解析并顺读 §3 / Eq1–9、§4 完整 Tables1–6、Implementation、表后直接评价和 §5。解析保留 MathML 的原始 alttext，不只读取准备者归纳；没有扩读图像像素、代码、版本差异、全部参考或未提供的 supplement。
 
 [官方响应记录](./SUP_STOP_GATE_MANIFEST_RESULT.json) 对 `https://arxiv.org/html/2603.12208v1` 为 GET200 / 309691 bytes，2026-10-10T02:27:12.143405+00:00；exact ABS 为 GET200 / 41716 bytes。实际 [ABS 投影](./SUP_ABS_12208.txt) 的完整题摘与 history 显示 *ForensicZip: More Tokens are Better but Not Necessary in Forensic Vision-Language Models*、六作者及唯一可见 v1；第一作者 Yingxin Lai 与 From 的 Yingxing Lai 字符串差异保留，未伪称同字符串。当前该页没有可见撤回/纠错或具名早稿说明；这不是全站/全部版本无标记证明。
 

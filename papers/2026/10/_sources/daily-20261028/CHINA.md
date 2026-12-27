@@ -166,7 +166,7 @@ root新授权本人唯一写Ch75/78/83/84必要最小段与本人note，root不�
 
 ## 本轮Qwen定点恢复（替代旧动态受阻判断）
 
-2026-11-04，root提供官方bundle模块44467公开endpoint线索，仅定点复用另一日期保存的[原始QWEN_RETRIEVAL.json](../daily-20261029/QWEN_RETRIEVAL.json)，不加载其其他日研究；随后本人实调[官方公开接口](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US)复核相同边界。响应success=true，data只含articles，40项、无cursor/next分页字段；40项extra.date全部存在，最早2025-11-13T04:59:26+08:00、最晚2026-09-20T20:00:00+08:00，顺序非日期降序，因此是全40日期核对后停止、不是见首条旧日期即停。Oct27窗内条目0，仅指这个实际公开目录，不保证全网零发布或不存在未目录化事件。原件含完整返回内容/身份，后续恢复只核具体新目录/发布线索；旧脚本失败/锁屏不是当前必要缺口，Qwen来源恢复为已检查，不借其他来源Coverage通过。web读取同endpoint遇4194305长度上限，已由公开curl完整JSON解析成功解除，不记受阻。
+2026-11-04，root提供官方bundle模块44467公开endpoint线索，仅定点复用另一日期保存的[原始QWEN_RETRIEVAL.json](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/10/_sources/daily-20261029/QWEN_RETRIEVAL.json)，不加载其其他日研究；随后本人实调[官方公开接口](https://qwen.ai/api/v2/article/retrieval?type=qwen_ai&language=en-US)复核相同边界。响应success=true，data只含articles，40项、无cursor/next分页字段；40项extra.date全部存在，最早2025-11-13T04:59:26+08:00、最晚2026-09-20T20:00:00+08:00，顺序非日期降序，因此是全40日期核对后停止、不是见首条旧日期即停。Oct27窗内条目0，仅指这个实际公开目录，不保证全网零发布或不存在未目录化事件。原件含完整返回内容/身份，后续恢复只核具体新目录/发布线索；旧脚本失败/锁屏不是当前必要缺口，Qwen来源恢复为已检查，不借其他来源Coverage通过。web读取同endpoint遇4194305长度上限，已由公开curl完整JSON解析成功解除，不记受阻。
 
 ### 混元中文All再次有界恢复（2026-11-04，未取得正文）
 

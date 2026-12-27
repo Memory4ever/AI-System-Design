@@ -6,9 +6,9 @@
 
 已重新读取 AGENTS、当前 Research / Report / Prompt、Sources 使用说明与 Daily / arXiv 分组、ROADMAP、本日 LEARNING_STATE 路由和 README 停点，不加载其他日期候选。本 ID 既有完整题摘准入与日级日期夹证有效复用；不把 submitted 当 public，不搬原候选、评分、窗口或 §4 前缀。
 
-先读 [准备者证据包](./SUP_EVIDENCE_10695.md)，再直接解析 [精确 v1 官方 HTML 原件](./SUP_CORE_10695.raw) 的 §3.1–3.5：统计定义、Eq1–32、Lemma1 的明确独立性假设及必要 proof；实际读 §4、§5 完整主 Tables1–2 / 直接反侧 / 两图 caption 与作者解释、§6。MathML alttext 直接保留原式，不以准备者摘要代原证。没有展开旧水印论文、Supplementary、代码、图像像素或全版本比较；原核心支持和中心桥接争议已足够。
+先读 [准备者证据包](./SUP_EVIDENCE_10695.md)，再直接解析 [精确 v1 官方 HTML 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_CORE_10695.raw) 的 §3.1–3.5：统计定义、Eq1–32、Lemma1 的明确独立性假设及必要 proof；实际读 §4、§5 完整主 Tables1–2 / 直接反侧 / 两图 caption 与作者解释、§6。MathML alttext 直接保留原式，不以准备者摘要代原证。没有展开旧水印论文、Supplementary、代码、图像像素或全版本比较；原核心支持和中心桥接争议已足够。
 
-[响应 manifest](./SUP_CORE_10695_MANIFEST_RESULT.json) 为 `https://arxiv.org/html/2603.10695v1`，GET200 / 251794 bytes，UTC2026-10-10T02:43:13.441955+00:00。实际 [本日 ABS 原件](./SUP_ABS3_10695.raw) 的完整题摘、具名作者与 history 匹配 *RandMark: On Random Watermarking of Visual Foundation Models*、Anna Chistyakova / Mikhail Pautov；可见唯一 v1，无显示的 venue / withdrawal / correction 说明。这不是全网无早稿或全历史无勘误证明。
+[响应 manifest](./SUP_CORE_10695_MANIFEST_RESULT.json) 为 `https://arxiv.org/html/2603.10695v1`，GET200 / 251794 bytes，UTC2026-10-10T02:43:13.441955+00:00。实际 [本日 ABS 原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260313/SUP_ABS3_10695.raw) 的完整题摘、具名作者与 history 匹配 *RandMark: On Random Watermarking of Visual Foundation Models*、Anna Chistyakova / Mikhail Pautov；可见唯一 v1，无显示的 venue / withdrawal / correction 说明。这不是全网无早稿或全历史无勘误证明。
 
 ## 增量与评分
 

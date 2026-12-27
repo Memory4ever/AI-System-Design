@@ -96,7 +96,7 @@ OpenAI默认GPT4.1-2025-04-14/自动超参通常1–3epoch、b4–16/lr multipli
 
 ## R11. 04371 Speculative Actions互斥首次有限必要完成
 
-按A8，root唯一首备exact-v1：[原件](supplement-20261012/repair-root-core-2510-04371-20261026.raw)/[请求](supplement-20261012/repair-root-core-2510-04371-20261026.request.json)，200/exit0/261194B，SHA548adce82b3ca8e186c441e4d1627d4ed3fe7ccff5ab954de68e00df4593e420。实际完整§2/Alg1/Assumption1–2/Prop1、§3三环境、§4 lossy分支、A证明与B环境/成本/直接恢复对照；未核图像点值、外部实现/API实际行为或复现。原7/日R5保持，无新发现/日期请求。
+按A8，root唯一首备exact-v1：[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251008/supplement-20261012/repair-root-core-2510-04371-20261026.raw)/[请求](supplement-20261012/repair-root-core-2510-04371-20261026.request.json)，200/exit0/261194B，SHA548adce82b3ca8e186c441e4d1627d4ed3fe7ccff5ab954de68e00df4593e420。实际完整§2/Alg1/Assumption1–2/Prop1、§3三环境、§4 lossy分支、A证明与B环境/成本/直接恢复对照；未核图像点值、外部实现/API实际行为或复现。原7/日R5保持，无新发现/日期请求。
 
 可支持的接口：当前真实API未返回时由快模型预测其response，构造假想next-state，再让真实policy构造并预发下一API，把(h,q)→future暂存；真实response到达后重新计算next-call，只有相同调用才消费预发future，不把预测response写成已发生事实。cache-hit分支直接continue，原一层算法不连续扩猜树；多步/adaptive只是扩展方向。匹配还必须以完整auth/principal、版本/快照、外部时钟/新鲜度、stochastic state及effect身份限定，这是工程要求，不是原(h,q)二元key已实现的完备合同。
 

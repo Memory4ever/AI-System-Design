@@ -12,7 +12,7 @@
 
 ## 2. Advanced 参数恢复、实际分页与停止
 
-实际 [表单原件](advanced-resume-20261007/boundary/advanced-form.html)明确：Announcement date 只支持年/月。CS checkbox 使用 `classification-computer_science=y`，include cross-list；查询字段与完整 URL 保存在各 `*.request.json`，不由参数猜测过滤效果。
+实际 [表单原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251001/advanced-resume-20261007/boundary/advanced-form.html)明确：Announcement date 只支持年/月。CS checkbox 使用 `classification-computer_science=y`，include cross-list；查询字段与完整 URL 保存在各 `*.request.json`，不由参数猜测过滤效果。
 
 首批 `2025-09` 至 `2025-09-30` 六查询均返回 HTTP200/no results；加入 CS archives=all、将起点展开为 `2025-09-01` 后仍空。原件分别保存在根目录和 `repair/`，**不视作有效零命中**。换至 `2025-10-01` 上界后，六查询返回下面结果，实际逐项显示 `originally announced September 2025`；有界月度发现权限来自返回字段，不把该上界理解为具体日查询。已知 RServe 身份对照恢复 1 项旧家族。没有证明空响应的服务端根因；不把异常包装成已验证的日期算法。
 
@@ -27,13 +27,13 @@
 
 有效六页的完整原件、题摘与实际 next 链接在 `boundary/`；三种参数批次都保留，未覆盖旧请求。本轮浏览六页全部237条标题，跨页去重227身份；这不是237篇当天论文，也不是227项逐篇贡献筛选。
 
-月表短路径 `/list/cs.CL/2509?skip=2115&show=100` 实际404，随后使用旧原件中给出的完整年月链接：[官方月表](https://arxiv.org/list/cs.CL/2025-09?skip=2115&show=100)，实际总2215、返回2116～2215，共100个 cross-list 标题，从2509.23962至2509.26628，末尾停止；不翻整月前2115项、不读100份正文。原件在 [repair/cl-month-tail.html](advanced-resume-20261007/repair/cl-month-tail.html)（boundary 保存一次重复请求），不是官方日列表。它弥补自命名机制/反证标题，不证明具体日公开。
+月表短路径 `/list/cs.CL/2509?skip=2115&show=100` 实际404，随后使用旧原件中给出的完整年月链接：[官方月表](https://arxiv.org/list/cs.CL/2025-09?skip=2115&show=100)，实际总2215、返回2116～2215，共100个 cross-list 标题，从2509.23962至2509.26628，末尾停止；不翻整月前2115项、不读100份正文。原件在 [repair/cl-month-tail.html](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251001/advanced-resume-20261007/repair/cl-month-tail.html)（boundary 保存一次重复请求），不是官方日列表。它弥补自命名机制/反证标题，不证明具体日公开。
 
 六主题与月表合并 **309个唯一原始身份**；与旧四API的125身份交集27，**原始发现差额282**。另1项 RServe 身份对照属于旧家族，不增加差额。全部身份、版本字段、标题与本轮题摘选择见 [实际归并](advanced-resume-20261007/bounded-discovery-delta.json)。282是宽月新命中，不是候选/必审/外部故障分母；其余月度标题只留恢复线索，不声称无贡献、已经审完或确定窗外。
 
 ## 3. 23 项定点完整题摘差额
 
-16项来自有效 Advanced 完整摘要；另外7项由月表相关标题定点取 [官方API原件](advanced-resume-20261007/selected-api.xml)，实际 7/7、无分页，当前精确版本与完整摘要在归并记录。23身份均不在旧125集合中。所有下列判断仅为机制/反证潜力，**未评分、未入本日候选、未授历史 Evidence、未作 Books 已有覆盖/采用判断**。公开月已恢复，具体日仍未确认；当前摘要不回填2025 v1。
+16项来自有效 Advanced 完整摘要；另外7项由月表相关标题定点取 [官方API原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251001/advanced-resume-20261007/selected-api.xml)，实际 7/7、无分页，当前精确版本与完整摘要在归并记录。23身份均不在旧125集合中。所有下列判断仅为机制/反证潜力，**未评分、未入本日候选、未授历史 Evidence、未作 Books 已有覆盖/采用判断**。公开月已恢复，具体日仍未确认；当前摘要不回填2025 v1。
 
 | 当前实际题摘版本 | 原约束 → 摘要新增 → 待核选择；唯一拟 owner |
 | --- | --- |

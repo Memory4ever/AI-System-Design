@@ -25,7 +25,7 @@
 
 日期原件补检（以上扫描行是初始入口，不是最终边界）：
 
-- OpenAI：[现行 RSS](https://openai.com/news/rss.xml) 解析 1421 条；[此前抓取的同一官方 RSS](../daily-20250504/SUP_openai_20261011.raw)解析 1287 条，[原请求回执](../daily-20250504/SUP_openai_20261011.request.json)为 HTTP 200。分别按 RFC 2822 `pubDate` 转 `+08:00`，两份本窗均 0 条。停止于最近的 5 月 2 日 16:00 BJT sycophancy 复盘和 5 月 5 日 13:00 BJT Lowe’s 应用、19:00 BJT 组织调整。总量只是 feed 条数，不是当日筛选量，也不能证明 RSS 以外没有文章。
+- OpenAI：[现行 RSS](https://openai.com/news/rss.xml) 解析 1421 条；[此前抓取的同一官方 RSS](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/05/_sources/daily-20250504/SUP_openai_20261011.raw)解析 1287 条，[原请求回执](../daily-20250504/SUP_openai_20261011.request.json)为 HTTP 200。分别按 RFC 2822 `pubDate` 转 `+08:00`，两份本窗均 0 条。停止于最近的 5 月 2 日 16:00 BJT sycophancy 复盘和 5 月 5 日 13:00 BJT Lowe’s 应用、19:00 BJT 组织调整。总量只是 feed 条数，不是当日筛选量，也不能证明 RSS 以外没有文章。
 - Anthropic：[官方 Research 原始抓取](../daily-20250504/SUP_anthropic_20261011.raw)和[回执](../daily-20250504/SUP_anthropic_20261011.request.json)。提取 177 处 `publishedOn` 与 slug，去重 174 个字段对；近邻 `2025-04-28T09:36:00.000Z` / `impact-software-development`，`2025-05-29T12:13:00.000Z` / `open-source-circuit-tracing`，换算 BJT 后没有 5 月 4 日。只按窗口读取抓取物中的日期与身份；当前页面未出现相同序列化字段，不能据此宣称两版历史范围一致。
 - Meta：保存的官方 [Blog `?page=4` 日期文本](../daily-20250504/SUP_meta-page4_20261011.txt)含 5 月 13 日 Hackathon 和两条 5 月 1 日 SAM 应用，日级标题中间没有 5 月 4 日；官方 [Publications `?page=7&content_types[0]=publication` 日期文本](../daily-20250504/SUP_meta-publications-page7_20261011.txt)从 5 月 13 日条目跨到 4 月 28 日 LlamaFirewall，随后更早。只作覆盖边界和窗外排除，不把页内出版日期当作论文首次公开，不扩读窗外正文。
 

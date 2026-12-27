@@ -1,6 +1,6 @@
 # W31 旧稿、公开日与版本差额
 
-窗口为北京时间 2025-07-27～08-02。[Git 旧稿](./LEGACY_2040758.txt)使用 07-28～08-03，本文定点核其未直接匹配现日报候选表的 32 个论文 ID。原身份使用 exact v1、[Datacite 原字段](./EXACT_DATACITE.json.gz)及[官方 New 历史页](./EXACT_SOURCE_INDEX.json)核对。七月 29 日原页 New 773/773，30 日 505/505，31 日 332/332。官方日期取内页时间标题，快照抓取时钟只是索引。对 08-01，精确综合 New 和主类回放实际返回 429，保当前约束和相应原 Daily 证据。
+窗口为北京时间 2025-07-27～08-02。[Git 旧稿](./LEGACY_2040758.txt)使用 07-28～08-03，本文定点核其未直接匹配现日报候选表的 32 个论文 ID。原身份使用 exact v1、[Datacite 原字段](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/weekly/2025-W31/_sources/EXACT_DATACITE.json.gz)及[官方 New 历史页](./EXACT_SOURCE_INDEX.json)核对。七月 29 日原页 New 773/773，30 日 505/505，31 日 332/332。官方日期取内页时间标题，快照抓取时钟只是索引。对 08-01，精确综合 New 和主类回放实际返回 429，保当前约束和相应原 Daily 证据。
 
 | 精确 v1 | 日程下界 UTC | 登记上界 UTC | 北京日期依据 |
 | --- | --- | --- | --- |

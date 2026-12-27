@@ -4,7 +4,7 @@ Singer A213确认两项已准入/日门成立，但没有CORE、Methods首读或
 
 ## Compose by Focus — 2509.16053v1
 
-[精确稿](https://arxiv.org/html/2509.16053v1)、[raw](ROOT_CORE_COMPOSE_16053_20261024.raw)/[请求](ROOT_CORE_COMPOSE_16053_20261024.request.json)：GET UTC2026-10-24T09:20:26.692268至09:20:27.249133，200/exit0，155874B/SHA256 `84a4588f870eca8b2872cb6dda116bf37416a16975360ab8ee0f934ddbe78278`。
+[精确稿](https://arxiv.org/html/2509.16053v1)、[raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250923/ROOT_CORE_COMPOSE_16053_20261024.raw)/[请求](ROOT_CORE_COMPOSE_16053_20261024.request.json)：GET UTC2026-10-24T09:20:26.692268至09:20:27.249133，200/exit0，155874B/SHA256 `84a4588f870eca8b2872cb6dda116bf37416a16975360ab8ee0f934ddbe78278`。
 
 root实际完整读III-A–D/式1–2、IV-A–D/整TI/F2–6必要文字caption、V-A/B/整TII–III/F7–8caption与VII。未图/视频像素、代码或复现；核心机制、直接原表示/消融控制、关键反侧与全费足停，不要求外部DP3/GroundedSAM的全部论文或所有demo。
 

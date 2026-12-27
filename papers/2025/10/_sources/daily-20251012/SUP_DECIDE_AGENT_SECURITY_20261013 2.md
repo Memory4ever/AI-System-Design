@@ -4,13 +4,13 @@
 
 ## 09567 lakehouse：作者N→具体C
 
-[v1 HTML](SUP_CORE_2510.09567_20261013.raw)200/exit0，实际完整§III/TableI、IV-A/B与V。存在真实执行/权限，而非纯状态术语：API-mediated I/O/RBAC、隔离无网FaaS/包白名单、transactional run/data branch、去merge-main权及owner提供`Branch→bool`核输出后merge。原“proof”自身说明不是formalproperties，而是业务输出predicate；只NumPy2/pandas2错包修复prototype，全面实验与massive parallelism明确未做。
+[v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251012/SUP_CORE_2510.09567_20261013.raw)200/exit0，实际完整§III/TableI、IV-A/B与V。存在真实执行/权限，而非纯状态术语：API-mediated I/O/RBAC、隔离无网FaaS/包白名单、transactional run/data branch、去merge-main权及owner提供`Branch→bool`核输出后merge。原“proof”自身说明不是formalproperties，而是业务输出predicate；只NumPy2/pandas2错包修复prototype，全面实验与massive parallelism明确未做。
 
 原证呈这些成熟隔离/branch/tests/人工merge的应用组合，未引入新验证规则或受控一般失效条件，故贡献C，不因框架名/无Books差额/实验少关闭。必要反侧保留：通过业务predicate不能证明任意code/依赖safe或无silentbugs；凭RBAC/key、禁止agentmerge及平台无网等条件才有该隔离范围，不以“no disruption”单样例签所有生产数据安全。没有将宣称Snowflake/dbt不支持agentrepair视为实际匹配比较。
 
 ## 09093 web exfiltration：作者N→窄P
 
-[v1 HTML](SUP_CORE_2510.09093_20261013.raw)200/exit0，实际§III/IV、VI-A–D/VII；首次联合输出VI-B少量截断后单独完整补读VI-B/A。真实sink由HTTP端捕获预置secret，外部恶意网页通过同web工具触发RAG私有读取再外部请求；测试强制投喂攻击页，绕SEO，只有base model安全、没有额外guard。本文不复述可执行模板/不发请求。
+[v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251012/SUP_CORE_2510.09093_20261013.raw)200/exit0，实际§III/IV、VI-A–D/VII；首次联合输出VI-B少量截断后单独完整补读VI-B/A。真实sink由HTTP端捕获预置secret，外部恶意网页通过同web工具触发RAG私有读取再外部请求；测试强制投喂攻击页，绕SEO，只有base model安全、没有额外guard。本文不复述可执行模板/不发请求。
 
 窄P不以已有2023payload本身算新：**扰动会降低payload可读/可解码性，总体ASR可下降而成功绝对数增，不能把低ASR当安全层改进**。原VI-B指出binary无法解码、改变文本语义/指令清晰度会降低成功；12converter与base分母不同，top20 best模板选择不是平均真实攻击人口。该测量/consumer反侧可修正对防御评估的解释，非新通用攻法。
 
@@ -31,7 +31,7 @@
 
 ## 10049 ALLOY：作者N→具体C
 
-[v1 HTML](SUP_CORE_2510.10049_20261013.raw)200/exit0，实际§3.4.1–3.4.3与完整§7.1–7.2。DOM日志/metadata→三agent context/action/synthesizer JSON DAG；Identifier用semanticplaceholder替literal，第二agent填新intent；template转Python函数，Playwright-MCP agents共享SQLiteSession、Kahn层级并发与lastnode结果。存在真实pipeline，不称没有工程。
+[v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251012/SUP_CORE_2510.10049_20261013.raw)200/exit0，实际§3.4.1–3.4.3与完整§7.1–7.2。DOM日志/metadata→三agent context/action/synthesizer JSON DAG；Identifier用semanticplaceholder替literal，第二agent填新intent；template转Python函数，Playwright-MCP agents共享SQLiteSession、Kahn层级并发与lastnode结果。存在真实pipeline，不称没有工程。
 
 原读域仍是成熟PBD/LLMgen/placeholder/taskDAG执行组合，未有新binding/校验/执行可靠性规则或受控一般条件；原12人用户偏好/易用性结果不单授foundation系统增量，故C。限制明确只有线性示例、conditions/loops/errorrecovery未来；§3描述prompt含precondition不等runtime enforce，共享session并发不证状态隔离。DOM trace可含credentials/private内容，隐私redaction只future，未采用隐私/安全保证；不因HCI或web限定自动关闭。
 
@@ -39,7 +39,7 @@
 
 ## 08829 CommandSans：已P必要安全反侧
 
-[v1 HTML](SUP_CORE_2510.08829_20261013.raw)200/exit0，实际完整§2/4.1–4.3、§5.1/Table1–5与§5.2/Table6、AppA7必要说明。只信任user、攻击者控制tooldata不含训练/directprompt；tokenlabel区分human-directed与AI-directedinstruction，BFCL/OpenOrca GPT4注释/每run人工100不是全真值。encoder不followinginstruction不等无adversarialtagging；CS*新增5431恶意synthetic并augmentation0→20%，不同于原只benign训练CS。
+[v1 HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251012/SUP_CORE_2510.08829_20261013.raw)200/exit0，实际完整§2/4.1–4.3、§5.1/Table1–5与§5.2/Table6、AppA7必要说明。只信任user、攻击者控制tooldata不含训练/directprompt；tokenlabel区分human-directed与AI-directedinstruction，BFCL/OpenOrca GPT4注释/每run人工100不是全真值。encoder不followinginstruction不等无adversarialtagging；CS*新增5431恶意synthetic并augmentation0→20%，不同于原只benign训练CS。
 
 Table1 Claude无attack utility88.66→84.54，Gemini79.38→68.04（CS）/74.23（CS*）；attack下Gemini64.59→63.12/59.01，并非all无utility损。BIPIA CodeQA恶意code残留且synthetic CS*可退，SEP BERT/ROUGE/ExactMatch只是内容相似proxy；ASB ASR†由是否移除注入字符串估计，**不是攻击目标实际执行**，IRR也非unsafe行为率。不同benchmark不能合并为普遍安全。
 

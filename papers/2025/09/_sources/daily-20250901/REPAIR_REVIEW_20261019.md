@@ -41,7 +41,7 @@ Aug31公历为Sunday，本窗对纽约为周六至周日上午，既有日程没
 
 ## 4. 作者新增三条registered上界实际核验通过
 
-压缩恢复后重新读AGENTS、当前Research/Report合同、Sources适用段、Prompt、完整ROADMAP及State当前8/132路由；未加载另一日池。实际结构化读[本轮三条DataCite原件](./REPAIR_DATE3_20261019.raw.json)的全部三record、meta及[响应头](./REPAIR_DATE3_20261019.headers)：HTTP200、total3/totalPages1/page1，精确DOI与record ID一致，client均arxiv.content、publisher arXiv、state findable，各唯一Submitted/v1。CPI-FT/FineWeb精确v1身份沿§3已核层复用；本次另实际读zkLoRA21393v1题名、六作者、精确引用、DOI和完整可见history。当前登记题名VeriLoRA是后版角色，不把它回填v1；共同ID、六作者与唯一v1提交记录支持本次事件对应。
+压缩恢复后重新读AGENTS、当前Research/Report合同、Sources适用段、Prompt、完整ROADMAP及State当前8/132路由；未加载另一日池。实际结构化读[本轮三条DataCite原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250901/REPAIR_DATE3_20261019.raw.json)的全部三record、meta及[响应头](./REPAIR_DATE3_20261019.headers)：HTTP200、total3/totalPages1/page1，精确DOI与record ID一致，client均arxiv.content、publisher arXiv、state findable，各唯一Submitted/v1。CPI-FT/FineWeb精确v1身份沿§3已核层复用；本次另实际读zkLoRA21393v1题名、六作者、精确引用、DOI和完整可见history。当前登记题名VeriLoRA是后版角色，不把它回填v1；共同ID、六作者与唯一v1提交记录支持本次事件对应。
 
 | 精确v1 | Submitted UTC | 日程下界UTC | registered UTC上界 | 整个区间BJT |
 | --- | --- | --- | --- | --- |
@@ -63,7 +63,7 @@ Aug31公历为Sunday，本窗对纽约为周六至周日上午，既有日程没
 
 ## 6. 新13逐record日期/current有限核验：12窗外、一跨界另责
 
-实际读[13条原件](./REPAIR_DATE13_20261019.raw.json)全record必要字段、[HTTP200头](./REPAIR_DATE13_20261019.headers)，60499B，total13/totalPages1/page1。逐项核record ID/DOI、arxiv.content、arXiv、findable与唯一Submitted/v1；与本日本地advanced-resume十三abs的精确ID、完整题名/作者字段、完整可见history核对，不读新Methods/全AB。CogVLA登记`&amp;`是HTML实体差非新标题；EO-1当前题名/16作者（原v1十五且次序不同）与EmbodiedOneVision v1角色分开，不把后版名单/题名当2025原稿。
+实际读[13条原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250901/REPAIR_DATE13_20261019.raw.json)全record必要字段、[HTTP200头](./REPAIR_DATE13_20261019.headers)，60499B，total13/totalPages1/page1。逐项核record ID/DOI、arxiv.content、arXiv、findable与唯一Submitted/v1；与本日本地advanced-resume十三abs的精确ID、完整题名/作者字段、完整可见history核对，不读新Methods/全AB。CogVLA登记`&amp;`是HTML实体差非新标题；EO-1当前题名/16作者（原v1十五且次序不同）与EmbodiedOneVision v1角色分开，不把后版名单/题名当2025原稿。
 
 | 身份（均2508.） | v1 Submitted UTC | 下界UTC | registered UTC | BJT有限裁决 |
 | --- | --- | --- | --- | --- |
@@ -83,7 +83,7 @@ Aug31公历为Sunday，本窗对纽约为周六至周日上午，既有日程没
 
 前九实际Thu<14EDT，后三Fri<14EDT；全部L≤U，但仅12个整区间同日。created/Updated/Available/Issued均不替代registered；21112的v1 Updated Sep1 00:00:59Z不是公告字段，v2 Submitted Sep1 00:28:12Z亦不能证明v1首次日。只有版本号的后修订不自动深审，未遍历新全文或历史samebytes。
 
-实际另读新[EO-1项目页](./REPAIR_EO1_PROJECT_20261019.raw.html)全部可见文字：是后名EO-1/3B/EO-Data1.5M介绍，未见明确日期；“Today”没有可核参照，不能补造Aug31。该页不能缩窄21112跨界，也不能回填v1机制。**12窗外日期层通过；21112现仅跨界，尚待作者实际有限恢复提案/停止范围，不凭刚下载无日期页预签外部终态。** MERIT现有PMLR同题六作者/完整AB身份已实际读，出版metaOct6与BibTeX会议Jul13–19角色分开，不把会期当本文公开日；原OpenReview失败不重试，具名早稿如何分责仍待实际新包。不改已有效贡献层、不评分/Books，本节不签日完成。
+实际另读新[EO-1项目页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250901/REPAIR_EO1_PROJECT_20261019.raw.html)全部可见文字：是后名EO-1/3B/EO-Data1.5M介绍，未见明确日期；“Today”没有可核参照，不能补造Aug31。该页不能缩窄21112跨界，也不能回填v1机制。**12窗外日期层通过；21112现仅跨界，尚待作者实际有限恢复提案/停止范围，不凭刚下载无日期页预签外部终态。** MERIT现有PMLR同题六作者/完整AB身份已实际读，出版metaOct6与BibTeX会议Jul13–19角色分开，不把会期当本文公开日；原OpenReview失败不重试，具名早稿如何分责仍待实际新包。不改已有效贡献层、不评分/Books，本节不签日完成。
 
 ## 7. 作者§3新增分责与五旧独有：一真实撤回信号需修
 
@@ -97,9 +97,9 @@ Aug31公历为Sunday，本窗对纽约为周六至周日上午，既有日程没
 
 ## 8. 新Robix原件日期/事件对应通过；EO-1仓库只支持当前artifact身份
 
-实际读[Robix精确v1事件页](./REPAIR_ROBIX_V1_20261019.raw.html)的完整可见题摘/九作者、Tech report项目链接、DOI/Cite-v1与完整history，并读[官方项目原件](./REPAIR_ROBIX_PROJECT_20261019.raw.html)可见正文及paper/arxiv绑定。两者同题/九作者/2509.01106一致；v1 Submitted Sep1 03:53:47Z，纽约**SunAug31 23:53:47EDT**、BJT Sep1 11:53:47。日程最早下界晚于Aug31 BJT；不把Sep1 UTC误读为纽约Mon，也不在劳动节规则未定点复核时赋精确实际公告日。v2 Sep11 12:40:54Z另版，不回填v1。项目页未标具体日期，但官方Seed目录明确Sep1的同论文发布记录已§5核；本次未见需要恢复Aug31早正文的具体信号。可据**实际已观察发布在窗后、v1公告亦不早于窗后**结束此身份在本窗的日期处置，不认证全球first或用无日期页造阴性；不把Robix统挂当窗Unknown，更不把项目内容作本日正面Source/评分/Books。
+实际读[Robix精确v1事件页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250901/REPAIR_ROBIX_V1_20261019.raw.html)的完整可见题摘/九作者、Tech report项目链接、DOI/Cite-v1与完整history，并读[官方项目原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250901/REPAIR_ROBIX_PROJECT_20261019.raw.html)可见正文及paper/arxiv绑定。两者同题/九作者/2509.01106一致；v1 Submitted Sep1 03:53:47Z，纽约**SunAug31 23:53:47EDT**、BJT Sep1 11:53:47。日程最早下界晚于Aug31 BJT；不把Sep1 UTC误读为纽约Mon，也不在劳动节规则未定点复核时赋精确实际公告日。v2 Sep11 12:40:54Z另版，不回填v1。项目页未标具体日期，但官方Seed目录明确Sep1的同论文发布记录已§5核；本次未见需要恢复Aug31早正文的具体信号。可据**实际已观察发布在窗后、v1公告亦不早于窗后**结束此身份在本窗的日期处置，不认证全球first或用无日期页造阴性；不把Robix统挂当窗Unknown，更不把项目内容作本日正面Source/评分/Books。
 
-另实际读[EO-Robotics/EO1仓库原页](./REPAIR_EO1_REPO_20261019.raw.html)的当前README/引用、可见导航/迁移说明：public archive，Nov12 2025归档，指向SHAILAB-IPEC/EO1；README引用2508.21112、原十五作者对应，支持当前家族关系。可见21 commits与Releases导航不是21次正文公开或已核历史release；当前功能清单、代码/模型/数据链接不证明原v1公开日期。未核commit历史、模型内部created、未跑安装/推理，也不为查日期扩全部代码。它与无日期项目页均未缩窄§6跨界；作者正在处理的有限日期恢复未实际保存结果前仍不预终态。本节不含DAY/Books采用。
+另实际读[EO-Robotics/EO1仓库原页](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/09/_sources/daily-20250901/REPAIR_EO1_REPO_20261019.raw.html)的当前README/引用、可见导航/迁移说明：public archive，Nov12 2025归档，指向SHAILAB-IPEC/EO1；README引用2508.21112、原十五作者对应，支持当前家族关系。可见21 commits与Releases导航不是21次正文公开或已核历史release；当前功能清单、代码/模型/数据链接不证明原v1公开日期。未核commit历史、模型内部created、未跑安装/推理，也不为查日期扩全部代码。它与无日期项目页均未缩窄§6跨界；作者正在处理的有限日期恢复未实际保存结果前仍不预终态。本节不含DAY/Books采用。
 
 ## 9. MyGO新官方事件页确认撤回；QZhou必要日期片段角色
 

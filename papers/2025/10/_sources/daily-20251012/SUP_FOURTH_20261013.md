@@ -2,7 +2,7 @@
 
 当前root本日§7已实际核12完整v1题摘，§11实际核四最低与CommandSans必要安全域，最终9P3C无N。下表7P4N1C是原准入阶段，09093/09781现窄P、09567/10049现具体C，见[实际最低包](SUP_DECIDE_AGENT_SECURITY_20261013.md)；不授真实安全、公开日、score或Books。
 
-作者Kierkegaard。从本日AGENT/RAG题名收窄到外部数据消费、memory载体、执行/安全授权与评价人口；只以下12相关/含糊身份，不因247出现/199唯一raw建全部AB/全文quota。精确v1[Atom](SUP_ARXIV_FOURTH12_20261013.raw)200/exit0只返回10，08829/09093另实际官方abs200完整题摘恢复；12完整title/AB/可见comment/history实际读，API缺项已恢复而非外部hold，未grant day/score/Books。
+作者Kierkegaard。从本日AGENT/RAG题名收窄到外部数据消费、memory载体、执行/安全授权与评价人口；只以下12相关/含糊身份，不因247出现/199唯一raw建全部AB/全文quota。精确v1[Atom](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251012/SUP_ARXIV_FOURTH12_20261013.raw)200/exit0只返回10，08829/09093另实际官方abs200完整题摘恢复；12完整title/AB/可见comment/history实际读，API缺项已恢复而非外部hold，未grant day/score/Books。
 
 | 精确v1 | 提案 | 原约束→实际增量或最低门→采用边界 |
 | --- | --- | --- |

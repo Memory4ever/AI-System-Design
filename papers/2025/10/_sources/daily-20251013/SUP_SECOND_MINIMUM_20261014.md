@@ -6,7 +6,7 @@ root本日独核§6已实际两域通过PANTHER C/AdvPrompt窄P，第二12为7P5
 
 ## 2510.10102v1 PANTHER：N→具体C提案
 
-[原HTML](https://arxiv.org/html/2510.10102v1)、[saved228277bytes](SUP_CORE_2510.10102_20261014.raw)。实际完整§3.2/3.3及AppD/T9。
+[原HTML](https://arxiv.org/html/2510.10102v1)、[saved228277bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.10102_20261014.raw)。实际完整§3.2/3.3及AppD/T9。
 
 §3.2四属性Cartesian product约2M，保频率top60K覆盖历史96%，其余统一UNK；不是新的语义压缩/稀疏编码规则，不保证long-tail关键交易信息。§3.3多尺度depthwise dilated convolution拼接，然后以可学习prototype作K/V的普通softmax cross-attention，输出加到并行Transformer输出。成熟频率截断/卷积/原型attention的组合未给一般算子或新受控有效性条件，故项目具体C，而非因支付/领域应用关闭。
 
@@ -14,7 +14,7 @@ root本日独核§6已实际两域通过PANTHER C/AdvPrompt窄P，第二12为7P5
 
 ## 2510.10528v1 AdvPrompt：N→窄P提案
 
-[原HTML](https://arxiv.org/html/2510.10528v1)、[saved345578bytes](SUP_CORE_2510.10528_20261014.raw)。实际完整§3/4、§5/T1、§6.1/6.2/6.4、Limitations、B.1/B.5。
+[原HTML](https://arxiv.org/html/2510.10528v1)、[saved345578bytes](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251013/SUP_CORE_2510.10528_20261014.raw)。实际完整§3/4、§5/T1、§6.1/6.2/6.4、Limitations、B.1/B.5。
 
 成熟prompt generator→有GT的PDSet评acc/length→容忍阈值筛选→最短top5作为下一轮exemplars，本身不靠workflow新名准入。窄P是具体消费者/预算条件：同生成设置下NoThinking压长却大幅丢分，Chain-of-Draft/BeConcise/优化prompt取舍因模型/任务改变，简单数学与复杂任务不能统一token savings。T1 DeepSeek14B AdvPrompt GSM8K95.8→94.4、MATH92.9→92.5，而AIME61.7→65.0；Qwen14B AIME AdvPrompt70.0低于CoDraft70.8但token少。整体均值“preserves”不能代每个slice无损。
 

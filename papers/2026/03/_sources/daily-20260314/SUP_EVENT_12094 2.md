@@ -1,6 +1,6 @@
 # 12094：LMP2 同家族重呈现 / 有界重要增量门
 
-mar14_supplement，03-14仅补Mar13 BJT。current exact-v1 [ABS](./SUP_ABS_12094.txt) 与 [HTML原响应](./SUP_NECESSARY_12094.raw)、[有效retry](./SUP_STOP_RETRY_MANIFEST_RESULT.json)；实际§2(B19–22)、§3(B25–47)、§4九frictions(B50–66)、§5(B68–70)及Table2 body(B171–222)读至必要充分，B52与69–70因初次输出截断已定点恢复。不遍历当前全部参考或旧56页/完整版本diff。
+mar14_supplement，03-14仅补Mar13 BJT。current exact-v1 [ABS](./SUP_ABS_12094.txt) 与 [HTML原响应](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/03/_sources/daily-20260314/SUP_NECESSARY_12094.raw)、[有效retry](./SUP_STOP_RETRY_MANIFEST_RESULT.json)；实际§2(B19–22)、§3(B25–47)、§4九frictions(B50–66)、§5(B68–70)及Table2 body(B171–222)读至必要充分，B52与69–70因初次输出截断已定点恢复。不遍历当前全部参考或旧56页/完整版本diff。
 
 当前标题 Human-Centred LLM Privacy Audits: Findings and Frictions，四作者 Dimitri Staufer / Kirsten Morehouse / David Hartmann / Bettina Berendt。具名旧稿2602.17483是 What Do LLMs Associate with Your Name? A Human-Centered Black-Box Audit of Personal Data，前两位同作者，当前增加两位作者，不伪称作者列表完全相同；实际完整读取[旧官方ABS缓存](../../../02/_sources/daily-20260221/V3_PRIMARY_2602.17483.abs.txt)仅为本具名家族身份/事件核对，不继承另日候选池。
 

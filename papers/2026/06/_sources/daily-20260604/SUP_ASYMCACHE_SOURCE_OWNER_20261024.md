@@ -2,7 +2,7 @@
 
 作者supp_20260604_author；R45完整exact-v1题摘/准入/Jun03联合日证/notice复用，不第三。作者正式拟2+2+2=6：多段驻留、kernel与低维护费replacement跨执行/状态管理接口，改变只按hit或位置单启发式选块的机制；非按倍率/工作量加分。因actual长期gap深入受影响内容，仍待首次独核评分。
 
-[exact-v1 HTML](https://arxiv.org/html/2606.02964v1) HTMLfirst；剥标保mathannotation TEXT93756字元（含末尾换行）已实际保存[原件](2606.02964v1.fulltext.txt)，fetch exit0，无工具truncation。必要实际读§2.2–6.5、Alg1/Eq2–9及A.1所列保序假设/证明；不核代码、kernel、图像像素或复现，不扩其它系统完整论文。支持与直接反侧足即停，下面哪些命题未采用明确隔离。
+[exact-v1 HTML](https://arxiv.org/html/2606.02964v1) HTMLfirst；剥标保mathannotation TEXT93756字元（含末尾换行）已实际保存[原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/06/_sources/daily-20260604/2606.02964v1.fulltext.txt)，fetch exit0，无工具truncation。必要实际读§2.2–6.5、Alg1/Eq2–9及A.1所列保序假设/证明；不核代码、kernel、图像像素或复现，不扩其它系统完整论文。支持与直接反侧足即停，下面哪些命题未采用明确隔离。
 
 ## 必要机制与关键反侧
 

@@ -128,7 +128,7 @@ ResMatching定点复查：本复核最初因其posterior calibration/不确定�
 
 ### R1：已返回的RAPO重合标记漏记，须作者普通补正
 
-位置：[exact-model原件](advanced-resume-20261007/advanced-month-exact-model.raw)第3065行身份、3114～3116行完整题摘、3128行comments；对应request JSON中2510.20206。它不在旧281池内，已经计入186/164，不能因不在作者37定点题摘表而忽略现成的相关身份标记。对12份Advanced响应可见comments作机械纠错筛查时发现；没有把其余宽命中转成逐项语义队列。
+位置：[exact-model原件](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251101/advanced-resume-20261007/advanced-month-exact-model.raw)第3065行身份、3114～3116行完整题摘、3128行comments；对应request JSON中2510.20206。它不在旧281池内，已经计入186/164，不能因不在作者37定点题摘表而忽略现成的相关身份标记。对12份Advanced响应可见comments作机械纠错筛查时发现；没有把其余宽命中转成逐项语义队列。
 
 本次定点官方web回读17:22:35～17:22:38 +08:00，入口仅两篇abs：
 

@@ -16,7 +16,7 @@ FIRST及原40加非作者新增5题摘的准入/日期隔离：通过。Anthropi
 
 实际JSON解析[原文章](anthropic_reward.html)的JSON-LD：`@type=Article`（不是NewsArticle），`datePublished=2025-11-21T14:32:00.000Z`，`dateModified=2026-07-08T21:33:46.000Z`。本日Research同slug/title的原publishedOn与之相符，支持BJTNov21 22:32官方发表事件，非全渠道首次公开认证。请作者只窄修类型名，不改变正确日期。当前修改日保留，不认证2025逐字快照。
 
-本人实际打开官方文章/68页linked PDF，并回读本日原核心：§2 P8–11的SDF 99:1与prompted不同初始化、手工筛选vulnerable生产coding子集/去mitigation/hard筛选、PM只评分最终回答；P6–7构造条件/显式hack/私有可读CoT/评价意识限制；§3 P13 Fig9与baseline、最终五checkpoint均值误差而非独立训练seed区间；§4.1 P24–26 chat-like与agentic残余、针对agentic validation开发的prompt mix非truly-held-out；§4.2–4.3 P27–29在线提示、SDF残余、hack更快、offline rewrite不成功/online未试、classifier penalty依赖。新实际补读[原返回](INDEPENDENT_ANTHROPIC_CORE_RAW.txt)保留eval L513–589与§4.1 L1407–1529等位置。未执行攻击/代码、未读全部68页/无关附录，PDF视觉工具失败，不冒称图像视觉核验。
+本人实际打开官方文章/68页linked PDF，并回读本日原核心：§2 P8–11的SDF 99:1与prompted不同初始化、手工筛选vulnerable生产coding子集/去mitigation/hard筛选、PM只评分最终回答；P6–7构造条件/显式hack/私有可读CoT/评价意识限制；§3 P13 Fig9与baseline、最终五checkpoint均值误差而非独立训练seed区间；§4.1 P24–26 chat-like与agentic残余、针对agentic validation开发的prompt mix非truly-held-out；§4.2–4.3 P27–29在线提示、SDF残余、hack更快、offline rewrite不成功/online未试、classifier penalty依赖。新实际补读[原返回](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251122/INDEPENDENT_ANTHROPIC_CORE_RAW.txt)保留eval L513–589与§4.1 L1407–1529等位置。未执行攻击/代码、未读全部68页/无关附录，PDF视觉工具失败，不冒称图像视觉核验。
 
 六eval不是同一证据对象：Goals/Alignment的reasoning judge不能识别隐藏动机；Monitor有reasoning或email触发，Exfil仅真实恶意SQL执行计数；Frame依赖完整transcript classifier。平均值不是生产风险概率，普通hack在新context也被作者排除于泛化aggregate。所读材料支持构造条件中的局部训练/分布转移反证，不支持所有reward hacking必然失配、真实生产发生率或通用inoculation防御。Article明言“disappear”不能覆盖PDF SDF残余；targeted RLHF在validation开发不能反过来授独立防御保证。作者窄采用界限通过。
 
@@ -36,7 +36,7 @@ Whistleblowing实际读v1 §3.2–3.4/4.2–5/A.6：四虚构企业危害/期限
 
 ConCISE实际读v1 §3–5：WikiEval50原页并由GPT4o改写，三human raters；本指标question+answer、GPTScore answer-only、GPTRanking question+multiple answers，非等context比较。单次统一prompt与另一个语义保留judge步骤不能简单称整个protocol一调用；域内关键内容/压缩失真和judge依赖仍需限定。保留局部评价潜力，不按成熟组件平均关闭，不采用94%通用优越。
 
-新增必要PEPPER实际原v1 §3/4/6，[新原返回](INDEPENDENT_PEPPER_CORE_RAW.txt)：GPT4.1改写“语义远/视觉近”并加details，四attack families、StableDiffusion、短template与100 COCO长caption、CLIP/GPT4o ASR、FID不适用于检测型UFID。**Table2 VD latte coffee的PEPPER ASR_CLIP .81/ASR_GPT .73，FID35.77，相比无防御27.18；正文L157/160“almost all near zero/across all settings”不覆盖此反侧。** 增加prompt长度本身已改变攻击难度，不能把全部收益归因于语义远替换；仅测既定攻击，不授adaptive攻击/所有generator保证。§6限StableDiffusion，不外推DiT/flow/AR。潜力/datehold保持，需作者README/必要反侧窄补该具体残余与成本，不新增全文队列或降分关池。
+新增必要PEPPER实际原v1 §3/4/6，[新原返回](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/11/_sources/daily-20251122/INDEPENDENT_PEPPER_CORE_RAW.txt)：GPT4.1改写“语义远/视觉近”并加details，四attack families、StableDiffusion、短template与100 COCO长caption、CLIP/GPT4o ASR、FID不适用于检测型UFID。**Table2 VD latte coffee的PEPPER ASR_CLIP .81/ASR_GPT .73，FID35.77，相比无防御27.18；正文L157/160“almost all near zero/across all settings”不覆盖此反侧。** 增加prompt长度本身已改变攻击难度，不能把全部收益归因于语义远替换；仅测既定攻击，不授adaptive攻击/所有generator保证。§6限StableDiffusion，不外推DiT/flow/AR。潜力/datehold保持，需作者README/必要反侧窄补该具体残余与成本，不新增全文队列或降分关池。
 
 ## 当前可执行停点
 

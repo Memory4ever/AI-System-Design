@@ -22,11 +22,11 @@
 
 | 简称/原件 | 实际查询与停止 |
 | --- | --- |
-| M：[model](./supplement-20261007/arxiv-advanced-model.raw) | all=`"language model"`，1～50/3520，Next start50 |
-| S：[systems](./supplement-20261007/arxiv-advanced-systems.raw) | 上述短语AND inference，1～50/575，Next start50 |
-| T：[training](./supplement-20261007/arxiv-advanced-training.raw) | 上述短语AND `"reinforcement learning"`，1～50/307，Next start50 |
-| V：[multimodal](./supplement-20261007/arxiv-advanced-multimodal.raw) | 单一all查询值为`"world model" OR "vision language action"`，1～50/136，Next start50；不把输入的OR字样自行认定为两个独立召回集合 |
-| A：[agent](./supplement-20261007/arxiv-advanced-agent.raw) | all=agent AND memory，1～50/91，Next start50 |
+| M：[model](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250701/supplement-20261007/arxiv-advanced-model.raw) | all=`"language model"`，1～50/3520，Next start50 |
+| S：[systems](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250701/supplement-20261007/arxiv-advanced-systems.raw) | 上述短语AND inference，1～50/575，Next start50 |
+| T：[training](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250701/supplement-20261007/arxiv-advanced-training.raw) | 上述短语AND `"reinforcement learning"`，1～50/307，Next start50 |
+| V：[multimodal](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250701/supplement-20261007/arxiv-advanced-multimodal.raw) | 单一all查询值为`"world model" OR "vision language action"`，1～50/136，Next start50；不把输入的OR字样自行认定为两个独立召回集合 |
+| A：[agent](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250701/supplement-20261007/arxiv-advanced-agent.raw) | all=agent AND memory，1～50/91，Next start50 |
 
 共用computer_science=y、include cross-list、announced_date_first、size50/start0、首公告倒序。实际Query声明范围为**2025-06-01～2025-07-31包含首尾**，不是06/30单日。所有五组均止第一页，Next未取；上下重复Next链接不是另两页。没有把3520等月级总命中或Next当必读队列。
 
@@ -159,7 +159,7 @@ Seed实际papers0/20为18+20条、total94、next20/40；Blog0/20为18+18条、to
 
 ### R4：仅需校正DeepMind实际返回数
 
-README第27行仍写`DeepMind真实page/2/25条`，supplement第11行仍写`第2页（25条，265 publications目录）`。实际[已保存raw](./supplement-20261007/deepmind-pubs-p2.raw)有**30个`list-group__item`、30个Publication链接、30唯一身份**，首条A Pragmatic View of AI Personhood（2025-10-30），末条QuestBench（2025-03-28）；所读[文字副本](./supplement-20261007/deepmind-pubs-p2.txt)对应30条。目录总量265、页码2及7/1→6/26的目标邻接未变。
+README第27行仍写`DeepMind真实page/2/25条`，supplement第11行仍写`第2页（25条，265 publications目录）`。实际[已保存raw](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/07/_sources/daily-20250701/supplement-20261007/deepmind-pubs-p2.raw)有**30个`list-group__item`、30个Publication链接、30唯一身份**，首条A Pragmatic View of AI Personhood（2025-10-30），末条QuestBench（2025-03-28）；所读[文字副本](./supplement-20261007/deepmind-pubs-p2.txt)对应30条。目录总量265、页码2及7/1→6/26的目标邻接未变。
 
 root只需把上述两处数量25同步为30，保留精选目录/首公开缺口、原阅读与停止边界，不额外抓页、不将新增5个列表身份变成论文题摘队列，不改变候选或评分。该返回数量错误不能以V3通过掩盖，也不是外部隔离。本节已提供真实实际范围，但不代作者改正式报告自包含的错误数量。
 

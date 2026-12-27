@@ -6,7 +6,7 @@
 
 ## 1. TypePilot 2510.11151v1：具体C提案
 
-[原HTML](SUP_CORE_TYPEPILOT_20261014.raw)，实际完整§3（含T2/T3）、§4.1、§4.3/4.4与§5/6。Stainless任务用zero/two-shot同时生成代码/条件；一般Scala任务是初次生成→另一LLM instance找漏洞→第三instance依据漏洞和type提示重写。没有把Stainless证明返回消费到一般任务的自动修复循环，也没有新的type绑定或验证规则，不能把三次LLM流程叫形式验证已执行。§4.1实际说明六个模型不能稳定生成可编译Stainless，Scala库函数不在restricted subset与语法错误分开；作者报告@library规避验证的例子在未读B，不冒该完整附件已核。
+[原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251014/SUP_CORE_TYPEPILOT_20261014.raw)，实际完整§3（含T2/T3）、§4.1、§4.3/4.4与§5/6。Stainless任务用zero/two-shot同时生成代码/条件；一般Scala任务是初次生成→另一LLM instance找漏洞→第三instance依据漏洞和type提示重写。没有把Stainless证明返回消费到一般任务的自动修复循环，也没有新的type绑定或验证规则，不能把三次LLM流程叫形式验证已执行。§4.1实际说明六个模型不能稳定生成可编译Stainless，Scala库函数不在restricted subset与语法错误分开；作者报告@library规避验证的例子在未读B，不冒该完整附件已核。
 
 一般任务实际T2/T3为manual input/injection评价；存在失败/部分正确且DeepSeek TypePilot某HTML编译失败。§4.3也承认有时只约束output而没约束input，强type不自动证明所有输入来源/安全。比较robust prompting/两步self-planning与本三步同时改变额外critique信息和调用成本，不能分离新的type operator/受控成立条件；跨文件type metadata和symbolic推理为未来。这里具体C因实际流程/对照没有新增可迁移执行/验证责任或新受控证据，**不是因安全、失败、组合、小任务/Scala领域名或费用直接C**。Stainless兼容与type输入/输出反侧保为必要排除证据，不采high-assurance/安全保证；若具体新规则或匹配证据原件到达，只重开此域。
 
@@ -18,7 +18,7 @@
 
 ## 3. VeriCite 2510.11394v1：窄P提案
 
-[原HTML](SUP_CORE_VERICITE_20261014.raw)，实际完整§3.1–3.4、§5.1/T3与§5.2/T4。initial answer声明以拼接所cite passages作NLI premise；各doc先utility check，再独立生成evidence statements，分别对原doc NLI核验/附[i]marker；refine消费两路已筛声明/markers与原passages。生成citation和消费source→statement entailment资格不同，不因三stage名称或rigorous宣传准入。
+[原HTML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/10/_sources/daily-20251014/SUP_CORE_VERICITE_20261014.raw)，实际完整§3.1–3.4、§5.1/T3与§5.2/T4。initial answer声明以拼接所cite passages作NLI premise；各doc先utility check，再独立生成evidence statements，分别对原doc NLI核验/附[i]marker；refine消费两路已筛声明/markers与原passages。生成citation和消费source→statement entailment资格不同，不因三stage名称或rigorous宣传准入。
 
 T3 Llama3-8B/ASQA，去NLI correctness EM recall41.63→41.59几乎不变、citation F1 77.73→68.91；去initial/evidence selection则correctness与citation变化不同。**相同答题分数不能授权citation支持正确**，这是窄consumer反侧。T4仅随机200 ASQA，Llama3-8B生成者与NLI/同LLM/DeepSeekR1 verifier的比较不同于T3完整人口；NLI便宜/optimal只是此评价，不能混为独立groundtruth或全部规模。final refine只instruction要求不改语义，原方法没有再次NLI核所有refined输出，不能继承前一步entailment保证、全无hallucination或最终引用组合真实性。潜在唯一owner AGENT-RAG，不执行样例/实现、不补原missing费用或自证可靠。
 

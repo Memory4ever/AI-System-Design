@@ -98,7 +98,7 @@ Seed Agent-World/2604.18292的当前[官方abs v1](https://arxiv.org/abs/2604.18
 
 ## A4 首七项必要Source准备（不预支独立Source/Books）
 
-以下均在R1准入通过后才读必要exact-v1 HTML；没有把未校准45项变为全文队列。每项停止在有限命题/主对照/直接反侧足够处，未读无关附件，不称复现或生产验收。首9精确API原响应已保存[原始XML](./SUP_AB_first9_20261015.raw.xml)；published/updated在API中均为提交语义，**不用于单独定首公开**。15372/15455/15461/15494/15503/15556/15569的公开日仍需以本身份永久ID批次、原官方OAI/processing与正常Apr20公告组合另核；Comments中的accepted/ICRA/ICLR并不单独证明更早正文已公开，也不能据此无条件排除。
+以下均在R1准入通过后才读必要exact-v1 HTML；没有把未校准45项变为全文队列。每项停止在有限命题/主对照/直接反侧足够处，未读无关附件，不称复现或生产验收。首9精确API原响应已保存[原始XML](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260421/SUP_AB_first9_20261015.raw.xml)；published/updated在API中均为提交语义，**不用于单独定首公开**。15372/15455/15461/15494/15503/15556/15569的公开日仍需以本身份永久ID批次、原官方OAI/processing与正常Apr20公告组合另核；Comments中的accepted/ICRA/ICLR并不单独证明更早正文已公开，也不能据此无条件排除。
 
 ### [15372v1 The Synthetic Media Shift](https://arxiv.org/html/2604.15372v1)
 
@@ -130,7 +130,7 @@ Seed Agent-World/2604.18292的当前[官方abs v1](https://arxiv.org/abs/2604.18
 
 ## R2 全52潜力exact-v1准入校准与首六必要Source实际独核
 
-复核者仍为fresh `supp_apr18_evidence`，本节由作者据其三批实际消息串录。reader逐项实际读取后45完整原题摘，并定点恢复[exact-v1 p1](./SUP_AB_next45_p1_20261015.raw.xml)、[p2](./SUP_AB_next45_p2_20261015.raw.xml)、[p3](./SUP_AB_next45_p3_20261015.raw.xml)，每批15项；变化项全文题摘实际重读，其余规范空白后一致，可复用先前完整实读层。不等于45篇正文审阅。reader另对15787 §2.2/3.1–3.3、16052 §5.7/Prop5.20/§6–6.2.3、16220 §3/4.2、16239 §7做最小范围消歧，确认其具体模型/学习/系统关系，非泛“优化/科学/小模型”硬排。A3 45项加首7均按所列有限潜力通过贡献门，**但16239/16087的早公开身份另处理，不进入确定本窗候选**。
+复核者仍为fresh `supp_apr18_evidence`，本节由作者据其三批实际消息串录。reader逐项实际读取后45完整原题摘，并定点恢复[exact-v1 p1](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260421/SUP_AB_next45_p1_20261015.raw.xml)、[p2](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260421/SUP_AB_next45_p2_20261015.raw.xml)、[p3](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260421/SUP_AB_next45_p3_20261015.raw.xml)，每批15项；变化项全文题摘实际重读，其余规范空白后一致，可复用先前完整实读层。不等于45篇正文审阅。reader另对15787 §2.2/3.1–3.3、16052 §5.7/Prop5.20/§6–6.2.3、16220 §3/4.2、16239 §7做最小范围消歧，确认其具体模型/学习/系统关系，非泛“优化/科学/小模型”硬排。A3 45项加首7均按所列有限潜力通过贡献门，**但16239/16087的早公开身份另处理，不进入确定本窗候选**。
 
 精确版本差额：16278v1只有insight/techniques、sketch、proof的hierarchical监督和progressive SFT，没有InsightPO或structured RL reward，撤销A3旧库存相应RL命题，保`2+1+2=5`监督单位/阶段的准入；16286v1题名为 **ASMR-Bench: Auditing for Sabotage in ML Research**，并非后名Auditing Sabotage Bench，detect/fix分验的有限贡献不变；16288v1 XML恢复`Kc<K#`且`β>β*`的符号，不能抄库存转义损坏公式。其余URL/别名等差额未改变准入命题。52份exact API Comments未见withdrawn，不冒称当前完整版本史已逐项核完。
 
@@ -149,7 +149,7 @@ reader首六**必要Source**实际范围及结论：
 
 ## A5 日期、来源与当前有限停点
 
-本轮官方arXiv月列表已成功保存[CL skip940/show100](./SUP_LIST_CL_20261015.raw.html)和[LG skip1140/show100](./SUP_LIST_LG_20261015.raw.html)，两页各100entries，实际标题导航只读目标15314–16310附近，分别54/85条（跨分类先去重），两侧ID均跨过目标范围。它们只作查漏导航，不是139篇逐项关闭队列；已命中旧有效111/38/1时按精确身份和现行裁决定点去重，不沿用旧库存通用reject或候选评分。最初错误旧格式`/2604`返回Invalid Year，show200返回invalid参数；`/2026-04`的show500早次部分下载timeout不作完整覆盖，已用上述两份完整100分页替代。没有近90天catchup远历史恢复。
+本轮官方arXiv月列表已成功保存[CL skip940/show100](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260421/SUP_LIST_CL_20261015.raw.html)和[LG skip1140/show100](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260421/SUP_LIST_LG_20261015.raw.html)，两页各100entries，实际标题导航只读目标15314–16310附近，分别54/85条（跨分类先去重），两侧ID均跨过目标范围。它们只作查漏导航，不是139篇逐项关闭队列；已命中旧有效111/38/1时按精确身份和现行裁决定点去重，不沿用旧库存通用reject或候选评分。最初错误旧格式`/2604`返回Invalid Year，show200返回invalid参数；`/2026-04`的show500早次部分下载timeout不作完整覆盖，已用上述两份完整100分页替代。没有近90天catchup远历史恢复。
 
 首七日期联合层：原官方OAI Apr20与v1 processing Apr20支撑15455/15461/15494/15503/15556/15569；各processing依次00:04:05/00:04:21/00:06:46/00:07:59/00:11:41/00:12:38Z，不改名公开时刻。15372原processing字段是June12、无原Apr20 OAI，不能伪造；其permanent-ID处于15314（原OAI Apr20、processing00:00:05Z）之后，DOI初始created Apr20及当前精确v1/相邻官方月列表可作Apr20正常公告的有限组合推断，须独立date核确认，不能仅凭Submitted Apr15或DOI孤证。已知具体更早同家族仍单列，不由组合强压首公开。
 
@@ -195,7 +195,7 @@ Test-time更新也可以改变原型读出所用的表示，而不只搜索新�
 
 ## A7 官方标题查漏后的十份精确v1题摘（未独核的潜力不先深读）
 
-从A5官方CL/LG的相关/含糊title定点补读十份完整exact-v1题摘，原响应为[SUP_AB_nav10](./SUP_AB_nav10_20261015.raw.xml)。它们不是把剩余整类目录变成队列；其中以下四项新潜力仍待贡献校准，不把prepared计Source完成或冻结候选分母。
+从A5官方CL/LG的相关/含糊title定点补读十份完整exact-v1题摘，原响应为[SUP_AB_nav10](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260421/SUP_AB_nav10_20261015.raw.xml)。它们不是把剩余整类目录变成队列；其中以下四项新潜力仍待贡献校准，不把prepared计Source完成或冻结候选分母。
 
 | 身份（2604前缀/v1） | 作者有限判断与具体理由 |
 | --- | --- |
@@ -240,7 +240,7 @@ root实际读取A7及十份exact-v1原题摘：15589/15762/15838三有限潜力�
 
 按当前来源路由实际执行四组API主题查询，查询原文/URL、返回数量及目标身份title保存于[SUP_TOPIC_NAV](./SUP_TOPIC_NAV_20261015.json)：模型（CL/LG/AI，language/foundationmodel、Transformer/MoE/RL）；系统（DC/AR/PL/OS/PF，GPU/training/inference/kernel/language）；多模态（CV/RO，visionlanguage/worldmodel/foundation/VLA/diffusion）；Agent（AI/IR/MA，languagemodel/agent/retrieval/memory）。submittedDate Apr15–17只是覆盖normalbatch与hold线索的检索条件，不作首公开归属；start0/max1000，实际返回/total分别483/483、55/55、108/108、375/375，响应完整解析。**只实际浏览15314–16299身份段的去重207个标题**，不是1021份题摘/本日论文，不把全部命中变关闭或全文队列。CL/LG月页及原447身份库存补新命名/被hold标题，窗口外条目不迁入；API当前版本只作轻量纠错/撤回线索，采用仍精确v1。
 
-与原111有效事件及原38具体EX/15483日期隔离定点去重，身份、判断依据和采用命题未变即复用本日具名链接，不重做原150。其余标题中明确领域应用/AIforScience（原子势、分子、临床、化学等）、一般数值/HCI/社会测量只作范围导航；没有把每个领域标题逐项审完或“全部AI相关”纳入。对十二个仍可能涉及新表示/训练/评价条件者实际读取[完整exact-v1题摘](./SUP_AB_topic12_20261015.raw.xml)：
+与原111有效事件及原38具体EX/15483日期隔离定点去重，身份、判断依据和采用命题未变即复用本日具名链接，不重做原150。其余标题中明确领域应用/AIforScience（原子势、分子、临床、化学等）、一般数值/HCI/社会测量只作范围导航；没有把每个领域标题逐项审完或“全部AI相关”纳入。对十二个仍可能涉及新表示/训练/评价条件者实际读取[完整exact-v1题摘](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2026/04/_sources/daily-20260421/SUP_AB_topic12_20261015.raw.xml)：
 
 | 身份 | 具体初筛理由 |
 | --- | --- |

@@ -9,7 +9,7 @@
 3. 实际取得的官方回放为 OAI `ListIdentifiers`，`metadataPrefix=arXiv,set=cs,from=until=2025-08-23`，[原件](https://oaipmh.arxiv.org/oai?verb=ListIdentifiers&metadataPrefix=arXiv&from=2025-08-23&until=2025-08-23&set=cs) 200，XML `noRecordsMatch`，无结果游标。覆盖约定的 `cs.CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA` 大类；按其名称作为独立 OAI set 的探针返回 `badArgument / Set does not exist`，不算额外 12 个空列表。[ListSets](https://oaipmh.arxiv.org/oai?verb=ListSets) 有 `cs` 与 `cs:cs`；类别查漏用上位 `cs`，没有形成大类逐篇审阅。OAI datestamp 是元数据记录时间、会因更新而改变，回放不是当晚 RSS 快照或逐篇日期证明。
 4. [DataCite 目标 UTC 窗口](https://api.datacite.org/dois?client-id=arxiv.content&query=registered%3A%5B2025-08-22T16%3A00%3A00Z%20TO%202025-08-23T15%3A59%3A59Z%5D&page%5Bsize%5D=100) 实取 `data=[];total=0;totalPages=0`，到第 1 页即止；这是发号登记旁证，不单独当作发布全集或修订列表。
 
-本窗返回原件有本地副本：[官方 OAI XML](oai-in.xml)、[DataCite JSON](datacite-in.json)。
+本窗返回原件有本地副本：[官方 OAI XML](oai-in.xml)、[DataCite JSON](https://github.com/Memory4ever/AI-System-Design/blob/c0bcfe3aeecd8f02fdedf38fc9a9285d8b3cc5c3/papers/2025/08/_sources/daily-20250824/datacite-in.json)。
 
 | 具名正控 | 官方 OAI 当日原件 | 精确 v1 提交（UTC）与 DataCite 原字段（UTC） | 推断公开日（BJT） |
 | --- | --- | --- | --- |
