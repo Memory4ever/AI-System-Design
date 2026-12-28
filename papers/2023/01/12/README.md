@@ -29,7 +29,7 @@
 | SRC-MINIMAX | 中英文博客、MiniMax-AI 与 Agent Tech Blog 当前可见条目按日期查语言、多模态、Agent；未能追至同期，存档无日表 | 受阻 | 历史索引缺失 |
 | SRC-ARXIV | [当日 CS 三段公告及筛选](../_sources/daily-20230112/DISCOVERY.md)；按清单 12 类查模型、训练、推理、平台与 Agent，查完当日列表 | 已检查 | 仅限主题切片 |
 | SRC-OPENREVIEW | [奖励重学早稿](https://openreview.net/pdf?id=4QYPMXcOCp)，定点核同名工作 | 已检查 | 不含其他会议材料 |
-| 表外：[IEEE](https://ieeexplore.ieee.org/document/9947325/) | 仅查 2301.03953 的 Early Access 与 DOI 日期 | 受阻 | §5 初次公开日期不明 |
+| 表外：[IEEE TNNLS](https://web.archive.org/web/20250505015107id_/https://ieeexplore.ieee.org/document/9947325/) | 核 9947325 的原刊在线日期、DOI、题摘及 2301.03953v1 的对应关系 | 已检查 | 仅核早稿归属 |
 
 ## 3. 候选与判断
 
@@ -96,7 +96,7 @@
 
 [Forecasting Misuse](https://openai.com/index/forecasting-misuse/) 与其所链 [2301.04246](https://arxiv.org/abs/2301.04246) 同一报告；风险预测和分阶段缓解建议没有验证新的模型控制或评测机制，排除，不因后续公告再收。
 
-[2301.03953v1](https://arxiv.org/html/2301.03953v1) 的表 VIII（Ubuntu、ELECTRA）显示不同掩码下增加 NSP 的回复选择指标都提高，可能限定通用预训练经验的迁移。[IEEE DOI 记录](https://api.crossref.org/works/10.1109/TNNLS.2022.3220047) 创建于 2022-11-14，[索引](https://pubmed.ncbi.nlm.nih.gov/36374891/)亦先于公告，但登记、索引及 2024 卷期均非正文首发证据。[出版社页面](https://ieeexplore.ieee.org/document/9947325/) 未能取得可用正文时间，元数据请求 418，定点检索未恢复 Early Access 原页。暂隔离，不算入候选或 Books；有出版页早发记录、同期稿件或可约束正文首发日的存档时只复核该增量与归属。
+窗外早稿（N111）：[IEEE 存档](https://web.archive.org/web/20250505015107id_/https://ieeexplore.ieee.org/document/9947325/) 的 `displayPublicationDate` 和 `dateOfInsertion` 均为 14 November 2022，June 2024 是卷期。[2301.03953v1 的出版记录](https://arxiv.org/abs/2301.03953v1)指向同一 DOI `10.1109/TNNLS.2022.3220047`，摘要的四路掩码和域适配机制一致。期刊稿早于本窗，未见本次公告有独立修订说明。原先核到的 [Ubuntu、ELECTRA 表 VIII](https://arxiv.org/html/2301.03953v1) 中，各掩码下加入 NSP 后回复选择指标均提高。该对照仅核到作者稿，不能倒推期刊表格逐字相同。若补原窗口，定点比较与 [2020 早稿](https://arxiv.org/abs/2009.06504) 的增量，本窗不重复计入候选或 Books。
 
 窗外线索：Stream-K 学位论文和奖励重学 workshop 初稿应在各自 2022 年公开窗口核原事件，非本窗已审项。
 
@@ -107,3 +107,5 @@
 结论：通过
 
 核 10 项候选及首次公开边界、对照、处置；抽核 N11、21 早稿、03771 示例、机构政策材料与扩展稿，保留 03953 日期疑点。定点查距离合并、回放算子范围和回报缩放原件及 Ch76、69、25 实际文字，未把不同版本奖励头表述合并，未逐项重读宽表。 V3 单份校验通过。
+
+补核（2026-12-27T22:40:14+08:00）：mid_recovery 核对 9947325 的在线日期、DOI 及 2301.03953v1 表 VIII，确认 N111 的早发疑点已解除。表内 NSP 结果限作者稿。原 10 项候选与 Books 处置不变，独立复核和 V3 校验通过。

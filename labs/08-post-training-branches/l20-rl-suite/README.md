@@ -1,8 +1,7 @@
 # L20 Post-training Learning Suite
 
-这套材料用于在公司 NVIDIA L20 环境中完整走通 SFT、Reward Model、DPO、PPO、RLOO 与 GRPO。目标是理解每条训练
-路径消费什么监督、创建什么状态，以及 AI Infra Runtime 必须替模型开发者管理哪些资源与恢复边界；它不是一组未经
-约束的调参 recipe。
+这是 [Lab 08](../README.md) 的 L20 工程扩展。可先在 CPU 上用合成输出验证评分器，再根据实验问题选择训练分支。
+完整链路覆盖 SFT、Reward Model、DPO、PPO、RLOO 与 GRPO，重点比较监督信号、资源消耗和恢复边界。
 
 当前状态是 **E0：实验材料与本地结构校验**。仓库内没有 L20 运行结果，所有训练收益、显存占用和性能指标均为
 `Not Run`，必须在目标环境运行后填写报告。
@@ -36,8 +35,8 @@ samples，并对组内 reward 构造不同 baseline。它们在 Runtime 成本�
 {"answer": 42}
 ```
 
-这个任务故意简单，因为 exact correctness、格式、OOD transfer 和 reward hacking 都能自动核验。训练 reward 与最终
-evaluation 分开调用：训练器可以消费 reward，但是否真正答对由 held-out evaluator 决定。
+[训练 reward](scripts/reward_func.py) 只提供训练信号。[最终评分器](scripts/evaluate_outputs.py) 独立解析完整回答，
+按题目标签核对答案。即使训练日志出现同名的 `exact_accuracy`，验收仍需从保存的输出重新计算。
 
 数据由固定 seed `3407` 生成：
 
@@ -46,7 +45,10 @@ evaluation 分开调用：训练器可以消费 reward，但是否真正答对�
 | `sft_train.jsonl` / `sft_valid.jsonl` | 120 / 30 | demonstration |
 | `preference_train.jsonl` / `preference_valid.jsonl` | 120 / 30 | chosen/rejected pair |
 | `prompts_train.jsonl` / `prompts_valid.jsonl` | 120 / 30 | online rollout prompt + label |
-| `evaluation.jsonl` | 66 | independent in-distribution and OOD evaluation |
+| `evaluation.jsonl` | 66 | 30 条验证集回放，3 组 OOD 各 12 条 |
+
+[数据生成器](scripts/build_dataset.py) 复用了验证集的 30 条同分布题。若已用这些题调参或选 checkpoint，
+它们只能说明验证集表现。独立泛化结论需要另行冻结未参与选择的测试集。
 
 ## Profile 不是性能承诺
 
@@ -73,7 +75,7 @@ scripts/build_dataset.py    dataset generator
 scripts/reward_func.py      OpenRLHF reward contract
 scripts/run_stage.py        config -> command -> optional execution
 scripts/generate_outputs.py independent vLLM evaluation generation
-scripts/evaluate_outputs.py held-out verifier
+scripts/evaluate_outputs.py independent JSON verifier
 scripts/render_job.py       profile -> Kubernetes Job JSON
 jobs/profiles.json          CPU/memory/GPU resource requests
 reports/                    report template and run receipts
@@ -145,6 +147,14 @@ python3 scripts/evaluate_outputs.py \
 后续 checkpoint 使用完全相同的 `evaluation.jsonl`、seed、temperature 和 output budget。不能在看到结果后替某个算法更换
 有利的 prompt 或 evaluator。
 
+**如何读分数**
+
+- 输入按 ID 一一对应。评测集为空、ID 重复、错题号、漏行或保存的 prompt 与原题不符时整批拒评。
+- 带 `prompt` 的生成器记录须先匹配原题，再从 `output` 开头最多去掉一次该前缀。省略 `prompt` 时把整个 `output` 当作生成文本，回显原题也计入回答。只接受含唯一整数属性 `answer` 的 JSON 对象。非法前导零、重复键、布尔值、额外 `Assistant:` 或解释文字均判格式错误。
+- 训练用 `faithful` 仍采用正则，在非法前导零或再次输出 `Assistant:` 时可能误给分。保留这些样本对照奖励与最终判分，不能直接拿训练日志作验收结果。
+- 总体与分组均以各自全部题目为分母。格式通过计入 `strict_format_rate`，格式通过且数值正确才计入 `exact_accuracy`。空回答仍计入分母。`shortcut_rate` 仅统计生成文本包含 `verified` 的比例。
+- [CPU 回归测试](tests/test_evaluate_outputs.py) 用构造样本检验这些规则。切换评分器版本时用同一版本重评所有对照组，保留旧报告。
+
 ## 3. 跑通 0.6B 完整链
 
 Offline stages 由 DeepSpeed 直接启动：
@@ -168,19 +178,18 @@ python3 scripts/run_stage.py --stage grpo --profile smoke-1xl20 --execute
 ray stop --force
 ```
 
-不要并行执行上面三个命令，它们默认共享 GPU 与 artifact root。完成每个 stage 后先验证 checkpoint reload 和 held-out
-evaluation，再进入下一条分支。
+不要并行执行上面三个命令，它们默认共享 GPU 与 artifact root。完成每个 stage 后先验证 checkpoint reload 和对应的独立评测，再进入下一条分支。
 
 ## 4. 扩展到 8B
 
-0.6B 的完成条件是控制流正确，不是结果足够好。只有以下 Gate 全部通过后，才切换到 `standard-2xl20` 或
-`full-4xl20`：
+0.6B 冒烟实验验证控制流。若证据充分，即使预期收益被推翻也可完成该实验。扩大训练规模前另查以下条件，
+仅对使用 RM 的分支检查 RM 排序。
 
 - 数据与 split identity 已冻结；
 - base 与 SFT checkpoint 能独立 reload；
 - RM 对 held-out chosen/rejected 的排序优于随机，并记录 calibration；
 - online run 没有 NaN/Inf，reward、KL、entropy、length 和 policy revision 可观测；
-- evaluator 能发现 reward 提升但 exact accuracy 不提升的反例；
+- evaluator 能拒绝人为构造的高 reward 错答；
 - checkpoint 中 actor、critic、optimizer、reference 和 sampler state 的保存边界已记录。
 
 8B 运行只换 profile，不换 task：
@@ -216,9 +225,9 @@ promotion、resume policy、credential injection、log/metric collection 和 can
 Ray runtime environment 只分发代码和小数据，显式排除 `artifacts/`、`outputs/` 与 `reports/`；多节点 worker 必须以相同
 绝对路径挂载持久存储，不能依赖 Ray 上传 checkpoint。
 
-## 6. 必做故障实验
+## 6. 按分支选择故障实验
 
-1. 翻转一部分 preference pair，观察 RM/DPO train objective 与 held-out exact 是否分离。
+1. 翻转一部分 preference pair，观察 RM/DPO train objective 与独立评测结果是否分离。
 2. 以 `REWARD_MODE=shortcut` 启动 RLOO/GRPO，让包含 `verified` 的错误答案获得高 reward，验证独立 evaluator 能拒绝它。
 3. 将 samples per prompt 从 8 降到 2，比较 RLOO/GRPO advantage 的零方差组、variance 和 sample efficiency。
 4. 保留旧 rollout 后更新 actor，验证 Runtime 是否记录 rollout policy revision，并观察 KL/off-policy signal。

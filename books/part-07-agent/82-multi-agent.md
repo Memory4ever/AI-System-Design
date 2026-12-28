@@ -886,6 +886,10 @@ Message 作为 event 保留，authoritative state 由 workflow transition 更新
 消息有owner之后，还须单独验收结果到达时怎样处理已做工作：某子任务完成或进入queue，不等主agent已收到；真正进入其input才建立receipt。[Async-RBench的受限评价接口](https://arxiv.org/pdf/2610.32429v1)按可观察state条件控制投递，再用事前固定、只给evaluator的合同分别检查必须改什么、保留什么、禁止什么及重验什么，并与终态要求和整任务成功分报。投递窗口只决定何时再交下一条消息，响应评分持续到实际终止；后来修好outcome不擦掉先前禁止的effect，重复ack也不能单独证明重复执行。Max-hold可在前提未齐时兜底释放，因此受控投递不是精确state/时钟复现，更不是生产异步调度器。验证还须绑定presentation前基准、后续artifact revision与真实执行证据，不能让静态检查或旧版本测试代当前已验。早停未收到target记零会混合投递未达与处理错误；缺失分数却不能填零，固定单target也不覆盖重叠中断。异模式subagent独立运行、payload随之改变，局部成功率差不能唯一归到达时序；要求每次全量rebuild的prompt也未核实际遵从，有限增益不证明重建策略本身无用。全部controller/queue等待、workspace集成、主子context/调用、失败恢复与独立重验均计费，等上限不等同费用，跨模型成本均值不授预算因果。范围、身份或验证不足时保有效原件、仅重开受影响工作，必要时集中分批接收或人工裁决，不让最终成功或一份高过程分数批准所有中间effect与安全。
 <!-- source-family:SF-2026-ARXIV-2610-32429 -->
 
+同一份结果有两条路能送到协调者时，还得查清**哪条路真的走通了**。例如，核验者完成检查后本应自动回报，协调者等得太久，主动追问一次，也能从这次工具调用的返回值里读到结论。[一次独立复测](https://github.com/MiniMax-AI/minimax-code/issues/757#issuecomment-8101225588)就观察到，用户收到了所需答复，子任务也记下了轮次结束，自动回报却出了错。只检查最后一条回复，会让这个故障通过验收。
+
+可以先只派一个任务，固定核验者的回复，不追问也不轮询。沿同一任务和轮次检查结束记录、回报提交、协调者新一轮的触发原因和实际输入，再单独测主动追问。多跑一组对照，就能检验主动追问是否掩盖了自动回报故障。还要核对[投递与记账的先后](https://github.com/MiniMax-AI/minimax-code/blob/83d6ef829e74471eef2ab0adfac9fad361c71967/packages/local-runtime-v2/src/service/assignment/orchestration/report.service.ts#L889-L910)。接收端可以先受理，发送端再写确认。缺少确认时，先用任务和轮次查接收端，避免盲目重发让协调者重复处理。即使确认收到，是否接受核验结论仍由工作流决定。
+
 ### 间接协作仍要落到 Durable State，而不是共享传闻
 
 参与者不直接通信、只观察共同环境时，stigmergic coordination 可以减少点对点协议；但把任意共享文本或 event log 当作环境事实，会重现 message 的重放、并发覆盖和不一致观察问题。Ledger-state 路径把 proposal 追加到有 schema、顺序与 commit 语义的 durable state，参与者只根据已提交 revision 决策；ledger/schema owner 决定可见性和因果顺序，Agent 只提交 transition proposal。

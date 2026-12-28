@@ -1,13 +1,6 @@
 # Lab 02 — Token to Transformer
 
-## Lab Question
-
-一个离散 token 怎样经过表示、位置、内容相关路由和非线性变换，成为 Decoder-only 模型的下一 token 分布？
-
-## Why This Lab Exists
-
-固定窗口 n-gram 或 bag-of-words 在局部统计任务中便宜有效，却不能稳定表达长距离依赖与内容相关交互。
-Transformer 让 token 根据当前内容选择信息来源，但同时引入 masking、residual、normalization 与 shape contract。
+**同一个前缀，怎样确认 Decoder 只读取可见信息？** 固定窗口便宜，但两个后缀相同的查询可能要取不同的远端值。用一份全序列参考输出，给后续 KV 解码提供逐位置判据。
 
 ## Books / Stable Node Mapping
 
@@ -20,72 +13,23 @@ Transformer 让 token 根据当前内容选择信息来源，但同时引入 mas
 
 ## Prerequisites
 
-- 完成 Lab 01。
-- 理解 softmax、cross entropy、矩阵 shape 与 batch/sequence/hidden dimensions。
+完成 [Lab 01](../01-learning-from-data/README.md)。沿用[查表任务与 R 配置](../../tasks/plan.md#共同实验)。只手写因果 attention 的关键计算，其余层可复用框架。
 
-## System Under Test
+## A 机制验证
 
-小词表、短序列、单层到多层的 Decoder-only Transformer。每个模块公开输入输出 shape，中间 state 可与
-reference implementation 对齐。
-
-## Baseline
-
-从 unigram/bigram 或固定窗口 MLP 开始；它们在短依赖、小词表和严格 latency 下仍可能更合适。
-
-## Step-by-Step Experiments
-
-1. 实现可逆的最小 tokenizer contract，验证 encode/decode、unknown 与 padding identity。
-2. 实现 token embedding 与 position encoding，观察没有位置时的 permutation ambiguity。
-3. 手工实现 single-head causal attention，对齐 mask、scale、softmax 与 reference output。
-4. 扩展 Multi-Head Attention 与 MLP，分别检查 head concat、projection 和 token-wise semantics。
-5. 组合 normalization、residual 与 Transformer Layer，比较 Pre-Norm/Post-Norm 的 gradient path。
-6. 堆叠为 Decoder-only LM，完成 teacher-forced loss，并逐层记录 activation/gradient。
-
-## Expected Artifacts
-
-- 最小 tokenizer、逐模块 Transformer 与 reference parity tests。
-- 一份可用于 Lab 03 Decode 的小模型 checkpoint 和 shape/state contract。
-
-## Experiment Packs
-
-- [GDN / GDN-2 选择性记忆实验](runs/2026-09-03-gdn-gdn2/README.md)：从 recurrent-state
-  correctness、关联记忆与 context switch，推进到同预算小模型和 Qwen 风格 hybrid ablation。
-
-## Invariants
-
-- Causal position 不读取未来 token。
-- Padding 不改变有效 token 输出；shape、dtype 与 mask semantics 明确。
-- 拆分实现与 PyTorch reference 在数值 tolerance 内一致。
-
-## Failure Injection
-
-- 移除 position、反转 causal mask、遗漏 scaling、交换 head layout、破坏 residual 或 normalization 顺序。
-- 用全相同 token、极长/极短序列和极端 logits 检查数值稳定性。
-
-## Measurements
-
-- Per-module numerical error、loss、gradient norm、activation range。
-- Sequence length 对 attention FLOPs、memory 与 wall-clock 的影响。
+1. 取一对短窗口不可区分、答案不同的表，核对表级切分、词表往返、未知符号和 padding。用程序查表生成答案，核对首个答案的预测位置，仅答案和 EOS 参与 loss。
+2. 固定权重和输入，对照框架参考核算 `softmax(QKᵀ/√d_head + mask)V`，接回同一 Decoder。改动未来 token，前缀输出应不变。选择注意力分数和 V 都有差异的样本，分别放开一格未来位置、去掉缩放，定位首个差异。
+3. 在干净进程重载配置和权重。对齐逐层激活、梯度及全序列 logits。按 `2 × 层数 × 有效位置数 × KV 头数 × 头宽 × 元素字节` 核算单请求 KV 载荷，单列分配开销。
 
 ## Acceptance Criteria
 
-- [ ] Tokenizer 到 logits 的完整链路可逐层复现并与 reference 对齐。
-- [ ] Causal、padding、position 与 residual invariants 均有负向测试。
-- [ ] 能解释 attention 与 MLP 分别改变什么，而不是把 Layer 当黑盒。
-- [ ] 输出 checkpoint 和 module contract 可被 Lab 03 加载。
+- [ ] 有效位置输出与梯度在预设容差内，改动 padding 内容不影响有效位置。mask、scale 两种负控均触发断言。
+- [ ] 恢复正确配置并重载后能复算同一前缀，按形状核对 KV 预算。初始权重只验证计算语义，任务质量留到训练后评测。
 
-## Trade-offs and Alternatives
+## Experiment Packs
 
-更多 heads/layers 增加容量，也增加 memory、optimization 和执行成本。固定窗口、RNN 或 convolution 在局部依赖、
-流式约束或硬件预算下仍有价值；本 Lab 只建立 Transformer 主干，不宣称它是所有序列问题的唯一方案。
-
-## Reflection Questions
-
-1. Position information 为什么不能由 token embedding 自动唯一恢复？
-2. Attention 的 state 与 MLP 参数各自承担什么能力？
-3. 哪个错误最容易被最终 loss 掩盖，却会破坏后续 KV Cache？
+**选做**　对比共享与展开的 KV 头、不同 FFN 或 Pre/Post-Norm，各自对齐参考。另见 [GDN / GDN-2 选择性记忆实验](runs/2026-09-03-gdn-gdn2/README.md)，其递推结果不能替代本实验的 Decoder 输出。
 
 ## Next Lab Handoff
 
-向 Lab 03 交付 deterministic checkpoint、tokenizer、causal mask、逐层 shape 以及 full-sequence forward reference；
-下一步把 teacher-forced 全序列计算改成逐 token runtime。
+向 [Lab 03](../03-autoregressive-runtime/README.md)、04 和 07 交付同一份配置、权重、词表、输入与掩码、逐层形状、参考 logits 和容差。

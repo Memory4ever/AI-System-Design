@@ -1,14 +1,6 @@
 # Lab 15 — Agent Action & Workflow
 
-## Lab Question
-
-模型提出的 Tool、Plan 与 Reflection 怎样变成可授权、可恢复、可审计的 durable Workflow，并安全扩展到 Multi-Agent？
-
-## Why This Lab Exists
-
-直接执行模型输出在无副作用 toy task 中最简单；真实工具会改变外部状态，失败可能发生在 request、effect 或 response
-之间。Planning/Reflection 增加修正能力，Workflow 把状态持久化，Multi-Agent 扩展并行提案，但 authority、idempotency、
-compensation 与 communication tax 必须由 Runtime 显式拥有。
+**工单已经写入，回包却丢了，重试会不会再写一次？** 只读单步任务可以直接调用工具。写操作必须把模型建议、授权、服务端实际效果和工作流提交分开记录，才能在中断后查证。
 
 ## Books / Stable Node Mapping
 
@@ -23,70 +15,22 @@ compensation 与 communication tax 必须由 Runtime 显式拥有。
 
 ## Prerequisites
 
-- 完成 Lab 13 和 Lab 14。
-- 理解 idempotency key、state machine、retry、compensation、least privilege 与 partial failure。
+使用 [13A](../13-evidence-governance/README.md) 的授权与审计规则和 [14A](../14-agent-information-state/README.md) 限定范围的证据。只在本地可复位的测试服务中执行写操作。
 
-## System Under Test
+## A 机制验证
 
-一个有只读和可逆写操作的 toy service，加 Agent runtime、tool registry、policy engine、durable workflow log、planner、
-reflection/verifier 和 optional worker Agents。模型拥有 proposal；policy 拥有 authorization；workflow 拥有 commit；
-external system 拥有 effect truth；verifier 拥有 completion judgment。
-
-## Baseline
-
-模型生成文本命令，由调用者直接执行。无副作用、单步、本地工具时路径短，但没有 schema、authorization 或恢复语义。
-
-## Step-by-Step Experiments
-
-1. 将文本命令改为 typed tool proposal，验证 schema、capability、scope 与 side-effect class。
-2. 在执行前加入 policy/approval，执行后记录 effect identity、result 和 evidence。
-3. 把多步 plan 表示为可修订 state-transition hypothesis，completion 由环境证据决定。
-4. 增加 durable workflow、idempotent retry、timeout、compensation、human checkpoint 与 replay。
-5. 加入 reflection：只提出 bounded diagnosis/correction，不自行改写 committed history 或权限。
-6. 增加一个委派 worker，对照 single-Agent baseline，测量 decomposition、communication、aggregation 和 error amplification。
-7. 用 MCP-like connection 隔离 discovery/connectivity；验证协议连接不自动授予业务 authorization。
-
-## Expected Artifacts
-
-- Tool schemas、policy decisions、workflow event log、effect receipts、replay/compensation tests 与 multi-agent trace。
-- Lab 16 可复用的 Agent definition/run/state/policy/evidence contract。
-
-## Invariants
-
-- Proposal、authorization、execution effect、commit 与 completion evidence 分属明确 owner。
-- Retry 使用相同 operation identity，不重复 side effect；committed history 不被 Reflection 静默改写。
-- Delegated Agent 权限不超过父任务 scope；协议连接不等于授权。
-
-## Failure Injection
-
-- Tool timeout before/after effect、lost response、duplicate retry、schema drift、approval expiry。
-- Worker 返回冲突结果、消息丢失、父 Agent 取消、compensation 失败、MCP server capability 变化。
-
-## Measurements
-
-- Task completion、false success、tool/effect calls、retry/duplicate prevention、recovery/compensation time。
-- Plan revisions、human interventions、delegation overhead、communication tokens、error amplification 与 policy violations。
+1. 选一项可撤销的工单操作。先直接调用，再为同一操作加入类型检查、授权、操作 ID 和持久化日志。对照服务端回执与最终状态判定完成。
+2. 分别注入执行前超时和写入后丢回包。重启后按原 ID 查证、重试或补偿，比较直接重试与恢复路径的实际写入次数。重复投递回执时核对工作流只提交一次。权限过期即暂停，反思只能提出次数受限的修正。
+3. 固定任务、总预算和判据，比较单 Agent 与额外委派一个只读核验者。注入矛盾建议，追踪错误是否传至执行端，记录完成率、通信量、时延与额外调用。恢复正常输入后重放。
 
 ## Acceptance Criteria
 
-- [ ] Tool proposal 到 external effect 的每个 authority transition 可追溯。
-- [ ] Lost response/duplicate retry 不会造成重复 side effect 或虚假完成。
-- [ ] Reflection 只能触发有边界的修正，不能绕过 policy 或 workflow commit。
-- [ ] Multi-Agent 只有在可分解任务上证明净收益，并报告 communication/error cost。
+- [ ] **A** 能从建议追到授权、实际效果、回执和提交。委派与重规划不扩大权限，已提交记录不可静默改写。
+- [ ] **A** 回包丢失后先查证再恢复，重复请求不重复写入，效果未确认不能报完成。
+- [ ] **A** 同一预算下比较单 Agent 与委派的正确性和代价。没有净收益时也可据证据保留单 Agent。
 
-## Trade-offs and Alternatives
-
-Typed tools 降低 parsing ambiguity，却增加 schema/version；durable workflow 增加恢复能力，也增加 latency/storage；
-Multi-Agent 扩展并行搜索，但单 Agent headroom、共享状态和 aggregation 往往更重要。人工审批在高影响操作中仍成立。
-
-## Reflection Questions
-
-1. Tool 返回成功与任务完成为什么是不同证据？
-2. Plan、Workflow state 与 external effect 各自由谁拥有？
-3. 增加 Agent 数量何时只会放大错误与通信税？
+**选做**　接入真实协议客户端或增加多层委派。模拟消息可以验证状态机，不能证明实际模型质量或协议兼容性。
 
 ## Next Lab Handoff
 
-向 Lab 16 交付 versioned Agent definition、scoped Context/Memory、typed tools、policy、workflow log、effect receipts、
-completion evidence 与 recovery contract；Capstone 将它们接入完整模型生命周期。
-
+向 [Lab 16](../16-capstone-ai-lifecycle/README.md) 交付带版本的 Agent 定义、上下文与记忆范围、工具类型与策略、工作流日志、操作回执、完成证据和恢复步骤。

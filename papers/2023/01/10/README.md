@@ -33,41 +33,41 @@
 
 | 材料 | 公开时间 | 项目贡献与评分 | 审阅结果 | Books决定 |
 | --- | --- | --- | --- | --- |
-| [模型并行激活压缩 · 2301.02654v1](https://arxiv.org/html/2301.02654v1) | 2023-01-09 | 激活压缩会改变 TP 归约路径，链路与编解码共同决定整步代价；2 + 2 + 3 = 7 | 深入完成 | 整合：TRAIN-TENSOR-PARALLEL [Ch37](../../../../books/part-04-training-system/37-tensor-parallel.md#为什么-tp-偏好高速互联) |
-| [TrojanPuzzle · 2301.02344v1](https://arxiv.org/html/2301.02344v1) | 2023-01-09 | 静态源数据检查和通用困惑度不能替代更新后的代码安全回归；2 + 3 + 2 = 7 | 深入完成 | 已有覆盖：PLATFORM-SECURITY [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md) |
-| [DiHT · 2301.02280v1](https://arxiv.org/html/2301.02280v1) | 2023-01-09 | 过滤既改变正例覆盖也改变重复率，需与难负例训练分开验；2 + 2 + 2 = 6 | 标准完成 | 仅报告：迁移方向随任务变化。 |
-| [What You Say Is What You Show · 2301.02307v1](https://arxiv.org/html/2301.02307v1) | 2023-01-09 | 允许整段没有正例，改变教学视频对齐信号的构造；2 + 1 + 2 = 5 | 标准完成 | 仅报告：依赖步骤说明及转录。 |
-| [HierVL · 2301.02311v1](https://arxiv.org/html/2301.02311v1) | 2023-01-09 | 片段叙述和视频摘要应在哪个尺度对齐有同监督量反例；2 + 1 + 2 = 5 | 标准完成 | 仅报告：依赖层级标注和选择题协议。 |
+| [Does compressing activations help model parallel training? · 2301.02654v1](https://arxiv.org/html/2301.02654v1) | 2023-01-09 | 激活压缩会改变 TP 归约路径，链路与编解码共同决定整步代价；2 + 2 + 3 = 7 | 深入完成 | 整合：TRAIN-TENSOR-PARALLEL [Ch37](../../../../books/part-04-training-system/37-tensor-parallel.md#为什么-tp-偏好高速互联) |
+| [TrojanPuzzle: Covertly Poisoning Code-Suggestion Models · 2301.02344v1](https://arxiv.org/html/2301.02344v1) | 2023-01-09 | 静态源数据检查和通用困惑度不能替代更新后的代码安全回归；2 + 3 + 2 = 7 | 深入完成 | 已有覆盖：PLATFORM-SECURITY [Ch72](../../../../books/part-06-ai-infrastructure/72-security.md) |
+| [Filtering, Distillation, and Hard Negatives for Vision-Language Pre-Training · 2301.02280v1](https://arxiv.org/html/2301.02280v1) | 2023-01-09 | 过滤既改变正例覆盖也改变重复率，需与难负例训练分开验；2 + 2 + 2 = 6 | 标准完成 | 仅报告：迁移方向随任务变化。 |
+| [What You Say Is What You Show: Visual Narration Detection in Instructional Videos · 2301.02307v1](https://arxiv.org/html/2301.02307v1) | 2023-01-09 | 允许整段没有正例，改变教学视频对齐信号的构造；2 + 1 + 2 = 5 | 标准完成 | 仅报告：依赖步骤说明及转录。 |
+| [HierVL: Learning Hierarchical Video-Language Embeddings · 2301.02311v1](https://arxiv.org/html/2301.02311v1) | 2023-01-09 | 片段叙述和视频摘要应在哪个尺度对齐有同监督量反例；2 + 1 + 2 = 5 | 标准完成 | 仅报告：依赖层级标注和选择题协议。 |
 | [Training trajectories, mini-batch losses and the curious role of the learning rate · 2301.02312v1](https://arxiv.org/html/2301.02312v1) | 2023-01-09 | 参数平均与步长调度的对应需要匹配梯度；2 + 1 + 2 = 5 | 标准完成 | 仅报告：简化动力学不覆盖完整训练轨迹。 |
-| [CHARM · 2301.02359v1](https://arxiv.org/html/2301.02359v1) | 2023-01-09 | 任务图中小矩阵的权重影响是否要划出异形执行单元；2 + 2 + 2 = 6 | 标准完成 | 仅报告：部署收益限于具体板卡和矩阵组合。 |
-| [CodeTalker · 2301.02379v1](https://arxiv.org/html/2301.02379v1) | 2023-01-09 | 运动码本编码什么，决定跨说话人的重建与口型误差；2 + 1 + 2 = 5 | 标准完成 | 仅报告：限人脸运动先验。 |
+| [CHARM: Composing Heterogeneous Accelerators for Matrix Multiply on Versal ACAP Architecture · 2301.02359v1](https://arxiv.org/html/2301.02359v1) | 2023-01-09 | 任务图中小矩阵的权重影响是否要划出异形执行单元；2 + 2 + 2 = 6 | 标准完成 | 仅报告：部署收益限于具体板卡和矩阵组合。 |
+| [CodeTalker: Speech-Driven 3D Facial Animation with Discrete Motion Prior · 2301.02379v1](https://arxiv.org/html/2301.02379v1) | 2023-01-09 | 运动码本编码什么，决定跨说话人的重建与口型误差；2 + 1 + 2 = 5 | 标准完成 | 仅报告：限人脸运动先验。 |
 | [Exploring Efficient Few-shot Adaptation for Vision Transformers · 2301.02419v1](https://arxiv.org/html/2301.02419v1) | 2023-01-09 | 监督适配的获益与测试类别距基类的关系有关；2 + 1 + 2 = 5 | 标准完成 | 仅报告：证据是跨域视觉分类。 |
-| [LILAC · 2301.02555v1](https://arxiv.org/html/2301.02555v1) | 2023-01-09 | 执行中纠正语言可以调整人操纵的低维动作空间；2 + 2 + 2 = 6 | 标准完成 | 仅报告：人工输入、状态可见性和额外示范共同限定结果。 |
-| [GeoDE · 2301.02560v1](https://arxiv.org/html/2301.02560v1) | 2023-01-09 | 区分地域代表性与采集渠道，需要等量替换和异源复测；2 + 2 + 2 = 6 | 标准完成 | 仅报告：不能把分类训练收益归给 CLIP。 |
-| [Towards Fast Adaptation of Pretrained Contrastive Models · 2206.02082v2](https://arxiv.org/html/2206.02082v2) | 2023-01-09 | 重要修订：视频转词的评价新增视觉编码器替换对照；不重复评分 | 深入完成 | 仅报告：多处预训练和词表资源并未对齐。 |
+| ["No, to the Right" -- Online Language Corrections for Robotic Manipulation via Shared Autonomy · 2301.02555v1](https://arxiv.org/html/2301.02555v1) | 2023-01-09 | 执行中纠正语言可以调整人操纵的低维动作空间；2 + 2 + 2 = 6 | 标准完成 | 仅报告：人工输入、状态可见性和额外示范共同限定结果。 |
+| [Beyond web-scraping: Crowd-sourcing a geographically diverse image dataset · 2301.02560v1](https://arxiv.org/html/2301.02560v1) | 2023-01-09 | 区分地域代表性与采集渠道，需要等量替换和异源复测；2 + 2 + 2 = 6 | 标准完成 | 仅报告：不能把分类训练收益归给 CLIP。 |
+| [Towards Fast Adaptation of Pretrained Contrastive Models for Multi-channel Video-Language Retrieval · 2206.02082v2](https://arxiv.org/html/2206.02082v2) | 2023-01-09 | 重要修订：视频转词的评价新增视觉编码器替换对照；不重复评分 | 深入完成 | 仅报告：多处预训练和词表资源并未对齐。 |
 | [Fast and Low-Memory Deep Neural Networks Using Binary Matrix Factorization · 2210.13468v2](https://arxiv.org/html/2210.13468v2) | 2023-01-09 | 重要修订：从图像网络扩至语言建模，压缩有困惑度代价；不重复评分 | 深入完成 | 仅报告：存储估计没有提供实机执行计划。 |
 
 ## 4. 证据与知识整合
 
 以下为作者实验或推导，未作复现。质量对照不据以比较部署速度；未列硬件、精度、批量等不作跨配置推断，非在线负载不适用服务并发、生成长度与 SLO。
 
-### [模型并行激活压缩 · 2301.02654v1](https://arxiv.org/html/2301.02654v1)
+### [Does compressing activations help model parallel training? · 2301.02654v1](https://arxiv.org/html/2301.02654v1)
 
 §3.2–3.3：Megatron-LM 中线性编码可先 AllReduce 再解码（前提是共享同一无偏置映射）；各卡独立选 Top-K 则不能按压缩后的序号相加，作者换 AllGather，仍要按索引合并。PP 是点对点传输，其量化实现反向仍送完整尺寸梯度。§4.1–4.3 表 1、3、5：BERT Large FP16、微批 32、序列 512，最后 12 层降到 50 维（A1）；TP4/PP1 四卡 V100 微调，平均迭代在本地 PCIe 机器从 736.01 到 624.62 ms，在 AWS p3.8xlarge NVLink 机器从 261.48 到 270.22 ms。不同机器，不能隔离互联因果；TP2/PP2 的 GLUE 表另有 CoLA、RTE 风险，不能拼成同配置无损加速。Ch37 在 FP4 分组代价之前补上求和兼容性与反例。
 
-### [TrojanPuzzle · 2301.02344v1](https://arxiv.org/html/2301.02344v1)
+### [TrojanPuzzle: Covertly Poisoning Code-Suggestion Models · 2301.02344v1](https://arxiv.org/html/2301.02344v1)
 
 §VI-A–D、表 I、图 9：作者比较 CodeGen-Multi 在干净与受污染 Python 数据上的微调。350M 模型在固定万份文件上的平均困惑度走势相近，面向风险情境的补全检查仍有不安全建议；2.7B 另有受限示例。多次候选中至少一次命中不等于单次实际采用率；§VII 未验证通用清洗保证。Ch72「资产边界也存在于训练数据到更新 artifact 的转换」已分开数据准入、版本绑定的独立行为回归与回退，代码情境仅扩充反例。
 
-### [DiHT · 2301.02280v1](https://arxiv.org/html/2301.02280v1)
+### [Filtering, Distillation, and Hard Negatives for Vision-Language Pre-Training · 2301.02280v1](https://arxiv.org/html/2301.02280v1)
 
-§3–4.2 表 1–3：ViT-B/32 都处理 40 亿样本，剪掉缺动作的图文对改善复杂文本对齐，却伤 ImageNet 物体识别；唯一对减少也改变重复率。冻结教师给出概念软目标，HN-NCE 在分母重加权难负例，作者观察到互补收益，不能将整套增益算给过滤。表 4 的 PMD 含 COCO 和 Flickr 训练样本，不能当严格零样本证据。
+§3–4.2 表 1–3：DiHT 的 ViT-B/32 对照组均处理 40 亿样本，剪掉缺动作的图文对改善复杂文本对齐，却伤 ImageNet 物体识别；唯一对减少也改变重复率。冻结教师给出概念软目标，HN-NCE 在分母重加权难负例，作者观察到互补收益，不能将整套增益算给过滤。表 4 的 PMD 含 COCO 和 Flickr 训练样本，不能当严格零样本证据。
 
-### [What You Say Is What You Show · 2301.02307v1](https://arxiv.org/html/2301.02307v1)
+### [What You Say Is What You Show: Visual Narration Detection in Instructional Videos · 2301.02307v1](https://arxiv.org/html/2301.02307v1)
 
 §3.1、图 2/4/5：按转录与关键步骤的句子相似度选出 32 小时训练正例；VND 从头训练优于把全部 331 小时当正例的时间容差基线。词义接近但没有演示仍会误选；表 2 还需 HowTo100M 伪标与重训，不能据此认定仅靠对时或仅靠语音就能验证画面。
 
-### [HierVL · 2301.02311v1](https://arxiv.org/html/2301.02311v1)
+### [HierVL: Learning Hierarchical Video-Language Embeddings · 2301.02311v1](https://arxiv.org/html/2301.02311v1)
 
 §3.3–3.5、表 1：聚合片段特征与整段摘要对比，并保留局部配对。Ego4D 上把同量摘要随机配给短片，整体弱于分层方案，EgoMCQ 跨视频小项例外；只训摘要又损害片段辨认。额外摘要与聚合成本真实存在，SummaryMCQ、ShuffleMCQ 的收益不证明开放世界意图理解。
 
@@ -75,11 +75,11 @@
 
 §4 引理 2、表 1 与图 5–7：若沿两条轨迹同批梯度不变，可把参数平均改写为对历史更新重加权。ImageNet 上 ResNet-34、动量 0.9 的 SGD 实验中，两点平均与对应日程损失接近，参数和梯度方向却分离。以日程省去保存平均权重是待检选择，不能据此互换 Adam 训练状态。
 
-### [CHARM · 2301.02359v1](https://arxiv.org/html/2301.02359v1)
+### [CHARM: Composing Heterogeneous Accelerators for Matrix Multiply on Versal ACAP Architecture · 2301.02359v1](https://arxiv.org/html/2301.02359v1)
 
 表 5–8、图 8：在 VCK190 上按矩阵尺寸分配不同规模的 AI Engine 阵列，并按依赖交错多任务。BERT、ViT 的矩阵吞吐以两种引擎组合最佳，NCF 也有小矩阵，但占计算量不足 0.8%，单引擎反而最优；复制八份还会牺牲复用。流水线要有足够独立任务，后到任务可能等更久；矩阵吞吐不是在线请求延迟。
 
-### [CodeTalker · 2301.02379v1](https://arxiv.org/html/2301.02379v1)
+### [CodeTalker: Speech-Driven 3D Facial Animation with Discrete Motion Prior · 2301.02379v1](https://arxiv.org/html/2301.02379v1)
 
 §4.5 表 3、图 7：自重建训练码本，再以语音自回归查询。比把形状混入码本，单独编码运动在 VOCA-Test、BIWI-Test-A 重建误差更低，后者口型顶点误差也降。更多部件会过拟合，§5 还承认形状与运动独立是假设；此对照没有证明离散化总胜连续回归。
 
@@ -87,15 +87,15 @@
 
 §4.1、§4.3.1、图 3 和表 3：DINO ViT-small 上用类别原型初始化逐层 K/V 前缀，配合偏移适配和原型正则；比去掉正则，多数域有益。Meta-Dataset 十域中，加 ImageNet 基类监督有利于相近类别，却拖累其他域。每个测试任务还要用支持集更新，不能由参数少推断净时延优势。
 
-### [LILAC · 2301.02555v1](https://arxiv.org/html/2301.02555v1)
+### ["No, to the Right" -- Online Language Corrections for Robotic Manipulation via Shared Autonomy · 2301.02555v1](https://arxiv.org/html/2301.02555v1)
 
-§4.2、图 3–4、§5：模型编码最近一句话，按状态依赖门控并生成正交动作基，由人输入坐标。12 人在 Panda 的五种操作中，比单轮共享控制及模仿策略更常完成抓取、搬运和整项任务。额外纠正示范、已知物体位置及人工在线干预未消除，不是自主控制或安全保证。
+§4.2、图 3–4、§5：LILAC 编码最近一句话，按状态依赖门控并生成正交动作基，由人输入坐标。12 人在 Panda 的五种操作中，比单轮共享控制及模仿策略更常完成抓取、搬运和整项任务。额外纠正示范、已知物体位置及人工在线干预未消除，不是自主控制或安全保证。
 
-### [GeoDE · 2301.02560v1](https://arxiv.org/html/2301.02560v1)
+### [Beyond web-scraping: Crowd-sourcing a geographically diverse image dataset · 2301.02560v1](https://arxiv.org/html/2301.02560v1)
 
 §6 表 4：CLIP ViT-B/32 零样本识别 40 类时各区准确率不同。§7 表 7、图 10 是另一条 ImageNet 分类训练线：固定总量与类平衡替入非洲或东南亚样本，本区增益超过欧洲；加入 GeoDE 后在 DollarStreet 也有平均改善。众包有成本，同渠道采集仍影响分数，不是全球代表性证明。
 
-### [Towards Fast Adaptation of Pretrained Contrastive Models · 2206.02082v2](https://arxiv.org/html/2206.02082v2)
+### [Towards Fast Adaptation of Pretrained Contrastive Models for Multi-channel Video-Language Retrieval · 2206.02082v2](https://arxiv.org/html/2206.02082v2)
 
 [v1 表 2](https://arxiv.org/html/2206.02082v1)已有离散词配文本编码器；v2 §3.4、§4.2–4.4 表 2 同时列 S3D 和 CLIP。用下游问答名词、动词建词表，每个视觉向量召回 15 个词，池化后交文本模型。固定 ASR 输入，换 CLIP 后 How2QA 准确率由 84.6 到 93.2，超过 FrozenBiLM 的 86.7，但 ActivityNet-QA 为 41.4 对 43.2。额外多模态预训为零不含既有编码器、词表、ASR 与适配；不能推断普遍优于连续表示，亦未改变 Ch23 连续与离散表示的取舍。
 
@@ -116,3 +116,5 @@
 结论：通过
 
 核对公告三栏和主题边界、13 个家族的日期、审阅依据与处置，包括两项修订的新增对照。核查 N102/106、R155 安全边界、R164 撤回、R193/214/247 变更及 N11/48 早稿，抽查 N2/22/23、R235 和 Meta 湖仓条目；未全审宽表。回查激活压缩 v1 §3.2–3.3 及表 2–3，确认 Ch37 实写的线性条件、索引反例及不同机器限制，Ch72 已有数据准入与行为回归的区分。 V3 单份校验通过。
+
+补核（2026-12-27T22:37:53+08:00）：early_audit 按公告逐一核对 13 项题名和版本，确认补全的 10 个题名与证据段匹配，另查 DiHT 和 LILAC 原文。候选与 Books 处置不变。独立复核和 V3 校验通过。

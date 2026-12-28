@@ -1,100 +1,50 @@
-# Lab Contract：怎样把实践变成可信认知
+# 实验合同
 
-## 核心原则
-
-一次 Lab 不是 Demo，也不是 benchmark 截图。它必须把一个设计判断变成可复现、可比较、可失败的证据链：
-
-```text
-假设
-→ 可复现 Baseline
-→ 最小机制实现
-→ correctness 检查
-→ measurement
-→ failure injection
-→ 与替代方案比较
-→ 写下证据边界
-→ 进入下一 Lab
-```
-
-## Workload Contract
-
-任何性能、质量或可靠性结论都必须绑定：
-
-- code revision、依赖与随机种子；
-- dataset / prompt / trace identity 与 split；
-- model、tokenizer、precision、quantization 与 checkpoint identity；
-- hardware、topology、driver/runtime 与 device count；
-- input/output length、batch、concurrency 与 arrival pattern；
-- warmup、重复次数、统计量与置信区间；
-- quality threshold、correctness invariant 与 SLO；
-- timeout、retry、cache、failure injection 与恢复策略。
-
-未披露字段写 `Not Disclosed` 或 `Not Controlled`，不能用默认值补猜。
-
-## 每次实验的八步循环
-
-### 1. 写下可证伪假设
-
-假设必须指出改变的机制、预期方向和成立条件。例如：“在 consumer 只需要充分统计量时，减少 collective payload
-可降低通信字节；若固定 latency 主导，则 wall-clock 未必改善。”不要写“方案 B 更快”。
-
-### 2. 建立最简单 Baseline
-
-Baseline 优先选择容易解释、容易验证的旧方案。它必须是有效设计分支，而不是故意写慢的稻草人。
-
-### 3. 实现最小机制差异
-
-一次实验只改变一个主要变量。若同时改变 model、kernel、batch 和 scheduler，结果只能证明联合 recipe，不能归因
-于其中一个组件。
-
-### 4. 先证明 Correctness
-
-性能测试前至少包含 reference output、shape/dtype、数值误差、state transition、ordering、idempotency 或 rollback
-检查。近似算法还要声明 quality envelope。
-
-### 5. 测量而不是挑选数字
-
-同时报告中心趋势、尾部、方差、资源使用和质量。保留失败运行及排除理由，不只挑最好的一次。
-
-### 6. 主动破坏假设
-
-改变 scale、length、concurrency、topology、data distribution 或 injected failure，寻找新机制失效的位置。
-
-### 7. 比较收益与新债务
-
-记录新增 state、metadata、copy、synchronization、calibration、security、observability 与 recovery 成本，并指出旧方案
-在哪些条件下仍然更合理。
-
-### 8. 写下 Handoff
-
-明确下一 Lab 能消费的 artifact、contract 与 open questions。不可复用的截图不算 handoff。
-
-## Evidence Level
-
-| Level | 含义 | 可支持的结论 |
-| --- | --- | --- |
-| E0 | 想法或未运行草图 | 只能记录问题 |
-| E1 | 单次可运行结果 | 证明路径可能可行 |
-| E2 | 可复现 correctness + controlled comparison | 支持该 workload 下的机制判断 |
-| E3 | 多条件 sensitivity + failure/recovery evidence | 支持适用边界与 trade-off |
-| E4 | 独立复现或生产观测 | 支持更稳定的工程结论，仍不能无条件外推 |
-
-## 推荐实现边界
-
-- 默认 Python 3 + PyTorch，先提供 CPU reference path。
-- GPU 优化在 correctness 固定后引入；Triton/CUDA 属于 execution branch，不改变模型语义。
-- 分布式实验先在单机多进程验证 state/collective contract，再扩展到多节点。
-- Docker/Kubernetes/Go 只在 Lab 12 以后、或确实需要控制面语义时引入。
-- 不把云厂商账号、专有硬件或大模型 API 作为完成基础 Lab 的必要条件。
+先写清要做的决定、当前方案为何可用、哪项约束变了，再选一个能推翻预测的对照。**实验是否完成、假设是否成立、方案是否采用，分别判断。** 各 Lab 的范围见[索引](README.md)，具体断言与交付物见各自的 `Acceptance Criteria` 和 `Next Lab Handoff`。
 
 ## 完成门禁
 
-一个 Lab 只有同时满足以下条件才完成：
+| 阶段 | 最低证据 | 交付后能做什么 |
+| --- | --- | --- |
+| A 机制验证 | E2。最小可重放样例、独立参考、单变量对照、能被断言检出的错误用例、恢复正常后的复验 | 向下游交接已验证的接口、状态与样本。基础和专题 Lab 到此完成 |
+| B 工程验证 | E3。复用 A 的断言，追到指定版本的实际执行路径，做多条件对照并提供故障、恢复和成本证据 | 核心 Lab 的 A、B 均通过才完成。结论仅适用于实测的设备、版本和负载 |
+| 集成验收 | Lab 16 依赖全部前置 Lab 完成。用同一组版本从干净环境跑通全链并复验回退 | 缺前置时可演练子链，逐项列出缺口，不计完整通过 |
 
-- Baseline 与新机制都能从干净环境复现；
-- correctness invariants 有自动或明确的人工验证证据；
-- 至少一个预期收益和一个 failure boundary 被观测；
-- 报告区分事实、测量、推断和未证明内容；
-- 旧方案的成立条件和新方案的新增债务均被记录；
-- 产物满足 Next Lab Handoff。
+每阶段以对应的必做项为准。选做只扩展结论范围。A 的产物可独立使用，B 受阻只暂停依赖该工程结论的工作。更换权重、协议或实现后，先在新路径重跑相关正确性检查，不沿用旧测量。
 
+## Workload Contract
+
+**A 只留一条可复核记录。** 在[报告模板](_templates/EXPERIMENT_REPORT.md)或已有[章节证据卡](../tasks/templates/CHAPTER_EVIDENCE.md)记录输入与版本、复跑命令、预测、基线与唯一变量、容差、参考值与实测值、负例和交接路径。能从干净环境复跑即可，不要求另建工程或重复写报告。
+
+**B 在同一记录上补充适用字段。** 先导运行用来排错和确定预算。正式运行前冻结以下条件，保留失败运行、排除理由和原始记录。
+
+- **身份**　代码与依赖版本、数据与切分、种子、模型与 tokenizer、checkpoint、精度、量化、硬件与拓扑、驱动及运行时。标出源码入口、状态读写点和对应 trace 事件。
+- **对照**　除预定的单一变量外，保持输入清单、资源和计时口径一致。一起变化的项目只能给出组合结论。固定预热、重复、配对顺序、统计单位和停止规则。先验语义和质量，再比性能。
+- **判据**　写出预期方向、最小有意义差异、误差范围、不可接受的退化及回退动作。比较训练执行方式时固定有效全局 batch 和更新语义。服务在每档内固定输入与生成策略、超时、重试、缓存初态和 SLO。开环固定到达清单和客户端在途上限，记录实际在途数、迟发和漏发。闭环固定并发，另报实际吞吐。
+- **观测**　按条件分别报样本量、中心、尾部、波动或区间、资源与质量。保留所有逻辑请求和尝试，到达请求的分母包含失败。计时与 profiler 采样分开，按 run ID 关联。使用 GPU 时，在各负载档保留 GPU 利用率、显存及代表性时间线。
+- **恢复**　给出触发条件、错误可见性、状态归属、恢复动作和复验信号。区分人为限额、模拟时间、真实设备瓶颈。CPU、双进程、单机多卡各自限定结论范围。
+
+未披露或未控制的条件明确标注。关键条件缺失时保留已验部分，写明下一次能消除疑问的最小对照。训练奖励、模型自评和调参样本均不能独立证明最终质量。
+
+## 判定规则
+
+| 观测 | 验收与决策 |
+| --- | --- |
+| 支持假设 | 证据和必做断言齐全可通过。只有质量、SLO、安全及成本条件也满足时才考虑采用 |
+| 推翻假设 | 同样可通过。给出排除预测的证据及保留基线的理由，允许没有收益、没有交点或结果反向 |
+| 证据不足 | 待补或受阻。记缺失的对照、设备、样本或恢复记录，不能宣布持平或通过 |
+| 正常路径违反正确性，或注入错误后未被识别 | 该阶段不通过。保存首个分歧、修复后重跑，性能数字不能弥补语义错误 |
+
+例如预先预测加速至少 10%，按预先约定的方法得到的配对置信区间若为 1%～4%，足以推翻该预测。若为 −5%～15%，仍无法判断。两者都不能推出“两方案等价”。故障用例应按预先声明的方式拒绝、降级或恢复，真实负载中无需刻意寻找有利或不利区间。
+
+## Evidence Level
+
+| Level | 可支持的结论 |
+| --- | --- |
+| E0 | 设计、未运行草图，尚无实验结果 |
+| E1 | 单次运行，只证明该路径可执行 |
+| E2 | 可复现的正确性与受控比较，支持该问题的机制判断 |
+| E3 | 多条件敏感性与故障恢复证据，支持限定场景的工程取舍 |
+| E4 | 独立复现或生产观测，仍需说明适用边界 |
+
+证据等级随具体结论记录。同一运行可供多个 Lab、章节与面试引用，各自列出所用断言和证据位置，分别验收。学习等级按[章节规则](../tasks/README.md#章节验收)评定。

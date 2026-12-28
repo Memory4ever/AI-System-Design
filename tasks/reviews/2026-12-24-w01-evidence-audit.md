@@ -4,12 +4,12 @@
 
 ## 已核验的既有证据
 
-- [多 LoRA 白板 Mock](../interview/week-01/2026-12-07-multi-lora-system-design-mock.md)：能够设计 SLO、分辨首次调度等待并比较共享/独立部署。数字属于题设，非生产实测。
+- [多 LoRA 白板 Mock](../../interview/week-01/2026-12-07-multi-lora-system-design-mock.md)：能够设计 SLO、分辨首次调度等待并比较共享/独立部署。数字属于题设，非生产实测。
 - 私有 Obsidian「LoRA推理对照压测」：已有单 adapter 与多路同时/分时的历史汇总。复核显示原始请求未收齐、到达模式有冲突、验收阈值与白板场景不同；不把汇总排名或 TPS 当作生产达标证明。内部报告与业务信息不复制到项目仓库。
-- [Lab 00 验收](../labs/00-experiment-contract/cpu-baseline/ACCEPTANCE-2026-12-16.md)：同机干净环境、多 seed、交换顺序、失败注入与反例已通过本轮验收，E2；没有跨机器复现或断点续跑证据。
-- [Ch4 复盘](2026-12-24-ch4-training-review.md) 与 [Lab 01 前置](../labs/01-learning-from-data/PREFLIGHT-2026-12-24.md)：具备口述与手算参考，未跑 autograd 和正式泛化实验。
-- [Top K 复盘](../interview/week-01/2026-12-24-top-k-design-review.md)：设计复习通过，不替代独立限时 Coding。
-- [个人 JD 能力矩阵](../interview/week-01/personal-capability-matrix.md)：用于岗位差距对齐；不能把历史对话当作全部生产证据。PII 项目中的训练/划分是本人陈述，工作项目依旧独立于学习排期。
+- [Lab 00 验收](../../labs/00-experiment-contract/cpu-baseline/ACCEPTANCE-2026-12-16.md)：同机干净环境、多 seed、交换顺序、失败注入与反例已通过本轮验收，E2；没有跨机器复现或断点续跑证据。
+- [Ch4 复盘](2026-12-24-ch4-training-review.md) 与 [Lab 01 前置](../../labs/01-learning-from-data/PREFLIGHT-2026-12-24.md)：具备口述与手算参考，未跑 autograd 和正式泛化实验。
+- [Top K 复盘](../../interview/week-01/2026-12-24-top-k-design-review.md)：设计复习通过，不替代独立限时 Coding。
+- [个人 JD 能力矩阵](../../interview/week-01/personal-capability-matrix.md)：用于岗位差距对齐；不能把历史对话当作全部生产证据。PII 项目中的训练/划分是本人陈述，工作项目依旧独立于学习排期。
 
 ## Top 10 知识欠账（按推理系统职业主线优先）
 

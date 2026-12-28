@@ -1,13 +1,6 @@
 # Lab 13 — Evidence & Governance
 
-## Lab Question
-
-Metrics、logs、traces 与评测结果怎样形成可审计的发布、回滚和治理决策，而不是一组互不相干的 dashboard？
-
-## Why This Lab Exists
-
-观察单一平均指标适合早期 debug；生产系统需要把 intended use、quality、SLO、cost、tenant 与 security 约束转化为
-EvalSpec。更多 telemetry 不自动等于证据充分，还会增加隐私、采样、成本和错误相关性。
+**总体达标时，什么证据仍应阻止发布？** 均值适合快速排查，却可能掩盖少数请求持续失败。评测器解释证据，发布控制器依据事先冻结的规则决定放行、拒绝或暂停。
 
 ## Books / Stable Node Mapping
 
@@ -20,68 +13,27 @@ EvalSpec。更多 telemetry 不自动等于证据充分，还会增加隐私、�
 
 ## Prerequisites
 
-- 完成 Lab 00 和 Lab 12；使用 Lab 10/11 的请求 trace 与 Lab 12 的 rollout objects。
+A 复用 [00A](../00-experiment-contract/README.md) 的请求分母和故障样例，读取 [12A](../12-ai-platform-control-plane/README.md) 的版本与发布事件。B 使用 12B 的实际测试路由与可回退版本。
 
-## System Under Test
+## A 机制验证
 
-一个 model/service revision 的 EvalSpec、offline/online evaluator、telemetry pipeline 和 release controller。Telemetry
-提供 evidence；evaluation 解释 evidence；release gate 拥有 decision；模型或 dashboard 不自行批准发布。
+1. 固定输入清单、评测器版本、关键分组、时限与拒绝规则。列明租户、访问范围、预算和审计字段。对同一批逐请求记录分别按总体和分组判定，先重放全通过样例。
+2. 只让关键组超时。可用 20 条合成请求，其中 1 条属关键组，总体和关键组都要求按时正确率至少 95%。手算两种决策，核对发布控制器拒绝放量。该样例只验证规则。
+3. 恢复原样本，再分别移除关键记录、替换评测器版本。证据缺失或身份不符均应暂停，恢复后复验。
 
-## Baseline
+## B 工程验证
 
-人工查看 aggregate accuracy 和平均 latency 后发布。低风险内部实验中速度快，但无法处理 slice、tail、uncertainty、
-data drift、tenant/security boundary 或回滚证据。
-
-## Step-by-Step Experiments
-
-1. 为一个 intended use 定义 claim、population/slices、metric、threshold、uncertainty 与 abstain policy。
-2. 采集 metrics、structured logs、distributed traces，验证三者分别回答 rate/state/causal path。
-3. 将 offline quality、online SLO、cost 与 failure recovery 绑定同一 revision/workload identity。
-4. 加入 tenant、privacy/redaction、access 和 retention policy，验证 telemetry 不越权。
-5. 实现 shadow/canary/progressive rollout 与 automatic/manual gate，记录 decision trace。
-6. 注入 evaluator drift、missing telemetry、sampling bias、false success 和 security incident，触发 hold/rollback。
-
-## Expected Artifacts
-
-- EvalSpec、evidence manifest、dashboard/query、release decision record 与 incident/rollback trace。
-- Lab 14/15 可复用的 policy、evidence、audit 和 budget contract。
-
-## Invariants
-
-- 每个结论可回到 revision、workload、sample 和 evaluator identity。
-- Missing/biased evidence 不能被解释为通过；指标改善不能越过 security/tenant hard gate。
-- Logs/traces 中的敏感数据遵守 access、redaction、retention 与 deletion policy。
-
-## Failure Injection
-
-- 丢 metric、断 trace、重复 log、改变 sampling、让 evaluator version 漂移、制造 slice regression。
-- 让 aggregate 通过但 tail/tenant/security fail，验证 composite gate。
-
-## Measurements
-
-- Quality/slice/calibration、P95/P99 SLO、error/recovery、cost per useful outcome。
-- Evidence completeness/freshness、decision latency、false pass/fail、rollback time 与 audit coverage。
+1. 在 12B 隔离服务上正常灰度。沿同一请求 ID 核对网关与执行端日志、trace 和实际响应版本，定位发布控制器的判定入口。用同窗指标复算合格交付率及单位合格交付成本，计入失败与重试开销。
+2. 固定输入，仅向候选注入关键组超时。跟踪控制器暂停、停流与回退，记录检测、停流、恢复时点及影响请求数。重放失败组，核对服务、权重、策略和路由恢复到已验证的组合。
+3. 用无权限测试身份请求审计记录，确认拒绝访问。再以获准身份核验脱敏。缺证或安全失败均不得自动放行。
 
 ## Acceptance Criteria
 
-- [ ] 一个 release decision 可从 claim 追溯到 raw evidence 和 evaluator revision。
-- [ ] Metrics/logs/traces 的职责不重复，missing evidence 会阻止或降级决策。
-- [ ] 至少复现一个 aggregate 通过但 slice/tail/security 不应发布的案例。
-- [ ] Canary failure 能触发可解释 rollback 并保留 audit trail。
+- [ ] **A** 能从同一输入复算通过、拒绝、暂停三种判定，指出总体指标隐藏的失败。
+- [ ] **B** 两次灰度可追溯到原始请求、评测器和组合版本，回退后原失败组复验通过。交付成本与恢复时间可复算，审计可定位且权限检查通过。
 
-## Trade-offs and Alternatives
-
-更完整 evidence 提高决策质量，也增加采集成本、隐私面和延迟。高风险发布需要 hard gate；低风险实验可用分层
-sampling 与人工 review。Dashboard 是观察入口，不是自动 truth authority。
-
-## Reflection Questions
-
-1. 指标、证据和决策三者为什么不能由同一组件隐式拥有？
-2. Model quality 与 system opportunity/harness quality 怎样分开？
-3. 哪些 gate 可以软降级，哪些必须 fail closed？
+**选做**　对照影子流量、不同采样率或多租户争用，分别测量采集成本与遗漏。
 
 ## Next Lab Handoff
 
-向 Lab 14/15 交付 policy、tenant identity、evidence provenance、budget、release/rollback 与 audit contract；Agent 的
-信息和行动必须复用这些平台约束，而不是另建无治理运行时。
-
+向 [Lab 14](../14-agent-information-state/README.md) 和 [Lab 15](../15-agent-action-workflow/README.md) 交付 13A 的租户身份、证据来源、预算、授权与审计规则。13B 的发布和回滚记录供 Lab 16 复验。

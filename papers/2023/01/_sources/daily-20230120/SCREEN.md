@@ -4,7 +4,7 @@
 
 在 cs.CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA 主类和交叉分类中，按 ID 合并，以题名、所附摘要和 comments 查 language model、GPT、BERT、prompt、in-context、Transformer、attention、MoE、pretrain/fine-tune、optimizer、gradient descent、GPU、distributed training、parallel、accelerator、compiler、quantization、CLIP、vision-language、multimodal、text-to-image/video、diffusion、world model、withdraw、erratum、major revision 等表达，再浏览相关标题补新名。替稿按说明与当前原页查实质变化。宽表只查漏，下列为与判断有关的定点记录，非逐条关闭清单。
 
-Thu, 19 Jan 23：新 188、交 33、替 120，1–341/341。11 个保留项见日报。另查 07236、07295、07492 的期刊先行记录，前两者因日期保留，后者早于窗口。07492 v1 图 7–8 的分区持久日志与批次依赖放宽仅用于身份核对，不拿跨批次松序推断通用一致性。
+Thu, 19 Jan 23：新 188、交 33、替 120，1–341/341。11 个保留项见日报。另查 07236、07295、07492 的期刊先行记录，依次为 2023-01-18、2022-11-23、2023-01-17，均早于窗口，见[日报](../../20/README.md) §5。07492 v1 图 7–8 的分区持久日志与批次依赖放宽仅用于身份核对，不拿跨批次松序推断通用一致性。
 
 机构：[Google 年度博文](https://blog.research.google/2023/01/google-research-2022-beyond-language.html) published 为 2023-01-18T11:01:00.028-08:00，落在北京时间 19 日。开篇明确回顾上年，语言视觉部分归纳 PaLI 的多语言多任务统一，生成段对比 [Imagen](https://arxiv.org/abs/2205.11487) 的文本编码与扩散、[Parti](https://arxiv.org/abs/2206.10789) 的离散自回归及音频分层表示，结尾讨论风险和后续方向，没有新增可核对照或安全协议。HC3 仓库列 1 月 11 日演示、18 日模型与数据，不当成本日论文正文。
 

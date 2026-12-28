@@ -1,6 +1,6 @@
 # OPF 后训练与 PII 网关性能验证
 
-状态：待开始 · 专题待办，不调整 16 周日历，不计入章节掌握度。只在本地或隔离环境执行；本文不授权生产流量、真实敏感数据使用、外发或部署。
+状态：待开始 · 专题待办，不调整[主线日历](../STUDY_PLAN.md#执行日历)，不计入章节掌握度。只在本地或隔离环境执行；本文不授权生产流量、真实敏感数据使用、外发或部署。
 
 **决策题：**在同一质量和资源预算下，OPF 能否承担常规实体定位、降低额外语义模型调用，并守住网关延迟与防泄漏要求？首轮只测基线和小规模 LoRA，扩标签、全参训练和线上变更均为后续决策。
 
@@ -32,4 +32,4 @@
 - [ ] **OPF-15 · 同预算数据回放。** 产物：当前链、规则+候选 OPF、规则+候选 OPF+按需语义模型三组端到端对照，按风险和长度统计语义模型调用比例、增量拦截、漏检与延迟；跑合成超时、空结果和无法扫描时的处理验证，确认无原文静默放行。
 - [ ] **OPF-16 · 输出 Go / No-Go。** 依赖 OPF-12–15。产物：脱敏的可复现实验报告，含质量和时延是否同时通过、最大可持续 goodput、退化条件，以及隔离试点/停止/回滚建议。未通过、数据不足或关键门槛未批准则保留当前链路；线上试点和发布须另行审批。
 
-报告可复用 [实验报告模板](../labs/_templates/EXPERIMENT_REPORT.md)。知识映射：`TRAIN-DATA`（Ch27）、`TRAIN-SFT`（Ch29）、`TRAIN-LORA`（Ch30）、`INFER-SCHEDULING`（Ch56）、`PLATFORM-GATEWAY`（Ch62）、`PLATFORM-EVALUATION-SYSTEM`（Ch66）、`PLATFORM-SECURITY`（Ch72）。它们只是复用入口，不替代原有验收。
+报告可复用 [实验报告模板](../../labs/_templates/EXPERIMENT_REPORT.md)。知识映射：`TRAIN-DATA`（Ch27）、`TRAIN-SFT`（Ch29）、`TRAIN-LORA`（Ch30）、`INFER-SCHEDULING`（Ch56）、`PLATFORM-GATEWAY`（Ch62）、`PLATFORM-EVALUATION-SYSTEM`（Ch66）、`PLATFORM-SECURITY`（Ch72）。它们只是复用入口，不替代原有验收。

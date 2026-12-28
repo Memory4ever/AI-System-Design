@@ -10,7 +10,7 @@
 
 自动并行要看生产者和消费者之间实际需要哪次搬运。评测也有类似的归因问题：重译测试集能改变同一模型的分数，误导提示下把原任务答对甚至可能意味着忽略了新指令。
 
-官方公告 908 项是查漏底表；完成主题筛选后入选并审阅 19 个家族（18 标准、1 深入）。Ch36 已有覆盖 1 项，其余仅报告，未改书。以下均为作者离线实验、理论或成本估计；无线上并发或 SLO 对比，不以未披露的推理配置作性能断言。
+arXiv 公告 908 项经主题筛选后保留 19 个家族，另按 IEEE 在线日期补回 1 个家族。20 项已审阅（19 标准、1 深入）。Ch36 已有覆盖 1 项，其余仅报告，未改书。视觉预训练的消融还表明，改变监督目标时也可能改变推理所用的特征数。以下均为作者离线实验、理论或成本估计；无线上并发或 SLO 对比，不以未披露的推理配置作性能断言。
 
 ## 2. 来源覆盖
 
@@ -32,6 +32,7 @@
 | SRC-ARXIV | [官方 CS 公告](https://web.archive.org/web/20230118103359id_/https://arxiv.org/list/cs/new)；Wed, 18 Jan，新 453、交叉 79、替换 376，十二分类按主题与标题补检至 908/908，见[筛选](../_sources/daily-20230119/SCREEN.md) | 已检查 | 限清单主题 |
 | 表外：[ACL](https://aclanthology.org/2022.mathnlp-1.1/) | 核 06758 | 已检查 | 不作本窗首次公开 |
 | 表外：[SC22](https://sc22.supercomputing.org/proceedings/tech_poster/poster_files/rpost155s3-file3.pdf) | 核 06672 | 已检查 | 不作本窗首次公开 |
+| 表外：[IEEE TMM](https://web.archive.org/web/20250322032001id_/https://ieeexplore.ieee.org/abstract/document/10017364/) | 定点核 10017364。原刊 `displayPublicationDate` 和 `dateOfInsertion` 均为 18 January 2023，题名、摘要及 DOI 10.1109/TMM.2023.3237166 与[作者稿记录](https://arxiv.org/abs/2301.07236v1)相符 | 已检查 | 仅核本次在线发表，未以次日 arXiv 公告重复计数 |
 
 ## 3. 候选与判断
 
@@ -56,6 +57,7 @@
 | [Vision Learners Meet Web Image-Text Pairs](https://arxiv.org/pdf/2301.07088v1) | 2023-01-18 | 图文预训练的收益随目标和读出方式变化；2 + 1 + 2 = 5 | 标准完成 | 仅报告：限定网络图文和视觉迁移 |
 | [GLIGEN: Open-Set Grounded Text-to-Image Generation](https://arxiv.org/pdf/2301.07093v1) | 2023-01-18 | 冻结生成骨干，把布局条件接到可关断的门控层；2 + 1 + 2 = 5 | 标准完成 | 仅报告：检测分数不是用户意图或精确位置保证 |
 | [Learning Customized Visual Models with Retrieval-Augmented Knowledge](https://arxiv.org/pdf/2301.07094v1) | 2023-01-18 | 把目标概念检索用于训练时定制，而非逐请求取图；2 + 2 + 2 = 6 | 标准完成 | 仅报告：已知类别名，非未知类别泛化 |
+| [Effective End-to-End Vision Language Pretraining With Semantic Visual Loss](https://ieeexplore.ieee.org/document/10017364) | 2023-01-18 | 去掉推理时的区域检测器后，可在预训练时补入视觉监督，但须分开比较监督来源与推理特征数；2 + 2 + 2 = 6 | 标准完成 | 仅报告：标注、教师和特征预算不同，无法归因于单一损失 |
 
 ## 4. 证据与知识整合
 
@@ -139,6 +141,12 @@ v1 式 8、10、表 1、3。把框坐标与词表示注入门控自注意力，�
 
 v1 表 1、7。用目标概念取回 LAION 图文对，锁定文本侧并加图像门控块；CLIP B/32 用 10M 对后，ImageNet Top-1 从 63.2% 到 68.6%，同表消融直接全量调为 64.3%，两侧门控 68.7%。只是不见目标评测图，仍需类别、外部索引及 42.5M 可训参数；不能把全部增益归给检索。
 
+### [Effective End-to-End Vision Language Pretraining With Semantic Visual Loss](https://ieeexplore.ieee.org/document/10017364)
+
+[IEEE 原刊](https://web.archive.org/web/20250322032001id_/https://ieeexplore.ieee.org/abstract/document/10017364/)确认三类辅助视觉损失。按[作者稿 2301.07236v1](https://arxiv.org/html/2301.07236v1) §III-B–D、§IV-A，原先的检测器给区域特征带来物体语义，改用原始像素后，可以让视觉分支预测掩码区域的平均颜色（SSUL），用部分图像的 COCO Stuff 标注做语义分割（SEGL），或用 Faster R-CNN 的伪标签做集合预测（SPL）。三者分别依赖像素、人工标注和教师预测。SPL 还会改变送入跨模态交互层的特征数。
+
+§IV-C [表 II](https://arxiv.org/html/2301.07236v1#S3.T2) 的 ViT 消融采用 600 × 600 微调输入，推理计时用 NVIDIA P40。VQAv2 基线为 68.95%，SEGL 为 70.92%，两者均为 40 ms。SPL 保留 36 或 100 个特征时分别为 69.41% 和 70.20%，对应 34 和 37 ms。36 个特征时与 SEGL 相差 1.51 个百分点，正文所说的差距不到 1 个百分点不适用于这一行。不能把时间差单独归给损失，也不能将表 IV 采用不同预训练预算与 VQA 分辨率的结果合并为通用加速比。该消融的推理精度格式、批量、文本长度和并发均为 Not Disclosed，生成长度与服务 SLO 不适用。仅保留这组离线取舍。
+
 ## 5. 缺口与下一步
 
 终态保留项：§2 中 Anthropic、Google、Meta、Moonshot、智谱、Seed、文心、MiniMax 的入口只支持所列可见范围。当前目录、同期存档或官方变更接口未能还原完整当日发布，无法据此排除遗漏；若取得任一对应日期的官方目录、公告或带日期的原稿，只定点重开该源和关联判断。腾讯混元仅待用户解除暂停后再查当日研究列表。上述限制不用于正面证据、Books 或无遗漏断言。
@@ -152,3 +160,5 @@ v1 表 1、7。用目标概念取回 LAION 图文对，锁定文本侧并加图�
 结论：通过
 
 首批校准后复核三栏范围、19 项证据与处置，定点查 XNLI 译本、人格与格式交互、图监督、成本及部分和；AutoDDL 摘要与正文的极值冲突未用于推断，核 Ch36 布局转换与 partial sum，未改书。核 SCREEN 撤回、修订及旧稿信号，抽查 05832、06193 等应用与方法排除；未将 908 项全部重审或复现实验。 V3 单份校验通过。
+
+补核（2026-12-27T22:40:25+08:00）：mid_recovery 独立校准并复核新增的 IEEE 10017364，核对原刊在线日、作者稿表 II 的四组数值、36 个特征时 1.51 个百分点的差距及表 IV 的对照边界。该项标准审阅后仅报告，原 19 项沿用既有复核。独立复核和 V3 校验通过。

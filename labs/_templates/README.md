@@ -1,78 +1,32 @@
-# Lab NN — Title
+# Lab NN — 主题
 
-## Lab Question
-
-本 Lab 要回答的唯一核心问题。
-
-## Why This Lab Exists
-
-说明旧方案为什么合理、哪个约束改变，以及为什么需要这个实验。
+要做什么设计选择？原方案在哪些约束下合理，哪个约束发生变化？
 
 ## Books / Stable Node Mapping
 
 | Stable Node | Chapter | Role in This Lab |
 | --- | --- | --- |
-| `NODE-ID` | ChN | Mechanism owner / prerequisite / handoff |
+| `NODE-ID` | ChN | 机制归属或前置知识 |
 
 ## Prerequisites
 
-- 必须完成的前置 Lab。
-- 需要理解的数学、系统或工具概念。
+列出上游阶段、要加载的产物、版本与最小运行环境。
 
-## System Under Test
+## A 机制验证
 
-定义输入、输出、state、control owner 和不在本 Lab 范围内的组件。
+给出一个可手算样例、基线与单项变化、状态归属、独立参考、错误注入与复验。
 
-## Baseline
+## B 工程验证
 
-描述最简单、正确且仍有适用场景的旧方案。
-
-## Step-by-Step Experiments
-
-1. 固定 workload contract 并复现 baseline。
-2. 只引入一个机制变化。
-3. 对齐 correctness 与状态转换。
-4. 测量收益、成本和 sensitivity。
-5. 注入 failure，确定失效边界。
-6. 与替代分支比较并形成 handoff。
-
-## Expected Artifacts
-
-- 可复现配置、实现、测试和实验报告。
-- 能被下一 Lab 消费的版本化产物。
-
-## Invariants
-
-- 必须始终成立的语义、数值或状态约束。
-
-## Failure Injection
-
-- 主动改变 scale、distribution、resource 或 component health。
-
-## Measurements
-
-- Correctness / Quality。
-- Latency / Throughput / Resource / Cost。
-- Recovery / Tail / Variance。
+仅核心实验保留。指出真实执行路径、要改变的条件、主指标与退化门槛、故障恢复及资源代价。额外分支标为选做。
 
 ## Acceptance Criteria
 
-- [ ] Baseline 与新机制均可复现。
-- [ ] Correctness invariants 通过。
-- [ ] 至少一个收益区间和一个失败区间被定位。
-- [ ] 报告写明证据边界与未证明内容。
+按[实验合同](../LAB_CONTRACT.md)和[报告模板](../_templates/EXPERIMENT_REPORT.md)分别记录判定。将以下占位替换为本实验可核对的断言。
 
-## Trade-offs and Alternatives
-
-说明旧方案何时仍成立、新机制新增什么债务，以及其他设计分支。
-
-## Reflection Questions
-
-1. 哪个约束真正推动了机制变化？
-2. 谁拥有新增 state，怎样恢复？
-3. 若 workload 改变，结论是否仍成立？
+- [ ] A 的正确性、负例与重放交接通过。
+- [ ] B 的多条件对照与恢复有可复核证据，说明新成本和旧方案适用范围。
 
 ## Next Lab Handoff
 
-列出下一 Lab 可以依赖的 artifact、identity、contract 与 open questions。
-
+列出下游需要的产物、版本、重放方法与尚未验证的结论。

@@ -15,6 +15,23 @@ CANDIDATE_COLUMNS = ("材料", "公开时间", "项目贡献与评分", "审阅�
 LINK = re.compile(r"\[([^\]\n]+)\]\(([^\s)]+)\)")
 BEIJING = timezone(timedelta(hours=8))
 ABSENT = {"", "无", "—", "-"}
+FIRST_PUBLICATION_YEAR = 2027
+
+
+def _weekly_sunday(year, week):
+    """Return the scheduled Sunday for a Weekly identifier (Report contract §2)."""
+    if year < FIRST_PUBLICATION_YEAR:
+        sunday = date.fromisocalendar(year, week, 7)
+        if sunday.year >= FIRST_PUBLICATION_YEAR:
+            raise ValueError("汇总周日已按发布年编号")
+        return sunday
+
+    january_first = date(year, 1, 1)
+    first_sunday = january_first + timedelta(days=6 - january_first.weekday())
+    sunday = first_sunday + timedelta(weeks=week - 1)
+    if sunday.year != year:
+        raise ValueError("该发布年没有对应的汇总周日")
+    return sunday
 
 
 def _timestamp(value, label, errors):
@@ -220,13 +237,17 @@ def validate(text, registry, root=None, path=None, stable_node_ids=None):
             raise ValueError
         if weekly:
             year, week = title[2].split("-W")
-            end = datetime.combine(date.fromisocalendar(int(year), int(week), 7), time(), BEIJING)
+            end = datetime.combine(_weekly_sunday(int(year), int(week)), time(), BEIJING)
             expected = end - timedelta(days=7), end
+            if path and Path(path).match("papers/*/weekly/*/README.md"):
+                archive = f"papers/{year}/weekly/{title[2]}/README.md"
+                if not Path(path).match(archive):
+                    errors.append(f"Weekly 归档路径须与标题一致，应为 {archive}")
         else:
             end = datetime.combine(date.fromisoformat(title[2]), time(), BEIJING)
             expected = end - timedelta(days=1), end
-    except ValueError:
-        errors.append("首行必须是有效日期的 Daily Research 或 ISO 周的 Weekly Research 标题")
+    except (ValueError, OverflowError):
+        errors.append("首行必须是有效日期的 Daily Research 或有效周编号的 Weekly Research 标题")
 
     headings = list(re.finditer(r"^## (.+)$", text, re.MULTILINE))
     if tuple(match[1] for match in headings) != SECTIONS:

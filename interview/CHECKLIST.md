@@ -1,210 +1,114 @@
-# AI Infra 面试：逐周 Checklist
+# AI Infra 面试清单
 
-本文件是 [`16-week-plan.md`](./16-week-plan.md) 的执行记录。下方「第 n 周」是旧模块标题，对应 Inn，不是另一套日历。按 [统一执行日历](../tasks/STUDY_PLAN.md#16-周执行日历) 查看当前模块，只有验收证据可供 Review 后才勾选完成。
-
-每周 Review 时用[能力覆盖与验收表](capability-coverage.md)核对相关 G 编号和证据；只在对应原任务补验收，不新增一套平行清单。
+按[日历](../tasks/STUDY_PLAN.md#执行日历)选题。基线与练习量按原件登记，现场题按[评分](README.md#现场评分)通过后勾选。[G01～G10](capability-coverage.md)另核岗位证据。
 
 ## 每周固定要求
 
-- [ ] 记录本周计划时间和实际投入时间。
-- [ ] 完成 4 道精选 Coding 题和 1 次限时练习。
-- [ ] 分别完成 1 次中文和英文技术讲解。
-- [ ] 完成 1 次 System Design 或项目深挖练习。
-- [ ] 将代码、配置、原始测量结果和结论放在一起。
-- [ ] 记录错误、未解决问题和下一项修正行动。
-- [ ] 使用官方文档或 primary source 核验版本敏感结论。
-- [ ] 不记录缺少 workload 和环境条件的性能数字。
+- [ ] 独立完成 4 道不同的 Coding 题，至少 1 道限时 35 分钟。先讲不变量，留下可运行代码、边界用例与复杂度。轮换数组与哈希、堆与区间、图与依赖、并发与队列。
+- [ ] 完成一次 45 分钟定量设计或一次项目深挖。把本周 I 题作为场景或追问，练习需求变化后改判。
+- [ ] 同一技术问题用中文闭卷讲、英文摘要并接一轮英文追问。满足 T 的讲解要求即可共用。
+- [ ] 在[周复盘](../tasks/templates/WEEKLY_REVIEW.md#面试专项)登记题号、首次失分、证据和复测。练习量、现场通过、岗位证据分开记录。
 
-## 第1周：岗位与能力基线
+## I01 岗位与能力基线
 
-补强验收：G01～G10 只核覆盖；G01/G04 先找证据，所有待确认点仍保持打开。
+G01～G10 先核覆盖。优先找 G01 入口样本和 G04 个人决策记录，待确认项保持打开。
 
 - [x] 收集 AI Platform、LLM Serving 和 Distributed Training 三类岗位的 30 个代表性 JD（见 [原始 30 个 JD 样本（历史版本）](https://github.com/Memory4ever/AI-System-Design/blob/20407589620098ebaf209b5737a0510084907a63/interview/week-01/day-01-jd-collection.md)）。
 - [x] 将要求分类为共同底座、岗位专项、Senior 信号或 Staff 信号。
-  - [第 1 周岗位能力矩阵](./week-01/jd-capability-matrix.md)：2026-12-07 已确认整理完成：覆盖 30 个样本、8 个能力域；Senior / Staff 是职责信号，不是雇主定级。
+  - [岗位能力矩阵](week-01/jd-capability-matrix.md)（2026-12-07）覆盖 8 个能力域。Senior / Staff 仅指职责信号。
 - [x] 按面试影响和证据缺口，整理十大能力差距。
-  - [个人能力矩阵与 Top 10 补强计划](./week-01/personal-capability-matrix.md)：2026-12-07 已确认差距整理与周次映射完成；个人证据仍待本人确认，不代表差距已补齐。
-- [ ] 盘点本地 GPU、driver、CUDA、container、Kubernetes 和 profiling 能力。
-- [ ] 完成 1 次 Coding 基线 Mock 和 1 次 AI System Design 基线 Mock。
-  - AI System Design 已完成：[多 LoRA 推理服务基线 Mock（2026-12-07）](./week-01/2026-12-07-multi-lora-system-design-mock.md)。Coding Mock 尚未在此记录验收；联合项暂不勾选。
-- [ ] 在 Mock 前不突击复习，如实记录基线分数和失败主题。
-- [ ] **第1周完成：**岗位矩阵和基线证据已 Review。
-  - 2026-12-24：复盘完成、Gate 未通过（partial）；Coding 基线尚无独立限时证据，见 [W01 周复盘](../tasks/2026-12-24-w01-weekly-review.md)。
+  - [个人矩阵与 Top 10 补强计划](week-01/personal-capability-matrix.md)（2026-12-07）已映射至面试模块，个人证据待本人确认。
+- [ ] 区分本地与目标环境，盘点 GPU、驱动、CUDA、容器、Kubernetes 和 profiler 权限。引用已有检查输出，未验证项单列。
+- [ ] 独立做 35 分钟 Coding 基线，留存截止时的代码和边界测试结果，未跑通则记停点。[Top K 复盘](week-01/2026-12-24-top-k-design-review.md)只覆盖口述设计。
+- [ ] 用当周的实验评测服务设计做 45 分钟基线，保留预算、白板和条件变化后的追问。[多 LoRA 白板 Mock](week-01/2026-12-07-multi-lora-system-design-mock.md)仅保留历史练习反馈 7/10，缺独立计时，不换算为现行成绩。
+- [ ] **I01 验收**　基线前不突击复习。核对岗位矩阵、环境清单和两题的首答、实际用时、逐项得分与失分原因。区分[基线记录与现场通过](README.md#现场评分)。
+  - [W01 复盘](../tasks/reviews/2026-12-24-w01-weekly-review.md)（2026-12-24）已完成，验收未通过（partial）。
 
-## 第2周：GPU 与 CUDA 基础
+## I02 GPU 与 CUDA 基础
 
-补强验收：G06 微基准与 profiler。
+- [ ] 10 分钟读一段 G06 时间线。根据字节量、算量和设备上限估时间，再区分 launch、传输、内存和计算。利用率很高但吞吐低，下一步查哪两个事件？
 
-- [ ] Review GPU execution、memory hierarchy、transfer path 和 Roofline。
-- [ ] 在每张可用 GPU 上运行 device inventory 和显存带宽测试。
-- [ ] 对比至少两种访存或数据传输模式。
-- [ ] Profile 测试过程，区分 launch、compute、memory 和 transfer 时间。
-- [ ] 用中英文解释为什么仅看 GPU utilization 不足以判断性能。
-- [ ] **第2周完成：**benchmark 可以复现，瓶颈判断有 profiler 证据。
+## I03 模型机制与 Runtime State
 
-## 第3周：模型机制与 Runtime State
+- [ ] 10 分钟闭卷推导每 token 的 KV 字节和并发上限。把 MHA 换成 GQA，再把上下文翻倍，重算并解释容量上限为何不能保证长文质量。用 03A 核对。
 
-- [ ] 重新推导 Attention、causal mask、MHA/GQA/MQA 和 KV shape。
-- [ ] 实现模型权重、KV bytes 和 context capacity 计算器。
-- [ ] 为不同 layer、head、precision 和 sequence 配置添加测试。
-- [ ] 解释 MoE 总容量、active parameters 和 All-to-All 成本。
-- [ ] 解释 accepted context length 为什么不等于 effective context utilization。
-- [ ] **第3周完成：**不看笔记也能重新推导公式和 shape。
+## I04 Communication 与 NCCL
 
-## 第4周：Communication 与 NCCL
+- [ ] 10 分钟从张量布局选 AllReduce 或 ReduceScatter，算每个 rank 的通信量。换小消息或跨慢链路，怎样区分启动开销和带宽瓶颈？先口算，等 09A 有记录再回查预测。
 
-补强验收：G09 collective 对照准备。
+## I05 Distributed Training 策略
 
-- [ ] 分开 Review collective semantic、algorithm 和 transport。
-- [ ] Benchmark AllReduce 和至少一种其他 collective。
-- [ ] 扫描不同 message size 和参与 GPU 数量。
-- [ ] 计算 effective bandwidth 和 scaling efficiency。
-- [ ] 解释 ring/tree 的 trade-off 与 topology sensitivity。
-- [ ] **第4周完成：**通信建议明确说明 tensor shape、topology 和 latency/bandwidth 区间。
+- [ ] 面对固定 global batch 和显存上限，在 DP、状态分片与模型并行中选方案。用 09B 解释扩展效率。追问慢 rank 出现后，同步耗时有多少真正拖慢一步？
 
-## 第5周：Distributed Training 策略
+## I06 训练恢复与 Runtime
 
-补强验收：G09 扩展效率验收。
+- [ ] 5 分钟讲清一次 worker 中断后的恢复顺序和丢失工作量。进程正常但样本重复时，用 07B / 09B 的哪两项记录区分数据游标与随机状态错误？
 
-- [ ] 运行小型 DDP 训练任务，并核验 global batch 计算。
-- [ ] 增加一种 state sharding 或 model parallel 实验。
-- [ ] 测量显存、step time、通信和 scaling efficiency。
-- [ ] 按各自切分的状态比较 DP、TP、PP、ZeRO、CP 和 EP。
-- [ ] 完成一次 Training Cluster System Design。
-- [ ] **第5周完成：**并行策略来自书面预算，而不是框架偏好。
+## I07 Inference 基线
 
-## 第6周：训练恢复与 Runtime
+- [ ] 10 分钟用 03B / 10B 复算 TTFT、TPOT 和合格吞吐。再用 G01 同一窗口的业务入口与交付记录重算达标率。请求未到模型就超时，或重试后才成功，分子和分母怎样变？缺入口样本时指出哪些比例无法还原。
 
-补强验收：G10 恢复语义验收；G05 先练恢复时间线。
+## I08 Inference 优化
 
-- [ ] 保存并恢复 model、optimizer、scheduler、RNG 和 data cursor state。
-- [ ] 在声明的容差内比较恢复训练和不中断训练的轨迹。
-- [ ] 注入一次 worker 或 process failure。
-- [ ] 记录故障检测、恢复、replay 和一致性行为。
-- [ ] 撰写一份训练事故深挖材料。
-- [ ] **第6周完成：**恢复语义和未提供的保证均已明确。
+- [ ] 10 分钟用 10B 的两组负载作上线决定。吞吐上升但小租户 P99 恶化怎么办？区分调度、KV 容量和投机提交的作用。无收益或负结果也可答辩。
+- [ ] **Serving 主案例**　按[多 LoRA 白板题](week-01/2026-12-07-multi-lora-system-design-mock.md#4-下次复练)设计 G02 的两组对照。保留同一批目标 A 请求，只换背景适配器。如果两组实际输出长度不同，哪些结论还能成立？
 
-## 第7周：Inference 基线
+## I09 Serving Runtime 内部机制
 
-补强验收：G01 分母与完整响应验收。
+- [ ] 10 分钟英文讲解一条请求从 API 到 scheduler、KV、worker 和流式交付的状态变化。用版本化源码和 trace 定位等待。中途取消后谁负责回收？
+- [ ] 项目追问时，用 G02 两组目标请求各自的 G06 profiler 轨迹定位差额，给出能推翻判断的受控复测。缺实测时练习解释调度 trace 的局限及补测设计，G02/G06 仍待核。
+- [ ] 完成全英文 AI Systems Mock。用一条陌生时间线区分排队、批形状和设备执行，说明哪项反证会改变诊断。短讲与正式场次分开记录。
 
-- [ ] 使用 vLLM 或 SGLang 部署一个模型。
-- [ ] 构建或采用可复现的 workload generator。
-- [ ] 测量 TTFT、TPOT、request throughput、token throughput 和 goodput。
-- [ ] 扫描 prompt length、output length 和 concurrency。
-- [ ] 解释 Prefill、Decode、admission、streaming 和 completion state。
-- [ ] **第7周完成：**基线报告包含分布和 percentile，而不只有平均值。
+## I10 分布式与解耦推理
 
-## 第8周：Inference 优化
+- [ ] 由 11A/B 的传输量、有效带宽与排队差估算 PD 分离的持平点，标清单机证据边界。
+- [ ] 在 G03 容量表中把流量从均匀改为偏斜。总 GPU 数不变，共享和固定分配各怎样保护小流量适配器？按可路由副本、容量与各自 SLO 推算切换和回滚阈值。
 
-补强验收：G02 受控 A/B。
+## I11 AI Platform Control Plane
 
-- [ ] 在至少两种 workload mix 下测量 batching policy 的影响。
-- [ ] 构造可控的 KV capacity 压力并观察 admission/eviction。
-- [ ] 评估一种 speculative、prefix reuse 或 cache offload 机制。
-- [ ] 区分 scheduling、memory 和 serial execution 优化。
-- [ ] 记录一种会损害其他指标或 workload 的优化。
-- [ ] **第8周完成：**每项优化都有收益、边界和新增技术债。
+- [ ] 白板追踪数据快照到实际响应版本。控制器显示已就绪，客户端仍收到旧模型，先查哪两处？用 12A/B 讲清期望状态、路由和制品各由谁负责。
 
-## 第9周：Serving Runtime 内部机制
+## I12 GPU Scheduling 与 Multi-tenancy
 
-补强验收：G02/G06 请求级归因与 profiler 复验。
+- [ ] 给定剩余 4 卡、一个需 8 卡同时启动的作业和持续到来的单卡任务，现场写准入伪代码。追问避免饥饿、抢占失败和控制器重启后的配额回收。用 12B 反查。
 
-- [ ] 追踪一个请求经过 API、scheduler、KV manager、worker 和 stream 的过程。
-- [ ] 定位对应源码模块与 Runtime State transition。
-- [ ] Profile 一个代表性请求或 batch。
-- [ ] 完成第一次 AI Systems 技术 Mock（全英文；与 10 分钟讲解分别记录）。
-- [ ] 完成一次 10 分钟英文 Runtime 讲解。
-- [ ] **第9周完成：**Engine 解释不局限于 PagedAttention 或单个 scheduler 特性。
+## I13 证据与生产治理
 
-## 第10周：分布式与解耦推理
+- [ ] 5 分钟主持发布评审。总体达标但一个租户退化、追踪缺失时，给出决定、合格交付成本、越权风险和回退条件。用 13B 回答谁能停发、如何确认用户恢复。
 
-补强验收：G03 容量与选型验收。
+## I14 Capstone 集成
 
-- [ ] 建模 aggregated 和 PD-disaggregated 架构的资源需求。
-- [ ] 实现双进程或单机 PD 模拟。
-- [ ] 测量或计算 KV transfer volume 和 break-even condition。
-- [ ] 比较 routing、placement、transfer、recovery 和 autoscaling 影响。
-- [ ] 标注所有仍需多节点验证的结论。
-- [ ] **第10周完成：**部署建议绑定 workload 和 SLO。
+- [ ] 让未参与者按[子链索引](README.md#capstone-的验收范围)重放一项选择。用 10 分钟回答质疑，指出决定性数据、被否方案、失败边界、回退依据和仍需补证之处。
+- [ ] 从真实项目抽一项 G04 决策，分别讲技术交付和推动采用。若对方不同意或未采用，讲清分歧与后续，不把演练写成组织影响。
 
-## 第11周：AI Platform Control Plane
+## I15 面试压力测试
 
-补强验收：G07 lineage 与 G08 发布控制流。
+- [ ] 按[场次表](../tasks/STUDY_PLAN.md#面试练习与场次)核对首轮四类 Mock。AI 深度沿用 I09。每场由对方追加一个未知条件，英文经历题须追问失败、分歧或影响力。
+- [ ] 从原回答区分知识、计算、实现、表达或证据问题。取影响最大的两项换题复测，保留前后评分和仍未通过的原因。
 
-- [ ] 连接 model identity、Evaluation evidence、deployment revision 和 Runtime configuration。
-- [ ] 通过 KServe 或同类声明式 control path 完成部署。
-- [ ] 配置 Gateway routing、canary 和 rollback。
-- [ ] 追踪 desired state 从 API 到 Serving worker 的路径。
-- [ ] 完成一次 AI Platform System Design。
-- [ ] **第11周完成：**Control plane、data path 和 artifact ownership 相互独立。
+## I16 Portfolio 与投递门禁
 
-## 第12周：GPU Scheduling 与 Multi-tenancy
+- [ ] 最后一轮四类 Mock 用新题，逐场评分。未通过项按[原场条件复测](README.md#现场评分)，复查 I14 的变化与欠账。
+- [ ] 盘点已有版本，复用双语故事补齐[中英文简历](README.md#双语简历与项目证据)初稿，标明待核项。
+- [ ] 逐条核验两版简历、双语故事和设计题的数字、口径、本人贡献与脱敏证据。按 Mock 追问同步修订，复查改动和未决项。
+- [ ] 按下方条件列出公司、岗位、级别、匹配理由和风险。只对相应组合给出投递判断。
 
-补强验收：G08 资源争用验收。
+## 投递条件
 
-- [ ] 定义 queue、quota、priority、fairness、locality 和 gang requirements。
-- [ ] 使用 Go 实现一个有实际意义的 scheduler policy 或 controller。
-- [ ] 在资源争用条件下测试确定性行为。
-- [ ] 测试 starvation、preemption、partial allocation 和 recovery 场景。
-- [ ] 通过 event、log 或 metric 暴露策略决策。
-- [ ] **第12周完成：**策略正确性可以测试并观测。
+**共同准备**　数量按唯一题目、案例或场次统计。同一练习可同时满足不同维度的要求，同一维度只计一次。
 
-## 第13周：证据与生产治理
+- [ ] 64 道独立 Coding，其中至少 16 道限时。口述、看答案补写和原题重做不计新题。
+- [ ] 12 份不同的定量 System Design，覆盖容量、SLO、状态、故障、安全、成本和演化。能在 45 分钟内完成目标岗设计。
+- [ ] 8 个有依据的双语项目或 Behavioral 故事。每个故事中英文合计一份，覆盖失败、分歧、技术决策和推动采用。
+- [ ] 8 场正式 Mock，至少 4 场全英文。按[场次表](../tasks/STUDY_PLAN.md#面试练习与场次)逐场留证，最终轮四类均通过或按[现场评分](README.md#现场评分)复测通过。
+- [ ] 双语简历可核验，I14 子链可独立复核，故障案例 G05 能说明排除过程、恢复与复验。
 
-补强验收：G01/G03 复用于发布门禁；G05/G08 核对恢复、租户与治理。
+**目标岗位**　只核所投行的[能力证据](capability-coverage.md)和对应现场题。已有等价证据可复用，缺口只影响依赖它的岗位或声明。
 
-- [ ] 定义发布 SLO 和 Evaluation gate。
-- [ ] 针对一个请求或故障关联 metrics、logs 和 traces。
-- [ ] 根据实测 workload 数据构建容量和成本模型。
-- [ ] 完成 tenancy 与 security threat model。
-- [ ] 定义 canary、rollback 和 evidence retention policy。
-- [ ] **第13周完成：**一个发布决策可以端到端追溯。
+| 方向 | 必须能用证据回答 | 现场重点 |
+| --- | --- | --- |
+| Serving / Inference | 核验四项 [Serving 证据](../tasks/todo.md#serving-投递补证)。G01 复算真实入口完整交付达标率，G02 与 G06 用同一混流对照的轨迹和复测解释主案例，G03 给出分适配器的部署取舍 | I07～I10 |
+| AI Platform | G07、G08。可追溯的制品、实际服务版本、争用与回退。JD 要求集群或 Go 实现时补对应实证 | I11～I13 |
+| Distributed Training | G09、G10。能复算单卡到多卡的效率和恢复轨迹。涉及 NCCL、模型并行或分片的实绩须有相应实测 | I04～I06 |
 
-## 第14周：Capstone 集成
-
-补强验收：G04 独立 Review，G05/G07/G10 用复用产物做集成复验。
-
-- [ ] 从干净环境跑通完整的 Training-to-Serving 路径。
-- [ ] 执行 load test 并保留原始结果。
-- [ ] 注入至少一种 compute、process 或 control plane failure。
-- [ ] 修复并重新测量一个真实瓶颈。
-- [ ] 完成 RFC、ADR、architecture diagram、benchmark 和 incident report。
-- [ ] 邀请不了解实现细节的 Reviewer 复现或挑战结论。
-- [ ] **第14周完成：**Capstone 可以被独立 Review。
-
-## 第15周：面试压力测试
-
-补强验收：复测主投未闭环能力，G04 校验双语故事。
-
-- [ ] 完成 1 次限时 Coding Mock。
-- [ ] 完成 1 次 AI 深度与源码路径 Mock。
-- [ ] 完成 1 次定量 System Design Mock。
-- [ ] 完成 1 次全英文 Behavioral / Project Mock。
-- [ ] 按根因聚类所有失败，而不是逐题修补。
-- [ ] 重新测试影响最大的两个薄弱点。
-- [ ] **第15周完成：**重复失败主题已经关闭或明确接受。
-
-## 第16周：Portfolio 与投递门禁
-
-补强验收：核对全部 G 的验收状态，G04 区分 Senior 与 Staff 的证据。
-
-- [ ] 从干净环境复现 Capstone setup、测试和 benchmark。
-- [ ] 完成中文和英文简历。
-- [ ] 完成 8 个双语 Senior-to-Staff 故事。
-- [ ] 完成 12 份 System Design 和精选问题库。
-- [ ] 根据代码、证据或明确标注的生产结果核验每项简历结论。
-- [ ] 按匹配度、价值和面试风险排列目标公司与岗位。
-- [ ] 完成最终 Coding、System Design、AI 深度和 Behavioral Mock，其中 System Design 和 Behavioral 全英文；单独记录场次。
-- [ ] **第16周完成：**主计划中的全部就绪标准均已通过。
-
-## 最终统计
-
-- [ ] 完成 64 道精选 Coding 题。
-- [ ] 完成 16 次限时 Coding 练习。
-- [ ] 完成 12 份 AI System Design。
-- [ ] 完成 8 个双语 Senior-to-Staff 故事。
-- [ ] 完成 8 次 Mock Interview，其中至少 4 次全英文。
-- [ ] 四类 Labs 均可独立运行。
-- [ ] 一个端到端 Capstone 可复现且有证据支持。
-- [ ] 正式投递材料已经就绪。
+**目标级别**　Senior 需 G04 中本人可确认的决策、替代项和交付结果。Staff 另需跨团队推动、真实采用和可验证影响。按「共同准备 + 所投岗位 + 目标级别」逐项判断，全部通过记就绪，否则列待补项。完整学习计划与 Lab 16 单独验收。

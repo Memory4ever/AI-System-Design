@@ -8,7 +8,9 @@
 
 ## 1. 结论
 
-结构序列按键拆开不一定胜过逐记录编码，蒸馏也不宜默认取教师末层。arXiv 宽列表 320 条经主题筛选与标题查漏，5 个家族入选并完成标准审阅；各有任务、抽象模型或验证范围限制，均仅报告。机构历史索引缺口见 §5。
+结构序列按键拆开不一定胜过逐记录编码，蒸馏也不宜默认取教师末层。图文检索还要区分两件事：检索到的图是否足够相关，以及下游任务是否需要它。
+
+arXiv 宽列表 320 条经主题筛选与标题查漏，5 个家族完成标准审阅。另按 IEEE 在线日期补回 1 项重要修订并完成深入审阅。共 6 个家族，均仅报告，未改 Books。机构历史索引缺口见 §5。
 
 ## 2. 来源覆盖
 
@@ -28,7 +30,8 @@
 | SRC-XIAOMI-MIMO | 官网及 [MiMo 公开仓](https://github.com/XiaomiMiMo/MiMo) 始于 2025-04 | 不适用 | 限 MiMo 系列 |
 | SRC-MINIMAX | 中英文博客、MiniMax-AI 与 Agent Tech Blog 当前可见条目按日期查语言、多模态、Agent；未能追至同期，存档无日表 | 受阻 | 历史索引缺失 |
 | SRC-ARXIV | [发现与筛选](../_sources/daily-20230105/DISCOVERY.md)：单页三栏至 #320，按主题核题摘、修订和早稿 | 已检查 | 仅上述范围 |
-| SRC-OPENREVIEW | [#46、79 论坛与会议日程](../_sources/daily-20230105/DISCOVERY.md)，只查早稿归属 | 已检查 | 非全站检索 |
+| SRC-OPENREVIEW | [#46、79 论坛与会议日程](../_sources/daily-20230105/DISCOVERY.md)，另对照 [ICLR 2020 会议稿](https://openreview.net/pdf/2ac2a018a5183db8cbcf9e8e33442c42d2eb55c6.pdf) §3 和图 4 | 已检查 | 限早稿归属及扩展差异 |
+| 表外：[IEEE TPAMI](https://web.archive.org/web/20240709133747id_/https://ieeexplore.ieee.org/abstract/document/10005816/) | 定点核 10005816 的题名、作者、摘要和 DOI 10.1109/TPAMI.2023.3234170。原刊字段 `displayPublicationDate` 为 04 January 2023，`dateOfInsertion` 同日，`publicationDate` 为 01 July 2023 卷期 | 已检查 | 按在线公开日归档，详见 §4 |
 
 ## 3. 候选与判断
 
@@ -39,6 +42,7 @@
 | [A Theory of I/O-Efficient Sparse Neural Network Inference](https://arxiv.org/pdf/2301.01048v1) | 2023-01-04 | 稀疏推理不能只数权重，调度还要控制激活与部分和的搬运；2 + 2 + 2 = 6 | 标准完成 | 仅报告：单次、等宽标量 I/O 模型不足以改变硬件上的调度选择 |
 | [Speed up the inference of diffusion models via shortcut MCMC sampling](https://arxiv.org/pdf/2301.01206v1) | 2023-01-04 | 跳步采样的累计误差可在训练时用跨步重建约束；2 + 1 + 2 = 5 | 标准完成 | 仅报告：合成点集可视化不足以判断等质量推理收益 |
 | [TinyMIM: An Empirical Study of Distilling MIM Pre-trained Models](https://arxiv.org/pdf/2301.01296v1) | 2023-01-04 | 师生深度不匹配时，蒸馏词元关系与教师层选择可分开验证；2 + 1 + 2 = 5 | 标准完成 | 仅报告：层位选择随任务而变，不固定蒸馏配方 |
+| [Universal Multimodal Representation for Language Understanding](https://ieeexplore.ieee.org/document/10005816) | 2023-01-04 | 重要修订：从按主题词固定取图扩展到按图文相似度决定是否取图，需按任务检验视觉输入的价值；不重复评分 | 深入完成 | 仅报告：检索器和取图数量同时改变，不能单独归因给阈值 |
 
 ## 4. 证据与知识整合
 
@@ -62,6 +66,14 @@ v1 算法 1、图 3–4。除局部噪声预测损失，再随机抽取反向时
 
 v1 §3、表 7–10、12。学生可拟合教师的查询与键、值与值之间的关系分布，不必逐维复原特征。表 8 的 300 轮预训练比较中，ViT-B 在 ImageNet-1K 上关系蒸馏优于特征与分类词元蒸馏。以 24 层 MAE ViT-L 教 12 层 ViT-B，表 10 分类最高在第 21 层，ADE20K 分割在第 18 层，均非末层；正文笼统称第 18 层最佳，按表分任务保留。增加教师前向和关系计算不能省略，表 12 再加掩码重建也未胜过原图蒸馏。
 
+### [Universal Multimodal Representation for Language Understanding](https://ieeexplore.ieee.org/document/10005816)
+
+[ICLR 2020 原稿](https://openreview.net/pdf/2ac2a018a5183db8cbcf9e8e33442c42d2eb55c6.pdf) §3 以主题词查表，按命中频次选固定数量的图辅助翻译。图 4 已显示英译罗时取图超过 5 张后 BLEU 略降。这个转折是旧结果。[IEEE 扩展稿](https://web.archive.org/web/20240709133747id_/https://ieeexplore.ieee.org/abstract/document/10005816/)的摘要明确新增共享跨模态空间检索，并将评测扩展至文本蕴含、语义相似度等任务。细节按同题[作者稿 2301.03344v1](https://arxiv.org/html/2301.03344v1)核对，不假定两版逐字相同，也不把后来的 arXiv 公告另计一次。
+
+作者稿 §V-B 的 CMRM 在 MS-COCO 上学习图文匹配，按相似度筛选，每句至多 8 张。即使存在近邻，也可以没有一张达标。无图时使用零向量占位，查表未命中也可这样做，不能据此推断省去整条视觉计算路径。[图 8、9](https://arxiv.org/html/2301.03344v1#S6.F8) 分别改变查表法的张数和 CMRM 的阈值。后者只在英译罗测试集上比较阈值，不能将 0.4 当成跨语料默认值。
+
+[表 IV](https://arxiv.org/html/2301.03344v1#S5.T4) 的 BERT-WWM 对照中，加入基于 COCO 的 CMRM 后，RTE 得分由 77.3 升至 83.9，CoLA 却从 63.6 降至 63.2。点估计方向不一，且与查表法相比还改变了匹配表示和训练成本。§VI-J 的查表耗时不能替代神经检索的端到端测量。现有证据不能分离拒取低分图片的净收益，暂不足以改变 [Ch23](../../../../books/part-03-multimodal-world-models/23-multimodal-representation.md) 对融合方式或 [Ch76](../../../../books/part-07-agent/76-rag.md) 对检索预算的取舍。
+
 ## 5. 缺口与下一步
 
 本窗无普通待办。
@@ -77,3 +89,5 @@ v1 §3、表 7–10、12。学生可拟合教师的查询与键、值与值之�
 结论：通过
 
 核三栏范围、五项论证与限定、仅报告处置，抽核 DMOps、范围外任务、两项 ICLR 早稿及 #283 图示修正，未把不变的算法或会议状态计新。区分三格下的理论计量和硬件吞吐、TinyMIM 不同任务的教师层选择；未逐条重算宽表或复现实验。 V3 单份校验通过。
+
+补核（2026-12-27T22:39:53+08:00）：mid_recovery 独立校准 IEEE 扩展稿的准入，early_audit 复核原刊日期、ICLR 2020 原稿与作者稿的检索方法、表 IV、图 8–9 和成本限制。新增 1 项重要修订，深入审阅后仅报告。原 5 项复用既有复核。独立复核和 V3 校验通过。

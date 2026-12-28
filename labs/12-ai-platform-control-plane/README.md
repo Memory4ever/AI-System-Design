@@ -1,14 +1,6 @@
 # Lab 12 — AI Platform Control Plane
 
-## Lab Question
-
-怎样把一次成功的训练和服务运行升级为可声明、可复用、可治理、可恢复的平台能力？
-
-## Why This Lab Exists
-
-手工脚本在单团队探索中直接有效；团队、模型、集群和环境增加后，隐式命令无法表达 identity、desired state、
-policy、status 与 ownership。控制面把 asset/workload/service/resource 变成 typed objects，却新增 reconciliation、
-schema/version、eventual consistency 与 controller conflict。
+**控制器重启后，谁能证明流量真的切到了获准版本？** 一次性发布可以靠脚本串联。多个任务争用资源、就绪事件又可能迟到时，控制器需要持续核对期望与实际状态，客户端还要独立核实响应版本。
 
 ## Books / Stable Node Mapping
 
@@ -21,68 +13,32 @@ schema/version、eventual consistency 与 controller conflict。
 
 ## Prerequisites
 
-- 完成 Lab 07、09、10 和 11。
-- 理解 Kubernetes-style desired/applied/observed state、reconciliation、resource request 与 status condition。
+A 读取 [07A](../07-training-lifecycle/README.md) 的制品清单、[09A](../09-distributed-training/README.md) 的进程与分片、[10A](../10-inference-serving-engine/README.md) 的请求记录、[11A](../11-distributed-inference/README.md) 的拓扑与路由。B 另需两个可启动的服务版本和隔离的测试路由。
 
-## System Under Test
+## 双版本预检
 
-一个最小 control plane，可先使用 Python in-memory objects，再选择 Kubernetes CRD/controller 分支。Asset、training
-workload、serving topology、route 和 accelerator claim 拥有独立 identity；controller 只协调，不进入 token hot path。
+同一份已验证可加载的权重可配两套执行配置，例如两种批大小上限。记录各服务版本对应的制品 ID、配置差异与实际生效值，无需另训模型。
 
-## Baseline
+在隔离测试路由上启动两版服务，手动按「现用 → 候选 → 现用」各发一次相同输入。用请求 ID 对齐客户端响应、实际处理请求的进程和生效配置。未能确认切回时先修复路由。此步骤只验证测试环境，控制器重启和资源争用另在 B 验收，发布决定另看 [Lab 13](../13-evidence-governance/README.md)。
 
-Shell/Notebook 手工执行训练、复制 checkpoint、启动服务和配置路由。小团队和一次性实验中灵活，但难以审计恢复。
+## A 机制验证
 
-## Step-by-Step Experiments
+1. 固定现用和候选服务各自的制品与配置。沿一次手工发布列出训练、制品、服务、路由、资源申请五类对象的版本，标明谁声明期望、谁读回状态、谁能切流。
+2. 在同一组事件上对照手工切换与声明式协调。重复、乱序投递就绪事件，对照期望版本和实际观测版本。旧状态不能批准新版本，重复协调不能增加实例或流量。
+3. 同一队列放入两个竞争任务，故意只满足整组申请的一部分，记录拒绝或排队原因。释放资源后重放，核对整组准入与资源余额。
 
-1. 定义 ModelArtifact、TrainingRun、ServingService、RoutePolicy、AcceleratorClaim 的最小 schema 和 owner。
-2. 实现 desired→applied→observed reconcile loop、generation、condition 与 idempotent retry。
-3. 将 Lab 07 artifact 注册并触发 Lab 10/11 serving topology，验证 identity handoff。
-4. 实现 resource fit、queue/gang、priority/fairness 的简化调度分支。
-5. 加入 rollout/rollback、traffic shift 与 health/evidence gate，不让 controller 推测 model correctness。
-6. 注入 controller restart、duplicate event、stale spec/status、resource fragmentation 与 tenant conflict。
+## B 工程验证
 
-## Expected Artifacts
-
-- Typed schemas、reconcile traces、status conditions、resource/scheduling decision record。
-- Lab 13 可消费的 asset/workload/service/resource identity 与 decision events。
-
-## Invariants
-
-- Spec 表达 intent，status 表达 observation；controller 不倒写用户 intent。
-- Reconcile 可重复执行，generation/observedGeneration 防止 stale status 被当成当前事实。
-- 平台控制面不进入模型 kernel、token scheduler 或 authoritative evaluation 内部。
-
-## Failure Injection
-
-- Controller crash/restart、event duplicate/out-of-order、spec 并发修改、worker status stale。
-- GPU 不可放置、gang 部分满足、queue starvation、route 指向未 ready revision。
-
-## Measurements
-
-- Reconcile latency、convergence time、retry、stale decision、queue wait、utilization、fragmentation 与 fairness。
-- Rollout/rollback time、condition accuracy、manual intervention count。
+1. 在本地隔离进程或测试集群运行控制器、两个版本的服务和路由。固定请求清单，对照正常与资源受限两档。沿指定版本的协调函数追踪事件、排队时间和实际响应版本。
+2. 候选已创建但尚未就绪时重启控制器，重发旧事件。用客户端响应核对流量仍在旧版。恢复配额，等待候选就绪并按计划切流，核对实际响应。撤回候选，再查旧版路由与配额归还。
 
 ## Acceptance Criteria
 
-- [ ] 五类对象的 identity、owner 与 handoff 清楚且无重复真相。
-- [ ] Reconcile 在 duplicate/restart/out-of-order 条件下保持幂等。
-- [ ] 未 ready/evidence 不足的 artifact 不能进入 production route。
-- [ ] 报告说明何时手工脚本仍比平台抽象更合适。
+- [ ] **A** 从事件重建五类对象的版本和归属。重复、乱序与部分资源满足均未导致错误放量。
+- [ ] **B** 两档下均能从请求查到决策事件、响应版本和资源账。重启后无重复分配，撤回后旧版可用。报告等待与恢复代价，说明手工路径何时仍适用。
 
-## Trade-offs and Alternatives
-
-平台提高复用和治理，却增加 schema、controller、eventual consistency 与升级成本。Pipeline-first 适合有限 DAG，但
-无法自然拥有长期在线状态；通用控制面不应重新实现专业训练/推理 Runtime。
-
-## Reflection Questions
-
-1. 哪些状态应成为 API object，哪些只属于底层 Runtime？
-2. Controller convergence 与即时 consistency 怎样取舍？
-3. Resource utilization、fairness 与 SLO 谁拥有最终决策？
+**选做**　跨集群或多调度器实测。进程配额只支持本地调度结论，KServe、GPU 拓扑和集群抢占分别需要对应环境的证据。
 
 ## Next Lab Handoff
 
-向 Lab 13 交付可追溯的 asset/workload/service/resource identity、status、events 和 rollout decision points；下一步建立
-能约束发布的 evidence plane。
-
+12A 向 [Lab 13A](../13-evidence-governance/README.md) 交付版本、资源和决策事件，12B 向 13B 交付隔离服务、灰度入口和已验证的回退版本。12 验证如何执行切换，13 判断何时允许切换。

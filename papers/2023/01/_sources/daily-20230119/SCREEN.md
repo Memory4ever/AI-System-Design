@@ -4,7 +4,9 @@
 
 在 cs.CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA 主类和交叉分类中，按 ID 合并，以题名、所附摘要和 comments 查 language model、GPT、BERT、prompt、in-context、Transformer、attention、MoE、pretrain/fine-tune、optimizer、gradient descent、GPU、distributed training、parallel、accelerator、compiler、quantization、CLIP、vision-language、multimodal、text-to-image/video、diffusion、world model、withdraw、erratum、major revision 等表达，再浏览相关标题补新名。替稿按说明与当前原页查实质变化。宽表只查漏，下列为与判断有关的定点记录，非逐条关闭清单。
 
-Wed, 18 Jan 23 三栏共 908（新 453、交 79、替 376），读至末项。日报 19 项均读完整题摘，再核当前状态和 v1 正文；05843 格式与人格交互、06294 真实与模拟转移、07006 固定质量下的负载反转、06468 单卡长谱可行性均限定在正文实验。06527 初看是数据翻新，表 I–II 同一训练行换测试译本导致分数变化，改收。07067 后版加强稳定性结论，不追认。
+Wed, 18 Jan 23 三栏共 908（新 453、交 79、替 376），读至末项。本批 arXiv 入选的 19 项均读完整题摘，再核当前状态和 v1 正文；05843 格式与人格交互、06294 真实与模拟转移、07006 固定质量下的负载反转、06468 单卡长谱可行性均限定在正文实验。06527 初看是数据翻新，表 I–II 同一训练行换测试译本导致分数变化，改收。07067 后版加强稳定性结论，不追认。
+
+另补 [IEEE 10017364](https://web.archive.org/web/20250322032001id_/https://ieeexplore.ieee.org/abstract/document/10017364/)。该文不在上面 908 条之内。原刊在线日为 01-18，作者稿 2301.07236v1 后于原刊公告。按相同 DOI、题摘核为一个家族，三种视觉监督和特征预算的对照见[当日报告](../../19/README.md) §4。
 
 日期及撤回：06626 原页注明已撤回，不采用，所指另稿不在本窗。2210.03205 代码错误，本窗 v4 标 withdrawn，现页后续 v5 不回填。06758 中间值干预已见 [2022 MathNLP](https://aclanthology.org/2022.mathnlp-1.1/)，06672 无符号 8 位查表减少冲突见 [SC22 海报稿](https://sc22.supercomputing.org/proceedings/tech_poster/poster_files/rpost155s3-file3.pdf)，未见本次改变原判断的说明。
 

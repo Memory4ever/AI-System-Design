@@ -1,14 +1,6 @@
 # Lab 10 — Inference Serving Engine
 
-## Lab Question
-
-多请求怎样共享 GPU execution 与 KV memory，同时保持每个请求的 autoregressive、fairness、rollback 和 SLO 语义？
-
-## Why This Lab Exists
-
-单请求 Decode 语义清楚但 GPU 利用率低；static batching 提高矩阵规模，却被最长请求和同步边界拖累。Iteration-level
-batching、paged placement 与 speculative proposal 提高共享机会，同时新增 request membership、block ownership、
-preemption 和 commit state。
+**释放一个执行槽，是否真能让更多请求按时完成？** 静态批在长度相近、到达稀疏时易管理。长短混合时，补位可减少空槽，分页能缓和连续分配压力，投机则有机会减少串行轮数。三种机制需要分别验证。
 
 ## Books / Stable Node Mapping
 
@@ -22,67 +14,43 @@ preemption 和 commit state。
 
 ## Prerequisites
 
-- 完成 Lab 03；Lab 04 提供 variable-work/MoE extension；Lab 09 提供性能与通信纪律。
+取得 [Lab 03A](../03-autoregressive-runtime/README.md) 的单请求参考、KV 与采样接口即可开工。B 与 Lab 03B 共用单 GPU 引擎、请求清单与轨迹，独立判断调度或分页效果。
 
-## System Under Test
+## A 机制验证
 
-最小事件驱动 Serving Engine：request queue、scheduler、Prefill/Decode executor、KV allocator、sampler、streamer 和
-metrics。Scheduler 分配 iteration opportunity；allocator 分配 physical state；model verifier 拥有 token commit。
+调度器分配执行机会，分配器维护 KV 页，验证器决定可提交的 token。先手算两槽中 A、B 各余 1、5 轮，队首 C 需 2 轮时，静态批和动态补位下 C 各在哪一轮完成。
 
-## Baseline
+1. 用两槽、三条长短请求回放串行、静态批与逐轮补位，固定分配方式。逐轮核对成员、排队、可见 token 和结束原因。
+2. 固定调度，只改变连续或分页分配。记录页映射、尾页空隙与引用计数。共享尾页后单边写入，故意跳过写时复制，确认能检出污染。恢复后抢占、取消并重试，核对页面回收且无重复交付。
+3. 在小词表上穷举全收、首拒、中拒和提前 EOS。greedy 对齐目标独跑序列，随机采样核对接受概率与拒绝后的残差分布。逐步检查草稿、目标各自的有效前缀和下次输入。
 
-请求逐个运行或 static batch 到全部完成。低 QPS、相似长度和简单运维下仍是合理基线。
+## 引擎先导
 
-## Step-by-Step Experiments
+先在真实 GPU 引擎上用同一到达清单跑一对短窗，基线和候选只改一个调度或分页参数。核实开关生效，检查客户端计时、请求完成和输出语义。换用兼容模型时两臂共用新模型和独立参考，单列结果。
 
-1. 将 Lab 03 单请求 loop 封装为显式 request state machine 和 event trace。
-2. 实现 static batching，构造不同 prompt/output length，测量 padding 与 head-of-line blocking。
-3. 实现 iteration-level continuous batching、admission 与 fairness policy。
-4. 从连续 KV allocation 演进为 block table/paged allocation，测量 fragmentation 与 prefix sharing。
-5. 加入 preemption（swap/recompute/reject 分支）并验证 request/KV/streamed token 同步。
-6. 加入 draft/verify/commit 的 speculative path，验证 rejection 后 token 与 KV rollback。
+另开 profiler 重放，按运行 ID 和窗口区分计时与采样。选一条请求，在采样记录中从请求 ID 追到所在批次、GPU 事件和返回结果。分别记录每窗起止时间、准备与分析工时，再按[正式测量方案](../../tasks/plan.md#先冻结可比条件)估算重复、采样和恢复开销。先导窗不抵正式八窗。
 
-## Expected Artifacts
+## B 工程验证
 
-- 可回放 engine event log、scheduler、KV allocator、speculative commit tests 与 workload generator。
-- Lab 11 可复用的 engine endpoint、KV metadata 与 SLO trace。
+1. 锁定真实引擎和版本，从 API 沿源码追踪一个请求直到调度、KV 管理、worker 和流式返回。选一个调度参数做对照，也可只变页配置，核实开关实际生效。
+2. 按[共享测量方案](../../tasks/plan.md#先冻结可比条件)，长短均匀与长请求偏重两种组合各测低负载和压力档。每档基线与候选使用相同到达清单、权重、精度、采样、预热和 SLO。每轮八窗与 03B 共用，两臂各留排队、批成员、KV、GPU 利用率和 profiler 证据。
+3. 单独注入突发或取消，跟踪拒绝、抢占与资源回收，恢复低负载后检查新请求。分组核算按时正确交付和最长等待，判断策略是否值得保留。
 
-## Invariants
-
-- 每个 emitted token、sequence length、KV valid length 和 finish reason 同边界提交。
-- Physical block 只有唯一 owner 或显式 refcount/Copy-on-Write。
-- Scheduler 不能用吞吐掩盖 starvation；speculative token 通过 target verifier 后才可见。
-
-## Failure Injection
-
-- Burst arrival、长短请求混合、KV exhaustion、allocator fragmentation、slow request、draft low acceptance。
-- 在 stream 后失败、在 block allocation 后抢占、在 verification 中拒绝 suffix。
-
-## Measurements
-
-- TTFT、TPOT、E2E latency、throughput、goodput、P50/P95/P99 与 starvation time。
-- KV capacity/utilization/fragmentation、preemption、recompute、acceptance 与 rollback cost。
+分组报告 TTFT、TPOT、E2E、尾延迟、请求与 token 吞吐、合格吞吐和饥饿。失败与超时保留在到达分母，重试按逻辑请求去重，全部尝试计成本。另报页占用、抢占和重算。
 
 ## Acceptance Criteria
 
-- [ ] Single/static/continuous 三条路径在相同 token semantics 下比较。
-- [ ] Paged KV 的 ownership、sharing、free 与 preemption invariants 有负向测试。
-- [ ] Speculative path 在接受/拒绝条件下与 target-only reference 对齐。
-- [ ] 至少定位一个吞吐改善但 tail latency/fairness 变差的区间。
+按[实验合同](../LAB_CONTRACT.md)分别验收。
 
-## Trade-offs and Alternatives
+- [ ] **A** 三种调度同语义，分页负控能发现污染或泄漏，投机接受与拒绝均通过目标分布和回滚检查。
+- [ ] **B** 用单变量实测、故障与恢复证据解释吞吐、尾延迟和公平性的共同变化，给出取舍及不确定性。无需预设吞吐提升或尾部恶化。
 
-Continuous Batching 增加利用率却增加调度开销与 fairness state；paging 降低外部碎片但增加 indirection；speculation
-减少 target serial steps 但增加 proposal/verification/rollback。低流量和严格简单性下单请求/static path 继续成立。
-
-## Reflection Questions
-
-1. Scheduler、allocator 和 verifier 为什么必须是三个 owner？
-2. Prefix sharing 怎样改变删除与租户隔离？
-3. Throughput、goodput 和 SLO-compliant throughput 有何区别？
+**选做**　实测投机解码时固定调度和目标模型，仅改变草稿长度。报告草拟、验证、回滚与每个实际提交 token 的总成本。适配器混流与 MoE 另开对照。
 
 ## Next Lab Handoff
 
-向 Lab 11 交付 engine API、request/KV identity、scheduler event、cache locality 和 SLO trace；下一步把这些状态跨
-engine、phase 与节点分布。
+10A 交给 [Lab 11](../11-distributed-inference/README.md) 请求与 KV 身份、调度事件和回放入口。10B 给 Lab 11、13 客户端事件、引擎配置、实测 SLO 与恢复轨迹。
 
+**引擎专项**　vLLM 请求轨迹可供 [T22](../../tasks/CHECKLIST.md#t22-inference-runtime-l6-track) 诊断。[T19](../../tasks/CHECKLIST.md#t19-gpu-与-cuda-l6-track) 需另核 TensorRT-LLM 构建制品、实际执行路径与形状对照。只做一条引擎路径不能同时验收两项。
+
+**[Serving 专项](../../tasks/todo.md#serving-投递补证)**　G01 另接同窗业务入口样本。10B 轨迹可供 G06 练习诊断。解释 G02 混流差额时须取混流两臂自身的 profiler 记录，按运行、窗口、请求与批次关联，不能借用调度或分页对照的设备事件。

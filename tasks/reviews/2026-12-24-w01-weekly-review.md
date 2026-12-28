@@ -14,13 +14,13 @@
 
 | 项目 | 结果 | 证据 |
 | --- | --- | --- |
-| JD、能力矩阵、面试差距 | 已整理 | [个人矩阵](../interview/week-01/personal-capability-matrix.md) |
-| 多 LoRA 白板 Mock | 已完成练习；非生产实测 | [Mock](../interview/week-01/2026-12-07-multi-lora-system-design-mock.md) |
-| Ch1～3 闭卷主题图 | 已记录有辅导的问答和图；等级未全部达标 | [主题图](../interview/week-01/2026-12-10-ch1-3-topic-map.svg)、[progress](progress.yaml) |
-| Lab 00 实验合同与复现 | 本轮 E2 通过；同机复现，不声称跨机 | [验收回执](../labs/00-experiment-contract/cpu-baseline/ACCEPTANCE-2026-12-16.md) |
-| Top K | 口述设计通过；未证明独立编码/限时 Mock | [复盘](../interview/week-01/2026-12-24-top-k-design-review.md) |
+| JD、能力矩阵、面试差距 | 已整理 | [个人矩阵](../../interview/week-01/personal-capability-matrix.md) |
+| 多 LoRA 白板 Mock | 已完成练习；非生产实测 | [Mock](../../interview/week-01/2026-12-07-multi-lora-system-design-mock.md) |
+| Ch1～3 闭卷主题图 | 已记录有辅导的问答和图；等级未全部达标 | [主题图](../../interview/week-01/2026-12-10-ch1-3-topic-map.svg)、[progress](../progress.yaml) |
+| Lab 00 实验合同与复现 | 本轮 E2 通过；同机复现，不声称跨机 | [验收回执](../../labs/00-experiment-contract/cpu-baseline/ACCEPTANCE-2026-12-16.md) |
+| Top K | 口述设计通过；未证明独立编码/限时 Mock | [复盘](../../interview/week-01/2026-12-24-top-k-design-review.md) |
 | Ch4 原 W2 前置 | 原理复习通过；L2，目标 L5 | [复盘](2026-12-24-ch4-training-review.md) |
-| Lab01 原 W2 前置 | 设计已完成；正式实验未运行 | [前置合同](../labs/01-learning-from-data/PREFLIGHT-2026-12-24.md) |
+| Lab01 原 W2 前置 | 设计已完成；正式实验未运行 | [前置合同](../../labs/01-learning-from-data/PREFLIGHT-2026-12-24.md) |
 | 双语练习、Top10 欠账审计 | 已记录；英文梯度解释待补强 | [证据审计](2026-12-24-w01-evidence-audit.md) |
 
 ## Chapter Gates

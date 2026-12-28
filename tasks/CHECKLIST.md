@@ -1,224 +1,207 @@
-# AI System 24 个学习模块执行 Checklist
+# 学习清单
 
-本文件记录行动；章节当前 Level 只以 [`progress.yaml`](./progress.yaml) 为准。勾选“读完”不等于通过 Level。
+按[统一日历](STUDY_PLAN.md#执行日历)选择 T01～T24 模块。这里记录行动，逐章目标见[能力矩阵](CHAPTER_MATRIX.md)，实际等级见 [progress.yaml](progress.yaml)。
 
-按 [STUDY_PLAN 统一执行日历](STUDY_PLAN.md#16-周执行日历)找当前目标。以下旧标题 `Week n` 对应 Tnn（不是日历周）；1–24 的任务、验收和历史勾选保留。
+**先按周交付，再按模块验收。** 周交付只勾已验证的步骤，本模块必做项与 Gate 均通过才算完成。03A 等表示 [Lab 阶段](../labs/LAB_CONTRACT.md#完成门禁)，操作见[实验清单](todo.md)。A 可交接，B 未验的核心 Lab 仍未完成。T19–T22 各按[四柱要求](CHAPTER_MATRIX.md#四个-l6-anchor)独立验收。首轮、完整计划及投递各按[阶段门禁](STUDY_PLAN.md#阶段门禁)判定。
 
 ## 每周固定项
 
-- [ ] 写下本周中心问题和成功标准。
-- [ ] 在学习前完成闭卷基线，不用 Books 修饰已有认知。
+- [ ] 选工时档，写下本周必须交付的一项证据、前置依赖和超时先放下什么。
+- [ ] 先对周表所列各章做闭卷诊断，记录首次回答。逐章核 L2，优先补 P0 的预测、源码与反例。
 - [ ] 为所有实验先写 Hypothesis、Prediction、variables 和 control group。
 - [ ] 先验证 correctness，再测性能或质量。
-- [ ] 至少主动寻找一个 failure boundary 或反例。
-- [ ] 完成一次中文闭卷讲解和一次英文摘要。
+- [ ] 先写可证伪条件，核对错误注入和恢复。分开记录假设判定、阶段是否通过、方案是否采用。
+- [ ] 完成一次中文闭卷讲解和一次英文摘要。若同题加英文追问，可共用[面试练习](../interview/CHECKLIST.md#每周固定要求)。
 - [ ] 把 evidence、blocker 和 knowledge debt 写入 `progress.yaml`。
-- [ ] 使用模板完成周复盘；未通过项不得勾成完成。
+- [ ] 用[模板](templates/WEEKLY_REVIEW.md)记录四类实耗、等待时间和结转替换项。到期完成[双周复盘](templates/WEEKLY_REVIEW.md#双周复盘)。
 
-## Week 1：学习合同与知识树
+## T01 学习合同与知识树
 
-- [x] 写下 W01 中心问题和成功标准（见 [W01 已排日程](STUDY_PLAN.md)）。
+- [x] 写下 W01 中心问题和成功标准（见 [W01 已排日程](STUDY_PLAN.md#w01-已排日程)）。
 - [x] 在 `progress.yaml` 填写 `start_date`、`current_week: 1` 和 `status: in_progress`。
-- [x] 按 L1～L6 审计已有 LoRA、Labs、工作经验，不符合 Gate 的保持 `unassessed`。（[证据审计](2026-12-24-w01-evidence-audit.md)）
+- [x] 按 L1～L6 审计已有 LoRA、Labs、工作经验，不符合 Gate 的保持 `unassessed`。（[证据审计](reviews/2026-12-24-w01-evidence-audit.md)）
 - [ ] 完成 Ch1～3 闭卷解释与 Stable Node 定位测试。
 - [x] 完成 Lab 00 的可证伪实验合同和平均值误导反例。（[本轮 Lab00 验收](../labs/00-experiment-contract/cpu-baseline/ACCEPTANCE-2026-12-16.md)）
-- [x] 输出个人 Top 10 knowledge debt，不按 Books 篇幅排序。（[Top 10 知识欠账](2026-12-24-w01-evidence-audit.md)）
-- [ ] **Gate：**Ch1～3 达到本周目标，实验身份和证据格式可复用。
-  - 2026-12-24：复盘完成、Gate 未通过（partial）；见 [W01 周复盘](2026-12-24-w01-weekly-review.md)。
+- [x] 输出个人 Top 10 knowledge debt，不按 Books 篇幅排序。（[Top 10 知识欠账](reviews/2026-12-24-w01-evidence-audit.md)）
+- [ ] **Gate**　Ch1～3 逐章通过 L2，能独立定位节点和解释交付路径，实验身份与记录可复用。Ch1、3 的 L3 另验。
+  - 2026-12-24：复盘完成、Gate 未通过（partial）；见 [W01 周复盘](reviews/2026-12-24-w01-weekly-review.md)。
 
-## Week 2：学习、表示与 Scaling
+## T02 学习、表示与 Scaling
 
-- [ ] 推导 empirical risk、gradient update 和 train/test distinction。
-- [ ] 完成 Lab 01 最小训练循环与 autograd parity。
-- [ ] 复现 underfit、overfit、optimization failure、distribution shift 中至少三类。
-- [ ] 用小规模数据拟合一次 scaling 关系并故意错误外推。
-- [ ] 设计 capability/reliability slice，解释 average metric 的局限。
-- [ ] **Gate：**Ch4～8 达标；至少一项训练指标改善但测试能力下降。
+- [ ] 闭卷推导经验风险和一步更新，标明归约、学习率及训练与评测分母。
+- [ ] 01A 对齐手算与 autograd，验证错误归约能被发现，恢复后重放。
+- [ ] 重载后只翻转捷径特征，记录配对结果。区分分布变化、过拟合和优化失败的证据。
+- [ ] 用小数值例解释 scaling 外推条件和平均分的局限。额外训练曲线留给章节补证。
+- [ ] **Gate**　01A 可重放，能分别回答“更新对吗”和“换分布还可靠吗”。
 
-## Week 3：系统演化与输入表示
+## T03 系统演化与输入表示
 
 - [ ] 完成 Ch9～13 闭卷解释。
 - [ ] 手工完成 BPE merge、embedding lookup 和 RoPE 数值例子。
 - [ ] 追踪 `[B,T]→[B,T,d_model]`，标明 token/position identity。
 - [ ] 将三项近期技术映射到系统演化路线和 Stable Node。
-- [ ] **Gate：**输入表示链 shape 连续，位置性质不是靠记忆结论。
+- [ ] **Gate**　输入表示链 shape 连续，位置性质不是靠记忆结论。
 
-## Week 4：Transformer 主体
+## T04 Transformer 主体
 
-- [ ] 实现 Lab 02 的 attention、MHA、MLP、norm/residual 和 decoder path。
-- [ ] 对齐 reference output、activation 与 gradient。
-- [ ] 注入 causal mask、scale、head layout 和 normalization 错误。
-- [ ] 计算 FFN/MHA 参数量、FLOPs 和关键 GEMM shape。
-- [ ] **Gate：**Ch14～18 达标；输出可被 Lab 03 加载的 deterministic checkpoint。
+- [ ] 02A 手写关键 attention，对照框架实现，其余层复用。核对词表、监督位置、padding 与前缀不变性。
+- [ ] 分别注入 mask 和 scale 错误，恢复后在干净进程重载，对齐激活、梯度与 logits。
+- [ ] 按形状复算投影、FFN 和 KV 预算。记录 Ch16/17 层变体的证据缺口，评定 L5 时补对照。
+- [ ] **Gate**　交出一个能被 03A、04A、07A 加载的确定性 Decoder 和参考输入输出。
 
-## Week 5：Autoregressive、MoE 与 Long Context
+## T05 Autoregressive、MoE 与 Long Context
 
-- [ ] Cached Decode 与 full recompute logits/token 对齐。
-- [ ] 固定 RNG 重放 temperature、top-k 和 top-p。
-- [ ] 计算 MHA/GQA/MQA KV bytes 和 context capacity。
-- [ ] 复现 MoE load imbalance、capacity overflow 和 execution imbalance。
-- [ ] 构造 accepted context 很长但 effective utilization 失败的任务。
-- [ ] **Gate：**Ch19～22 达标；cache/router 的 state owner 和失败边界可定位。
+- [ ] 03A 固定前缀比较 cached 与全重算 logits，检查 greedy、终止、错版本拒用。
+- [ ] 重放随机状态和采样变换，区分已选、已喂回、已发出。固定长度移动关键信息，检查计算等价，保留位置组与真值给 T07。
+- [ ] 用 02A 的可重载输入完成 04A。固定路由验证热点、容量与回填错误，分开算丢路和丢 token。
+- [ ] **Gate**　03A 交接后即可开始 05A。T05 收尾需 04A，GPU 压力另在 T11 验。
 
-## Week 6：多模态、World Model 与 VLA
+## T06 多模态、World Model 与 VLA
 
-- [ ] 完成 Ch23～26 闭卷解释。
-- [ ] 比较至少两种 fusion 或 generation branch。
-- [ ] 注入 modality/time/provenance identity 错误。
-- [ ] 区分 observed、predicted、revised、committed state。
-- [ ] 注入 environment drift 或 sensor failure 并触发安全降级。
-- [ ] **Gate：**Ch1～26 全部至少 L2；完成第一次六周 Compression Pass。
+- [ ] 闭卷解释 Ch23～26，沿同一网格记录文本、观测、动作与真值。
+- [ ] 05A 比较自回归与迭代修正的提交轨迹，拒绝错时输入。
+- [ ] 06A 回放两个动作与障碍变化，注入过期观测，核对安全暂停与恢复。
+- [ ] **Gate**　核对 00A–06A 交接、两次预测复盘及 Ch1～26 的 L2。07A 只依赖 01A、02A，可先行。
 
-## Week 7：Data、Pretraining、SFT 与 LoRA
+## T07 Data、Pretraining、SFT 与 LoRA
 
-- [ ] 建立 dataset identity、split、distribution 和 lineage receipt。
-- [ ] 对齐 next-token objective、chat template 和 loss mask。
-- [ ] 审计现有 Qwen LoRA run，不合格证据不计分。
-- [ ] 增加 rank/target-module 或 base/adapter identity 的受控对照。
-- [ ] 验证 weights-only、adapter load 和 exact continuation 的不同语义。
-- [ ] **Gate：**Ch27～30 达标；训练产物可追溯到 data/objective/code。
+- [ ] 07A 固定切分、目标、掩码与训练状态，拦截跨集合污染，短训后重载。
+- [ ] 03A、07A 齐备后，用重载模型[回测同一批位置样本](../labs/07-training-lifecycle/README.md#a-机制验证)，分组报正确率。若模型尚未学会任务，记录结果，保留 Ch22 利用率缺口，不阻塞 07A 交接。
+- [ ] 08A 同底座比较全参 SFT 与 LoRA，跟踪模板、可训练参数和旧任务回归。
+- [ ] 复用既有 LoRA 审计，另验可用增量的合并与底座身份，不用缺失的旧权重做对照。
+- [ ] **Gate**　07A 通过后即可交给 09A。T07 收尾核对位置回测记录与 08A 适配结果，精确续训在 T09 验。
 
-## Week 8：Preference Optimization
+## T08 Preference Optimization
 
-- [ ] 为 RLHF、PPO、GRPO、DPO 分别画出 data/state/control flow。
-- [ ] 统一比较 demonstration、preference、reward、trajectory 和 reference policy。
-- [ ] 复现一个 proxy improvement 但真实 slice 不改善的反例。
-- [ ] 复现 GRPO zero-gradient group、length bias 或 truncation noise。
-- [ ] **Gate：**Ch31～34 达到第一阶段目标；算法选择是条件表而非排名。
+- [ ] 画出 SFT、LoRA、DPO、PPO、GRPO 的监督、更新范围和状态。手算偏好差与恒奖组，标明未实跑的分支。
+- [ ] 08A 验证独立判分。用合法错值、非法 JSON 和奖励捷径区分格式与任务正确性。
+- [ ] **Gate**　08A 两类适配与负控齐全。列出偏好或 RL 候选路径，T21 单独验收 08B 的实跑和恢复。
 
-## Week 9：Checkpoint、Collective 与 TP
+## T09 Checkpoint、Collective 与 TP
 
-- [ ] 保存并恢复 model、optimizer、scheduler、RNG 和 data cursor。
-- [ ] 在 tolerance 内比较 resumed 与 uninterrupted trajectory。
-- [ ] 完成 collective trace、global batch 和 TP reference parity。
-- [ ] 扫描 tensor/message shape，记录通信与 GEMM 效率变化。
-- [ ] 注入 slow/failing rank 和 checkpoint missing shard。
-- [ ] **Gate：**Ch35～37 达标；失败不能表现为静默成功。
+- [ ] 07B 两处中断重启，对齐样本、参数、优化器、时钟与 RNG。坏快照拒载并回退。
+- [ ] 09A 对齐拼批与两进程 DP 的梯度、权重，覆盖不等长、空 rank、全空组。
+- [ ] 复算两档消息字节，TP 行列分片对齐前向、反向与更新。
+- [ ] **Gate**　07B 恢复有轨迹，09A 两条并行路径有对照。流水与分片账留 T10。
 
-## Week 10：PP、ZeRO、Megatron 与 DeepSpeed
+## T10 PP、ZeRO、Megatron 与 DeepSpeed
 
-- [ ] 模拟 GPipe/1F1B bubble 与 activation timeline。
-- [ ] 计算 ZeRO 1/2/3 memory/communication ledger。
-- [ ] 追踪 Megatron 和 DeepSpeed 的配置到源码 state owner。
-- [ ] 写出 DP/TP/PP/ZeRO/EP/CP 组合选择表。
-- [ ] **Gate：**Ch27～41 全部至少 L2；完成训练系统 Compression Pass。
+- [ ] 09A 补 GPipe/1F1B 时序和 ZeRO 分片、通信与峰值账。标明模拟范围。
+- [ ] 09B 同一全局 batch 在两档负载跑单卡与多卡 DDP，核对同步热路径、显存、利用率与扩展效率。
+- [ ] 分别测试慢 rank 与中断。核验缺片拒载、重启后的下一步和终点。
+- [ ] 按版本定位 Megatron 与 DeepSpeed 状态归属，解释多维并行的选择条件。
+- [ ] **Gate**　07A/B、08A、09A/B 分别通过，Ch27～41 至少 L2，完成训练复盘。缺设备单列受阻。
 
-## Week 11：Inference Request State
+## T11 Inference Request State
 
-- [ ] 完成 Ch42～45 闭卷解释和请求状态机。
-- [ ] 扫描 prompt/output length、concurrency、TTFT、TPOT 和 goodput。
-- [ ] Profile Prefill/Decode，区分 compute、weight/KV bandwidth 和 launch。
-- [ ] 验证 KV lifecycle、reuse、eviction 和 corruption detection。
-- [ ] **Gate：**单请求 token、KV、stream 和 finish state 同边界提交。
+- [ ] 从 03A 取逐请求参考，换权重或引擎先重验。分开记录请求 ID、重试、实际到达与终止。
+- [ ] 03B 在真实 GPU 做两组配对探针。固定生成步数改变提示长度，再固定提示改变生成步数。与自由生成分表，记录实际长度。
+- [ ] 与 10B 共用低负载和压力档的引擎基线，按请求关联 Prefill/Decode、GPU 利用率、显存和 profiler 轨迹。
+- [ ] 核算逻辑 KV、分配池与实测峰值。单独收紧再恢复容量，检查拒绝、回收与结果。
+- [ ] **Gate**　03B 通过，能用长度探针、分档轨迹和恢复记录解释 TTFT、逐字间隔与容量差额。只做 CPU 回放时保留 03B 缺口。
 
-## Week 12：Serving Engine
+## T12 Serving Engine
 
-- [ ] 比较 single/static/continuous batching。
-- [ ] 测量 block size、fragmentation、sharing 和 preemption。
-- [ ] 验证 speculative acceptance/rejection 与 target-only reference。
-- [ ] 追踪 vLLM API→scheduler→KV manager→worker→stream。
-- [ ] 追踪 TensorRT-LLM model→engine build→runtime hot path。
-- [ ] **Gate：**Ch46～50 达到第一阶段目标；定位吞吐改善但 tail/fairness 变差区间。
+- [ ] 10A 复用两槽回放，比较串行、静态与补位。固定调度再验分页、共享、取消与回收。
+- [ ] 对照目标独跑，逐步验证投机接受、拒绝、EOS、残差分布与回滚。
+- [ ] 10B 共用 03B 引擎基线。两种请求组合各测两档负载，单改一个调度或分页参数，追踪请求到实际执行与返回。
+- [ ] 单独注入突发或取消，复测恢复。分组核对全量分母、合格吞吐、尾延迟和最长等待。
+- [ ] **Gate**　10A 提交语义可重放，10B 支持或推翻预先写下的判断。TensorRT-LLM、vLLM 的专项诊断分别在 T19、T22 核验。
 
-## Week 13：Distributed Inference
+## T13 Distributed Inference
 
-- [ ] 比较 round-robin、load-aware、state-aware routing。
-- [ ] 验证 remote KV identity、freshness、checksum 和 fallback。
-- [ ] 推导 aggregated/PD 的 KV transfer 与 break-even。
-- [ ] 注入 worker、transfer、selector 和 stale-state failure。
-- [ ] **Gate：**Ch51～56 达标；部署建议绑定 workload、topology 和 SLO。
+- [ ] 11A 回放轮询、负载与状态感知路由，制造热点和过期摘要，推导共驻与 PD 预算。
+- [ ] 11B 两进程传输两档 KV，校验身份、新鲜度和校验值，与重算对齐。注入坏包和源端中断，核对重试不重复交付。
+- [ ] 按 Ch51、53、54 分别记录结构化生成、Gateway/EPP 源码和显存预算的已有证据与缺口。评定相应等级时再补专项。
+- [ ] **Gate**　11A/B 分别验收。部署建议标明实测的单机范围与跨机假设。
 
-## Week 14：Platform Control Plane
+## T14 Platform Control Plane
 
-- [ ] 完成 Ch57～62 闭卷解释。
-- [ ] 连接 model identity、artifact、workload、service revision 和 route policy。
-- [ ] 追踪 Training Operator/KServe reconcile 到实际 workload/endpoint。
-- [ ] 验证 canary、rollback、timeout/retry 和 status ownership。
-- [ ] **Gate：**control plane、data path 和 evidence plane 不共享模糊真相。
+- [ ] 12A 关联制品、训练、服务、路由和资源申请。用重复、乱序与部分资源满足测试幂等和准入。
+- [ ] 12B 在隔离环境启动两个版本并重启控制器，用客户端响应验证旧事件不能误放量。
+- [ ] 沿所用版本定位协调、就绪和实际路由入口。按 Ch58～62 分记已验范围和集群专项缺口。
+- [ ] **Gate**　12A 可交接给 13A，12B 的服务路径可重放，资源争用留 T15。
 
-## Week 15：GPU Scheduling、Evaluation 与 Observability
+## T15 GPU Scheduling、Evaluation 与 Observability
 
-- [ ] 定义 queue、quota、priority、fairness、locality 和 gang requirements。
-- [ ] 比较 default、Volcano、KAI 的同一调度场景。
-- [ ] 复现 aggregate 通过但 slice/tail/security Gate 拒绝。
-- [ ] 为 metrics 和 logs 分别声明可证明与不可证明的结论。
-- [ ] **Gate：**Ch63～68 达标；调度和发布决定可解释。
+- [ ] 12B 复验正常与受限配额下的等待、重启、回退和资源归还。区分进程模拟、集群与 GPU 证据。
+- [ ] 13A 同一输入复算正常、关键分组退化与缺证三种决策，区分指标、日志和追踪的职责。
+- [ ] **Gate**　12B、13A 各自通过。调度框架与评测章节的长期目标差距另列。
 
-## Week 16：Production Governance
+## T16 Production Governance
 
-- [ ] 串联 gateway/runtime/GPU/tool 的端到端 trace。
-- [ ] 使用实测 workload 建立容量与成本 sensitivity。
-- [ ] 注入 noisy neighbor、越权或 artifact 污染。
-- [ ] 执行 canary failure、rollback 和 evidence retention。
-- [ ] **Gate：**Ch69～73 达标；Ch42～73 全部至少 L2。
+- [ ] 13B 在 12B 路由上对照正常与故障灰度。沿一条请求关联版本、指标、日志和 trace。
+- [ ] 按真实请求分母复算成本与恢复时间。核对无权限读取被拒、记录脱敏。
+- [ ] 回退后重放失败组，核对恢复的是兼容组合。
+- [ ] [18a/b](todo.md#6-部署与最终取舍) 用同窗实测比较一对基线与候选。用一页写清成本持平条件或无交点原因、取舍和回退依据。
+- [ ] [18c](plan.md#最终答辩) 暂时遮住原结论，请未参与者重放同一对照，独立复算到达数 A、合格交付数 U 与每个合格交付的成本，核对取舍理由。保留复核原件并解释差异。制品版本、请求和决策一致时可与 [I14](../interview/README.md#capstone-的验收范围) 共用复核记录。
+- [ ] **Gate**　13B 的放量或回退决定可追溯，18a/b 的关键判断经 18c 复核，Ch42～73 至少 L2。Lab 16 全链复验另见 T23。
 
-## Week 17：Agent Information State
+## T17 Agent Information State
 
-- [ ] 比较 Prompt、Context、RAG、Memory 和 Tool authority。
-- [ ] 构造 stale/conflicting/poisoned evidence。
-- [ ] 验证 provenance、supersession、delete 和 tenant scope。
-- [ ] 注入 tool timeout/duplicate response，防止重复 side effect。
-- [ ] **Gate：**Ch74～78 达标；answer/action 可回到 evidence/authority。
+- [ ] 14A 同一语料对照完整上下文、检索和派生记忆，验证信息过期、冲突、撤权和删除。
+- [ ] 15A 用同一授权规则检查工具建议、执行与回执。注入超时或重复响应。
+- [ ] **Gate**　14A 的引用与权限可追溯，15A 的工具测试未重复写入。
 
-## Week 18：Agent Action Workflow
+## T18 Agent Action Workflow
 
-- [ ] 比较 static/dynamic planning 和 bounded reflection。
-- [ ] 注入 lost response、duplicate retry 和 partial commit。
-- [ ] 比较 single/multi-agent 的质量、token、latency 和错误传播。
-- [ ] 追踪 MCP request/response/error 与 trust boundary。
-- [ ] **Gate：**84 章全部至少 L2；完成 Agent 与全书主干 Compression Pass。
+- [ ] 15A 执行前后分别注入故障，重启后按操作 ID 恢复，核对真实效果与补偿。
+- [ ] 固定预算比较单 Agent 与一次委派，记录通信、时延和错误传播，允许保留单 Agent。
+- [ ] 按 Ch79～84 登记规划、反思、工作流、委派、MCP 与平台证据及缺口。真实协议追踪留给 Ch83 升级，模拟消息不能证明协议兼容。
+- [ ] **Gate**　03B、10–13 各阶段、14A 与 15A 分别通过，恢复有回执，Ch42～84 至少 L2。全书覆盖另在 T24 核验。
 
-## Week 19：GPU / CUDA L6 Track
+## T19 GPU 与 CUDA L6 Track
 
 - [ ] 选择一个 GEMM 和一个 Attention workload，冻结 tensor shape 与 correctness。
 - [ ] 使用 profiler 区分 occupancy、HBM、Tensor Core、launch 和 transfer。
-- [ ] 追踪至少一个 CUTLASS/Triton/TensorRT-LLM kernel path。
-- [ ] 改变 head/FFN/expert/shard shape，验证性能预测。
-- [ ] 完成 Ch49 未知场景 L6 challenge。
-- [ ] **Gate：**形成 GPU bottleneck decision tree，而不是优化技巧列表。
+- [ ] 锁定 TensorRT-LLM 版本，实际构建并运行引擎，把每份构建配置与对应制品的 kernel 事件对齐。
+- [ ] 从 head、FFN、expert 或 shard 中选一项改变 shape，验证性能预测。需重新构建时保留两份制品和参数差异。
+- [ ] 在隔离环境触发执行边界，例如提交超出已声明范围的 shape。核对预期拒绝或回退，恢复合法输入后复验输出与执行路径。
+- [ ] **Gate**　独立通过 Ch49 新题，能按实测信号选择优化路径并说明失效边界。通用引擎 trace 不足以证明 TensorRT-LLM 路径。
 
-## Week 20：Distributed AI L6 Track
+## T20 Distributed AI L6 Track
 
 - [ ] 为 TP/PP/EP/ZeRO/PD 建立统一 state/communication ledger。
-- [ ] 扫描 collective size、topology、straggler 和 failure。
-- [ ] 比较 training layout 与 serving layout，验证可重新切分。
+- [ ] 复用 09A/B 的两档消息、慢 rank 和中断恢复记录。按 [T20 专项](../labs/09-distributed-training/README.md#t20-专项验证)对照两种实际互联路径，用逐卡轨迹解释差异。仅有一种路径时保留缺口。
+- [ ] 按训练布局导出权重，重切分为服务布局并重载。对齐同一输入的参考 logits，验证缺片拒载与恢复。
 - [ ] 连接 Expert 热点、All-to-All、placement 和 scheduler。
-- [ ] 完成 Ch36 未知场景 L6 challenge。
-- [ ] **Gate：**设计建议包含 quantitative budget、fallback 和 recovery。
+- [ ] **Gate**　拓扑实测与跨布局重载通过，独立通过 Ch36 新题，能解释通信预算、替代布局与恢复代价。
 
-## Week 21：RL Infrastructure L6 Track
+## T21 RL Infrastructure L6 Track
 
-- [ ] 串联 dataset→rollout→reward/verifier→advantage→update→checkpoint。
+- [ ] 08B 一条真实偏好或 RL 分支完成两条件对照、更新、重载、独立评测与故障恢复。未做的分支只记推导。
 - [ ] 比较 PPO/GRPO/DPO 的 state、通信和 stale-policy 风险。
 - [ ] 注入 reward hacking、zero-gradient、length bias 或 evaluator drift。
 - [ ] 追踪一个 VERL/Miles 类 runtime 的 rollout 与 weight-sync hot path。
-- [ ] 完成 Ch33 未知场景 L6 challenge。
-- [ ] **Gate：**能区分算法目标、estimator 问题和 runtime failure。
+- [ ] **Gate**　08B 的实跑证据齐全，Ch33 另有 GRPO 恒奖组或长度偏差实测，并独立通过新题。选其他分支时补 GRPO 证据。
 
-## Week 22：Inference Runtime L6 Track
+## T22 Inference Runtime L6 Track
 
 - [ ] 构造混合 prompt/output/concurrency/SLO workload。
-- [ ] 追踪 request、token progress、KV ownership 和 worker placement。
-- [ ] 形成至少三个 competing hypotheses 并用 signals 排除。
+- [ ] 按版本从 vLLM API 追到调度、KV、worker 和流式返回，核对请求进度与状态归属。
+- [ ] Ch50 新题至少提出三个竞争假设，逐项给出可推翻它的信号。用观测排除不符的解释，标明仍无法区分的部分。
+- [ ] 沿同一版本的请求追踪取消或 KV 压力处置，复验资源回收和下一条请求，条件吻合可引用 03B 或 10B。
 - [ ] 比较 batching、paging、speculation、reuse、PD 的正交性。
-- [ ] 完成 Ch50 未知场景 L6 challenge。
-- [ ] **Gate：**四个 L6 Anchor 全部通过 fresh-context Review。
+- [ ] **Gate**　独立通过 Ch50 新题，依据 vLLM 请求轨迹给出诊断、改动与回退条件。四柱汇总另验。
 
-## Week 23：End-to-End Capstone
+## T23 End-to-End Capstone
 
+- [ ] 先核对 00–15 必做阶段的证据和组合版本。缺项只演练子链。
 - [ ] 从干净环境运行 Data→Training→Checkpoint→Registry→Serving→Evaluation。
-- [ ] 接入一个受治理的 Agent action workflow。
-- [ ] 注入至少五类 compute/process/state/control/security failure。
-- [ ] 保留 raw evidence、trace、rollback 和未证明边界。
-- [ ] 邀请 fresh-context Reviewer 按 README 复现或挑战。
-- [ ] **Gate：**任一输出可追溯到组合 revision 和 release decision。
+- [ ] 接入一个受治理的 Agent action workflow，确认反馈只产生候选，回退后核对请求实际使用的版本。
+- [ ] 分别注入计算、进程、状态、控制和权限五类故障，每类保留基线、故障轨迹、回退或恢复后的复验结果与未证明边界。
+- [ ] 由未参与者按运行说明从干净环境独立复验。
+- [ ] **Gate**　Lab 16 全链复现，输出可追溯到组合版本与发布决定，反馈不能绕过评测。
 
-## Week 24：最终审计与下一轮
+## T24 最终审计与下一轮
 
-- [ ] 随机抽取 12 章完成闭卷讲解，四柱各至少两章。
-- [ ] 完成一次中文和一次英文定量 System Design Mock。
-- [ ] 审计 84 个 current/target Level 和所有 evidence links。
+- [ ] 按[首轮分层抽样规则](STUDY_PLAN.md#t24-gate计划完成)核对 12 章闭卷记录，保留首答、失分和复验结果。
+- [ ] 引用 [T16](#t16-production-governance) 的 18a/b 决策页与 18c 独立复核原件。版本、输入与判据仍适用时直接复用，仅补缺失或失效的证据。
+- [ ] 核验一次中文和一次英文定量 System Design Mock，复用[正式场次](STUDY_PLAN.md#面试练习与场次)的白板、预算与追问记录，缺哪种补哪种。
+- [ ] 逐项核对 T01–T23 的必做项与 Gate、17 个 Lab 的必做阶段、84 章实际等级和证据链接。按[实验判定规则](../labs/LAB_CONTRACT.md#判定规则)区分推翻假设与验收失败。
 - [ ] 对未达标项区分 blocker、knowledge debt 和 target 过高。
 - [ ] 输出 `5 principles + 10 trade-offs + 3 state/formulas + 1 system map`。
-- [ ] 根据证据制定下一轮 12 周计划，不按未读章节数量规划。
-- [ ] **Final Gate：**所有章节至少 L2，L5/L6 均有合格证据，Capstone 可复现。
+- [ ] 逐项列出长期目标差距。若需补验，按实际投入安排后续 4–8 周，标出依赖、复核者和预计日期。
+- [ ] **首轮学习**　按[首轮标准](STUDY_PLAN.md#t24-gate计划完成)核对 84 章 L2、抽检、训练与推理核心实测及两项决策。单列不通过的判断与证据。
+- [ ] **四柱验收**　Ch36、50、49、33 各有达到 L6 的累积证据及独立挑战记录。
+- [ ] **完整计划**　首轮、T01–T23、四柱和 Lab 16 全链独立复验均通过，T24 审计项逐项完成。其余章节长期目标差距另列，面试按[岗位条件](../interview/CHECKLIST.md#投递条件)另判。

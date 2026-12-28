@@ -10,7 +10,7 @@
 
 导航模仿阶段达到相同训练成功率，不代表后续强化学习能追平；生成检测从整篇换成单句，结论也可能反转。对照要匹配实际交付的阶段和粒度。
 
-CS 公告 341 条是原始查漏表。按主题筛选和日期去重后入选 11 个家族，均完成标准审阅、仅报告，未改书。另有 2 项首公开未决，不计入上述数字。文中指标为作者离线评估，未对比线上吞吐、并发或 SLO。
+CS 公告 341 条是原始查漏表。按主题筛选和日期去重后入选 11 个家族，均完成标准审阅、仅报告，未改书。另核清两份期刊稿均在本窗前上线，未重复计入。文中指标为作者离线评估，未对比线上吞吐、并发或 SLO。
 
 ## 2. 来源覆盖
 
@@ -30,8 +30,8 @@ CS 公告 341 条是原始查漏表。按主题筛选和日期去重后入选 11
 | SRC-XIAOMI-MIMO | 官网及 [MiMo 公开仓](https://github.com/XiaomiMiMo/MiMo) 始于 2025-04 | 不适用 | 限 MiMo 系列 |
 | SRC-MINIMAX | 中英文博客、MiniMax-AI 与 Agent Tech Blog 当前可见条目按日期查语言、多模态、Agent；未能追至同期，存档无日表 | 受阻 | 历史索引缺失 |
 | SRC-ARXIV | [官方 CS 公告](https://web.archive.org/web/20230119103247id_/https://arxiv.org/list/cs/new)；Thu, 19 Jan，新 188、交叉 33、替换 120，十二分类定向检查至 341/341，见[筛选](../_sources/daily-20230120/SCREEN.md) | 已检查 | 限清单主题 |
-| 表外：[IEEE](https://ieeexplore.ieee.org/abstract/document/10018437) | CXL 原刊标 Date of Publication: 17 January 2023；[另一条期刊记录](https://ieeexplore.ieee.org/abstract/document/10017364) 未返回可读日期 | 受阻 | 07236 首发见 §5 |
-| 表外：[Elsevier](https://api.elsevier.com/content/article/pii/S0306457322002497) | 仅取得 07295 题名、DOI 与卷期，出版页 403 | 受阻 | 缺首次上线日 |
+| 表外：[IEEE](https://ieeexplore.ieee.org/abstract/document/10018437) | CXL 原刊 01-17 上线，另核 [TMM 原刊](https://web.archive.org/web/20250322032001id_/https://ieeexplore.ieee.org/abstract/document/10017364/) 的题摘、DOI 和 01-18 在线日期 | 已检查 | 仅核两稿的提前发表 |
+| 表外：[Elsevier](https://web.archive.org/web/20240415220642id_/https://www.sciencedirect.com/science/article/abs/pii/S0306457322002497) | 按 PII S0306457322002497 核 07295 题名、DOI、上线与卷期字段 | 已检查 | 仅核此稿 |
 | 补检：[Crossref](https://api.crossref.org/) | 按两条 DOI 查登记与上线字段，见 §5 | 已检查 | created 不等于发表 |
 
 ## 3. 候选与判断
@@ -100,9 +100,9 @@ v1 图 4、6、10。AdA 经跨任务元强化学习，用注意力记忆复用�
 
 终态保留项：§2 中 Anthropic、Google、Meta、Moonshot、智谱、Seed、文心、MiniMax 的入口只支持所列可见范围。当前目录、同期存档或官方变更接口未能还原完整当日发布，无法据此排除遗漏；若取得任一对应日期的官方目录、公告或带日期的原稿，只定点重开该源和关联判断。腾讯混元仅待用户解除暂停后再查当日研究列表。上述限制不用于正面证据、Books 或无遗漏断言。
 
-终态保留：[07236](https://arxiv.org/abs/2301.07236v1) 语义视觉损失的 [Crossref](https://api.crossref.org/works/10.1109/TMM.2023.3237166) 创建于 1 月 16 日 UTC，IEEE 页仅返回空响应或 418；[07295](https://arxiv.org/abs/2301.07295v1) 低资源语音续训的 [Crossref](https://api.crossref.org/works/10.1016/j.ipm.2022.103148) 创建于 2022 年 11 月，出版方只核到次年 3 月卷期。两项均缺明确首次正文上线记录，不能排除早于本日，不用于正面结论或 Books。取得对应出版社早期访问日期或作者存档后仅重开相应日期与 v1 处置。
+窗外：[2301.07236v1](https://arxiv.org/abs/2301.07236v1) 与 IEEE 原刊同为 DOI `10.1109/TMM.2023.3237166`，摘要均研究三种辅助视觉损失。原刊 `displayPublicationDate` 为 18 January 2023，已在 [1 月 19 日 Daily](../19/README.md) 审阅。[2301.07295v1](https://arxiv.org/abs/2301.07295v1) 与多语种语音续训的期刊稿同为 DOI `10.1016/j.ipm.2022.103148`。出版方的 `Available online` 和 `Version of Record` 均为 23 November 2022，2023 年 3 月是卷期。若恢复 2022 年原窗，先查是否有更早公开稿。两项均不以 Crossref 的创建时间定日，本次公告未见需独立处理的实质修订。
 
-窗外：[07492](https://arxiv.org/abs/2301.07492) 训练容错的 IEEE 早稿按 1 月 17 日出版日另核，不按本窗 arXiv 重复纳入。
+窗外：[07492](https://arxiv.org/abs/2301.07492) 训练容错的 IEEE 早稿按 1 月 17 日出版日归入 [1 月 18 日 Daily](../18/README.md)，不按本窗 arXiv 重复纳入。
 
 ## 6. 复核
 
@@ -111,3 +111,5 @@ v1 图 4、6、10。AdA 经跨任务元强化学习，用注意力记忆复用�
 结论：通过
 
 核三栏日期、Google 年度回顾、11 项机制和证据限制及仅报告判断；定点查示范匹配、OCR、CLIP、检测粒度与生成反演，核 IEEE 早发去重及两项日期隔离。抽查 07150、07464、07557、修订纠错范围，未重新遍历宽表或复现实验。 V3 单份校验通过。
+
+补核（2026-12-27T22:40:33+08:00）：mid_recovery 核对两份原刊的 DOI、上线与卷期字段及作者稿，确认原先隔离的 07236、07295 均早于本窗。核对 1 月 18、19 日的对应候选，未重复计入。原 11 项候选及仅报告处置不变，独立复核和 V3 校验通过。

@@ -1,14 +1,6 @@
 # Lab 05 — Multimodal Representation & Generation
 
-## Lab Question
-
-图像、文本或其他模态怎样进入共享计算，同时保持 representation identity 与生成范式的语义边界？
-
-## Why This Lab Exists
-
-把所有输入都展平成 token 能复用 Transformer，却可能丢失空间、时间、尺度与 modality provenance。单一
-autoregressive factorization 易于定义 likelihood 和 cache；Diffusion/masked refinement 增加并行修正机会，也新增
-schedule、editable state 与停止条件。
+**图文输入指向同一个目标时，哪些生成结果还能修正？** 分别处理文本和网格便于独立复用，但错配的观测也可能生成合法坐标。先核对来源，再比较两种生成过程的提交时点。
 
 ## Books / Stable Node Mapping
 
@@ -20,68 +12,21 @@ schedule、editable state 与停止条件。
 
 ## Prerequisites
 
-- 完成 Lab 02 和 Lab 03。
-- 理解 image patch、sequence mask、conditional generation 与重建误差。
+完成 [Lab 02](../02-token-to-transformer/README.md) 和 [Lab 03A](../03-autoregressive-runtime/README.md)，复用前缀提交规则。03B 的显存与压力验证不阻塞本实验。
 
-## System Under Test
+## A 机制验证
 
-一个小型 text+image 或 synthetic-grid workload。Modality encoder 拥有 raw-to-token conversion，fusion layer 拥有
-cross-modal interaction，generation loop 拥有 proposal/update/commit。
-
-## Baseline
-
-分别训练/运行单模态 encoder，再用 late fusion 合并最终特征。它在模态弱耦合、独立升级和低成本部署时仍合理。
-
-## Step-by-Step Experiments
-
-1. 固定文本 token 与图像 patch 的 shape、timestamp/modality/provenance identity。
-2. 对照 late fusion、early concatenation 与 cross-attention，保持 encoder/parameter budget 可比。
-3. 构造必须跨模态对齐的任务，测试 modality drop、错位与缺失输入。
-4. 以小离散空间实现 causal AR generation，并记录 token-by-token committed state。
-5. 实现 masked iterative refinement，记录 proposal、editable positions、schedule 与 final commit。
-6. 比较质量、并行度、cache、rollback 与停止条件，不把不同模态的指标直接拼接。
-
-## Expected Artifacts
-
-- Modality-aware token contract、三种 fusion baseline 与缺失模态测试。
-- AR/refinement generation traces，供 Lab 06 作为 observation representation。
-
-## Invariants
-
-- Token 保留 modality、position/time 与 source identity。
-- 缺失模态与 padding 有显式 mask，不能被当成有效 observation。
-- Iterative proposal 在最终 commit 前保持可编辑，AR committed prefix 不被静默改写。
-
-## Failure Injection
-
-- 打乱 image patches、错配文本和图像、删除 modality tag、改变 resolution/token count。
-- 使用错误 schedule、过早停止、重复更新已 committed position。
-
-## Measurements
-
-- Alignment/reconstruction/task quality、calibration 与 missing-modality degradation。
-- Tokens/patches、attention cost、iterations、latency、memory 与 proposal correction rate。
+1. 生成一张 3×3 彩色网格，红、蓝目标各一格，行列均不同，中心留空。文本指定颜色，网格给出位置，分别编码后按颜色匹配，输出行、列。为文本和网格保留 episode、时刻、来源及模态。
+2. 对同一目标，用确定性规则回放两条轨迹。AR 先提交行再提交列。掩码迭代先生成候选坐标，保留可编辑位，核对网格后修正并提交。注入同一错误行，记录何时仍可改写、何时只能显式失败或重启。
+3. 只替换为另一时刻的网格。即使坐标合法，也应在融合前拒绝错配。恢复原观测后重放。
 
 ## Acceptance Criteria
 
-- [ ] 至少两种 fusion 机制在同一任务上完成受控比较。
-- [ ] Representation identity 错误能被检测并形成可解释失败。
-- [ ] AR 与 refinement 的 state/commit 差异可从 trace 中复算。
-- [ ] 报告指出各范式成立的 workload，而不是宣称单向替代。
+- [ ] 两条正常轨迹的最终坐标都能用网格核对，错时输入被拒绝，已提交前缀不会被静默改写。
+- [ ] 可复算各步候选、可编辑位、提交位及更新次数。这里只比较状态和逻辑工作量，模型质量和并行加速另测。
 
-## Trade-offs and Alternatives
-
-Early fusion 增加细粒度 interaction，也增加 token cost 与 coupling；late fusion 更模块化但可能错过局部对齐。
-AR 的因果状态简单、串行；iterative refinement 增加并行修改，却需要 schedule、cache invalidation 与 convergence gate。
-
-## Reflection Questions
-
-1. 共享 hidden dimension 是否等于共享语义空间？
-2. 哪些 representation loss 会被最终质量指标掩盖？
-3. Proposal 可编辑时，cache 和 provenance 应怎样更新？
+**选做**　固定编码器和输入，比较后期融合、早期拼接与跨模态注意力，另测模态缺失的影响。
 
 ## Next Lab Handoff
 
-向 Lab 06 交付带 modality/time/provenance 的 observation tokens，以及 AR/refinement 的 proposal/commit trace；下一步
-引入 action 和 environment transition。
-
+将同一网格、坐标约定、目标指令、观测身份和两条轨迹交给 [Lab 06](../06-world-model-embodied-loop/README.md)，直接用于动作回放。

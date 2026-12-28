@@ -1,14 +1,6 @@
 # Lab 16 — End-to-End AI Lifecycle Capstone
 
-## Lab Question
-
-怎样把 Data→Train→Register→Serve→Evaluate→Agent→Feedback 组合成一个身份一致、证据闭合、可回滚的 AI System？
-
-## Why This Lab Exists
-
-每个独立机制都正确，不代表组合后正确。训练 artifact、Serving revision、evaluation、Agent policy 和 feedback 若使用
-不同 identity 或 authority，系统会出现“指标来自 A、流量跑 B、Agent 调 C、回滚指向 D”的组合错误。Capstone
-验证边界和 handoff，不重新发明前面 Labs。
+**评测批准的版本、请求实际使用的版本和回退目标能否逐一核对？** 手工串联脚本可以快速走通正常路径。组合发布时，一次错版就可能让流量跑在未经评测的制品上。这里复用现有实现，专门核对跨组件交接。
 
 ## Books / Stable Node Mapping
 
@@ -22,76 +14,35 @@
 
 ## Prerequisites
 
-- 完成 Lab 00～15 的 Acceptance Criteria，或明确记录未完成项及 Capstone 降级范围。
-- 复用已有 artifacts/interfaces，不复制实现。
+按[实验索引](../README.md#lab-索引)逐项核对 00–15 的验收记录。基础、专题需要 A，核心需要 A 和 B。缺项可演练子链，记录阻塞点，完整验收待补。选做分支不作前置。
 
-## System Under Test
+## 集成复验
 
-一个小而完整的 AI use case：versioned data 生产 model artifact；platform 发布 service revision；evaluation 决定
-traffic；Agent 在 scoped policy 下读取信息并调用工具；telemetry/feedback 形成新候选，但不能自动改写 production truth。
-
-## Baseline
-
-手工串联训练脚本、模型文件、服务和 Agent。它能快速展示 happy path，但 identity、approval、evidence 和 rollback
-依赖人工记忆。
-
-## Step-by-Step Experiments
-
-1. 定义贯穿 Data、TrainingRun、Checkpoint、ModelArtifact、ServiceRevision、EvalRun、AgentRun 的 lineage IDs。
-2. 复用 Lab 07/09 生成 artifact，通过 Lab 12 registry/control plane 声明 service desired state。
-3. 复用 Lab 10/11 serving contract，绑定 model/tokenizer/runtime、SLO 和 request trace。
-4. 复用 Lab 13 EvalSpec 完成 offline→shadow→canary→production gate，并保存 decision evidence。
-5. 复用 Lab 14/15 构建 Agent：Context/Memory 受 scope 控制，Tool effect 受 workflow/policy 控制。
-6. 将 production feedback 写为 candidate evidence，触发新 evaluation，而不是直接覆盖 model/prompt/memory。
-7. 注入坏 artifact、stale route、quality regression、worker failure、poisoned memory、tool partial effect，执行 rollback/recovery。
-
-## Expected Artifacts
-
-- End-to-end lineage graph、版本化 schemas/configs、deployment/evaluation/Agent run traces。
-- 一份 architecture/evidence report，沿 Compute、Memory、Communication、Scheduling、State 五轴复盘。
-- Runbook：发布、暂停、回滚、恢复、删除和人工审批。
-
-## Invariants
-
-- 在线请求可追溯到唯一 model/tokenizer/runtime/service/policy revision。
-- Evaluation evidence 与被批准 revision 完全一致；新 feedback 只能形成 candidate。
-- Agent proposal、tool effect、workflow commit 与 completion evidence 不混写。
-- Rollback 恢复的是已验证完整组合，而不是只回滚某个文件。
+1. 从已通过的版本清单选一条链。在干净环境按原命令加载数据、运行训练、保存检查点并登记制品。记录数据、训练运行、检查点和制品 ID，沿用 Lab 07、09 的状态清单。
+2. 用 Lab 12 声明测试服务，按 Lab 10、11 绑定模型、词表、运行时和请求轨迹。沿 Lab 13 的评测规则做离线检查、灰度和放行判断。保存服务、评测、路由、策略版本及客户端实际响应。
+3. 在 Lab 14、15 的授权范围内发起一次可逆测试操作。从 Agent 运行 ID 追溯上下文来源、授权、工具回执和工作流提交。**反馈只作为候选证据**，需重新评测和审批，不得直接覆盖模型、提示或记忆。
+4. 首轮完成下表故障演练后，由未参与者按版本清单、输入和命令在干净环境独立重放，核对请求的实际效果、反馈去向与回退结果。缺证时记录首个断点。
 
 ## Failure Injection
 
-- Artifact checksum/schema 错误、route 指向旧 revision、telemetry gap、canary slice regression。
-- KV/worker failure、Memory ACL/delete failure、tool lost response、workflow compensation failure。
-- 同时注入两个 failure，检查系统是否仍能定位第一因果边界。
+在隔离环境逐项注入，恢复基线后再测下一类。每次保留触发点、预期、实际处置、影响请求和恢复时间。
 
-## Measurements
+| 类别 | 注入点 | 恢复与复验 |
+| --- | --- | --- |
+| 计算 | 候选计算超时，关键分组未达标 | 停止灰度，回退后重放失败组 |
+| 进程 | worker 在请求执行中退出 | 恢复进程，核对在途请求、重试成本和唯一交付 |
+| 状态 | 制品校验失败 | 拒绝加载，恢复已验证制品并核对响应版本 |
+| 控制 | 路由指向过期版本 | 隔离错版，恢复完整组合，核对实际流量与决策记录 |
+| 权限 | 来源撤权后仍命中派生记忆 | 阻止引用与执行，清除失效内容后重放授权查询 |
 
-- Lead time、reproducibility、deployment/recovery/rollback time、SLO goodput 与 cost per useful outcome。
-- Evidence completeness/freshness、lineage coverage、policy violations、false success 与 manual intervention。
-- 五轴资源与状态：compute、memory、communication、scheduling、state transitions。
+**选做**　单独断开关键遥测或丢弃工具回执，验证缺证暂停与查证恢复。联合故障要另存首个因果断点。
 
 ## Acceptance Criteria
 
-- [ ] Happy path 从 data 到 governed Agent action 全链路可复现。
-- [ ] 任一线上输出可追溯到 artifact、service、evaluation、policy 和 run identity。
-- [ ] 至少五类跨层 failure 被注入，均能 fail closed、降级或恢复且留下证据。
-- [ ] Feedback 不绕过 evaluation/release gate；rollback 恢复一致的组合 revision。
-- [ ] 报告明确哪些结论只属于 toy workload，哪些系统不变量可长期复用。
-
-## Trade-offs and Alternatives
-
-完整闭环提高追溯与恢复，也增加 schema、storage、latency 与组织成本。低风险原型可以减少 gate，但必须保留身份与
-证据边界；高度管控系统可能需要更多人工 authority。Capstone 不是 production template，而是验证接口是否闭合。
-
-## Reflection Questions
-
-1. 哪一个跨层 handoff 最容易丢失 identity 或 authority？
-2. 五条横轴中，哪条在 failure 时成为真正瓶颈？
-3. 如果删除某个框架名称，系统推理与实验结论是否仍成立？
-4. 哪些机制应进入下一轮 Books refine，哪些只属于本 Lab workload？
+- [ ] 00–15 的必做阶段全部通过。未参与者能独立复现从数据到受治理行动的链路，核对反馈只进入候选流程。
+- [ ] 从一条请求追到训练制品、服务、评测、策略和实际效果。五类故障均有恢复证据，回退恢复已验证的完整组合。
+- [ ] 区分本地、目标设备与模拟结果，保留合格交付率和单位成本的原始分母、限制及未验证项。
 
 ## Next Lab Handoff
 
-Capstone 不以“再加一个框架”结束。它交付一份可重复的学习循环：新的论文或工程机制先定位 Stable Node，再在
-对应 Lab 中建立受控实验，经过 evidence gate 后才影响 Books 或系统设计结论。
-
+交付版本与证据清单、发布及暂停、回滚、恢复、删除和人工审批步骤。沿计算、内存、通信、调度、状态五条轴复盘，未决问题按 [Stable Node](../../ROADMAP.md) 回到对应 Lab 验证。

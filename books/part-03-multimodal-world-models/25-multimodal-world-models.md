@@ -496,6 +496,10 @@ Agent的环境文本轨迹还可同时提供两种辅助监督：给定当前观
 
 生成器还可以补充simulator的资产供给，而不负责推进环境状态：先由参考图生成mesh，再从生成的多视图分解albedo、metallic与roughness，投影到UV并补全遮挡处纹理，得到可导入的渲染资产。这里的PBR参数不是摩擦或质量的辨识，隐藏面补全也不是新的观测；一个受限接口另由视觉语言模型估尺度，由物理引擎生成碰撞形状并设置默认接触参数。视觉相似与少量人评只检验资产外观，不能批准contact、实机或simulation-to-real可靠性，GT多视图输入的较好结果也不能当作同配置端到端提升。数据处理、分阶段模型训练、采样与补纹理、collision构造和物理校准都付费；几何或尺度不可信时，保留已测资产、显式参数与独立碰撞/真实观测校验，不让“可导入”成为“动力学已正确”的证书。<!-- source-family:SF-2025-ARXIV-2510-19944 -->
 
+如果场景在演示过程中还能修改，就要给**创作轮次**和**仿真步**分别编号。回到桌上的杯子。第 *k* 轮把杯子移近夹爪，再让角色伸手，解决的是怎样布置一场够得着的演示。[一个可编辑场景的公开设计](https://github.com/Tencent-Hunyuan/Hunyuan3D-WorldClaw/blob/cd13e98db3319ead29e20c13c3e5495c5e7cfb5d/site-v2/index.html#L382-L408)先根据上一版世界和新要求改写脚本、布置物体与角色，再由 MuJoCo 按质量、碰撞形状和关节推进状态，最后用 Blender 回放接触过程。
+
+要问「这一推使杯子移动了多少」，可以在同一版场景里保存第 *t* 步的完整仿真状态。从这份状态分出推与停两条轨迹，固定物理参数和后续控制规则，在相同的结算时刻比较杯子位置。若只在推的分支把杯子移近了一点，接触成功就同时受初始间距和动作影响。这组对照需要额外存储状态，并为两个分支分别计算后续轨迹。即使两段回放差异清楚，能归因的也只是这套仿真条件下的动作效果，真杯子的摩擦和接触响应仍需实测。
+
 稀疏真实视图的材质辨识还可分stage消费不同生成先验，而不把一份像素重建当几何、材质和光照共同真值：先用depth/normal与novel-view prior定几何，固定后以渲染派生的分割/特征约束材质一致，再以diffuse-albedo与多光prior调材质和environment light。[GAINS的有限分支](https://arxiv.org/html/2512.09925v1#S3)只增加先验相容，不消除几何/光照不可辨识；派生mask非真实材质标签，平滑一致也可能抹subpart差异，SDS印式未闭不补完整梯度recipe。应保相机/颜色域、每stage冻结权限、真实capture与合成view、prior及GT scale对齐；八输入加一百render不是新增一百观察，真实集NVS定量不能补材质/relight真值。局部albedo/relight与更多denseviews仍有反退，全部先验/两stage逐scene优化、render/分割lift、lighting和独立材质回归均计费。支持、照明或净质量不合时，保可信几何/已测材质、较多真实views与独立renderer，不由自洽或局部NVS批准唯一物理参数、真实动力学和净速。<!-- source-family:SF-2025-ARXIV-2512-09925 -->
 
 单图生成的对象 mesh 还可先补尺度资格，再交给要求 known scale 的 pose 消费者：由 mask 边界投影与给定 depth 建立约束，固定当前可见极值作最小二乘，再迭代更新极点和旋转。[CC-FMO 的受限接口](https://arxiv.org/html/2512.00493v1#S3)连接粗几何、细几何与 pose，而不是任意混两种 latent；单 RGB 加 intrinsics 仍不足唯一确定米制尺度，depth/normal 与遮挡补全都有各自来源权限。<!-- source-family:SF-2025-ARXIV-2512-00493 -->

@@ -1,58 +1,41 @@
-# Experiment Report — Lab NN / Run ID
+# Lab NN · 问题与 run ID
 
-## Claim
+按[实验合同](../LAB_CONTRACT.md)验收。只做 A 时填写第一节即可，已有证据卡可直接引用。复用同一批原始数据时，每项结论各写一行判定。
 
-- Hypothesis:
-- Expected mechanism:
-- Expected validity boundary:
+## A 机制验证
 
-## Workload Contract
+- 决策、原方案成立的条件、可证伪预测与判据
+- 输入、版本、环境、种子、复跑命令及原始输出路径
+- 独立参考、唯一改动、容差与对齐位置
 
-| Dimension | Value |
-| --- | --- |
-| Code / dependency revision | |
-| Dataset / trace / prompt identity | |
-| Model / tokenizer / checkpoint | |
-| Hardware / topology / runtime | |
-| Precision / quantization | |
-| Input / output length | |
-| Batch / concurrency / arrival | |
-| Quality threshold / SLO | |
-| Seed / repetitions / statistics | |
+| 用例 | 预期 | 实测与首个分歧 | 证据路径 |
+| --- | --- | --- | --- |
+| 基线与候选 | | | |
+| 注入错误 | | | |
+| 恢复后复验 | | | |
 
-## Baseline and Change
+- 假设判定、A 是否通过、证据等级、不能外推的结论
+- 下游可用产物、版本、加载或重放方式、待补项
 
-- Baseline:
-- Single changed variable:
-- State/control-flow difference:
+## B 工程验证或集成验收
 
-## Correctness Evidence
+- B 引用 A，集成引用 00–15 必做阶段的验收清单。附运行清单、硬件、拓扑、框架版本、源码入口、状态归属与 trace 位置
+- 冻结负载、质量与 SLO、最小有意义差异、重复与统计单位、停止规则、故障与回退条件
 
-- Reference comparison:
-- Invariants checked:
-- Numerical or semantic tolerance:
+| 条件与变体 | 样本及失败分母 | 正确性与质量 | 性能与波动 | 资源与成本 | 原始记录与 profile |
+| --- | --- | --- | --- | --- | --- |
+| 低负载或正常条件的基线、候选 | | | | | |
+| 压力或故障条件的基线、候选 | | | | | |
 
-## Results
+- 预测与实测差额、竞争解释、恢复过程与复验信号
+- 排除项及理由，区分测量、模型估算与未验证范围
 
-| Variant | Quality | Latency | Throughput | Memory | Communication | Failure / Recovery |
-| --- | ---: | ---: | ---: | ---: | ---: | --- |
-| Baseline | | | | | | |
-| Candidate | | | | | | |
+| Lab 与阶段 | 假设支持 / 推翻 / 证据不足 | 验收结果与 E 等级 | 采用或保留基线的依据 | 交接或补证 |
+| --- | --- | --- | --- | --- |
+| | | | | |
 
-## Sensitivity and Failure Injection
+### 仅 Lab 16 补充
 
-记录结论在哪些 length、scale、concurrency、distribution、topology 或 failure 条件下改变。
-
-## Interpretation
-
-- What the evidence proves:
-- What it does not prove:
-- New cost and failure modes:
-- Where the baseline still applies:
-
-## Handoff
-
-- Reusable artifacts:
-- Required identity/version:
-- Open questions for the next Lab:
-
+- 请求 ID → 训练制品 → 评测决定 → 实际响应版本 → 操作回执 → 反馈候选与回退版本
+- [五类故障](../16-capstone-ai-lifecycle/README.md#failure-injection)逐项链接触发、受影响请求、处置、恢复耗时与恢复基线后的复验记录
+- 未参与者、干净环境、重放命令与独立输出，标出首个分歧或未复验范围

@@ -1,13 +1,6 @@
 # Lab 07 — Training Lifecycle
 
-## Lab Question
-
-一次训练怎样从临时脚本演进为 data、objective、optimizer、precision 与 checkpoint identity 完整的可恢复模型资产？
-
-## Why This Lab Exists
-
-单机脚本在早期探索中最快，却把数据版本、sampler、seed、optimizer 和保存时点隐藏在进程里。训练时间与团队
-规模扩大后，主要风险从“能否更新参数”变成“能否复现、恢复、比较和交付同一个模型”。
+**能重载权重就能恢复同一次训练吗？** 短训练只保留最终权重，推理和热启动已够用。重做代价上升后，需要在保存开销和丢失工作量之间权衡，并保证数据与更新同步恢复。
 
 ## Books / Stable Node Mapping
 
@@ -20,67 +13,37 @@
 
 ## Prerequisites
 
-- 完成 Lab 01 和 Lab 02；使用小模型与可在 CPU 完成的 dataset baseline。
+使用 [Lab 01A](../01-learning-from-data/README.md) 的切分检查和 [Lab 02A](../02-token-to-transformer/README.md) 的小模型。A、B 都可用本地 CPU 真实训练。
 
-## System Under Test
+## A 机制验证
 
-数据读取、batch sampler、training step、optimizer、scheduler、mixed-precision policy、checkpoint/save-resume 和
-evaluation。Trainer 拥有 update order，checkpoint writer 拥有 atomic snapshot，registry 只消费验证后的 artifact。
+用两个含不同有效标签数的微批，先算一次更新的分母和下一批样本 ID。训练器提交更新，快照写入器保存同一边界的完整状态。数据预取进度不能替代已消费游标。
 
-## Baseline
+1. 在极小集上固定样本 ID、切分、预处理、标签偏移和 loss mask。对照手算的有效 token 数，故意混入跨集合重复样本，验证加载前能检出。
+2. 跑短训练并记录每步样本、损失、梯度和学习率。保存底座与训练快照，用干净进程加载权重，在同一输入上对齐 logits。
+3. 列出参数、优化器、调度器、随机状态、数据游标和启用时的混合精度状态。区分可部署文件与精确续训所需状态。
 
-从头运行到结束，只保存最终权重。短实验中简单，但无法恢复 optimizer/sampler/random state 或解释中间差异。
+**训练后回测 Ch22。** 用重载制品重放 [03A 的同一批位置样本](../03-autoregressive-runtime/README.md#a-机制验证)。先验证训练长度内的任务基线，再按表长分别比较首、中、尾的配对整题正确率，记录样本数和失败例。模型未学会时只报开发集观测，不推断长上下文利用率。两项就绪后回测，03A 和 07A 可各自交接。
 
-## Step-by-Step Experiments
+## B 工程验证
 
-1. 固定 dataset manifest、split、transform、sampler、seed 和 objective identity。
-2. 建立 deterministic small-run baseline，记录 loss、gradient、tokens 与 elapsed step。
-3. 保存 model、optimizer、scheduler、scaler、sampler position 与 random states。
-4. 在指定 step 中断并 resume，对齐 uninterrupted run 的参数与指标。
-5. 注入 checkpoint partial write、schema/version mismatch 和 data drift，验证 fail-closed load。
-6. 生成 artifact manifest，包含 lineage、evaluation 与可部署性声明。
+1. 锁定训练器版本与保存、加载、取下一批的源码入口。保留不中断的完整轨迹作参考。另从同一初态分别在两个不同更新边界终止进程，从已提交快照恢复到同一终点。
+2. 先比下一批样本 ID 和下一步梯度，再逐步比参数、优化器、学习率与损失。单独试一次仅恢复权重，记录首个差异或未分化的原因。
+3. 截断快照副本或替换数据清单，验证启动时拒载。恢复正确配置并回退至上一个完整快照，核算重放量与恢复时长。
 
-## Expected Artifacts
-
-- Reproducible training config、checkpoint schema、resume parity test 与 model artifact manifest。
-- Lab 08 可复用的 base checkpoint，Lab 09 可复用的 logical state inventory。
-
-## Invariants
-
-- Global step、consumed samples/tokens、optimizer/scheduler 与 parameters 同一 snapshot boundary。
-- Checkpoint 完整性先验证再发布；不兼容 schema 不静默加载。
-- Resume 不重复或跳过 data，除非报告明确声明 at-least-once semantics。
-
-## Failure Injection
-
-- Mid-step crash、partial file、磁盘不足、错误 data manifest、world-size/precision 变化。
-- 只加载权重不加载 optimizer，比较这是否仍能称为 continuation。
-
-## Measurements
-
-- Loss/parameter resume error、checkpoint size/time、recovery time、lost/repeated samples。
-- Training throughput、data wait、memory 与 validation quality。
+按快照大小和写入耗时核算保存成本，记录故障到首次有效更新的时间。区分已提交样本漏读、重复消费与回退后必要的重算。
 
 ## Acceptance Criteria
 
-- [ ] Interrupted/resumed run 与 uninterrupted reference 在声明 tolerance 内对齐。
-- [ ] Partial/corrupt/incompatible checkpoint 被显式拒绝或迁移。
-- [ ] Model artifact 可追溯到 data、objective、code 与完整训练状态。
-- [ ] 报告区分 warm start、weights-only load 与 exact continuation。
+按[实验合同](../LAB_CONTRACT.md)分别验收。
 
-## Trade-offs and Alternatives
+- [ ] **A** 从底座追溯数据、目标与代码版本，重载结果在声明容差内，污染样本被检出。
+- [ ] **B** 两处真实中断后均与连续训练对齐，不完整或不兼容快照被拒用，回退后能继续验证同一轨迹。
 
-完整 checkpoint 恢复最强，但保存成本高；weights-only 适合迁移学习，不适合 exact resume。更高保存频率降低
-lost work，却增加 I/O 干扰。Atomic rename、distributed shards 与 remote object store 属于不同 durability 分支。
-
-## Reflection Questions
-
-1. 哪些训练状态缺失后仍能恢复“能力”，但不能恢复“同一轨迹”？
-2. Checkpoint identity 应包含哪些 data 和 parallel layout 信息？
-3. Artifact 何时才有资格进入 Model Registry？
+**选做**　改变精度、存储后端或并行布局，单列迁移和持久化保证。
 
 ## Next Lab Handoff
 
-向 Lab 08 交付 base model、dataset/objective lineage 与 reproducible trainer；向 Lab 09 交付参数、gradient、optimizer、
-activation 和 random/sampler state inventory。
+07A 向 [Lab 08](../08-post-training-branches/README.md) 交底座、切分和训练入口，向 [Lab 09](../09-distributed-training/README.md) 交逻辑状态清单。07B 的恢复轨迹与损坏拒载记录供分布式恢复和制品发布复核。
 
+为 [Lab 12](../12-ai-platform-control-plane/README.md#双版本预检) 保留一份可重载的推理制品，关联训练 run ID、更新步、权重和词表版本，附重放命令、固定输入与参考输出。重载对齐只证明输出可复现，任务质量另列。

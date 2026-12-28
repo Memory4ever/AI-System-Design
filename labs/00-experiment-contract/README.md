@@ -1,13 +1,6 @@
 # Lab 00 — Experiment Contract
 
-## Lab Question
-
-怎样把“代码能运行”升级为可复现、可证伪、能说明适用边界的工程证据？
-
-## Why This Lab Exists
-
-单次成功运行适合探索可行性，却会隐藏 seed、data、hardware、warmup、cache 与选择性汇报。后续每个 Lab 都会
-改变 state 或 control flow；若没有统一实验合同，性能差异和机制差异无法分开。
+**同一批请求，正确响应的平均耗时下降了，服务真的变好了吗？** 单次均值便于调试。一旦慢请求超时，参与平均的样本也会改变。先核对分母，再解释性能。
 
 ## Books / Stable Node Mapping
 
@@ -19,69 +12,20 @@
 
 ## Prerequisites
 
-- 能运行基本 Python 程序并理解测试、随机种子与统计分布。
-- 阅读仓库 [Lab Contract](../LAB_CONTRACT.md)。
+读[实验合同](../LAB_CONTRACT.md)。本轮直接复用 [2026-12-16 验收回执](cpu-baseline/ACCEPTANCE-2026-12-16.md)，同机干净环境已通过 E2，无需重写 runner。
 
-## System Under Test
+## A 机制验证
 
-同一个确定性函数和一个带随机性的微型 workload。实验 runner 拥有配置、run identity、重复执行与结果汇总；
-被测函数不拥有结论解释。
-
-## Baseline
-
-运行一次程序，打印一个平均值并手工截图。这是探索阶段合理的最小路径，但不能证明可复现性或适用边界。
-
-## Step-by-Step Experiments
-
-1. 记录 code revision、环境、输入、seed、warmup 和 run ID。
-2. 将一次运行扩展为多 seed、多重复，并区分 raw samples 与 aggregate。
-3. 为 deterministic path 建 reference comparison，为 stochastic path 建 tolerance 与 distribution check。
-4. 只改变一个变量，比较 baseline/candidate；交换运行顺序检查 warmup/cache bias。
-5. 注入 timeout、异常值、缺失样本和进程失败，验证失败不会被静默排除。
-6. 用报告模板分别写出“证明了什么”“没有证明什么”和旧方案成立条件。
-
-## Expected Artifacts
-
-- 一份完整 workload contract、raw results、汇总结果与实验报告。
-- 可被 Lab 01 复用的 run identity、seed 和结果目录约定。
-
-## Invariants
-
-- 相同身份和 seed 的 deterministic run 结果一致。
-- 失败运行、排除项和配置差异可追溯。
-- Aggregate 能回到每条 raw sample，报告不能只保留最好结果。
-
-## Failure Injection
-
-- 删除必要配置、改变 seed、制造慢启动、插入 outlier、模拟 run 中断。
-- 验证系统是 fail closed、显式降级，还是产生看似正常的错误结果。
-
-## Measurements
-
-- Reproduction success rate、variance、置信区间、warm/cold latency。
-- Missing/failed run count、result completeness、configuration drift count。
+1. 对照[四条固定输入](cpu-baseline/fixture.json)和[逐条结果](cpu-baseline/process-fault/results.json)，只改变 r4 的返回行为。按请求 ID 核对发起数、正确数和 250 ms 内正确数。
+2. 只对返回正确答案的请求取均值，再用全部发起请求算按时正确率。对照[故障报告](cpu-baseline/process-fault/REPORT.md)复核迟到与超时两组。漏一条记录应触发完整性检查，超时等待不能计为成功响应耗时。
 
 ## Acceptance Criteria
 
-- [ ] 另一环境可按记录复现实验身份与 deterministic baseline。
-- [ ] 多次运行可以区分真实差异、噪声与失败样本。
-- [ ] 至少定位一个“平均值看似改善但结论不成立”的反例。
-- [ ] 报告明确证据等级、外推边界与 handoff。
+- 能从原始数据重算两组分母。历史记录中，迟到改成超时后正确响应均值从 147.62 降至 42.01 ms，正确数从 4/4 降至 3/4，按时正确数均为 3/4。
+- [同机复跑](cpu-baseline/clean-reproduction-2026-12-09/REPORT.md)核对输入和结果，[故障回放](cpu-baseline/fault-replay/REPORT.md)可识别缺失样本。毫秒值只描述当次运行。
 
-[本轮验收回执（2026-12-16）](cpu-baseline/ACCEPTANCE-2026-12-16.md)：按用户确认的同机干净环境口径验收通过；跨机器未验证。
-
-## Trade-offs and Alternatives
-
-完整记录增加存储、运行时间和维护成本；一次运行在快速 debug 时仍合理，但只能提供 E1 可行性证据。小 workload
-可保存所有 raw results，大规模实验则需要 sampling 与 retention policy。
-
-## Reflection Questions
-
-1. 哪些配置属于 workload identity，哪些只是无关 metadata？
-2. 谁拥有排除失败样本的 authority？
-3. 为什么统计显著不等于系统意义显著？
+**选做**　跨机器复现时另记环境和计时差异。现有回执只覆盖同机 CPU。
 
 ## Next Lab Handoff
 
-向 Lab 01 交付可复用的实验身份、seed、结果记录、reference check 与报告结构；后续所有 Lab 都继承这份合同。
-
+[Lab 01](../01-learning-from-data/README.md) 沿用运行身份、seed、参考值与原始记录格式，另取训练数据。Lab 10 和 13 复用全量请求分母。

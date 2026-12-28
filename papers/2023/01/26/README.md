@@ -27,9 +27,9 @@
 | SRC-BAIDU-ERNIE | 博客及 [ERNIE](https://github.com/PaddlePaddle/ERNIE) 公开时间线核文心模型训练；历史提交区间 API 返回 403 | 受阻 | 无逐日变更索引 |
 | SRC-XIAOMI-MIMO | 官网及 [MiMo 公开仓](https://github.com/XiaomiMiMo/MiMo) 始于 2025-04 | 不适用 | 限 MiMo 系列 |
 | SRC-MINIMAX | 中英文博客、MiniMax-AI 与 Agent Tech Blog 当前可见条目按日期查语言、多模态、Agent；未能追至同期，存档无日表 | 受阻 | 历史索引缺失 |
-| SRC-ARXIV | [官方 CS 公告](https://web.archive.org/web/20230125090243id_/https://arxiv.org/list/cs/new)；Wed, 25 Jan 23，新 220、交叉 43、替稿 132，十二类按主题及相关标题补筛至 395/395，见[筛选](../_sources/daily-20230126/SCREEN.md) | 已检查 | 限清单主题 |
-| SRC-OPENREVIEW | 按需核五份早稿的会议、原稿或论坛链接，见 §5 | 受阻 | 验证页与 403，未取到首公开日 |
-| 表外：[ICLR](https://iclr.cc/Conferences/2023/CallForPapers) | 核 2023 目录、发布规则及日程 | 已检查 | 只给早稿线索 |
+| SRC-ARXIV | [官方 CS 公告](https://web.archive.org/web/20230125090243id_/https://arxiv.org/list/cs/new) 新稿 220、交叉 43、替换 132，十二类按主题及相关标题补筛至 395/395。交叉 #221 与替换 #290 同为 2201.11620，合计 394 个不同 ID，见[筛选](../_sources/daily-20230126/SCREEN.md) | 已检查 | 限清单主题 |
+| SRC-OPENREVIEW | 按需核五份早稿。已从公开索引回到 VAR++ 和 ActiveLR 的 OpenReview 原文，比对方法和实验，见 §5 | 受阻 | 论坛验证页及接口 403，未取得带公开日期的版本史 |
+| 表外：[ICLR](https://iclr.cc/Conferences/2023/CallForPapers) | 核 2023 目录、发布规则及[公开讨论期](https://iclr.cc/Conferences/2023/AuthorGuide) | 已检查 | 可判同核心在审稿早于本窗，不能推出精确首日 |
 | 表外：[TMLR 公告](https://groups.google.com/g/tmlr-announce-weekly/c/mqYo9Q-o1-A) | 09770 同题同摘要已在 1 月 1 日摘要中出现 | 已检查 | 早于窗口，非首次日证明 |
 
 ## 3. 候选与判断
@@ -105,7 +105,9 @@ v1 §3.3 表 3、§4.1、图 2：与[前作](https://arxiv.org/html/2203.01110v1
 
 终态保留项：§2 中 Anthropic、Google、Meta、Moonshot、智谱、Seed、文心、MiniMax 的入口只支持所列可见范围。当前目录、同期存档或官方变更接口未能还原完整当日发布，无法据此排除遗漏；若取得任一对应日期的官方目录、公告或带日期的原稿，只定点重开该源和关联判断。腾讯混元仅待用户解除暂停后再查当日研究列表。上述限制不用于正面证据、Books 或无遗漏断言。
 
-日期保留：[09749](https://arxiv.org/abs/2301.09749) 视听奖励与 [10133](https://arxiv.org/abs/2301.10133) 逐参数步长分别有 [投稿](https://openreview.net/forum?id=HumfPzF2yeI)和[相近题名](https://openreview.net/forum?id=nlmkHOUP2Z)线索；论坛验证页、PDF 和两代接口 403 未能确定是否同一早稿，不能把公告日当作首次。已核 09749 表 4 给新场景适配对照；10133 图 6 文字称选择最高验证困惑度，不能改写为最低或直接推出稳定胜出。均不作正面证据。
+日期保留（ActiveLR）：[OpenReview 稿](https://openreview.net/pdf?id=nlmkHOUP2Z)与 [2301.10133v1](https://arxiv.org/pdf/2301.10133v1) 的三位作者一致，题尾从一稿的 Values 变为另一稿的 Initialization。两稿都以相邻 epoch 的累计梯度是否变号来调整各参数步长。版权年份不能证明公开日。两稿的语言建模对照也不能合并：前者图 8 用 WikiText-103，后者图 6 用 GPT-2 和 WikiText-2，两处文字均称按**最高**验证困惑度选轮次。不能自行改为最低，也不能据此断言换优化器后更稳。待取得[论坛](https://openreview.net/forum?id=nlmkHOUP2Z)公开版本史或带发布日期的作者稿，再核首发与新增对照的归属。若要采用困惑度结论，还须有选轮记录或作者勘误。当前不计候选，不作正面证据或 Books 依据。
+
+窗外路由（VAR++）：[ICLR 2023 在审稿](https://openreview.net/pdf?id=HumfPzF2yeI)与 [2301.09749v1 表 4](https://arxiv.org/html/2301.09749v1#S4.T4) 的视听奖励方法及新场景对照一致。iTHOR 226–230 在新增标签数为 0 和 2400 时，四种方法的八个读数逐项相同。结合 2022-11-18 截止的公开讨论，可排除该机制在本窗首发。未见本次公告另有改变判断的修订，不凭投稿日推算首公开日。
 
 窗外路由：[序列编辑](https://openreview.net/forum?id=4oYUGeGBPm)、[控制预训练](https://openreview.net/forum?id=9piH3Hg8QEf)、[非均匀量化](https://openreview.net/forum?id=s1KljJpAukm) 的 ICLR 日程指向更早公开，[示范改写](https://openreview.net/forum?id=Q8hH7CrSFP) 已有更早 TMLR 公告。以上日期线索均不计本日候选和 Books。取得带日期的公开版本史或作者原稿后，只恢复对应家族的首次公开日与该版贡献。
 
@@ -116,3 +118,5 @@ v1 §3.3 表 3、§4.1、图 2：与[前作](https://arxiv.org/html/2203.01110v1
 结论：通过
 
 核对公告各栏、机构来源与早稿路由，逐项检查 12 个家族的准入、证据边界和 Books 决定。抽核 09809、10095，复查 09956、10226 的隐私与误报边界、撤回信号与修订说明；对读 09830v1 和 Ch36 实际段落，确认区分两种梯度并保留微批反例。未逐项复读宽表或复现实验。 V3 单份校验通过。
+
+补核（2026-12-27T22:37:54+08:00）：late_audit 核对公告中重复出现的 ID、VAR++ 两稿表 4 和 ICLR 公开讨论期，确认 VAR++ 在窗前已公开。ActiveLR 的两版选轮疑点及日期限制保留。原 12 项候选与 Books 处置不变。独立复核和 V3 校验通过。

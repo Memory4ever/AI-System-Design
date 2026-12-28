@@ -1,13 +1,6 @@
 # Lab 01 — Learning from Data
 
-## Lab Question
-
-模型怎样通过 objective 和 gradient 从有限数据中形成可泛化行为，而不是记住训练样本？
-
-## Why This Lab Exists
-
-手写规则在边界稳定、特征明确时可解释且可靠；当输入组合扩大时，规则维护转化为 representation 与 search 问题。
-学习参数解决特征组合，却引入 data distribution、objective mismatch、optimization 与 generalization failure。
+**一次更新算对了，模型就能泛化吗？** 规则在特征关系稳定时很可靠。数据里的捷径也能降低训练损失，因此要把更新正确性和分布变化分开检验。
 
 ## Books / Stable Node Mapping
 
@@ -20,68 +13,20 @@
 
 ## Prerequisites
 
-- 完成 Lab 00。
-- 理解向量、矩阵乘法、导数、loss 与 train/validation/test split。
+复用 [Lab 00 回执](../00-experiment-contract/cpu-baseline/ACCEPTANCE-2026-12-16.md)。[第一节实操](../../tasks/plan.md#第一节实操)先闭卷计算，再核对[数据与手算预案](PREFLIGHT-2026-12-24.md)。预案仍是 E0。
 
-## System Under Test
+## A 机制验证
 
-一个可控的合成分类或回归问题；规则、线性模型与小型 MLP 消费相同数据合同。训练循环拥有 parameter update，
-evaluation split 拥有泛化判断。
-
-## Baseline
-
-先实现显式规则或线性边界。它在生成分布与规则匹配时仍是低成本、可审计方案。
-
-## Step-by-Step Experiments
-
-1. 构造能控制 noise、class balance、spurious feature 与 distribution shift 的数据生成器。
-2. 对照手写规则、线性模型与 MLP，固定 split 和 parameter budget。
-3. 手工展开一次 forward、loss、backward 与 update，再与 PyTorch autograd 对齐。
-4. 改变 width、depth、learning rate 和 data size，绘制 train/validation gap。
-5. 注入 label noise、spurious correlation 与 OOD shift，比较模型信心和真实错误。
-6. 保存 model/data/objective identity，说明哪种能力来自 representation、data 还是 optimization。
-
-## Expected Artifacts
-
-- 可控数据生成器、最小训练循环、reference gradient test 和 learning curves。
-- 一个带 data/objective/parameter identity 的小 checkpoint，供 Lab 02 复用实验纪律。
-
-## Invariants
-
-- Train/validation/test 数据不泄漏。
-- 手工 gradient 与 autograd 在 tolerance 内一致。
-- 每次比较只改变声明的变量，parameter/data budget 可追溯。
-
-## Failure Injection
-
-- 翻转标签、改变 class prior、删除关键 feature、让 spurious feature 在 test 反向。
-- 使用过大 learning rate 或错误 normalization，观察 loss 与 gradient failure。
-
-## Measurements
-
-- Train/validation/test loss、accuracy、calibration、gradient norm、sample efficiency。
-- 参数量、step time、memory，以及 shift 前后的性能差。
+1. **单步梯度。** 用预案的 A、B 两条样本，比较手算与 CPU float64 autograd。固定初值与学习率，仅将反向归约从 mean 换成 sum。仍按 mean 复评，判断损失下降能否发现错误。
+2. **配对偏移。** 换用每组 8 条的泛化数据。以只读 x 的规则作参照，训练一个读 x 和捷径特征 s 的线性分类器。冻结权重，逐条只翻转 s，保留 x、标签及配对 ID。比较各组混淆矩阵、模型置信度和配对翻转率。规则应保持不变，模型的敏感程度由结果决定。
 
 ## Acceptance Criteria
 
-- [ ] 手工 update 与 autograd 结果对齐。
-- [ ] 能定位 underfit、overfit、optimization failure 和 distribution shift 的不同证据。
-- [ ] 至少展示一个训练指标改善但测试能力下降的反例。
-- [ ] 报告说明规则、线性模型和 MLP 各自成立条件。
+- [ ] 手算与 autograd 的梯度、更新后权重、复评 loss 满足预设容差。错误归约被同一断言拒绝，恢复 mean 后复验通过。
+- [ ] 切分 ID 无交叉。重载小快照后能重放配对预测，解释偏移、过拟合和优化失败分别还需要哪些证据。结论限于这组合成数据。
 
-## Trade-offs and Alternatives
-
-更大模型提高表示能力，也扩大数据需求、optimization surface 与不可解释性。规则在约束稳定、安全边界明确时继续
-成立；线性模型在表示已足够时比深网络更容易校准和维护。
-
-## Reflection Questions
-
-1. 模型“学到特征”和“记住样本”怎样通过实验区分？
-2. Objective 与真正任务不一致时，扩大模型能解决问题吗？
-3. 哪些错误应归 data owner，哪些应归 optimizer/model owner？
+**选做**　比较 MLP、容量、学习率或标签噪声时，每次只换一个变量，另存学习曲线。
 
 ## Next Lab Handoff
 
-向 Lab 02 交付训练循环、data split、checkpoint identity 和 gradient correctness 习惯；下一步把标量/固定向量输入
-扩展为离散 token sequence。
-
+向 [Lab 02](../02-token-to-transformer/README.md) 和 Lab 07 交付切分清单、梯度断言与重放记录。分类器权重只用于本实验复验。

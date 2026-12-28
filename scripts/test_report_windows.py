@@ -73,6 +73,40 @@ class CalendarWindowTests(unittest.TestCase):
     def test_weekly_iso_year_boundary(self):
         self.assertEqual(validate(report("Weekly Research — 2026-W01", "2025-12-28 ～ 2026-01-03"), {}), [])
 
+    def test_weekly_number_follows_scheduled_sunday_from_2027(self):
+        for issue, window in (
+            ("2022-W52", "2022-12-25 ～ 2022-12-31"),  # Historical Sunday 2023-01-01.
+            ("2026-W52", "2026-12-20 ～ 2026-12-26"),
+            ("2027-W01", "2026-12-27 ～ 2027-01-02"),
+            ("2027-W02", "2027-01-03 ～ 2027-01-09"),
+            ("2027-W52", "2027-12-19 ～ 2027-12-25"),
+            ("2028-W01", "2027-12-26 ～ 2028-01-01"),
+            ("2028-W53", "2028-12-24 ～ 2028-12-30"),
+            ("2029-W01", "2028-12-31 ～ 2029-01-06"),
+            ("2034-W01", "2033-12-25 ～ 2033-12-31"),  # January 1 is Sunday.
+        ):
+            with self.subTest(issue=issue):
+                text = report(f"Weekly Research — {issue}", window, checked="2034-01-01T00:00:00+08:00")
+                self.assertEqual(validate(text, {}), [])
+
+    def test_weekly_rejects_duplicate_or_nonexistent_issues(self):
+        for issue in ("2026-W53", "2027-W00", "2027-W53", "2028-W54"):
+            with self.subTest(issue=issue):
+                text = report(f"Weekly Research — {issue}", "2026-12-27 ～ 2027-01-02",
+                              checked="2029-01-07T09:00:00+08:00")
+                self.assertTrue(any("首行" in e for e in validate(text, {})))
+
+    def test_weekly_title_window_and_archive_agree(self):
+        text = report("Weekly Research — 2027-W01", "2026-12-27 ～ 2027-01-02",
+                      checked="2027-01-10T09:00:00+08:00")
+        self.assertEqual(validate(text, {}, path=Path("papers/2027/weekly/2027-W01/README.md")), [])
+        for archive in ("2026/weekly/2026-W53", "2027/weekly/2027-W02", "2026/weekly/2027-W01"):
+            with self.subTest(archive=archive):
+                errors = validate(text, {}, path=Path("papers") / archive / "README.md")
+                self.assertTrue(any("归档路径" in e for e in errors))
+        shifted = text.replace("2026-12-27 ～ 2027-01-02", "2027-01-03 ～ 2027-01-09")
+        self.assertTrue(any("窗口说明" in e for e in validate(shifted, {})))
+
     def test_cannot_complete_before_day_ends(self):
         self.assertTrue(validate(report("Daily Research — 2026-10-07", "2026-10-06 ～ 2026-10-06", checked="2026-10-06T23:59:59+08:00"), {}))
 

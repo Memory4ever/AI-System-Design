@@ -25,7 +25,7 @@ VLA 单元连续读到 action 表示、codec/量化与预测性、语言与动�
 
 ## 保存、读回与保全 QA
 
-- 写前完整快照：[26-multimodal-embodied-vla.before.md](/private/tmp/ch26c-semantic-20261117-CCLvfz/26-multimodal-embodied-vla.before.md)，SHA256 `3cb1e5f7f088783bfa0c4836b030168bb550e1963119dbf2c427ffee54039abc`。本轮起点该章已有 `MM`，全部既有 staged/working 内容都按此快照保护；不是声称相对历史首轮基线无损。
+- 写前完整快照：`/private/tmp/ch26c-semantic-20261117-CCLvfz/26-multimodal-embodied-vla.before.md`（当时的临时路径），SHA256 `3cb1e5f7f088783bfa0c4836b030168bb550e1963119dbf2c427ffee54039abc`。本轮起点该章已有 `MM`，全部既有 staged/working 内容都按此快照保护；不是声称相对历史首轮基线无损。
 - `apply_patch` 只替换上述两处。已实际读回当前 1039–1056、1194–1220 的全部改动及双侧，且完整查看写前快照 → 当前章的差额，恰为两处预定 replacement。
 - Perl 逐段字节核对：原 1–1044、1046–1201、1206–EOF 分别与当前对应区间完全相同；所有 HTML 注释（含 source-family / semantic-body-binding）完整同序；代码 fence 数量未变。不存在借改写删除无关材料、旧 source marker 或章末证据。
 - 当前整章 SHA256 `6d0e33f2f3925be2a84b851e8894cd3dd63633a99f4f9f8b66fbfbb40676e7cb`，5759 行；行数只定位停点，不作为语义验收证据。

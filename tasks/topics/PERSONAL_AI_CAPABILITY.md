@@ -1,7 +1,9 @@
 # Personal AI Capability：产品命题与验证任务
 
-> Status: Thesis / Discovery  
-> Created: 2026-09-20  
+> Status: Thesis / Discovery
+>
+> Created: 2026-09-20
+>
 > Scope: 长期产品方向，不属于 Books 章节进度，也不直接改变 `progress.yaml`
 
 ## 一句话命题

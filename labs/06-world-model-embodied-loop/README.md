@@ -1,14 +1,6 @@
 # Lab 06 — World Model & Embodied Loop
 
-## Lab Question
-
-生成下一 observation 怎样演进为 action-conditioned environment transition，并进入可修正的闭环控制？
-
-## Why This Lab Exists
-
-视频或下一帧生成可以学习视觉连续性，却不保证 action controllability、causal state 或长期一致性。World Model
-需要区分 observed、predicted 与 committed state；Embodied loop 还增加传感延迟、controller frequency、safety
-envelope 与真实反馈。
+**预测看起来连贯，能否说明动作真的生效？** 直接根据当前观测决策适合短路径。提前推演下一步时，必须区分预测、控制器提交和环境反馈，避免把想象的位置写成事实。
 
 ## Books / Stable Node Mapping
 
@@ -20,67 +12,21 @@ envelope 与真实反馈。
 
 ## Prerequisites
 
-- 完成 Lab 05；可使用离散 grid、简化物理环境或合成 trajectory。
+完成 [Lab 05](../05-multimodal-representation-generation/README.md)。沿用同一 3×3 网格和目标，角色从中心出发。用可重置的离散环境和规则预测器即可。
 
-## System Under Test
+## A 机制验证
 
-一个可重置、可回放的 toy environment。Environment 拥有 truth state，world model 拥有 predicted state，planner/policy
-拥有 action proposal，controller 拥有 action commit 与 safety check。
-
-## Baseline
-
-无模型 reactive policy：只根据当前 observation 选择 action。它在 fully observable、低延迟、短 horizon 下简单可靠。
-
-## Step-by-Step Experiments
-
-1. 固定 observation/action/state schema、timestamp、episode 与 environment seed。
-2. 训练 next-observation predictor，验证它可能生成连贯结果但不响应 action。
-3. 加入 action-conditioned transition，比较 held-out action sequences 与 counterfactual rollouts。
-4. 分离 latent predicted state、raw observation 和 persistent memory，支持 revise/supersede。
-5. 用 imagined rollout 选择 action，再由 environment truth 验证并纠正 state。
-6. 增加 high-level plan / low-level controller 分层、latency budget 与 safety envelope。
-
-## Expected Artifacts
-
-- Versioned trajectory、environment replay、world-state prediction 与 action/observation trace。
-- Lab 14/15 可复用的 observed/predicted/committed state 区分。
-
-## Invariants
-
-- Predicted state 永不覆盖 environment truth；每条 state 有 source、valid time 与 supersession。
-- Action proposal 通过 controller/safety gate 后才提交。
-- Replay 使用相同 environment/version/seed，并能定位 divergence 首点。
-
-## Failure Injection
-
-- Observation delay/drop、action noise、environment drift、unseen action combination、错误 calibration。
-- 让 imagined rollout 看似优良但违反 safety constraint，验证 commit gate。
-
-## Measurements
-
-- Prediction error、controllability、rollout drift、task success、correction frequency。
-- Sensor-to-action latency、control frequency、safety intervention 与 recovery time。
+1. 从同一初态分别向左、向右试走一步。回放动作时，对比沿用上一帧的预测与读取动作的状态转移。用环境返回的位置逐步判分，记录首个偏差。
+2. 只改变环境，在计划经过的相邻格增加障碍，预测器仍按旧图推演。记录动作提议、控制器决定、实际位移和下一帧观测。依据新反馈修正预测，保留旧版本及其来源。
+3. 重放时注入过期观测。控制器应暂停移动，收到新鲜观测并重新校验路径后才能恢复。核对暂停期间环境未执行该移动。
 
 ## Acceptance Criteria
 
-- [ ] 能实验证明“生成连贯”不等于“action controllable”。
-- [ ] Observed、predicted、revised 与 committed state 可追溯且不混写。
-- [ ] 至少一次 environment drift 或 sensor failure 能触发安全降级。
-- [ ] Reactive、model-based 与 hierarchical control 的适用条件明确。
+- [ ] 同一初态换动作能区分两种预测。每一步都可回查观测、预测、修正和已提交动作，环境真值只由环境更新。
+- [ ] 能从原始事件复算预测误差、安全拦截及恢复点。相同版本、初态和动作序列能重放同一轨迹。
 
-## Trade-offs and Alternatives
-
-World Model 提供 planning lookahead，却增加 compounding error、state calibration 和模型成本。Reactive policy 在短
-horizon、强反馈下继续成立；显式 simulator 在规则可知时可能比 learned dynamics 更可靠。
-
-## Reflection Questions
-
-1. World state 与 Agent Memory 的 truth authority 有何不同？
-2. Rollout horizon 增加时，误差和决策收益怎样共同变化？
-3. Safety controller 为什么不能由 world model 自行替代？
+**选做**　用学习型预测器替换规则，改变推演长度或控制频率，观察误差累积和反馈开销。
 
 ## Next Lab Handoff
 
-向后续 Agent Labs 交付带 authority 的 environment state 和 action commit contract；主线返回 Lab 07，开始把模型
-能力生产过程变成可恢复资产。
-
+向 [Lab 14](../14-agent-information-state/README.md) 和 [Lab 15](../15-agent-action-workflow/README.md) 交付带时间和来源的状态修订记录、动作回执与暂停恢复轨迹，供核查事实归属和执行权限。

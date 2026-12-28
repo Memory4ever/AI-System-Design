@@ -1,13 +1,6 @@
 # Lab 11 — Distributed Inference
 
-## Lab Question
-
-推理状态跨 engine、节点和 Prefill/Decode phase 后，怎样管理 locality、freshness、transfer、routing 与 failure recovery？
-
-## Why This Lab Exists
-
-单 Engine 拥有完整 request/KV state，简单但受单机 memory/compute 限制。Replica 扩展吞吐，prefix-aware routing
-提高 reuse；PD 分离匹配 phase 资源需求，却让 request state、KV、selection summary 与 ownership 跨网络传播。
+**远端命中 KV，值得把请求交过去吗？** 轮询完整副本不依赖缓存目录，短前缀时简单可靠。复用远端状态可能省去重算，也可能让排队、传输与接管成为主耗时。
 
 ## Books / Stable Node Mapping
 
@@ -21,67 +14,35 @@
 
 ## Prerequisites
 
-- 完成 Lab 10；理解网络延迟、membership、consistent identity 与 partial failure。
+从 [Lab 10A](../10-inference-serving-engine/README.md) 取得请求、调度事件和 KV 身份。A 可回放路由，B 至少需要同机两个实际进程和可消费的 KV 数据。
 
-## System Under Test
+## A 机制验证
 
-多个 Engine worker、router/selector、KV transfer path、membership registry 和 recovery controller。Worker 拥有
-authoritative KV payload；selector 只拥有 versioned summary；gateway 拥有 admission/policy，不拥有 cache truth。
+路由器持有带版本的摘要，worker 持有实际 KV。给两个副本分别设定排队时间和前缀命中长度，先手算本地重算与等待远端命中的完成时间。
 
-## Baseline
+1. 固定两个 worker 的容量和到达清单，从轮询改为负载感知，再引入前缀局部性。逐请求核对候选、预计等待、所选 worker 和实际可用状态。
+2. 制造热点和过期摘要，比较按局部性选择与加入截止时间约束后的等待、饥饿和退回本地重算行为。
+3. 画共驻与 Prefill/Decode 分离的关键路径。估算排队、重排、传输中无法重叠的部分与省下的重算或干扰，写出何时持平或没有交点。
 
-Round-robin 到完整 model replicas，每个请求在单 worker 完成。它忽略 locality，但 failure domain 清楚、恢复简单。
+## B 工程验证
 
-## Step-by-Step Experiments
+1. 固定路由和资源总额，使用同一小模型在两个进程间传递 KV。锁定版本并定位发送、校验、接管与释放入口。对照本地重算，在长、短两档前缀上核对接管后的 logits 和下一 token。
+2. 目的端验证模型、适配器、前缀、位置、布局、代次和校验值。源端确认后才释放。记录载荷字节和各阶段时间戳，复算一条请求从到达到交付的关键路径，分列实测时间与假设带宽下的 PD 估算。
+3. 注入半包、旧代次或错误校验值，验证目的端拒用并重算。再在确认前中断源进程，按最后确认的提交位置恢复，核对可见序列和资源回收。
 
-1. 启动两个 engine replicas，固定 model/tokenizer/revision 与 endpoint identity。
-2. 比较 round-robin、queue/load-aware 与 prefix/KV-aware routing，验证 summary 可能 stale。
-3. 分离 Prefill/Decode workers，定义 transfer manifest、generation、checksum 与 destination validation。
-4. 模拟 KV transfer 与 overlap，比较 recompute、local hit、remote hit 的 cost region。
-5. 加入 membership/freshness、retry、duplicate request、worker loss 与 partial transfer recovery。
-6. 在 burst、long prompt、heterogeneous hardware 下联合测量 selection、network、memory 与 SLO。
-
-## Expected Artifacts
-
-- Distributed request trace、worker/summary identity、KV transfer manifest 与 recovery state machine。
-- Lab 12 可复用的 serving topology desired/observed status。
-
-## Invariants
-
-- Selector summary 不替代 worker payload truth；destination 在消费前重新验证 identity/freshness。
-- Retry/duplicate 不产生重复可见 token 或双重 side effect。
-- Transfer、route、membership 与 request generation 可追溯。
-
-## Failure Injection
-
-- Worker crash、stale summary、network partition、partial/corrupt KV、route change、heterogeneous slowdown。
-- 在 Prefill 完成但 Decode 未接管、stream 已开始、membership 更新并发时触发失败。
-
-## Measurements
-
-- TTFT/TPOT/E2E、route decision time、queue、KV hit/transfer/recompute、network bytes。
-- Recovery time、duplicate/split-brain prevention、freshness miss 与 SLO goodput。
+分开报告路由等待、命中、传输时延、重算、TTFT、TPOT、E2E、合格吞吐与恢复时间。跨进程计时使用可比时钟。旧代次不得继续交付。
 
 ## Acceptance Criteria
 
-- [ ] Round-robin、load-aware、state-aware routing 在同一 trace 下比较。
-- [ ] Remote KV 只有通过 identity/freshness/checksum 后才能消费。
-- [ ] Worker/transfer/selector failure 不产生静默错误或重复提交。
-- [ ] 报告指出 PD/locality 何时不值得网络与控制面成本。
+按[实验合同](../LAB_CONTRACT.md)分别验收。
 
-## Trade-offs and Alternatives
+- [ ] **A** 相同请求下复算路由与回退，定位过期摘要的影响，列出 PD 预算假设。
+- [ ] **B** 两档真实进程间传输均通过数值对齐，损坏被拒用，故障恢复无重复提交。明确同机测量和跨机推演的边界。
 
-Replica 保持请求局部性但复制全部 weights；PD 匹配 phase，却增加 KV transfer 与跨池 failure。State-aware routing
-提高 reuse，也会因 stale summary、hot prefix 和 fairness 产生新问题。低 QPS/短 prompt 下 round-robin 仍最稳健。
-
-## Reflection Questions
-
-1. Cache summary 应包含多少信息，才不把 control plane 变成第二份真相？
-2. Remote hit 与 recompute 的决策需要哪些 workload/hardware 条件？
-3. 请求跨 worker 后，谁拥有取消、stream 和 retry authority？
+**选做**　等设备总量实测双共驻与分离部署，再扩展跨机或异构节点。记录互联拓扑、真实并发和链路争用。
 
 ## Next Lab Handoff
 
-向 Lab 12 交付 versioned serving topology、worker capability、desired/observed state、route evidence 与 recovery status；
-平台将把这些机制包装为多团队可复用控制对象。
+11A 向 Lab 12 交付服务拓扑、worker 身份和路由回放。11B 补充进程版本、传输清单、逐请求时间线和恢复记录，供平台和治理实验复核。
 
+**[G03 容量专项](../../tasks/todo.md#serving-投递补证)**　复用 11A 回放，在同一 GPU 预算下比较共享与固定分配遇到均匀、偏斜流量时的表现。按适配器列可路由副本、SLO 和切换、回退条件。四格测算可供 I10 答辩，11B 同机传输实测不能证明集群容量。

@@ -1,34 +1,27 @@
-# AI System Study Tasks
+# 学习与实践
 
-`tasks/` 是个人学习执行层。它不替代其他目录：
+先按[可用工时选档](STUDY_PLAN.md#如何分配实验时间)，从 [20 周日历](STUDY_PLAN.md#执行日历)找执行周 W 的首项交付，再进入学习模块 T 或面试模块 I。学习看章节掌握，Lab 看实验结果，面试看限时作答与追问。同一份材料可共用，工时只记一次。
 
-- `books/` 保存长期、可维护的知识解释；
-- `labs/` 保存可复现的实验合同与产物；
-- `interview/` 保存求职训练与 Mock；
-- `tasks/` 只回答：本周学什么、每章掌握到哪一级、升级依据是什么。
+| 要做什么 | 从哪里开始 |
+| --- | --- |
+| 查一章要学到哪一步 | [首轮优先级与逐章目标](CHAPTER_MATRIX.md#首轮优先级) · [学习清单](CHECKLIST.md) · [当前等级与欠账](progress.yaml) |
+| 设计和验证实验 | [实验前置检查](../labs/README.md#实验前置检查) · [17 个 Lab](../labs/README.md) · [模型、训练与推理实验设计](plan.md) · [实验操作清单](todo.md) |
+| 准备面试 | [六项训练与评分](../interview/README.md#面试模块) · [Mock 场次](STUDY_PLAN.md#面试练习与场次) · [双语简历](../interview/README.md#双语简历与项目证据) · [岗位证据](../interview/capability-coverage.md) · [分岗投递条件](../interview/CHECKLIST.md#投递条件) |
+| 留下证据 | [章节证据卡](templates/CHAPTER_EVIDENCE.md) · [实验报告](../labs/_templates/EXPERIMENT_REPORT.md) · [周复盘模板](templates/WEEKLY_REVIEW.md) |
+| 双周校准 | [判断能否按期完成](STUDY_PLAN.md#双周复盘) · [记录实际速度与预计日期](templates/WEEKLY_REVIEW.md#双周复盘) · [替换延期任务](STUDY_PLAN.md#中断与恢复) |
+| 接续上次复盘 | [W01 结转项](reviews/2026-12-24-w01-weekly-review.md#knowledge-debt-and-next-steps) · [证据审计](reviews/2026-12-24-w01-evidence-audit.md) · [Ch4 闭卷复盘](reviews/2026-12-24-ch4-training-review.md) |
 
-此外，`tasks/` 可以保存与本项目长期方向直接相关、但尚未进入 Books 知识树的专题任务。专题任务必须与章节进度隔离，不能直接改变 `progress.yaml` 中的学习状态。
+## 实验怎么接续
 
-## 使用入口
+已有 [00A 同机回执](../labs/00-experiment-contract/cpu-baseline/ACCEPTANCE-2026-12-16.md)。从 [01a](todo.md#1-学习信号与参考模型) 开始，先做 [90 分钟实操](plan.md#第一节实操)，完成 01A 后在 02A 保存 Decoder 参考，供 03A 和 07A 复用。按[实验索引](../labs/README.md#lab-索引)查前置和交付物，按[实验合同](../labs/LAB_CONTRACT.md#判定规则)判断证据。
 
-1. 阅读 [16 周统一执行计划](./STUDY_PLAN.md)，确认当前阶段与本周主题。
-2. 在 [逐章学习矩阵](./CHAPTER_MATRIX.md) 中查看章节目标、实验和目标 Level。
-3. 使用 [执行 Checklist](./CHECKLIST.md) 推进本周任务。
-4. 章节通过验收后，更新唯一进度真值 [progress.yaml](./progress.yaml)，并附上证据路径。
-5. 每周使用 [周复盘模板](./templates/WEEKLY_REVIEW.md) 记录预测偏差、知识债务和下一步。
+A 验机制，可以交给下游。核心实验的 B 另验真实执行、故障与恢复。08B 必须实跑一条分支，其余按需要扩展。每周分别记录 Lab 阶段、章节等级和面试要求，任何一项通过都不能替其他项签字。
 
-## 长期专题
+## 章节验收
 
-- [Personal AI Capability：产品命题与验证任务](./PERSONAL_AI_CAPABILITY.md)：记录 Agentic 时代的 Capability Intelligence 产品方向、关键假设、MVP 和验证清单。
+按[阶段门禁](STUDY_PLAN.md#阶段门禁)分开记录首轮学习、完整计划和分岗投递。章节达到 L2 可计入首轮覆盖。未达长期目标继续保留差距，周目标通过不自动改写章节等级。
 
-- [OPF 后训练与 PII 网关性能验证](./OPF_POST_TRAINING.md)：数据和基线、后训练、盲测、性能及决策门禁。
-
-已有 Books、聊天回答、实验或工作经验不自动折算为 Level。只有重新对照以下 Gate 并留下可定位证据后，
-才能更新 `current_level`。
-
-## 六级掌握度
-
-Level 是累积门禁。达到 `L4` 意味着 `L1～L4` 均有证据，而不是只完成一项源码阅读。
+等级逐级累积。先写问题、假设和预测，再做推导、源码核查或对照实验，记录观察与预测的差异、结论变化和证据路径。复用同一份证据时，逐章说明它支持的判断。
 
 | Level | 能力 | 通过证据 |
 | --- | --- | --- |
@@ -37,49 +30,14 @@ Level 是累积门禁。达到 `L4` 意味着 `L1～L4` 均有证据，而不是
 | L2 Why | 能从问题、朴素方案和失败推导现代设计 | 回答 Why、trade-off、旧方案共存边界和相邻章节连接 |
 | L3 Derive | 能推导核心公式、shape、状态机或资源预算 | 独立完成一个数值例子，并在验证前写下 prediction |
 | L4 Source | 能把机制映射到 primary source 或源码 hot path | 保存版本、入口、关键状态/控制流和不能外推的边界 |
-| L5 Experiment | 能用受控实验验证机制和失败边界 | 复用对应 Lab，至少达到 `E2`：correctness、control group、measurement、反例 |
+| L5 Experiment | 能用受控实验验证机制和失败边界 | 对应机制至少 E2，实测型目标另需对应设备、运行条件和恢复证据 |
 | L6 Design / Debug | 能在未知场景中设计、诊断和优化 | 完成定量预算、故障假设、观测方案、替代设计，并通过 fresh-context challenge |
 
-## 章节升级规则
+L1、L2 可用闭卷问答和概念图。L3 保留独立推导，L4 绑定版本。L5 需对齐矩阵要求，A 的结果仅支持已验证的机制，工程结论引用对应的 B。L6 由未参与原练习的复核者提出新条件并检查修正。
 
-每次升级至少完成以下动作：
+只有验收后才更新 [progress.yaml](progress.yaml) 的 `current_level`。既有项目、书稿和对话也需提供可定位的证据。未评估记 `unassessed`，进行中记 `in_progress`，达到逐章长期目标且累积证据齐全记 `passed`。缺少前置条件时标为 `blocked` 并写明原因，版本变化需要复验时标为 `refresh_due`。在 `knowledge_debt` 记录仍待推导或验证的部分。
 
-```text
-Question
-→ Hypothesis
-→ Prediction
-→ Source / Derivation
-→ Experiment or Scenario
-→ Observation
-→ Gap
-→ Updated Mental Model
-→ Evidence Link
-```
+## 专题与归档
 
-- L1～L2：可使用闭卷讲解、反例问答和概念图作为证据。
-- L3：必须保存公式、shape、状态流或容量预算，不能只引用 Books 正文。
-- L4：版本敏感实现必须绑定 commit、tag 或文档版本。
-- L5：实验报告使用 [`labs/_templates/EXPERIMENT_REPORT.md`](../labs/_templates/EXPERIMENT_REPORT.md)，不得以“跑通 Demo”替代受控比较。
-- L6：必须由未参与原学习过程的 Reviewer、Mock interviewer 或 fresh-context Agent 提出反例并复核修正。
-- 同一证据可以支持多个章节，但必须逐章说明它证明什么；不能因为完成一个大 Lab 自动升级所有关联章节。
-
-## 状态与知识债务
-
-`progress.yaml` 只使用以下状态：
-
-```text
-unassessed
-in_progress
-blocked
-passed
-refresh_due
-```
-
-- `passed`：当前 Level 的累积证据完整。
-- `blocked`：缺硬件、源码访问、数据或前置知识，必须写明 blocker。
-- `refresh_due`：长期原理仍成立，但版本敏感的 L4～L6 证据需要更新。
-- `knowledge_debt`：明确记录尚未推导、未验证或仍靠类比理解的部分，不因章节文字完整而隐藏。
-
-## 固定节奏
-
-统一的 18–22 小时合计工时与逐日安排以 [STUDY_PLAN](STUDY_PLAN.md) 为准。周复盘只登记证据、当前阻塞和工时，不重新编排下周。前置欠账仅阻塞依赖它的事项，不回填虚假的完成勾选。
+- 专题可独立推进。[OPF 后训练与 PII 网关](topics/OPF_POST_TRAINING.md) · [个人 AI 能力产品](topics/PERSONAL_AI_CAPABILITY.md) · [Agents SDK 实操](openai-agents-sdk/README.md) · [RL 技术分享](rl-tech-sharing/README.md)
+- 书稿验收与个人学习进度分开记录。[精修与理论补全](archive/books-plan.md) · [逐章验收](archive/books-review.md) · [早期精修](archive/books-refine-20261204.md) · [对话归档审计](archive/chatgpt-archive-audit.md)

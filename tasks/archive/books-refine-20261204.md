@@ -1,6 +1,6 @@
 # Books 精修：主线与章内深入
 
-本轮以当前工作树为基线，对照 [ROADMAP](../ROADMAP.md)、[学习理念](../docs/LEARNING_PHILOSOPHY.md)和[写作指南](../docs/WRITING_GUIDE.md)，不继承上轮的逐章通过结论。先验 Ch12、Ch45～47、Ch66，再处理其余 79 章、8 份导读、83 处交接及五条横轴。保留技术条件、反例与来源；不改报告、章节身份或 Git 索引。
+本轮以当前工作树为基线，对照 [ROADMAP](../../ROADMAP.md)、[学习理念](../../docs/LEARNING_PHILOSOPHY.md)和[写作指南](../../docs/WRITING_GUIDE.md)，不继承上轮的逐章通过结论。先验 Ch12、Ch45～47、Ch66，再处理其余 79 章、8 份导读、83 处交接及五条横轴。保留技术条件、反例与来源；不改报告、章节身份或 Git 索引。
 
 只读起点：`/private/tmp/asd-books-refine-20261204.dTAEFN/books`，创建后 92 份 Markdown 与实际工作树逐文件同一。Git 暂存差异 SHA-256：`cb0977f760377192242edce9aedbb5c6c2e0b594321edfdc1025a2460e5036a6`（`git diff --cached --raw -z`）。
 

@@ -8,7 +8,7 @@
 
 ## 1. 结论
 
-共享骨干不意味着每个位置都该互相读取。Ch23 补充多层融合如何绕过单层隔离。公告宽表 589 项，按主题筛选后审完 14 个家族，3 项深入、11 项标准；1 项整合，2 项已有覆盖，11 项仅报告。另有一篇早稿日期未决。
+共享骨干不意味着每个位置都该互相读取。Ch23 补充多层融合如何绕过单层隔离。公告宽表 589 项，按主题筛选后审完 14 个家族，3 项深入、11 项标准；1 项整合，2 项已有覆盖，11 项仅报告。另核实 Dr.Spider 的核心评测在本窗前已公开。
 
 ## 2. 来源覆盖
 
@@ -28,8 +28,8 @@
 | SRC-XIAOMI-MIMO | 官网及 [MiMo 公开仓](https://github.com/XiaomiMiMo/MiMo) 始于 2025-04 | 不适用 | 限 MiMo 系列 |
 | SRC-MINIMAX | 中英文博客、MiniMax-AI 与 Agent Tech Blog 当前可见条目按日期查语言、多模态、Agent；未能追至同期，存档无日表 | 受阻 | 历史索引缺失 |
 | SRC-ARXIV | [cs/new 公告存档](https://web.archive.org/web/20230124091738id_/https://arxiv.org/list/cs/new) 新稿/交叉/替换 308/67/214，单页到末项；按三栏日期，非提交或抓取日 | 已检查 | 只覆盖所列主题 |
-| SRC-OPENREVIEW | [Dr.Spider 论坛](https://openreview.net/forum?id=Wc5bmZZU9cy)、论文及接口，见 §5 | 受阻 | 未取到首次公开记录 |
-| 表外：[ICLR 2023 目录](https://iclr.cc/static/virtual/data/iclr-2023-orals-posters.json) | 同一论坛 ID 对读[评审规则](https://iclr.cc/Conferences/2023/CallForPapers)与[通知日](https://iclr.cc/Conferences/2023/Dates)，仅核 #63 | 已检查 | 非逐稿发布时间 |
+| SRC-OPENREVIEW | 复核 Dr.Spider 的两份论坛快照及 [ICLR 匿名在审稿](https://openreview.net/references/pdf?id=lKAij3uWtx)的首页与摘要 | 已检查 | 限 #63 的早稿归属 |
+| 表外：[ICLR 2023 目录](https://iclr.cc/static/virtual/data/iclr-2023-orals-posters.json) | 同一论坛 ID 对读[评审规则](https://iclr.cc/Conferences/2023/CallForPapers)、[公开讨论期](https://iclr.cc/Conferences/2023/AuthorGuide)与[通知日](https://iclr.cc/Conferences/2023/Dates)，仅核 #63 | 已检查 | 非逐稿发布时间 |
 | 表外：[PMLR](https://proceedings.mlr.press/v216/gao23a.html) | 核 #89 的后续正式版本，仍据本窗 v1 | 已检查 | 无 |
 
 按 cs.CL/LG/DC/AI/CV/RO/AR/PL/OS/PF/IR/MA 主类或交叉标签，在题名、所附摘要和备注中查 language model、Transformer、prompting、预训练、视觉语言与扩散、GPU 并行及修正信号，结合标题补查优化、状态、检索与控制。按 ID 合并；宽表仅供查漏。编号对应当日存档。
@@ -125,7 +125,7 @@
 
 终态保留项：§2 中 Anthropic、Google、Meta、Moonshot、智谱、Seed、文心、MiniMax 的入口只支持所列可见范围。当前目录、同期存档或官方变更接口未能还原完整当日发布，无法据此排除遗漏；若取得任一对应日期的官方目录、公告或带日期的原稿，只定点重开该源和关联判断。腾讯混元仅待用户解除暂停后再查当日研究列表。上述限制不用于正面证据、Books 或无遗漏断言。
 
-日期保留：#63 [Dr.Spider](https://arxiv.org/abs/2301.08881v1) 的数据库、问题、SQL 分层扰动值得核，但 [ICLR 稿](https://openreview.net/pdf?id=Wc5bmZZU9cy) 列在会议目录中，公开讨论规则和 1 月 21 日通知日均指向早稿，不将本窗 arXiv 公告当成首发；论坛验证页及两代接口 403，仍不能反推该稿首公开日。取得可见的论坛发布历史或带日期的公开作者原稿后，仅重开这一家族的日期与对照，不计作本窗已核候选。
+窗外早稿（#63）：[Dr.Spider 论坛存档](https://web.archive.org/web/20230327200150id_/https://openreview.net/forum?id=Wc5bmZZU9cy)中，`forumNote.id=Wc5bmZZU9cy`，`readers=["everyone"]`，[公开字段 odate](https://docs.openreview.net/getting-started/frequently-asked-questions/how-do-i-locate-the-date-a-submission-is-made-public.md) 为 `1664468100000`，对应北京时间 2022-09-30。投稿此后有修改，但 [2022-11-05 存档](https://web.archive.org/web/20221105062902id_/https://openreview.net/forum?id=Wc5bmZZU9cy) 已载明对数据库、自然语言问题和 SQL 的 17 类扰动。总体和最难扰动的降幅分别为 14.0% 和 50.7%，与在审稿及 [2301.08881v1](https://arxiv.org/abs/2301.08881v1) 的摘要一致。数字仅用于识别同一评测。未见本窗实质修订，不重复计入候选或 Books。若处理原窗口，再核是否存在更早正文。
 
 ## 6. 复核
 
@@ -134,3 +134,5 @@
 结论：通过
 
 核机构窗口、三栏至 #589、14 项 v1 关键证据及处置、Ch23 写后与 Ch36、45 既有论证；抽查 #3、5、107、170、198 与 #220、384、435、451、573、574 等修订信号，保留 #63 日期限制。澄清 #74 的退化参照，未复读全部附件。 V3 单份校验通过。
+
+补核（2026-12-27T22:40:14+08:00）：late_audit 核对 #63 两次论坛快照及在审稿，确认投稿开放日及 11 月已公开的评测内容。原保留项仅余是否存在更早正文的问题，不影响本窗去重。独立复核和 V3 校验通过。

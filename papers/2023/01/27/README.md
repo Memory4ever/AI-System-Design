@@ -28,8 +28,8 @@
 | SRC-XIAOMI-MIMO | 官网及 [MiMo 公开仓](https://github.com/XiaomiMiMo/MiMo) 始于 2025-04 | 不适用 | 限 MiMo 系列 |
 | SRC-MINIMAX | 中英文博客、MiniMax-AI 与 Agent Tech Blog 当前可见条目按日期查语言、多模态、Agent；未能追至同期，存档无日表 | 受阻 | 历史索引缺失 |
 | SRC-ARXIV | [官方 CS 公告](https://web.archive.org/web/20230126091948id_/https://arxiv.org/list/cs/new)；Thu, 26 Jan 23，新 181、交叉 22、替稿 118，十二类按主题及相关标题补筛至 321/321，见[筛选](../_sources/daily-20230127/SCREEN.md) | 已检查 | 限清单主题 |
-| SRC-OPENREVIEW | 按需查 FedGLAD 的 ICLR 稿、论坛与两代接口 | 受阻 | 原稿 403，论坛验证页 |
-| 表外：[ICLR 目录](https://iclr.cc/static/virtual/data/iclr-2023-orals-posters.json) | 三篇同题论坛映射，核 [CFP](https://iclr.cc/Conferences/2023/CallForPapers) 和[通知日](https://iclr.cc/Conferences/2023/Dates) | 已检查 | 非逐稿发布日期 |
+| SRC-OPENREVIEW | 核 FedGLAD 的论坛快照、[ICLR 在审稿](https://openreview.net/pdf?id=ZLvwIqjMJtO)的分组方法和表 1 | 已检查 | 限论坛公开日及同一核心，非完整版本史 |
+| 表外：[ICLR 目录](https://iclr.cc/static/virtual/data/iclr-2023-orals-posters.json) | 三篇同题论坛映射，核 [CFP](https://iclr.cc/Conferences/2023/CallForPapers)、[公开讨论期](https://iclr.cc/Conferences/2023/AuthorGuide)和[通知日](https://iclr.cc/Conferences/2023/Dates) | 已检查 | 非逐稿发布日期 |
 | 表外：[TMLR 公告](https://groups.google.com/g/tmlr-announce-daily/c/4GAT65rvGfM) | 查 10400 同题稿，2023 年 2 月公告 | 已检查 | 不排除其他会议早稿 |
 
 ## 3. 候选与判断
@@ -132,7 +132,7 @@ v1 图 2–4、表 2：原分离器漏掉部分片段，DiffWave 输出却有时
 
 终态保留项：§2 中 Anthropic、Google、Meta、Moonshot、智谱、Seed、文心、MiniMax 的入口只支持所列可见范围。当前目录、同期存档或官方变更接口未能还原完整当日发布，无法据此排除遗漏；若取得任一对应日期的官方目录、公告或带日期的原稿，只定点重开该源和关联判断。腾讯混元仅待用户解除暂停后再查当日研究列表。上述限制不用于正面证据、Books 或无遗漏断言。
 
-日期保留：[FedGLAD](https://arxiv.org/html/2301.10400v1) 据采样梯度一致性调服务器步长，虽有表 1 对照，但 [ICLR 投稿线索](https://openreview.net/forum?id=ZLvwIqjMJtO) 未能取到带发布时间的同一版本，TMLR 公告更晚，不能确定本日首次。待有公开版本史或作者原稿，复核身份和首日后再判，不支撑候选或 Books。
+窗外路由（FedGLAD）：[论坛快照](https://web.archive.org/web/20240415130443id_/https://openreview.net/forum?id=ZLvwIqjMJtO)中，`forumNote.id=ZLvwIqjMJtO`，`readers=["everyone"]`，[公开字段 odate](https://docs.openreview.net/getting-started/frequently-asked-questions/how-do-i-locate-the-date-a-submission-is-made-public.md) 为 `1664468100000`，对应北京时间 2022-09-30。该投稿有后续修改，不据此推定首版逐字内容。[ICLR 在审稿第 6–7 页](https://openreview.net/pdf?id=ZLvwIqjMJtO#page=7)与 [2301.10400v1](https://arxiv.org/html/2301.10400v1#S4.T1) 都按参数组的梯度一致性调整服务器步长。两稿表 1 的 FedAvg 与加用 FedGLAD 两行一致，包括 20NewsGroups 的 72.84 ± 0.12 和 73.14 ± 0.08。此处仅用对照辨认同一研究。本次公告未见改变判断的修订，不重复计入候选或 Books。若处理原窗口，再查更早正文，不用后来的 TMLR 公告代替首发。
 
 窗外路由：[持续域泛化](https://openreview.net/forum?id=L8iZdgeKmI6)、[连续卷积](https://openreview.net/forum?id=ZW5aK4yCRqU)、[扩散模仿](https://openreview.net/forum?id=Pv1GPQzRrC8) 有 ICLR 1 月 21 日通知与公开讨论线索，不能用本次公告直接计首发；待原始公开记录可定日，只处理真实归属日的增量。
 
@@ -143,3 +143,5 @@ v1 图 2–4、表 2：原分离器漏掉部分片段，DiffWave 输出却有时
 结论：通过
 
 核对 Google 博文、公告三栏、早稿限制与 17 项证据和处置。核 10743 命题 4 的两种计数字符、10750 的版本状态和 v1 实际训练条件；对读 LUMEN v1 图 1–2 与 Ch76 预计算段，未倒用后版计时。抽核 #10、11、59、135、143、233、268 及 #121、203 的适用边界，不把局部效果当通用替代证据。未逐项复读宽表或复现实验。 V3 单份校验通过。
+
+补核（2026-12-27T22:37:54+08:00）：late_audit 核对 FedGLAD 的公开字段、原稿第 6–7 页和作者稿表 1，确认该投稿早于本窗。原 17 项候选和 Books 处置不变。独立复核和 V3 校验通过。
